@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ironrails blog</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">ironrails<span>blog</span></a>
+    <nav>
+      <a href="<%= urls.posts %>">Posts</a>
+      <a class="button" href="<%= urls.new_post %>">New post</a>
+    </nav>
+  </header>
+
+  <% if flash.notice %><p class="flash notice"><%= flash.notice %></p><% end %>
+  <% if flash.alert %><p class="flash alert"><%= flash.alert %></p><% end %>
+
+  <main>
+    <%= yield %>
+  </main>
+
+  <footer class="site-footer">
+    <p>Built with <strong>ironrails</strong> — Rails conventions on tokio and axum.</p>
+  </footer>
+</body>
+</html>

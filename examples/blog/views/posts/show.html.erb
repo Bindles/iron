@@ -1,0 +1,41 @@
+<article class="post">
+  <p class="meta">
+    <% if @post.published %><span class="badge">Published</span><% else %><span class="badge draft">Draft</span><% end %>
+    <%= time_ago(@post.created_at) %>
+  </p>
+  <h1><%= @post.title %></h1>
+  <div class="prose"><%= @post.body %></div>
+
+  <div class="actions">
+    <a class="button ghost" href="<%= urls.edit_post %>">Edit</a>
+    <form method="post" action="<%= urls.post %>" class="inline">
+      <input type="hidden" name="_method" value="delete">
+      <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
+      <button class="button danger" type="submit">Delete</button>
+    </form>
+  </div>
+</article>
+
+<section class="comments">
+  <h2><%= pluralize(@comments.len, "comment") %></h2>
+
+  <% if @comments.empty? %>
+    <p class="empty">No comments yet. Be the first.</p>
+  <% else %>
+    <% @comments.each do |comment| %>
+      <%= render "/comments/comment", comment: comment %>
+    <% end %>
+  <% end %>
+
+  <form class="stack" method="post" action="<%= @comments_path %>">
+    <h3>Add a comment</h3>
+    <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
+    <label>Name
+      <input name="comment[author]" placeholder="Anonymous">
+    </label>
+    <label>Comment
+      <textarea name="comment[body]" rows="4" placeholder="Say something useful"></textarea>
+    </label>
+    <button class="button" type="submit">Post comment</button>
+  </form>
+</section>

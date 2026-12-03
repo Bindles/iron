@@ -1,0 +1,61 @@
+//! Migrations, in the `db/migrate` sense.
+//!
+//! Each migration has a sortable version, a name and a function that describes
+//! the schema change. `app.migrate()` runs the ones that have not run yet and
+//! records them in `_ironrails_migrations`.
+
+use ironrails::prelude::*;
+
+/// Every migration, oldest first (the runner sorts by version anyway).
+pub fn all() -> Vec<Migration> {
+    vec![
+        Migration::new("20261203000001", "create_posts", create_posts),
+        Migration::new("20261203000002", "create_comments", create_comments),
+    ]
+}
+
+fn create_posts(schema: &mut Schema) {
+    schema.create_table("posts", |table| {
+        table.timestamps();
+        table.string("title", 140);
+        table.text("body");
+        table.boolean("published");
+    });
+}
+
+fn create_comments(schema: &mut Schema) {
+    schema.create_table("comments", |table| {
+        table.timestamps();
+        table.references("post");
+        table.string("author", 80);
+        table.text("body");
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn migrations_create_the_expected_schema() {
+        let db = Database::memory();
+        let applied = Migrator::new(all()).run(&db).await.unwrap();
+        assert_eq!(applied.len(), 2);
+
+        let tables = db.tables().await.unwrap();
+        assert!(tables.contains(&"posts".to_string()));
+        assert!(tables.contains(&"comments".to_string()));
+
+        let posts = db.adapter().schema("posts").await.unwrap().unwrap();
+        assert!(posts.has_column("title"));
+        assert!(posts.has_column("published"));
+        assert!(posts.has_column("created_at"));
+
+        let comments = db.adapter().schema("comments").await.unwrap().unwrap();
+        assert!(comments.has_column("post_id"));
+
+        // Running again changes nothing.
+        let again = Migrator::new(all()).migrate(&db).await.unwrap();
+        assert!(again.is_up_to_date());
+    }
+}

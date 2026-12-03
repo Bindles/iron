@@ -1,0 +1,25 @@
+<% if @post.id %>
+  <%- form_tag(@form_action, "patch", "stack") %>
+<% else %>
+  <%- form_tag(@form_action, "post", "stack") %>
+<% end %>
+
+  <%- label("post", "title", "Title") %>
+  <%- text_field("post", "title", @post.title, "A clear headline") %>
+  <% if @errors.title %><p class="field-error"><%= @errors.title.first %></p><% end %>
+
+  <%- label("post", "body", "Body") %>
+  <%- text_area("post", "body", @post.body, "Write the post", 10) %>
+  <% if @errors.body %><p class="field-error"><%= @errors.body.first %></p><% end %>
+
+  <label class="checkbox">
+    <%- check_box("post", "published", @post.published) %>
+    Publish immediately
+  </label>
+
+  <div class="actions">
+    <%- submit("Save post", "button") %>
+    <a class="button ghost" href="<%= urls.posts %>">Cancel</a>
+  </div>
+
+<%- form_end() %>

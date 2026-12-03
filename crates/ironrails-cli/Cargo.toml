@@ -1,0 +1,14 @@
+[package]
+name = "ironrails-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Generators and project tooling for ironrails"
+
+[[bin]]
+name = "ironrails"
+path = "src/main.rs"
+
+[dependencies]
+ironrails = { path = "../ironrails" }

@@ -1,0 +1,589 @@
+//! Request parameters, with Rails' nested-key conventions.
+//!
+//! A single form submission can produce several shapes at once:
+//!
+//! ```text
+//! post[title]=Hello&post[tags][]=rust&post[tags][]=web&page=2
+//! ```
+//!
+//! which becomes
+//!
+//! ```text
+//! page              -> "2"
+//! post.title        -> "Hello"
+//! post.tags         -> ["rust", "web"]
+//! ```
+//!
+//! Query string, form body and JSON body are all parsed into the same
+//! structure, and path parameters (`/posts/:id`) are merged in at the top
+//! level, so a controller never needs to know where a value came from.
+
+use std::collections::BTreeMap;
+
+use percent_encoding::percent_decode_str;
+use serde_json::{Map as JsonMap, Value as Json};
+
+use crate::error::{Error, Result};
+use crate::http::Request;
+
+/// One value in the parameter tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParamValue {
+    /// A single scalar, `page=2`.
+    Single(String),
+    /// A repeated key, `tags[]=a&tags[]=b`.
+    Many(Vec<String>),
+    /// A nested object, `post[title]=x`.
+    Nested(Params),
+}
+
+impl ParamValue {
+    /// The scalar value, if this is a `Single`.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            ParamValue::Single(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// The list, if this is `Many`.
+    pub fn as_slice(&self) -> Option<&[String]> {
+        match self {
+            ParamValue::Many(values) => Some(values),
+            _ => None,
+        }
+    }
+
+    /// The nested params, if this is `Nested`.
+    pub fn as_params(&self) -> Option<&Params> {
+        match self {
+            ParamValue::Nested(params) => Some(params),
+            _ => None,
+        }
+    }
+
+    pub fn is_nil(&self) -> bool {
+        match self {
+            ParamValue::Single(value) => value.is_empty(),
+            ParamValue::Many(values) => values.is_empty(),
+            ParamValue::Nested(params) => params.is_empty(),
+        }
+    }
+}
+
+/// A parameter tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Params {
+    map: BTreeMap<String, ParamValue>,
+}
+
+impl Params {
+    pub fn new() -> Self {
+        Params::default()
+    }
+
+    /// Build from flat key/value pairs, honouring `key[nested][]` syntax.
+    pub fn from_pairs<I, K, V>(pairs: I) -> Params
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: AsRef<str>,
+        V: AsRef<str>,
+    {
+        let mut params = Params::new();
+        for (key, value) in pairs {
+            params.insert_key(key.as_ref(), value.as_ref().to_string());
+        }
+        params
+    }
+
+    /// Parse a query string (`a=1&b[c]=2`). The leading `?` is optional.
+    pub fn parse_query(query: &str) -> Params {
+        let query = query.trim_start_matches('?');
+        let mut params = Params::new();
+        for pair in query.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let (raw_key, raw_value) = match pair.split_once('=') {
+                Some((key, value)) => (key, value),
+                None => (pair, ""),
+            };
+            let key = decode(raw_key);
+            let value = decode(raw_value);
+            params.insert_key(&key, value);
+        }
+        params
+    }
+
+    /// Parse a JSON object into the same tree shape, so `params["post"]["title"]`
+    /// works identically for forms and JSON APIs.
+    pub fn from_json(value: &Json) -> Params {
+        match value {
+            Json::Object(object) => Params {
+                map: object
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value_to_param(value)))
+                    .collect(),
+            },
+            _ => Params::new(),
+        }
+    }
+
+    /// Parse the params for a request: query string first, then the body
+    /// (form-encoded or JSON), body values winning.
+    pub fn from_request(request: &Request) -> Result<Params> {
+        let mut params = Params::parse_query(&request.query_string);
+        if request.body.is_empty() {
+            return Ok(params);
+        }
+        if request.is_json() {
+            let value: Json = serde_json::from_slice(&request.body)
+                .map_err(|err| Error::bad_request(format!("malformed JSON body: {err}")))?;
+            params.deep_merge(Params::from_json(&value));
+        } else if request.is_form() {
+            params.deep_merge(Params::parse_query(&request.body_string()));
+        }
+        Ok(params)
+    }
+
+    fn insert_key(&mut self, key: &str, value: String) {
+        let path = key_path(key);
+        if path.is_empty() {
+            return;
+        }
+        insert_path(&mut self.map, &path, value);
+    }
+
+    /// Replace a top-level value.
+    pub fn insert(&mut self, key: impl Into<String>, value: ParamValue) {
+        self.map.insert(key.into(), value);
+    }
+
+    /// Set a scalar value.
+    pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        self.map
+            .insert(key.into(), ParamValue::Single(value.into()));
+    }
+
+    pub fn get(&self, key: &str) -> Option<&ParamValue> {
+        self.map.get(key)
+    }
+
+    pub fn contains(&self, key: &str) -> bool {
+        self.map.contains_key(key)
+    }
+
+    /// A scalar value as `&str`.
+    pub fn str(&self, key: &str) -> Option<&str> {
+        self.map.get(key).and_then(|value| value.as_str())
+    }
+
+    /// A scalar value, or `""` when present but empty / missing-as-empty.
+    pub fn string(&self, key: &str) -> String {
+        self.str(key).unwrap_or_default().to_string()
+    }
+
+    /// A required scalar, erroring with 400 when missing.
+    pub fn require_str(&self, key: &str) -> Result<&str> {
+        self.str(key)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| Error::bad_request(format!("missing parameter `{key}`")))
+    }
+
+    /// Parse a scalar as an integer. Missing values are an error.
+    pub fn i64(&self, key: &str) -> Result<i64> {
+        let raw = self.require_str(key)?;
+        raw.trim().parse::<i64>().map_err(|_| {
+            Error::bad_request(format!("parameter `{key}` must be an integer, got `{raw}`"))
+        })
+    }
+
+    /// Parse a scalar as an integer, falling back to a default.
+    pub fn i64_or(&self, key: &str, default: i64) -> i64 {
+        self.str(key)
+            .and_then(|raw| raw.trim().parse().ok())
+            .unwrap_or(default)
+    }
+
+    /// Rails-style truthiness for checkboxes: `"1"`, `"true"`, `"on"`, `"yes"`.
+    pub fn bool(&self, key: &str) -> bool {
+        matches!(
+            self.str(key).map(|value| value.trim().to_ascii_lowercase()),
+            Some(value) if matches!(value.as_str(), "1" | "true" | "on" | "yes" | "t")
+        )
+    }
+
+    /// An explicitly present boolean, distinguishing "unchecked" (absent) from
+    /// "checked" (present).
+    pub fn bool_field(&self, key: &str) -> bool {
+        self.contains(key) && self.bool(key)
+    }
+
+    /// A repeated key: `tags[]=a&tags[]=b`, or a single value promoted to a list.
+    pub fn strings(&self, key: &str) -> Vec<String> {
+        match self.map.get(key) {
+            Some(ParamValue::Many(values)) => values.clone(),
+            Some(ParamValue::Single(value)) if !value.is_empty() => vec![value.clone()],
+            _ => Vec::new(),
+        }
+    }
+
+    /// A nested object, as in `params["post"]`.
+    pub fn nested(&self, key: &str) -> Option<&Params> {
+        self.map.get(key).and_then(|value| value.as_params())
+    }
+
+    /// A required nested object, erroring with 400 when missing.
+    pub fn require(&self, key: &str) -> Result<&Params> {
+        self.nested(key)
+            .ok_or_else(|| Error::bad_request(format!("missing parameter `{key}`")))
+    }
+
+    /// Dig into a path: `dig(&["post", "author", "name"])`.
+    pub fn dig(&self, path: &[&str]) -> Option<&str> {
+        let (first, rest) = path.split_first()?;
+        if rest.is_empty() {
+            return self.str(first);
+        }
+        self.nested(first)?.dig(rest)
+    }
+
+    /// Strong parameters: keep only the named top-level keys.
+    ///
+    /// This is the Rust counterpart of Rails' `params.require(:post).permit(:title, :body)`.
+    /// Anything not named is dropped, which is what stops mass assignment.
+    pub fn permit(&self, allowed: &[&str]) -> Params {
+        let mut out = Params::new();
+        for key in allowed {
+            if let Some(value) = self.map.get(*key) {
+                out.map.insert((*key).to_string(), value.clone());
+            }
+        }
+        out
+    }
+
+    /// Keep everything except the named keys.
+    pub fn except(&self, rejected: &[&str]) -> Params {
+        let mut out = Params::new();
+        for (key, value) in &self.map {
+            if !rejected.contains(&key.as_str()) {
+                out.map.insert(key.clone(), value.clone());
+            }
+        }
+        out
+    }
+
+    /// Merge, with `other` taking precedence. Nested objects merge deeply;
+    /// lists are concatenated, matching Rack's behaviour.
+    pub fn deep_merge(&mut self, other: Params) {
+        for (key, value) in other.map {
+            match (self.map.get_mut(&key), value) {
+                (Some(ParamValue::Nested(existing)), ParamValue::Nested(incoming)) => {
+                    existing.deep_merge(incoming);
+                }
+                (Some(ParamValue::Many(existing)), ParamValue::Many(incoming)) => {
+                    existing.extend(incoming);
+                }
+                (_, incoming) => {
+                    self.map.insert(key, incoming);
+                }
+            }
+        }
+    }
+
+    pub fn merge(&mut self, other: &Params) {
+        self.deep_merge(other.clone());
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.map.keys().map(|key| key.as_str())
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &ParamValue)> {
+        self.map.iter().map(|(key, value)| (key.as_str(), value))
+    }
+
+    /// Render back into a `serde_json` value, which is what views and
+    /// `render json:` consume.
+    pub fn to_json(&self) -> Json {
+        let mut object = JsonMap::new();
+        for (key, value) in &self.map {
+            object.insert(key.clone(), param_to_json(value));
+        }
+        Json::Object(object)
+    }
+}
+
+fn param_to_json(value: &ParamValue) -> Json {
+    match value {
+        ParamValue::Single(value) => Json::String(value.clone()),
+        ParamValue::Many(values) => Json::Array(values.iter().cloned().map(Json::String).collect()),
+        ParamValue::Nested(params) => params.to_json(),
+    }
+}
+
+fn value_to_param(value: &Json) -> ParamValue {
+    match value {
+        Json::String(text) => ParamValue::Single(text.clone()),
+        Json::Number(number) => ParamValue::Single(number.to_string()),
+        Json::Bool(flag) => ParamValue::Single(if *flag { "true" } else { "false" }.to_string()),
+        Json::Null => ParamValue::Single(String::new()),
+        Json::Array(items) => {
+            // Arrays of scalars become `Many`; arrays of objects keep their
+            // positional index so `items[0][name]` still resolves.
+            if items
+                .iter()
+                .all(|item| !item.is_object() && !item.is_array())
+            {
+                ParamValue::Many(
+                    items
+                        .iter()
+                        .map(|item| match item {
+                            Json::String(text) => text.clone(),
+                            other => other.to_string(),
+                        })
+                        .collect(),
+                )
+            } else {
+                let mut nested = Params::new();
+                for (index, item) in items.iter().enumerate() {
+                    nested.map.insert(index.to_string(), value_to_param(item));
+                }
+                ParamValue::Nested(nested)
+            }
+        }
+        Json::Object(object) => ParamValue::Nested(Params {
+            map: object
+                .iter()
+                .map(|(key, value)| (key.clone(), value_to_param(value)))
+                .collect(),
+        }),
+    }
+}
+
+fn decode(raw: &str) -> String {
+    let plus_decoded = if raw.contains('+') {
+        raw.replace('+', " ")
+    } else {
+        raw.to_string()
+    };
+    percent_decode_str(&plus_decoded)
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
+/// Split `post[title]` into `["post", "title"]`, and `tags[]` into
+/// `["tags", ""]` where the empty tail means "append to the list".
+fn key_path(key: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    match key.find('[') {
+        None => parts.push(key.to_string()),
+        Some(index) => {
+            if index > 0 {
+                parts.push(key[..index].to_string());
+            }
+            let mut rest = &key[index..];
+            while rest.starts_with('[') {
+                match rest.find(']') {
+                    Some(end) => {
+                        parts.push(rest[1..end].to_string());
+                        rest = &rest[end + 1..];
+                        if rest.is_empty() {
+                            break;
+                        }
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+    parts
+}
+
+fn insert_path(map: &mut BTreeMap<String, ParamValue>, path: &[String], value: String) {
+    let Some(head) = path.first() else {
+        return;
+    };
+    if path.len() == 1 {
+        // A repeated top-level key (`tag=a&tag=b`) becomes a list, the way
+        // Rack collects them.
+        match map.remove(head) {
+            Some(ParamValue::Many(mut values)) => {
+                values.push(value);
+                map.insert(head.clone(), ParamValue::Many(values));
+            }
+            Some(ParamValue::Single(first)) => {
+                map.insert(head.clone(), ParamValue::Many(vec![first, value]));
+            }
+            _ => {
+                map.insert(head.clone(), ParamValue::Single(value));
+            }
+        }
+        return;
+    }
+
+    // `tags[]=a` — the empty final segment means "append".
+    if path.len() == 2 && path[1].is_empty() {
+        match map
+            .entry(head.clone())
+            .or_insert_with(|| ParamValue::Many(Vec::new()))
+        {
+            ParamValue::Many(values) => values.push(value),
+            slot => *slot = ParamValue::Many(vec![value]),
+        }
+        return;
+    }
+
+    let entry = map
+        .entry(head.clone())
+        .or_insert_with(|| ParamValue::Nested(Params::new()));
+    if !matches!(entry, ParamValue::Nested(_)) {
+        *entry = ParamValue::Nested(Params::new());
+    }
+    if let ParamValue::Nested(inner) = entry {
+        insert_path(&mut inner.map, &path[1..], value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_flat_query_strings() {
+        let params = Params::parse_query("page=2&q=rust%20web");
+        assert_eq!(params.str("page"), Some("2"));
+        assert_eq!(params.str("q"), Some("rust web"));
+        assert_eq!(params.i64("page").unwrap(), 2);
+        assert_eq!(params.i64_or("missing", 7), 7);
+    }
+
+    #[test]
+    fn decodes_plus_as_space() {
+        let params = Params::parse_query("q=hello+world");
+        assert_eq!(params.str("q"), Some("hello world"));
+    }
+
+    #[test]
+    fn builds_nested_objects() {
+        let params =
+            Params::parse_query("post[title]=Hello&post[body]=World&post[author][name]=Ada");
+        let post = params.require("post").unwrap();
+        assert_eq!(post.str("title"), Some("Hello"));
+        assert_eq!(post.str("body"), Some("World"));
+        assert_eq!(post.dig(&["author", "name"]), Some("Ada"));
+    }
+
+    #[test]
+    fn builds_lists_from_brackets() {
+        let params = Params::parse_query("post[tags][]=rust&post[tags][]=web");
+        let tags = params.require("post").unwrap().strings("tags");
+        assert_eq!(tags, vec!["rust", "web"]);
+    }
+
+    #[test]
+    fn repeated_top_level_keys_become_a_list() {
+        let params = Params::parse_query("tag=a&tag=b&tag=c");
+        assert_eq!(params.strings("tag"), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn merges_body_over_query() {
+        let request = Request::post("/posts?title=query&page=2").form("title=body&body=text");
+        let params = Params::from_request(&request).unwrap();
+        assert_eq!(params.str("title"), Some("body"));
+        assert_eq!(params.str("body"), Some("text"));
+        assert_eq!(params.str("page"), Some("2"));
+    }
+
+    #[test]
+    fn merges_json_bodies() {
+        let request = Request::post("/posts")
+            .json(r#"{"post":{"title":"Hi","tags":["a"]},"published":true}"#);
+        let params = Params::from_request(&request).unwrap();
+        assert_eq!(params.dig(&["post", "title"]), Some("Hi"));
+        assert_eq!(params.require("post").unwrap().strings("tags"), vec!["a"]);
+        assert!(params.bool("published"));
+    }
+
+    #[test]
+    fn rejects_malformed_json() {
+        let request = Request::post("/posts").json("{not json");
+        let error = Params::from_request(&request).unwrap_err();
+        assert_eq!(error.status(), crate::http::Status::BAD_REQUEST);
+    }
+
+    #[test]
+    fn strong_parameters_drop_everything_else() {
+        let params = Params::parse_query("post[title]=Hi&post[admin]=true&post[body]=Text");
+        let post = params.require("post").unwrap();
+        let permitted = post.permit(&["title", "body"]);
+        assert_eq!(permitted.str("title"), Some("Hi"));
+        assert_eq!(permitted.str("body"), Some("Text"));
+        assert!(!permitted.contains("admin"));
+        assert_eq!(permitted.len(), 2);
+    }
+
+    #[test]
+    fn except_removes_named_keys() {
+        let params = Params::from_pairs([("a", "1"), ("b", "2"), ("c", "3")]);
+        let filtered = params.except(&["b"]);
+        assert_eq!(filtered.len(), 2);
+        assert!(!filtered.contains("b"));
+    }
+
+    #[test]
+    fn checkbox_semantics() {
+        let params = Params::parse_query("published=1&draft=0");
+        assert!(params.bool("published"));
+        assert!(params.bool_field("published"));
+        assert!(!params.bool("draft"));
+        assert!(!params.bool_field("missing"));
+    }
+
+    #[test]
+    fn deep_merge_combines_nested_and_concatenates_lists() {
+        let mut left = Params::parse_query("post[title]=old&post[tags][]=a");
+        let right = Params::parse_query("post[title]=new&post[tags][]=b");
+        left.deep_merge(right);
+        let post = left.require("post").unwrap();
+        assert_eq!(post.str("title"), Some("new"));
+        assert_eq!(post.strings("tags"), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn required_values_error_when_missing() {
+        let params = Params::new();
+        assert!(params.require_str("id").is_err());
+        assert!(params.require("post").is_err());
+        let params = Params::parse_query("id=abc");
+        assert!(params.i64("id").is_err());
+    }
+
+    #[test]
+    fn json_round_trip() {
+        let params = Params::parse_query("post[title]=Hi&tags[]=a&tags[]=b");
+        let json = params.to_json();
+        assert_eq!(json["post"]["title"], "Hi");
+        assert_eq!(json["tags"][0], "a");
+        let back = Params::from_json(&json);
+        assert_eq!(back.dig(&["post", "title"]), Some("Hi"));
+        assert_eq!(back.strings("tags"), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn malformed_brackets_do_not_panic() {
+        for query in ["a[", "a[]", "[]=x", "a[b", "=v", "a[b][c", ""] {
+            let params = Params::parse_query(query);
+            let _ = params.to_json();
+        }
+    }
+}

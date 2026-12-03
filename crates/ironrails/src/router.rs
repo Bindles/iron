@@ -1,0 +1,934 @@
+//! Routing, in the `config/routes.rb` sense.
+//!
+//! ```ignore
+//! let mut app = Application::new("blog");
+//! app.routes().resources::<PostsController>("posts");
+//! ```
+//!
+//! `resources` expands to the seven RESTful routes Rails generates:
+//!
+//! | Helper | Method | Path | Action |
+//! |---|---|---|---|
+//! | `posts` | GET | `/posts` | `index` |
+//! | `new_post` | GET | `/posts/new` | `new` |
+//! | — | POST | `/posts` | `create` |
+//! | `post` | GET | `/posts/:id` | `show` |
+//! | `edit_post` | GET | `/posts/:id/edit` | `edit` |
+//! | — | PATCH/PUT | `/posts/:id` | `update` |
+//! | — | DELETE | `/posts/:id` | `destroy` |
+//!
+//! Patterns use the Rails `:id` syntax. They are translated to axum's `{id}`
+//! syntax when the server is built, so matching (including axum's
+//! static-beats-dynamic priority) is axum's, not a reimplementation.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use serde_json::Value as Json;
+
+use crate::controller::{dispatch, Context, Controller};
+use crate::error::{Error, Result};
+use crate::http::{Method, Response};
+use crate::inflect;
+use crate::params::Params;
+
+/// The seven RESTful actions, in the order Rails declares them.
+const RESTFUL_ACTIONS: [&str; 7] = [
+    "index", "new", "create", "show", "edit", "update", "destroy",
+];
+
+/// A boxed future returned by a controller factory.
+pub type HandlerFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response>> + Send>>;
+
+/// Dispatches a request to one controller.
+pub type Handler = Arc<dyn Fn(Context) -> HandlerFuture + Send + Sync>;
+
+/// One entry in the route table.
+#[derive(Clone)]
+pub struct Route {
+    pub method: Method,
+    /// Rails-style pattern, e.g. `/posts/:id`.
+    pub pattern: String,
+    /// Resource/controller name, which is also the view directory.
+    pub controller: String,
+    /// Action name as written in the route (`new`, `index`, ...).
+    pub action: String,
+    /// Named helper for this route, if it has one.
+    pub helper: Option<String>,
+    /// The same pattern in axum syntax, `/posts/{id}`.
+    pub axum_pattern: String,
+}
+
+impl std::fmt::Debug for Route {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Route")
+            .field("method", &self.method.as_str())
+            .field("pattern", &self.pattern)
+            .field("controller", &self.controller)
+            .field("action", &self.action)
+            .field("helper", &self.helper)
+            .finish()
+    }
+}
+
+impl Route {
+    /// The controller class name, for logs and error pages.
+    pub fn controller_class(&self) -> String {
+        inflect::controller_struct_name(&self.controller)
+    }
+}
+
+/// Replace `:name` segments with axum's `{name}` syntax.
+pub fn to_axum_pattern(pattern: &str) -> String {
+    pattern
+        .split('/')
+        .map(|segment| match segment.strip_prefix(':') {
+            Some(name) => format!("{{{name}}}"),
+            None => segment.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Fill `:name` segments from params, or return `None` if one is missing.
+pub fn fill_pattern(pattern: &str, params: &Params) -> Option<String> {
+    let mut parts = Vec::new();
+    for segment in pattern.split('/') {
+        match segment.strip_prefix(':') {
+            Some(name) => {
+                let value = params.str(name)?;
+                if value.is_empty() {
+                    return None;
+                }
+                parts.push(value.to_string());
+            }
+            None => parts.push(segment.to_string()),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// The route table after the DSL has run: what the server and views read.
+#[derive(Debug, Clone, Default)]
+pub struct RouteTable {
+    routes: Vec<Route>,
+    helpers: BTreeMap<String, String>,
+}
+
+impl RouteTable {
+    pub fn new() -> RouteTable {
+        RouteTable::default()
+    }
+
+    pub fn routes(&self) -> &[Route] {
+        &self.routes
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.routes.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.routes.len()
+    }
+
+    /// The pattern registered for a helper name.
+    pub fn pattern(&self, helper: &str) -> Option<&str> {
+        self.helpers.get(helper).map(|pattern| pattern.as_str())
+    }
+
+    pub fn helper_names(&self) -> impl Iterator<Item = &str> {
+        self.helpers.keys().map(|name| name.as_str())
+    }
+
+    /// A helper's path. Errors when the route needs parameters.
+    pub fn path(&self, helper: &str) -> Result<String> {
+        let pattern = self
+            .pattern(helper)
+            .ok_or_else(|| Error::internal(format!("unknown route helper `{helper}`")))?;
+        if pattern.contains(':') {
+            return Err(Error::internal(format!(
+                "route helper `{helper}` needs parameters; use path_with"
+            )));
+        }
+        Ok(pattern.to_string())
+    }
+
+    /// A helper's path with its parameters filled in.
+    pub fn path_with(&self, helper: &str, parameters: &[(&str, &str)]) -> Result<String> {
+        let pattern = self
+            .pattern(helper)
+            .ok_or_else(|| Error::internal(format!("unknown route helper `{helper}`")))?;
+        let mut params = Params::new();
+        for (name, value) in parameters {
+            params.set(*name, *value);
+        }
+        fill_pattern(pattern, &params).ok_or_else(|| {
+            Error::internal(format!("route helper `{helper}` is missing parameters"))
+        })
+    }
+
+    /// `post_path(3)` — the single-parameter helper shortcut.
+    pub fn path_for(&self, helper: &str, id: i64) -> Result<String> {
+        self.path_with(helper, &[("id", &id.to_string())])
+    }
+
+    /// Every helper that can be resolved with the current request's params.
+    ///
+    /// Controllers expose this to templates as `urls`, which is how
+    /// `<%= urls.posts %>` and `<%= urls.post %>` work.
+    pub fn url_map(&self, params: &Params) -> Json {
+        let mut object = serde_json::Map::new();
+        for (helper, pattern) in &self.helpers {
+            if let Some(path) = fill_pattern(pattern, params) {
+                object.insert(helper.clone(), Json::String(path));
+            }
+        }
+        Json::Object(object)
+    }
+
+    /// `(helper, method, pattern)` for `rails routes`-style output.
+    pub fn listing(&self) -> Vec<(String, String, String)> {
+        self.routes
+            .iter()
+            .map(|route| {
+                (
+                    route.helper.clone().unwrap_or_default(),
+                    route.method.as_str().to_string(),
+                    route.pattern.clone(),
+                )
+            })
+            .collect()
+    }
+}
+
+/// The routing DSL.
+#[derive(Default)]
+pub struct Router {
+    table: RouteTable,
+    handlers: BTreeMap<String, Handler>,
+    /// Path segments from every enclosing `scope` or `namespace`, outermost
+    /// first; `register` puts them in front of each pattern.
+    path_prefixes: Vec<String>,
+    /// Namespace names, outermost first. They prefix helper names and the
+    /// controller name, which is what sends `/admin/posts` to
+    /// `views/admin/posts/*`.
+    namespaces: Vec<String>,
+}
+
+impl std::fmt::Debug for Router {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Router")
+            .field("routes", &self.table.routes.len())
+            .finish()
+    }
+}
+
+impl Router {
+    pub fn new() -> Router {
+        Router::default()
+    }
+
+    pub fn table(&self) -> RouteTable {
+        self.table.clone()
+    }
+
+    pub fn handler(&self, controller: &str) -> Option<Handler> {
+        self.handlers.get(controller).cloned()
+    }
+
+    pub fn routes(&self) -> &[Route] {
+        self.table.routes()
+    }
+
+    /// `scope "/api" do ... end`
+    ///
+    /// Every route registered inside `body` gets the path in front of it.
+    /// Helpers and the controller (which decides the view directory) do not
+    /// change: `/api/posts` still renders `views/posts/*`, exactly as Rails'
+    /// `scope` does.
+    ///
+    /// ```ignore
+    /// app.routes().scope("/api", |routes| {
+    ///     routes.resources::<PostsController>("posts");
+    /// });
+    /// ```
+    pub fn scope<F>(&mut self, path: &str, body: F) -> &mut Self
+    where
+        F: FnOnce(&mut Router),
+    {
+        let segments = segments(path);
+        let pushed = segments.len();
+        self.path_prefixes.extend(segments);
+        body(self);
+        self.path_prefixes
+            .truncate(self.path_prefixes.len() - pushed);
+        self
+    }
+
+    /// `namespace :admin do ... end`
+    ///
+    /// A scope that also prefixes helpers and the controller name:
+    /// `admin/posts` renders `views/admin/posts/*`, its handler is keyed by
+    /// `admin/posts`, and the helpers are `admin_posts`, `new_admin_post`
+    /// and `admin_post`.
+    ///
+    /// ```ignore
+    /// app.routes().namespace("admin", |routes| {
+    ///     routes.resources::<PostsController>("posts");
+    /// });
+    /// ```
+    pub fn namespace<F>(&mut self, name: &str, body: F) -> &mut Self
+    where
+        F: FnOnce(&mut Router),
+    {
+        let segments = segments(name);
+        let pushed = segments.len();
+        self.path_prefixes.extend(segments.iter().cloned());
+        self.namespaces.extend(segments);
+        body(self);
+        self.path_prefixes
+            .truncate(self.path_prefixes.len() - pushed);
+        self.namespaces.truncate(self.namespaces.len() - pushed);
+        self
+    }
+
+    /// `root to: "home#index"`
+    pub fn root<C: Controller>(&mut self, action: &str) -> &mut Self {
+        let name = C::controller_name();
+        self.register::<C>(Method::Get, "/", action, None, &name)
+    }
+
+    pub fn get<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
+        let name = C::controller_name();
+        self.register::<C>(Method::Get, path, action, None, &name)
+    }
+
+    pub fn post<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
+        let name = C::controller_name();
+        self.register::<C>(Method::Post, path, action, None, &name)
+    }
+
+    pub fn put<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
+        let name = C::controller_name();
+        self.register::<C>(Method::Put, path, action, None, &name)
+    }
+
+    pub fn patch<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
+        let name = C::controller_name();
+        self.register::<C>(Method::Patch, path, action, None, &name)
+    }
+
+    pub fn delete<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
+        let name = C::controller_name();
+        self.register::<C>(Method::Delete, path, action, None, &name)
+    }
+
+    /// A route with a named helper, e.g. `get_named("/health", "status", "health")`.
+    pub fn get_named<C: Controller>(
+        &mut self,
+        path: &str,
+        action: &str,
+        helper: &str,
+    ) -> &mut Self {
+        let name = C::controller_name();
+        let helper = self.route_name(None, helper);
+        self.register::<C>(Method::Get, path, action, Some(&helper), &name)
+    }
+
+    /// The seven RESTful routes for one resource.
+    ///
+    /// Helpers are composed the Rails way: `posts`, `new_post`, `edit_post`
+    /// and `post`, with any enclosing namespace in front of the resource part
+    /// (`new_admin_post`). The controller carries the namespace too
+    /// (`admin/posts`), which is what decides the view directory.
+    pub fn resources<C: Controller>(&mut self, name: &str) -> &mut Self {
+        self.resources_actions::<C>(name, &RESTFUL_ACTIONS)
+    }
+
+    /// `resources :posts, only: [:index, :show]`
+    ///
+    /// Panics, like Rails' `ArgumentError`, when a name is not one of
+    /// `index`, `new`, `create`, `show`, `edit`, `update` or `destroy` — a
+    /// typo must not quietly produce a route that never matches.
+    pub fn resources_only<C: Controller>(&mut self, name: &str, only: &[&str]) -> &mut Self {
+        check_actions(name, only);
+        let actions: Vec<&str> = RESTFUL_ACTIONS
+            .iter()
+            .copied()
+            .filter(|action| only.contains(action))
+            .collect();
+        self.resources_actions::<C>(name, &actions)
+    }
+
+    /// `resources :posts, except: [:destroy]`
+    ///
+    /// The `destroy` route and its `_method` override go together, exactly as
+    /// they do in `resources`.
+    pub fn resources_except<C: Controller>(&mut self, name: &str, except: &[&str]) -> &mut Self {
+        check_actions(name, except);
+        let actions: Vec<&str> = RESTFUL_ACTIONS
+            .iter()
+            .copied()
+            .filter(|action| !except.contains(action))
+            .collect();
+        self.resources_actions::<C>(name, &actions)
+    }
+
+    /// The RESTful routes, filtered to `actions`.
+    /// A helper name: `[{action}_][{namespace}_]{name}`, so `new_admin_post`
+    /// and `preview_admin_post` come out the way Rails composes them.
+    fn route_name(&self, action: Option<&str>, name: &str) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        if let Some(action) = action {
+            parts.push(action);
+        }
+        parts.extend(self.namespaces.iter().map(String::as_str));
+        parts.push(name);
+        parts.join("_")
+    }
+
+    fn resources_actions<C: Controller>(&mut self, name: &str, actions: &[&str]) -> &mut Self {
+        let base = format!("/{}", name.trim_matches('/'));
+        let member = format!("{base}/:id");
+        let singular = inflect::singularize_last(name);
+        let includes = |action: &str| actions.contains(&action);
+
+        if includes("index") {
+            let helper = self.route_name(None, name);
+            self.register::<C>(Method::Get, &base, "index", Some(&helper), name);
+        }
+        if includes("new") {
+            let helper = self.route_name(Some("new"), &singular);
+            self.register::<C>(
+                Method::Get,
+                &format!("{base}/new"),
+                "new",
+                Some(&helper),
+                name,
+            );
+        }
+        if includes("create") {
+            self.register::<C>(Method::Post, &base, "create", None, name);
+        }
+        if includes("show") {
+            let helper = self.route_name(None, &singular);
+            self.register::<C>(Method::Get, &member, "show", Some(&helper), name);
+        }
+        if includes("edit") {
+            let helper = self.route_name(Some("edit"), &singular);
+            self.register::<C>(
+                Method::Get,
+                &format!("{member}/edit"),
+                "edit",
+                Some(&helper),
+                name,
+            );
+        }
+        if includes("update") {
+            self.register::<C>(Method::Patch, &member, "update", None, name);
+            self.register::<C>(Method::Put, &member, "update", None, name);
+        }
+        if includes("destroy") {
+            self.register::<C>(Method::Delete, &member, "destroy", None, name);
+        }
+        // HTML forms cannot send PUT/PATCH/DELETE. They POST to the member
+        // path with a hidden `_method` field, which the request pipeline
+        // applies before dispatch (Rack::MethodOverride, in Rust).
+        if includes("update") || includes("destroy") {
+            self.register::<C>(Method::Post, &member, "__method_override", None, name);
+        }
+        self
+    }
+
+    /// `get :preview, on: :member` — GET `/{resource}/:id/{path}`.
+    ///
+    /// The helper is `{path}_{singular}` (`preview_post`), and inside a
+    /// namespace the namespace goes in front of the resource part
+    /// (`preview_admin_post`), as Rails' guides describe.
+    pub fn member_route<C: Controller>(
+        &mut self,
+        resource: &str,
+        path: &str,
+        action: &str,
+    ) -> &mut Self {
+        let resource = resource.trim_matches('/');
+        let singular = inflect::singularize_last(resource);
+        let helper = self.route_name(Some(action), &singular);
+        self.register::<C>(
+            Method::Get,
+            &format!("/{resource}/:id/{}", path.trim_matches('/')),
+            action,
+            Some(&helper),
+            resource,
+        )
+    }
+
+    /// `get :search, on: :collection` — GET `/{resource}/{path}`.
+    ///
+    /// The helper is `{path}_{resource}` (`search_posts`).
+    pub fn collection_route<C: Controller>(
+        &mut self,
+        resource: &str,
+        path: &str,
+        action: &str,
+    ) -> &mut Self {
+        let resource = resource.trim_matches('/');
+        let helper = self.route_name(Some(action), resource);
+        self.register::<C>(
+            Method::Get,
+            &format!("/{resource}/{}", path.trim_matches('/')),
+            action,
+            Some(&helper),
+            resource,
+        )
+    }
+
+    /// `resources :posts do resources :comments end`
+    ///
+    /// Produces `/posts/:post_id/comments` and friends, with helpers such as
+    /// `post_comments` and `post_comment`.
+    pub fn nested_resources<C: Controller>(&mut self, parent: &str, name: &str) -> &mut Self {
+        let parent_singular = inflect::singularize_last(parent);
+        let foreign_key = format!("{parent_singular}_id");
+        let base = format!("/{}/:{}", parent.trim_matches('/'), foreign_key);
+        let collection = format!("{base}/{name}");
+        let member = format!("{collection}/:id");
+        let singular = inflect::singularize_last(name);
+        let prefix = format!("{parent_singular}_{name}");
+        let index_helper = self.route_name(None, &prefix);
+        let new_helper = self.route_name(Some("new"), &format!("{parent_singular}_{singular}"));
+        let show_helper = self.route_name(None, &format!("{parent_singular}_{singular}"));
+        let edit_helper = self.route_name(Some("edit"), &format!("{parent_singular}_{singular}"));
+
+        self.register::<C>(Method::Get, &collection, "index", Some(&index_helper), name);
+        self.register::<C>(
+            Method::Get,
+            &format!("{collection}/new"),
+            "new",
+            Some(&new_helper),
+            name,
+        );
+        self.register::<C>(Method::Post, &collection, "create", None, name);
+        self.register::<C>(Method::Get, &member, "show", Some(&show_helper), name);
+        self.register::<C>(
+            Method::Get,
+            &format!("{member}/edit"),
+            "edit",
+            Some(&edit_helper),
+            name,
+        );
+        self.register::<C>(Method::Patch, &member, "update", None, name);
+        self.register::<C>(Method::Put, &member, "update", None, name);
+        self.register::<C>(Method::Delete, &member, "destroy", None, name);
+        self.register::<C>(Method::Post, &member, "__method_override", None, name);
+        self
+    }
+
+    /// A simple redirect, without a controller.
+    ///
+    /// Like every other registration it lives inside the enclosing `scope` or
+    /// `namespace`: `redirect("/old", "/new")` inside `namespace("admin")`
+    /// answers at `/admin/old`.
+    pub fn redirect(&mut self, from: &str, to: &str) -> &mut Self {
+        let target = to.to_string();
+        let pattern = normalize_pattern(from);
+        let pattern = if self.path_prefixes.is_empty() {
+            pattern
+        } else {
+            format!("/{}{}", self.path_prefixes.join("/"), pattern)
+        };
+        let key = format!("__redirect:{pattern}");
+        self.handlers.insert(
+            key.clone(),
+            Arc::new(move |_context: Context| {
+                let target = target.clone();
+                Box::pin(async move { Ok(Response::redirect(target)) })
+            }),
+        );
+        self.table.routes.push(Route {
+            method: Method::Get,
+            axum_pattern: to_axum_pattern(&pattern),
+            pattern,
+            controller: key,
+            action: "redirect".to_string(),
+            helper: None,
+        });
+        self
+    }
+
+    /// Register one route.
+    ///
+    /// `controller` is the *resource* name, not the Rust type name: it decides
+    /// the view directory, the log label and the error page. That is what makes
+    /// `resources::<PostsController>("articles")` render `views/articles/*`
+    /// instead of quietly serving the wrong templates.
+    fn register<C: Controller>(
+        &mut self,
+        method: Method,
+        pattern: &str,
+        action: &str,
+        helper: Option<&str>,
+        controller: &str,
+    ) -> &mut Self {
+        let pattern = normalize_pattern(pattern);
+        let pattern = if self.path_prefixes.is_empty() {
+            pattern
+        } else {
+            format!("/{}{}", self.path_prefixes.join("/"), pattern)
+        };
+        let controller = if self.namespaces.is_empty() {
+            controller.to_string()
+        } else {
+            format!("{}/{}", self.namespaces.join("/"), controller)
+        };
+
+        // A method and a pattern may only be registered once: axum panics on
+        // an overlapping route, and by then the message no longer says which
+        // resource produced it.
+        if self
+            .table
+            .routes
+            .iter()
+            .any(|route| route.method == method && route.pattern == pattern)
+        {
+            panic!(
+                "duplicate route: {} {} (controller `{controller}`); a method and path may be \
+                 registered once",
+                method.as_str(),
+                pattern
+            );
+        }
+
+        self.handlers.insert(
+            controller.clone(),
+            Arc::new(move |context: Context| Box::pin(dispatch::<C>(context))),
+        );
+
+        self.table.routes.push(Route {
+            method,
+            axum_pattern: to_axum_pattern(&pattern),
+            pattern: pattern.clone(),
+            controller,
+            action: action.to_string(),
+            helper: helper.map(|name| name.to_string()),
+        });
+        if let Some(helper) = helper {
+            self.table.helpers.insert(helper.to_string(), pattern);
+        }
+        self
+    }
+}
+
+/// The non-empty segments of a scope or namespace path.
+fn segments(path: &str) -> Vec<String> {
+    path.split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| segment.to_string())
+        .collect()
+}
+
+/// A typo in `only`/`except` panics, like Rails' `ArgumentError`, instead of
+/// quietly producing a route that never matches.
+fn check_actions(name: &str, actions: &[&str]) {
+    for action in actions {
+        assert!(
+            RESTFUL_ACTIONS.contains(action),
+            "`{action}` is not a RESTful action for `{name}`; use one of \
+             index, new, create, show, edit, update or destroy"
+        );
+    }
+}
+
+fn normalize_pattern(pattern: &str) -> String {
+    let trimmed = pattern.trim();
+    let with_root = if trimmed.starts_with('/') {
+        trimmed.to_string()
+    } else {
+        format!("/{trimmed}")
+    };
+    if with_root.len() > 1 && with_root.ends_with('/') {
+        with_root[..with_root.len() - 1].to_string()
+    } else {
+        with_root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+
+    struct Posts;
+
+    #[async_trait]
+    impl Controller for Posts {
+        fn new(_context: Context) -> Self {
+            Posts
+        }
+        fn context(&self) -> &Context {
+            unimplemented!()
+        }
+        fn context_mut(&mut self) -> &mut Context {
+            unimplemented!()
+        }
+        async fn index(&mut self) -> Result<Response> {
+            Ok(Response::text("index"))
+        }
+    }
+
+    fn router() -> Router {
+        let mut router = Router::new();
+        router.resources::<Posts>("posts");
+        router
+    }
+
+    #[test]
+    fn resources_expands_to_seven_actions() {
+        let table = router().table();
+        let listing = table.listing();
+        let paths: Vec<(String, String, String)> = listing;
+        assert!(paths.contains(&("posts".into(), "GET".into(), "/posts".into())));
+        assert!(paths.contains(&("new_post".into(), "GET".into(), "/posts/new".into())));
+        assert!(paths.contains(&("post".into(), "GET".into(), "/posts/:id".into())));
+        assert!(paths.contains(&("edit_post".into(), "GET".into(), "/posts/:id/edit".into())));
+        assert!(paths.contains(&(String::new(), "POST".into(), "/posts".into())));
+        assert!(paths.contains(&(String::new(), "PATCH".into(), "/posts/:id".into())));
+        assert!(paths.contains(&(String::new(), "PUT".into(), "/posts/:id".into())));
+        assert!(paths.contains(&(String::new(), "DELETE".into(), "/posts/:id".into())));
+        // POST on the member path carries `_method` for HTML forms.
+        assert!(paths.contains(&(String::new(), "POST".into(), "/posts/:id".into())));
+        assert_eq!(table.len(), 9);
+    }
+
+    #[test]
+    fn patterns_convert_to_axum_syntax() {
+        assert_eq!(to_axum_pattern("/posts/:id"), "/posts/{id}");
+        assert_eq!(
+            to_axum_pattern("/posts/:post_id/comments/:id"),
+            "/posts/{post_id}/comments/{id}"
+        );
+        assert_eq!(to_axum_pattern("/about"), "/about");
+    }
+
+    #[test]
+    fn helpers_build_paths() {
+        let table = router().table();
+        assert_eq!(table.path("posts").unwrap(), "/posts");
+        assert_eq!(table.path("new_post").unwrap(), "/posts/new");
+        assert_eq!(table.path_for("post", 7).unwrap(), "/posts/7");
+        assert_eq!(table.path_for("edit_post", 7).unwrap(), "/posts/7/edit");
+        assert!(table.path("post").is_err());
+        assert!(table.path("nope").is_err());
+    }
+
+    #[test]
+    fn url_map_fills_what_it_can() {
+        let table = router().table();
+        let params = Params::parse_query("id=3");
+        let urls = table.url_map(&params);
+        assert_eq!(urls["post"], "/posts/3");
+        assert_eq!(urls["edit_post"], "/posts/3/edit");
+        assert_eq!(urls["posts"], "/posts");
+        assert_eq!(urls["new_post"], "/posts/new");
+
+        let empty = table.url_map(&Params::new());
+        assert_eq!(empty["posts"], "/posts");
+        assert!(empty.get("post").is_none());
+    }
+
+    #[test]
+    fn nested_resources_use_the_foreign_key() {
+        let mut router = Router::new();
+        router.nested_resources::<Posts>("posts", "comments");
+        let table = router.table();
+        let routes = table.routes();
+        assert!(routes
+            .iter()
+            .any(|route| route.pattern == "/posts/:post_id/comments"));
+        assert!(table.helper_names().any(|name| name == "post_comments"));
+        assert!(table.helper_names().any(|name| name == "new_post_comment"));
+        assert_eq!(
+            table
+                .path_with("post_comments", &[("post_id", "4")])
+                .unwrap(),
+            "/posts/4/comments"
+        );
+    }
+
+    #[test]
+    fn handlers_are_registered_per_controller() {
+        let router = router();
+        assert!(router.handler("posts").is_some());
+        assert!(router.handler("comments").is_none());
+    }
+
+    #[test]
+    fn redirect_routes_have_a_handler() {
+        let mut router = Router::new();
+        router.redirect("/old", "/new");
+        let table = router.table();
+        assert_eq!(table.routes()[0].pattern, "/old");
+        assert!(router.handler("__redirect:/old").is_some());
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate route")]
+    fn the_same_method_and_path_may_only_be_registered_once() {
+        let mut router = Router::new();
+        router.resources::<Posts>("posts");
+        // `resources` already registered the POST member route for `_method`.
+        router.post::<Posts>("/posts/:id", "update");
+    }
+
+    #[test]
+    fn a_redirect_inside_a_scope_keeps_the_prefix() {
+        let mut router = Router::new();
+        router.namespace("admin", |router| {
+            router.redirect("/old", "/new");
+        });
+        let table = router.table();
+        assert_eq!(table.routes()[0].pattern, "/admin/old");
+        assert!(table.routes()[0].helper.is_none());
+        assert!(router.handler("__redirect:/admin/old").is_some());
+    }
+
+    #[test]
+    fn patterns_are_normalized() {
+        let mut router = Router::new();
+        router.get::<Posts>("posts/", "index");
+        assert_eq!(router.table().routes()[0].pattern, "/posts");
+    }
+
+    #[test]
+    fn scope_prefixes_paths_but_not_helper_names() {
+        let mut router = Router::new();
+        router.scope("/api", |router| {
+            router.resources::<Posts>("posts");
+        });
+        let table = router.table();
+        // The helper is still `posts_path`, but it points inside the scope.
+        assert_eq!(table.path("posts").unwrap(), "/api/posts");
+        assert_eq!(table.path("new_post").unwrap(), "/api/posts/new");
+        assert!(table.pattern("api_posts").is_none());
+        assert!(table
+            .routes()
+            .iter()
+            .all(|route| route.controller == "posts"));
+    }
+
+    #[test]
+    fn namespace_prefixes_paths_helpers_and_controllers() {
+        let mut router = Router::new();
+        router.namespace("admin", |router| {
+            router.resources::<Posts>("posts");
+        });
+        let table = router.table();
+        assert_eq!(table.path("admin_posts").unwrap(), "/admin/posts");
+        assert_eq!(table.path("new_admin_post").unwrap(), "/admin/posts/new");
+        assert_eq!(table.path_for("admin_post", 4).unwrap(), "/admin/posts/4");
+        assert_eq!(
+            table.path_for("edit_admin_post", 4).unwrap(),
+            "/admin/posts/4/edit"
+        );
+        assert!(router.handler("admin/posts").is_some());
+        assert!(router.handler("posts").is_none());
+        assert!(table
+            .routes()
+            .iter()
+            .all(|route| route.controller == "admin/posts"));
+    }
+
+    #[test]
+    fn nested_scopes_stack_their_prefixes() {
+        let mut router = Router::new();
+        router.namespace("admin", |router| {
+            router.scope("/v1", |router| {
+                router.resources::<Posts>("posts");
+            });
+        });
+        assert_eq!(
+            router.table().path("admin_posts").unwrap(),
+            "/admin/v1/posts"
+        );
+    }
+
+    #[test]
+    fn resources_only_registers_the_named_actions() {
+        let mut router = Router::new();
+        router.resources_only::<Posts>("posts", &["index", "show"]);
+        let table = router.table();
+        assert_eq!(table.len(), 2);
+        assert_eq!(table.path("posts").unwrap(), "/posts");
+        assert_eq!(table.path_for("post", 2).unwrap(), "/posts/2");
+        assert!(table.path("new_post").is_err());
+    }
+
+    #[test]
+    fn resources_except_drops_the_named_actions() {
+        let mut router = Router::new();
+        router.resources_except::<Posts>("posts", &["update", "destroy"]);
+        let table = router.table();
+        assert_eq!(table.len(), 5);
+        assert!(table
+            .routes()
+            .iter()
+            .all(|route| route.action != "update" && route.action != "destroy"));
+        // Without update or destroy there is no `_method` override either.
+        assert!(table
+            .routes()
+            .iter()
+            .all(|route| route.action != "__method_override"));
+    }
+
+    #[test]
+    #[should_panic(expected = "not a RESTful action")]
+    fn resources_only_rejects_an_unknown_action() {
+        Router::new().resources_only::<Posts>("posts", &["indx"]);
+    }
+
+    #[test]
+    fn member_and_collection_routes_build_their_paths() {
+        let mut router = Router::new();
+        router.resources::<Posts>("posts");
+        router.member_route::<Posts>("posts", "preview", "preview");
+        router.collection_route::<Posts>("posts", "search", "search");
+        let table = router.table();
+        assert_eq!(
+            table.path_for("preview_post", 3).unwrap(),
+            "/posts/3/preview"
+        );
+        assert_eq!(table.path("search_posts").unwrap(), "/posts/search");
+    }
+
+    #[test]
+    fn a_member_route_inside_a_namespace_carries_it() {
+        let mut router = Router::new();
+        router.namespace("admin", |router| {
+            router.member_route::<Posts>("posts", "preview", "preview");
+        });
+        assert_eq!(
+            router.table().path_for("preview_admin_post", 3).unwrap(),
+            "/admin/posts/3/preview"
+        );
+    }
+
+    #[test]
+    fn a_resource_may_live_under_a_different_path_than_its_controller() {
+        // `articles` in the URL must not silently render `views/posts/*`.
+        let mut router = Router::new();
+        router.resources::<Posts>("articles");
+        let table = router.table();
+        assert!(table
+            .routes()
+            .iter()
+            .all(|route| route.controller == "articles"));
+        assert!(router.handler("articles").is_some());
+        assert!(router.handler("posts").is_none());
+        assert!(table
+            .routes()
+            .iter()
+            .any(|route| route.pattern == "/articles/:id"));
+    }
+}

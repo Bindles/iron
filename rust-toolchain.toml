@@ -1,0 +1,7 @@
+# The channel and components every command in the README uses.
+#
+# On Windows without MSVC, also install the GNU host's linker — see the
+# Toolchain section of the README: `rustup` does not install `dlltool`.
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt"]

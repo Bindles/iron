@@ -1,0 +1,74 @@
+//! `config/routes.rb`, in Rust.
+//!
+//! ```ruby
+//! root "home#index"
+//! resources :posts do
+//!   resources :comments
+//! end
+//! ```
+
+use ironrails::prelude::*;
+
+use crate::controllers::{CommentsController, HomeController, PostsController};
+
+pub fn draw(app: &mut Application) {
+    app.routes().root::<HomeController>("index");
+    app.routes().resources::<PostsController>("posts");
+    app.routes()
+        .nested_resources::<CommentsController>("posts", "comments");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table() -> RouteTable {
+        let mut app = Application::new("blog");
+        draw(&mut app);
+        app.route_table()
+    }
+
+    #[test]
+    fn restful_post_routes_exist() {
+        let table = table();
+        let listing = table.listing();
+        for expected in [
+            ("posts", "GET", "/posts"),
+            ("new_post", "GET", "/posts/new"),
+            ("post", "GET", "/posts/:id"),
+            ("edit_post", "GET", "/posts/:id/edit"),
+        ] {
+            assert!(
+                listing.iter().any(|(helper, method, path)| {
+                    helper == expected.0 && method == expected.1 && path == expected.2
+                }),
+                "missing route {expected:?}"
+            );
+        }
+        assert_eq!(table.path_for("post", 3).unwrap(), "/posts/3");
+    }
+
+    #[test]
+    fn comments_are_nested_under_posts() {
+        let table = table();
+        assert_eq!(
+            table
+                .path_with("post_comments", &[("post_id", "7")])
+                .unwrap(),
+            "/posts/7/comments"
+        );
+        assert!(table
+            .routes()
+            .iter()
+            .any(|route| route.pattern == "/posts/:post_id/comments/:id"));
+    }
+
+    #[test]
+    fn root_is_the_home_page() {
+        let table = table();
+        assert!(table
+            .routes()
+            .iter()
+            .any(|route| route.pattern == "/" && route.action == "index"));
+    }
+}

@@ -1,0 +1,31 @@
+[package]
+name = "ironrails"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description.workspace = true
+
+[lib]
+name = "ironrails"
+path = "src/lib.rs"
+
+[dependencies]
+ironrails-derive = { path = "../ironrails-derive" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+percent-encoding.workspace = true
+# Already in the tree under axum; used for `FutureExt::catch_unwind`, so a
+# panic inside a transaction rolls back before it unwinds.
+futures-util = "0.3"
+uuid.workspace = true
+
+axum = { version = "0.8", features = ["http1", "tokio", "query"] }
+tower = { version = "0.5", features = ["util"] }
+rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }

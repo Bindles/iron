@@ -1,0 +1,12 @@
+<article class="comment">
+  <p class="meta">
+    <strong><%= comment.author | default: "Anonymous" %></strong>
+    · <%= time_ago(comment.created_at) %>
+  </p>
+  <p><%= comment.body %></p>
+  <form method="post" action="/posts/<%= comment.post_id %>/comments/<%= comment.id %>" class="inline">
+    <input type="hidden" name="_method" value="delete">
+    <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
+    <button class="link danger" type="submit">Delete comment</button>
+  </form>
+</article>

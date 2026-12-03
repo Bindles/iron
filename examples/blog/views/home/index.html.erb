@@ -1,0 +1,45 @@
+<section class="hero">
+  <p class="eyebrow">A Rails-shaped framework for Rust</p>
+  <h1>Conventions, compiled.</h1>
+  <p class="lede">
+    <%= pluralize(@post_count, "post") %> and <%= pluralize(@comment_count, "comment") %>
+    in one route table. Routing, controllers, an ActiveRecord-shaped ORM,
+    migrations and ERB templates — on tokio and axum.
+  </p>
+  <div class="hero-actions">
+    <a class="button" href="<%= urls.new_post %>">Write a post</a>
+    <a class="button ghost" href="<%= urls.posts %>">Read the blog</a>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>What is wired up</h2>
+  <ul class="feature-grid">
+    <li><strong>resources :posts</strong><span>Seven RESTful routes, generated from one line.</span></li>
+    <li><strong>before_action</strong><span>Filters that run before the action and can halt it.</span></li>
+    <li><strong>has_many</strong><span>Nested comments through the <code>post_id</code> convention.</span></li>
+    <li><strong>flash</strong><span>Messages that survive exactly one redirect.</span></li>
+    <li><strong>CSRF</strong><span>Session-bound authenticity tokens on every form.</span></li>
+    <li><strong>migrations</strong><span>Versioned schema changes, applied once.</span></li>
+  </ul>
+</section>
+
+<section class="panel">
+  <h2>Latest posts</h2>
+  <% if @posts.empty? %>
+    <p class="empty">Nothing published yet. <a href="<%= urls.new_post %>">Write the first post.</a></p>
+  <% else %>
+    <ul class="post-list">
+      <% @posts.each do |post| %>
+        <li>
+          <a class="post-link" href="<%= join_path(urls.posts, post.id) %>"><h3><%= post.title %></h3></a>
+          <p class="meta">
+            <% if post.published %><span class="badge">Published</span><% else %><span class="badge draft">Draft</span><% end %>
+            <%= time_ago(post.created_at) %>
+          </p>
+          <p class="excerpt"><%= truncate(post.body, 160) %></p>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+</section>

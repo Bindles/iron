@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ironrails — Rails' shape, Rust's guarantees</title>
+  <meta name="description" content="ironrails is a Rails-shaped web framework in Rust: resource routing, controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views on tokio and axum.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="#top" aria-label="ironrails home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>ironrails</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#wager">The wager</a>
+      <a href="#works">What works</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#doctrine">Doctrine</a>
+      <a href="#edges">Honest edges</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme.md">Docs</a>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="dot"></span> A Rails-shaped framework in Rust · v0.1.0 · MIT</p>
+        <h1>Rails' shape.<br><em>Rust's guarantees.</em></h1>
+        <p class="lede">
+          Resource routing, controllers with filters, an ActiveRecord-shaped ORM,
+          timestamped migrations, ERB-style views, sessions, flash and CSRF —
+          conventions Rails taught us, rebuilt where the compiler can hold them.
+        </p>
+        <div class="actions">
+          <a class="btn" href="#works">See what works</a>
+          <a class="btn btn-ghost" href="#doctrine">Read the doctrine</a>
+        </div>
+        <p class="hero-note">
+          418 tests across the framework, CLI, demo app and prover.
+          On tokio and axum. No hidden magic.
+        </p>
+      </div>
+
+      <div class="hero-code" aria-label="Example code">
+        <div class="code-head">
+          <span class="file">src/routes.rs</span>
+          <span class="pill">one function</span>
+        </div>
+<pre><code><span class="c">// The route knows its controller.</span>
+<span class="k">pub fn</span> <span class="f">draw</span>(app: &amp;<span class="t">mut</span> Application) {
+    app.routes().<span class="f">root</span>::&lt;HomeController&gt;(<span class="s">"index"</span>);
+    app.routes().<span class="f">resources</span>::&lt;PostsController&gt;(<span class="s">"posts"</span>);
+    app.routes().<span class="f">nested_resources</span>::&lt;CommentsController&gt;(
+        <span class="s">"posts"</span>, <span class="s">"comments"</span>,
+    );
+}</code></pre>
+        <div class="code-foot">
+          <span class="ok">✓ 8 route entries</span>
+          <span class="ok">✓ 4 path helpers</span>
+          <span class="ok">✓ duplicate routes rejected</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics" aria-label="At a glance">
+      <div><strong>418</strong><span>tests passing</span></div>
+      <div><strong>3</strong><span>storage adapters</span></div>
+      <div><strong>10</strong><span>doctrine principles</span></div>
+      <div><strong>0</strong><span>method_missing</span></div>
+    </section>
+
+    <section id="wager" class="section split">
+      <div>
+        <p class="kicker">01 — The wager</p>
+        <h2>Productive conventions, without a runtime that guesses.</h2>
+      </div>
+      <div class="prose">
+        <p>
+          Rails is productive because it makes decisions and stays out of your way:
+          a file layout, a resource route, a controller action, a template path.
+          Rust is safe because it makes you say what you mean and checks it.
+        </p>
+        <p>
+          <strong>ironrails bets those are compatible.</strong> Move the convention
+          into the type system and the file layout, so an application keeps Rails'
+          shape while the compiler keeps Rust's promises. The route registers its
+          controller type. The association names its target type. The template path
+          is derived from the resource, and every override has a name.
+        </p>
+        <p>
+          The result is not “Rails, but Rust.” It is the part of Rails an application
+          actually feels — with no open classes, no <code>method_missing</code>, no
+          implicit template lookup that falls through three directories.
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="works">
+      <p class="kicker">02 — What works today</p>
+      <div class="section-head">
+        <h2>Six subsystems, built and tested.</h2>
+        <p>Not a mock-up. Every card below is exercised by the suite and by a real demo application.</p>
+      </div>
+
+      <div class="grid cards">
+        <article class="card">
+          <span class="num">01</span>
+          <h3>Resource routing</h3>
+          <p><code>resources</code>, <code>resources_only/except</code>, namespace, scope, nested resources, member and collection routes. Duplicate method + path is rejected with a message that names the resource.</p>
+          <p class="tagline">routes.rs → real axum routes</p>
+        </article>
+        <article class="card">
+          <span class="num">02</span>
+          <h3>Controllers</h3>
+          <p>A trait, not a base class. Filters with <code>only</code>/<code>except</code>, strong parameters, flash, sessions, CSRF, <code>rescue_from</code>, and an error mapped to a status at one edge.</p>
+          <p class="tagline">actions return <code>Result&lt;Response&gt;</code></p>
+        </article>
+        <article class="card">
+          <span class="num">03</span>
+          <h3>The ORM</h3>
+          <p><code>#[derive(Model)]</code>, chainable queries, timestamps, associations, eager loading, eight callbacks and validations that stay explicit — <code>save</code> never validates behind your back.</p>
+          <p class="tagline">Post → table <code>posts</code></p>
+        </article>
+        <article class="card">
+          <span class="num">04</span>
+          <h3>Migrations</h3>
+          <p>Schema builder, reversible migrations, rollback and status. Applied versions are recorded once; a forward-only migration refuses to guess its inverse.</p>
+          <p class="tagline">db:migrate · db:rollback · db:status</p>
+        </article>
+        <article class="card">
+          <span class="num">05</span>
+          <h3>Views</h3>
+          <p>An ERB subset with layouts, partials, <code>content_for</code>, filters and form helpers. Escaped by default; raw is a visible choice; a missing value is an error, not a blank.</p>
+          <p class="tagline">views/posts/index.html.erb</p>
+        </article>
+        <article class="card">
+          <span class="num">06</span>
+          <h3>CLI &amp; prover</h3>
+          <p><code>new</code>, <code>generate</code>, <code>routes</code>, <code>db:*</code> — and <code>rust-anything prove</code>, which reports evidence per stage and marks anything it could not run as skipped.</p>
+          <p class="tagline">generated apps are tested by generating one</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section shape" aria-labelledby="shape-title">
+      <p class="kicker">03 — The shape</p>
+      <h2 id="shape-title">From URL to HTML, in four files.</h2>
+
+      <div class="steps">
+        <article class="step">
+          <div class="step-head"><span>1</span><h3>Route</h3></div>
+<pre><code>app.routes()
+    .resources::&lt;PostsController&gt;(
+        <span class="s">"posts"</span>,
+    );</code></pre>
+          <p>One line. Eight RESTful entries and four helpers follow from it.</p>
+        </article>
+        <article class="step">
+          <div class="step-head"><span>2</span><h3>Controller</h3></div>
+<pre><code><span class="k">async fn</span> <span class="f">index</span>(&amp;<span class="k">mut</span> self)
+    -&gt; <span class="t">Result</span>&lt;Response&gt; {
+    <span class="k">let</span> posts = Post::<span class="f">query</span>(self.ctx.<span class="f">db</span>())
+        .<span class="f">order_desc</span>(<span class="s">"created_at"</span>)
+        .<span class="f">all</span>().<span class="k">await</span>?;
+    self.ctx.<span class="f">assign_json</span>(<span class="s">"posts"</span>, &amp;posts)?;
+    self.ctx.<span class="f">render</span>()
+}</code></pre>
+          <p>The convention renders <code>views/posts/index</code> in the layout.</p>
+        </article>
+        <article class="step">
+          <div class="step-head"><span>3</span><h3>Model</h3></div>
+<pre><code><span class="a">#[derive(Model)]</span>
+<span class="k">pub struct</span> Post {
+    <span class="k">pub</span> id: <span class="t">Option</span>&lt;i64&gt;,
+    <span class="k">pub</span> title: <span class="t">String</span>,
+    <span class="k">pub</span> body: <span class="t">String</span>,
+    <span class="k">pub</span> published: <span class="t">bool</span>,
+    <span class="k">pub</span> created_at: <span class="t">String</span>,
+}</code></pre>
+          <p>Table, columns and primary key come from the type. One override.</p>
+        </article>
+        <article class="step">
+          <div class="step-head"><span>4</span><h3>View</h3></div>
+<pre><code>&lt;% @posts.each <span class="k">do</span> |post| %&gt;
+  &lt;a href="&lt;%= join_path(
+       urls.posts, post.id) %&gt;"&gt;
+    &lt;%= post.title %&gt;
+  &lt;/a&gt;
+&lt;% <span class="k">end</span> %&gt;</code></pre>
+          <p>Escaped output. <code>yield</code> is raw, because a layout wraps a page.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="architecture">
+      <p class="kicker">04 — Architecture</p>
+      <div class="section-head">
+        <h2>Boring at the bottom. Novel at the top.</h2>
+        <p>We do not write an HTTP server, an async runtime or a database driver. We write the part Rails actually is.</p>
+      </div>
+
+      <div class="arch">
+        <div class="arch-col">
+          <h3>Request pipeline</h3>
+          <ol class="pipeline">
+            <li><span>axum</span> method + path, path params</li>
+            <li><span>session</span> cookie → server-side session</li>
+            <li><span>params</span> query, form, JSON, path</li>
+            <li><span>CSRF</span> state-changing methods verified</li>
+            <li><span>filters</span> before actions, only / except</li>
+            <li><span>action</span> render · redirect · JSON · head</li>
+            <li><span>commit</span> flash consumed, cookie set</li>
+            <li><span>log</span> Started · Processing · Completed</li>
+          </ol>
+        </div>
+        <div class="arch-col">
+          <h3>What stands on what</h3>
+          <table class="layers">
+            <thead><tr><th>Layer</th><th>Rails</th><th>ironrails</th></tr></thead>
+            <tbody>
+              <tr><td>HTTP + routing</td><td>Rack + Puma</td><td>axum + hyper</td></tr>
+              <tr><td>Runtime</td><td>threads</td><td>tokio</td></tr>
+              <tr><td>Conventions</td><td>Rails</td><td>ironrails</td></tr>
+              <tr><td>App</td><td><code>app/</code></td><td><code>src/</code> + <code>views/</code></td></tr>
+            </tbody>
+          </table>
+
+          <h3 class="mt">One seam, three adapters</h3>
+          <table class="layers">
+            <thead><tr><th>Adapter</th><th>Backing</th><th>Use</th></tr></thead>
+            <tbody>
+              <tr><td><code>memory()</code></td><td>BTreeMaps</td><td>tests, getting started</td></tr>
+              <tr><td><code>file(path)</code></td><td>one JSON document</td><td>development, atomic writes</td></tr>
+              <tr><td><code>sqlite(path)</code></td><td>SQLite</td><td>real SQL, WAL journaling</td></tr>
+            </tbody>
+          </table>
+          <p class="arch-note">The same adapter-contract test runs against memory and SQLite and compares answers. Postgres is a task card, not a claim.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section doctrine" id="doctrine">
+      <p class="kicker">05 — Doctrine</p>
+      <div class="section-head">
+        <h2>The document we argue with.</h2>
+        <p>Ten principles decide what belongs in the core. When a pull request and the doctrine disagree, one of them changes on purpose.</p>
+      </div>
+      <ol class="principles">
+        <li><span>01</span><div><h3>Convention is visible</h3><p>Infer from something the developer wrote in the same file. Never from state that exists only at runtime.</p></div></li>
+        <li><span>02</span><div><h3>Explicitness over magic</h3><p>If behaviour depends on code the reader cannot see from the call site, it is not allowed in the core.</p></div></li>
+        <li><span>03</span><div><h3>The type system is the DSL</h3><p>Traits, generics and derives instead of emulating Ruby. Port the shape, not the mechanism.</p></div></li>
+        <li><span>04</span><div><h3>One obvious way</h3><p>A second mechanism is a design failure. A new one must replace an existing one, not sit beside it.</p></div></li>
+        <li><span>05</span><div><h3>Honest about the edges</h3><p>Every limitation is named next to the code that causes it, in the same change that introduces it.</p></div></li>
+        <li><span>06</span><div><h3>Prove, don't assert</h3><p>A test that cannot fail is not a test. A stage that did not run is skipped, never “proved.”</p></div></li>
+        <li><span>07</span><div><h3>Security is the default</h3><p>CSRF on, output escaped, SQL bound, cookies HttpOnly and Secure in production. Escape hatches say what they turn off.</p></div></li>
+        <li><span>08</span><div><h3>Errors are values</h3><p>No exceptions. Every fallible operation returns <code>Result</code>, converted to a response at exactly one edge.</p></div></li>
+        <li><span>09</span><div><h3>Boring infrastructure</h3><p>Spend novelty on the convention layer. axum, tokio, rusqlite and serde are dependencies, not projects.</p></div></li>
+        <li><span>10</span><div><h3>Port the shape, not the archaeology</h3><p>Build what a new application needs, in the order it needs it. Compatibility layers can wait.</p></div></li>
+      </ol>
+      <p class="doctrine-link">
+        <a class="text-link" href="/docs/doctrine.md">Read the full doctrine, including the six-question porting test →</a>
+      </p>
+    </section>
+
+    <section class="section split vision">
+      <div>
+        <p class="kicker">06 — Vision</p>
+        <h2>The framework should disappear into the application.</h2>
+      </div>
+      <div class="prose">
+        <p>
+          A framework earns its place by making the obvious thing the right thing.
+          In ironrails the obvious thing is a resource, a controller and a view —
+          and the right thing is that a reader can follow them top to bottom,
+          without a debugger and without a stack trace that belongs to the framework.
+        </p>
+        <p>
+          That is the long game: a Rails-shaped application in Rust that a team can
+          read, that the compiler can check, and that never surprises its author at
+          runtime. One convention layer, a small surface, and an honest list of what
+          is not there yet.
+        </p>
+        <p class="pull">Use Rails when its ecosystem is the product. Reach for ironrails when the shape is what you want and the guarantees are why you are here.</p>
+      </div>
+    </section>
+
+    <section class="section" id="edges">
+      <p class="kicker">07 — Honest edges</p>
+      <div class="section-head">
+        <h2>What is not here, said plainly.</h2>
+        <p>A limitation discovered in production is a bug report. A limitation read in the README is a decision. This project prefers decisions.</p>
+      </div>
+      <div class="edges">
+        <div class="edge"><h3>Postgres and MySQL</h3><p>SQLite, JSON file and memory ship. <code>Adapter</code> is the seam and its contract is tested between two adapters; a Postgres adapter is not written.</p></div>
+        <div class="edge"><h3>Mail, jobs, websockets, uploads</h3><p>No ActionMailer, ActiveJob, ActionCable or ActiveStorage. Separate crates, later.</p></div>
+        <div class="edge"><h3><code>form_with</code> blocks</h3><p><code>form_tag</code> and field helpers work. The engine cannot pass a block to a helper yet — that is the next structural card.</p></div>
+        <div class="edge"><h3>MVCC and constraints</h3><p>Transactions are snapshots that serialise writers. Uniqueness and foreign keys are application-level. Column types and lengths are enforced.</p></div>
+        <div class="edge"><h3>Hot reload for Rust</h3><p>Templates reload in development; Rust code needs a rebuild. Pretending otherwise would be a lie about the language.</p></div>
+        <div class="edge"><h3>Benchmarks</h3><p>There is no benchmark suite, so there is no performance claim. If numbers are needed, the benchmark gets written first.</p></div>
+      </div>
+    </section>
+
+    <section class="section roadmap">
+      <p class="kicker">08 — Roadmap</p>
+      <div class="section-head">
+        <h2>The next six cards.</h2>
+        <p>Each has an owner, a file scope and acceptance tests. Nothing is promised by version 0.1.0; the version is what the tests prove.</p>
+      </div>
+      <ol class="timeline">
+        <li><span>V5</span><div><h3>Split the view engine, add helper blocks</h3><p>Parser, renderer, capture state — then <code>form_with do |form|</code>, with the demo form migrated as proof.</p></div></li>
+        <li><span>2</span><div><h3>Dirty tracking and nested attributes</h3><p><code>changed?</code>, <code>saved_changes</code>, <code>accepts_nested_attributes_for</code> for <code>has_many</code>.</p></div></li>
+        <li><span>3</span><div><h3>Association conditions and preloading</h3><p><code>where</code> on an association, and eager loading that removes the remaining N+1.</p></div></li>
+        <li><span>4</span><div><h3>Postgres adapter</h3><p>Verified against a live server, behind the existing contract tests.</p></div></li>
+        <li><span>5</span><div><h3>Jobs and mail</h3><p>Separate crates with an inline test adapter and a captured delivery.</p></div></li>
+        <li><span>6</span><div><h3>Realtime and storage</h3><p>After the core seams have settled, not before.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="cta">
+      <div>
+        <h2>Read the code.<br>Argue with the doctrine.</h2>
+        <p>MIT licensed. 418 tests. A demo blog that runs on JSON, memory or SQLite. The list of what is missing is accurate, and it is in the README.</p>
+      </div>
+      <div class="cta-actions">
+        <a class="btn" href="/docs/readme.md">Read the README</a>
+        <a class="btn btn-ghost" href="/docs/doctrine.md">Read the doctrine</a>
+        <p class="cta-note">The source will live at github.com/bindles/ironrails. The repository is not published yet, so these pages are the source until it is.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>ironrails</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

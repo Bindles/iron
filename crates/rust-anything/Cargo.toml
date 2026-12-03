@@ -1,0 +1,18 @@
+[package]
+name = "rust-anything"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Proofs for Rust code: syntax, types, lints, tests and exhaustive domains"
+
+[[bin]]
+name = "rust-anything"
+path = "src/main.rs"
+
+[dependencies]
+syn = { version = "2", features = ["full", "parsing", "printing"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
