@@ -1,8 +1,8 @@
-# ironrails
+# iron
 
 **Rails' conventions, in Rust, on [tokio](https://tokio.rs) and [axum](https://github.com/tokio-rs/axum).**
 
-`ironrails` is a web framework built around the parts of Rails that make it
+`iron` is a web framework built around the parts of Rails that make it
 productive — `resources` routing, controllers with filters, an
 ActiveRecord-shaped ORM, timestamped migrations, ERB templates, flash,
 sessions and CSRF — expressed in Rust and sitting on axum's HTTP stack.
@@ -20,9 +20,9 @@ pub fn draw(app: &mut Application) {
 // src/controllers/posts.rs
 pub struct PostsController { ctx: Context }
 
-#[ironrails::async_trait]
+#[iron::async_trait]
 impl Controller for PostsController {
-    ironrails::controller_context!();
+    iron::controller_context!();
 
     fn filters(&self) -> Vec<Filter> {
         vec![Filter::new("set_post").only(&["show", "edit", "update", "destroy"])]
@@ -72,7 +72,7 @@ impl Controller for PostsController {
 - [Testing](#testing)
 - [Proving](#proving)
 - [Design decisions](#design-decisions)
-- [Rails → ironrails](#rails--ironrails)
+- [Rails → iron](#rails--iron)
 - [The porting doctrine](#the-porting-doctrine)
 - [Performance](#performance)
 - [Not implemented](#not-implemented)
@@ -115,7 +115,7 @@ shape, and Rust can hold it with fewer runtime surprises.
   application actually feels, plus the pieces needed to make it real.
 - **Not Ruby semantics in Rust.** No open classes, no `method_missing`, no
   `const_missing`, no monkey-patching. Where Rails relies on runtime lookup,
-  ironrails uses a trait, a match or an explicit registration.
+  iron uses a trait, a match or an explicit registration.
 - **Not a drop-in replacement.** An existing Rails application does not move
   here unchanged; [Not implemented](#not-implemented) is the list of why.
 - **Not a benchmark winner.** There is no benchmark suite, so no performance
@@ -131,7 +131,7 @@ Everything here compiles, runs and is exercised by tests. The list of what is
 Rails is productive because it makes decisions and stays out of the way.
 Rust is safe because it makes you say what you mean and checks it.
 
-ironrails bets those are compatible: move the convention into the type system
+iron bets those are compatible: move the convention into the type system
 and the file layout, so the application keeps Rails' shape while the compiler
 keeps Rust's promises. The consequences are written down in
 [`DOCTRINE.md`](DOCTRINE.md): convention that can be read, explicit over magic,
@@ -140,7 +140,7 @@ secure defaults, errors as values, boring infrastructure.
 
 If you want the short version of the design:
 
-| Rails | ironrails |
+| Rails | iron |
 |---|---|
 | `resources :posts` | `resources::<PostsController>("posts")` |
 | `class PostsController < ApplicationController` | `impl Controller for PostsController` |
@@ -149,7 +149,7 @@ If you want the short version of the design:
 | `Post.find(params[:id])` | `Post::find(ctx.db(), id).await?` |
 | `views/posts/index.html.erb` | `views/posts/index.html.erb` |
 
-The full mapping is [below](#rails--ironrails).
+The full mapping is [below](#rails--iron).
 
 ---
 
@@ -191,8 +191,8 @@ and a layout, migrations, and a JSON-file database.
 It runs unchanged on SQLite, because storage is behind the `Adapter` trait:
 
 ```bash
-IRONRAILS_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog migrate
-IRONRAILS_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog
+IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog migrate
+IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog
 ```
 
 ### Generate an application
@@ -200,29 +200,29 @@ IRONRAILS_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog
 From the workspace root, install the CLI once, then generate an application:
 
 ```bash
-cargo install --path crates/ironrails-cli   # puts `ironrails` on PATH
-ironrails new myapp --ironrails-path ../crates/ironrails
+cargo install --path crates/iron-cli   # puts `iron` on PATH
+iron new myapp --iron-path ../crates/iron
 cd myapp
 cargo run                                  # http://127.0.0.1:3000
 ```
 
 If you would rather not install it, use the CLI from the workspace as
-`cargo run -p ironrails-cli -- <command>` instead of `ironrails <command>`.
-Every `ironrails …` command below means the installed CLI.
+`cargo run -p iron-cli -- <command>` instead of `iron <command>`.
+Every `iron …` command below means the installed CLI.
 
-`--ironrails-path` is written verbatim into the generated `Cargo.toml`, so it is
+`--iron-path` is written verbatim into the generated `Cargo.toml`, so it is
 relative to the directory you run the command from. Omit it and the CLI falls
-back to `$IRONRAILS_PATH`, then to `../ironrails`; the command above passes
+back to `$IRON_PATH`, then to `../iron`; the command above passes
 the workspace path explicitly instead of relying on that default.
 
 Then scaffold a resource:
 
 ```bash
-ironrails generate scaffold post title:string body:text published:boolean
-ironrails db:migrate
+iron generate scaffold post title:string body:text published:boolean
+iron db:migrate
 ```
 
-`ironrails --help` lists every command and field type. Database commands
+`iron --help` lists every command and field type. Database commands
 inside the generated application also have a `cargo run --` form
 (`cargo run -- migrate`), which is what the CLI runs for you.
 
@@ -233,7 +233,7 @@ cargo run                                  # start the app
 cargo run -- migrate                       # apply migrations
 cargo run -- rollback 2                    # undo the last two
 cargo run -- status                        # every migration, up or down
-ironrails routes                           # what src/routes.rs declares
+iron routes                           # what src/routes.rs declares
 ```
 
 ---
@@ -272,7 +272,7 @@ myapp/
 
 ```rust
 // src/migrations/m20261203120000_create_posts.rs
-use ironrails::prelude::*;
+use iron::prelude::*;
 
 pub fn up(schema: &mut Schema) {
     schema.create_table("posts", |t| {
@@ -339,9 +339,9 @@ That is eight route entries — the seven RESTful actions plus the form's
 ```rust
 pub struct PostsController { ctx: Context }
 
-#[ironrails::async_trait]
+#[iron::async_trait]
 impl Controller for PostsController {
-    ironrails::controller_context!();
+    iron::controller_context!();
 
     fn filters(&self) -> Vec<Filter> {
         vec![Filter::new("set_post").only(&["show", "edit", "update", "destroy"])]
@@ -445,27 +445,27 @@ Session data stays on the server; the cookie carries an opaque id, is
 ### 8. The database commands
 
 ```bash
-ironrails db:migrate     # apply pending migrations
-ironrails db:rollback 2  # undo the last two (they need a `down`)
-ironrails db:status      # every migration, `up` or `down`
+iron db:migrate     # apply pending migrations
+iron db:rollback 2  # undo the last two (they need a `down`)
+iron db:status      # every migration, `up` or `down`
 ```
 
 ---
 
 ## Architecture
 
-ironrails sits where Rails sits, one layer down:
+iron sits where Rails sits, one layer down:
 
-| Layer | Rails | ironrails |
+| Layer | Rails | iron |
 |---|---|---|
 | HTTP + routing engine | Rack + Puma | axum + hyper |
 | Async runtime | — (threads) | tokio |
-| Conventions | Rails | ironrails |
+| Conventions | Rails | iron |
 | App | `app/` | `src/` + `views/` |
 
 `resources` compiles into real axum routes, so request matching — including
 axum's static-beats-dynamic priority, 405s and path parameter extraction — is
-axum's implementation, not a reimplementation. ironrails adds the controller
+axum's implementation, not a reimplementation. iron adds the controller
 pipeline around it.
 
 ### Request lifecycle
@@ -502,13 +502,13 @@ drive form submissions, flash and redirects.
 
 ```text
 crates/
-  ironrails/            the framework
+  iron/            the framework
     src/http.rs          Method/Status/HeaderMap/Request/Response
     src/params.rs        nested params (`post[tags][]`), strong parameters
     src/router.rs        the `resources` DSL → axum routes, path helpers
     src/controller.rs    Controller trait, Context, filters, CSRF, dispatch
     src/application.rs   wiring, in-process `call`, axum router, server
-    src/server.rs        axum ↔ ironrails bridge, static files, error pages
+    src/server.rs        axum ↔ iron bridge, static files, error pages
     src/session.rs       server-side sessions + CSRF tokens
     src/flash.rs         messages that survive one redirect
     src/view/            template engine (ERB subset) + helpers
@@ -532,8 +532,8 @@ crates/
       tests.rs           the ORM's own tests, one file per subject
     src/inflect.rs       pluralize/singularize/camelize/underscore
     src/time.rs          RFC 3339 timestamps and strftime, no date crate
-  ironrails-derive/     `#[derive(Model)]`
-  ironrails-cli/        `new`, `generate`, `routes`, `db:*`
+  iron-derive/     `#[derive(Model)]`
+  iron-cli/        `new`, `generate`, `routes`, `db:*`
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
 examples/
   blog/                 the demo application and its end-to-end tests
@@ -554,7 +554,7 @@ async fn main() -> Result<()> {
     routes::draw(&mut app);
     app.add_migrations(migrations::all());
 
-    app.run_default().await           // IRONRAILS_DATABASE, PORT, HOST
+    app.run_default().await           // IRON_DATABASE, PORT, HOST
 }
 ```
 
@@ -644,7 +644,7 @@ Controllers expose the helpers that can be resolved with the current request's
 params as `urls`, so a template writes `<%= urls.posts %>` or
 `<%= join_path(urls.posts, post.id) %>`.
 
-`ironrails routes` prints the routes it can see in `src/routes.rs`; the running
+`iron routes` prints the routes it can see in `src/routes.rs`; the running
 app's `routes_listing()` prints the compiled table.
 
 ---
@@ -658,9 +658,9 @@ it serves.
 ```rust
 pub struct PostsController { ctx: Context }
 
-#[ironrails::async_trait]
+#[iron::async_trait]
 impl Controller for PostsController {
-    ironrails::controller_context!();   // `new`, `context`, `context_mut`
+    iron::controller_context!();   // `new`, `context`, `context_mut`
     ...
 }
 ```
@@ -884,7 +884,7 @@ A derived model declares them by naming an inherent method:
 struct Post { … }
 
 impl Post {
-    fn trim_title(&mut self) -> ironrails::Result<()> {
+    fn trim_title(&mut self) -> iron::Result<()> {
         self.title = self.title.trim().to_string();
         Ok(())
     }
@@ -952,16 +952,16 @@ and `rename_column`. `remove_column` and `rename_column` rebuild the table
 adapter.
 
 `Migrator` runs the list in version order, records applied versions in the
-`_ironrails_migrations` table and exposes `run`, `migrate`, `rollback`,
+`_iron_migrations` table and exposes `run`, `migrate`, `rollback`,
 `history`, `applied_versions`, `is_applied` and `count_where`. A migration
 registered with `Migration::reversible(version, name, up, down)` can be rolled
 back; one registered with `Migration::new` cannot, and rollback says so before
 undoing anything.
 
 ```bash
-ironrails db:migrate
-ironrails db:rollback 2
-ironrails db:status
+iron db:migrate
+iron db:rollback 2
+iron db:status
 ```
 
 ---
@@ -1166,11 +1166,11 @@ environment); `Logger::info` prints a message when logging is on.
 | Field | Default | Override |
 |---|---|---|
 | `app_name` | — | `Config::new(name)` |
-| `environment` | development | `IRONRAILS_ENV` or `RAILS_ENV` |
-| `views_path` | `views` | `IRONRAILS_VIEWS`, `Config::with_views` |
+| `environment` | development | `IRON_ENV` or `RAILS_ENV` |
+| `views_path` | `views` | `IRON_VIEWS`, `Config::with_views` |
 | `public_path` | `public` | `Config::with_public` |
-| `database_path` | none (memory) | `IRONRAILS_DATABASE` (`sqlite:path` for SQLite), `Config::with_database` |
-| `session_cookie` | `_ironrails_<app>_session` | `Config` field |
+| `database_path` | none (memory) | `IRON_DATABASE` (`sqlite:path` for SQLite), `Config::with_database` |
+| `session_cookie` | `_iron_<app>_session` | `Config` field |
 | `session_max_age` | 14 days | `Config` field |
 | `protect_from_forgery` | on | `Config::without_csrf` (tests) |
 | `show_exceptions` | on except production | `Config` field |
@@ -1188,10 +1188,10 @@ environment); `Logger::info` prints a message when logging is on.
 ## The CLI
 
 ```text
-ironrails <command> [arguments]
+iron <command> [arguments]
 
 new NAME [DIR]                       Create an application (default DIR: NAME)
-    --ironrails-path PATH            Path to the ironrails crate, or $IRONRAILS_PATH
+    --iron-path PATH            Path to the iron crate, or $IRON_PATH
     --force                          Write into a non-empty directory
 
 generate model NAME field:type ...   src/models/<name>.rs and a migration
@@ -1211,7 +1211,7 @@ Field types: `string`, `text`, `integer`, `bigint`, `boolean`, `float`,
 A scaffolded migration is registered with `Migration::reversible` and emits a
 `down`, so `db:rollback` works on a project the CLI just generated.
 
-`ironrails routes` is a static scan of `src/routes.rs`: it reports what it can
+`iron routes` is a static scan of `src/routes.rs`: it reports what it can
 see in the source, not a compiled route table.
 
 ---
@@ -1243,11 +1243,11 @@ filters → controller → ORM → template → session. Nothing is mocked. Run 
 cargo test --workspace
 
 # the framework's own suite, one subject at a time
-cargo test -p ironrails router
-cargo test -p ironrails orm
-cargo test -p ironrails view
-cargo test -p ironrails --test derive_model
-cargo test -p ironrails-cli
+cargo test -p iron router
+cargo test -p iron orm
+cargo test -p iron view
+cargo test -p iron --test derive_model
+cargo test -p iron-cli
 cargo test -p blog
 ```
 
@@ -1257,7 +1257,7 @@ cargo test -p blog
   adapters, transactions, eager loading, migrations, the template engine,
   sessions, flash, static files, inflections and time formatting;
 - **8 tests** for the code `#[derive(Model)]` generates
-  (`crates/ironrails/tests/derive_model.rs`);
+  (`crates/iron/tests/derive_model.rs`);
 - **8 unit tests** inside the demo app (models, routes, migrations) and **15
   end-to-end tests** through the real pipeline, one running the whole app on
   SQLite;
@@ -1288,7 +1288,7 @@ takes Rust and comes back with evidence instead of opinions.
 
 ```bash
 cargo run -p rust-anything -- prove .                       # syntax, types, lints, tests
-cargo run -p rust-anything -- prove crates/ironrails --stages parse,build --json
+cargo run -p rust-anything -- prove crates/iron --stages parse,build --json
 cargo run -p rust-anything -- prove-fn src/math.rs --fn abs --domain -100..=100 \
     --invariant "result >= 0" --invariant "result >= x"
 cargo run -p rust-anything -- explain
@@ -1322,7 +1322,7 @@ from the tool itself.
 
 | Decision | Alternative | Why |
 |---|---|---|
-| axum for routing and HTTP | a bespoke router | matching, 405s, extractors and upgrades are axum's job; ironrails only translates the DSL |
+| axum for routing and HTTP | a bespoke router | matching, 405s, extractors and upgrades are axum's job; iron only translates the DSL |
 | `#[derive(Model)]` + conventions | a schema DSL / compile-time ORM | derive is mechanical, readable and has one escape hatch (`table`) |
 | `save` does not validate | Rails' `save` runs validations | hidden rejection is the thing this project avoids; the controller calls `validate()` |
 | explicit query execution | lazy queries | no work happens after the line you wrote |
@@ -1344,9 +1344,9 @@ Trade-offs we accept, stated so they can be argued with:
 
 ---
 
-## Rails → ironrails
+## Rails → iron
 
-| Rails | ironrails |
+| Rails | iron |
 |---|---|
 | `resources :posts` | `app.routes().resources::<PostsController>("posts")` |
 | `resources :comments` nested | `nested_resources::<CommentsController>("posts", "comments")` |
@@ -1387,9 +1387,9 @@ Trade-offs we accept, stated so they can be argued with:
 | `form_tag` and its fields | `<%- form_tag(...) %>`, `<%- text_field(...) %>`, … `<%- form_end() %>` |
 | `protect_from_forgery` | on by default; `authenticity_token` in every form |
 | `session[:user_id]` | `ctx.session_mut().set("user_id", id)` |
-| `rails generate scaffold` | `ironrails generate scaffold` |
-| `rails routes` | `app.routes_listing()` / `ironrails routes` |
-| `rails db:migrate` / `db:rollback` / `db:status` | `ironrails db:migrate` / `db:rollback [N]` / `db:status` |
+| `rails generate scaffold` | `iron generate scaffold` |
+| `rails routes` | `app.routes_listing()` / `iron routes` |
+| `rails db:migrate` / `db:rollback` / `db:status` | `iron db:migrate` / `db:rollback [N]` / `db:status` |
 
 `form_with do |form|` has no equivalent yet; see the roadmap.
 

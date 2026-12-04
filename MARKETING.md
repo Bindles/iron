@@ -1,4 +1,4 @@
-# Launch kit: talking about ironrails
+# Launch kit: talking about iron
 
 > **Read this before pasting anything.** Hacker News' 2026 guidelines forbid
 > generated text in submissions and comments — they explicitly say not to use an
@@ -32,7 +32,7 @@ wager and one who finds a real hole in it.**
 
 ## The one-paragraph pitch
 
-> ironrails is a Rails-shaped web framework in Rust, built on tokio and axum.
+> iron is a Rails-shaped web framework in Rust, built on tokio and axum.
 > It gives you `resources` routing, controllers with filters and strong
 > parameters, an ActiveRecord-shaped ORM with migrations, and ERB-style
 > templates — with the conventions moved into the type system instead of a
@@ -90,12 +90,12 @@ post is worse than a late one.
 
 | Channel | Format | Notes |
 |---|---|---|
-| **Hacker News** (Show HN) | `Show HN: ironrails – Rails' conventions in Rust` | Submit at https://news.ycombinator.com/submit; the title must begin "Show HN". It must be something people can try (the public repo), so wait until the repo exists. Write the text yourself — HN bans LLM-written or LLM-edited posts and comments. Be present for the first two hours. Never ask for upvotes or comments. |
+| **Hacker News** (Show HN) | `Show HN: iron – Rails' conventions in Rust` | Submit at https://news.ycombinator.com/submit; the title must begin "Show HN". It must be something people can try (the public repo), so wait until the repo exists. Write the text yourself — HN bans LLM-written or LLM-edited posts and comments. Be present for the first two hours. Never ask for upvotes or comments. |
 | **r/rust** | Text post: the porting notes, the trade-offs and a question — not a repo link drop | Bare repo links are treated as code dumps; the rules expect substantial work, full context and trade-offs. Check the current rules and any weekly showcase thread, flair it, disclose that you wrote it, and write the text yourself (no generated text). |
 | **r/rails** | Discussion post, not an ad: "I rebuilt Rails' shape in Rust; here is what did not translate" | Frame it as a porting post. Rails people will care about the losses (`method_missing`, callbacks with symbol lookup, `form_with` blocks) more than the wins. |
-| **Lobsters** | `ironrails: Rails' conventions in Rust` under `rust` / `web` | Lobsters is small and technical. A title without hype and a comment with the trade-offs works better than a sales pitch. |
+| **Lobsters** | `iron: Rails' conventions in Rust` under `rust` / `web` | Lobsters is small and technical. A title without hype and a comment with the trade-offs works better than a sales pitch. |
 | **This Week in Rust** | Submit the repo to the weekly "crates" / project section | Use the submission form linked in the latest issue. One line: what it is, what is new. |
-| **Rust users forum** | "Announcing ironrails 0.1" in *Show and Tell* | Long-form is welcome there. Post the doctrine link and ask for design critique. |
+| **Rust users forum** | "Announcing iron 0.1" in *Show and Tell* | Long-form is welcome there. Post the doctrine link and ask for design critique. |
 | **r/programming** | Optional, last | Broad audience, low signal. Skip it unless the other threads produce a good discussion you can point to. |
 
 Rules that apply everywhere:
@@ -115,7 +115,7 @@ Rules that apply everywhere:
 
 ## Show HN draft
 
-**Title:** `Show HN: ironrails – Rails' conventions in Rust, on tokio and axum`
+**Title:** `Show HN: iron – Rails' conventions in Rust, on tokio and axum`
 
 **Body (notes only — rewrite this in your own words; see the warning above):**
 
@@ -146,8 +146,8 @@ Rules that apply everywhere:
 > websockets, no benchmark claims. The README's "Not implemented" section is
 > accurate.
 >
-> Repo: https://github.com/bindles/ironrails
-> Doctrine: https://github.com/bindles/ironrails/blob/main/DOCTRINE.md
+> Repo: https://github.com/bindles/iron
+> Doctrine: https://github.com/bindles/iron/blob/main/DOCTRINE.md
 >
 > I would especially like critique of the transaction model (snapshot
 > transactions that serialise writers) and the view engine's expression
@@ -233,16 +233,16 @@ Rules that apply everywhere:
 > people's reaction to it, especially the "port the shape, not the
 > archaeology" rule.
 >
-> Repo: https://github.com/bindles/ironrails
-> Doctrine: https://github.com/bindles/ironrails/blob/main/DOCTRINE.md
+> Repo: https://github.com/bindles/iron
+> Doctrine: https://github.com/bindles/iron/blob/main/DOCTRINE.md
 
 ---
 
 ## Lobsters draft
 
-**Title:** `ironrails: Rails' conventions in Rust`
+**Title:** `iron: Rails' conventions in Rust`
 
-**URL:** https://github.com/bindles/ironrails (once it is public)
+**URL:** https://github.com/bindles/iron (once it is public)
 
 **First comment (rewrite in your own words):**
 
@@ -265,8 +265,8 @@ Rules that apply everywhere:
 
 ## This Week in Rust submission
 
-> **Project:** ironrails — Rails' conventions in Rust, on tokio and axum
-> **Repo:** https://github.com/bindles/ironrails
+> **Project:** iron — Rails' conventions in Rust, on tokio and axum
+> **Repo:** https://github.com/bindles/iron
 > **One line:** Resource routing, controllers, an ActiveRecord-shaped ORM,
 > migrations and ERB-style views, with the conventions in the type system;
 > 418 tests and an honest list of what is not implemented.
@@ -289,7 +289,7 @@ more control; the bet here is that the conventions are worth the layer.
 
 **"Rust already has SeaORM/Diesel/sqlx."**
 Yes, and they are more capable than this ORM. The interesting part of
-ironrails is not the query builder; it is the integration of routing,
+iron is not the query builder; it is the integration of routing,
 controllers, views and migrations into one shape, with the ORM following the
 same conventions.
 
@@ -319,10 +319,10 @@ Before the first post:
 - [ ] The GitHub repository is public and the README renders.
 - [ ] `LICENSE`, `README.md`, `DOCTRINE.md`, `PORTING.md`, `MARKETING.md` are
       on `main`.
-- [ ] `github.com/bindles/ironrails` exists (the README and site links
+- [ ] `github.com/bindles/iron` exists (the README and site links
       point at it; until it is created they return 404).
 - [ ] The vision site is published and loads at
-      https://ironrails-vision-rhkd1q.freebuff.site.
+      https://iron-vision-rhkd1q.freebuff.site.
 - [ ] `cargo test --workspace` and `cargo run -p rust-anything -- prove .`
       pass on a clean checkout.
 - [ ] `cargo run -p blog` works from a fresh clone, including migrations.

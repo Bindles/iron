@@ -1,4 +1,4 @@
-use ironrails::prelude::*;
+use iron::prelude::*;
 
 use crate::models::{Comment, Post};
 
@@ -8,7 +8,7 @@ pub struct PostsController {
 
 #[async_trait]
 impl Controller for PostsController {
-    ironrails::controller_context!();
+    iron::controller_context!();
 
     /// `before_action :set_post, only: [:show, :edit, :update, :destroy]`
     fn filters(&self) -> Vec<Filter> {

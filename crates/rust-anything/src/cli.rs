@@ -1,6 +1,6 @@
 //! Command-line parsing for the `rust-anything` binary.
 //!
-//! Hand-written, like `ironrails-cli`: no dependency, and error messages that
+//! Hand-written, like `iron-cli`: no dependency, and error messages that
 //! name the argument that is wrong rather than a wall of usage text.
 
 use std::path::PathBuf;
@@ -108,7 +108,7 @@ NOTES:
 
 EXAMPLES:
     rust-anything prove
-    rust-anything prove crates/ironrails --stages parse,build
+    rust-anything prove crates/iron --stages parse,build
     rust-anything prove-fn src/math.rs --fn abs --domain -10..=10 --invariant \"result >= x\"
     rust-anything explain
 ";

@@ -1,4 +1,4 @@
-//! A blog built with ironrails.
+//! A blog built with iron.
 //!
 //! This is the framework's demonstration application and its integration
 //! suite: posts with validation, nested comments, flash messages, CSRF,
@@ -20,7 +20,7 @@ pub mod routes;
 
 use std::path::PathBuf;
 
-use ironrails::prelude::*;
+use iron::prelude::*;
 
 /// The application root, so the demo works from any working directory.
 pub fn root() -> PathBuf {
@@ -29,12 +29,12 @@ pub fn root() -> PathBuf {
 
 /// Build the application with a JSON-file database, as `cargo run -p blog` does.
 ///
-/// `IRONRAILS_DATABASE` overrides it, which is how the same app runs on
+/// `IRON_DATABASE` overrides it, which is how the same app runs on
 /// SQLite without a code change:
 ///
 /// ```text
-/// IRONRAILS_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog migrate
-/// IRONRAILS_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog
+/// IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog migrate
+/// IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog
 /// ```
 pub fn build() -> Result<Application> {
     let config = Config::from_env("blog")
@@ -95,7 +95,7 @@ pub async fn seed(app: &Application) -> Result<()> {
         id: None,
         title: "Rewriting Rails in Rust".to_string(),
         body: "Conventions are the interesting part of Rails, not the Ruby. \
-               ironrails keeps the routing DSL, the controller pipeline, the \
+               iron keeps the routing DSL, the controller pipeline, the \
                ActiveRecord-shaped query builder and the ERB templates, and \
                puts them on tokio and axum."
             .to_string(),
@@ -107,7 +107,7 @@ pub async fn seed(app: &Application) -> Result<()> {
     let mut axum = models::Post {
         id: None,
         title: "Why axum is the right floor".to_string(),
-        body: "Rails sits on Rack, which sits on a web server. ironrails sits on \
+        body: "Rails sits on Rack, which sits on a web server. iron sits on \
                axum: real HTTP/1.1, real routing with static-beats-dynamic \
                priority, and a hyper runtime underneath. The framework owns \
                conventions; axum owns the wire."

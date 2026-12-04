@@ -1,4 +1,4 @@
-use ironrails::prelude::*;
+use iron::prelude::*;
 
 use crate::models::{Comment, Post};
 
@@ -8,7 +8,7 @@ pub struct HomeController {
 
 #[async_trait]
 impl Controller for HomeController {
-    ironrails::controller_context!();
+    iron::controller_context!();
 
     async fn index(&mut self) -> Result<Response> {
         let db = self.ctx.db();

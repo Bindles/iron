@@ -103,7 +103,7 @@ dependencies = [
 name = "blog"
 version = "0.1.0"
 dependencies = [
- "ironrails",
+ "iron",
  "serde",
  "serde_json",
  "tokio",
@@ -360,13 +360,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "ironrails"
+name = "iron"
 version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
  "futures-util",
- "ironrails-derive",
+ "iron-derive",
  "percent-encoding",
  "rusqlite",
  "serde",
@@ -377,14 +377,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "ironrails-cli"
+name = "iron-cli"
 version = "0.1.0"
 dependencies = [
- "ironrails",
+ "iron",
 ]
 
 [[package]]
-name = "ironrails-derive"
+name = "iron-derive"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",

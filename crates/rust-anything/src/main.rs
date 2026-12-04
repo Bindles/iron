@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! rust-anything prove
-//! rust-anything prove crates/ironrails --stages parse,build
+//! rust-anything prove crates/iron --stages parse,build
 //! rust-anything prove-fn src/math.rs --fn abs --domain -10..=10 --invariant "result >= x"
 //! rust-anything explain
 //! ```

@@ -1,4 +1,4 @@
-# The ironrails doctrine
+# The iron doctrine
 
 This is the document we argue with. It says what the project optimises for,
 what it refuses to do, and how to decide when a Rails feature has no obvious
@@ -12,7 +12,7 @@ then stays out of the way: a file layout, a naming convention, a resource
 route, a controller action, a template path. Rust is safe because it makes you
 say what you mean and checks it.
 
-**ironrails is the bet that those two things are compatible** — that Rails'
+**iron is the bet that those two things are compatible** — that Rails'
 conventions can be moved into the type system and the file layout instead of
 into runtime magic, so an application keeps Rails' shape while the compiler
 keeps Rust's promises.
@@ -76,7 +76,7 @@ generics and derives. We use them instead of emulating Ruby.
 
 **In the code.**
 
-| Rails | ironrails | Why |
+| Rails | iron | Why |
 |---|---|---|
 | `class PostsController < ApplicationController` | `impl Controller for PostsController` | one trait, checked methods |
 | `resources :posts` | `resources::<PostsController>("posts")` | the route knows its handler type |
@@ -323,9 +323,9 @@ A review asks, in order:
 
 ## The name
 
-**iron** for Rust — the language, the guarantees, the tooling. **rails** for the
-shape: a convention layer that lets an application be described by its
-resources, its routes, its models and its templates.
+**iron** is the project: the convention layer, the CLI, the ORM, the views —
+the whole framework this document governs. **rails** is the shape it ports:
+resources, routes, models and templates.
 
 The project is not Rails in Rust. It is what Rails taught us, rebuilt where
 the compiler can hold it.

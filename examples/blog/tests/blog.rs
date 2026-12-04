@@ -5,9 +5,9 @@
 //! socket and no port, but nothing mocked either.
 
 use blog::{build_in_memory, prepare};
-use ironrails::prelude::*;
+use iron::prelude::*;
 
-const COOKIE: &str = "_ironrails_blog_session";
+const COOKIE: &str = "_iron_blog_session";
 
 async fn app() -> Application {
     let app = build_in_memory(Environment::Test).expect("app builds");
@@ -325,7 +325,7 @@ async fn the_same_app_runs_on_sqlite() {
                 ..Default::default()
             };
             post.save(&db).await?;
-            Err::<(), ironrails::Error>(ironrails::Error::internal("changed my mind"))
+            Err::<(), iron::Error>(iron::Error::internal("changed my mind"))
         })
         .await
         .unwrap_err();

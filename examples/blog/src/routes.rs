@@ -7,7 +7,7 @@
 //! end
 //! ```
 
-use ironrails::prelude::*;
+use iron::prelude::*;
 
 use crate::controllers::{CommentsController, HomeController, PostsController};
 

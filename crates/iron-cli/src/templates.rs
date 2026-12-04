@@ -1,0 +1,1303 @@
+//! Every file the CLI writes.
+//!
+//! Templates are plain strings with `%%PLACEHOLDER%%` markers so that generated
+//! Rust can contain braces freely. Keeping the text here (rather than inline in
+//! the generators) makes it reviewable and unit-testable.
+
+use crate::cli::{Field, FieldKind};
+
+/// The naming conventions for a resource, derived once and reused everywhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Names {
+    /// `post`
+    pub singular: String,
+    /// `posts`
+    pub plural: String,
+    /// `Post`
+    pub model: String,
+    /// `PostsController`
+    pub controller: String,
+    /// `Post` (human heading)
+    pub title: String,
+}
+
+impl Names {
+    pub fn new(input: &str) -> Result<Names, String> {
+        let base = iron::inflect::underscore(input.trim());
+        if base.is_empty() || !crate::cli::is_identifier(&base) {
+            return Err(format!("`{input}` is not a valid resource name"));
+        }
+        let singular = iron::inflect::singularize_last(&base);
+        let plural = iron::inflect::pluralize_last(&singular);
+        let model = iron::inflect::camelize(&singular);
+        let controller = iron::inflect::controller_struct_name(&plural);
+        let title = iron::inflect::titleize(&singular);
+        Ok(Names {
+            singular,
+            plural,
+            model,
+            controller,
+            title,
+        })
+    }
+
+    /// The table name the model derive will resolve to.
+    pub fn table(&self) -> String {
+        iron::inflect::table_name_for_type(&self.model)
+    }
+
+    pub fn model_path(&self) -> String {
+        format!("src/models/{}.rs", self.singular)
+    }
+
+    pub fn controller_path(&self) -> String {
+        format!("src/controllers/{}_controller.rs", self.plural)
+    }
+
+    pub fn view_dir(&self) -> String {
+        format!("views/{}", self.plural)
+    }
+}
+
+fn fill(template: &str, pairs: &[(&str, &str)]) -> String {
+    let mut out = template.to_string();
+    for (key, value) in pairs {
+        out = out.replace(key, value);
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Project scaffolding
+// ---------------------------------------------------------------------------
+
+pub fn cargo_toml(package: &str, iron_path: &str) -> String {
+    // TOML basic strings treat `\` as an escape, so a Windows path has to be
+    // written with forward slashes (which Windows accepts everywhere).
+    let iron_path = iron_path.replace('\\', "/");
+    let pairs = [("%%PACKAGE%%", package), ("%%IRON%%", iron_path.as_str())];
+    fill(
+        r#"[package]
+name = "%%PACKAGE%%"
+version = "0.1.0"
+edition = "2021"
+
+# Standalone project: never join the framework's workspace by accident.
+[workspace]
+
+[dependencies]
+iron = { path = "%%IRON%%" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+"#,
+        &pairs,
+    )
+}
+
+pub fn main_rs(app_name: &str) -> String {
+    fill(
+        r#"//! The %%APP%% application.
+//!
+//! Run with `cargo run`; `cargo run -- migrate`, `cargo run -- rollback [N]`
+//! and `cargo run -- status` (every migration, `up` or `down`) are the
+//! database commands.
+
+mod controllers;
+mod migrations;
+mod models;
+mod routes;
+
+use iron::prelude::*;
+
+/// Used for log lines and the session cookie name.
+const APP_NAME: &str = "%%APP%%";
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    // A file database keeps data across restarts. Set IRON_DATABASE to
+    // use a different path.
+    let config = Config::from_env(APP_NAME).with_database("db/development.json");
+    let mut app = Application::with_config(config)?;
+
+    routes::draw(&mut app);
+    app.add_migrations(migrations::all());
+
+    // `cargo run -- migrate` is what `iron db:migrate` calls;
+    // `rollback [N]` and `status` are `db:rollback` and `db:status`.
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.first().map(String::as_str) {
+        Some("migrate") => {
+            let applied = app.migrate().await?;
+            if applied.is_empty() {
+                println!("Already up to date.");
+            } else {
+                for version in applied {
+                    println!("applied {version}");
+                }
+            }
+            return Ok(());
+        }
+        Some("rollback") => {
+            let steps = match arguments.get(1) {
+                Some(count) => count.parse::<usize>().map_err(|_| {
+                    Error::internal(format!(
+                        "`{count}` is not a number of migrations; try `cargo run -- rollback 2`"
+                    ))
+                })?,
+                None => 1,
+            };
+            let undone = Migrator::new(migrations::all())
+                .rollback(app.database(), steps)
+                .await?;
+            if undone.is_empty() {
+                println!("Nothing to roll back.");
+            } else {
+                for version in undone {
+                    println!("undone {version}");
+                }
+            }
+            return Ok(());
+        }
+        Some("status") => {
+            let history = app.migration_status().await?;
+            let all = migrations::all();
+            // Rails' `db:status`: every migration, `up` or `down`, so a
+            // pending one is visible before `db:migrate` runs.
+            for migration in &all {
+                let applied = history.iter().any(|(version, _)| version == &migration.version);
+                let state = if applied { "up  " } else { "down" };
+                println!("{state} {} {}", migration.version, migration.name);
+            }
+            // A version that ran but is no longer in the list still shows.
+            for (version, name) in &history {
+                if !all.iter().any(|migration| &migration.version == version) {
+                    println!("up   {version} {name}");
+                }
+            }
+            let pending = all
+                .iter()
+                .filter(|migration| {
+                    !history
+                        .iter()
+                        .any(|(version, _)| version == &migration.version)
+                })
+                .count();
+            if pending == 0 {
+                println!("No pending migrations.");
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    println!("{}", app.routes_listing());
+    app.migrate().await?;
+    app.run_default().await
+}
+"#,
+        &[("%%APP%%", app_name)],
+    )
+}
+
+pub fn routes_rs() -> String {
+    r#"//! Application routes.
+//!
+//! The equivalent of `config/routes.rb`: register controllers with
+//! `resources`, or single actions with `get`/`post`/`patch`/`delete`.
+
+use iron::prelude::*;
+
+use crate::controllers::HomeController;
+
+pub fn draw(app: &mut Application) {
+    // iron:routes
+    app.routes().root::<HomeController>("index");
+}
+"#
+    .to_string()
+}
+
+pub fn models_mod_rs() -> String {
+    "//! Models.\n//!\n//! `iron generate model` appends to this file.\n".to_string()
+}
+
+pub fn controllers_mod_rs() -> String {
+    r#"//! Controllers.
+//!
+//! `iron generate controller` appends to this file.
+
+pub mod home_controller;
+
+pub use home_controller::HomeController;
+"#
+    .to_string()
+}
+
+pub fn migrations_mod_rs() -> String {
+    r#"//! Migration registry.
+//!
+//! Each migration module exposes `up(&mut Schema)`. `iron generate`
+//! appends new modules and entries below the markers, so keep the markers.
+
+use iron::prelude::*;
+
+// iron:migrations-modules
+
+/// Every migration, in the order they should run.
+pub fn all() -> Vec<Migration> {
+    vec![
+        // iron:migrations-list
+    ]
+}
+"#
+    .to_string()
+}
+
+pub fn home_controller_rs() -> String {
+    r#"//! HomeController — the landing page.
+
+use iron::prelude::*;
+
+pub struct HomeController {
+    pub ctx: Context,
+}
+
+#[iron::async_trait]
+impl Controller for HomeController {
+    iron::controller_context!();
+
+    async fn index(&mut self) -> Result<Response> {
+        self.ctx.assign("title", json!(format!("Welcome to {}", APP_NAME)));
+        self.ctx.render()
+    }
+}
+"#
+    .replace("APP_NAME", "crate::APP_NAME")
+}
+
+pub fn layout_erb(app_name: &str) -> String {
+    fill(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= controller | capitalize %> · %%APP%%</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">%%APP%%</a>
+    <nav>
+      <a href="/">Home</a>
+    </nav>
+  </header>
+
+  <main>
+    <% if flash.notice %><p class="flash notice"><%= flash.notice %></p><% end %>
+    <% if flash.alert %><p class="flash alert"><%= flash.alert %></p><% end %>
+    <%= yield %>
+  </main>
+
+  <footer class="footer">
+    <p>Built with <a href="https://github.com/bindles/iron">iron</a>.</p>
+  </footer>
+</body>
+</html>
+"#,
+        &[("%%APP%%", app_name)],
+    )
+}
+
+pub fn home_index_erb(app_name: &str) -> String {
+    fill(
+        r#"<section class="hero">
+  <p class="eyebrow">iron</p>
+  <h1><%= @title %></h1>
+  <p class="lede">
+    This application is running on tokio and axum, with Rails' conventions
+    on top: resources routing, controllers, an ActiveRecord-style ORM,
+    migrations, ERB views, sessions and flash.
+  </p>
+  <div class="actions">
+    <a class="button" href="/">Reload</a>
+    <a class="button secondary" href="/app.css">View stylesheet</a>
+  </div>
+</section>
+
+<section class="grid">
+  <article class="card">
+    <h2>Add a resource</h2>
+    <p>Generate a model, controller and views in one command:</p>
+    <pre><code>iron generate scaffold post title:string body:text</code></pre>
+  </article>
+  <article class="card">
+    <h2>Apply migrations</h2>
+    <p>Migrations run on boot, or on demand:</p>
+    <pre><code>cargo run -- migrate</code></pre>
+  </article>
+  <article class="card">
+    <h2>Inspect routes</h2>
+    <p>See what the router will serve:</p>
+    <pre><code>iron routes</code></pre>
+  </article>
+</section>
+
+<p class="muted">Application: %%APP%%</p>
+"#,
+        &[("%%APP%%", app_name)],
+    )
+}
+
+pub fn app_css() -> String {
+    r#":root {
+  --ink: #1f1a16;
+  --muted: #6b6157;
+  --paper: #faf7f2;
+  --card: #ffffff;
+  --line: #e6ded2;
+  --accent: #c2410c;
+  --accent-ink: #ffffff;
+  --notice: #e7f3e9;
+  --alert: #fbe9e7;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+main { width: min(64rem, 100%); margin: 0 auto; padding: 2.5rem 1.5rem 4rem; flex: 1; }
+
+a { color: var(--accent); }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+
+.brand { font-weight: 700; letter-spacing: -0.01em; text-decoration: none; color: var(--ink); }
+.topbar nav a { margin-left: 1rem; text-decoration: none; color: var(--muted); }
+.topbar nav a:hover { color: var(--ink); }
+
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.02em; }
+h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+p { margin: 0 0 1rem; }
+
+.hero { max-width: 44rem; margin-bottom: 3rem; }
+.eyebrow { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; color: var(--accent); margin-bottom: 0.5rem; }
+.lede { color: var(--muted); font-size: 1.0625rem; }
+
+.actions { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 1.5rem; }
+
+.button {
+  display: inline-block;
+  padding: 0.55rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-decoration: none;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.button.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+.button:hover { filter: brightness(1.05); }
+
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+
+.card p { color: var(--muted); }
+
+pre {
+  margin: 0;
+  padding: 0.75rem;
+  background: #f4efe7;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.page-header h1 { margin: 0; }
+
+.table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; overflow: hidden; }
+.table th, .table td { text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: #f6f1e9; }
+.table tr:last-child td { border-bottom: 0; }
+.table .actions a { margin-right: 0.75rem; text-decoration: none; }
+.table .actions a:last-child { margin-right: 0; }
+
+.empty { color: var(--muted); }
+
+dl.record { display: grid; grid-template-columns: 12rem 1fr; gap: 0.5rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.25rem; }
+dl.record dt { color: var(--muted); font-weight: 600; }
+dl.record dd { margin: 0; }
+
+.form { display: grid; gap: 1rem; max-width: 34rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.5rem; }
+.form label { display: grid; gap: 0.35rem; font-weight: 600; font-size: 0.925rem; }
+.form input[type="text"], .form input[type="number"], .form input[type="datetime-local"], .form textarea {
+  font: inherit;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: #fff;
+  color: var(--ink);
+  width: 100%;
+}
+.form textarea { min-height: 7rem; resize: vertical; }
+.form .check { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
+
+.flash { padding: 0.75rem 1rem; border-radius: 0.5rem; margin-bottom: 1.25rem; border: 1px solid var(--line); }
+.flash.notice { background: var(--notice); }
+.flash.alert { background: var(--alert); }
+
+.errors { background: var(--alert); border: 1px solid #f0c6c0; border-radius: 0.5rem; padding: 0.9rem 1.1rem; margin-bottom: 1.25rem; }
+.errors p { margin: 0 0 0.5rem; font-weight: 600; }
+.errors ul { margin: 0; padding-left: 1.1rem; }
+
+.footer { border-top: 1px solid var(--line); padding: 1.25rem 1.5rem; color: var(--muted); font-size: 0.875rem; }
+.footer p { margin: 0; }
+.muted { color: var(--muted); }
+"#
+    .to_string()
+}
+
+pub fn readme(app_name: &str) -> String {
+    fill(
+        r#"# %%APP%%
+
+An application built with [iron](https://github.com/bindles/iron) — a
+Rails-shaped web framework for Rust on tokio and axum.
+
+## Run
+
+```sh
+cargo run
+```
+
+The server listens on <http://127.0.0.1:3000>. Data is stored in
+`db/development.json`.
+
+## Migrations
+
+Migrations live in `src/migrations/` and are registered in
+`src/migrations/mod.rs`. They run automatically on boot, or on demand:
+
+```sh
+cargo run -- migrate
+# or, from the framework checkout:
+iron db:migrate
+```
+
+## Generating code
+
+```sh
+iron generate model post title:string body:text published:boolean
+iron generate controller posts index show
+iron generate scaffold post title:string body:text published:boolean
+```
+
+A scaffold creates the model, a full CRUD controller, the views and a
+migration. Add its route to `src/routes.rs` (the generator prints the line).
+
+## Layout
+
+```
+src/main.rs            application boot
+src/routes.rs          route table
+src/models/            #[derive(iron::Model)] structs
+src/controllers/       Controller implementations
+src/migrations/        timestamped schema changes
+views/                 ERB templates
+views/layouts/         application layout
+public/                static files
+db/                    JSON database (git-ignored)
+```
+"#,
+        &[("%%APP%%", app_name)],
+    )
+}
+
+pub fn gitignore() -> String {
+    "/target\n/db/*.json\n/db/*.json.tmp\n".to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Migrations
+// ---------------------------------------------------------------------------
+
+pub fn migration_module(version: &str, names: &Names, fields: &[Field]) -> String {
+    fill(
+        r#"//! Migration %%VERSION%%: create the `%%TABLE%%` table.
+
+use iron::prelude::*;
+
+/// Create `%%TABLE%%`.
+pub fn up(schema: &mut Schema) {
+    schema.create_table("%%TABLE%%", |t| {
+        t.timestamps();
+%%COLUMNS%%    });
+}
+
+/// Drop `%%TABLE%%`, so `db:rollback` can undo this migration.
+pub fn down(schema: &mut Schema) {
+    schema.drop_table("%%TABLE%%");
+}
+"#,
+        &[
+            ("%%VERSION%%", version),
+            ("%%TABLE%%", &names.table()),
+            ("%%COLUMNS%%", &migration_columns(fields)),
+        ],
+    )
+}
+
+fn migration_columns(fields: &[Field]) -> String {
+    let mut out = String::new();
+    for field in fields {
+        let call = match field.kind {
+            FieldKind::String => format!("t.string(\"{}\", 255)", field.name),
+            FieldKind::Text => format!("t.text(\"{}\")", field.name),
+            FieldKind::Integer => format!("t.integer(\"{}\")", field.name),
+            FieldKind::Bigint => format!("t.bigint(\"{}\")", field.name),
+            FieldKind::Boolean => format!("t.boolean(\"{}\")", field.name),
+            FieldKind::Float => format!("t.float(\"{}\")", field.name),
+            FieldKind::Timestamp => format!("t.timestamp(\"{}\")", field.name),
+            FieldKind::References => format!(
+                "t.references(\"{}\")",
+                field.reference.as_deref().unwrap_or(&field.name)
+            ),
+        };
+        out.push_str(&format!("        {call};\n"));
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Models
+// ---------------------------------------------------------------------------
+
+pub fn model_rs(names: &Names, fields: &[Field]) -> String {
+    fill(
+        r#"//! %%TITLE%% model — generated by `iron generate`.
+//!
+//! Rows live in the `%%TABLE%%` table. `id` is assigned on insert and the
+//! timestamps are maintained by `save`.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, iron::Model)]
+pub struct %%MODEL%% {
+    pub id: Option<i64>,
+%%FIELDS%%    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl %%MODEL%% {
+    /// Validations for this record.
+    ///
+    /// `save` does not validate on its own in Rust (there are no open classes to
+    /// extend), so controllers call this and re-render the form when it fails.
+    pub fn validate(&self) -> iron::Validation {
+        iron::Validation::new()%%VALIDATIONS%%
+    }
+
+    /// Build a record from permitted request parameters.
+    pub fn from_params(params: &iron::Params) -> Self {
+        let mut record = Self::default();
+        record.apply_params(params);
+        record
+    }
+
+    /// Copy permitted parameters onto an existing record.
+    ///
+    /// Only the fields written here can be set from a form, which is the
+    /// generated stand-in for Rails' strong parameters.
+    pub fn apply_params(&mut self, params: &iron::Params) {
+%%ASSIGNMENTS%%    }
+}
+"#,
+        &[
+            ("%%TITLE%%", &names.title),
+            ("%%TABLE%%", &names.table()),
+            ("%%MODEL%%", &names.model),
+            ("%%FIELDS%%", &struct_fields(fields)),
+            ("%%ASSIGNMENTS%%", &assignments(fields)),
+            ("%%VALIDATIONS%%", &validations(fields)),
+        ],
+    )
+}
+
+/// Presence validations for the fields a form cannot leave blank.
+fn validations(fields: &[Field]) -> String {
+    let mut out = String::new();
+    for field in fields {
+        if matches!(field.kind, FieldKind::String | FieldKind::Text) {
+            out.push_str(&format!(
+                "\n            .presence(\"{}\", &self.{})",
+                field.name, field.name
+            ));
+        }
+    }
+    out
+}
+
+fn struct_fields(fields: &[Field]) -> String {
+    let mut out = String::new();
+    for field in fields {
+        out.push_str(&format!(
+            "    pub {}: {},\n",
+            field.name,
+            field.kind.rust_type()
+        ));
+    }
+    out
+}
+
+fn assignments(fields: &[Field]) -> String {
+    let mut out = String::new();
+    for field in fields {
+        let name = &field.name;
+        let line = match field.kind {
+            FieldKind::String | FieldKind::Text | FieldKind::Timestamp => {
+                format!("        self.{name} = params.string(\"{name}\");\n")
+            }
+            FieldKind::Integer | FieldKind::Bigint | FieldKind::References => {
+                format!("        self.{name} = params.i64_or(\"{name}\", 0);\n")
+            }
+            FieldKind::Boolean => {
+                format!("        self.{name} = params.bool_field(\"{name}\");\n")
+            }
+            FieldKind::Float => format!(
+                "        self.{name} = params.string(\"{name}\").trim().parse().unwrap_or(0.0);\n"
+            ),
+        };
+        out.push_str(&line);
+    }
+    out
+}
+
+fn permitted_list(fields: &[Field]) -> String {
+    let names: Vec<String> = fields
+        .iter()
+        .map(|field| format!("\"{}\"", field.name))
+        .collect();
+    format!("&[{}]", names.join(", "))
+}
+
+// ---------------------------------------------------------------------------
+// Controllers
+// ---------------------------------------------------------------------------
+
+pub fn scaffold_controller_rs(names: &Names, fields: &[Field]) -> String {
+    fill(
+        r#"//! %%CONTROLLER%% — generated by `iron generate scaffold`.
+//!
+//! Full CRUD. `create` and `update` re-render the form with validation errors
+//! instead of redirecting, which is what Rails' scaffold does.
+
+use iron::prelude::*;
+
+use crate::models::%%MODULE%%::%%MODEL%%;
+
+pub struct %%CONTROLLER%% {
+    pub ctx: Context,
+}
+
+#[iron::async_trait]
+impl Controller for %%CONTROLLER%% {
+    iron::controller_context!();
+
+    async fn index(&mut self) -> Result<Response> {
+        let records = %%MODEL%%::query(self.ctx.db())
+            .order_desc("created_at")
+            .all()
+            .await?;
+        self.ctx.assign_json("%%PLURAL%%", &records)?;
+        self.ctx.render()
+    }
+
+    async fn show(&mut self) -> Result<Response> {
+        let record = %%MODEL%%::find(self.ctx.db(), self.ctx.id()?).await?;
+        self.ctx.assign_json("%%SINGULAR%%", &record)?;
+        self.ctx.render()
+    }
+
+    async fn new_form(&mut self) -> Result<Response> {
+        self.ctx.assign_json("%%SINGULAR%%", &%%MODEL%%::default())?;
+        self.ctx.assign("errors", json!([]));
+        self.ctx.render()
+    }
+
+    async fn create(&mut self) -> Result<Response> {
+        let params = self.ctx.permit("%%SINGULAR%%", %%PERMITTED%%)?;
+        let mut record = %%MODEL%%::from_params(&params);
+        let validation = record.validate();
+        if !validation.is_empty() {
+            self.ctx.assign("errors", json!(validation.full_messages()));
+            self.ctx.assign_json("%%SINGULAR%%", &record)?;
+            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+            return self.ctx.render_template("%%PLURAL%%/new");
+        }
+        record.save(self.ctx.db()).await?;
+        self.ctx.flash_mut().notice("%%TITLE%% was created.");
+        let path = self
+            .ctx
+            .routes()
+            .path_for("%%SINGULAR%%", record.id.unwrap_or_default())?;
+        Ok(self.ctx.redirect_to(path))
+    }
+
+    async fn edit(&mut self) -> Result<Response> {
+        let record = %%MODEL%%::find(self.ctx.db(), self.ctx.id()?).await?;
+        self.ctx.assign_json("%%SINGULAR%%", &record)?;
+        self.ctx.assign("errors", json!([]));
+        self.ctx.render()
+    }
+
+    async fn update(&mut self) -> Result<Response> {
+        let id = self.ctx.id()?;
+        let mut record = %%MODEL%%::find(self.ctx.db(), id).await?;
+        let params = self.ctx.permit("%%SINGULAR%%", %%PERMITTED%%)?;
+        record.apply_params(&params);
+        let validation = record.validate();
+        if !validation.is_empty() {
+            self.ctx.assign("errors", json!(validation.full_messages()));
+            self.ctx.assign_json("%%SINGULAR%%", &record)?;
+            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+            return self.ctx.render_template("%%PLURAL%%/edit");
+        }
+        record.save(self.ctx.db()).await?;
+        self.ctx.flash_mut().notice("%%TITLE%% was updated.");
+        let path = self.ctx.routes().path_for("%%SINGULAR%%", id)?;
+        Ok(self.ctx.redirect_to(path))
+    }
+
+    async fn destroy(&mut self) -> Result<Response> {
+        let mut record = %%MODEL%%::find(self.ctx.db(), self.ctx.id()?).await?;
+        record.destroy(self.ctx.db()).await?;
+        self.ctx.flash_mut().notice("%%TITLE%% was deleted.");
+        let path = self.ctx.routes().path("%%PLURAL%%")?;
+        Ok(self.ctx.redirect_to(path))
+    }
+}
+"#,
+        &[
+            ("%%CONTROLLER%%", &names.controller),
+            ("%%MODULE%%", &names.singular),
+            ("%%MODEL%%", &names.model),
+            ("%%PLURAL%%", &names.plural),
+            ("%%SINGULAR%%", &names.singular),
+            ("%%TITLE%%", &names.title),
+            ("%%PERMITTED%%", &permitted_list(fields)),
+        ],
+    )
+}
+
+pub fn controller_rs(names: &Names, actions: &[String]) -> String {
+    let mut methods = String::new();
+    let mut custom_arms = String::new();
+
+    for action in actions {
+        match action.as_str() {
+            "index" | "show" | "new" | "edit" => {
+                let method = if action == "new" {
+                    "new_form"
+                } else {
+                    action.as_str()
+                };
+                let hint = if action == "index" {
+                    "\n        // TODO: load records, for example:\n        // let records = %%MODEL%%::query(self.ctx.db()).all().await?;\n        // self.ctx.assign_json(\"%%PLURAL%%\", &records)?;\n"
+                        .replace("%%MODEL%%", &names.model)
+                        .replace("%%PLURAL%%", &names.plural)
+                } else {
+                    String::new()
+                };
+                let comment = if action == "show" || action == "edit" {
+                    format!(
+                        "\n        // TODO: let record = {}::find(self.ctx.db(), self.ctx.id()?).await?;\n        // self.ctx.assign_json(\"{}\", &record)?;\n",
+                        names.model, names.singular
+                    )
+                } else {
+                    String::new()
+                };
+                methods.push_str(&format!(
+                    "\n    async fn {method}(&mut self) -> Result<Response> {{{hint}{comment}        self.ctx.render()\n    }}\n"
+                ));
+            }
+            "create" | "update" | "destroy" => {
+                methods.push_str(&format!(
+                    "\n    async fn {action}(&mut self) -> Result<Response> {{\n        // TODO: persist the change, then redirect.\n        // self.ctx.flash_mut().notice(\"...\");\n        Ok(self.ctx.redirect_to(\"/\"))\n    }}\n"
+                ));
+            }
+            other => {
+                custom_arms.push_str(&format!("            \"{other}\" => self.ctx.render(),\n"));
+            }
+        }
+    }
+
+    if !custom_arms.is_empty() {
+        methods.push_str(&format!(
+            "\n    async fn action(&mut self, name: &str) -> Result<Response> {{\n        match name {{\n{custom_arms}            other => Err(self.unimplemented(other)),\n        }}\n    }}\n"
+        ));
+    }
+
+    fill(
+        r#"//! %%CONTROLLER%% — generated by `iron generate controller`.
+//!
+//! Actions render `%%PLURAL%%/<action>` by convention. Replace the TODOs with
+//! real queries; `self.ctx.db()` is the database handle.
+
+use iron::prelude::*;
+
+pub struct %%CONTROLLER%% {
+    pub ctx: Context,
+}
+
+#[iron::async_trait]
+impl Controller for %%CONTROLLER%% {
+    iron::controller_context!();
+%%METHODS%%}
+"#,
+        &[
+            ("%%CONTROLLER%%", &names.controller),
+            ("%%PLURAL%%", &names.plural),
+            ("%%METHODS%%", &methods),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------
+
+pub fn index_erb(names: &Names, fields: &[Field]) -> String {
+    let mut head = String::new();
+    let mut cells = String::new();
+    for field in fields {
+        head.push_str(&format!("        <th>{}</th>\n", field.label()));
+        cells.push_str(&format!(
+            "          {}\n",
+            index_cell(field, &names.singular)
+        ));
+    }
+
+    fill(
+        r#"<div class="page-header">
+  <h1>%%PLURAL_TITLE%%</h1>
+  <a class="button" href="<%= urls.new_%%SINGULAR%% %>">New %%SINGULAR_TITLE%%</a>
+</div>
+
+<% if @%%PLURAL%%.len > 0 %>
+  <table class="table">
+    <thead>
+      <tr>
+%%HEAD%%        <th class="actions"></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% each %%SINGULAR%% in @%%PLURAL%% do %>
+        <tr>
+%%CELLS%%          <td class="actions">
+            <a href="<%= urls.%%PLURAL%% %>/<%= %%SINGULAR%%.id %>">Show</a>
+            <a href="<%= urls.%%PLURAL%% %>/<%= %%SINGULAR%%.id %>/edit">Edit</a>
+          </td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+<% else %>
+  <p class="empty">No %%PLURAL%% yet. <a href="<%= urls.new_%%SINGULAR%% %>">Create the first one.</a></p>
+<% end %>
+"#,
+        &[
+            ("%%PLURAL%%", &names.plural),
+            ("%%SINGULAR%%", &names.singular),
+            ("%%PLURAL_TITLE%%", &iron::inflect::titleize(&names.plural)),
+            ("%%SINGULAR_TITLE%%", &names.title.to_lowercase()),
+            ("%%HEAD%%", &head),
+            ("%%CELLS%%", &cells),
+        ],
+    )
+}
+
+fn index_cell(field: &Field, var: &str) -> String {
+    let name = &field.name;
+    match field.kind {
+        FieldKind::String => format!("<td><%= {var}.{name} %></td>"),
+        FieldKind::Text => format!("<td><%= truncate({var}.{name}, 60) %></td>"),
+        FieldKind::Integer | FieldKind::Bigint | FieldKind::Float | FieldKind::References => {
+            format!("<td><%= {var}.{name} %></td>")
+        }
+        FieldKind::Boolean => {
+            format!("<td><% if {var}.{name} %>Yes<% else %>No<% end %></td>")
+        }
+        FieldKind::Timestamp => format!("<td><%= date({var}.{name}) %></td>"),
+    }
+}
+
+pub fn show_erb(names: &Names, fields: &[Field]) -> String {
+    let mut rows = String::new();
+    for field in fields {
+        rows.push_str(&format!(
+            "    <dt>{}</dt>\n    <dd>{}</dd>\n",
+            field.label(),
+            show_value(field, &names.singular)
+        ));
+    }
+
+    fill(
+        r#"<div class="page-header">
+  <h1>%%SINGULAR_TITLE%% #<%= @%%SINGULAR%%.id %></h1>
+  <a class="button secondary" href="<%= urls.%%PLURAL%% %>">Back to %%PLURAL_TITLE%%</a>
+</div>
+
+<dl class="record">
+    <dt>Id</dt>
+    <dd><%= @%%SINGULAR%%.id %></dd>
+%%ROWS%%    <dt>Created</dt>
+    <dd><%= date(@%%SINGULAR%%.created_at) %></dd>
+    <dt>Updated</dt>
+    <dd><%= time_ago(@%%SINGULAR%%.updated_at) %></dd>
+</dl>
+
+<div class="actions">
+  <a class="button" href="<%= urls.edit_%%SINGULAR%% %>">Edit</a>
+</div>
+"#,
+        &[
+            ("%%PLURAL%%", &names.plural),
+            ("%%SINGULAR%%", &names.singular),
+            ("%%SINGULAR_TITLE%%", &names.title),
+            ("%%PLURAL_TITLE%%", &iron::inflect::titleize(&names.plural)),
+            ("%%ROWS%%", &rows),
+        ],
+    )
+}
+
+fn show_value(field: &Field, var: &str) -> String {
+    let name = &field.name;
+    match field.kind {
+        FieldKind::Timestamp => format!("<%= date({var}.{name}) %>"),
+        _ => format!("<%= {var}.{name} %>"),
+    }
+}
+
+pub fn new_erb(names: &Names) -> String {
+    fill(
+        r#"<div class="page-header">
+  <h1>New %%SINGULAR_TITLE%%</h1>
+</div>
+
+<%= render "form", %%SINGULAR%%: @%%SINGULAR%%, form_action: urls.%%PLURAL%%, errors: errors %>
+
+<p><a href="<%= urls.%%PLURAL%% %>">Back to %%PLURAL_TITLE%%</a></p>
+"#,
+        &[
+            ("%%PLURAL%%", &names.plural),
+            ("%%SINGULAR%%", &names.singular),
+            ("%%SINGULAR_TITLE%%", &names.title.to_lowercase()),
+            ("%%PLURAL_TITLE%%", &names.plural),
+        ],
+    )
+}
+
+pub fn edit_erb(names: &Names) -> String {
+    fill(
+        r#"<div class="page-header">
+  <h1>Edit %%SINGULAR_TITLE%%</h1>
+</div>
+
+<%= render "form", %%SINGULAR%%: @%%SINGULAR%%, form_action: urls.%%SINGULAR%%, errors: errors %>
+
+<p><a href="<%= urls.%%SINGULAR%% %>">Back to this %%SINGULAR_TITLE%%</a></p>
+"#,
+        &[
+            ("%%SINGULAR%%", &names.singular),
+            ("%%SINGULAR_TITLE%%", &names.title.to_lowercase()),
+        ],
+    )
+}
+
+pub fn form_erb(names: &Names, fields: &[Field]) -> String {
+    let mut inputs = String::new();
+    for field in fields {
+        inputs.push_str(&form_input(names, field));
+    }
+
+    fill(
+        r#"<% if errors.len > 0 %>
+  <div class="errors">
+    <p>Please fix the following:</p>
+    <ul>
+      <% each error in errors do %>
+        <li><%= error %></li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
+
+<form class="form" method="post" action="<%= form_action %>">
+  <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
+%%INPUTS%%
+  <div class="actions">
+    <button class="button" type="submit">Save</button>
+  </div>
+</form>
+"#,
+        &[("%%INPUTS%%", &inputs)],
+    )
+}
+
+fn form_input(names: &Names, field: &Field) -> String {
+    let name = &field.name;
+    let param = format!("{}[{}]", names.singular, name);
+    let label = field.label();
+    let value = format!("<%= {}.{} %>", names.singular, name);
+
+    match field.kind {
+        FieldKind::String => format!(
+            "  <label>\n    {label}\n    <input type=\"text\" name=\"{param}\" value=\"{value}\">\n  </label>\n"
+        ),
+        FieldKind::Text => format!(
+            "  <label>\n    {label}\n    <textarea name=\"{param}\">{value}</textarea>\n  </label>\n"
+        ),
+        FieldKind::Integer | FieldKind::Bigint | FieldKind::References => format!(
+            "  <label>\n    {label}\n    <input type=\"number\" name=\"{param}\" value=\"{value}\">\n  </label>\n"
+        ),
+        FieldKind::Float => format!(
+            "  <label>\n    {label}\n    <input type=\"number\" step=\"any\" name=\"{param}\" value=\"{value}\">\n  </label>\n"
+        ),
+        FieldKind::Boolean => format!(
+            "  <label class=\"check\">\n    <input type=\"checkbox\" name=\"{param}\" value=\"1\" <% if {var}.{name} %>checked<% end %>>\n    {label}\n  </label>\n",
+            var = names.singular
+        ),
+        FieldKind::Timestamp => format!(
+            "  <label>\n    {label}\n    <input type=\"datetime-local\" name=\"{param}\" value=\"{value}\">\n  </label>\n"
+        ),
+    }
+}
+
+/// A placeholder view for `generate controller`.
+pub fn action_erb(names: &Names, action: &str) -> String {
+    let heading = iron::inflect::titleize(&action.replace('_', " "));
+    fill(
+        r#"<div class="page-header">
+  <h1>%%TITLE%% · %%HEADING%%</h1>
+</div>
+
+<p class="muted">
+  Replace <code>views/%%PLURAL%%/%%ACTION%%.html.erb</code> and the matching
+  action in <code>src/controllers/%%PLURAL%%_controller.rs</code>.
+</p>
+
+<p><a href="/">Back home</a></p>
+"#,
+        &[
+            ("%%TITLE%%", &names.title),
+            ("%%HEADING%%", &heading),
+            ("%%PLURAL%%", &names.plural),
+            ("%%ACTION%%", action),
+        ],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field(raw: &str) -> Field {
+        Field::parse(raw).unwrap()
+    }
+
+    fn names(input: &str) -> Names {
+        Names::new(input).unwrap()
+    }
+
+    #[test]
+    fn names_follow_rails_conventions() {
+        let post = names("post");
+        assert_eq!(post.singular, "post");
+        assert_eq!(post.plural, "posts");
+        assert_eq!(post.model, "Post");
+        assert_eq!(post.controller, "PostsController");
+        assert_eq!(post.table(), "posts");
+
+        let plural = names("categories");
+        assert_eq!(plural.singular, "category");
+        assert_eq!(plural.model, "Category");
+        assert_eq!(plural.controller, "CategoriesController");
+
+        let compound = names("post_comment");
+        assert_eq!(compound.plural, "post_comments");
+        assert_eq!(compound.model, "PostComment");
+        assert_eq!(compound.controller, "PostCommentsController");
+    }
+
+    #[test]
+    fn model_has_the_expected_shape() {
+        let fields = vec![
+            field("title:string"),
+            field("body:text"),
+            field("views:integer"),
+            field("published:boolean"),
+            field("rating:float"),
+            field("author:references"),
+        ];
+        let source = model_rs(&names("post"), &fields);
+        assert!(source.contains("pub struct Post {"));
+        assert!(source.contains("pub id: Option<i64>,"));
+        assert!(source.contains("pub title: String,"));
+        assert!(source.contains("pub views: i64,"));
+        assert!(source.contains("pub published: bool,"));
+        assert!(source.contains("pub rating: f64,"));
+        assert!(source.contains("pub author_id: i64,"));
+        assert!(source.contains("pub created_at: String,"));
+        assert!(source.contains("self.title = params.string(\"title\");"));
+        assert!(source.contains("self.published = params.bool_field(\"published\");"));
+        assert!(source.contains("self.author_id = params.i64_or(\"author_id\", 0);"));
+        assert!(source.contains("iron::Model"));
+    }
+
+    #[test]
+    fn migration_matches_the_model() {
+        let fields = vec![field("title:string"), field("author:references")];
+        let source = migration_module("20261203000001", &names("post"), &fields);
+        assert!(source.contains("pub fn up(schema: &mut Schema)"));
+        assert!(source.contains("schema.create_table(\"posts\""));
+        assert!(source.contains("t.timestamps();"));
+        assert!(source.contains("t.string(\"title\", 255);"));
+        assert!(source.contains("t.references(\"author\");"));
+        // The scaffolded migration is reversible, like Rails' `create_table`.
+        assert!(source.contains("pub fn down(schema: &mut Schema)"));
+        assert!(source.contains("schema.drop_table(\"posts\");"));
+    }
+
+    #[test]
+    fn scaffold_controller_implements_every_action() {
+        let source = scaffold_controller_rs(&names("post"), &[field("title:string")]);
+        for method in [
+            "async fn index",
+            "async fn show",
+            "async fn new_form",
+            "async fn create",
+            "async fn edit",
+            "async fn update",
+            "async fn destroy",
+        ] {
+            assert!(source.contains(method), "missing {method}");
+        }
+        assert!(source.contains("self.ctx.permit(\"post\", &[\"title\"])?"));
+        assert!(source.contains("Post::find(self.ctx.db(), self.ctx.id()?)"));
+        assert!(source.contains("iron::controller_context!();"));
+    }
+
+    #[test]
+    fn controller_generator_handles_custom_actions() {
+        let source = controller_rs(
+            &names("posts"),
+            &["index".to_string(), "preview".to_string()],
+        );
+        assert!(source.contains("async fn index"));
+        assert!(source.contains("async fn action(&mut self, name: &str)"));
+        assert!(source.contains("\"preview\" => self.ctx.render(),"));
+        assert!(source.contains("Err(self.unimplemented(other))"));
+    }
+
+    #[test]
+    fn views_reference_the_route_helpers() {
+        let fields = vec![field("title:string"), field("published:boolean")];
+        let names = names("post");
+        let index = index_erb(&names, &fields);
+        assert!(index.contains("urls.new_post"));
+        assert!(index.contains("<% each post in @posts do %>"));
+        assert!(index.contains("@posts.len"));
+
+        let form = form_erb(&names, &fields);
+        assert!(form.contains("name=\"post[title]\""));
+        assert!(form.contains("name=\"post[published]\""));
+        assert!(form.contains("name=\"authenticity_token\""));
+
+        let show = show_erb(&names, &fields);
+        assert!(show.contains("@post.id"));
+    }
+
+    #[test]
+    fn project_templates_are_consistent() {
+        let main = main_rs("blog");
+        assert!(main.contains("const APP_NAME: &str = \"blog\";"));
+        assert!(main.contains("Application::with_config(config)?"));
+        assert!(main.contains("app.add_migrations(migrations::all());"));
+        assert!(main.contains("Some(\"migrate\")"));
+        assert!(main.contains("Some(\"rollback\")"));
+        assert!(main.contains("Some(\"status\")"));
+        assert!(main.contains(".rollback(app.database(), steps)"));
+
+        let routes = routes_rs();
+        assert!(routes.contains("// iron:routes"));
+        assert!(routes.contains("root::<HomeController>(\"index\")"));
+
+        let migrations = migrations_mod_rs();
+        assert!(migrations.contains("// iron:migrations-modules"));
+        assert!(migrations.contains("// iron:migrations-list"));
+
+        let controller = home_controller_rs();
+        assert!(controller.contains("crate::APP_NAME"));
+    }
+
+    #[test]
+    fn cargo_toml_writes_windows_paths_as_valid_toml() {
+        let source = cargo_toml("blog", "C:\\Users\\me\\crates\\iron");
+        assert!(source.contains("path = \"C:/Users/me/crates/iron\""));
+        assert!(!source.contains("\\\\"));
+    }
+
+    #[test]
+    fn generated_model_validates_required_text() {
+        let names = Names::new("post").unwrap();
+        let fields = vec![
+            Field::parse("title:string").unwrap(),
+            Field::parse("views:integer").unwrap(),
+        ];
+        let source = model_rs(&names, &fields);
+        assert!(source.contains("pub fn validate(&self) -> iron::Validation"));
+        assert!(source.contains(".presence(\"title\", &self.title)"));
+        assert!(!source.contains(".presence(\"views\""));
+    }
+
+    #[test]
+    fn cargo_toml_points_at_the_framework() {
+        let source = cargo_toml("blog", "../iron");
+        assert!(source.contains("name = \"blog\""));
+        assert!(source.contains("iron = { path = \"../iron\" }"));
+        assert!(source.contains("[workspace]"));
+    }
+}

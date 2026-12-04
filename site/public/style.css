@@ -460,3 +460,7 @@ h1 em { font-style: italic; color: var(--accent); }
   html { scroll-behavior: auto; }
   * { transition: none !important; }
 }
+
+/* Section links are a real target on touch screens, not a 21px line of text. */
+.site-header nav a { display: inline-flex; align-items: center; min-height: 24px; }
+

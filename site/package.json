@@ -1,0 +1,16 @@
+{
+  "name": "iron-vision-site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs": "bun render-docs.mjs",
+    "check:docs": "bun render-docs.mjs --check",
+    "check:links": "bun check-links.mjs",
+    "check": "bun run check:docs && bun run check:links"
+  },
+  "devDependencies": {
+    "marked": "^18.4.0",
+    "marked-gfm-heading-id": "^4.1.4"
+  }
+}

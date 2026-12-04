@@ -41,7 +41,7 @@ or from the same wave's cards it does not share files with.
 | 2 | `controller`, `router`, `session`, `flash`, `logging`, `config` |
 | 3 | `view` — engine and helpers |
 | 4 | `application`, `server` — the assembled stack |
-| 5 | `ironrails-cli`, and the separate crates (mail, jobs, cable, storage) |
+| 5 | `iron-cli`, and the separate crates (mail, jobs, cable, storage) |
 
 ## Task cards
 
@@ -91,7 +91,7 @@ integrated tree, and `rust-anything prove .` proved 4 of 4 stages.
 ### Wave B — the rest of the stack (done, 418 tests green)
 
 - **A3 · ActiveRecord callbacks** (1) · `orm/model.rs`, `orm/callbacks.rs`,
-  `orm/mod.rs`, `ironrails-derive/src/lib.rs` — the eight Rails hooks,
+  `orm/mod.rs`, `iron-derive/src/lib.rs` — the eight Rails hooks,
   defaulted on `Model` so every existing model compiles unchanged. A
   hand-written impl overrides one; a derived model names it in
   `#[model(before_save = "method")]`, added to the derive by the
@@ -114,9 +114,9 @@ integrated tree, and `rust-anything prove .` proved 4 of 4 stages.
 - **A5 · More validations** (1) · `orm/validation.rs` — `format`, `length_in`,
   `confirmation`, `exclusion`, `numericality`. Tests for each, including the
   message text Rails uses.
-- **T1 · `db:rollback` and `db:status`** (5) · `ironrails-cli/src/cli.rs`,
-  `ironrails-cli/src/project.rs`, `ironrails-cli/src/main.rs`,
-  `ironrails-cli/src/templates.rs` — the two commands, on top of
+- **T1 · `db:rollback` and `db:status`** (5) · `iron-cli/src/cli.rs`,
+  `iron-cli/src/project.rs`, `iron-cli/src/main.rs`,
+  `iron-cli/src/templates.rs` — the two commands, on top of
   `Migrator::rollback` and `Application::migration_status`, plus the generated
   `main.rs` arms and reversible scaffold migrations. Tests: argument parsing
   (the commands themselves need a generated app; the template is covered by
@@ -155,13 +155,13 @@ Not started, in rough order of how much their absence is felt:
   timeouts.
 - **T2 · A console** (5) — `rails console` equivalent: a REPL with the app's
   environment loaded.
-- **M1 · ActionMailer** (5, new crate `ironrails-mail`) — mailers, templates,
+- **M1 · ActionMailer** (5, new crate `iron-mail`) — mailers, templates,
   delivery through an SMTP or captured transport, and a test delivery mode.
-- **J1 · ActiveJob** (5, new crate `ironrails-jobs`) — jobs, queues, adapters,
+- **J1 · ActiveJob** (5, new crate `iron-jobs`) — jobs, queues, adapters,
   retries, and an inline test adapter.
-- **K1 · ActionCable** (5, new crate `ironrails-cable`) — channels over
+- **K1 · ActionCable** (5, new crate `iron-cable`) — channels over
   WebSockets, subscriptions, broadcasting.
-- **G1 · ActiveStorage** (5, new crate `ironrails-storage`) — uploads, disk and
+- **G1 · ActiveStorage** (5, new crate `iron-storage`) — uploads, disk and
   memory services, variants.
 - **D1 · Database-level constraints and MVCC** — documented as a limit of the
   snapshot transaction model rather than a task until a real database at that

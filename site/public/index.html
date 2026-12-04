@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ironrails — Rails' shape, Rust's guarantees</title>
-  <meta name="description" content="ironrails is a Rails-shaped web framework in Rust: resource routing, controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views on tokio and axum.">
+  <title>iron — Rails' shape, Rust's guarantees</title>
+  <meta name="description" content="iron is a Rails-shaped web framework in Rust: resource routing, controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views on tokio and axum.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -13,12 +13,12 @@
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="site-header">
-    <a class="wordmark" href="#top" aria-label="ironrails home">
+    <a class="wordmark" href="#top" aria-label="iron home">
       <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M6 5v22M16 5v22M26 5v22" />
         <path class="ties" d="M3 11h26M3 21h26" />
       </svg>
-      <span>ironrails</span>
+      <span>iron</span>
     </a>
     <nav aria-label="Sections">
       <a href="#wager">The wager</a>
@@ -27,7 +27,7 @@
       <a href="#doctrine">Doctrine</a>
       <a href="#edges">Honest edges</a>
     </nav>
-    <a class="btn btn-small" href="/docs/readme.md">Docs</a>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
   </header>
 
   <main id="main">
@@ -90,7 +90,7 @@
           Rust is safe because it makes you say what you mean and checks it.
         </p>
         <p>
-          <strong>ironrails bets those are compatible.</strong> Move the convention
+          <strong>iron bets those are compatible.</strong> Move the convention
           into the type system and the file layout, so an application keeps Rails'
           shape while the compiler keeps Rust's promises. The route registers its
           controller type. The association names its target type. The template path
@@ -225,11 +225,11 @@
         <div class="arch-col">
           <h3>What stands on what</h3>
           <table class="layers">
-            <thead><tr><th>Layer</th><th>Rails</th><th>ironrails</th></tr></thead>
+            <thead><tr><th>Layer</th><th>Rails</th><th>iron</th></tr></thead>
             <tbody>
               <tr><td>HTTP + routing</td><td>Rack + Puma</td><td>axum + hyper</td></tr>
               <tr><td>Runtime</td><td>threads</td><td>tokio</td></tr>
-              <tr><td>Conventions</td><td>Rails</td><td>ironrails</td></tr>
+              <tr><td>Conventions</td><td>Rails</td><td>iron</td></tr>
               <tr><td>App</td><td><code>app/</code></td><td><code>src/</code> + <code>views/</code></td></tr>
             </tbody>
           </table>
@@ -267,7 +267,7 @@
         <li><span>10</span><div><h3>Port the shape, not the archaeology</h3><p>Build what a new application needs, in the order it needs it. Compatibility layers can wait.</p></div></li>
       </ol>
       <p class="doctrine-link">
-        <a class="text-link" href="/docs/doctrine.md">Read the full doctrine, including the six-question porting test →</a>
+        <a class="text-link" href="/docs/doctrine">Read the full doctrine, including the six-question porting test →</a>
       </p>
     </section>
 
@@ -279,7 +279,7 @@
       <div class="prose">
         <p>
           A framework earns its place by making the obvious thing the right thing.
-          In ironrails the obvious thing is a resource, a controller and a view —
+          In iron the obvious thing is a resource, a controller and a view —
           and the right thing is that a reader can follow them top to bottom,
           without a debugger and without a stack trace that belongs to the framework.
         </p>
@@ -289,7 +289,7 @@
           runtime. One convention layer, a small surface, and an honest list of what
           is not there yet.
         </p>
-        <p class="pull">Use Rails when its ecosystem is the product. Reach for ironrails when the shape is what you want and the guarantees are why you are here.</p>
+        <p class="pull">Use Rails when its ecosystem is the product. Reach for iron when the shape is what you want and the guarantees are why you are here.</p>
       </div>
     </section>
 
@@ -331,9 +331,9 @@
         <p>MIT licensed. 418 tests. A demo blog that runs on JSON, memory or SQLite. The list of what is missing is accurate, and it is in the README.</p>
       </div>
       <div class="cta-actions">
-        <a class="btn" href="/docs/readme.md">Read the README</a>
-        <a class="btn btn-ghost" href="/docs/doctrine.md">Read the doctrine</a>
-        <p class="cta-note">The source will live at github.com/bindles/ironrails. The repository is not published yet, so these pages are the source until it is.</p>
+        <a class="btn" href="/docs/readme">Read the README</a>
+        <a class="btn btn-ghost" href="/docs/doctrine">Read the doctrine</a>
+        <p class="cta-note">The source is the Markdown in the repository; these pages are its HTML edition of the README, doctrine and porting backlog.</p>
       </div>
     </section>
   </main>
@@ -344,7 +344,7 @@
         <path d="M6 5v22M16 5v22M26 5v22" />
         <path class="ties" d="M3 11h26M3 21h26" />
       </svg>
-      <span>ironrails</span>
+      <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
     <p class="foot-meta">MIT · v0.1.0 · 2026</p>

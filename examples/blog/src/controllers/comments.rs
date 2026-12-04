@@ -1,4 +1,4 @@
-use ironrails::prelude::*;
+use iron::prelude::*;
 
 use crate::models::Comment;
 
@@ -8,7 +8,7 @@ pub struct CommentsController {
 
 #[async_trait]
 impl Controller for CommentsController {
-    ironrails::controller_context!();
+    iron::controller_context!();
 
     /// Comments are shown on the post page, so the collection route sends
     /// visitors there rather than duplicating the view.

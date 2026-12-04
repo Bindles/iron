@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The iron doctrine — iron</title>
+  <meta name="description" content="The ten principles iron optimises for, the costs it accepts, the six-question porting test, the non-goals and what done means.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/doctrine" aria-current="page" class="is-active">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#the-wager">The wager</a></li>
+              <li><a href="#1-convention-over-configuration--but-the-convention-is-visible">1. Convention over configuration — but the convention is visible</a></li>
+              <li><a href="#2-explicitness-over-magic">2. Explicitness over magic</a></li>
+              <li><a href="#3-the-type-system-is-the-dsl">3. The type system is the DSL</a></li>
+              <li><a href="#4-one-obvious-way">4. One obvious way</a></li>
+              <li><a href="#5-honest-about-the-edges">5. Honest about the edges</a></li>
+              <li><a href="#6-prove-dont-assert">6. Prove, don&#39;t assert</a></li>
+              <li><a href="#7-security-is-the-default">7. Security is the default</a></li>
+              <li><a href="#8-errors-are-values">8. Errors are values</a></li>
+              <li><a href="#9-boring-infrastructure-novel-conventions">9. Boring infrastructure, novel conventions</a></li>
+              <li><a href="#10-port-the-shape-not-the-archaeology">10. Port the shape, not the archaeology</a></li>
+              <li><a href="#the-porting-test">The porting test</a></li>
+              <li><a href="#non-goals">Non-goals</a></li>
+              <li><a href="#what-done-means">What done means</a></li>
+              <li><a href="#how-we-review">How we review</a></li>
+              <li><a href="#the-name">The name</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Doctrine · v0.1.0</p>
+<h1 id="the-iron-doctrine">The iron doctrine</h1>
+<p>This is the document we argue with. It says what the project optimises for,
+what it refuses to do, and how to decide when a Rails feature has no obvious
+Rust translation. When a pull request and this document disagree, one of them
+has to change on purpose — silently drifting from it is the failure mode.</p>
+<h2 id="the-wager">The wager</h2>
+<p>Rails is productive because it makes a small number of decisions for you and
+then stays out of the way: a file layout, a naming convention, a resource
+route, a controller action, a template path. Rust is safe because it makes you
+say what you mean and checks it.</p>
+<p><strong>iron is the bet that those two things are compatible</strong> — that Rails&#39;
+conventions can be moved into the type system and the file layout instead of
+into runtime magic, so an application keeps Rails&#39; shape while the compiler
+keeps Rust&#39;s promises.</p>
+<p>Everything below follows from that bet.</p>
+<hr>
+<h2 id="1-convention-over-configuration--but-the-convention-is-visible">1. Convention over configuration — but the convention is visible</h2>
+<p>Rails infers. We infer too, but only where the inference is written down and
+can be read from the code that depends on it.</p>
+<p><strong>In the code.</strong> <code>resources::&lt;PostsController&gt;(&quot;posts&quot;)</code> derives the RESTful
+route set (seven actions plus the form&#39;s <code>_method</code> POST), four helper names,
+the view directory <code>views/posts</code>, the log label and the error page — all from
+one argument. <code>#[derive(Model)]</code> derives the table name
+from the type (<code>Post</code> → <code>posts</code>), and <code>#[model(table = &quot;people&quot;)]</code> overrides
+it. You can always see where a name came from.</p>
+<p><strong>What it costs.</strong> A convention that guesses wrong needs an escape hatch, and
+the escape hatch needs a name. That is why every derivation has an override
+rather than a &quot;just rename the file&quot; workaround.</p>
+<p><strong>The rule.</strong> Infer from something the developer wrote in the same file. Never
+infer from state that exists only at runtime.</p>
+<hr>
+<h2 id="2-explicitness-over-magic">2. Explicitness over magic</h2>
+<p>The framework never does something on your behalf that you cannot see in the
+call you made.</p>
+<p><strong>In the code.</strong></p>
+<ul>
+<li><code>save</code> saves. It does not validate. Validation is a method the controller
+calls, so a failed validation is a line you can point at.</li>
+<li>Queries execute when you ask: <code>.all().await</code>, <code>.first().await</code>, <code>.count().await</code>.
+There is no lazy query object that fires at an unexpected time.</li>
+<li>Callbacks are ordinary methods, defaulted on <code>Model</code>, declared with
+<code>#[model(before_save = &quot;method&quot;)]</code>. There is no <code>method_missing</code>, no symbol
+table, no <code>const_missing</code>.</li>
+<li>Partials are rendered by an explicit <code>render &quot;form&quot;, post: @post</code>, not by an
+implicit template lookup that falls through three directories.</li>
+</ul>
+<p><strong>What it costs.</strong> More lines than Rails in a controller. A Rails controller
+gets <code>@post = Post.find(params[:id])</code> before the action for free; here
+<code>run_filter(&quot;set_post&quot;)</code> is a match arm you write. The trade is that a reader
+can follow the program top to bottom.</p>
+<p><strong>The rule.</strong> If a feature&#39;s behaviour depends on code the reader cannot see
+from the call site, it is not allowed in the core.</p>
+<hr>
+<h2 id="3-the-type-system-is-the-dsl">3. The type system is the DSL</h2>
+<p>Rails&#39; DSLs are method calls on open classes. Rust&#39;s equivalent is traits,
+generics and derives. We use them instead of emulating Ruby.</p>
+<p><strong>In the code.</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rails</th>
+<th>iron</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>class PostsController &lt; ApplicationController</code></td>
+<td><code>impl Controller for PostsController</code></td>
+<td>one trait, checked methods</td>
+</tr>
+<tr>
+<td><code>resources :posts</code></td>
+<td><code>resources::&lt;PostsController&gt;(&quot;posts&quot;)</code></td>
+<td>the route knows its handler type</td>
+</tr>
+<tr>
+<td><code>has_many :comments</code></td>
+<td><code>db.has_many::&lt;Comment&gt;(&quot;post_id&quot;, id)</code></td>
+<td>the target type is an argument</td>
+</tr>
+<tr>
+<td><code>validates :title, presence: true</code></td>
+<td><code>Validation::new().presence(&quot;title&quot;, &amp;post.title)</code></td>
+<td>validations are plain code</td>
+</tr>
+<tr>
+<td><code>before_action :set_post</code></td>
+<td><code>fn filters()</code> + <code>run_filter</code></td>
+<td>no implicit method lookup</td>
+</tr>
+</tbody></table></div>
+<p><strong>What it costs.</strong> Rust cannot express &quot;call the method named by this symbol&quot;.
+Anything Rails does with <code>send</code>, <code>method_missing</code> or <code>const_get</code> has to become
+an explicit enumeration — a <code>match</code>, a trait method, a registration. That is a
+real loss, and pretending otherwise produces worse code, not more compatible
+code.</p>
+<p><strong>The rule.</strong> When Ruby&#39;s dynamism is the feature, port the <em>shape</em> (a filter
+list, a callback order) and not the mechanism.</p>
+<hr>
+<h2 id="4-one-obvious-way">4. One obvious way</h2>
+<p>There is one router, one <code>Adapter</code> trait, one session store, one template
+engine, one error type. A second way to do the same thing is a design failure,
+not a convenience.</p>
+<p><strong>In the code.</strong> <code>resources</code> is the only RESTful route generator; <code>nested_resources</code>
+composes it. Storage is one <code>Adapter</code> trait with three implementations, and
+nothing above the trait knows which one is loaded. Sessions are server-side
+only. Templates have one syntax.</p>
+<p><strong>What it costs.</strong> Some use cases are awkward. A read-only resource still goes
+through <code>resources_only</code>; a custom storage engine means implementing the
+<code>Adapter</code> contract rather than monkey-patching the ORM.</p>
+<p><strong>The rule.</strong> A new mechanism must replace an existing one, not sit beside it.
+If both must exist, the seam between them is the deliverable.</p>
+<hr>
+<h2 id="5-honest-about-the-edges">5. Honest about the edges</h2>
+<p>Every limitation is named in the README, in the module docs, or in
+<a href="/docs/porting"><code>PORTING.md</code></a>. &quot;Not implemented&quot; is a first-class section, not an
+embarrassment to hide.</p>
+<p><strong>In the code.</strong> The README states that transactions are snapshots that
+serialise writers, not MVCC. It states that SQLite is stricter about <code>NOT NULL</code>
+than the JSON adapters. It states that a <code>has_one</code> reads the first row rather
+than enforcing uniqueness. It states that Postgres, mailers, jobs, websockets
+and uploads do not exist.</p>
+<p><strong>What it costs.</strong> The project looks less finished than one that hides its
+gaps. That is the point: a user who discovers a limitation in production is a
+bug report; a user who reads it in the README is a decision.</p>
+<p><strong>The rule.</strong> A behaviour that is surprising must be documented next to the
+code that causes it, in the same commit that introduces it.</p>
+<hr>
+<h2 id="6-prove-dont-assert">6. Prove, don&#39;t assert</h2>
+<p>Tests are evidence, not decoration. A test that cannot fail is not a test.</p>
+<p><strong>In the code.</strong> 418 tests across the framework, the derive, the CLI, the demo
+and the prover. The adapter contract is tested by running the <em>same</em> operation
+script against the in-memory and SQLite adapters and comparing answers. The
+blog&#39;s 15 end-to-end tests drive the real pipeline — routing, params, CSRF,
+filters, controller, ORM, template, session — and one of them runs the whole
+app on SQLite. <code>rust-anything prove .</code> runs four stages and reports a verdict
+per stage; a stage that did not run is <strong>skipped</strong>, never &quot;proved&quot;.</p>
+<p><strong>What it costs.</strong> The suite is slower than a unit-only suite and some tests
+are integration-heavy. The payoff is that &quot;it works&quot; has a definition.</p>
+<p><strong>The rule.</strong> A new behaviour ships with a test that would fail without it.
+When a test cannot be written, say why in the same place you describe the
+feature.</p>
+<hr>
+<h2 id="7-security-is-the-default">7. Security is the default</h2>
+<p>The unsafe configuration has to be asked for, by name.</p>
+<p><strong>In the code.</strong> CSRF verification is on for every state-changing request;
+<code>Config::without_csrf()</code> exists for tests and says so. The session cookie is
+<code>HttpOnly</code>, <code>SameSite=Lax</code>, and <code>Secure</code> in production. HTML output is escaped
+unless you write <code>&lt;%-</code>; a missing value is a hard error in output rather than
+a silent blank. SQL values are bound, identifiers quoted, and <code>PRAGMA table_info</code> is the schema source. Static paths that escape <code>public/</code> are
+refused.</p>
+<p><strong>What it costs.</strong> Some templates need <code>raw</code>, and the syntax makes that
+visible. Some development setups need <code>wipe_csrf</code> or a relaxed cookie, and the
+API names the risk.</p>
+<p><strong>The rule.</strong> A default must be the safe one. An escape hatch must say what it
+turns off.</p>
+<hr>
+<h2 id="8-errors-are-values">8. Errors are values</h2>
+<p>There are no exceptions. Every fallible operation returns <code>Result</code>, and the
+framework converts an error into an HTTP response at exactly one edge.</p>
+<p><strong>In the code.</strong> <code>Error::not_found</code> becomes a 404 page, <code>Error::unauthorized</code>
+a 401, <code>Error::unprocessable</code> a 422. Actions use <code>?</code> freely. A controller that
+wants a different answer overrides <code>rescue_from</code>, which the dispatcher consults
+before the framework&#39;s error page. Inside a transaction, a returned <code>Err</code> rolls
+the snapshot back; a panic rolls it back <em>and</em> resumes unwinding, because a
+panic is a bug and must stay visible.</p>
+<p><strong>What it costs.</strong> Error mapping is explicit, and some plumbing is repetitive.
+The alternative — exceptions that bypass the code you are reading — is the
+thing Rust exists to remove.</p>
+<p><strong>The rule.</strong> No error is swallowed silently. If a failure is ignored, the
+code says <code>let _ =</code> and a comment says why.</p>
+<hr>
+<h2 id="9-boring-infrastructure-novel-conventions">9. Boring infrastructure, novel conventions</h2>
+<p>We do not write an HTTP server, a TLS stack, an async runtime or a database
+driver. We write the part Rails actually is.</p>
+<p><strong>In the code.</strong> axum + hyper for HTTP and routing, tokio for async, rusqlite
+for SQLite, serde for rows. The framework owns the conventions: the resource
+DSL, the controller pipeline, the ORM, the template engine, migrations,
+sessions, CSRF, the request log.</p>
+<p><strong>What it costs.</strong> We inherit axum&#39;s constraints (route overlap panics, matcher
+semantics) and tokio&#39;s (blocking work must be moved off the reactor). Both are
+visible in the code: <code>rusqlite</code> work runs on the blocking pool; duplicate routes
+are rejected with a message that names the resource.</p>
+<p><strong>The rule.</strong> Spend novelty on the convention layer. Infrastructure is a
+dependency unless there is a measured reason it cannot be.</p>
+<hr>
+<h2 id="10-port-the-shape-not-the-archaeology">10. Port the shape, not the archaeology</h2>
+<p>Rails has twenty years of compatibility layers. We port what a new application
+actually uses, in the order a new application needs it.</p>
+<p><strong>In the code.</strong> <code>resources</code>, filters, validations, callbacks, associations,
+migrations, ERB, flash, sessions, CSRF and a CLI are in. ActionMailer,
+ActiveJob, ActionCable, ActiveStorage, the asset pipeline and a console are
+out, and listed. Within features, we take the modern shape: <code>form_tag</code> and
+field helpers rather than <code>form_for</code>, <code>has_many_through</code> with a join model,
+reversible migrations rather than <code>change</code> magic.</p>
+<p><strong>What it costs.</strong> A Rails application with mailers cannot move here unchanged.
+The README says so before you try.</p>
+<p><strong>The rule.</strong> Port what the demo application would use. A feature that exists
+only to support a legacy idiom waits until someone needs it.</p>
+<hr>
+<h2 id="the-porting-test">The porting test</h2>
+<p>Before writing a card for a new Rails feature, answer these six questions in
+the card itself:</p>
+<ol>
+<li><strong>Is it convention or implementation detail?</strong> Convention is in scope;
+<code>ActiveSupport</code>&#39;s string extensions mostly are not.</li>
+<li><strong>Can the type system express it?</strong> If not, the runtime shape must be one a
+reader can see (a list, a match, an explicit call).</li>
+<li><strong>Which seam does it belong to?</strong> <code>Adapter</code>, <code>Controller</code>, <code>ViewEngine</code>,
+<code>Model</code>, <code>Router</code>, <code>Migrator</code>. A feature that needs a new seam needs a
+doctrine discussion first.</li>
+<li><strong>Can it be tested at the level the claim is made?</strong> End-to-end for
+behaviour, adapter-contract for storage, unit for formatting. A claim about
+a generated app needs a generated app in the test.</li>
+<li><strong>Can it be undone?</strong> Migrations get a <code>down</code>; public API changes are
+additive; a new default gets an opt-out.</li>
+<li><strong>What does it cost at the edges?</strong> Snapshot transactions cost a copy;
+eager loading costs a query; a convention costs an escape hatch. Write the
+cost down next to the feature.</li>
+</ol>
+<p>If the answers are not clear, the next artefact is a task card in
+<a href="/docs/porting"><code>PORTING.md</code></a>, not a pull request.</p>
+<hr>
+<h2 id="non-goals">Non-goals</h2>
+<p>These are decisions, not a backlog:</p>
+<ul>
+<li><strong>Ruby semantics.</strong> No open classes, no <code>method_missing</code>, no runtime symbol
+lookup, no monkey-patching.</li>
+<li><strong>A line-by-line port.</strong> Feature parity is measured by what an application
+needs, not by the size of the Rails source tree.</li>
+<li><strong>Hot code reloading for Rust.</strong> Templates reload in development; Rust code
+needs a rebuild. Pretending otherwise would be a lie about the language.</li>
+<li><strong>Performance claims without measurement.</strong> There is no benchmark suite, so
+the README makes no speed claim.</li>
+<li><strong>Database-level constraints and MVCC.</strong> Column types and string lengths are
+enforced on write; uniqueness and foreign keys are application-level.
+Transactions are snapshots. A real MVCC engine is an adapter project, not a
+patch.</li>
+<li><strong>A plugin ecosystem before the core is honest.</strong> Extensibility follows
+stable seams; it does not precede them.</li>
+</ul>
+<hr>
+<h2 id="what-done-means">What &quot;done&quot; means</h2>
+<p>A change is done when all of these are true:</p>
+<ul>
+<li>Existing public paths and behaviour still work.</li>
+<li>New behaviour has a test that fails without the change.</li>
+<li>The gate passes: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code>,
+<code>cargo run -p rust-anything -- prove .</code>.</li>
+<li>Documentation is updated in the same change — README, module docs, or
+<code>PORTING.md</code>.</li>
+<li>Every limitation the change introduces is named.</li>
+<li>A generated application can use it.</li>
+</ul>
+<p>The last one is not ceremony. A framework that works only in its own tests is
+a library, not a framework.</p>
+<hr>
+<h2 id="how-we-review">How we review</h2>
+<p>A review asks, in order:</p>
+<ol>
+<li>Does this match an existing seam, or invent a parallel one?</li>
+<li>Is the public API additive? If not, is the break argued in the description?</li>
+<li>Does the test prove the claim, or merely execute the code?</li>
+<li>Are failure modes and limitations documented where a user will hit them?</li>
+<li>Did any security default loosen? If so, is the new default named?</li>
+<li>Is there a performance claim? Where is the measurement?</li>
+<li>Does the README still tell the truth?</li>
+</ol>
+<p>&quot;Looks fine&quot; is not a review. Neither is a green CI run.</p>
+<hr>
+<h2 id="the-name">The name</h2>
+<p><strong>iron</strong> is the project: the convention layer, the CLI, the ORM, the views —
+the whole framework this document governs. <strong>rails</strong> is the shape it ports:
+resources, routes, models and templates.</p>
+<p>The project is not Rails in Rust. It is what Rails taught us, rebuilt where
+the compiler can hold it.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/readme"><span>Previous</span>README</a>
+<a class="doc-pager-next" href="/docs/porting"><span>Next</span>Porting →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

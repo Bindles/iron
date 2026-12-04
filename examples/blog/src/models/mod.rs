@@ -8,7 +8,7 @@
 //! - `created_at` / `updated_at` → maintained by `save`
 //! - `post_id` on `Comment` → foreign key for `db.has_many::<Comment>(...)`
 
-use ironrails::prelude::*;
+use iron::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// A blog post.
@@ -25,7 +25,7 @@ pub struct Post {
 impl Post {
     /// Validations, mirroring `validates :title, presence: true`.
     ///
-    /// ironrails keeps validation outside the derived `Model` impl because
+    /// iron keeps validation outside the derived `Model` impl because
     /// Rust has no open classes: a second `impl Model for Post` would collide
     /// with the generated one. Controllers call this explicitly and re-render
     /// the form with `errors`, which is also how Rails behaves in practice.

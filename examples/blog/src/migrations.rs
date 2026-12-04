@@ -2,9 +2,9 @@
 //!
 //! Each migration has a sortable version, a name and a function that describes
 //! the schema change. `app.migrate()` runs the ones that have not run yet and
-//! records them in `_ironrails_migrations`.
+//! records them in `_iron_migrations`.
 
-use ironrails::prelude::*;
+use iron::prelude::*;
 
 /// Every migration, oldest first (the runner sorts by version anyway).
 pub fn all() -> Vec<Migration> {

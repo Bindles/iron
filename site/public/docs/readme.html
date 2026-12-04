@@ -1,0 +1,1850 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The iron manual — iron</title>
+  <meta name="description" content="The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme" aria-current="page" class="is-active">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#what-this-is">What this is</a></li>
+              <li><a href="#what-this-is-not">What this is not</a></li>
+              <li><a href="#the-wager">The wager</a></li>
+              <li><a href="#quick-start">Quick start</a></li>
+              <li><a href="#a-ten-minute-tour">A ten-minute tour</a></li>
+              <li><a href="#architecture">Architecture</a></li>
+              <li><a href="#routing">Routing</a></li>
+              <li><a href="#controllers">Controllers</a></li>
+              <li><a href="#models-and-the-orm">Models and the ORM</a></li>
+              <li><a href="#migrations">Migrations</a></li>
+              <li><a href="#transactions">Transactions</a></li>
+              <li><a href="#storage-adapters">Storage adapters</a></li>
+              <li><a href="#views">Views</a></li>
+              <li><a href="#sessions-flash-csrf">Sessions, flash, CSRF</a></li>
+              <li><a href="#static-files-and-the-server">Static files and the server</a></li>
+              <li><a href="#logging-and-configuration">Logging and configuration</a></li>
+              <li><a href="#the-cli">The CLI</a></li>
+              <li><a href="#the-demo-application">The demo application</a></li>
+              <li><a href="#testing">Testing</a></li>
+              <li><a href="#proving">Proving</a></li>
+              <li><a href="#design-decisions">Design decisions</a></li>
+              <li><a href="#rails--iron">Rails → iron</a></li>
+              <li><a href="#the-porting-doctrine">The porting doctrine</a></li>
+              <li><a href="#performance">Performance</a></li>
+              <li><a href="#not-implemented">Not implemented</a></li>
+              <li><a href="#roadmap">Roadmap</a></li>
+              <li><a href="#contributing">Contributing</a></li>
+              <li><a href="#license">License</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · README · v0.1.0</p>
+<h1 id="iron">iron</h1>
+<p><strong>Rails&#39; conventions, in Rust, on <a href="https://tokio.rs" target="_blank" rel="noreferrer">tokio</a> and <a href="https://github.com/tokio-rs/axum" target="_blank" rel="noreferrer">axum</a>.</strong></p>
+<p><code>iron</code> is a web framework built around the parts of Rails that make it
+productive — <code>resources</code> routing, controllers with filters, an
+ActiveRecord-shaped ORM, timestamped migrations, ERB templates, flash,
+sessions and CSRF — expressed in Rust and sitting on axum&#39;s HTTP stack.</p>
+<pre><code class="language-rust">// src/routes.rs
+pub fn draw(app: &amp;mut Application) {
+    app.routes().root::&lt;HomeController&gt;(&quot;index&quot;);
+    app.routes().resources::&lt;PostsController&gt;(&quot;posts&quot;);
+    app.routes().nested_resources::&lt;CommentsController&gt;(&quot;posts&quot;, &quot;comments&quot;);
+}
+</code></pre>
+<pre><code class="language-rust">// src/controllers/posts.rs
+pub struct PostsController { ctx: Context }
+
+#[iron::async_trait]
+impl Controller for PostsController {
+    iron::controller_context!();
+
+    fn filters(&amp;self) -&gt; Vec&lt;Filter&gt; {
+        vec![Filter::new(&quot;set_post&quot;).only(&amp;[&quot;show&quot;, &quot;edit&quot;, &quot;update&quot;, &quot;destroy&quot;])]
+    }
+
+    async fn index(&amp;mut self) -&gt; Result&lt;Response&gt; {
+        let posts = Post::query(self.ctx.db()).order_desc(&quot;created_at&quot;).all().await?;
+        self.ctx.assign_json(&quot;posts&quot;, &amp;posts)?;
+        self.ctx.render()            // renders views/posts/index.html.erb
+    }
+}
+</code></pre>
+<pre><code class="language-erb">&lt;% @posts.each do |post| %&gt;
+  &lt;a href=&quot;&lt;%= join_path(urls.posts, post.id) %&gt;&quot;&gt;&lt;%= post.title %&gt;&lt;/a&gt;
+&lt;% end %&gt;
+</code></pre>
+<ul>
+<li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
+drop-in Rails replacement.</li>
+<li><strong>Tests:</strong> 418 passing — framework, derive, CLI, demo app and prover.</li>
+<li><strong>License:</strong> MIT.</li>
+</ul>
+<hr>
+<h2 id="contents">Contents</h2>
+<ul>
+<li><a href="#what-this-is">What this is</a></li>
+<li><a href="#what-this-is-not">What this is not</a></li>
+<li><a href="#the-wager">The wager</a></li>
+<li><a href="#quick-start">Quick start</a></li>
+<li><a href="#a-ten-minute-tour">A ten-minute tour</a></li>
+<li><a href="#architecture">Architecture</a></li>
+<li><a href="#routing">Routing</a></li>
+<li><a href="#controllers">Controllers</a></li>
+<li><a href="#models-and-the-orm">Models and the ORM</a></li>
+<li><a href="#migrations">Migrations</a></li>
+<li><a href="#transactions">Transactions</a></li>
+<li><a href="#storage-adapters">Storage adapters</a></li>
+<li><a href="#views">Views</a></li>
+<li><a href="#sessions-flash-csrf">Sessions, flash, CSRF</a></li>
+<li><a href="#static-files-and-the-server">Static files and the server</a></li>
+<li><a href="#logging-and-configuration">Logging and configuration</a></li>
+<li><a href="#the-cli">The CLI</a></li>
+<li><a href="#the-demo-application">The demo application</a></li>
+<li><a href="#testing">Testing</a></li>
+<li><a href="#proving">Proving</a></li>
+<li><a href="#design-decisions">Design decisions</a></li>
+<li><a href="#rails--iron">Rails → iron</a></li>
+<li><a href="#the-porting-doctrine">The porting doctrine</a></li>
+<li><a href="#performance">Performance</a></li>
+<li><a href="#not-implemented">Not implemented</a></li>
+<li><a href="#roadmap">Roadmap</a></li>
+<li><a href="#contributing">Contributing</a></li>
+<li><a href="#license">License</a></li>
+</ul>
+<hr>
+<h2 id="what-this-is">What this is</h2>
+<p>A convention layer for Rust web applications. It gives you:</p>
+<ul>
+<li><strong>A resource router</strong> that expands <code>resources::&lt;PostsController&gt;(&quot;posts&quot;)</code>
+into the RESTful route set Rails generates, with path helpers, nested
+resources, namespaces, scopes and member/collection routes.</li>
+<li><strong>Controllers</strong> as ordinary Rust types implementing a <code>Controller</code> trait,
+with filters, strong parameters, sessions, flash, CSRF and error rendering
+handled by one pipeline.</li>
+<li><strong>An ActiveRecord-shaped ORM</strong>: <code>#[derive(Model)]</code>, chainable queries, <code>save</code>
+with timestamps, associations, eager loading, callbacks and validations, on
+three interchangeable adapters.</li>
+<li><strong>Migrations</strong> with schema building, reversible migrations, rollback and
+status.</li>
+<li><strong>An ERB subset</strong> with layouts, partials, <code>content_for</code>, form helpers and a
+deliberately small expression language.</li>
+<li><strong>A CLI</strong> that generates an application, models, controllers, scaffolds and
+migrations, and runs the database commands.</li>
+<li><strong>A prover</strong> (<code>rust-anything</code>) that reports evidence — parse, type-check,
+lint, test — about a Rust workspace, stage by stage.</li>
+</ul>
+<p>The point is not &quot;Rails, but Rust&quot;. The point is that the <em>shape</em> of a Rails
+application — resources, controllers, models, migrations, templates — is a good
+shape, and Rust can hold it with fewer runtime surprises.</p>
+<h2 id="what-this-is-not">What this is not</h2>
+<ul>
+<li><strong>Not a line-by-line port of Rails.</strong> Rails is roughly twenty years and half
+a million lines across dozens of libraries. This is the convention layer an
+application actually feels, plus the pieces needed to make it real.</li>
+<li><strong>Not Ruby semantics in Rust.</strong> No open classes, no <code>method_missing</code>, no
+<code>const_missing</code>, no monkey-patching. Where Rails relies on runtime lookup,
+iron uses a trait, a match or an explicit registration.</li>
+<li><strong>Not a drop-in replacement.</strong> An existing Rails application does not move
+here unchanged; <a href="#not-implemented">Not implemented</a> is the list of why.</li>
+<li><strong>Not a benchmark winner.</strong> There is no benchmark suite, so no performance
+claim is made.</li>
+<li><strong>Not finished.</strong> The framework is young, the surface is honest, and the
+missing pieces are written down instead of implied.</li>
+</ul>
+<p>Everything here compiles, runs and is exercised by tests. The list of what is
+<em>not</em> here is at the bottom of this file, and it is accurate.</p>
+<h2 id="the-wager">The wager</h2>
+<p>Rails is productive because it makes decisions and stays out of the way.
+Rust is safe because it makes you say what you mean and checks it.</p>
+<p>iron bets those are compatible: move the convention into the type system
+and the file layout, so the application keeps Rails&#39; shape while the compiler
+keeps Rust&#39;s promises. The consequences are written down in
+<a href="/docs/doctrine"><code>DOCTRINE.md</code></a>: convention that can be read, explicit over magic,
+the type system as the DSL, one obvious way, honest edges, prove-don&#39;t-assert,
+secure defaults, errors as values, boring infrastructure.</p>
+<p>If you want the short version of the design:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rails</th>
+<th>iron</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>resources :posts</code></td>
+<td><code>resources::&lt;PostsController&gt;(&quot;posts&quot;)</code></td>
+</tr>
+<tr>
+<td><code>class PostsController &lt; ApplicationController</code></td>
+<td><code>impl Controller for PostsController</code></td>
+</tr>
+<tr>
+<td><code>before_action :set_post</code></td>
+<td><code>fn filters()</code> + <code>run_filter(&quot;set_post&quot;)</code></td>
+</tr>
+<tr>
+<td><code>validates :title, presence: true</code></td>
+<td><code>Validation::new().presence(&quot;title&quot;, &amp;post.title)</code></td>
+</tr>
+<tr>
+<td><code>Post.find(params[:id])</code></td>
+<td><code>Post::find(ctx.db(), id).await?</code></td>
+</tr>
+<tr>
+<td><code>views/posts/index.html.erb</code></td>
+<td><code>views/posts/index.html.erb</code></td>
+</tr>
+</tbody></table></div>
+<p>The full mapping is <a href="#rails--iron">below</a>.</p>
+<hr>
+<h2 id="quick-start">Quick start</h2>
+<h3 id="prerequisites">Prerequisites</h3>
+<p>Rust stable. The workspace pins the channel and the components the commands in
+this file use (<code>clippy</code>, <code>rustfmt</code>) in <code>rust-toolchain.toml</code>, so <code>rustup</code>
+installs the same compiler everywhere.</p>
+<p>On Linux and macOS, and on Windows with Visual Studio&#39;s C++ tools installed,
+that file is the only prerequisite.</p>
+<p>On Windows <strong>without</strong> MSVC the GNU host needs the MinGW linker, which <code>rustup</code>
+does not install:</p>
+<pre><code class="language-sh">winget install BrechtSanders.WinLibs.POSIX.UCRT   # GCC and binutils
+rustup default stable-x86_64-pc-windows-gnu
+</code></pre>
+<p>and <code>mingw64\bin</code> on <code>PATH</code>. Without it the crates with C dependencies
+(<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
+<h3 id="from-source">From source</h3>
+<pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
+cargo test  --workspace                       # 418 tests
+cargo run   -p blog                           # http://127.0.0.1:3000
+cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
+</code></pre>
+<p>The demo app is a small blog: post CRUD with validation, nested comments,
+flash messages, CSRF-protected forms, a <code>before_action</code> filter, ERB partials
+and a layout, migrations, and a JSON-file database.</p>
+<p>It runs unchanged on SQLite, because storage is behind the <code>Adapter</code> trait:</p>
+<pre><code class="language-bash">IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog migrate
+IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog
+</code></pre>
+<h3 id="generate-an-application">Generate an application</h3>
+<p>From the workspace root, install the CLI once, then generate an application:</p>
+<pre><code class="language-bash">cargo install --path crates/iron-cli   # puts `iron` on PATH
+iron new myapp --iron-path ../crates/iron
+cd myapp
+cargo run                                  # http://127.0.0.1:3000
+</code></pre>
+<p>If you would rather not install it, use the CLI from the workspace as
+<code>cargo run -p iron-cli -- &lt;command&gt;</code> instead of <code>iron &lt;command&gt;</code>.
+Every <code>iron …</code> command below means the installed CLI.</p>
+<p><code>--iron-path</code> is written verbatim into the generated <code>Cargo.toml</code>, so it is
+relative to the directory you run the command from. Omit it and the CLI falls
+back to <code>$IRON_PATH</code>, then to <code>../iron</code>; the command above passes
+the workspace path explicitly instead of relying on that default.</p>
+<p>Then scaffold a resource:</p>
+<pre><code class="language-bash">iron generate scaffold post title:string body:text published:boolean
+iron db:migrate
+</code></pre>
+<p><code>iron --help</code> lists every command and field type. Database commands
+inside the generated application also have a <code>cargo run --</code> form
+(<code>cargo run -- migrate</code>), which is what the CLI runs for you.</p>
+<h3 id="commands-you-will-actually-type">Commands you will actually type</h3>
+<pre><code class="language-bash">cargo run                                  # start the app
+cargo run -- migrate                       # apply migrations
+cargo run -- rollback 2                    # undo the last two
+cargo run -- status                        # every migration, up or down
+iron routes                           # what src/routes.rs declares
+</code></pre>
+<hr>
+<h2 id="a-ten-minute-tour">A ten-minute tour</h2>
+<p>This section follows a generated scaffold from the database to the browser.</p>
+<h3 id="1-the-layout-a-generator-creates">1. The layout a generator creates</h3>
+<pre><code class="language-text">myapp/
+  Cargo.toml
+  src/
+    main.rs                 the entry point and the database commands
+    routes.rs               config/routes.rb
+    controllers/
+      mod.rs
+      home_controller.rs
+      posts_controller.rs
+    models/
+      mod.rs
+      post.rs
+    migrations/
+      mod.rs                the list the migrator runs
+      m20261203120000_create_posts.rs
+  views/
+    layouts/application.html.erb
+    home/index.html.erb
+    posts/{index,show,new,edit,_form}.html.erb
+  public/
+  db/development.json       created on first run
+</code></pre>
+<h3 id="2-the-migration">2. The migration</h3>
+<pre><code class="language-rust">// src/migrations/m20261203120000_create_posts.rs
+use iron::prelude::*;
+
+pub fn up(schema: &amp;mut Schema) {
+    schema.create_table(&quot;posts&quot;, |t| {
+        t.timestamps();
+        t.string(&quot;title&quot;, 255);
+        t.text(&quot;body&quot;);
+        t.boolean(&quot;published&quot;);
+    });
+}
+
+pub fn down(schema: &amp;mut Schema) {
+    schema.drop_table(&quot;posts&quot;);
+}
+</code></pre>
+<p>The registry in <code>src/migrations/mod.rs</code> registers it as a reversible migration,
+so <code>db:rollback</code> can undo it:</p>
+<pre><code class="language-rust">pub fn all() -&gt; Vec&lt;Migration&gt; {
+    vec![Migration::reversible(
+        &quot;20261203120000&quot;,
+        &quot;create_posts&quot;,
+        m20261203120000_create_posts::up,
+        m20261203120000_create_posts::down,
+    )]
+}
+</code></pre>
+<h3 id="3-the-model">3. The model</h3>
+<pre><code class="language-rust">#[derive(Debug, Clone, Default, Serialize, Deserialize, Model)]
+pub struct Post {
+    pub id: Option&lt;i64&gt;,
+    pub title: String,
+    pub body: String,
+    pub published: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+</code></pre>
+<p><code>#[derive(Model)]</code> supplies <code>COLUMNS</code>, the primary key accessors and row
+serialisation. Conventions supply the rest: <code>Post</code> → table <code>posts</code>,
+<code>id: Option&lt;i64&gt;</code> is assigned on insert, <code>created_at</code>/<code>updated_at</code> are
+maintained by <code>save</code>. <code>#[model(table = &quot;people&quot;)]</code> overrides the table name.</p>
+<h3 id="4-the-routes">4. The routes</h3>
+<pre><code class="language-rust">pub fn draw(app: &amp;mut Application) {
+    app.routes().root::&lt;HomeController&gt;(&quot;index&quot;);
+    app.routes().resources::&lt;PostsController&gt;(&quot;posts&quot;);
+}
+</code></pre>
+<p>That is eight route entries — the seven RESTful actions plus the form&#39;s
+<code>_method</code> POST — and four path helpers (<code>posts</code>, <code>new_post</code>, <code>post</code>,
+<code>edit_post</code>), the same set Rails&#39; <code>resources</code> produces.</p>
+<h3 id="5-a-controller">5. A controller</h3>
+<pre><code class="language-rust">pub struct PostsController { ctx: Context }
+
+#[iron::async_trait]
+impl Controller for PostsController {
+    iron::controller_context!();
+
+    fn filters(&amp;self) -&gt; Vec&lt;Filter&gt; {
+        vec![Filter::new(&quot;set_post&quot;).only(&amp;[&quot;show&quot;, &quot;edit&quot;, &quot;update&quot;, &quot;destroy&quot;])]
+    }
+
+    async fn run_filter(&amp;mut self, name: &amp;str) -&gt; Result&lt;()&gt; {
+        if name == &quot;set_post&quot; {
+            let post = Post::find(self.ctx.db(), self.ctx.id()?).await?;
+            self.ctx.assign_json(&quot;post&quot;, &amp;post)?;
+        }
+        Ok(())
+    }
+
+    async fn index(&amp;mut self) -&gt; Result&lt;Response&gt; {
+        let posts = Post::query(self.ctx.db()).order_desc(&quot;created_at&quot;).all().await?;
+        self.ctx.assign_json(&quot;posts&quot;, &amp;posts)?;
+        self.ctx.render()
+    }
+
+    async fn create(&amp;mut self) -&gt; Result&lt;Response&gt; {
+        let params = self.ctx.permit(&quot;post&quot;, &amp;[&quot;title&quot;, &quot;body&quot;, &quot;published&quot;])?;
+        let mut post = Post {
+            id: None,
+            title: params.string(&quot;title&quot;),
+            body: params.string(&quot;body&quot;),
+            published: params.bool_field(&quot;published&quot;),
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+
+        let errors = post.validate();
+        if !errors.is_empty() {
+            self.ctx.assign(&quot;errors&quot;, errors.to_json());
+            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+            return self.ctx.render_template(&quot;posts/new&quot;);
+        }
+
+        post.save(self.ctx.db()).await?;
+        self.ctx.flash_mut().notice(&quot;Post was created.&quot;);
+        Ok(self.ctx.redirect_to(&quot;/posts&quot;))
+    }
+}
+</code></pre>
+<p>A filter that returns <code>Err</code> halts the action. <code>Error::not_found</code> becomes a 404
+page, <code>Error::bad_request</code> 400, <code>Error::unauthorized</code> 401, <code>Error::forbidden</code>
+403, <code>Error::conflict</code> 409, <code>Error::unprocessable</code> 422 — actions use <code>?</code> freely
+and the framework renders the error. A controller that wants to answer an
+error itself overrides <code>rescue_from</code>.</p>
+<h3 id="6-the-views">6. The views</h3>
+<pre><code class="language-erb">&lt;%# views/posts/index.html.erb %&gt;
+&lt;h1&gt;Posts&lt;/h1&gt;
+&lt;%- link_to &quot;New post&quot;, urls.new_post %&gt;
+
+&lt;% if @posts.empty? %&gt;
+  &lt;p&gt;Nothing here yet.&lt;/p&gt;
+&lt;% else %&gt;
+  &lt;ul&gt;
+    &lt;% @posts.each do |post| %&gt;
+      &lt;li&gt;
+        &lt;a href=&quot;&lt;%= join_path(urls.posts, post.id) %&gt;&quot;&gt;&lt;%= post.title %&gt;&lt;/a&gt;
+        · &lt;%= time_ago(post.created_at) %&gt;
+      &lt;/li&gt;
+    &lt;% end %&gt;
+  &lt;/ul&gt;
+&lt;% end %&gt;
+</code></pre>
+<pre><code class="language-erb">&lt;%# views/posts/_form.html.erb %&gt;
+&lt;%- form_tag(@form_action, @form_method, &quot;stack&quot;) %&gt;
+  &lt;%= label(&quot;post&quot;, &quot;title&quot;, &quot;Title&quot;) %&gt;
+  &lt;%= text_field(&quot;post&quot;, &quot;title&quot;, @post.title) %&gt;
+  &lt;%= text_area(&quot;post&quot;, &quot;body&quot;, @post.body) %&gt;
+  &lt;%= check_box(&quot;post&quot;, &quot;published&quot;, @post.published) %&gt;
+  &lt;%= submit(&quot;Save post&quot;) %&gt;
+&lt;%- form_end() %&gt;
+</code></pre>
+<p>HTML is escaped by default (<code>&lt;%=</code>), raw output is explicit (<code>&lt;%-</code>), and a
+missing value is a hard error in output rather than a silent blank. A partial
+is <code>render &quot;form&quot;, post: @post</code>; a layout is <code>views/layouts/application.html.erb</code>
+with <code>&lt;%= yield %&gt;</code>.</p>
+<h3 id="7-sessions-flash-and-csrf">7. Sessions, flash and CSRF</h3>
+<p>Forms carry the session&#39;s authenticity token automatically; every
+state-changing request is verified. A redirect can carry a flash message, and
+the layout renders it:</p>
+<pre><code class="language-erb">&lt;% if flash.notice %&gt;&lt;p class=&quot;flash notice&quot;&gt;&lt;%= flash.notice %&gt;&lt;/p&gt;&lt;% end %&gt;
+</code></pre>
+<p>Session data stays on the server; the cookie carries an opaque id, is
+<code>HttpOnly</code>, <code>SameSite=Lax</code>, and <code>Secure</code> in production.</p>
+<h3 id="8-the-database-commands">8. The database commands</h3>
+<pre><code class="language-bash">iron db:migrate     # apply pending migrations
+iron db:rollback 2  # undo the last two (they need a `down`)
+iron db:status      # every migration, `up` or `down`
+</code></pre>
+<hr>
+<h2 id="architecture">Architecture</h2>
+<p>iron sits where Rails sits, one layer down:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Rails</th>
+<th>iron</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>HTTP + routing engine</td>
+<td>Rack + Puma</td>
+<td>axum + hyper</td>
+</tr>
+<tr>
+<td>Async runtime</td>
+<td>— (threads)</td>
+<td>tokio</td>
+</tr>
+<tr>
+<td>Conventions</td>
+<td>Rails</td>
+<td>iron</td>
+</tr>
+<tr>
+<td>App</td>
+<td><code>app/</code></td>
+<td><code>src/</code> + <code>views/</code></td>
+</tr>
+</tbody></table></div>
+<p><code>resources</code> compiles into real axum routes, so request matching — including
+axum&#39;s static-beats-dynamic priority, 405s and path parameter extraction — is
+axum&#39;s implementation, not a reimplementation. iron adds the controller
+pipeline around it.</p>
+<h3 id="request-lifecycle">Request lifecycle</h3>
+<pre><code class="language-text">request
+  │
+  ├─ axum router: method + path match, path parameters extracted
+  │
+  ├─ session load (cookie → server-side session, idle check)
+  │
+  ├─ params: query string, form body, JSON body, path params (path wins)
+  │
+  ├─ Rack::MethodOverride: POST + `_method=patch|put|delete` on a member route
+  │
+  ├─ CSRF verification for state-changing methods
+  │
+  ├─ filters (before actions, `only`/`except`)
+  │
+  ├─ action (index/show/new/create/edit/update/destroy, or a custom method)
+  │      ├─ render template, or redirect, or JSON, or head
+  │      └─ `Err` → rescue_from → framework error page
+  │
+  ├─ session commit (flash consumed, new session cookie if needed)
+  │
+  └─ response + request log line
+</code></pre>
+<p>In-process, <code>Application::call(Request)</code> runs this exact pipeline — same axum
+router, same controller, no socket. That is how the demo&#39;s integration tests
+drive form submissions, flash and redirects.</p>
+<h3 id="crates">Crates</h3>
+<pre><code class="language-text">crates/
+  iron/            the framework
+    src/http.rs          Method/Status/HeaderMap/Request/Response
+    src/params.rs        nested params (`post[tags][]`), strong parameters
+    src/router.rs        the `resources` DSL → axum routes, path helpers
+    src/controller.rs    Controller trait, Context, filters, CSRF, dispatch
+    src/application.rs   wiring, in-process `call`, axum router, server
+    src/server.rs        axum ↔ iron bridge, static files, error pages
+    src/session.rs       server-side sessions + CSRF tokens
+    src/flash.rs         messages that survive one redirect
+    src/view/            template engine (ERB subset) + helpers
+    src/orm/             Model, query builder, adapters, migrations
+      mod.rs             module docs and the public re-exports
+      model.rs           the `Model` trait: save, find, query, destroy
+      database.rs        the handle: one adapter, one writer at a time
+      associations.rs    `has_many`, `has_one`, `belongs_to`, `through`, `preload`
+      callbacks.rs       Rails&#39; callback order around a write
+      transaction.rs     snapshot transactions and savepoints
+      validation.rs      collected validation failures, with its tests
+      adapter.rs         the storage contract, and the JSON row semantics
+      memory.rs          in-memory adapter (tests)
+      file.rs            JSON-file adapter, atomic rewrites
+      sqlite/            SQLite adapter: real SQL, schema from PRAGMA
+        sql.rs           quoting, declared types, bound values, clauses
+        schema.rs        `PRAGMA table_info`, `CREATE TABLE`, inference
+        rows.rs          insert/find/update/select/count/delete/restore
+        tests.rs          CRUD, schema round-trips, adapter agreement
+      testing.rs         models, counting adapter and seed data for the tests
+      tests.rs           the ORM&#39;s own tests, one file per subject
+    src/inflect.rs       pluralize/singularize/camelize/underscore
+    src/time.rs          RFC 3339 timestamps and strftime, no date crate
+  iron-derive/     `#[derive(Model)]`
+  iron-cli/        `new`, `generate`, `routes`, `db:*`
+  rust-anything/        the prover: `prove`, `prove-fn`, `explain`
+examples/
+  blog/                 the demo application and its end-to-end tests
+</code></pre>
+<p>Dependencies are deliberately few: axum, tokio, serde/serde_json, rusqlite,
+async-trait, percent-encoding, uuid and futures-util. There is no date
+library, no template parser dependency and no ORM crate.</p>
+<h3 id="startup">Startup</h3>
+<pre><code class="language-rust">#[tokio::main]
+async fn main() -&gt; Result&lt;()&gt; {
+    let config = Config::from_env(&quot;blog&quot;).with_database(&quot;db/development.json&quot;);
+    let mut app = Application::with_config(config)?;
+
+    routes::draw(&amp;mut app);
+    app.add_migrations(migrations::all());
+
+    app.run_default().await           // IRON_DATABASE, PORT, HOST
+}
+</code></pre>
+<p><code>Application::with_config</code> creates the database handle and the view engine;
+<code>build_router</code> translates the route table into axum routes; <code>run</code> serves until
+Ctrl-C. In production, templates are parsed eagerly at boot so a typo fails
+before the first request.</p>
+<hr>
+<h2 id="routing">Routing</h2>
+<p><code>src/routes.rs</code> is a function that receives the router. Every route registers a
+controller type, so routing and dispatch cannot drift apart.</p>
+<pre><code class="language-rust">pub fn draw(app: &amp;mut Application) {
+    app.routes().root::&lt;HomeController&gt;(&quot;index&quot;);
+    app.routes().resources::&lt;PostsController&gt;(&quot;posts&quot;);
+}
+</code></pre>
+<h3 id="the-resources-set">The <code>resources</code> set</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Helper</th>
+<th>Method</th>
+<th>Path</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>posts</code></td>
+<td>GET</td>
+<td><code>/posts</code></td>
+<td><code>index</code></td>
+</tr>
+<tr>
+<td><code>new_post</code></td>
+<td>GET</td>
+<td><code>/posts/new</code></td>
+<td><code>new</code></td>
+</tr>
+<tr>
+<td>—</td>
+<td>POST</td>
+<td><code>/posts</code></td>
+<td><code>create</code></td>
+</tr>
+<tr>
+<td><code>post</code></td>
+<td>GET</td>
+<td><code>/posts/:id</code></td>
+<td><code>show</code></td>
+</tr>
+<tr>
+<td><code>edit_post</code></td>
+<td>GET</td>
+<td><code>/posts/:id/edit</code></td>
+<td><code>edit</code></td>
+</tr>
+<tr>
+<td>—</td>
+<td>PATCH/PUT</td>
+<td><code>/posts/:id</code></td>
+<td><code>update</code></td>
+</tr>
+<tr>
+<td>—</td>
+<td>DELETE</td>
+<td><code>/posts/:id</code></td>
+<td><code>destroy</code></td>
+</tr>
+<tr>
+<td>—</td>
+<td>POST</td>
+<td><code>/posts/:id</code></td>
+<td><code>_method</code> override for forms</td>
+</tr>
+</tbody></table></div>
+<p>HTML forms cannot send PATCH, PUT or DELETE, so the POST member route exists
+for <code>_method</code>; a route whose method is not overridden reaches <code>update</code>. A
+method and path may only be registered once — a duplicate is rejected with a
+message that names the resource, before axum would panic.</p>
+<h3 id="the-dsl">The DSL</h3>
+<pre><code class="language-rust">app.routes().resources::&lt;PostsController&gt;(&quot;posts&quot;);
+app.routes().resources_only::&lt;PostsController&gt;(&quot;posts&quot;, &amp;[&quot;index&quot;, &quot;show&quot;]);
+app.routes().resources_except::&lt;PostsController&gt;(&quot;posts&quot;, &amp;[&quot;destroy&quot;]);
+app.routes().nested_resources::&lt;CommentsController&gt;(&quot;posts&quot;, &quot;comments&quot;);
+app.routes().member_route::&lt;PostsController&gt;(&quot;posts&quot;, &quot;preview&quot;, &quot;preview&quot;);
+app.routes().collection_route::&lt;PostsController&gt;(&quot;posts&quot;, &quot;search&quot;, &quot;search&quot;);
+app.routes().get::&lt;PostsController&gt;(&quot;/about&quot;, &quot;about&quot;);
+app.routes().get_named::&lt;PostsController&gt;(&quot;/health&quot;, &quot;health&quot;, &quot;health&quot;);
+app.routes().redirect(&quot;/old&quot;, &quot;/new&quot;);
+</code></pre>
+<p><code>only</code> and <code>except</code> reject a name that is not a RESTful action, because a typo
+would otherwise produce a route that never matches.</p>
+<h3 id="namespaces-and-scopes">Namespaces and scopes</h3>
+<pre><code class="language-rust">app.routes().namespace(&quot;admin&quot;, |routes| {
+    routes.resources::&lt;PostsController&gt;(&quot;posts&quot;);
+});
+
+app.routes().scope(&quot;/api&quot;, |routes| {
+    routes.resources::&lt;CommentsController&gt;(&quot;comments&quot;);
+});
+</code></pre>
+<p>A namespace prefixes the path, the helper names and the controller name:
+<code>/admin/posts</code>, <code>admin_post</code>, <code>new_admin_post</code>, and views under
+<code>views/admin/posts/</code>. The handler is keyed by <code>admin/posts</code>, so the same
+controller type can be mounted in two namespaces with different view trees. A
+scope prefixes only the path.</p>
+<h3 id="path-helpers">Path helpers</h3>
+<p>The route table knows every helper it registered:</p>
+<pre><code class="language-rust">table.path(&quot;posts&quot;)?;                         // &quot;/posts&quot;
+table.path_for(&quot;post&quot;, 7)?;                   // &quot;/posts/7&quot;
+table.path_with(&quot;post_comments&quot;, &amp;[(&quot;post_id&quot;, &quot;4&quot;)])?;  // &quot;/posts/4/comments&quot;
+</code></pre>
+<p>Controllers expose the helpers that can be resolved with the current request&#39;s
+params as <code>urls</code>, so a template writes <code>&lt;%= urls.posts %&gt;</code> or
+<code>&lt;%= join_path(urls.posts, post.id) %&gt;</code>.</p>
+<p><code>iron routes</code> prints the routes it can see in <code>src/routes.rs</code>; the running
+app&#39;s <code>routes_listing()</code> prints the compiled table.</p>
+<hr>
+<h2 id="controllers">Controllers</h2>
+<p>A controller is a type implementing <code>Controller</code>. The trait supplies one method
+per RESTful action, each defaulting to a 404, so a controller implements what
+it serves.</p>
+<pre><code class="language-rust">pub struct PostsController { ctx: Context }
+
+#[iron::async_trait]
+impl Controller for PostsController {
+    iron::controller_context!();   // `new`, `context`, `context_mut`
+    ...
+}
+</code></pre>
+<p><code>Context</code> is the request&#39;s world:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>API</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Params</td>
+<td><code>params</code>, <code>params.dig</code>, <code>id()</code>, <code>require</code>, <code>permit</code></td>
+</tr>
+<tr>
+<td>Database</td>
+<td><code>db()</code></td>
+</tr>
+<tr>
+<td>Assigns</td>
+<td><code>assign</code>, <code>assign_json</code></td>
+</tr>
+<tr>
+<td>Render</td>
+<td><code>render()</code>, <code>render_template(name)</code>, <code>render_template_with_status(name, status)</code>, <code>render_template_with_content_type(name, status, content_type)</code>, <code>render_json(value)</code>, <code>head(status)</code></td>
+</tr>
+<tr>
+<td>Redirect</td>
+<td><code>redirect_to</code>, <code>redirect_to_see_other</code>, <code>redirect_back</code></td>
+</tr>
+<tr>
+<td>Status / headers</td>
+<td><code>set_status</code>, <code>render_template_with_content_type</code> (the response builders cover the rest)</td>
+</tr>
+<tr>
+<td>Session</td>
+<td><code>session</code>, <code>session_mut</code>, <code>session_mut().regenerate()</code>, <code>session_mut().destroy()</code></td>
+</tr>
+<tr>
+<td>Flash</td>
+<td><code>flash</code>, <code>flash_mut</code></td>
+</tr>
+<tr>
+<td>CSRF</td>
+<td><code>csrf_token()</code></td>
+</tr>
+<tr>
+<td>Views</td>
+<td><code>set_layout</code>, <code>without_layout</code>, <code>view_assigns</code></td>
+</tr>
+</tbody></table></div>
+<p><code>render()</code> renders <code>views/&lt;controller&gt;/&lt;action&gt;.html.erb</code> inside the layout;
+<code>render_template(&quot;posts/new&quot;)</code> renders explicitly (a failed create re-renders
+the form with a 422). <code>render_template_with_status</code> and
+<code>render_template_with_content_type</code> let an action choose the status and
+content type.
+<code>head(Status::NO_CONTENT)</code> answers with no body.</p>
+<h3 id="filters">Filters</h3>
+<pre><code class="language-rust">fn filters(&amp;self) -&gt; Vec&lt;Filter&gt; {
+    vec![
+        Filter::new(&quot;set_post&quot;).only(&amp;[&quot;show&quot;, &quot;edit&quot;, &quot;update&quot;, &quot;destroy&quot;]),
+        Filter::new(&quot;require_login&quot;).except(&amp;[&quot;index&quot;, &quot;show&quot;]),
+    ]
+}
+
+async fn run_filter(&amp;mut self, name: &amp;str) -&gt; Result&lt;()&gt; {
+    match name {
+        &quot;set_post&quot; =&gt; {
+            let post = Post::find(self.ctx.db(), self.ctx.id()?).await?;
+            self.ctx.assign_json(&quot;post&quot;, &amp;post)?;
+            Ok(())
+        }
+        &quot;require_login&quot; =&gt; {
+            if self.ctx.session().get(&quot;user_id&quot;).is_none() {
+                return Err(Error::unauthorized(&quot;Please sign in&quot;));
+            }
+            Ok(())
+        }
+        _ =&gt; Ok(()),
+    }
+}
+</code></pre>
+<p>A filter that returns <code>Err</code> halts the action and renders the error.</p>
+<h3 id="errors-and-rescue_from">Errors and <code>rescue_from</code></h3>
+<p>Actions use <code>?</code>. The dispatcher converts an error into a response:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Error</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Error::bad_request</code></td>
+<td>400</td>
+</tr>
+<tr>
+<td><code>Error::unauthorized</code></td>
+<td>401</td>
+</tr>
+<tr>
+<td><code>Error::forbidden</code></td>
+<td>403</td>
+</tr>
+<tr>
+<td><code>Error::not_found</code></td>
+<td>404</td>
+</tr>
+<tr>
+<td><code>Error::conflict</code></td>
+<td>409</td>
+</tr>
+<tr>
+<td><code>Error::unprocessable</code></td>
+<td>422</td>
+</tr>
+<tr>
+<td>anything else</td>
+<td>500</td>
+</tr>
+</tbody></table></div>
+<p>In development, error pages carry the message; in production they carry the
+status only. A controller can answer an error itself:</p>
+<pre><code class="language-rust">fn rescue_from(&amp;mut self, error: &amp;Error) -&gt; Option&lt;Response&gt; {
+    if error.status() == Status::NOT_FOUND {
+        self.ctx.assign(&quot;message&quot;, json!(&quot;That post is gone.&quot;));
+        return self
+            .ctx
+            .render_template_with_content_type(&quot;errors/not_found&quot;, Status::NOT_FOUND, &quot;text/html; charset=utf-8&quot;)
+            .ok();
+    }
+    None
+}
+</code></pre>
+<p><code>rescue_from</code> is consulted before the framework&#39;s error page, for action
+errors and CSRF failures alike.</p>
+<h3 id="formats">Formats</h3>
+<p><code>ctx.format</code> reports <code>Html</code>, <code>Json</code> or <code>Other</code>, from the route suffix or the
+<code>Accept</code> header. <code>render_json</code> sets <code>application/json</code>; a JSON request that
+errors gets a structured JSON error body instead of an HTML page. There is no
+<code>respond_to</code> block DSL beyond this.</p>
+<h3 id="strong-parameters">Strong parameters</h3>
+<pre><code class="language-rust">let params = self.ctx.permit(&quot;post&quot;, &amp;[&quot;title&quot;, &quot;body&quot;, &quot;published&quot;])?;
+let title = params.string(&quot;title&quot;);
+let published = params.bool_field(&quot;published&quot;);
+</code></pre>
+<p><code>Params</code> nests <code>post[title]</code>, <code>post[tags][]</code> and JSON bodies; a missing root is
+a 400. <code>permit</code> returns a copy with only the allowed keys, so a field the form
+does not own cannot be mass-assigned.</p>
+<hr>
+<h2 id="models-and-the-orm">Models and the ORM</h2>
+<h3 id="defining-a-model">Defining a model</h3>
+<pre><code class="language-rust">#[derive(Debug, Clone, Default, Serialize, Deserialize, Model)]
+pub struct Post {
+    pub id: Option&lt;i64&gt;,
+    pub title: String,
+    pub body: String,
+    pub published: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+</code></pre>
+<ul>
+<li><code>Post</code> → table <code>posts</code>; irregular plurals come from the inflector
+(<code>Person</code> → <code>people</code>).</li>
+<li><code>id: Option&lt;i64&gt;</code> is the primary key, assigned on insert.</li>
+<li><code>created_at</code>/<code>updated_at</code>, when present as <code>String</code>, are maintained by
+<code>save</code>; <code>created_at</code> is preserved on update.</li>
+<li><code>#[model(table = &quot;articles&quot;)]</code> overrides the table.</li>
+<li>Every other field is a column; <code>serde</code> moves rows in and out.</li>
+</ul>
+<h3 id="reading-and-writing">Reading and writing</h3>
+<pre><code class="language-rust">let post = Post::find(db, 7).await?;           // 404 when missing
+let post = Post::find_optional(db, 7).await?;  // None when missing
+let posts = Post::all(db).await?;
+let count = Post::count(db).await?;
+let exists = Post::exists(db, 7).await?;
+
+post.title = &quot;Edited&quot;.into();
+post.save(db).await?;                          // update, timestamps maintained
+post.destroy(db).await?;                       // true if a row was deleted
+</code></pre>
+<p><code>save</code> inserts when <code>id</code> is <code>None</code> and updates otherwise. It does <strong>not</strong>
+validate: validation is the model&#39;s own method, called by the controller, so
+nothing hidden can reject a write.</p>
+<h3 id="queries">Queries</h3>
+<pre><code class="language-rust">let drafts = Post::query(db)
+    .where_eq(&quot;published&quot;, false)
+    .where_like(&quot;title&quot;, &quot;%rust%&quot;)
+    .where_gt(&quot;views&quot;, 10)
+    .order_desc(&quot;created_at&quot;)
+    .page(1, 20)
+    .all()
+    .await?;
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Methods</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Conditions</td>
+<td><code>where_eq</code>, <code>where_not</code>, <code>where_gt</code>, <code>where_gte</code>, <code>where_lt</code>, <code>where_lte</code>, <code>where_like</code>, <code>where_in</code>, <code>where_not_in</code>, <code>where_null</code>, <code>where_not_null</code></td>
+</tr>
+<tr>
+<td>Order</td>
+<td><code>order</code>, <code>order_asc</code>, <code>order_desc</code>, <code>reorder</code>, <code>reorder_asc</code>, <code>reorder_desc</code></td>
+</tr>
+<tr>
+<td>Window</td>
+<td><code>limit</code>, <code>offset</code>, <code>page(page, per_page)</code></td>
+</tr>
+<tr>
+<td>Fetch</td>
+<td><code>all</code>, <code>first</code>, <code>last</code>, <code>one</code>, <code>count</code>, <code>exists</code>, <code>count_and_all</code>, <code>find_by</code></td>
+</tr>
+<tr>
+<td>Projection</td>
+<td><code>pluck</code></td>
+</tr>
+<tr>
+<td>Aggregates</td>
+<td><code>sum</code>, <code>average</code>, <code>minimum</code>, <code>maximum</code></td>
+</tr>
+<tr>
+<td>Bulk</td>
+<td><code>update_all</code>, <code>delete_all</code></td>
+</tr>
+</tbody></table></div>
+<p>Queries execute when you await them; there is no lazy query object with a
+hidden lifetime. Aggregates read the matching rows and compute in Rust, so they
+are correct on every adapter at the cost of not using SQL&#39;s aggregate functions
+for now.</p>
+<h3 id="associations">Associations</h3>
+<pre><code class="language-rust">let comments = db.has_many::&lt;Comment&gt;(&quot;post_id&quot;, post_id).await?;
+let author = db.has_one::&lt;Author&gt;(&quot;post_id&quot;, post_id).await?;
+let parent = db.belongs_to::&lt;Post&gt;(comment.post_id).await?;
+let tags = db.has_many_through::&lt;Tagging, Tag&gt;(&quot;post_id&quot;, post_id, &quot;tag_id&quot;).await?;
+let tags = db.has_and_belongs_to_many::&lt;Tag&gt;(&quot;posts_tags&quot;, &quot;post_id&quot;, post_id, &quot;tag_id&quot;).await?;
+let count = db.has_many_count::&lt;Comment&gt;(&quot;post_id&quot;, post_id).await?;
+let deleted = db.has_many_dependent::&lt;Comment&gt;(&quot;post_id&quot;, post_id).await?;  // dependent: :destroy
+</code></pre>
+<p><code>preload</code> is Rails&#39; <code>includes</code> for <code>has_many</code>:</p>
+<pre><code class="language-rust">let comments = db.preload::&lt;Comment&gt;(&quot;post_id&quot;, &amp;post_ids).await?;  // one query
+</code></pre>
+<p>A test wraps the adapter in a counting adapter and proves two queries for any
+number of parents, so the N+1 is gone rather than moved.</p>
+<p>What is <strong>not</strong> here: <code>where</code> on an association, eager loading of a <code>through</code>
+association for many parents, and <code>belongs_to</code> preloading. <code>has_one</code> reads the
+first child by id — it does not enforce uniqueness.</p>
+<h3 id="callbacks">Callbacks</h3>
+<p>The eight Rails hooks run around a write in Rails&#39; order:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Around</th>
+<th>Order</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>insert</td>
+<td><code>before_save</code>, <code>before_create</code>, write, <code>after_create</code>, <code>after_save</code></td>
+</tr>
+<tr>
+<td>update</td>
+<td><code>before_save</code>, <code>before_update</code>, write, <code>after_update</code>, <code>after_save</code></td>
+</tr>
+<tr>
+<td>destroy</td>
+<td><code>before_destroy</code>, delete, <code>after_destroy</code></td>
+</tr>
+</tbody></table></div>
+<p>A derived model declares them by naming an inherent method:</p>
+<pre><code class="language-rust">#[derive(Debug, Clone, Serialize, Deserialize, Model)]
+#[model(before_save = &quot;trim_title&quot;)]
+struct Post { … }
+
+impl Post {
+    fn trim_title(&amp;mut self) -&gt; iron::Result&lt;()&gt; {
+        self.title = self.title.trim().to_string();
+        Ok(())
+    }
+}
+</code></pre>
+<p>A hand-written <code>Model</code> impl overrides the trait method directly. A <code>before_*</code>
+error stops the write (<code>throw(:abort)</code>); an <code>after_*</code> error returns with the
+write applied unless the save runs inside a transaction. Hooks are synchronous
+and get no database handle, so a callback that writes another record is done
+after <code>save</code> returns — there is no <code>around_*</code>.</p>
+<h3 id="validations">Validations</h3>
+<pre><code class="language-rust">pub fn validate(&amp;self) -&gt; Validation {
+    Validation::new()
+        .presence(&quot;title&quot;, &amp;self.title)
+        .length_in(&quot;title&quot;, &amp;self.title, 3, 140)
+        .presence(&quot;body&quot;, &amp;self.body)
+        .inclusion(&quot;status&quot;, &amp;self.status, &amp;[&quot;draft&quot;, &quot;published&quot;])
+        .numeric(&quot;views&quot;, &amp;self.views.to_string())
+        .greater_than_or_equal_to(&quot;views&quot;, &amp;self.views.to_string(), 0.0)
+}
+</code></pre>
+<p><code>Validation</code> collects <code>presence</code>, <code>length_min</code>/<code>length_max</code>/<code>length_in</code>,
+<code>numeric</code> (and <code>only_integer</code>, <code>greater_than</code>, <code>greater_than_or_equal_to</code>,
+<code>less_than</code>, <code>less_than_or_equal_to</code>), <code>inclusion</code>, <code>exclusion</code>, <code>format</code> (a
+predicate, not a regex) and <code>confirmation</code>. The <code>Validation</code> it returns is
+<code>to_json()</code>-able for a form and carries Rails&#39; message wording where the
+project has adopted it.</p>
+<p>Validation is explicit: the controller calls it and decides what to do. <code>save</code>
+never validates behind your back.</p>
+<hr>
+<h2 id="migrations">Migrations</h2>
+<pre><code class="language-rust">pub fn up(schema: &amp;mut Schema) {
+    schema.create_table(&quot;posts&quot;, |t| {
+        t.timestamps();
+        t.string(&quot;title&quot;, 140);
+        t.text(&quot;body&quot;);
+        t.boolean(&quot;published&quot;);
+        t.references(&quot;author&quot;);
+    });
+}
+
+pub fn down(schema: &amp;mut Schema) {
+    schema.drop_table(&quot;posts&quot;);
+}
+</code></pre>
+<p><code>Schema</code> supports <code>create_table</code>, <code>drop_table</code>, <code>add_column</code>, <code>remove_column</code>
+and <code>rename_column</code>. <code>remove_column</code> and <code>rename_column</code> rebuild the table
+(schema + rows) through the <code>Adapter</code> contract, because the contract has no
+<code>ALTER</code> for them; the cost is O(rows) and it is documented.</p>
+<p><code>TableBuilder</code> has <code>string(name, len)</code>, <code>text</code>, <code>integer</code>, <code>bigint</code>, <code>float</code>,
+<code>boolean</code>, <code>timestamp</code>, <code>json</code>, <code>required_string</code>, <code>references</code> and
+<code>timestamps</code>; column types and string lengths are enforced on write by every
+adapter.</p>
+<p><code>Migrator</code> runs the list in version order, records applied versions in the
+<code>_iron_migrations</code> table and exposes <code>run</code>, <code>migrate</code>, <code>rollback</code>,
+<code>history</code>, <code>applied_versions</code>, <code>is_applied</code> and <code>count_where</code>. A migration
+registered with <code>Migration::reversible(version, name, up, down)</code> can be rolled
+back; one registered with <code>Migration::new</code> cannot, and rollback says so before
+undoing anything.</p>
+<pre><code class="language-bash">iron db:migrate
+iron db:rollback 2
+iron db:status
+</code></pre>
+<hr>
+<h2 id="transactions">Transactions</h2>
+<pre><code class="language-rust">let result = db
+    .transaction(|db| async move {
+        post.save(&amp;db).await?;
+        comment.save(&amp;db).await?;
+        charge_card().await?          // a plain `Err` rolls both writes back
+    })
+    .await?;
+</code></pre>
+<p>This is a <strong>snapshot transaction</strong>: it copies the database before the closure
+runs and restores that copy if the closure returns an error, rebuilding tables
+from their schemas so a migration inside is undone too. It is built entirely on
+the <code>Adapter</code> trait, so it works on every adapter, including ones written
+later, and it restores ids exactly, so a rollback cannot leave a foreign key
+pointing at a row that no longer exists.</p>
+<p>The cost is stated plainly: a transaction copies the database, writers through
+this handle are serialised (a <code>Model::save</code> or a migration outside a
+transaction takes the same lock), and readers are never blocked but see
+committed data only — a reader that runs during a rollback can see the database
+mid-restore. That is not MVCC. On a large database, a real
+<code>BEGIN</code>/<code>COMMIT</code> on a connection pool would be better; for a JSON-file
+database, or any database whose size makes a copy cheap, it is exact.</p>
+<p>Nesting is supported: a nested transaction is a savepoint. It takes its own
+snapshot, restores only that snapshot when it fails, and leaves the outer
+transaction running. A panic inside the closure rolls back and then resumes
+unwinding, because a panic is a bug and must stay visible without leaving half
+a write applied.</p>
+<hr>
+<h2 id="storage-adapters">Storage adapters</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Adapter</th>
+<th>Backing</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Database::memory()</code></td>
+<td><code>BTreeMap</code>s</td>
+<td>tests, and getting started</td>
+</tr>
+<tr>
+<td><code>Database::file(path)</code></td>
+<td>one JSON document</td>
+<td>development; atomic temp file + rename</td>
+</tr>
+<tr>
+<td><code>Database::sqlite(path)</code></td>
+<td>SQLite</td>
+<td>real SQL, WAL journaling</td>
+</tr>
+</tbody></table></div>
+<p>Nothing above the trait knows which one is in use: <code>Model</code>, the query builder,
+migrations, tokens and the adapter&#39;s own tests are shared. One test runs the
+same operation script against the in-memory and SQLite adapters and asserts
+they answer identically, and one end-to-end test runs the whole blog on
+SQLite.</p>
+<p>That equality has limits, named in <code>sqlite/mod.rs</code>&#39;s module docs: a comparison
+is SQL&#39;s comparison, so <code>views = &#39;1&#39;</code> is true against an integer column on
+SQLite and false in memory (column affinity against JSON types); <code>LIKE</code> does
+agree, because the adapter registers its own <code>like_matches</code> as an SQL function
+so a pattern folds all of Unicode like every other adapter (which costs the
+<code>LIKE</code> index); and SQLite enforces <code>NOT NULL</code> where the other two accept a
+missing value, so a swap can turn a passing suite into a failing one —
+stricter, not wrong.</p>
+<p>The SQLite adapter binds every value as a parameter and quotes identifiers, so
+a title of <code>&#39;; DROP TABLE posts; --</code> is stored as a title; it reads schemas back
+from <code>PRAGMA table_info</code>, so <code>t.string &quot;title&quot;, 140</code> is created as
+<code>VARCHAR(140)</code> and the limit comes back with it; and it does its blocking
+<code>rusqlite</code> work on tokio&#39;s blocking pool instead of a reactor thread.</p>
+<p>Postgres and MySQL are not implemented. The <code>Adapter</code> trait is the seam, and
+its contract is tested between two adapters; a Postgres adapter is a task card,
+not a claim.</p>
+<hr>
+<h2 id="views">Views</h2>
+<p>Templates live under <code>views/</code> and are named by controller and action:</p>
+<pre><code class="language-text">views/layouts/application.html.erb
+views/posts/index.html.erb
+views/posts/show.html.erb
+views/posts/_form.html.erb      &lt;- partial
+</code></pre>
+<p>A controller action renders <code>posts/index</code> by convention. In production,
+templates are parsed once and cached (and eagerly at boot when configured); in
+development they are re-read per request, so edits appear without a restart.</p>
+<h3 id="syntax">Syntax</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Tag</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&lt;%= expr %&gt;</code></td>
+<td>evaluate, HTML-escape, print</td>
+</tr>
+<tr>
+<td><code>&lt;%- expr %&gt;</code></td>
+<td>evaluate, print raw</td>
+</tr>
+<tr>
+<td><code>&lt;%# … %&gt;</code></td>
+<td>comment</td>
+</tr>
+<tr>
+<td><code>&lt;% if %&gt; / &lt;% elsif %&gt; / &lt;% else %&gt; / &lt;% unless %&gt; / &lt;% end %&gt;</code></td>
+<td>conditionals</td>
+</tr>
+<tr>
+<td><code>&lt;% @posts.each do |post| %&gt;</code> or <code>&lt;% each post in @posts do %&gt;</code></td>
+<td>loops</td>
+</tr>
+<tr>
+<td><code>&lt;%= render &quot;form&quot;, post: @post %&gt;</code></td>
+<td>partials with locals</td>
+</tr>
+<tr>
+<td><code>&lt;% content_for :head do %&gt; … &lt;% end %&gt;</code></td>
+<td>capture a block for the layout</td>
+</tr>
+<tr>
+<td><code>&lt;%= yield %&gt;</code></td>
+<td>layout body</td>
+</tr>
+<tr>
+<td><code>&lt;%= yield :head %&gt;</code></td>
+<td>a captured block, raw</td>
+</tr>
+</tbody></table></div>
+<p><code>yield</code> is always raw: a layout must not escape the page it wraps.</p>
+<p>Expressions support dotted paths (<code>@post.title</code>), collection methods
+(<code>.len</code>, <code>.first</code>, <code>.empty?</code>), filters (<code>| upcase</code>, <code>| truncate: 60</code>), helper
+calls, comparisons and <code>&amp;&amp;</code>/<code>||</code>/<code>!</code> in conditions. A missing value is <code>nil</code>
+inside a condition (so <code>&lt;% if flash.notice %&gt;</code> works on the first request) but
+a <strong>hard error</strong> in output, so typos surface instead of silently rendering
+blank text.</p>
+<h3 id="helpers">Helpers</h3>
+<p>Formatting: <code>pluralize</code>, <code>truncate</code>, <code>upcase</code>, <code>downcase</code>, <code>capitalize</code>,
+<code>titleize</code>, <code>humanize</code>, <code>slugify</code>, <code>escape</code>, <code>default</code>, <code>number_with_delimiter</code>,
+<code>number_to_currency</code>, <code>join_path</code>, <code>time_ago</code>, <code>date</code>, <code>year</code>, <code>tag</code>.</p>
+<p>Markup: <code>link_to</code>, <code>button_to</code>, <code>form_tag</code>/<code>form_end</code> and field helpers
+<code>text_field</code>, <code>text_area</code>, <code>hidden_field</code>, <code>label</code>, <code>check_box</code>, <code>select</code>,
+<code>submit</code>.</p>
+<p>A helper that returns markup must be printed raw — <code>&lt;%- button_to(...) %&gt;</code> or
+<code>&lt;%- text_field(...) %&gt;</code> — because <code>&lt;%= %&gt;</code> escapes what it prints.</p>
+<p><code>form_tag</code> emits the CSRF token and, for a non-GET method, the hidden
+<code>_method</code>. It refuses a method it does not understand rather than tunnelling a
+typo into <code>update</code>. <code>check_box</code> deliberately does not emit Rails&#39; hidden <code>&quot;0&quot;</code>
+companion: this framework&#39;s params read a repeated scalar key as a list, so the
+pair would not mean &quot;unchecked&quot;.</p>
+<p>There is no <code>form_with do |form|</code> yet: the engine cannot pass a block to a
+helper. That is the <a href="#roadmap">next structural card</a>.</p>
+<hr>
+<h2 id="sessions-flash-csrf">Sessions, flash, CSRF</h2>
+<p>The cookie carries an opaque random session id; data stays on the server, so a
+client cannot forge session contents. The cookie is <code>HttpOnly</code>,
+<code>SameSite=Lax</code> by default (<code>SessionStore::same_site</code> picks <code>Strict</code> or <code>None</code>,
+and <code>None</code> forces <code>Secure</code>), and <code>Secure</code> in production. A stored session that
+has been idle longer than <code>max_age</code> (14 days by default) is not resumed.</p>
+<p>Every state-changing request must carry the session&#39;s authenticity token,
+either as <code>authenticity_token</code> in the body or as an <code>X-CSRF-Token</code> header for
+JSON clients. HTML forms get it from <code>form_tag</code>, <code>button_to</code> and
+<code>ctx.csrf_token()</code>. <code>Config::without_csrf()</code> turns verification off for tests
+and says so.</p>
+<p>Flash messages are stored with the session and consumed by the next request, so
+a message survives exactly one redirect. <code>flash.now</code> shows a message in the
+current request without carrying it on:</p>
+<pre><code class="language-rust">self.ctx.flash_mut().notice(&quot;Saved.&quot;);          // next request
+self.ctx.flash_mut().now(&quot;notice&quot;, &quot;Saved.&quot;);   // this request only
+</code></pre>
+<p><code>_method=patch|put|delete</code> in a form body is honoured on the member route that
+exists for it, so HTML forms can reach <code>update</code> and <code>destroy</code>
+(<code>Rack::MethodOverride</code>, in Rust). An override the dispatcher does not
+recognise is not silently treated as another method.</p>
+<hr>
+<h2 id="static-files-and-the-server">Static files and the server</h2>
+<p>Anything in <code>public/</code> is served as-is, with the content type inferred from the
+extension and <code>Cache-Control: public, max-age=3600</code>. Every static file answer
+carries an <code>ETag</code> and a <code>Last-Modified</code> date, so <code>If-None-Match</code> or
+<code>If-Modified-Since</code> gets <code>304 Not Modified</code> with no body — the validator is a
+fingerprint of the bytes for caching, not a security token — and <code>HEAD</code> answers
+like <code>GET</code> with the body dropped. A path that escapes <code>public/</code> is refused.</p>
+<p>Unknown paths get an HTML 404 page or a JSON error object, depending on the
+request. In development the page names the error; in production it does not.</p>
+<p><code>Application::run(address)</code> serves until Ctrl-C (<code>shutdown_signal</code> handles
+SIGINT/CTRL_C). <code>run_default()</code> reads <code>PORT</code> (default 3000) and <code>HOST</code>
+(default <code>127.0.0.1</code>).</p>
+<hr>
+<h2 id="logging-and-configuration">Logging and configuration</h2>
+<p>Development logs one block per request:</p>
+<pre><code class="language-text">Started GET &quot;/posts/1&quot;
+Processing by PostsController#show as HTML
+  Parameters: {&quot;id&quot; =&gt; &quot;1&quot;}
+Completed 200 OK in 4ms
+</code></pre>
+<p><code>filter_parameters</code> redacts <code>password</code>, <code>password_confirmation</code>, <code>token</code> and
+<code>secret</code> by default. <code>log_requests</code> turns the block off (it is off in the test
+environment); <code>Logger::info</code> prints a message when logging is on.</p>
+<p><code>Config</code> is the whole environment:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Override</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>app_name</code></td>
+<td>—</td>
+<td><code>Config::new(name)</code></td>
+</tr>
+<tr>
+<td><code>environment</code></td>
+<td>development</td>
+<td><code>IRON_ENV</code> or <code>RAILS_ENV</code></td>
+</tr>
+<tr>
+<td><code>views_path</code></td>
+<td><code>views</code></td>
+<td><code>IRON_VIEWS</code>, <code>Config::with_views</code></td>
+</tr>
+<tr>
+<td><code>public_path</code></td>
+<td><code>public</code></td>
+<td><code>Config::with_public</code></td>
+</tr>
+<tr>
+<td><code>database_path</code></td>
+<td>none (memory)</td>
+<td><code>IRON_DATABASE</code> (<code>sqlite:path</code> for SQLite), <code>Config::with_database</code></td>
+</tr>
+<tr>
+<td><code>session_cookie</code></td>
+<td><code>_iron_&lt;app&gt;_session</code></td>
+<td><code>Config</code> field</td>
+</tr>
+<tr>
+<td><code>session_max_age</code></td>
+<td>14 days</td>
+<td><code>Config</code> field</td>
+</tr>
+<tr>
+<td><code>protect_from_forgery</code></td>
+<td>on</td>
+<td><code>Config::without_csrf</code> (tests)</td>
+</tr>
+<tr>
+<td><code>show_exceptions</code></td>
+<td>on except production</td>
+<td><code>Config</code> field</td>
+</tr>
+<tr>
+<td><code>log_requests</code></td>
+<td>on except tests</td>
+<td><code>Config</code> field</td>
+</tr>
+<tr>
+<td><code>server_host</code> / <code>server_port</code></td>
+<td><code>127.0.0.1</code> / <code>3000</code></td>
+<td><code>HOST</code>, <code>PORT</code></td>
+</tr>
+<tr>
+<td><code>default_layout</code></td>
+<td><code>application</code></td>
+<td><code>Config</code> field</td>
+</tr>
+<tr>
+<td><code>eager_load_views</code></td>
+<td>on in production</td>
+<td><code>Config</code> field</td>
+</tr>
+<tr>
+<td><code>secure_session_cookie</code></td>
+<td>on in production</td>
+<td><code>Config::with_secure_cookies</code></td>
+</tr>
+</tbody></table></div>
+<p><code>Config::from_env(name)</code> reads the variables at startup;
+<code>Config::new(name)</code> is what tests and the CLI use.</p>
+<hr>
+<h2 id="the-cli">The CLI</h2>
+<pre><code class="language-text">iron &lt;command&gt; [arguments]
+
+new NAME [DIR]                       Create an application (default DIR: NAME)
+    --iron-path PATH            Path to the iron crate, or $IRON_PATH
+    --force                          Write into a non-empty directory
+
+generate model NAME field:type ...   src/models/&lt;name&gt;.rs and a migration
+generate controller NAME action ...  src/controllers/&lt;name&gt;_controller.rs and views
+generate scaffold NAME field:type ... model, controller, views and migration
+generate migration NAME              an empty timestamped migration
+
+routes                               print the routes declared in src/routes.rs
+db:migrate                           run `cargo run -- migrate` here
+db:rollback [N]                      undo the last N applied migrations (default 1)
+db:status                            show every migration as up or down
+</code></pre>
+<p>Field types: <code>string</code>, <code>text</code>, <code>integer</code>, <code>bigint</code>, <code>boolean</code>, <code>float</code>,
+<code>timestamp</code>, <code>references</code> (<code>author:references</code> → <code>author_id</code>).</p>
+<p>A scaffolded migration is registered with <code>Migration::reversible</code> and emits a
+<code>down</code>, so <code>db:rollback</code> works on a project the CLI just generated.</p>
+<p><code>iron routes</code> is a static scan of <code>src/routes.rs</code>: it reports what it can
+see in the source, not a compiled route table.</p>
+<hr>
+<h2 id="the-demo-application">The demo application</h2>
+<p><code>examples/blog</code> is a complete application used as the framework&#39;s integration
+test:</p>
+<ul>
+<li><code>home#index</code> with counts and recent posts;</li>
+<li>post CRUD with a <code>before_action</code>-style filter, strong parameters, validation
+errors re-rendered with a 422, flash messages and redirects;</li>
+<li>nested comments under posts, with a partial;</li>
+<li>CSRF-protected forms, including a raw <code>button_to</code> delete;</li>
+<li>a layout with <code>content_for</code>, flash and path helpers;</li>
+<li>migrations for posts and comments;</li>
+<li>a JSON-file database by default, and one end-to-end test that runs the
+whole app on SQLite.</li>
+</ul>
+<p>Its 15 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
+filters → controller → ORM → template → session. Nothing is mocked. Run it with
+<code>cargo run -p blog</code>, or its tests with <code>cargo test -p blog</code>.</p>
+<hr>
+<h2 id="testing">Testing</h2>
+<pre><code class="language-bash">cargo test --workspace
+
+# the framework&#39;s own suite, one subject at a time
+cargo test -p iron router
+cargo test -p iron orm
+cargo test -p iron view
+cargo test -p iron --test derive_model
+cargo test -p iron-cli
+cargo test -p blog
+</code></pre>
+<p>418 tests, including:</p>
+<ul>
+<li><strong>290 unit tests</strong> across params, routing, controllers, the ORM, all three
+adapters, transactions, eager loading, migrations, the template engine,
+sessions, flash, static files, inflections and time formatting;</li>
+<li><strong>8 tests</strong> for the code <code>#[derive(Model)]</code> generates
+(<code>crates/iron/tests/derive_model.rs</code>);</li>
+<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations) and <strong>15
+end-to-end tests</strong> through the real pipeline, one running the whole app on
+SQLite;</li>
+<li><strong>38 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it;</li>
+<li><strong>58 tests</strong> for the prover described below, and <strong>one doc test</strong>.</li>
+</ul>
+<p>These counts, the route set and the storage table also appear in
+<a href="/docs/doctrine"><code>DOCTRINE.md</code></a>, <code>MARKETING.md</code> and the site.
+When one changes, change all four — the duplication is deliberate for the
+launch documents, not a source of truth.</p>
+<p>Some conventions worth knowing:</p>
+<ul>
+<li>Tests live next to their subject; the ORM&#39;s bigger suites are under
+<code>orm/tests/</code>.</li>
+<li>A test that claims adapter parity runs on both adapters, not one.</li>
+<li>A test that claims a generated project works generates one.</li>
+<li>Tests do not mock the router or the controller pipeline; they call the real
+<code>Application</code>.</li>
+</ul>
+<hr>
+<h2 id="proving">Proving</h2>
+<p><code>rust-anything</code> is the proving counterpart to a reverse-engineering tool: it
+takes Rust and comes back with evidence instead of opinions.</p>
+<pre><code class="language-bash">cargo run -p rust-anything -- prove .                       # syntax, types, lints, tests
+cargo run -p rust-anything -- prove crates/iron --stages parse,build --json
+cargo run -p rust-anything -- prove-fn src/math.rs --fn abs --domain -100..=100 \
+    --invariant &quot;result &gt;= 0&quot; --invariant &quot;result &gt;= x&quot;
+cargo run -p rust-anything -- explain
+</code></pre>
+<p>Each stage makes exactly one claim, and every claim has a verdict — <code>proved</code>,
+<code>failed</code>, or <code>skipped</code> with the reason it could not run. A stage that did not
+run is never reported as proved, because &quot;not checked&quot; and &quot;checked and fine&quot;
+are different answers. A report carries a SHA-256 digest of the sources it is
+about, so a certificate cannot be mistaken for one about different code.</p>
+<p><code>prove-fn</code> is the stage that reasons about inputs: it copies one plain function
+into a generated harness and checks <strong>every</strong> integer in a declared domain — no
+panic, deterministic (called twice, results compared), and every <code>--invariant</code>
+you give, where <code>x</code> and <code>result</code> are in scope. The invariants are ordinary
+Rust: a false one is a refutation and prints the input that broke it; a panic
+in the function under proof is also a refutation, and the report names the input
+that panicked (<code>panic at x = 0</code>, not &quot;did not finish&quot;); and an invariant that
+does not type-check is an error — nothing was proved — never a quiet pass and
+never blamed on the code.</p>
+<p>What no stage proves: that the code is correct. No stage runs Miri or a
+sanitizer, proves termination, or proves that a panic cannot happen on inputs
+the tests do not use. <code>build</code> is <code>cargo check</code>, which type-checks without
+linking; <code>test</code> proves only what the tests assert. <code>explain</code> prints that list
+from the tool itself.</p>
+<hr>
+<h2 id="design-decisions">Design decisions</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Alternative</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>axum for routing and HTTP</td>
+<td>a bespoke router</td>
+<td>matching, 405s, extractors and upgrades are axum&#39;s job; iron only translates the DSL</td>
+</tr>
+<tr>
+<td><code>#[derive(Model)]</code> + conventions</td>
+<td>a schema DSL / compile-time ORM</td>
+<td>derive is mechanical, readable and has one escape hatch (<code>table</code>)</td>
+</tr>
+<tr>
+<td><code>save</code> does not validate</td>
+<td>Rails&#39; <code>save</code> runs validations</td>
+<td>hidden rejection is the thing this project avoids; the controller calls <code>validate()</code></td>
+</tr>
+<tr>
+<td>explicit query execution</td>
+<td>lazy queries</td>
+<td>no work happens after the line you wrote</td>
+</tr>
+<tr>
+<td>snapshot transactions</td>
+<td><code>BEGIN</code>/<code>COMMIT</code> per transaction</td>
+<td>one contract for all adapters; the cost is a copy and serialised writers</td>
+</tr>
+<tr>
+<td>three adapters behind one trait</td>
+<td>SQL everywhere</td>
+<td>tests can be fast, and a new adapter is a real seam</td>
+</tr>
+<tr>
+<td>server-side sessions</td>
+<td>signed cookie sessions</td>
+<td>a client cannot forge contents; the cost is a store</td>
+</tr>
+<tr>
+<td>ERB subset, no dependency</td>
+<td>a full template engine</td>
+<td>layouts, partials, blocks and escaping are enough for the demo, and the parser is auditable</td>
+</tr>
+<tr>
+<td>filters as a list + <code>run_filter</code></td>
+<td><code>before_action :sym</code> lookup</td>
+<td>Rust has no method lookup by symbol; the match arm is the honest equivalent</td>
+</tr>
+<tr>
+<td><code>check_box</code> without hidden <code>&quot;0&quot;</code></td>
+<td>Rails&#39; pair</td>
+<td>repeated scalar keys read as lists here; the divergence is documented</td>
+</tr>
+<tr>
+<td><code>form_tag</code> + field helpers</td>
+<td><code>form_with do |form|</code></td>
+<td>the engine has no helper block parameters yet; the next card fixes it</td>
+</tr>
+</tbody></table></div>
+<p>Trade-offs we accept, stated so they can be argued with:</p>
+<ul>
+<li>More controller lines than Rails; fewer surprises.</li>
+<li>No dynamic finders, no <code>method_missing</code>, no open classes.</li>
+<li>Snapshot transactions are exact but expensive on large datasets.</li>
+<li>The template engine is small on purpose; complex views may want more.</li>
+<li>One obvious way means some edge cases are awkward rather than handled twice.</li>
+</ul>
+<hr>
+<h2 id="rails--iron">Rails → iron</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rails</th>
+<th>iron</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>resources :posts</code></td>
+<td><code>app.routes().resources::&lt;PostsController&gt;(&quot;posts&quot;)</code></td>
+</tr>
+<tr>
+<td><code>resources :comments</code> nested</td>
+<td><code>nested_resources::&lt;CommentsController&gt;(&quot;posts&quot;, &quot;comments&quot;)</code></td>
+</tr>
+<tr>
+<td><code>namespace :admin do ... end</code></td>
+<td><code>namespace(&quot;admin&quot;, |routes| ...)</code></td>
+</tr>
+<tr>
+<td><code>scope &quot;/api&quot; do ... end</code></td>
+<td><code>scope(&quot;/api&quot;, |routes| ...)</code></td>
+</tr>
+<tr>
+<td><code>resources :posts, only: [:index, :show]</code></td>
+<td><code>resources_only::&lt;PostsController&gt;(&quot;posts&quot;, &amp;[&quot;index&quot;, &quot;show&quot;])</code></td>
+</tr>
+<tr>
+<td><code>resources :posts, except: [:destroy]</code></td>
+<td><code>resources_except::&lt;PostsController&gt;(&quot;posts&quot;, &amp;[&quot;destroy&quot;])</code></td>
+</tr>
+<tr>
+<td><code>get :preview, on: :member</code></td>
+<td><code>member_route::&lt;PostsController&gt;(&quot;posts&quot;, &quot;preview&quot;, &quot;preview&quot;)</code></td>
+</tr>
+<tr>
+<td><code>get :search, on: :collection</code></td>
+<td><code>collection_route::&lt;PostsController&gt;(&quot;posts&quot;, &quot;search&quot;, &quot;search&quot;)</code></td>
+</tr>
+<tr>
+<td><code>rescue_from RecordNotFound, with: :not_found</code></td>
+<td><code>fn rescue_from(&amp;mut self, error: &amp;Error) -&gt; Option&lt;Response&gt;</code></td>
+</tr>
+<tr>
+<td><code>head :ok</code></td>
+<td><code>ctx.head(Status::OK)</code></td>
+</tr>
+<tr>
+<td><code>PostsController &lt; ApplicationController</code></td>
+<td><code>impl Controller for PostsController</code></td>
+</tr>
+<tr>
+<td><code>params[:post][:title]</code></td>
+<td><code>ctx.params.require(&quot;post&quot;)?.str(&quot;title&quot;)</code></td>
+</tr>
+<tr>
+<td><code>params.require(:post).permit(:title)</code></td>
+<td><code>ctx.permit(&quot;post&quot;, &amp;[&quot;title&quot;])?</code></td>
+</tr>
+<tr>
+<td><code>before_action :set_post, only: [...]</code></td>
+<td><code>fn filters()</code> + <code>run_filter(name)</code></td>
+</tr>
+<tr>
+<td><code>Post.find(params[:id])</code></td>
+<td><code>Post::find(ctx.db(), id).await?</code></td>
+</tr>
+<tr>
+<td><code>Post.find_by(id: 3)</code></td>
+<td><code>Post::query(db).find_by(&quot;id&quot;, 3).await?</code></td>
+</tr>
+<tr>
+<td><code>Post.pluck(:title)</code> / <code>Post.sum(:views)</code></td>
+<td><code>.pluck(&quot;title&quot;).await?</code> / <code>.sum(&quot;views&quot;).await?</code></td>
+</tr>
+<tr>
+<td><code>Post.where(published: true).order(created_at: :desc)</code></td>
+<td><code>Post::query(db).where_eq(&quot;published&quot;, true).order_desc(&quot;created_at&quot;).all().await?</code></td>
+</tr>
+<tr>
+<td><code>post.save</code></td>
+<td><code>post.save(ctx.db()).await?</code></td>
+</tr>
+<tr>
+<td><code>post.comments</code></td>
+<td><code>db.has_many::&lt;Comment&gt;(&quot;post_id&quot;, id).await?</code></td>
+</tr>
+<tr>
+<td><code>post.author</code> (<code>has_one</code>)</td>
+<td><code>db.has_one::&lt;Author&gt;(&quot;post_id&quot;, id).await?</code></td>
+</tr>
+<tr>
+<td><code>has_many :comments, dependent: :destroy</code></td>
+<td><code>db.has_many_dependent::&lt;Comment&gt;(&quot;post_id&quot;, id).await?</code></td>
+</tr>
+<tr>
+<td><code>has_and_belongs_to_many :tags</code></td>
+<td><code>db.has_and_belongs_to_many::&lt;Tag&gt;(&quot;posts_tags&quot;, &quot;post_id&quot;, id, &quot;tag_id&quot;).await?</code></td>
+</tr>
+<tr>
+<td><code>Post.all.includes(:comments)</code></td>
+<td><code>db.preload::&lt;Comment&gt;(&quot;post_id&quot;, &amp;ids).await?</code></td>
+</tr>
+<tr>
+<td><code>has_many :tags, through: :taggings</code></td>
+<td><code>db.has_many_through::&lt;Tagging, Tag&gt;(&quot;post_id&quot;, id, &quot;tag_id&quot;).await?</code></td>
+</tr>
+<tr>
+<td><code>Post.transaction do ... end</code></td>
+<td><code>db.transaction(|db| async move { ... }).await?</code></td>
+</tr>
+<tr>
+<td><code>config/database.yml</code> adapter</td>
+<td><code>Database::memory()</code>, <code>Database::file()</code>, <code>Database::sqlite()</code></td>
+</tr>
+<tr>
+<td><code>db/migrate/*.rb</code></td>
+<td><code>Migration::new(version, name, run_fn)</code>; <code>Migration::reversible(up, down)</code> + <code>Migrator::rollback</code></td>
+</tr>
+<tr>
+<td><code>remove_column</code> / <code>rename_column</code></td>
+<td><code>Schema::remove_column</code> / <code>Schema::rename_column</code></td>
+</tr>
+<tr>
+<td><code>views/posts/index.html.erb</code></td>
+<td><code>views/posts/index.html.erb</code> (same)</td>
+</tr>
+<tr>
+<td><code>render &quot;form&quot;</code> / layouts / <code>yield</code></td>
+<td>same</td>
+</tr>
+<tr>
+<td><code>content_for :head</code></td>
+<td><code>&lt;% content_for :head do %&gt; … &lt;% end %&gt;</code></td>
+</tr>
+<tr>
+<td><code>redirect_to post_path(post)</code></td>
+<td><code>ctx.redirect_to(format!(&quot;/posts/{}&quot;, id))</code></td>
+</tr>
+<tr>
+<td><code>flash[:notice] = &quot;...&quot;</code></td>
+<td><code>ctx.flash_mut().notice(&quot;...&quot;)</code></td>
+</tr>
+<tr>
+<td><code>flash.now[:notice] = &quot;...&quot;</code></td>
+<td><code>ctx.flash_mut().now(&quot;notice&quot;, &quot;...&quot;)</code></td>
+</tr>
+<tr>
+<td><code>button_to &quot;Delete&quot;, post_path(post), method: :delete</code></td>
+<td><code>&lt;%- button_to(&quot;Delete&quot;, post_path, &quot;delete&quot;) %&gt;</code></td>
+</tr>
+<tr>
+<td><code>form_tag</code> and its fields</td>
+<td><code>&lt;%- form_tag(...) %&gt;</code>, <code>&lt;%- text_field(...) %&gt;</code>, … <code>&lt;%- form_end() %&gt;</code></td>
+</tr>
+<tr>
+<td><code>protect_from_forgery</code></td>
+<td>on by default; <code>authenticity_token</code> in every form</td>
+</tr>
+<tr>
+<td><code>session[:user_id]</code></td>
+<td><code>ctx.session_mut().set(&quot;user_id&quot;, id)</code></td>
+</tr>
+<tr>
+<td><code>rails generate scaffold</code></td>
+<td><code>iron generate scaffold</code></td>
+</tr>
+<tr>
+<td><code>rails routes</code></td>
+<td><code>app.routes_listing()</code> / <code>iron routes</code></td>
+</tr>
+<tr>
+<td><code>rails db:migrate</code> / <code>db:rollback</code> / <code>db:status</code></td>
+<td><code>iron db:migrate</code> / <code>db:rollback [N]</code> / <code>db:status</code></td>
+</tr>
+</tbody></table></div>
+<p><code>form_with do |form|</code> has no equivalent yet; see the roadmap.</p>
+<hr>
+<h2 id="the-porting-doctrine">The porting doctrine</h2>
+<p>The design rules live in <a href="/docs/doctrine"><code>DOCTRINE.md</code></a>, and the remaining work is
+cut into bounded task cards in <a href="/docs/porting"><code>PORTING.md</code></a>. The short version:</p>
+<ol>
+<li>Convention over configuration — but the convention is visible.</li>
+<li>Explicitness over magic: <code>save</code> saves, validation is a line you wrote.</li>
+<li>The type system is the DSL: routes register a controller type, associations
+name a target type.</li>
+<li>One obvious way: one router, one adapter trait, one session store.</li>
+<li>Honest edges: every limitation named next to the code that causes it.</li>
+<li>Prove, don&#39;t assert: a test that would fail without the change, and a prover
+that reports skipped stages as skipped.</li>
+<li>Security is the default: CSRF on, escaped output, bound SQL, safe cookies.</li>
+<li>Errors are values: <code>Result</code> everywhere, converted to a response at one edge.</li>
+<li>Boring infrastructure: axum, tokio, rusqlite; novelty goes into conventions.</li>
+<li>Port the shape, not the archaeology: build what a new app needs.</li>
+</ol>
+<p>If a feature cannot pass the <a href="/docs/doctrine#the-porting-test">porting test</a>, the
+next artefact is a task card, not a pull request.</p>
+<hr>
+<h2 id="performance">Performance</h2>
+<p>There is no benchmark suite, so there is no performance claim. What can be
+said without measuring:</p>
+<ul>
+<li>HTTP parsing, routing and extraction are axum&#39;s, on tokio.</li>
+<li>SQLite work runs on tokio&#39;s blocking pool, not the reactor thread.</li>
+<li>Templates are parsed once per process in production, and per request in
+development.</li>
+<li>Query aggregates currently read matching rows and compute in Rust; they do
+not use SQL aggregate functions.</li>
+<li>A transaction copies the database. This is exact and it is O(size); for large
+datasets it is the wrong tool, and the docs say so.</li>
+</ul>
+<p>If you need numbers, write the benchmark first; the project will not quote one
+it did not run.</p>
+<hr>
+<h2 id="not-implemented">Not implemented</h2>
+<p>Honest omissions, roughly in order of how much you would miss them:</p>
+<ul>
+<li><strong>Postgres and MySQL adapters.</strong> SQLite, JSON file and in memory ship; the
+two network databases do not. <code>Adapter</code> is the seam, and its contract is
+tested between two adapters, but a Postgres adapter is not written.</li>
+<li><strong>ActionMailer, ActiveJob, ActionCable, ActiveStorage.</strong> No mail, jobs,
+websockets or file uploads.</li>
+<li><strong><code>form_with do |form|</code> and helper blocks.</strong> <code>form_tag</code> and the field helpers
+work; the engine cannot pass a block to a helper yet.</li>
+<li><strong><code>has_many :through</code> with conditions, and <code>belongs_to</code> preloading.</strong>
+<code>has_many</code>, <code>has_one</code>, <code>belongs_to</code>, <code>preload</code>, <code>has_many_through</code>,
+<code>has_and_belongs_to_many</code> and <code>dependent: :destroy</code> as an explicit call work;
+there is no <code>where</code> on an association and no eager loading of a <code>through</code>
+association for many parents. <code>preload</code> is explicit — forgetting it is still
+an N+1.</li>
+<li><strong>Saving another record from a callback, <code>around_action</code>,
+<code>skip_before_action</code>.</strong> A callback is synchronous with no database handle, so
+Rails&#39; <code>after_create :create_profile</code> is done after <code>save</code> returns.</li>
+<li><strong>Database-level constraints, and MVCC.</strong> Uniqueness and foreign keys are
+application-level only; column types and declared string lengths are the only
+schema rules enforced on write. Transactions are snapshots that serialise
+writers, not row-level isolation.</li>
+<li><strong>The rest of the query language.</strong> No <code>or</code>, <code>group</code>, <code>having</code>, <code>joins</code>,
+<code>find_or_create_by</code>; no <code>change_column</code> or <code>add_index</code> in migrations; no
+<code>shallow</code> nesting, router constraints or defaults.</li>
+<li><strong>Dirty tracking and nested attributes.</strong> No <code>changed?</code>, <code>saved_changes</code>,
+<code>update_columns</code> or <code>accepts_nested_attributes_for</code>.</li>
+<li><strong>Hot reloading for Rust code.</strong> Templates reload in development; Rust needs
+a rebuild.</li>
+<li><strong>A migration generator that derives the schema from a model diff.</strong>
+Migrations are written by hand or scaffolded from <code>field:type</code> arguments.</li>
+<li><strong>i18n, an asset pipeline, <code>respond_to</code> formats beyond HTML/JSON, streaming.</strong></li>
+<li><strong>A <code>rails console</code>.</strong> The CLI has no REPL.</li>
+<li><strong>Benchmarks.</strong> No performance claim is made.</li>
+</ul>
+<hr>
+<h2 id="roadmap">Roadmap</h2>
+<p>The next cards, in order, each with its own file ownership and acceptance tests
+in <a href="/docs/porting"><code>PORTING.md</code></a>:</p>
+<ol>
+<li><strong>V5 — split the view engine and add helper blocks.</strong> Parser, renderer and
+one owner of the capture state; then <code>form_with do |form|</code> with
+<code>form.text_field(...)</code>, and the blog form migrated as proof.</li>
+<li><strong>Dirty tracking and nested attributes.</strong> <code>changed?</code>, <code>saved_changes</code>,
+<code>update_columns</code>, <code>accepts_nested_attributes_for</code> for <code>has_many</code>.</li>
+<li><strong>Association conditions and <code>belongs_to</code> preloading.</strong> <code>where</code> on an
+association, and eager loading that removes the remaining N+1.</li>
+<li><strong>Postgres adapter</strong>, verified against a live server, behind the existing
+contract tests.</li>
+<li><strong>ActiveJob and ActionMailer</strong> as separate crates with an inline test
+adapter and a captured delivery.</li>
+<li><strong>ActionCable and ActiveStorage</strong>, after the core seams have settled.</li>
+</ol>
+<p>Nothing on this list is promised by the current version; the version is what
+the tests prove.</p>
+<hr>
+<h2 id="contributing">Contributing</h2>
+<p>The gate:</p>
+<pre><code class="language-bash">cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p rust-anything -- prove .
+</code></pre>
+<p>A change is ready when the gate passes, the public API is additive (or the
+break is argued), the new behaviour has a test that would fail without it, and
+the docs say what changed — including any new limitation.</p>
+<p>Layout of a change:</p>
+<ul>
+<li>one owner per file; a change that needs a file outside its scope is a task
+card, not a drive-by edit;</li>
+<li>conventions over configuration, but the convention must be readable from the
+call site;</li>
+<li>no new dependency without a reason stated in the change;</li>
+<li>no <code>#[allow]</code> to silence a lint that points at a real question;</li>
+<li>security defaults do not loosen silently.</li>
+</ul>
+<p><code>DOCTRINE.md</code> is the tie-breaker. <code>PORTING.md</code> is the backlog.</p>
+<hr>
+<h2 id="license">License</h2>
+<p>MIT. See <a href="/docs/license"><code>LICENSE</code></a>.</p>
+<p>Rails, axum, tokio and rusqlite are the shoulders this stands on; none of them
+endorses it.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-next" href="/docs/doctrine"><span>Next</span>Doctrine →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

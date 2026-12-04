@@ -386,7 +386,7 @@ mod tests {
     fn the_subcommand_comes_before_the_manifest_flag() {
         let built = command(
             "cargo",
-            Path::new("crates/ironrails"),
+            Path::new("crates/iron"),
             &["check", "--all-targets"],
         );
         let arguments: Vec<String> = built

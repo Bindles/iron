@@ -1,4 +1,4 @@
-use ironrails::prelude::*;
+use iron::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {

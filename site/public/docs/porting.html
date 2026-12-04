@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Porting the rest of Rails — iron</title>
+  <meta name="description" content="The task system for the rest of the Rails port: rules, layers, landed cards, the backlog and what done means for a wave.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting" aria-current="page" class="is-active">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#the-rules">The rules</a></li>
+              <li><a href="#layers">Layers</a></li>
+              <li><a href="#task-cards">Task cards</a></li>
+              <li><a href="#what-done-means-for-a-wave">What done means for a wave</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Porting backlog</p>
+<h1 id="porting-the-rest-of-rails">Porting the rest of Rails</h1>
+<p>This is the task system for the rest of the port. It exists because &quot;port
+Rails&quot; is not one task: it is a few dozen tasks that differ in size, risk and
+what they may touch. Splitting them badly is how a port stalls, so the rules
+below are the important part, not the list.</p>
+<h2 id="the-rules">The rules</h2>
+<ol>
+<li><strong>One owner per file.</strong> A task card names the files it owns. No two tasks
+running at the same time own the same file, which is what makes them safe to
+run in parallel. A task that needs a file outside its card stops and reports
+instead of editing it.</li>
+<li><strong>Behaviour is the contract.</strong> A public path, method or output that existed
+keeps working. A task may add; it may not rename or remove. New behaviour
+ships with tests, and existing tests keep passing unmodified unless the card
+says otherwise.</li>
+<li><strong>Each card is one review.</strong> A card lists the API it adds, the tests it
+adds, and how to tell it is done. If a card&#39;s work does not fit in one
+focused change, the card was cut wrong; cut it smaller.</li>
+<li><strong>The gate is the same for every card:</strong> <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code>,
+and <code>cargo run -p rust-anything -- prove .</code>. A card is done when the gate
+passes with its tests.</li>
+<li><strong>No new dependency without a reason the card states.</strong> A network driver or
+an asset pipeline may justify one; a form helper may not.</li>
+<li><strong>Subagents do not spawn subagents here.</strong> The orchestrator fans tasks out
+in waves of at most six and integrates between waves. That is the same
+throughput without the coordination cost of a tree of agents, and it keeps
+the file-ownership rule checkable.</li>
+</ol>
+<h2 id="layers">Layers</h2>
+<p>Tasks are ordered by dependency; a card may only use APIs from layers below it
+or from the same wave&#39;s cards it does not share files with.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td><code>http</code>, <code>params</code>, <code>inflect</code>, <code>time</code> — primitives everything sits on</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>orm</code> — models, query builder, associations, migrations, adapters</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>controller</code>, <code>router</code>, <code>session</code>, <code>flash</code>, <code>logging</code>, <code>config</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>view</code> — engine and helpers</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>application</code>, <code>server</code> — the assembled stack</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>iron-cli</code>, and the separate crates (mail, jobs, cable, storage)</td>
+</tr>
+</tbody></table></div>
+<h2 id="task-cards">Task cards</h2>
+<p>Status: <code>todo</code>, <code>doing</code>, <code>done</code>. A card names its layer, its files, and its
+acceptance tests.</p>
+<h3 id="wave-a--the-core-stack-done-418-tests-green">Wave A — the core stack (done, 418 tests green)</h3>
+<p>All six cards below are landed, tested and verified together: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code> and
+<code>cargo test --workspace</code> (290 unit tests, 418 in total) were run on the
+integrated tree, and <code>rust-anything prove .</code> proved 4 of 4 stages.</p>
+<ul>
+<li><strong>R1 · Router DSL</strong> (2) · <code>router.rs</code> — <code>namespace</code>, <code>scope</code>, <code>resources</code>
+<code>only</code>/<code>except</code>, <code>member</code>/<code>collection</code> routes, helper prefixes. Tests: prefix
+and helper generation, <code>only</code>/<code>except</code> counts, nesting.</li>
+<li><strong>C1 · Controller rescue and response options</strong> (2) · <code>controller.rs</code> —
+<code>rescue_from</code> (a <code>Controller</code> hook the dispatcher consults), <code>head</code>,
+<code>render_template</code> with status, content type and location. Tests: a handled
+error becomes its response, an unhandled one still 500s, <code>head</code> has no body.</li>
+<li><strong>V1 · Form helpers</strong> (3) · <code>view/helpers.rs</code>, <code>examples/blog/views/posts/_form.html.erb</code>,
+<code>examples/blog/tests/blog.rs</code> — <code>form_tag</code>, <code>text_field</code>, <code>text_area</code>,
+<code>label</code>, <code>select</code>, <code>check_box</code>, <code>hidden_field</code>, <code>submit</code>, <code>number_to_currency</code>.
+The blog&#39;s form is rewritten with them, so the end-to-end suite is the proof.
+Landed as <code>form_tag</code>/<code>form_end</code> rather than a <code>form_with</code> block: the view
+engine cannot pass a block parameter to a helper yet, so the fields are
+separate calls. <code>form_with</code> with <code>do |form|</code> is not supported yet — the
+engine has no helper block parameters, so it is the follow-up card V5, not
+something V2 delivered. Two divergences are recorded rather than papered
+over:
+<code>check_box</code> sends no Rails hidden <code>&quot;0&quot;</code> companion (a repeated scalar key
+reads as <code>Many</code> here, so the pair would not mean unchecked), and
+<code>form_tag</code> refuses a method it does not know instead of tunnelling it into
+<code>update</code>.</li>
+<li><strong>A1 · Query aggregates</strong> (1) · <code>orm/query.rs</code> — <code>reorder</code>, <code>find_by</code>,
+<code>pluck</code>, <code>sum</code>, <code>average</code>, <code>minimum</code>, <code>maximum</code>. Tests on both adapters
+where the behaviour is shared.</li>
+<li><strong>A2 · Associations</strong> (1) · <code>orm/associations.rs</code>, <code>orm/tests/associations.rs</code>
+— <code>has_one</code>, <code>has_many_dependent</code> (Rails&#39; <code>dependent: :destroy</code>),
+<code>has_and_belongs_to_many</code>, <code>has_many_count</code>. Tests for cascade deletes and
+deduplicated joins.</li>
+<li><strong>A4 · Migration schema operations</strong> (1) · <code>orm/migrations.rs</code> —
+<code>remove_column</code>, <code>rename_column</code>, and a <code>Migrator::rollback</code> that undoes the
+last <em>n</em> migrations using those operations. Tests: a column removed and a
+column renamed on both adapters, rollback then re-migrate.</li>
+</ul>
+<h3 id="wave-b--the-rest-of-the-stack-done-418-tests-green">Wave B — the rest of the stack (done, 418 tests green)</h3>
+<ul>
+<li><strong>A3 · ActiveRecord callbacks</strong> (1) · <code>orm/model.rs</code>, <code>orm/callbacks.rs</code>,
+<code>orm/mod.rs</code>, <code>iron-derive/src/lib.rs</code> — the eight Rails hooks,
+defaulted on <code>Model</code> so every existing model compiles unchanged. A
+hand-written impl overrides one; a derived model names it in
+<code>#[model(before_save = &quot;method&quot;)]</code>, added to the derive by the
+orchestrator because the card could only reach hand-written impls. Hooks
+are synchronous and get no database handle, so <code>after_create</code> that saves
+another record is done after <code>save</code> returns. Tests: order around insert
+and update, a <code>before_*</code> error stopping the write, <code>before_destroy</code>
+keeping the row, an <code>after_*</code> error rolled back by a transaction.</li>
+<li><strong>V2 · <code>content_for</code></strong> (3) · <code>view/engine.rs</code> — <code>&lt;% content_for :head do %&gt;</code>
+collected and yielded by <code>yield :head</code> in the layout. Tests: layout sees the
+block, a missing <code>content_for</code> yields nothing, escaping.</li>
+<li><strong>S1 · Conditional GET</strong> (4) · <code>server.rs</code> — <code>ETag</code> and <code>Last-Modified</code> for
+static files, <code>If-None-Match</code>/<code>If-Modified-Since</code> answered with <code>304</code>,
+<code>Cache-Control</code>, and <code>HEAD</code> answered without a body. Tests: a not-modified
+request, a stale date and a stale tag, a 304 without a body.</li>
+<li><strong>S2 · Session cookies and <code>flash.now</code></strong> (2) · <code>session.rs</code>, <code>flash.rs</code> —
+<code>SameSite=Lax</code>, <code>HttpOnly</code>, <code>Secure</code> on the session cookie, an idle expiry,
+and a <code>flash</code> message that lives for this request only. Tests: header
+attributes, an expired session, a message that does not survive a redirect.</li>
+<li><strong>A5 · More validations</strong> (1) · <code>orm/validation.rs</code> — <code>format</code>, <code>length_in</code>,
+<code>confirmation</code>, <code>exclusion</code>, <code>numericality</code>. Tests for each, including the
+message text Rails uses.</li>
+<li><strong>T1 · <code>db:rollback</code> and <code>db:status</code></strong> (5) · <code>iron-cli/src/cli.rs</code>,
+<code>iron-cli/src/project.rs</code>, <code>iron-cli/src/main.rs</code>,
+<code>iron-cli/src/templates.rs</code> — the two commands, on top of
+<code>Migrator::rollback</code> and <code>Application::migration_status</code>, plus the generated
+<code>main.rs</code> arms and reversible scaffold migrations. Tests: argument parsing
+(the commands themselves need a generated app; the template is covered by
+the generated-project compile test, and the rollback by the library&#39;s own
+<code>Migrator::rollback</code> tests).</li>
+</ul>
+<h3 id="backlog--the-remaining-cards">Backlog — the remaining cards</h3>
+<p>Not started, in rough order of how much their absence is felt:</p>
+<ul>
+<li><strong>A6 · Adapters: Postgres, MySQL</strong> (1) — needs a live server to verify; the
+<code>Adapter</code> seam and its two-adapter contract test are the shape to copy. Until
+then the README states the omission.</li>
+<li><strong>A7 · Dirty tracking</strong> (1) — <code>changed?</code>, <code>changed</code>, <code>saved_changes</code>,
+<code>update_columns</code>, <code>reload</code> keeping or dropping local changes explicitly.</li>
+<li><strong>A8 · Nested attributes</strong> (1) — <code>accepts_nested_attributes_for</code> for
+<code>has_many</code>, with rejection of blank rows.</li>
+<li><strong>A9 · Association conditions</strong> (1) — <code>where</code> on <code>has_many</code> and eager loading
+of a <code>through</code> association for many parents.</li>
+<li><strong>C2 · More formats and streaming</strong> (2) — <code>respond_to</code> beyond HTML/JSON, and
+a body that is streamed rather than buffered.</li>
+<li><strong>C3 · <code>around_action</code>, <code>skip_before_action</code></strong> (2) — the remaining filter
+shapes.</li>
+<li><strong>R2 · Router extras</strong> (2) — <code>shallow</code> nesting, constraints, defaults,
+wildcard segments.</li>
+<li><strong>V3 · Asset pipeline</strong> (3) — <code>asset_path</code>, fingerprinting, include tags.</li>
+<li><strong>V4 · i18n</strong> (3) — <code>t()</code> with per-locale plural rules.</li>
+<li><strong>V5 · Helper blocks and <code>form_with</code></strong> (3) · <code>view/engine.rs</code> — split the
+engine into a parser, a renderer and one owner of the capture state (two
+thread-locals whose correctness depends on render nesting order are the
+reason helper blocks were not added), then pass a block to a helper and
+give the form builder a <code>do |form|</code> shape (<code>form.text_field(...)</code>).
+Migrate the blog&#39;s form and keep the current blockless helpers working.</li>
+<li><strong>S3 · Compression and ranges</strong> (4) — gzip/br, <code>Range</code> for static files.</li>
+<li><strong>S4 · Request limits and timeouts</strong> (4) — body size caps, slow-client
+timeouts.</li>
+<li><strong>T2 · A console</strong> (5) — <code>rails console</code> equivalent: a REPL with the app&#39;s
+environment loaded.</li>
+<li><strong>M1 · ActionMailer</strong> (5, new crate <code>iron-mail</code>) — mailers, templates,
+delivery through an SMTP or captured transport, and a test delivery mode.</li>
+<li><strong>J1 · ActiveJob</strong> (5, new crate <code>iron-jobs</code>) — jobs, queues, adapters,
+retries, and an inline test adapter.</li>
+<li><strong>K1 · ActionCable</strong> (5, new crate <code>iron-cable</code>) — channels over
+WebSockets, subscriptions, broadcasting.</li>
+<li><strong>G1 · ActiveStorage</strong> (5, new crate <code>iron-storage</code>) — uploads, disk and
+memory services, variants.</li>
+<li><strong>D1 · Database-level constraints and MVCC</strong> — documented as a limit of the
+snapshot transaction model rather than a task until a real database at that
+level is an adapter.</li>
+</ul>
+<p>One integration gap the cards could not close within their ownership was
+closed by the orchestrator: the router&#39;s fallback in <code>application.rs</code> now
+passes the request&#39;s headers to <code>server::fallback_with</code>, so a conditional
+GET reaches the static handler through the real router (a test drives it
+through <code>Application::call</code>). <code>#[model(before_save = &quot;method&quot;)]</code> in the
+derive is that same integration: the callbacks card could only offer
+hand-written <code>Model</code> impls, so the derive was extended to forward a hook to
+a named inherent method.</p>
+<h2 id="what-done-means-for-a-wave">What &quot;done&quot; means for a wave</h2>
+<p>The wave&#39;s cards are integrated by the orchestrator, not by the cards: module
+declarations, re-exports, <code>prelude</code>, the README&#39;s tables and its &quot;Not
+implemented&quot; list are edited once, after the wave, so no two cards race for
+them. Then the gate runs, and the next wave starts only on a green tree.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/doctrine"><span>Previous</span>Doctrine</a>
+<a class="doc-pager-next" href="/docs/license"><span>Next</span>License →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>
