@@ -21,8 +21,8 @@ that is asking for technical critique.
 **Status of the launch itself:**
 
 - The public repository is live: `github.com/bindles/iron` (GitHub's canonical
-  owner casing is `Bindles`), with `main` at `7459ee2`. The README and docs
-  render and every relative link resolves.
+  owner casing is `Bindles`); `7459ee2` and the status refresh are on `main`.
+  The README and docs render and every relative link resolves.
 - The vision site is published, but its hostname still contains the old
   project name. Freebuff Sites has no rename operation, so the URL is stable
   and the copy is what changes.
@@ -808,11 +808,11 @@ falsifier is the most useful kind of issue.
 - [x] From the workspace root, point the existing remote at it and push the
       checked branch:
       `git remote set-url origin https://github.com/Bindles/iron.git`
-      `git push -u origin main`  (done: `7459ee2` on `main`)
+      `git push -u origin main`  (done: pushed `7459ee2`)
 - [x] If the push asks for credentials, sign in first with
       `git credential-manager github login`.
 - [x] Confirm the README renders and every relative link resolves on GitHub
-      (verified: 233 checks, 0 failures).
+      (verified: every relative link and heading anchor resolves).
 - [ ] Add the repo topics above; the description is set.
 - [ ] Create the pinned design-critique issue.
 - [x] Check that `LICENSE`, `README.md`, `DOCTRINE.md`, `PORTING.md` and
@@ -1000,8 +1000,8 @@ That is a finding, not a failure; do not repeat it without changing something.
 
 ### What exists
 
-- The public repository — `github.com/bindles/iron` (canonical `Bindles/iron`),
-  `main` at `7459ee2`.
+- The public repository — `github.com/bindles/iron` (canonical `Bindles/iron`);
+  `7459ee2` is on `main`.
 - `README.md` — the manual, the examples and the accurate "Not implemented"
   list.
 - `DOCTRINE.md` — the argument, the promise ledger, the porting test and the
