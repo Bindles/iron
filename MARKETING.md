@@ -9,7 +9,7 @@
 > read as marketing. On r/rust a bare repo link is treated as a "code dump";
 > the current rules expect a substantial project, a full text post and its
 > trade-offs, so post the porting notes as a discussion written in your own
-> words, and only once the repository exists.
+> words.
 
 This is the material for introducing the project. It is a kit, not a bot:
 posting it requires an account on each platform, a few minutes of reading that
@@ -20,8 +20,9 @@ that is asking for technical critique.
 
 **Status of the launch itself:**
 
-- The public repository does not exist yet: `github.com/bindles/iron` returns
-  404. Do not post a link to it until it is public and the README renders.
+- The public repository is live: `github.com/bindles/iron` (GitHub's canonical
+  owner casing is `Bindles`), with `main` at `7459ee2`. The README and docs
+  render and every relative link resolves.
 - The vision site is published, but its hostname still contains the old
   project name. Freebuff Sites has no rename operation, so the URL is stable
   and the copy is what changes.
@@ -290,7 +291,8 @@ Use the project's words consistently:
 
 ## Repository metadata
 
-Use this once the repository exists. It is copy, not a deployment.
+The repository is live and the About description is set; this longer version is
+optional copy, not a deployment.
 
 ### GitHub description (under 350 characters)
 
@@ -433,13 +435,13 @@ blog that runs on JSON, memory or SQLite.
 Read each community's current rules before posting. They change, and a removed
 post is worse than a late one.
 
-**Primary channel: Hacker News.** The launch is one Show HN once the public
+**Primary channel: Hacker News.** The launch is one Show HN now that the public
 repository exists. r/rust and Lobsters are the only secondary drafts. Every
 other channel is optional and must not delay the first post.
 
 | Channel | Format | Status | Timing | Rule that matters |
 |---|---|---|---|---|
-| **GitHub** | Public repo, README, description, topics, pinned issue | Blocked until the repo exists | T-7 | The README and links must work before any post. |
+| **GitHub** | Public repo, README, description; topics and pinned issue pending | Repo live; metadata partly done | T-7 | The README and links already work before any post. |
 | **Vision site** | Published home and docs | Ready to update | T-7 | Keep the copy consistent with the README. |
 | **Hacker News** | `Show HN: iron – Rails' conventions in Rust` | Primary | T-0, weekday morning US Pacific | HN bans LLM-written or LLM-edited submissions and comments. Something people can try must exist. Stay for two hours. Never ask for upvotes. |
 | **r/rust** | Text post: porting notes, trade-offs, a question | Secondary | T+7 | Bare repo links are code dumps. Full context, disclosure, no generated text. Check the weekly showcase thread. |
@@ -465,8 +467,8 @@ Rules that apply everywhere:
   for most applications, and say what question this project is exploring.
 - **If a moderator removes a post, do not repost it.** Ask what would be
   acceptable, or move on.
-- **Do not post a 404.** The repository must be public before a Show HN, an
-  r/rust post or a Lobsters link.
+- **Do not post a 404.** The repository is public; recheck it before a Show
+  HN, an r/rust post or a Lobsters link.
 
 ---
 
@@ -556,8 +558,8 @@ after submitting.
 > 418 tests; the demo blog is an end-to-end test and runs on JSON, memory or
 > SQLite. MIT.
 >
-> The source is not public yet; I will add the repository link in a comment
-> once it exists, rather than ask you to judge a 404.
+> The source is public: https://github.com/bindles/iron (canonical
+> `Bindles/iron`). Start with the README and the doctrine.
 >
 > Happy to go into any of the trade-offs — particularly snapshot
 > transactions, the explicit-validation choice, and where the template engine
@@ -614,7 +616,7 @@ comparison. A demand that Rails maintainers respond.
 
 **Title:** `iron: Rails' conventions in Rust`
 
-**URL:** https://github.com/bindles/iron (once it is public)
+**URL:** https://github.com/bindles/iron
 
 **First comment:**
 
@@ -801,18 +803,19 @@ falsifier is the most useful kind of issue.
 
 ### T-7 days: make it real
 
-- [ ] Create an empty public repository at https://github.com/new (owner
-      `bindles`, name `iron`, no README, no license file).
-- [ ] From the workspace root, point the existing remote at it and push the
+- [x] Create the public repository (done: github.com/bindles/iron, canonical
+      owner casing `Bindles`).
+- [x] From the workspace root, point the existing remote at it and push the
       checked branch:
-      `git remote set-url origin https://github.com/bindles/iron.git`
-      `git push -u origin main`
-- [ ] If the push asks for credentials, sign in first with
+      `git remote set-url origin https://github.com/Bindles/iron.git`
+      `git push -u origin main`  (done: `7459ee2` on `main`)
+- [x] If the push asks for credentials, sign in first with
       `git credential-manager github login`.
-- [ ] Confirm the README renders and every relative link resolves on GitHub.
-- [ ] Add the repo description and topics above.
+- [x] Confirm the README renders and every relative link resolves on GitHub
+      (verified: 233 checks, 0 failures).
+- [ ] Add the repo topics above; the description is set.
 - [ ] Create the pinned design-critique issue.
-- [ ] Check that `LICENSE`, `README.md`, `DOCTRINE.md`, `PORTING.md` and
+- [x] Check that `LICENSE`, `README.md`, `DOCTRINE.md`, `PORTING.md` and
       `MARKETING.md` are on `main`.
 - [ ] Run the gate on a clean checkout: `cargo fmt --check`, `cargo clippy
       --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
@@ -847,7 +850,7 @@ falsifier is the most useful kind of issue.
 
 ### T-0: publish and stay
 
-- [ ] Publish only when the repository is public and the demo is runnable.
+- [ ] Publish only when the demo is runnable and the remaining checks pass.
 - [ ] Post in one channel.
 - [ ] Stay in the thread for two hours.
 - [ ] Answer technical questions; say "I don't know yet" when you don't.
@@ -883,11 +886,11 @@ falsifier is the most useful kind of issue.
 
 ### Before the first post
 
-- [ ] The GitHub repository is public and the README renders.
-- [ ] `LICENSE`, `README.md`, `DOCTRINE.md`, `PORTING.md`, `MARKETING.md` are
+- [x] The GitHub repository is public and the README renders.
+- [x] `LICENSE`, `README.md`, `DOCTRINE.md`, `PORTING.md`, `MARKETING.md` are
       on `main`.
-- [ ] `github.com/bindles/iron` exists (the README and site links point at it;
-      until it is created they return 404).
+- [x] `github.com/bindles/iron` exists (canonical `Bindles/iron`); the README
+      and site links resolve.
 - [ ] The vision site is published and loads.
 - [ ] The site copy and the README agree on 0.1.0, 418 tests, three adapters
       and the "not implemented" list.
@@ -978,7 +981,7 @@ That is a finding, not a failure; do not repeat it without changing something.
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| **The repository is still 404 when someone posts** | High until created | The first impression is a broken link | Do not post until the repo is public; the checklist is a gate. |
+| **A stale 404 claim or link when someone posts** | Low now that the repo is live | A misleading first impression | Recheck the README and links before any post; keep this kit's status current. |
 | **HN removes a generated post** | High if the draft is pasted | Lost launch and a bad reputation | Rewrite in your own words; no LLM edits; read the 2026 rules. |
 | **"Just use Rails" dominates the thread** | High | The design discussion is drowned | Agree that Rails is right for most apps; ask what question the project is exploring. |
 | **Benchmark bait** | High | The thread argues about numbers that do not exist | Say there is no benchmark and no claim; point to the model and the experiment cards. |
@@ -997,6 +1000,8 @@ That is a finding, not a failure; do not repeat it without changing something.
 
 ### What exists
 
+- The public repository — `github.com/bindles/iron` (canonical `Bindles/iron`),
+  `main` at `7459ee2`.
 - `README.md` — the manual, the examples and the accurate "Not implemented"
   list.
 - `DOCTRINE.md` — the argument, the promise ledger, the porting test and the
@@ -1013,7 +1018,6 @@ That is a finding, not a failure; do not repeat it without changing something.
 
 ### What is missing, and why
 
-- **A public repository.** The links are 404 until it exists.
 - **A social preview image.** A generated image with exact text is unreliable;
   use a real screenshot or a designed card, not a generated one.
 - **A logo system.** The rail mark exists; a full identity does not. Do not
@@ -1033,7 +1037,7 @@ That is a finding, not a failure; do not repeat it without changing something.
 
 This kit is ready to use when all of these are true:
 
-- [ ] The repository is public, the README renders, and every link in it
+- [x] The repository is public, the README renders, and every link in it
       resolves.
 - [ ] The site is published and its copy matches the README.
 - [ ] The gate passes on a clean checkout.
@@ -1046,9 +1050,10 @@ This kit is ready to use when all of these are true:
 - [ ] You have two hours to answer comments and no expectation of a front page.
 - [ ] You are ready to hear that the transaction model is wrong.
 
-Until then, the honest status is: **the copy, docs and site are publish-ready;
-the public repository handoff is the one external blocker.**
+The current status: **the copy, docs and site are ready and the public
+repository is live; the open work is topics, the pinned issue, the remaining
+gate checks and writing the launch post in your own words.**
 
 No posting is automated by this document. No account is used. No community is
-contacted. The next action is a person creating the public repository and
-reading the channel's rules.
+contacted. The next action is a person reading the channel's rules, writing the
+post in their own words, and finishing the remaining gate checks.
