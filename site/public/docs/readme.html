@@ -6,6 +6,13 @@
   <title>The iron manual — iron</title>
   <meta name="description" content="The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.">
   <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/readme">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="The iron manual — iron">
+  <meta property="og:description" content="The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/readme">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/docs.css">
@@ -23,6 +30,7 @@
     </a>
     <nav aria-label="Sections">
       <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
       <a href="/#works">What works</a>
       <a href="/#architecture">Architecture</a>
       <a href="/#doctrine">Doctrine</a>
@@ -58,6 +66,7 @@
               <li><a href="#what-this-is">What this is</a></li>
               <li><a href="#what-this-is-not">What this is not</a></li>
               <li><a href="#the-wager">The wager</a></li>
+              <li><a href="#the-promise-ledger">The promise ledger</a></li>
               <li><a href="#quick-start">Quick start</a></li>
               <li><a href="#a-ten-minute-tour">A ten-minute tour</a></li>
               <li><a href="#architecture">Architecture</a></li>
@@ -78,7 +87,7 @@
               <li><a href="#design-decisions">Design decisions</a></li>
               <li><a href="#rails--iron">Rails → iron</a></li>
               <li><a href="#the-porting-doctrine">The porting doctrine</a></li>
-              <li><a href="#performance">Performance</a></li>
+              <li><a href="#the-theoretical-performance-model">The theoretical performance model</a></li>
               <li><a href="#not-implemented">Not implemented</a></li>
               <li><a href="#roadmap">Roadmap</a></li>
               <li><a href="#contributing">Contributing</a></li>
@@ -136,6 +145,7 @@ drop-in Rails replacement.</li>
 <li><a href="#what-this-is">What this is</a></li>
 <li><a href="#what-this-is-not">What this is not</a></li>
 <li><a href="#the-wager">The wager</a></li>
+<li><a href="#the-promise-ledger">The promise ledger</a></li>
 <li><a href="#quick-start">Quick start</a></li>
 <li><a href="#a-ten-minute-tour">A ten-minute tour</a></li>
 <li><a href="#architecture">Architecture</a></li>
@@ -156,7 +166,7 @@ drop-in Rails replacement.</li>
 <li><a href="#design-decisions">Design decisions</a></li>
 <li><a href="#rails--iron">Rails → iron</a></li>
 <li><a href="#the-porting-doctrine">The porting doctrine</a></li>
-<li><a href="#performance">Performance</a></li>
+<li><a href="#the-theoretical-performance-model">The theoretical performance model</a></li>
 <li><a href="#not-implemented">Not implemented</a></li>
 <li><a href="#roadmap">Roadmap</a></li>
 <li><a href="#contributing">Contributing</a></li>
@@ -247,6 +257,75 @@ secure defaults, errors as values, boring infrastructure.</p>
 </tr>
 </tbody></table></div>
 <p>The full mapping is <a href="#rails--iron">below</a>.</p>
+<h3 id="why-the-bet-in-one-paragraph">Why the bet, in one paragraph</h3>
+<p>Rails&#39; shape is mostly naming and placement: where a resource&#39;s routes go, what
+a controller action renders, what a model&#39;s table is called. Those decisions do
+not need a dynamic runtime; they need a convention that can be read. Rust&#39;s
+guarantees are compile-time checks, not a faster interpreter. <strong>The wager is
+that the first can be held by the second, and that the shape is worth the
+dynamism it costs.</strong> It is not a performance bet. What would falsify it is a
+real application that needs a second router or ORM, a convention that cannot be
+read from the call site, or a safe default that has to be weakened for a
+feature.</p>
+<h2 id="the-promise-ledger">The promise ledger</h2>
+<p>A promise here is a public claim about behaviour the project controls, not a
+warranty of production fitness. Each promise has evidence in the code or tests
+and a falsifier: the observation that would prove it false. A claim without a
+falsifier is marketing.</p>
+<p><strong>Excerpt from the promise ledger.</strong> The canonical ten, with every cost, the
+not-promised list and the full falsifiers, are in
+<a href="/docs/doctrine#the-promise-ledger">the doctrine</a>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Promise</th>
+<th>Evidence</th>
+<th>Falsifier</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P1</td>
+<td>A resource route dispatches to the controller it names.</td>
+<td><code>resources::&lt;C&gt;</code> builds <code>dispatch::&lt;C&gt;</code> and the controller name from one type.</td>
+<td>A resource route that dispatches to another controller.</td>
+</tr>
+<tr>
+<td>P2</td>
+<td><code>save</code> writes; it does not validate.</td>
+<td><code>Model::save</code> calls the adapter; validation is an explicit controller call.</td>
+<td><code>save</code> invokes a validation.</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>A query executes when it is awaited.</td>
+<td>The query builder has explicit <code>all</code>, <code>first</code> and <code>count</code> execution points.</td>
+<td>Constructing or dropping a query runs SQL.</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>Action errors become HTTP responses at one dispatch edge.</td>
+<td><code>dispatch</code> maps an action&#39;s <code>Err</code> through <code>rescue_from</code> or the error page; actions use <code>?</code>.</td>
+<td>An action error escapes dispatch as a panic or an unformatted body.</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>The listed defaults are the safe ones.</td>
+<td>CSRF verification, escaped output, bound SQL, <code>HttpOnly</code>/<code>SameSite</code> cookies and refused static path escapes.</td>
+<td>A default in that list is unsafe, or an escape hatch silently disables one.</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>Storage is behind one <code>Adapter</code> contract.</td>
+<td>The same contract test runs against memory and SQLite and compares answers.</td>
+<td>Framework code branches on a concrete backend.</td>
+</tr>
+</tbody></table></div>
+<p>The full ledger has ten promises, each with its cost and falsifier, and a
+separate list of what is <strong>not</strong> promised: production readiness, MVCC, durable
+file writes, streaming uploads, an audit, 1.0 and performance. See
+<a href="/docs/doctrine#the-promise-ledger">the promise ledger</a> and
+<a href="/docs/doctrine#what-is-not-promised">what is not promised</a>.</p>
 <hr>
 <h2 id="quick-start">Quick start</h2>
 <h3 id="prerequisites">Prerequisites</h3>
@@ -1114,7 +1193,7 @@ a write applied.</p>
 <tr>
 <td><code>Database::sqlite(path)</code></td>
 <td>SQLite</td>
-<td>real SQL, WAL journaling</td>
+<td>real SQL; WAL when supported</td>
 </tr>
 </tbody></table></div>
 <p>Nothing above the trait knows which one is in use: <code>Model</code>, the query builder,
@@ -1135,6 +1214,11 @@ a title of <code>&#39;; DROP TABLE posts; --</code> is stored as a title; it rea
 from <code>PRAGMA table_info</code>, so <code>t.string &quot;title&quot;, 140</code> is created as
 <code>VARCHAR(140)</code> and the limit comes back with it; and it does its blocking
 <code>rusqlite</code> work on tokio&#39;s blocking pool instead of a reactor thread.</p>
+<p>WAL is requested when the connection opens, but the pragma&#39;s result is not
+checked: if SQLite refuses it, the adapter continues in its default journal
+mode. The five-second busy timeout is best-effort too: if SQLite refuses it,
+the adapter continues with the default timeout. Those are edges, not durability
+guarantees.</p>
 <p>Postgres and MySQL are not implemented. The <code>Adapter</code> trait is the seam, and
 its contract is tested between two adapters; a Postgres adapter is a task card,
 not a claim.</p>
@@ -1721,26 +1805,85 @@ name a target type.</li>
 <li>Prove, don&#39;t assert: a test that would fail without the change, and a prover
 that reports skipped stages as skipped.</li>
 <li>Security is the default: CSRF on, escaped output, bound SQL, safe cookies.</li>
-<li>Errors are values: <code>Result</code> everywhere, converted to a response at one edge.</li>
+<li>Errors are values: <code>Result</code> everywhere; an action error is converted at dispatch, a request error at entry.</li>
 <li>Boring infrastructure: axum, tokio, rusqlite; novelty goes into conventions.</li>
 <li>Port the shape, not the archaeology: build what a new app needs.</li>
 </ol>
-<p>If a feature cannot pass the <a href="/docs/doctrine#the-porting-test">porting test</a>, the
-next artefact is a task card, not a pull request.</p>
+<p>The <a href="/docs/doctrine#the-promise-ledger">promise ledger</a> is what those principles
+commit to; the <a href="/docs/doctrine#the-decision-procedure">decision procedure</a> is what
+happens when they collide. If a feature cannot pass the <a href="/docs/doctrine#the-porting-test">porting
+test</a>, the next artefact is a task card, not a pull
+request.</p>
 <hr>
-<h2 id="performance">Performance</h2>
-<p>There is no benchmark suite, so there is no performance claim. What can be
-said without measuring:</p>
+<h2 id="the-theoretical-performance-model">The theoretical performance model</h2>
+<p>There is no benchmark suite, so there is no performance claim. The model below
+is a map of where work goes, not a result: it has both signs, and a benchmark is
+the first deliverable for any speed claim.</p>
 <ul>
-<li>HTTP parsing, routing and extraction are axum&#39;s, on tokio.</li>
-<li>SQLite work runs on tokio&#39;s blocking pool, not the reactor thread.</li>
-<li>Templates are parsed once per process in production, and per request in
-development.</li>
-<li>Query aggregates currently read matching rows and compute in Rust; they do
-not use SQL aggregate functions.</li>
-<li>A transaction copies the database. This is exact and it is O(size); for large
-datasets it is the wrong tool, and the docs say so.</li>
+<li>The route table is built once, but each request clones its endpoint and route
+strings, reads the whole body, parses every parameter, and loads and clones
+the session.</li>
+<li>Templates are parsed once per process in production and per request in
+development, but a cached render still probes the filesystem to resolve the
+template, and a loop clones the assigns map per iteration.</li>
+<li>SQLite work runs on tokio&#39;s blocking pool, but each row operation reads the
+schema and prepares a statement; an update also reads the row again with a
+second <code>SELECT</code>.</li>
+<li>Query aggregates read matching rows and compute in Rust; they do not use SQL
+aggregate functions.</li>
+<li>A transaction copies the database. It is exact and O(database size), it
+serialises writers, and a reader can observe a restore.</li>
+<li>A static file is read and hashed in full; a large file is not streamed.</li>
 </ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Cost</th>
+<th>Why it is there</th>
+<th>Theoretical improvement</th>
+<th>What the improvement costs</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Snapshot transactions</td>
+<td>One contract for every adapter</td>
+<td>A native <code>BEGIN</code>/<code>COMMIT</code> and savepoints</td>
+<td>A bigger adapter contract and crash recovery</td>
+</tr>
+<tr>
+<td>Template resolution</td>
+<td>A file can be added or renamed</td>
+<td>Cache the resolved name</td>
+<td>Invalidation, especially in development</td>
+</tr>
+<tr>
+<td>Schema reads and the second <code>SELECT</code></td>
+<td>The adapter reads its schema per row operation</td>
+<td>Cache schemas and prepared statements; use <code>RETURNING</code></td>
+<td>Invalidation and a higher SQLite minimum</td>
+</tr>
+<tr>
+<td>Whole-file static reads</td>
+<td>One simple response path</td>
+<td>Stream the body; precompute the ETag</td>
+<td>A different response API and cache invalidation</td>
+</tr>
+<tr>
+<td>Eager body and params</td>
+<td>One request object and one action-error edge</td>
+<td>Stream the body; parse parameters lazily</td>
+<td>A changed action contract and error timing</td>
+</tr>
+</tbody></table></div>
+<p><strong>Where the model predicts an advantage:</strong> no interpreter, no runtime method
+lookup, a route table built once, and templates parsed once in production.
+<strong>Where it predicts a disadvantage:</strong> whole-body buffering, eager parameter
+parsing, a session clone, one boxed future per action, a filesystem probe per
+template render, schema reads per SQLite row operation, snapshot transactions,
+and whole-file static reads.</p>
+<p>The long version, including the request equation, the layer-by-layer analysis
+and the seven benchmark cards that would falsify it, is <a href="/docs/doctrine#the-performance-model">the performance
+model</a>.</p>
 <p>If you need numbers, write the benchmark first; the project will not quote one
 it did not run.</p>
 <hr>

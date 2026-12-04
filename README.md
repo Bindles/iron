@@ -54,6 +54,7 @@ impl Controller for PostsController {
 - [What this is](#what-this-is)
 - [What this is not](#what-this-is-not)
 - [The wager](#the-wager)
+- [The promise ledger](#the-promise-ledger)
 - [Quick start](#quick-start)
 - [A ten-minute tour](#a-ten-minute-tour)
 - [Architecture](#architecture)
@@ -74,7 +75,7 @@ impl Controller for PostsController {
 - [Design decisions](#design-decisions)
 - [Rails → iron](#rails--iron)
 - [The porting doctrine](#the-porting-doctrine)
-- [Performance](#performance)
+- [The theoretical performance model](#the-theoretical-performance-model)
 - [Not implemented](#not-implemented)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
@@ -150,6 +151,44 @@ If you want the short version of the design:
 | `views/posts/index.html.erb` | `views/posts/index.html.erb` |
 
 The full mapping is [below](#rails--iron).
+
+### Why the bet, in one paragraph
+
+Rails' shape is mostly naming and placement: where a resource's routes go, what
+a controller action renders, what a model's table is called. Those decisions do
+not need a dynamic runtime; they need a convention that can be read. Rust's
+guarantees are compile-time checks, not a faster interpreter. **The wager is
+that the first can be held by the second, and that the shape is worth the
+dynamism it costs.** It is not a performance bet. What would falsify it is a
+real application that needs a second router or ORM, a convention that cannot be
+read from the call site, or a safe default that has to be weakened for a
+feature.
+
+## The promise ledger
+
+A promise here is a public claim about behaviour the project controls, not a
+warranty of production fitness. Each promise has evidence in the code or tests
+and a falsifier: the observation that would prove it false. A claim without a
+falsifier is marketing.
+
+**Excerpt from the promise ledger.** The canonical ten, with every cost, the
+not-promised list and the full falsifiers, are in
+[the doctrine](DOCTRINE.md#the-promise-ledger).
+
+| # | Promise | Evidence | Falsifier |
+|---|---|---|---|
+| P1 | A resource route dispatches to the controller it names. | `resources::<C>` builds `dispatch::<C>` and the controller name from one type. | A resource route that dispatches to another controller. |
+| P2 | `save` writes; it does not validate. | `Model::save` calls the adapter; validation is an explicit controller call. | `save` invokes a validation. |
+| P3 | A query executes when it is awaited. | The query builder has explicit `all`, `first` and `count` execution points. | Constructing or dropping a query runs SQL. |
+| P4 | Action errors become HTTP responses at one dispatch edge. | `dispatch` maps an action's `Err` through `rescue_from` or the error page; actions use `?`. | An action error escapes dispatch as a panic or an unformatted body. |
+| P5 | The listed defaults are the safe ones. | CSRF verification, escaped output, bound SQL, `HttpOnly`/`SameSite` cookies and refused static path escapes. | A default in that list is unsafe, or an escape hatch silently disables one. |
+| P6 | Storage is behind one `Adapter` contract. | The same contract test runs against memory and SQLite and compares answers. | Framework code branches on a concrete backend. |
+
+The full ledger has ten promises, each with its cost and falsifier, and a
+separate list of what is **not** promised: production readiness, MVCC, durable
+file writes, streaming uploads, an audit, 1.0 and performance. See
+[the promise ledger](DOCTRINE.md#the-promise-ledger) and
+[what is not promised](DOCTRINE.md#what-is-not-promised).
 
 ---
 
@@ -1007,7 +1046,7 @@ a write applied.
 |---|---|---|
 | `Database::memory()` | `BTreeMap`s | tests, and getting started |
 | `Database::file(path)` | one JSON document | development; atomic temp file + rename |
-| `Database::sqlite(path)` | SQLite | real SQL, WAL journaling |
+| `Database::sqlite(path)` | SQLite | real SQL; WAL when supported |
 
 Nothing above the trait knows which one is in use: `Model`, the query builder,
 migrations, tokens and the adapter's own tests are shared. One test runs the
@@ -1029,6 +1068,12 @@ a title of `'; DROP TABLE posts; --` is stored as a title; it reads schemas back
 from `PRAGMA table_info`, so `t.string "title", 140` is created as
 `VARCHAR(140)` and the limit comes back with it; and it does its blocking
 `rusqlite` work on tokio's blocking pool instead of a reactor thread.
+
+WAL is requested when the connection opens, but the pragma's result is not
+checked: if SQLite refuses it, the adapter continues in its default journal
+mode. The five-second busy timeout is best-effort too: if SQLite refuses it,
+the adapter continues with the default timeout. Those are edges, not durability
+guarantees.
 
 Postgres and MySQL are not implemented. The `Adapter` trait is the seam, and
 its contract is tested between two adapters; a Postgres adapter is a task card,
@@ -1409,28 +1454,57 @@ cut into bounded task cards in [`PORTING.md`](PORTING.md). The short version:
 6. Prove, don't assert: a test that would fail without the change, and a prover
    that reports skipped stages as skipped.
 7. Security is the default: CSRF on, escaped output, bound SQL, safe cookies.
-8. Errors are values: `Result` everywhere, converted to a response at one edge.
+8. Errors are values: `Result` everywhere; an action error is converted at dispatch, a request error at entry.
 9. Boring infrastructure: axum, tokio, rusqlite; novelty goes into conventions.
 10. Port the shape, not the archaeology: build what a new app needs.
 
-If a feature cannot pass the [porting test](DOCTRINE.md#the-porting-test), the
-next artefact is a task card, not a pull request.
+The [promise ledger](DOCTRINE.md#the-promise-ledger) is what those principles
+commit to; the [decision procedure](DOCTRINE.md#the-decision-procedure) is what
+happens when they collide. If a feature cannot pass the [porting
+test](DOCTRINE.md#the-porting-test), the next artefact is a task card, not a pull
+request.
 
 ---
 
-## Performance
+## The theoretical performance model
 
-There is no benchmark suite, so there is no performance claim. What can be
-said without measuring:
+There is no benchmark suite, so there is no performance claim. The model below
+is a map of where work goes, not a result: it has both signs, and a benchmark is
+the first deliverable for any speed claim.
 
-- HTTP parsing, routing and extraction are axum's, on tokio.
-- SQLite work runs on tokio's blocking pool, not the reactor thread.
-- Templates are parsed once per process in production, and per request in
-  development.
-- Query aggregates currently read matching rows and compute in Rust; they do
-  not use SQL aggregate functions.
-- A transaction copies the database. This is exact and it is O(size); for large
-  datasets it is the wrong tool, and the docs say so.
+- The route table is built once, but each request clones its endpoint and route
+  strings, reads the whole body, parses every parameter, and loads and clones
+  the session.
+- Templates are parsed once per process in production and per request in
+  development, but a cached render still probes the filesystem to resolve the
+  template, and a loop clones the assigns map per iteration.
+- SQLite work runs on tokio's blocking pool, but each row operation reads the
+  schema and prepares a statement; an update also reads the row again with a
+  second `SELECT`.
+- Query aggregates read matching rows and compute in Rust; they do not use SQL
+  aggregate functions.
+- A transaction copies the database. It is exact and O(database size), it
+  serialises writers, and a reader can observe a restore.
+- A static file is read and hashed in full; a large file is not streamed.
+
+| Cost | Why it is there | Theoretical improvement | What the improvement costs |
+|---|---|---|---|
+| Snapshot transactions | One contract for every adapter | A native `BEGIN`/`COMMIT` and savepoints | A bigger adapter contract and crash recovery |
+| Template resolution | A file can be added or renamed | Cache the resolved name | Invalidation, especially in development |
+| Schema reads and the second `SELECT` | The adapter reads its schema per row operation | Cache schemas and prepared statements; use `RETURNING` | Invalidation and a higher SQLite minimum |
+| Whole-file static reads | One simple response path | Stream the body; precompute the ETag | A different response API and cache invalidation |
+| Eager body and params | One request object and one action-error edge | Stream the body; parse parameters lazily | A changed action contract and error timing |
+
+**Where the model predicts an advantage:** no interpreter, no runtime method
+lookup, a route table built once, and templates parsed once in production.
+**Where it predicts a disadvantage:** whole-body buffering, eager parameter
+parsing, a session clone, one boxed future per action, a filesystem probe per
+template render, schema reads per SQLite row operation, snapshot transactions,
+and whole-file static reads.
+
+The long version, including the request equation, the layer-by-layer analysis
+and the seven benchmark cards that would falsify it, is [the performance
+model](DOCTRINE.md#the-performance-model).
 
 If you need numbers, write the benchmark first; the project will not quote one
 it did not run.

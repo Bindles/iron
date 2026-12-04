@@ -4,8 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The iron doctrine — iron</title>
-  <meta name="description" content="The ten principles iron optimises for, the costs it accepts, the six-question porting test, the non-goals and what done means.">
+  <meta name="description" content="The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the theoretical performance model, the security contract, the non-goals and what done means.">
   <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/doctrine">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="The iron doctrine — iron">
+  <meta property="og:description" content="The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the theoretical performance model, the security contract, the non-goals and what done means.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/doctrine">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/docs.css">
@@ -23,6 +30,7 @@
     </a>
     <nav aria-label="Sections">
       <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
       <a href="/#works">What works</a>
       <a href="/#architecture">Architecture</a>
       <a href="/#doctrine">Doctrine</a>
@@ -56,6 +64,8 @@
             <summary>On this page</summary>
             <ol>
               <li><a href="#the-wager">The wager</a></li>
+              <li><a href="#the-problem-the-wager-solves">The problem the wager solves</a></li>
+              <li><a href="#the-ten-principles">The ten principles</a></li>
               <li><a href="#1-convention-over-configuration--but-the-convention-is-visible">1. Convention over configuration — but the convention is visible</a></li>
               <li><a href="#2-explicitness-over-magic">2. Explicitness over magic</a></li>
               <li><a href="#3-the-type-system-is-the-dsl">3. The type system is the DSL</a></li>
@@ -66,11 +76,17 @@
               <li><a href="#8-errors-are-values">8. Errors are values</a></li>
               <li><a href="#9-boring-infrastructure-novel-conventions">9. Boring infrastructure, novel conventions</a></li>
               <li><a href="#10-port-the-shape-not-the-archaeology">10. Port the shape, not the archaeology</a></li>
+              <li><a href="#the-decision-procedure">The decision procedure</a></li>
+              <li><a href="#the-promise-ledger">The promise ledger</a></li>
               <li><a href="#the-porting-test">The porting test</a></li>
+              <li><a href="#the-performance-model">The performance model</a></li>
+              <li><a href="#security-and-correctness-contracts">Security and correctness contracts</a></li>
               <li><a href="#non-goals">Non-goals</a></li>
               <li><a href="#what-done-means">What done means</a></li>
               <li><a href="#how-we-review">How we review</a></li>
+              <li><a href="#how-this-document-changes">How this document changes</a></li>
               <li><a href="#the-name">The name</a></li>
+              <li><a href="#further-reading">Further reading</a></li>
             </ol>
           </details>
       </aside>
@@ -82,31 +98,239 @@
 what it refuses to do, and how to decide when a Rails feature has no obvious
 Rust translation. When a pull request and this document disagree, one of them
 has to change on purpose — silently drifting from it is the failure mode.</p>
+<p>It is also not a brochure. A promise in this document is a public claim about
+behaviour the project controls. A claim without code and a test behind it is
+marketing, and marketing belongs in <code>MARKETING.md</code>, where it
+can be labelled as such.</p>
+<p><strong>Status:</strong> pre-1.0, version 0.1.0. The document is part of the project&#39;s
+public surface: changing a promise is a breaking change even when no Rust type
+changes. Clarifying a sentence is not. Section <a href="#how-this-document-changes">How this document
+changes</a> is the procedure.</p>
+<p>The document is long because the reasoning is the product. If you only read one
+section, read <a href="#the-promise-ledger">The promise ledger</a>. If you only read one
+paragraph, read this one:</p>
+<blockquote>
+<p><strong>iron is the bet that Rails&#39; shape can be held by Rust&#39;s type system
+instead of by a dynamic runtime — and that the shape is worth more than the
+dynamism it costs.</strong></p>
+</blockquote>
 <h2 id="the-wager">The wager</h2>
 <p>Rails is productive because it makes a small number of decisions for you and
 then stays out of the way: a file layout, a naming convention, a resource
-route, a controller action, a template path. Rust is safe because it makes you
-say what you mean and checks it.</p>
-<p><strong>iron is the bet that those two things are compatible</strong> — that Rails&#39;
-conventions can be moved into the type system and the file layout instead of
-into runtime magic, so an application keeps Rails&#39; shape while the compiler
-keeps Rust&#39;s promises.</p>
-<p>Everything below follows from that bet.</p>
-<hr>
+route, a controller action, a template path. The decisions are not decoration.
+They are the application&#39;s skeleton. A Rails developer does not decide where
+<code>index</code> lives; the framework does, once, and every application inherits the
+answer.</p>
+<p>Rust is safe because it makes you say what you mean and checks it before the
+program runs. Ownership, exhaustive matches, <code>Result</code>, and traits are not
+features bolted onto a language; they are the language refusing to guess. The
+compiler is not a linter. It is a proof checker with a linker attached.</p>
+<p><strong>iron is the bet that those two things are compatible.</strong> The conventions can
+be moved into the type system and the file layout instead of into runtime
+magic, so an application keeps Rails&#39; shape while the compiler keeps Rust&#39;s
+promises.</p>
+<p>That is the whole thesis. Everything below is the accounting.</p>
+<h3 id="why-the-bet-is-plausible">Why the bet is plausible</h3>
+<p>The bet is not that Rust is faster than Ruby, or that Rails is wrong. It is
+narrower and more interesting:</p>
+<ol>
+<li><strong>Most of Rails&#39; shape is naming and placement.</strong> A resource route, a
+controller action, a view path, a table name, an association name. These are
+decisions about where code lives and what it is called. They do not require
+<code>method_missing</code>; they require a convention that can be written down.</li>
+<li><strong>Most of Rails&#39; convenience is repetition.</strong> <code>resources :posts</code> expands the
+same seven routes every time. A form helper expands the same HTML every
+time. Repetition is exactly what a library can absorb without a dynamic
+runtime.</li>
+<li><strong>Most of Rails&#39; runtime magic is a lookup.</strong> <code>constantize</code>, <code>send</code>,
+<code>method_missing</code>, <code>const_get</code>, a symbol-named filter, a lazy association.
+A lookup can often become a type argument, a <code>match</code> arm, or an explicit
+call. The shape survives; the mechanism changes.</li>
+<li><strong>The hard parts are already libraries.</strong> HTTP, async I/O, TLS, SQLite and
+serialisation are not the interesting problem. axum, tokio, rusqlite and
+serde are better at those than a new framework would be. The convention
+layer is the part Rails actually is.</li>
+</ol>
+<p>None of those four statements is a performance claim. They are claims about
+where complexity lives.</p>
+<h3 id="what-the-bet-is-not">What the bet is not</h3>
+<ul>
+<li><strong>It is not &quot;Rails, but Rust.&quot;</strong> The port is not line-by-line, and the
+README says so before the first example.</li>
+<li><strong>It is not a drop-in replacement.</strong> An existing Rails application does not
+move here unchanged. Some of it cannot move at all, and
+<a href="/docs/porting"><code>PORTING.md</code></a> is the list.</li>
+<li><strong>It is not &quot;no magic.&quot;</strong> axum&#39;s matcher, serde&#39;s derives, SQLite&#39;s query
+planner and tokio&#39;s scheduler are all magic from the application&#39;s point of
+view. The claim is narrower: the framework&#39;s own conventions are visible
+from the call site. Borrowed magic is still magic.</li>
+<li><strong>It is not &quot;zero cost.&quot;</strong> Every abstraction has a cost. The doctrine names
+the ones this project accepts; it does not pretend they disappeared.</li>
+<li><strong>It is not a performance bet.</strong> There is no benchmark suite, so there is no
+speed claim. The theoretical model is in
+<a href="#the-performance-model">The performance model</a>, and it is explicitly a
+model, not a result.</li>
+</ul>
+<h3 id="what-would-falsify-the-bet">What would falsify the bet</h3>
+<p>A wager that cannot lose is a slogan. These observations would count against
+it:</p>
+<ul>
+<li><strong>A real application needs a second mechanism for the same thing.</strong> If two
+routers, two query builders or two template engines are required for ordinary
+code, &quot;one obvious way&quot; has failed.</li>
+<li><strong>The conventions stop being readable.</strong> If a developer cannot tell from the
+call site which controller, table or template will be used, the convention
+has become magic with a Rust accent.</li>
+<li><strong>The type system cannot express the shape without lying.</strong> If a <code>Model</code>
+derive has to hide a dynamic schema, or a route has to erase its controller
+to fit the router, the bet is being paid for with the thing it was supposed
+to buy.</li>
+<li><strong>A safe default has to be weakened for a feature.</strong> If a convenience
+requires turning CSRF off, escaping output by default, or interpolating SQL,
+the feature is not worth the default.</li>
+<li><strong>The theoretical costs are measured and dominate ordinary requests.</strong> A
+benchmark is the only honest way to establish this. The model predicts
+where to look; it does not predict the answer.</li>
+</ul>
+<p>If one of those happens, the doctrine changes. It does not get quietly
+reinterpreted in a pull request description.</p>
+<h3 id="the-price-we-knowingly-pay">The price we knowingly pay</h3>
+<ul>
+<li><strong>More code in controllers.</strong> A Rails controller gets <code>@post</code> from a
+<code>before_action</code> for free. Here a filter is a <code>match</code> arm and a validation is
+a line. That is not an accident; it is the readability we are buying.</li>
+<li><strong>Fewer features.</strong> No mailers, no jobs, no websockets, no uploads, no
+Postgres adapter. The list is in <a href="/docs/readme#not-implemented">the README&#39;s &quot;Not implemented&quot;</a>,
+and it is accurate.</li>
+<li><strong>No Ruby dynamism.</strong> No <code>method_missing</code>, no open classes, no runtime
+symbol lookup. Some Rails libraries are impossible to port in spirit, not
+merely in syntax.</li>
+<li><strong>No performance marketing.</strong> The project cannot say &quot;fast&quot; without running a
+benchmark, so it does not say it.</li>
+<li><strong>A smaller ecosystem.</strong> A framework with one adapter contract and one
+template engine is easier to reason about and harder to extend. That is the
+trade.</li>
+</ul>
+<h2 id="the-problem-the-wager-solves">The problem the wager solves</h2>
+<p>Rails&#39; productivity is real, and it is bought with runtime decisions. That is
+not a criticism. It is an accounting.</p>
+<p>A <strong>runtime decision</strong> is any behaviour chosen by a string, a file convention
+or a callback rather than by a type at the call site. Rails is full of them,
+and most of the time they are exactly right: they are what let a small
+application stay small.</p>
+<p>The cost appears when the decision is wrong or when a reader needs to know
+what happened. The application still runs, but the answer is in a reflection
+table, a callback chain or a template lookup order rather than in the function
+being read.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rails decision</th>
+<th>Where it happens</th>
+<th>What it buys</th>
+<th>What it costs</th>
+<th>The iron move</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>resources :posts</code></td>
+<td>A route DSL expands at boot</td>
+<td>Seven routes and helpers from one line</td>
+<td>The controller constant is resolved separately from the route&#39;s name</td>
+<td><code>resources::&lt;PostsController&gt;(&quot;posts&quot;)</code> builds both from one type</td>
+</tr>
+<tr>
+<td><code>before_action :set_post</code></td>
+<td>A symbol is looked up at dispatch</td>
+<td>Shared setup without inheritance</td>
+<td>Control flow is not visible in the action; a typo is a runtime error</td>
+<td><code>fn filters()</code> plus <code>run_filter(&quot;set_post&quot;)</code> — a list and a <code>match</code></td>
+</tr>
+<tr>
+<td><code>validates :title, presence: true</code></td>
+<td>A validation callback registry</td>
+<td>Declarative, reusable rules</td>
+<td><code>save</code> can fail for a reason not visible at the call site</td>
+<td><code>Validation::new().presence(...)</code> called by the controller</td>
+</tr>
+<tr>
+<td><code>Post.find(params[:id])</code></td>
+<td>A finder method on a dynamic class</td>
+<td>Terse reads</td>
+<td>The query is implicit in a method name; N+1 is easy</td>
+<td><code>Post::find(ctx.db(), id).await?</code></td>
+</tr>
+<tr>
+<td><code>has_many :comments</code></td>
+<td>Association reflection</td>
+<td>A method per association</td>
+<td>The target type is a symbol; eager loading is a separate decision</td>
+<td><code>db.has_many::&lt;Comment&gt;(&quot;post_id&quot;, id)</code></td>
+</tr>
+<tr>
+<td><code>render &quot;form&quot;</code></td>
+<td>Template lookup across directories</td>
+<td>A partial without a path</td>
+<td>The resolved file depends on a search order</td>
+<td>An explicit path, with the convention documented</td>
+</tr>
+<tr>
+<td><code>change</code> in a migration</td>
+<td>Rails infers the inverse</td>
+<td>Less code</td>
+<td>The inverse can be impossible to infer</td>
+<td><code>Migration::reversible</code> or an explicit <code>down</code></td>
+</tr>
+<tr>
+<td>A lazy query</td>
+<td>The relation executes when used</td>
+<td>Composition</td>
+<td>The query fires at a distance</td>
+<td>Await the operation explicitly</td>
+</tr>
+</tbody></table></div>
+<p><strong>The important claim is not that Rails is wrong.</strong> It is that the decisions
+can move. The route&#39;s decision can move into a generic argument. The filter&#39;s
+decision can move into a list and a <code>match</code>. The validation&#39;s decision can
+move into a method call. The association&#39;s decision can move into a type
+argument. The template&#39;s decision can move into a file path with a documented
+convention.</p>
+<p>What cannot move is kept as an explicit mechanism or refused. <code>method_missing</code>
+does not become a macro that pretends to be Ruby. <code>form_with do |form|</code> does
+not become a second template engine. A lazy query does not become a query that
+fires at an unexpected time but is called &quot;explicit&quot; in the docs.</p>
+<p><strong>The rule behind the rule:</strong> the compiler is not a runtime. It is a proof
+checker before the runtime. Every decision moved into it is a decision that
+cannot be wrong at 3 a.m.</p>
+<h2 id="the-ten-principles">The ten principles</h2>
+<p>The principles are commitments, not a flat list of preferences. Each one has a
+cost, a rule, and a way it can fail. They are listed in the order they were
+adopted; the hierarchy in <a href="#the-decision-procedure">The decision procedure</a> is
+the order in which they win when they collide.</p>
 <h2 id="1-convention-over-configuration--but-the-convention-is-visible">1. Convention over configuration — but the convention is visible</h2>
 <p>Rails infers. We infer too, but only where the inference is written down and
 can be read from the code that depends on it.</p>
 <p><strong>In the code.</strong> <code>resources::&lt;PostsController&gt;(&quot;posts&quot;)</code> derives the RESTful
 route set (seven actions plus the form&#39;s <code>_method</code> POST), four helper names,
 the view directory <code>views/posts</code>, the log label and the error page — all from
-one argument. <code>#[derive(Model)]</code> derives the table name
-from the type (<code>Post</code> → <code>posts</code>), and <code>#[model(table = &quot;people&quot;)]</code> overrides
-it. You can always see where a name came from.</p>
+one argument. <code>#[derive(Model)]</code> derives the table name from the type
+(<code>Post</code> → <code>posts</code>), and <code>#[model(table = &quot;people&quot;)]</code> overrides it. You can
+always see where a name came from.</p>
+<p><strong>Why this convention and not another.</strong> The convention exists to remove a
+decision, not to hide one. A route&#39;s name is plural because the resource is a
+collection; the controller is the type because the route already knows it; the
+template is under the resource because the action is <code>index</code>. Each rule can be
+stated in one sentence, which is the test: if the convention needs a paragraph
+and an exception, it is not a convention, it is a guess.</p>
 <p><strong>What it costs.</strong> A convention that guesses wrong needs an escape hatch, and
 the escape hatch needs a name. That is why every derivation has an override
-rather than a &quot;just rename the file&quot; workaround.</p>
+rather than a &quot;just rename the file&quot; workaround. The override is part of the
+public API and needs a test.</p>
 <p><strong>The rule.</strong> Infer from something the developer wrote in the same file. Never
 infer from state that exists only at runtime.</p>
+<p><strong>Falsifier.</strong> A convention whose result cannot be seen from the call site, or
+an override that changes behaviour without appearing in the code that depends
+on it.</p>
 <hr>
 <h2 id="2-explicitness-over-magic">2. Explicitness over magic</h2>
 <p>The framework never does something on your behalf that you cannot see in the
@@ -122,13 +346,24 @@ There is no lazy query object that fires at an unexpected time.</li>
 table, no <code>const_missing</code>.</li>
 <li>Partials are rendered by an explicit <code>render &quot;form&quot;, post: @post</code>, not by an
 implicit template lookup that falls through three directories.</li>
+<li>A migration&#39;s inverse is written down with <code>Migration::reversible</code>, or the
+migration is forward-only and <code>rollback</code> refuses to guess.</li>
 </ul>
+<p><strong>Why this is the hard line.</strong> Magic is not bad because it is clever. It is bad
+because it moves the explanation away from the call site. A framework is a
+library, and a library&#39;s job is to make the caller&#39;s code readable. If the
+caller has to open the framework source to know what a method did, the
+abstraction has failed even if it saved ten lines.</p>
 <p><strong>What it costs.</strong> More lines than Rails in a controller. A Rails controller
 gets <code>@post = Post.find(params[:id])</code> before the action for free; here
 <code>run_filter(&quot;set_post&quot;)</code> is a match arm you write. The trade is that a reader
-can follow the program top to bottom.</p>
+can follow the program top to bottom. It also costs some convenience: a
+<code>before_action</code> can be added in a module and forgotten; a filter list is
+visible in the controller and cannot be forgotten without deleting a line.</p>
 <p><strong>The rule.</strong> If a feature&#39;s behaviour depends on code the reader cannot see
 from the call site, it is not allowed in the core.</p>
+<p><strong>Falsifier.</strong> A framework method whose effect depends on a registry, a
+convention fallback or a callback the caller did not name.</p>
 <hr>
 <h2 id="3-the-type-system-is-the-dsl">3. The type system is the DSL</h2>
 <p>Rails&#39; DSLs are method calls on open classes. Rust&#39;s equivalent is traits,
@@ -168,27 +403,48 @@ generics and derives. We use them instead of emulating Ruby.</p>
 <td>no implicit method lookup</td>
 </tr>
 </tbody></table></div>
+<p><strong>Why a generic argument and not a string.</strong> A string can be renamed in one
+place and not the other; a generic argument cannot. <code>resources::&lt;C&gt;</code> does not
+merely look up <code>C</code> at runtime and hope. It registers <code>dispatch::&lt;C&gt;</code> as the
+handler and derives the controller name from the same <code>C</code>. The route has no
+independent controller string to edit, so the two cannot drift.</p>
 <p><strong>What it costs.</strong> Rust cannot express &quot;call the method named by this symbol&quot;.
 Anything Rails does with <code>send</code>, <code>method_missing</code> or <code>const_get</code> has to become
 an explicit enumeration — a <code>match</code>, a trait method, a registration. That is a
 real loss, and pretending otherwise produces worse code, not more compatible
-code.</p>
+code. It also means the route table is built through generic functions, which
+adds monomorphised code and compile time; the alternative is runtime lookup,
+which is the thing the project exists to avoid.</p>
 <p><strong>The rule.</strong> When Ruby&#39;s dynamism is the feature, port the <em>shape</em> (a filter
-list, a callback order) and not the mechanism.</p>
+list, a callback order) and not the mechanism. If the type system cannot
+express the shape, the shape must be one a reader can see: a list, a <code>match</code>,
+an explicit call.</p>
+<p><strong>Falsifier.</strong> A feature that claims to use the type system but resolves its
+important decision from a string, a filename or a registry at runtime.</p>
 <hr>
 <h2 id="4-one-obvious-way">4. One obvious way</h2>
 <p>There is one router, one <code>Adapter</code> trait, one session store, one template
 engine, one error type. A second way to do the same thing is a design failure,
 not a convenience.</p>
-<p><strong>In the code.</strong> <code>resources</code> is the only RESTful route generator; <code>nested_resources</code>
-composes it. Storage is one <code>Adapter</code> trait with three implementations, and
-nothing above the trait knows which one is loaded. Sessions are server-side
-only. Templates have one syntax.</p>
+<p><strong>In the code.</strong> <code>resources</code> is the only RESTful route generator;
+<code>nested_resources</code> composes it. Storage is one <code>Adapter</code> trait with three
+implementations, and nothing above the trait knows which one is loaded.
+Sessions are server-side only. Templates have one syntax. Errors are
+<code>Result&lt;T, Error&gt;</code> everywhere; there is no exception path beside it.</p>
+<p><strong>Why this is worth the missing options.</strong> A second mechanism doubles the
+documentation, the tests and the ways a bug can appear. It also makes every
+question have two answers: &quot;which router?&quot;, &quot;which adapter?&quot;, &quot;which session
+store?&quot;. A framework&#39;s value is that the obvious thing is the right thing. If
+there is always an alternative, the obvious thing is no longer obvious.</p>
 <p><strong>What it costs.</strong> Some use cases are awkward. A read-only resource still goes
 through <code>resources_only</code>; a custom storage engine means implementing the
-<code>Adapter</code> contract rather than monkey-patching the ORM.</p>
+<code>Adapter</code> contract rather than monkey-patching the ORM; a session store with a
+different backend is not a configuration option. Those are deliberate.</p>
 <p><strong>The rule.</strong> A new mechanism must replace an existing one, not sit beside it.
-If both must exist, the seam between them is the deliverable.</p>
+If both must exist, the seam between them is the deliverable, and the seam
+needs the same tests and documentation as the mechanism.</p>
+<p><strong>Falsifier.</strong> Two public ways to do the same thing with no documented seam
+and no plan to remove one.</p>
 <hr>
 <h2 id="5-honest-about-the-edges">5. Honest about the edges</h2>
 <p>Every limitation is named in the README, in the module docs, or in
@@ -198,27 +454,43 @@ embarrassment to hide.</p>
 serialise writers, not MVCC. It states that SQLite is stricter about <code>NOT NULL</code>
 than the JSON adapters. It states that a <code>has_one</code> reads the first row rather
 than enforcing uniqueness. It states that Postgres, mailers, jobs, websockets
-and uploads do not exist.</p>
+and uploads do not exist. Module docs repeat the limitation next to the code
+that causes it, not in a separate wiki that drifts.</p>
+<p><strong>Why &quot;honest edges&quot; is a principle and not a disclaimer.</strong> A disclaimer
+protects the author. A limitation next to the code protects the user. If a
+user discovers the limitation in production, it is a bug report and a broken
+promise; if they read it before choosing the framework, it is a decision. The
+project prefers decisions.</p>
 <p><strong>What it costs.</strong> The project looks less finished than one that hides its
-gaps. That is the point: a user who discovers a limitation in production is a
-bug report; a user who reads it in the README is a decision.</p>
+gaps. It also creates a documentation burden: every new edge must be named in
+the same change that introduces it, which is work that does not show up in a
+feature list. That is the price of not lying.</p>
 <p><strong>The rule.</strong> A behaviour that is surprising must be documented next to the
 code that causes it, in the same commit that introduces it.</p>
+<p><strong>Falsifier.</strong> A limitation that a user can discover only by reading the
+source or by hitting it in production.</p>
 <hr>
 <h2 id="6-prove-dont-assert">6. Prove, don&#39;t assert</h2>
 <p>Tests are evidence, not decoration. A test that cannot fail is not a test.</p>
 <p><strong>In the code.</strong> 418 tests across the framework, the derive, the CLI, the demo
 and the prover. The adapter contract is tested by running the <em>same</em> operation
 script against the in-memory and SQLite adapters and comparing answers. The
-blog&#39;s 15 end-to-end tests drive the real pipeline — routing, params, CSRF,
+blog&#39;s end-to-end tests drive the real pipeline — routing, params, CSRF,
 filters, controller, ORM, template, session — and one of them runs the whole
 app on SQLite. <code>rust-anything prove .</code> runs four stages and reports a verdict
 per stage; a stage that did not run is <strong>skipped</strong>, never &quot;proved&quot;.</p>
+<p><strong>Why test counts are in the README.</strong> A count is not proof by itself, but it
+is a falsifiable claim: a reader can run the suite and get a different number.
+That is more honest than &quot;well tested&quot;. The count also makes the suite&#39;s growth
+visible; a feature that adds no test is conspicuous.</p>
 <p><strong>What it costs.</strong> The suite is slower than a unit-only suite and some tests
-are integration-heavy. The payoff is that &quot;it works&quot; has a definition.</p>
+are integration-heavy. The blog tests are slower still because they exercise
+the actual pipeline. The payoff is that &quot;it works&quot; has a definition.</p>
 <p><strong>The rule.</strong> A new behaviour ships with a test that would fail without it.
 When a test cannot be written, say why in the same place you describe the
-feature.</p>
+feature. A skipped stage is reported as skipped.</p>
+<p><strong>Falsifier.</strong> A test that still passes when the behaviour it names is
+deleted; a prover that reports a skipped stage as proved.</p>
 <hr>
 <h2 id="7-security-is-the-default">7. Security is the default</h2>
 <p>The unsafe configuration has to be asked for, by name.</p>
@@ -228,26 +500,48 @@ feature.</p>
 unless you write <code>&lt;%-</code>; a missing value is a hard error in output rather than
 a silent blank. SQL values are bound, identifiers quoted, and <code>PRAGMA table_info</code> is the schema source. Static paths that escape <code>public/</code> are
 refused.</p>
+<p><strong>Why default and not opt-in.</strong> A secure default protects the application that
+does not read the documentation. An insecure default protects only the
+developer who remembered to turn it on. The framework cannot make an
+application secure — authentication, authorisation, TLS, rate limiting and a
+threat model are the application&#39;s job — but it can avoid handing out an
+insecure baseline.</p>
 <p><strong>What it costs.</strong> Some templates need <code>raw</code>, and the syntax makes that
 visible. Some development setups need <code>wipe_csrf</code> or a relaxed cookie, and the
-API names the risk.</p>
+API names the risk. The security defaults also constrain convenience: a form
+helper has to include <code>authenticity_token</code>; a redirect has to preserve the
+session; a static file has to be inside <code>public/</code>.</p>
 <p><strong>The rule.</strong> A default must be the safe one. An escape hatch must say what it
 turns off.</p>
+<p><strong>Falsifier.</strong> A default that makes an application less safe without saying
+so; an escape hatch whose name does not describe what it disables.</p>
 <hr>
 <h2 id="8-errors-are-values">8. Errors are values</h2>
-<p>There are no exceptions. Every fallible operation returns <code>Result</code>, and the
-framework converts an error into an HTTP response at exactly one edge.</p>
+<p>There are no exceptions. Every fallible operation returns <code>Result</code>. An
+action&#39;s error is converted into an HTTP response at the dispatch edge; a
+request that fails before dispatch is converted at the entry edge, never
+inside an action.</p>
 <p><strong>In the code.</strong> <code>Error::not_found</code> becomes a 404 page, <code>Error::unauthorized</code>
 a 401, <code>Error::unprocessable</code> a 422. Actions use <code>?</code> freely. A controller that
 wants a different answer overrides <code>rescue_from</code>, which the dispatcher consults
 before the framework&#39;s error page. Inside a transaction, a returned <code>Err</code> rolls
 the snapshot back; a panic rolls it back <em>and</em> resumes unwinding, because a
 panic is a bug and must stay visible.</p>
+<p><strong>Why this is not just Rust idiom.</strong> With exceptions, an error can leave the
+function you are reading and land in a handler you did not know existed. With
+<code>Result</code>, the possible failure is part of the signature and the <code>?</code> is part of
+the flow. The conversion of an action&#39;s error is still a decision, but it is
+made in dispatch; a request error is converted at entry. Neither is left to
+every action to make differently.</p>
 <p><strong>What it costs.</strong> Error mapping is explicit, and some plumbing is repetitive.
-The alternative — exceptions that bypass the code you are reading — is the
-thing Rust exists to remove.</p>
+Every action that can fail has to return <code>Result&lt;Response&gt;</code>; every helper that
+can fail has to use <code>?</code>. The alternative — exceptions that bypass the code
+you are reading — is the thing Rust exists to remove.</p>
 <p><strong>The rule.</strong> No error is swallowed silently. If a failure is ignored, the
 code says <code>let _ =</code> and a comment says why.</p>
+<p><strong>Falsifier.</strong> An action error that bypasses dispatch, a request error that
+bypasses the entry conversion, or a failure that is discarded without a named
+reason.</p>
 <hr>
 <h2 id="9-boring-infrastructure-novel-conventions">9. Boring infrastructure, novel conventions</h2>
 <p>We do not write an HTTP server, a TLS stack, an async runtime or a database
@@ -256,12 +550,21 @@ driver. We write the part Rails actually is.</p>
 for SQLite, serde for rows. The framework owns the conventions: the resource
 DSL, the controller pipeline, the ORM, the template engine, migrations,
 sessions, CSRF, the request log.</p>
+<p><strong>Why &quot;boring&quot; is an advantage, not a compromise.</strong> The infrastructure is the
+part where a new implementation is least likely to be better and most likely to
+be dangerous. The convention layer is where the project&#39;s ideas live, and it is
+also where the tests can be strongest because it depends on a small set of
+traits (<code>Adapter</code>, <code>Controller</code>, <code>TemplateLoader</code>). Novelty is spent where it
+can be argued with.</p>
 <p><strong>What it costs.</strong> We inherit axum&#39;s constraints (route overlap panics, matcher
 semantics) and tokio&#39;s (blocking work must be moved off the reactor). Both are
-visible in the code: <code>rusqlite</code> work runs on the blocking pool; duplicate routes
-are rejected with a message that names the resource.</p>
+visible in the code: <code>rusqlite</code> work runs on the blocking pool; duplicate
+routes are rejected with a message that names the resource. A bug in axum or
+rusqlite is not ours to fix, and a change in their behaviour can change ours.</p>
 <p><strong>The rule.</strong> Spend novelty on the convention layer. Infrastructure is a
 dependency unless there is a measured reason it cannot be.</p>
+<p><strong>Falsifier.</strong> A new HTTP parser, async runtime or SQL driver in the core
+without a measured reason and a plan to maintain it.</p>
 <hr>
 <h2 id="10-port-the-shape-not-the-archaeology">10. Port the shape, not the archaeology</h2>
 <p>Rails has twenty years of compatibility layers. We port what a new application
@@ -272,34 +575,971 @@ ActiveJob, ActionCable, ActiveStorage, the asset pipeline and a console are
 out, and listed. Within features, we take the modern shape: <code>form_tag</code> and
 field helpers rather than <code>form_for</code>, <code>has_many_through</code> with a join model,
 reversible migrations rather than <code>change</code> magic.</p>
-<p><strong>What it costs.</strong> A Rails application with mailers cannot move here unchanged.
-The README says so before you try.</p>
+<p><strong>Why &quot;a new application&quot; is the test.</strong> Compatibility is a program with no
+end: every legacy idiom is a reason to add another. A new application is a
+falsifiable scope: it has a demo, a test and a list of missing pieces. If a
+feature exists only to keep a 2012 application working unchanged, it is not
+part of this shape.</p>
+<p><strong>What it costs.</strong> A Rails application with mailers cannot move here
+unchanged. The README says so before you try. Some modern Rails features are
+also missing (<code>form_with</code> blocks, nested attributes, dirty tracking), and they
+are on the roadmap rather than implied.</p>
 <p><strong>The rule.</strong> Port what the demo application would use. A feature that exists
-only to support a legacy idiom waits until someone needs it.</p>
+only to support a legacy idiom waits until someone needs it and can test it.</p>
+<p><strong>Falsifier.</strong> A compatibility layer with no application that needs it and no
+test that proves it.</p>
 <hr>
+<h2 id="the-decision-procedure">The decision procedure</h2>
+<p>The ten principles are not a flat list. When two collide, the higher one wins.
+This hierarchy is the tie-breaker, and changing it is a doctrine change.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rank</th>
+<th>Principle</th>
+<th>What it protects</th>
+<th>When it wins</th>
+<th>When it loses</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><strong>Security and correctness</strong></td>
+<td>Users and data</td>
+<td>Always. No feature buys an unsafe default</td>
+<td>Never traded for convenience, speed or compatibility</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>Visible convention</strong></td>
+<td>A reader&#39;s ability to follow the code</td>
+<td>A convention cannot be read from the call site</td>
+<td>The convention is removed or made explicit</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>Explicitness</strong></td>
+<td>The call site as the explanation</td>
+<td>Magic would move the explanation out of sight</td>
+<td>A measured performance need and an explicit opt-in</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>The type system</strong></td>
+<td>Decisions checked before runtime</td>
+<td>The decision can be expressed in a type</td>
+<td>The type system cannot express it; use a visible runtime shape</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>One obvious way</strong></td>
+<td>A single answer to a question</td>
+<td>A second mechanism would be added</td>
+<td>The second mechanism replaces the first, with a seam</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>Honest edges</strong></td>
+<td>The user&#39;s ability to decide</td>
+<td>A limitation would be hidden</td>
+<td>Never; hiding it is the failure</td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>Prove, don&#39;t assert</strong></td>
+<td>The meaning of &quot;it works&quot;</td>
+<td>A claim has no failing test behind it</td>
+<td>Never; the claim is reduced or the test is written</td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong>Boring infrastructure</strong></td>
+<td>The project&#39;s focus and safety</td>
+<td>A new infrastructure component is proposed</td>
+<td>A measured reason and a maintenance plan exist</td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>Port the shape</strong></td>
+<td>Scope and falsifiability</td>
+<td>A legacy idiom asks for compatibility for its own sake</td>
+<td>A new application needs the shape and has a test</td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong>Performance, only measured</strong></td>
+<td>Honesty about speed</td>
+<td>A performance claim is made without a benchmark</td>
+<td>A benchmark in the same change proves the claim</td>
+</tr>
+</tbody></table></div>
+<h3 id="how-to-use-the-hierarchy">How to use the hierarchy</h3>
+<p>The hierarchy is not a scorecard. It is a set of questions, in order:</p>
+<ol>
+<li><strong>Does this weaken a security default or a correctness contract?</strong> If yes,
+stop. A faster or more convenient version of an insecure feature is not a
+feature.</li>
+<li><strong>Can a reader see the convention from the call site?</strong> If no, make it
+visible or remove it.</li>
+<li><strong>Does the feature move the explanation away from the call site?</strong> If yes,
+it needs a named opt-in and a documented cost.</li>
+<li><strong>Can the type system hold the decision?</strong> If yes, put it there. If no, use
+a list, a <code>match</code> or an explicit call, not a registry.</li>
+<li><strong>Is this a second way to do something?</strong> If yes, replace the first or write
+the seam as the deliverable.</li>
+<li><strong>Is a limitation being hidden?</strong> If yes, write it down before shipping.</li>
+<li><strong>Is a claim being made without a test?</strong> If yes, write the test or reduce
+the claim.</li>
+<li><strong>Is new infrastructure being written?</strong> If yes, name the measured reason.</li>
+<li><strong>Is this archaeology or a new application&#39;s need?</strong> If archaeology, card
+it.</li>
+<li><strong>Is a performance claim being made?</strong> If yes, benchmark it in the same
+change, or delete the claim.</li>
+</ol>
+<h3 id="worked-collisions">Worked collisions</h3>
+<ul>
+<li><strong>Explicitness vs performance.</strong> Reading the whole body and parsing every
+parameter is explicit: the action receives one request object and one params
+map, and action errors happen at one dispatch edge (request errors at
+entry). Streaming would be theoretically faster
+for a large upload, but it changes when errors happen and what the action can
+see. Explicitness wins until a benchmark and a streaming API exist; the
+performance cost is named in <a href="#the-performance-model">The performance model</a>.</li>
+<li><strong>One obvious way vs porting the shape.</strong> A second template engine would make
+<code>form_with</code> blocks easier to port. It loses: one template engine is the
+promise, and <code>form_with</code> is a card, not a second engine.</li>
+<li><strong>Honest edges vs marketing.</strong> The launch copy wants &quot;production ready&quot;.
+Honest edges wins; the README says pre-1.0 and the marketing kit says the
+same.</li>
+<li><strong>Security vs convenience.</strong> A session cookie without <code>HttpOnly</code> is easier to
+debug in the browser. Security wins; the debug path uses the server-side
+store, not an insecure cookie.</li>
+<li><strong>Type system vs performance.</strong> A statically dispatched handler could avoid
+one boxed future, but it would make the route table generic over every
+handler type and explode compile time. The type system does not require the
+optimisation; performance loses until measured.</li>
+<li><strong>Visible convention vs compatibility.</strong> Rails&#39; <code>form_for</code> is a convention
+many applications use. It loses to the modern shape and to &quot;one obvious
+way&quot;; the porting card is the answer.</li>
+</ul>
+<p><strong>A feature that cannot say which principle it serves is not ready.</strong> A feature
+that needs two principles to win at once is a doctrine discussion.</p>
+<h2 id="the-promise-ledger">The promise ledger</h2>
+<p>A <strong>promise</strong> is a public statement about behaviour the project controls. It is
+not a warranty of production fitness, and it is not a claim about performance.
+Each promise has four parts:</p>
+<ul>
+<li><strong>Promise:</strong> what the project commits to.</li>
+<li><strong>Evidence:</strong> the code and test that keep it.</li>
+<li><strong>Cost:</strong> what the project pays to keep it.</li>
+<li><strong>Falsifier:</strong> the observation that would prove the promise false.</li>
+</ul>
+<p>A promise without a falsifier is marketing. A promise without evidence is a
+wish. A promise that is inconvenient is still a promise until this document
+changes.</p>
+<h3 id="the-ten-promises">The ten promises</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Promise</th>
+<th>Evidence</th>
+<th>Cost</th>
+<th>Falsifier</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P1</td>
+<td><strong>A resource route dispatches to the controller it names.</strong> <code>resources::&lt;C&gt;</code> builds the handler and the controller name from the same <code>C</code>.</td>
+<td><code>resources::&lt;C&gt;</code> registers <code>dispatch::&lt;C&gt;</code>; the route table and the endpoint carry the same controller; tests cover namespaced and nested resources.</td>
+<td>The route is generic over <code>C</code>; a dynamically named controller is not supported.</td>
+<td>A route built through <code>resources</code> dispatches to a controller other than the one it names.</td>
+</tr>
+<tr>
+<td>P2</td>
+<td><strong><code>save</code> writes; it does not validate.</strong></td>
+<td><code>Model::save</code> calls the adapter; validation is a separate controller call.</td>
+<td>Every controller that validates writes the call; a missed validation is a missed line, not a hidden failure.</td>
+<td><code>save</code> invokes a validation.</td>
+</tr>
+<tr>
+<td>P3</td>
+<td><strong>A query executes when it is awaited.</strong></td>
+<td>The query builder returns a builder; <code>all</code>, <code>first</code>, <code>count</code> are the execution points; no <code>Drop</code> or lazy execution path exists.</td>
+<td>Every read has an <code>.await</code>; composition is more verbose than a lazy relation.</td>
+<td>Constructing a query, or dropping it, executes SQL.</td>
+</tr>
+<tr>
+<td>P4</td>
+<td><strong>An action&#39;s error becomes an HTTP response at one dispatch edge.</strong></td>
+<td><code>dispatch</code> converts an action&#39;s, filter&#39;s or CSRF <code>Err</code> through <code>rescue_from</code> or the framework error page; request-build and parameter-parse errors are converted before dispatch; tests cover 404, 422 and a custom <code>rescue_from</code>.</td>
+<td>Errors must be <code>Result</code>; a panic is not an error response and is not promised to be caught.</td>
+<td>An action error bypasses dispatch and escapes as a panic or an unformatted body.</td>
+</tr>
+<tr>
+<td>P5</td>
+<td><strong>The listed defaults are the safe ones.</strong> CSRF is on for state-changing requests; output is escaped unless <code>&lt;%-</code>; SQL values are bound; session cookies are <code>HttpOnly</code> and <code>SameSite=Lax</code>, and <code>Secure</code> in production; static paths that escape <code>public/</code> are refused.</td>
+<td><code>verify_csrf</code> with a constant-time comparison; the template engine&#39;s escape path; the SQL <code>bind</code> path; <code>SessionStore::cookie_header</code>; <code>serve_public_with</code>&#39;s canonical check.</td>
+<td><code>raw</code> is a visible opt-out; tests need <code>without_csrf</code>; some deployments need a relaxed cookie; the defaults constrain convenience.</td>
+<td>A default in that list is unsafe, or an escape hatch silently disables one.</td>
+</tr>
+<tr>
+<td>P6</td>
+<td><strong>Storage is behind one <code>Adapter</code> contract.</strong> The framework does not branch on which adapter is loaded.</td>
+<td><code>Adapter</code> is the only storage seam; the same contract test runs against memory and SQLite and compares answers; <code>Database</code> holds an adapter, not a concrete backend.</td>
+<td>The contract is the intersection of the adapters&#39; capabilities; there is no Postgres-only feature and no adapter-specific shortcut above the seam.</td>
+<td>Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core.</td>
+</tr>
+<tr>
+<td>P7</td>
+<td><strong>A limitation is named where it is caused.</strong></td>
+<td>The README&#39;s &quot;Not implemented&quot;; module docs next to snapshot transactions, file writes, SQLite strictness, <code>has_one</code>, and the template subset; <code>PORTING.md</code> for the remaining work.</td>
+<td>The project looks less finished; every new edge adds documentation work to the same change.</td>
+<td>A user can discover a limitation only in production or by reading the source.</td>
+</tr>
+<tr>
+<td>P8</td>
+<td><strong>Tests and the prover are evidence, not decoration.</strong> A test can fail; a skipped prover stage is reported as skipped.</td>
+<td>418 tests across the workspace; the adapter contract test; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
+<td>The suite is slower and integration-heavy; a feature without a failing test is conspicuous.</td>
+<td>A test still passes when its behaviour is deleted, or a skipped stage is reported as proved.</td>
+</tr>
+<tr>
+<td>P9</td>
+<td><strong>Transactions are snapshots, not MVCC.</strong> They copy the database before the work, restore it on error, serialise writers, and nest as savepoints.</td>
+<td><code>Database::transaction</code>, <code>snapshot</code> and <code>restore</code>; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback.</td>
+<td>O(database size) per transaction, an exclusive write lock, and a reader can observe a restore.</td>
+<td>The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction.</td>
+</tr>
+<tr>
+<td>P10</td>
+<td><strong>No performance claim without a measurement.</strong> There is no benchmark suite, so the README and the site make no speed claim.</td>
+<td>The absence of a benchmark; the README&#39;s performance section; the site&#39;s &quot;Benchmarks&quot; edge; this document&#39;s <a href="#the-performance-model">performance model</a>.</td>
+<td>The project cannot market speed and cannot justify an optimisation by intuition alone.</td>
+<td>A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure.</td>
+</tr>
+</tbody></table></div>
+<h3 id="what-is-not-promised">What is not promised</h3>
+<p>These are not gaps in the ledger; they are deliberate boundaries. If you need
+one of them today, the honest answer is another tool or a task card — not a
+sentence in the README that implies it exists.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Not promised</th>
+<th>Why</th>
+<th>What would make it a promise</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Production readiness</strong></td>
+<td>0.1.0, no deployment story, no security audit, no load test.</td>
+<td>A deployed application, an operational runbook, a security review and a benchmark.</td>
+</tr>
+<tr>
+<td><strong>Drop-in Rails compatibility</strong></td>
+<td>The shape is ported, not the API.</td>
+<td>A real compatibility suite and a decision to pay for the archaeology.</td>
+</tr>
+<tr>
+<td><strong>No panics</strong></td>
+<td>A panic is a bug; the framework does not catch every bug and should not pretend to.</td>
+<td>A panic audit and a catch boundary with a defined response.</td>
+</tr>
+<tr>
+<td><strong>Durable file writes across power loss</strong></td>
+<td>The file adapter writes a temporary file and renames it, but does not <code>fsync</code> the file or the directory.</td>
+<td><code>fsync</code>, a directory sync, and a crash test.</td>
+</tr>
+<tr>
+<td><strong>SQLite WAL mode and busy timeout</strong></td>
+<td>The adapter requests both but ignores the results; if SQLite refuses either, the database continues with its default journal mode or timeout.</td>
+<td>Return both errors, or prove the settings with tests.</td>
+</tr>
+<tr>
+<td><strong>Multi-process access to the file adapter</strong></td>
+<td>The write lock is in memory; two processes do not coordinate.</td>
+<td>An OS file lock and a concurrency test.</td>
+</tr>
+<tr>
+<td><strong>Streaming uploads</strong></td>
+<td>The request body is fully buffered with an 8 MiB limit.</td>
+<td>A streaming body type and a changed action contract.</td>
+</tr>
+<tr>
+<td><strong>Row-level isolation / MVCC</strong></td>
+<td>Transactions are snapshots.</td>
+<td>A real transactional adapter contract; that is an adapter project.</td>
+</tr>
+<tr>
+<td><strong>Referential integrity and uniqueness at the database level</strong></td>
+<td>Uniqueness and foreign keys are application-level; column types and lengths are enforced.</td>
+<td>Database constraints in the adapter contract, with migration support.</td>
+</tr>
+<tr>
+<td><strong>Encrypted or signed session payloads</strong></td>
+<td>The server-side store holds data; the cookie is an opaque random ID. The ID is a bearer token.</td>
+<td>Encryption at rest, a key-management story and a threat model.</td>
+</tr>
+<tr>
+<td><strong>A security audit</strong></td>
+<td>No external audit exists.</td>
+<td>An audit, published findings and fixes.</td>
+</tr>
+<tr>
+<td><strong>Stable 1.0 API</strong></td>
+<td>The version is 0.1.0.</td>
+<td>A compatibility policy and a 1.0 release.</td>
+</tr>
+<tr>
+<td><strong>Performance parity or superiority</strong></td>
+<td>No benchmark exists.</td>
+<td>A reproducible benchmark and a published result.</td>
+</tr>
+<tr>
+<td><strong>A maintained ecosystem</strong></td>
+<td>One maintainer, one template engine, no plugin API.</td>
+<td>A governance story and more than one implementer.</td>
+</tr>
+</tbody></table></div>
+<h3 id="the-cost-ledger">The cost ledger</h3>
+<p>Every promise has a price. The price is not a bug; it is the reason the
+promise is credible.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Promise</th>
+<th>The price the project pays</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P1 route/controller identity</td>
+<td>A generic route; no dynamic controller names.</td>
+</tr>
+<tr>
+<td>P2 explicit <code>save</code></td>
+<td>More controller lines; the caller must validate.</td>
+</tr>
+<tr>
+<td>P3 eager execution</td>
+<td><code>.await</code> everywhere; no lazy composition.</td>
+</tr>
+<tr>
+<td>P4 one action-error edge</td>
+<td><code>Result</code> plumbing; no exceptions.</td>
+</tr>
+<tr>
+<td>P5 safe defaults</td>
+<td>Escape hatches, test-only configuration, stricter output rules.</td>
+</tr>
+<tr>
+<td>P6 one adapter contract</td>
+<td>The intersection of capabilities; no Postgres-only features above the seam.</td>
+</tr>
+<tr>
+<td>P7 named edges</td>
+<td>Documentation work in every change; a less finished-looking project.</td>
+</tr>
+<tr>
+<td>P8 evidence</td>
+<td>A slower, integration-heavy suite.</td>
+</tr>
+<tr>
+<td>P9 snapshot transactions</td>
+<td>A full copy per transaction and serialised writers.</td>
+</tr>
+<tr>
+<td>P10 no unmeasured claim</td>
+<td>No speed marketing.</td>
+</tr>
+</tbody></table></div>
 <h2 id="the-porting-test">The porting test</h2>
 <p>Before writing a card for a new Rails feature, answer these six questions in
-the card itself:</p>
+the card itself. The test is not a scorecard; one hard &quot;no&quot; is enough to stop
+or reshape the feature.</p>
 <ol>
 <li><strong>Is it convention or implementation detail?</strong> Convention is in scope;
-<code>ActiveSupport</code>&#39;s string extensions mostly are not.</li>
+<code>ActiveSupport</code>&#39;s string extensions mostly are not. A feature that exists
+because Ruby has open classes is an implementation detail, not a shape.</li>
 <li><strong>Can the type system express it?</strong> If not, the runtime shape must be one a
-reader can see (a list, a match, an explicit call).</li>
+reader can see: a list, a <code>match</code>, an explicit call. A registry or a
+filename lookup is not a fallback; it is the thing this project refuses.</li>
 <li><strong>Which seam does it belong to?</strong> <code>Adapter</code>, <code>Controller</code>, <code>ViewEngine</code>,
 <code>Model</code>, <code>Router</code>, <code>Migrator</code>. A feature that needs a new seam needs a
-doctrine discussion first.</li>
+doctrine discussion first, not a pull request.</li>
 <li><strong>Can it be tested at the level the claim is made?</strong> End-to-end for
 behaviour, adapter-contract for storage, unit for formatting. A claim about
 a generated app needs a generated app in the test.</li>
 <li><strong>Can it be undone?</strong> Migrations get a <code>down</code>; public API changes are
-additive; a new default gets an opt-out.</li>
+additive; a new default gets an opt-out. A feature that cannot be undone
+needs a written argument, not a hope.</li>
 <li><strong>What does it cost at the edges?</strong> Snapshot transactions cost a copy;
 eager loading costs a query; a convention costs an escape hatch. Write the
-cost down next to the feature.</li>
+cost down next to the feature, not in a follow-up issue.</li>
 </ol>
-<p>If the answers are not clear, the next artefact is a task card in
-<a href="/docs/porting"><code>PORTING.md</code></a>, not a pull request.</p>
-<hr>
+<h3 id="the-seventh-question">The seventh question</h3>
+<ol start="7">
+<li><strong>Would a reader ask &quot;why did it do that?&quot;</strong> If the answer is &quot;because a
+convention said so&quot;, the convention must be visible from the call site. If
+the answer is &quot;because the framework has a registry&quot;, the feature fails
+<a href="#2-explicitness-over-magic">Explicitness over magic</a>.</li>
+</ol>
+<h3 id="the-verdicts">The verdicts</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Verdict</th>
+<th>Meaning</th>
+<th>Next artefact</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>In</strong></td>
+<td>Conventional shape, expressible in types, testable at the seam.</td>
+<td>A pull request with a failing test and docs.</td>
+</tr>
+<tr>
+<td><strong>Shape</strong></td>
+<td>The behaviour is right, the mechanism is not.</td>
+<td>A pull request that ports the shape with a named mechanism.</td>
+</tr>
+<tr>
+<td><strong>Card</strong></td>
+<td>Needs a seam, a test harness or a design decision.</td>
+<td>A task card in <a href="/docs/porting"><code>PORTING.md</code></a>.</td>
+</tr>
+<tr>
+<td><strong>No</strong></td>
+<td>Needs Ruby semantics, a second mechanism or an unsafe default.</td>
+<td>A non-goal entry, with the reason.</td>
+</tr>
+</tbody></table></div>
+<p>A &quot;no&quot; is a feature. It keeps the surface small enough to document.</p>
+<h3 id="worked-examples">Worked examples</h3>
+<ul>
+<li><strong><code>resources</code> — in.</strong> The route set is a convention, the controller is a
+type argument, and the generated app tests it end to end.</li>
+<li><strong><code>before_action</code> — shape.</strong> The filter list and <code>match</code> arm are the shape;
+symbol lookup is the mechanism that does not survive.</li>
+<li><strong><code>method_missing</code> — no.</strong> There is no Rust equivalent that is not a macro
+pretending to be Ruby; emulating it would break both explicitness and the
+type system.</li>
+<li><strong><code>form_with do |form|</code> — card.</strong> The shape is right; the template engine
+cannot pass a block to a helper yet. That is a view-engine change, not a
+reason for a second engine.</li>
+<li><strong><code>accepts_nested_attributes_for</code> — card.</strong> The shape needs a dirty-tracking
+and association-write design, not a runtime reflection shortcut.</li>
+<li><strong><code>has_many :through</code> with conditions — shape/card.</strong> The join model is in;
+an association-level <code>where</code> needs a query design and a test.</li>
+<li><strong><code>change</code> migrations — no.</strong> Inferring an inverse is a guess. Use
+<code>Migration::reversible</code> or a forward-only migration.</li>
+<li><strong>A lazy relation — no.</strong> It moves the query away from the call site. The
+explicit builder is the shape.</li>
+<li><strong>Postgres adapter — card.</strong> It belongs behind the existing <code>Adapter</code>
+contract and needs a live-server test, not a branch in the core.</li>
+</ul>
+<h2 id="the-performance-model">The performance model</h2>
+<p>This section exists because &quot;faster&quot; is the easiest lie in software. It is a
+model, not a result. There is no benchmark suite, so the project makes no
+speed claim, and nothing in this section should be quoted as one.</p>
+<p>The model has three rules:</p>
+<ol>
+<li><strong>No number without measurement.</strong> A complexity argument is not a benchmark.
+An allocation is not a latency. A microbenchmark of the wrong layer is not a
+result.</li>
+<li><strong>Complexity is not speed.</strong> An O(1) operation can be slower than an O(n)
+one for the sizes that matter. The model predicts where to look, not what
+will win.</li>
+<li><strong>Every win has a cost.</strong> A cache costs coherence; a stream costs an API;
+a static dispatch costs compile time and binary size. A performance change
+that does not name its cost is not ready.</li>
+</ol>
+<h3 id="the-request-equation">The request equation</h3>
+<p>For an ordinary HTML request that reaches a controller, the time can be
+decomposed as:</p>
+<pre><code class="language-text">T_request = T_route + T_build + T_params + T_session
+          + T_dispatch + T_action + T_render + T_db
+          + T_response + T_log
+</code></pre>
+<p>The terms are not independent, and the equation is not a benchmark. It is a
+map of where the work goes:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Term</th>
+<th>What happens in this implementation</th>
+<th>Grows with</th>
+<th>Theoretical opportunity</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>T_route</code></td>
+<td>axum matches the method and path; the route&#39;s <code>Endpoint</code> is cloned; path parameters are extracted.</td>
+<td>Number of routes (match), length of controller/action strings (clone), number of path parameters.</td>
+<td>Store an <code>Arc&lt;Route&gt;</code> or <code>Arc&lt;str&gt;</code> in the endpoint; the clone becomes a refcount bump. O(1) with a constant factor; no asymptotic change.</td>
+</tr>
+<tr>
+<td><code>T_build</code></td>
+<td>The full body is read into a <code>Vec</code>, headers are copied, the path is normalised, the query string is copied.</td>
+<td>Request body size and header count.</td>
+<td>Stream the body, or skip it for methods whose action cannot read it. O(body) → O(buffer), but changes the action contract and error timing.</td>
+</tr>
+<tr>
+<td><code>T_params</code></td>
+<td>Query, form and JSON parameters are parsed eagerly into a <code>BTreeMap</code>; path parameters are inserted over them.</td>
+<td>Parameter bytes, number of parameters, nesting depth.</td>
+<td>Lazy parsing, or a borrowed param view. O(bytes) → O(accessed), but errors move from one edge to the action and the API changes.</td>
+</tr>
+<tr>
+<td><code>T_session</code></td>
+<td>The cookie is read; the session entry is locked; its data and pending flash are cloned into the request. At commit, they are cloned back and the map is locked again.</td>
+<td>Session data size, number of concurrent requests, lock contention.</td>
+<td>Copy-on-write session data, sharded locks, or in-place mutation with a well-defined commit. O(session) → O(changes); more complexity and a concurrency contract.</td>
+</tr>
+<tr>
+<td><code>T_dispatch</code></td>
+<td>One boxed future is created through <code>async_trait</code>; the handler is called through <code>Arc&lt;dyn Fn&gt;</code>; CSRF is checked; filters are collected and matched by name.</td>
+<td>Number of filters, number of parameters in CSRF lookup.</td>
+<td>Static dispatch would remove the box and the indirect call, but the route table is type-erased; monomorphising every route would grow compile time and binary size.</td>
+</tr>
+<tr>
+<td><code>T_action</code></td>
+<td>The application&#39;s code, including database and template work.</td>
+<td>The application.</td>
+<td>Not the framework&#39;s to optimise, except through <code>T_db</code> and <code>T_render</code>.</td>
+</tr>
+<tr>
+<td><code>T_render</code></td>
+<td>The template is resolved on every render, even when cached; in production it is parsed once; rendering walks the nodes, clones the assigns map per loop and per partial scope, and appends to a <code>String</code>.</td>
+<td>Template size, loop iterations, assigns size, output size, filesystem probes.</td>
+<td>Cache the resolution; reuse a loop scope instead of cloning; preallocate the output. The first two are O(candidates) and O(assigns × iterations), not micro-optimisations.</td>
+</tr>
+<tr>
+<td><code>T_db</code></td>
+<td>SQLite prepares a statement, reads the schema, executes, decodes rows; an update runs a schema read, the <code>UPDATE</code>, then a second <code>SELECT</code> (which reads the schema again).</td>
+<td>Rows, columns, schema size, statement preparation.</td>
+<td>Cache the schema and prepared statements; use <code>RETURNING</code> to avoid the second read on update; compute aggregates in SQL. O(rows) → O(1) for aggregates; O(schema) → O(1) with a cache.</td>
+</tr>
+<tr>
+<td><code>T_response</code></td>
+<td>Headers and body are built; the session is committed; the response is converted.</td>
+<td>Output size, session size.</td>
+<td>Avoid copying the body where the types allow; stream the body. Changes the response API.</td>
+</tr>
+<tr>
+<td><code>T_log</code></td>
+<td>The request is logged with formatted strings; the test logger is disabled.</td>
+<td>Log level, request metadata.</td>
+<td>Check the level before formatting. Small, and only if measured.</td>
+</tr>
+</tbody></table></div>
+<h3 id="fixed-and-variable-costs">Fixed and variable costs</h3>
+<p>The model separates the cost that every request pays from the cost that grows
+with the request:</p>
+<ul>
+<li><strong>Fixed per request:</strong> the state clone, the endpoint clone, the body vector,
+the header map, the parameter map, the context and assigns map, the boxed
+future, the session load, the response conversion, the log call.</li>
+<li><strong>Variable:</strong> body size, parameter count, session size, template size, loop
+iterations, rows returned, file size.</li>
+<li><strong>Superlinear:</strong> a transaction snapshot (O(database size)), a file-adapter
+write (O(database size)), repeated string growth in a large template
+(amortised O(output²) in the worst case if not preallocated), and a schema
+read per row operation (O(operations × schema)).</li>
+</ul>
+<p>The fixed cost dominates a trivial route. The variable cost dominates a real
+application. That is why micro-optimising the endpoint clone before measuring
+a template loop is the wrong order.</p>
+<h3 id="layer-by-layer">Layer by layer</h3>
+<h4 id="routing-and-endpoint">Routing and endpoint</h4>
+<p><strong>What happens.</strong> <code>build_router</code> runs once per application. It builds an
+<code>Arc&lt;RouteTable&gt;</code> and, for each route, captures an <code>Endpoint</code> containing the
+handler, the table and a cloned <code>Route</code>. The axum closure clones the state and
+the endpoint for each request. <code>handle_request</code> then destructures the endpoint
+and clones the controller and action strings again.</p>
+<p><strong>Theoretical improvement.</strong> Store the route behind an <code>Arc</code> (or store
+<code>Arc&lt;str&gt;</code> for the controller and action) so the per-request clone is a
+refcount bump. The expected saving is O(length of the route strings), which is
+a small constant. It does not change the asymptotic cost.</p>
+<p><strong>Cost and risk.</strong> One more allocation per route at boot, an indirection on
+every access, and a slightly more complicated ownership story. If a benchmark
+shows the clone is noise, do not do it.</p>
+<p><strong>Falsifier.</strong> A request-floor benchmark shows the clone is below the
+measurement noise; then the optimisation is not worth the indirection.</p>
+<h4 id="request-body-and-parameters">Request body and parameters</h4>
+<p><strong>What happens.</strong> <code>server::to_request</code> reads the whole body into a <code>Vec</code> and
+refuses bodies over 8 MiB. It copies the headers, normalises the path, copies
+the query string, and sorts the path parameters. <code>Params::from_request</code>
+parses the query and the body eagerly, so every parameter is parsed even when
+the action reads one.</p>
+<p><strong>Theoretical improvement.</strong> For an action that does not read the body, skip
+the body or expose a streaming body. For parameters, parse lazily on access.
+The first removes O(body) work and memory from a GET; the second removes
+O(all parameters) work from every request.</p>
+<p><strong>Cost and risk.</strong> Streaming changes what an action can do, when a parse error
+is reported, and how a middleware sees the request. Lazy parsing moves a
+malformed-parameter error from the dispatcher into the action, which changes
+the response path. Neither is a free optimisation.</p>
+<p><strong>Falsifier.</strong> A params benchmark shows that the request is dominated by the
+network or the action&#39;s database work; then eager parsing is not the place to
+optimise.</p>
+<h4 id="session">Session</h4>
+<p><strong>What happens.</strong> <code>SessionStore::load</code> reads the cookie, locks the store,
+clones the stored data and pending flash into a <code>Session</code>. <code>commit</code> locks the
+store again, clones the session&#39;s data and pending flash into an <code>Entry</code>, and
+writes it. The store is a <code>BTreeMap</code> under a <code>Mutex</code>; the commit performs
+opportunistic garbage collection only when the map exceeds 10,000 entries.</p>
+<p><strong>Theoretical improvement.</strong> Copy-on-write session data, a sharded map, or
+in-place mutation with a commit barrier. The first two reduce lock contention
+and the session-sized clone; the third removes the clone at the cost of a more
+complicated concurrency contract.</p>
+<p><strong>Cost and risk.</strong> A session is mutable state shared by concurrent requests
+from the same client. In-place mutation needs a defined conflict rule; the
+current clone makes a last-commit-wins rule implicit. A sharded map changes
+the GC&#39;s view and the iteration order.</p>
+<p><strong>Falsifier.</strong> A session benchmark with realistic payloads shows the clone is
+small relative to the action; then the complexity is not justified.</p>
+<h4 id="dispatch-and-filters">Dispatch and filters</h4>
+<p><strong>What happens.</strong> <code>dispatch::&lt;C&gt;</code> creates the controller, clones the target
+action string, checks CSRF, calls <code>filters()</code> (a <code>Vec&lt;Filter&gt;</code>), matches each
+filter name, and awaits one boxed future produced through <code>async_trait</code>. The
+route table is type-erased: <code>Handler</code> is an <code>Arc&lt;dyn Fn(Context) -&gt; Pin&lt;Box&lt;Future&gt;&gt;&gt;</code>.</p>
+<p><strong>Theoretical improvement.</strong> Static dispatch would remove the box and the
+indirect call. It would require the router to be generic over every route&#39;s
+handler, or a macro to generate the dispatch tree. That is a compile-time and
+binary-size cost, not a runtime-only change.</p>
+<p><strong>Cost and risk.</strong> More monomorphised code, a slower build, a bigger binary,
+and a route table that is harder to extend. The boxed future is one allocation
+per request; that is the current price of a type-erased router.</p>
+<p><strong>Falsifier.</strong> A dispatch microbenchmark shows the boxed future is a small
+fraction of a request that touches a template or a database; then static
+dispatch is not worth the compile-time cost.</p>
+<h4 id="templates">Templates</h4>
+<p><strong>What happens.</strong> <code>ViewEngine::load</code> calls <code>find_template</code> on every render,
+even when the parsed template is cached. <code>find_template</code> probes candidate
+files with <code>Path::is_file()</code>; a partial render may probe several candidates.
+In production (<code>eager</code>), the parsed <code>Template</code> is cached; in development it is
+re-read and re-parsed every request. Rendering walks the parsed nodes, clones
+the assigns map per loop iteration and per partial scope, and appends to a
+<code>String</code>.</p>
+<p><strong>Theoretical improvement.</strong> Cache the resolved template name alongside the
+parsed template; resolve once at boot in production. Reuse a loop scope
+instead of cloning the map per iteration; render partials with a parent
+pointer or a scoped overlay. Preallocate the output from the source length.</p>
+<p><strong>Cost and risk.</strong> A resolution cache must be invalidated when a template is
+added or renamed; in development, that invalidation is the point. A reused
+loop scope must restore the previous binding on exit and handle nested loops
+and partials; a borrow-checked scope is more complex than a clone.</p>
+<p><strong>Falsifier.</strong> A template benchmark with realistic assigns and loop sizes
+shows that the filesystem probe or the clone is below the parse/render cost;
+then the cache is not the first place to optimise.</p>
+<h4 id="sqlite-and-the-orm">SQLite and the ORM</h4>
+<p><strong>What happens.</strong> Each row operation goes through <code>rusqlite</code>. <code>insert</code> reads
+the schema (<code>schema_sync</code>), prepares an <code>INSERT</code>, executes it, and reads the
+last row id. <code>find</code> checks <code>table_exists</code>, prepares a <code>SELECT</code>, reads the
+schema, and decodes the row. <code>select</code> checks <code>table_exists</code>, prepares a
+<code>SELECT</code>, reads the schema, and decodes every row. <code>update</code> reads the schema,
+prepares and executes the <code>UPDATE</code>, then calls <code>find_sync</code>, which checks
+<code>table_exists</code>, prepares a <code>SELECT</code>, reads the schema again, and decodes the
+row. Every statement is prepared with <code>prepare</code>, not <code>prepare_cached</code>.</p>
+<p><strong>Theoretical improvement.</strong> Cache table schemas in the adapter and invalidate
+them on migration. Cache prepared statements. Use <code>UPDATE ... RETURNING *</code> to
+remove the second <code>SELECT</code> on update, if the minimum SQLite version allows it.
+Encode less: decode only the columns the model uses, not every column.</p>
+<p><strong>Cost and risk.</strong> A schema cache must be invalidated when a migration adds or
+removes a column; a stale cache produces the wrong types. A statement cache
+must be bounded. <code>RETURNING</code> raises the SQLite minimum version and may not be
+available on the bundled build. Decoding fewer columns changes the row type
+that an application sees.</p>
+<p><strong>Falsifier.</strong> A database benchmark with a warm connection shows that schema
+reads and statement preparation are a small fraction of the query; then the
+cache is not the first place to optimise.</p>
+<h4 id="query-aggregates">Query aggregates</h4>
+<p><strong>What happens.</strong> Aggregates currently read the matching rows and compute in
+Rust instead of asking SQL for <code>SUM</code>, <code>AVG</code>, <code>MIN</code> or <code>MAX</code>. That is O(rows)
+transferred and O(rows) memory, not O(1).</p>
+<p><strong>Theoretical improvement.</strong> Push the aggregate into SQL and return one row.
+The transfer and memory become O(1); the database still reads the rows, but
+the application does not.</p>
+<p><strong>Cost and risk.</strong> Each adapter must agree on null handling, integer versus
+float results, and the shape of a missing aggregate. The <code>Adapter</code> contract
+grows; a test must run against every adapter.</p>
+<p><strong>Falsifier.</strong> A benchmark on a small table shows the Rust computation is
+cheaper than the SQL round trip; then the aggregate belongs in Rust for that
+size. The crossover is what the benchmark is for.</p>
+<h4 id="transactions">Transactions</h4>
+<p><strong>What happens.</strong> <code>Database::transaction</code> takes the exclusive write lock,
+copies every table&#39;s schema and rows into a JSON snapshot, runs the work, and
+on error restores the snapshot. Restoring drops tables that appeared after
+the snapshot, rebuilds every table from its schema, and restores its rows.
+Nested transactions take their own snapshot and act as savepoints. Readers are
+not blocked; a reader can observe the database mid-restore. The cost is
+O(database size) per transaction, and writers are serialised for the duration.</p>
+<p><strong>Theoretical improvement.</strong> An adapter-native <code>BEGIN</code>/<code>COMMIT</code> contract, with
+savepoints for nesting. For SQLite, a real transaction; for the file adapter,
+a lock plus a write-ahead log or copy-on-write file. The cost becomes
+O(changes) or O(log), and writers are no longer serialised by a full copy. A
+real MVCC engine would remove the reader window too, but that is an adapter
+project, not a patch.</p>
+<p><strong>Cost and risk.</strong> The <code>Adapter</code> contract grows a transaction API; every
+adapter must implement it, including nesting and panic behaviour. The file
+adapter needs durability and crash recovery, not just a temp file rename. The
+in-memory adapter&#39;s snapshot is already cheap; a native transaction must not
+make it slower. A reader-visible restore is a correctness limitation; a native
+transaction must not claim MVCC without implementing it.</p>
+<p><strong>Falsifier.</strong> A transaction benchmark on the database sizes the JSON adapter
+is meant for shows the snapshot is acceptable; then the native transaction is
+a card, not an emergency.</p>
+<h4 id="file-adapter">File adapter</h4>
+<p><strong>What happens.</strong> Every mutation snapshots the in-memory store, encodes the
+whole store as pretty JSON, writes a temporary file, and renames it. The write
+is serialised by an in-process mutex. There is no <code>fsync</code>, and two processes
+do not coordinate. The cost is O(total database size) per write, plus the
+temporary file&#39;s disk I/O.</p>
+<p><strong>Theoretical improvement.</strong> An append-only log or a copy-on-write file would
+make a write O(changes); periodic compaction would bound the log. The simplest
+honest alternative is SQLite, which already ships and has a real transaction
+log.</p>
+<p><strong>Cost and risk.</strong> An append-only format needs compaction, crash recovery and
+a format version. A copy-on-write file needs free-space management and a
+durability story. The current format&#39;s virtue is that it is a readable JSON
+document a developer can inspect; a binary format loses that.</p>
+<p><strong>Falsifier.</strong> A file-adapter benchmark at the sizes the demo uses shows the
+full rewrite is acceptable; then the format is not the bottleneck. At larger
+sizes it is the wrong tool, and the docs already say so.</p>
+<h4 id="static-files">Static files</h4>
+<p><strong>What happens.</strong> <code>serve_public_with</code> canonicalises the path, reads the whole
+file with <code>std::fs::read</code>, computes a weak ETag with an FNV-1a hash over every
+byte, and returns the whole body. The read and the hash run inside the async
+handler, not on the blocking pool. <code>HEAD</code> reads the file and then clears the
+body. A <code>304</code> still reads and hashes the file.</p>
+<p><strong>Theoretical improvement.</strong> Precompute and store the ETag and size, or use
+the file&#39;s metadata plus a cheaper validator. Stream the body instead of
+buffering it. Move the blocking read to the blocking pool, or use async file
+I/O. A <code>304</code> path can avoid reading the bytes if the validator is trusted.</p>
+<p><strong>Cost and risk.</strong> A metadata-based ETag can miss a rewrite inside the
+filesystem&#39;s timestamp resolution; the current content hash cannot. Streaming
+changes the response type and the body&#39;s error behaviour. A precomputed ETag
+needs invalidation when the file changes. Moving the read to the blocking
+pool does not make it faster; it stops it blocking the reactor.</p>
+<p><strong>Falsifier.</strong> A static benchmark shows a small file is dominated by HTTP
+overhead, not by the hash; then the content hash is fine. A large file is where
+the whole-file read and hash become the problem.</p>
+<h4 id="logging">Logging</h4>
+<p><strong>What happens.</strong> The request pipeline formats &quot;Started&quot;, &quot;Processing&quot;,
+&quot;Parameters&quot; and &quot;Completed&quot; strings at the configured level. The test logger
+is disabled. The cost grows with the amount of request metadata and the log
+level.</p>
+<p><strong>Theoretical improvement.</strong> Check the level before formatting, and avoid
+allocating a string for a disabled log line. This is a small constant; it is
+not worth changing the logger&#39;s API.</p>
+<p><strong>Falsifier.</strong> A request-floor benchmark shows logging is noise; then leave it.</p>
+<h3 id="where-the-model-predicts-an-advantage">Where the model predicts an advantage</h3>
+<p>These are theoretical, not measured:</p>
+<ul>
+<li><strong>No interpreter.</strong> A controller action is compiled Rust, not Ruby bytecode
+interpreted by a VM. The model predicts a lower fixed cost for the action
+itself; it does not predict the whole request, which is dominated by I/O,
+templates and the database.</li>
+<li><strong>No runtime method lookup.</strong> A route&#39;s handler is a function pointer behind
+an <code>Arc</code>, not a <code>constantize</code> plus <code>send</code>. The model predicts less work per
+dispatch; the boxed future is still there.</li>
+<li><strong>No lazy-query surprise.</strong> A query that is not awaited does not run. The
+model predicts fewer accidental queries; it does not predict that a
+well-written Rails application is slower.</li>
+<li><strong>A compile-time route table.</strong> The route table is built once, not per
+request. axum still matches each request; the table is not scanned for a
+controller constant.</li>
+<li><strong>Templates parsed once in production.</strong> A production process parses each
+template once. Rails also caches templates; this is not a unique advantage,
+and the model does not claim one.</li>
+<li><strong>A small dependency surface.</strong> axum, tokio, rusqlite and serde are the
+infrastructure. A smaller surface is easier to audit; it is not
+automatically faster.</li>
+</ul>
+<h3 id="where-the-model-predicts-a-disadvantage">Where the model predicts a disadvantage</h3>
+<p>These are also theoretical, and they are the reason the project does not say
+&quot;fast&quot;:</p>
+<ul>
+<li><strong>Whole-body buffering.</strong> A request body is read before the action, so a
+large upload costs memory and time up front. A streaming framework can start
+the action earlier.</li>
+<li><strong>Eager parameter parsing.</strong> Every parameter is parsed, even if the action
+reads one. A lazy framework can defer the work.</li>
+<li><strong>A session clone.</strong> The session data is cloned into the request and back
+into the store. A framework that mutates a request-local session and writes
+only changes can do less work.</li>
+<li><strong>A boxed future and dynamic dispatch.</strong> The route table is type-erased; each
+request pays for one boxed future and one indirect call.</li>
+<li><strong>A filesystem probe per template render.</strong> The eager cache still resolves
+the template name by probing the filesystem. A framework with a precomputed
+map does not.</li>
+<li><strong>Schema reads per SQLite operation.</strong> The adapter reads the schema on each
+operation; a cached-schema adapter does not.</li>
+<li><strong>A second <code>SELECT</code> after an update.</strong> The update path reads the row again;
+a <code>RETURNING</code> adapter does not.</li>
+<li><strong>Snapshot transactions.</strong> A transaction copies the whole database; a native
+transaction does not.</li>
+<li><strong>Whole-file static reads and hashes.</strong> A large static file is read and
+hashed in full before the response; a streaming server can do less.</li>
+</ul>
+<p>The point of the two lists is not that one wins. It is that the model has both
+signs. A project that can only name advantages is not modelling; it is
+advertising.</p>
+<h3 id="the-experiment-cards">The experiment cards</h3>
+<p>No benchmark exists. These are the experiments that would turn the model into
+evidence. They are cards, not claims; each one has a falsifier.</p>
+<p><strong>Method for every card.</strong> Release build, same machine and power profile, warm
+up, at least 30 seconds or 10,000 requests, report p50 and p99 latency,
+throughput, allocations, peak RSS and CPU profile, pin the dependency
+versions, commit the harness, and publish the raw output. A benchmark that
+cannot be reproduced is an anecdote.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Question</th>
+<th>Setup</th>
+<th>Metrics</th>
+<th>Falsifier</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>B1 — Request floor</strong></td>
+<td>How much fixed cost does the convention layer add to a request that does nothing?</td>
+<td>Static text response from axum; a no-op iron controller; an iron controller that renders a tiny template; GET and HEAD.</td>
+<td>Requests/s, p50/p99, allocations per request, CPU profile.</td>
+<td>Iron&#39;s overhead is a small fraction of a real request; then endpoint/dispatch micro-optimisation is not worth it.</td>
+</tr>
+<tr>
+<td><strong>B2 — Params and body</strong></td>
+<td>What does eager parsing cost as a request grows?</td>
+<td>GET with 1 and 50 query parameters; POST with 1 KiB, 100 KiB and 1 MiB JSON; an action that reads one parameter and an action that reads all.</td>
+<td>Latency, peak RSS, allocations, parse time.</td>
+<td>The action&#39;s database or template work dominates; then lazy parsing is not the first optimisation.</td>
+</tr>
+<tr>
+<td><strong>B3 — Templates</strong></td>
+<td>What do resolution probes and scope clones cost?</td>
+<td>Warm and cold cache; 1, 100 and 10,000 rows; a loop with one assign and with 50 assigns; a partial per row and no partial.</td>
+<td>Parse time, render time, allocations, peak RSS.</td>
+<td>The filesystem probe is below noise; then cache resolution only for cold starts, not every render.</td>
+</tr>
+<tr>
+<td><strong>B4 — ORM and SQLite</strong></td>
+<td>What do schema reads, statement preparation and the second <code>SELECT</code> cost?</td>
+<td>Warm connection; insert/find/update/select/count on 1, 1,000 and 100,000 rows; schema cache on and off; <code>RETURNING</code> on and off.</td>
+<td>Queries/s, p50/p99, schema reads per operation, allocations.</td>
+<td>Schema reads and preparation are a small fraction; then cache them only for large schemas or many operations.</td>
+</tr>
+<tr>
+<td><strong>B5 — Transactions</strong></td>
+<td>Where does a snapshot stop being acceptable?</td>
+<td>100, 10,000 and 1,000,000 rows; one writer and one reader; nested savepoints; snapshot vs a native SQLite <code>BEGIN IMMEDIATE</code> prototype.</td>
+<td>Transaction latency, throughput, peak RSS, reader-observed consistency, writer wait time.</td>
+<td>Snapshot cost is acceptable at the JSON adapter&#39;s intended size; then a native transaction is a card, not a release blocker.</td>
+</tr>
+<tr>
+<td><strong>B6 — Static files</strong></td>
+<td>What do the whole-file read and content hash cost?</td>
+<td>1 KiB, 1 MiB and 100 MiB files; first request, <code>If-None-Match</code> 304, <code>HEAD</code>; precomputed ETag prototype.</td>
+<td>Latency, throughput, peak RSS, reactor blocking time.</td>
+<td>HTTP overhead dominates small files; then the content hash is fine for them and streaming matters only for large files.</td>
+</tr>
+<tr>
+<td><strong>B7 — Sessions</strong></td>
+<td>What does the session clone cost under concurrency?</td>
+<td>1 KiB and 100 KiB session data; 10 and 10,000 sessions; 1 and 64 concurrent clients; <code>BTreeMap</code> vs sharded prototype.</td>
+<td>Latency, throughput, lock wait, allocations, peak RSS.</td>
+<td>Session data is small relative to the action; then the clone is not the bottleneck.</td>
+</tr>
+</tbody></table></div>
+<h3 id="what-would-change-the-model">What would change the model</h3>
+<p>The model is falsifiable by the cards above. Some specific outcomes and what
+they would mean:</p>
+<ul>
+<li><strong>B1 shows the convention layer is a small fraction of a real request.</strong>
+Then endpoint clones and the boxed future are not worth optimising; the
+model&#39;s fixed-cost section is true but unimportant.</li>
+<li><strong>B3 shows the filesystem probe dominates a warm render.</strong> Then cache the
+resolution before touching the renderer&#39;s loop scope.</li>
+<li><strong>B4 shows schema reads and the second <code>SELECT</code> dominate an update.</strong> Then
+cache the schema and use <code>RETURNING</code> before considering a query-language
+change.</li>
+<li><strong>B5 shows the snapshot is unacceptable at 10,000 rows.</strong> Then a native
+transaction moves from card to priority, and the README&#39;s limitation becomes
+the headline, not a footnote.</li>
+<li><strong>B6 shows a large file blocks the reactor.</strong> Then the blocking read moves
+to the blocking pool or a streaming response, regardless of throughput.</li>
+<li><strong>B7 shows lock contention, not the clone, is the cost.</strong> Then shard the
+store; do not rewrite the session data model.</li>
+</ul>
+<h3 id="performance-budgets-not-claims">Performance budgets, not claims</h3>
+<p>A budget is a rule for changing the code, not a promise to a user:</p>
+<ul>
+<li>No optimisation merges without a before/after benchmark in the same change.</li>
+<li>No benchmark is quoted without its harness, hardware and dependency
+versions.</li>
+<li>No regression is accepted above the measurement noise without an argument.</li>
+<li>No optimisation may weaken a security default or a correctness contract.</li>
+<li>No performance claim appears in the README, the site or a launch post until
+the benchmark is reproducible.</li>
+<li>A performance change that adds a cache must name its invalidation; one that
+adds a dependency must name its maintenance cost.</li>
+</ul>
+<p>If a benchmark is not written, the honest answer is &quot;we do not know&quot;, not &quot;it
+should be faster&quot;.</p>
+<h2 id="security-and-correctness-contracts">Security and correctness contracts</h2>
+<p>The framework&#39;s security defaults are promises about its own behaviour, not a
+security guarantee for an application. Authentication, authorisation, TLS,
+rate limiting, a threat model and a deployment review are the application&#39;s
+job.</p>
+<h3 id="what-the-framework-does">What the framework does</h3>
+<ul>
+<li><strong>CSRF.</strong> State-changing requests are verified by default. The token is
+compared in constant time against the session&#39;s token. A token can arrive in
+the body (<code>authenticity_token</code>) or in <code>X-CSRF-Token</code>. A missing token is a
+422, not a silent pass.</li>
+<li><strong>Cookies.</strong> The session cookie is <code>HttpOnly</code>, <code>SameSite=Lax</code>, and <code>Secure</code>
+in production. The value is a random session id; the data lives in the
+server-side store. The id is a bearer token: anyone who has it has the
+session, so TLS is not optional in a real deployment.</li>
+<li><strong>Output escaping.</strong> HTML output is escaped by default. <code>&lt;%-</code> is the raw
+escape hatch and is visible in the template. A missing value in output is an
+error, not an empty string.</li>
+<li><strong>SQL.</strong> Values are bound. Identifiers are quoted. The schema comes from
+<code>PRAGMA table_info</code>. Table and column names are code-controlled; strong
+parameters (<code>permit</code>) are the whitelist for user-supplied fields.</li>
+<li><strong>Static files.</strong> A path that escapes <code>public/</code> after canonicalisation is
+refused. A path containing <code>..</code> or a NUL byte is refused before the
+filesystem is touched.</li>
+<li><strong>Transactions.</strong> A returned <code>Err</code> restores the snapshot. A panic restores
+it and resumes unwinding, because a panic is a bug and must stay visible.</li>
+<li><strong>File writes.</strong> A mutation writes a temporary file and renames it, so a
+crash during the write does not leave a half-written JSON document. There is
+no <code>fsync</code>; durability across power loss is not promised.</li>
+</ul>
+<h3 id="what-the-framework-does-not-do">What the framework does not do</h3>
+<ul>
+<li><strong>No authentication or authorisation.</strong> Sessions identify a client; they do
+not authenticate a user. That is application code.</li>
+<li><strong>No TLS.</strong> The server binds a plain HTTP listener. A real deployment needs
+a TLS terminator or a proxy.</li>
+<li><strong>No rate limiting, CSRF token rotation, or session fixation defence beyond
+<code>regenerate</code>.</strong> The application must call <code>regenerate</code> after a login.</li>
+<li><strong>No template sandbox.</strong> Templates are trusted code. A template that renders
+user-supplied template source is remote code execution; do not do it.</li>
+<li><strong>No encryption at rest for the session store or the JSON file.</strong> File
+permissions are the operating system&#39;s job.</li>
+<li><strong>No SQL injection guarantee for dynamic identifiers.</strong> Values are bound;
+a table or column name built from user input is the application&#39;s mistake.
+<code>permit</code> is a whitelist, not a schema validator.</li>
+<li><strong>No security audit.</strong> There has been no external review. Do not describe
+the project as audited or hardened.</li>
+<li><strong>No panic boundary.</strong> A panic in an action or a template is not converted
+into a clean error page; it unwinds. A panic is a bug, not a supported
+response.</li>
+</ul>
 <h2 id="non-goals">Non-goals</h2>
 <p>These are decisions, not a backlog:</p>
 <ul>
@@ -307,18 +1547,23 @@ cost down next to the feature.</li>
 lookup, no monkey-patching.</li>
 <li><strong>A line-by-line port.</strong> Feature parity is measured by what an application
 needs, not by the size of the Rails source tree.</li>
+<li><strong>A second mechanism for the same thing.</strong> No second router, ORM, session
+store, template engine or error type. A replacement is allowed; a
+coexistence without a seam is not.</li>
 <li><strong>Hot code reloading for Rust.</strong> Templates reload in development; Rust code
 needs a rebuild. Pretending otherwise would be a lie about the language.</li>
 <li><strong>Performance claims without measurement.</strong> There is no benchmark suite, so
-the README makes no speed claim.</li>
+the README makes no speed claim. The model is not a result.</li>
 <li><strong>Database-level constraints and MVCC.</strong> Column types and string lengths are
 enforced on write; uniqueness and foreign keys are application-level.
 Transactions are snapshots. A real MVCC engine is an adapter project, not a
 patch.</li>
 <li><strong>A plugin ecosystem before the core is honest.</strong> Extensibility follows
 stable seams; it does not precede them.</li>
+<li><strong>A Rails compatibility suite.</strong> The shape is ported; the archaeology is not.</li>
+<li><strong>A production operations story.</strong> No deploy, backup, migration rollback in
+production, monitoring or incident runbook.</li>
 </ul>
-<hr>
 <h2 id="what-done-means">What &quot;done&quot; means</h2>
 <p>A change is done when all of these are true:</p>
 <ul>
@@ -327,32 +1572,66 @@ stable seams; it does not precede them.</li>
 <li>The gate passes: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code>,
 <code>cargo run -p rust-anything -- prove .</code>.</li>
 <li>Documentation is updated in the same change — README, module docs, or
-<code>PORTING.md</code>.</li>
-<li>Every limitation the change introduces is named.</li>
+<code>PORTING.md</code> — including the limitation the change introduces.</li>
+<li>Every limitation the change introduces is named where a user will hit it.</li>
 <li>A generated application can use it.</li>
+<li>If the change touches a promise in <a href="#the-promise-ledger">The promise ledger</a>,
+the ledger and the evidence are updated, or the change is a doctrine change.</li>
+<li>If the change touches performance, it has a benchmark in the same change,
+and the README still makes no claim the benchmark does not support.</li>
 </ul>
 <p>The last one is not ceremony. A framework that works only in its own tests is
-a library, not a framework.</p>
-<hr>
+a library, not a framework. A promise that is not tested is a slogan.</p>
 <h2 id="how-we-review">How we review</h2>
 <p>A review asks, in order:</p>
 <ol>
 <li>Does this match an existing seam, or invent a parallel one?</li>
-<li>Is the public API additive? If not, is the break argued in the description?</li>
+<li>Is the public API additive? If not, is the break argued in the description,
+and does it follow <a href="#how-this-document-changes">How this document changes</a>?</li>
 <li>Does the test prove the claim, or merely execute the code?</li>
 <li>Are failure modes and limitations documented where a user will hit them?</li>
 <li>Did any security default loosen? If so, is the new default named?</li>
 <li>Is there a performance claim? Where is the measurement?</li>
+<li>Which promise in the ledger does this change, and is the ledger updated?</li>
 <li>Does the README still tell the truth?</li>
 </ol>
-<p>&quot;Looks fine&quot; is not a review. Neither is a green CI run.</p>
-<hr>
+<p>&quot;Looks fine&quot; is not a review. Neither is a green CI run. A review that cannot
+name the promise a change touches is not finished.</p>
+<h2 id="how-this-document-changes">How this document changes</h2>
+<p>The doctrine is part of the public surface. A change to a promise is a breaking
+change even when no Rust type changes.</p>
+<p>To change the doctrine:</p>
+<ol>
+<li><strong>Write the disagreement.</strong> Quote the sentence or principle that is wrong,
+and state the observation or requirement that contradicts it.</li>
+<li><strong>Name the cost.</strong> A doctrine change is not free; say what becomes harder,
+slower or less compatible.</li>
+<li><strong>Add a falsifier.</strong> What observation would show the new version is also
+wrong?</li>
+<li><strong>Update the ledger and the tests.</strong> If a promise changes, its evidence and
+falsifier change in the same change.</li>
+<li><strong>Keep the old version in the history.</strong> The version control history is the
+record; do not silently rewrite the doctrine in a pull request that is
+&quot;just cleanup&quot;.</li>
+</ol>
+<p>A clarification that does not change behaviour is not a doctrine change. A
+rename that changes an anchor is a docs change, not a promise change. When in
+doubt, treat it as a promise change.</p>
 <h2 id="the-name">The name</h2>
 <p><strong>iron</strong> is the project: the convention layer, the CLI, the ORM, the views —
 the whole framework this document governs. <strong>rails</strong> is the shape it ports:
 resources, routes, models and templates.</p>
 <p>The project is not Rails in Rust. It is what Rails taught us, rebuilt where
 the compiler can hold it.</p>
+<h2 id="further-reading">Further reading</h2>
+<ul>
+<li><a href="/docs/readme"><code>README.md</code></a> — the manual, the examples and the accurate list of
+what is not implemented.</li>
+<li><a href="/docs/porting"><code>PORTING.md</code></a> — the task cards, the landed work and the
+acceptance tests for each wave.</li>
+<li><code>MARKETING.md</code> — the launch kit, the claims that are allowed
+and the claims that are not.</li>
+</ul>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/readme"><span>Previous</span>README</a>

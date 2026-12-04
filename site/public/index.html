@@ -6,6 +6,13 @@
   <title>iron — Rails' shape, Rust's guarantees</title>
   <meta name="description" content="iron is a Rails-shaped web framework in Rust: resource routing, controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views on tokio and axum.">
   <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="iron — Rails' shape, Rust's guarantees">
+  <meta property="og:description" content="A Rails-shaped web framework in Rust: resource routing, controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views on tokio and axum.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -22,6 +29,7 @@
     </a>
     <nav aria-label="Sections">
       <a href="#wager">The wager</a>
+      <a href="#promises">Promises</a>
       <a href="#works">What works</a>
       <a href="#architecture">Architecture</a>
       <a href="#doctrine">Doctrine</a>
@@ -104,8 +112,46 @@
       </div>
     </section>
 
+    <section class="section" id="promises">
+      <p class="kicker">02 — The promise ledger</p>
+      <div class="section-head">
+        <h2>Four promises you can check today.</h2>
+        <p>Not a warranty. Each promise names the code that keeps it and the observation that would prove it false. The full ledger has ten.</p>
+      </div>
+
+      <div class="grid promises">
+        <article class="card">
+          <span class="num">P1</span>
+          <h3>A route knows its controller</h3>
+          <p><code>resources::&lt;PostsController&gt;</code> builds the handler and the controller name from one type, so routing and dispatch cannot drift.</p>
+          <p class="tagline">Falsifier: a resource route dispatches elsewhere</p>
+        </article>
+        <article class="card">
+          <span class="num">P2</span>
+          <h3><code>save</code> saves</h3>
+          <p>Validation is a line the controller calls. A rejected write is a line you can point at, not a callback firing inside the framework.</p>
+          <p class="tagline">Falsifier: <code>save</code> validates behind your back</p>
+        </article>
+        <article class="card">
+          <span class="num">P3</span>
+          <h3>A query runs when awaited</h3>
+          <p>There is no lazy relation that fires at a distance. <code>all</code>, <code>first</code> and <code>count</code> are the execution points.</p>
+          <p class="tagline">Falsifier: constructing a query runs SQL</p>
+        </article>
+        <article class="card">
+          <span class="num">P4</span>
+          <h3>Action errors have one exit</h3>
+          <p>A 404, a 401 and a 422 from an action are mapped at one dispatch edge. Request-build and parameter errors are converted before dispatch, not inside an action.</p>
+          <p class="tagline">Falsifier: an action error bypasses dispatch</p>
+        </article>
+      </div>
+      <p class="doctrine-link">
+        <a class="text-link" href="/docs/doctrine#the-promise-ledger">Read the full promise ledger, including what is not promised →</a>
+      </p>
+    </section>
+
     <section class="section" id="works">
-      <p class="kicker">02 — What works today</p>
+      <p class="kicker">03 — What works today</p>
       <div class="section-head">
         <h2>Six subsystems, built and tested.</h2>
         <p>Not a mock-up. Every card below is exercised by the suite and by a real demo application.</p>
@@ -121,7 +167,7 @@
         <article class="card">
           <span class="num">02</span>
           <h3>Controllers</h3>
-          <p>A trait, not a base class. Filters with <code>only</code>/<code>except</code>, strong parameters, flash, sessions, CSRF, <code>rescue_from</code>, and an error mapped to a status at one edge.</p>
+          <p>A trait, not a base class. Filters with <code>only</code>/<code>except</code>, strong parameters, flash, sessions, CSRF, <code>rescue_from</code>, and an action error mapped at the dispatch edge.</p>
           <p class="tagline">actions return <code>Result&lt;Response&gt;</code></p>
         </article>
         <article class="card">
@@ -152,7 +198,7 @@
     </section>
 
     <section class="section shape" aria-labelledby="shape-title">
-      <p class="kicker">03 — The shape</p>
+      <p class="kicker">04 — The shape</p>
       <h2 id="shape-title">From URL to HTML, in four files.</h2>
 
       <div class="steps">
@@ -202,7 +248,7 @@
     </section>
 
     <section class="section" id="architecture">
-      <p class="kicker">04 — Architecture</p>
+      <p class="kicker">05 — Architecture</p>
       <div class="section-head">
         <h2>Boring at the bottom. Novel at the top.</h2>
         <p>We do not write an HTTP server, an async runtime or a database driver. We write the part Rails actually is.</p>
@@ -240,7 +286,7 @@
             <tbody>
               <tr><td><code>memory()</code></td><td>BTreeMaps</td><td>tests, getting started</td></tr>
               <tr><td><code>file(path)</code></td><td>one JSON document</td><td>development, atomic writes</td></tr>
-              <tr><td><code>sqlite(path)</code></td><td>SQLite</td><td>real SQL, WAL journaling</td></tr>
+              <tr><td><code>sqlite(path)</code></td><td>SQLite</td><td>real SQL; WAL when supported</td></tr>
             </tbody>
           </table>
           <p class="arch-note">The same adapter-contract test runs against memory and SQLite and compares answers. Postgres is a task card, not a claim.</p>
@@ -249,10 +295,10 @@
     </section>
 
     <section class="section doctrine" id="doctrine">
-      <p class="kicker">05 — Doctrine</p>
+      <p class="kicker">06 — Doctrine</p>
       <div class="section-head">
         <h2>The document we argue with.</h2>
-        <p>Ten principles decide what belongs in the core. When a pull request and the doctrine disagree, one of them changes on purpose.</p>
+        <p>Ten principles, a hierarchy for when they collide, and a ledger of promises with evidence and falsifiers. When a pull request and the doctrine disagree, one of them changes on purpose.</p>
       </div>
       <ol class="principles">
         <li><span>01</span><div><h3>Convention is visible</h3><p>Infer from something the developer wrote in the same file. Never from state that exists only at runtime.</p></div></li>
@@ -262,18 +308,19 @@
         <li><span>05</span><div><h3>Honest about the edges</h3><p>Every limitation is named next to the code that causes it, in the same change that introduces it.</p></div></li>
         <li><span>06</span><div><h3>Prove, don't assert</h3><p>A test that cannot fail is not a test. A stage that did not run is skipped, never “proved.”</p></div></li>
         <li><span>07</span><div><h3>Security is the default</h3><p>CSRF on, output escaped, SQL bound, cookies HttpOnly and Secure in production. Escape hatches say what they turn off.</p></div></li>
-        <li><span>08</span><div><h3>Errors are values</h3><p>No exceptions. Every fallible operation returns <code>Result</code>, converted to a response at exactly one edge.</p></div></li>
+        <li><span>08</span><div><h3>Errors are values</h3><p>No exceptions. Every fallible operation returns <code>Result</code>; an action error is converted at dispatch, a request error at entry.</p></div></li>
         <li><span>09</span><div><h3>Boring infrastructure</h3><p>Spend novelty on the convention layer. axum, tokio, rusqlite and serde are dependencies, not projects.</p></div></li>
         <li><span>10</span><div><h3>Port the shape, not the archaeology</h3><p>Build what a new application needs, in the order it needs it. Compatibility layers can wait.</p></div></li>
       </ol>
       <p class="doctrine-link">
-        <a class="text-link" href="/docs/doctrine">Read the full doctrine, including the six-question porting test →</a>
+        <a class="text-link" href="/docs/doctrine#the-promise-ledger">Read the promise ledger →</a>
+        <a class="text-link" href="/docs/doctrine#the-performance-model">Read the performance theory →</a>
       </p>
     </section>
 
     <section class="section split vision">
       <div>
-        <p class="kicker">06 — Vision</p>
+        <p class="kicker">07 — Vision</p>
         <h2>The framework should disappear into the application.</h2>
       </div>
       <div class="prose">
@@ -294,7 +341,7 @@
     </section>
 
     <section class="section" id="edges">
-      <p class="kicker">07 — Honest edges</p>
+      <p class="kicker">08 — Honest edges</p>
       <div class="section-head">
         <h2>What is not here, said plainly.</h2>
         <p>A limitation discovered in production is a bug report. A limitation read in the README is a decision. This project prefers decisions.</p>
@@ -310,7 +357,7 @@
     </section>
 
     <section class="section roadmap">
-      <p class="kicker">08 — Roadmap</p>
+      <p class="kicker">09 — Roadmap</p>
       <div class="section-head">
         <h2>The next six cards.</h2>
         <p>Each has an owner, a file scope and acceptance tests. Nothing is promised by version 0.1.0; the version is what the tests prove.</p>

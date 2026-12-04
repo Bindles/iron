@@ -2,14 +2,14 @@
 
 > **Read this before pasting anything.** Hacker News' 2026 guidelines forbid
 > generated text in submissions and comments — they explicitly say not to use an
-> LLM for *any* of the text, "not even to edit it". The drafts below are
-> notes and raw material. Rewrite every post in your own words before
-> submitting, and write your own replies in the thread. The same courtesy
-> applies on r/rust, r/rails, Lobsters and r/programming too: generated
-> launch posts are removed or read as marketing. On r/rust a bare repo link is
-> treated as a "code dump"; the current rules expect a substantial project, a
-> full text post and its trade-offs, so post the porting notes as a discussion
-> written in your own words, and only once the repository exists.
+> LLM for *any* of the text, "not even to edit it". The drafts below are notes
+> and raw material. Rewrite every post in your own words before submitting, and
+> write your own replies in the thread. The same courtesy applies on r/rust,
+> r/rails, Lobsters and r/programming: generated launch posts are removed or
+> read as marketing. On r/rust a bare repo link is treated as a "code dump";
+> the current rules expect a substantial project, a full text post and its
+> trade-offs, so post the porting notes as a discussion written in your own
+> words, and only once the repository exists.
 
 This is the material for introducing the project. It is a kit, not a bot:
 posting it requires an account on each platform, a few minutes of reading that
@@ -18,106 +18,471 @@ automated here — that would be spam, it violates most of these communities'
 self-promotion rules, and it would poison the first impression of a project
 that is asking for technical critique.
 
-**Status of the posting itself:** nothing has been posted and no marketing
-account was used. The four channel drafts below (Show HN, r/rust, r/rails,
-Lobsters), the This Week in Rust submission and the objection handling are
-ready for a person with accounts; the launch checklist is the sequence. That is
-the closest this kit can honestly get to "assign marketing agents" without
-credentials and without spamming communities.
+**Status of the launch itself:**
+
+- The public repository does not exist yet: `github.com/bindles/iron` returns
+  404. Do not post a link to it until it is public and the README renders.
+- The vision site is published, but its hostname still contains the old
+  project name. Freebuff Sites has no rename operation, so the URL is stable
+  and the copy is what changes.
+- No launch post has been made. No marketing account was used. No community
+  has been contacted.
+- The project is 0.1.0. It is not production ready, and the launch copy says
+  so before anyone can discover it.
 
 The goal of a launch is not traffic. It is **five people who understand the
 wager and one who finds a real hole in it.**
 
 ---
 
-## The one-paragraph pitch
+## Positioning
 
-> iron is a Rails-shaped web framework in Rust, built on tokio and axum.
-> It gives you `resources` routing, controllers with filters and strong
-> parameters, an ActiveRecord-shaped ORM with migrations, and ERB-style
-> templates — with the conventions moved into the type system instead of a
-> runtime. No `method_missing`, no open classes, no implicit template lookup.
-> 418 tests, three storage adapters, and a README that lists exactly what is
-> not implemented. MIT.
+### The category
 
-Shorter, for a title or a bio line:
+**A Rails-shaped web framework in Rust.** Not a Rust web framework with a
+router; not a Rails fork; not an ORM. The category is the convention layer
+above axum and tokio.
 
-> Rails' conventions in Rust, on tokio and axum. 418 tests, honest limitations.
+### One line
+
+> Rails' conventions in Rust, on tokio and axum.
+
+### 25 words
+
+> iron is a Rails-shaped web framework in Rust: resource routing, controllers,
+> an ActiveRecord-shaped ORM, migrations and ERB-style views, with the
+> conventions in the type system.
+
+### 50 words
+
+> iron brings Rails' shape to Rust: `resources` routing, controllers with
+> filters, an ActiveRecord-shaped ORM, timestamped migrations and ERB-style
+> views on tokio and axum. The conventions live in types and file layout, not
+> in runtime lookup. 0.1.0, 418 tests, three storage adapters, and an accurate
+> list of what is missing.
+
+### 100 words
+
+> iron is a Rails-shaped web framework in Rust, built on tokio and axum. It
+> gives you the part of Rails an application actually feels: `resources`
+> routing, controllers with filters and strong parameters, an
+> ActiveRecord-shaped ORM with migrations and callbacks, and ERB-style views
+> with layouts, partials and form helpers. The design constraint is that the
+> convention must be visible from the call site: a route registers its
+> controller type, an association names its target type, and `save` does not
+> validate behind your back. 418 tests, three storage adapters, no
+> `method_missing`, and a README that lists exactly what is not implemented.
+> MIT.
+
+### The elevator story
+
+Most Rust web frameworks stop at "here is a handler". Most Rails applications
+start at "here is a resource". The distance between those two sentences is
+where applications are actually built: a controller, a model, a migration, a
+template, a route, a session, a form. iron is an attempt to close that
+distance without importing Ruby's runtime.
+
+### What it is not
+
+- **Not a Rails replacement.** It is not API-compatible, and the README says
+  so before the first example.
+- **Not a benchmark winner.** There is no benchmark suite.
+- **Not production ready.** 0.1.0, no audit, no operations story.
+- **Not "Rust is better than Ruby".** It is a design experiment in what
+  survives when a dynamic framework's shape meets a static language.
+- **Not a full-stack framework.** No mail, jobs, websockets, uploads or asset
+  pipeline.
+
+### The one-sentence why
+
+> Rails is productive because it decides where things go; Rust is safe because
+> it checks what you said. iron asks whether those decisions can be checked
+> instead of guessed.
 
 ---
 
-## Who this is for
+## The story
 
-- Rust developers who like Rust but miss how quickly a Rails app takes shape.
-- Rails developers who have looked at Rust web frameworks and found the
-  distance between "a handler" and "an application" too large.
-- People interested in convention-over-configuration as a design problem in a
-  statically typed language, whether or not they write Rust.
+### The short narrative
 
-It is **not** for someone who needs a production framework today. Say that
-plainly in the post, and the comments will be about the design instead of
-about the missing mailer.
+Rails' productivity is not a single feature. It is a shape: a resource route
+expands into controller actions, a controller renders a template by convention,
+a model maps to a table by name, a migration records a schema change. Rust's
+safety is not a single feature either. It is a refusal to guess: ownership,
+exhaustive matches, `Result`, traits.
+
+The interesting question is not "which language is better". It is "how much of
+Rails' shape is convention, and how much is Ruby?" iron is an answer in code:
+move the convention into a type argument, a file layout, a `match` arm or an
+explicit call, and see what survives.
+
+### The three ideas behind the shape
+
+1. **A route knows its controller type.** `resources::<PostsController>("posts")`
+   is not a string lookup; the route and the handler come from the same type.
+   That is the smallest, clearest example of the wager.
+2. **`save` saves.** Validation is a line in the controller, not a callback
+   registry. A rejected write is a line you can point at, not a stack trace
+   through the framework.
+3. **One obvious way.** One router, one adapter trait, one template engine,
+   one session store. A second mechanism is a design failure, not a
+   convenience.
+
+### The honest counter-narrative
+
+The project is not finished, and the gaps are not a secret. The README has a
+"Not implemented" section that names Postgres, mail, jobs, websockets,
+uploads, `form_with` blocks, MVCC and benchmarks. That section is part of the
+pitch, not an apology: a limitation read before adoption is a decision, and a
+limitation discovered in production is a bug report.
+
+### Why now
+
+Rust's web ecosystem is mature enough to make this a convention-layer problem
+rather than an infrastructure problem. axum, tokio, rusqlite and serde are
+good enough that a framework can spend its novelty on the shape. At the same
+time, Rust's application frameworks are still mostly "a handler and a
+database", so the distance between a handler and an application is still an
+open design question.
+
+### Why not just use Rails
+
+Most applications should. If you need mailers, jobs, a mature ecosystem and a
+decade of production hardening, Rails is the right tool today. iron is an
+experiment in whether its shape survives without its runtime. That is a
+different question from "which framework should I ship this product on".
+
+### Why not just use axum
+
+axum is an HTTP framework, not a convention layer. It gives you a router, a
+request and a response; it does not give you a resource route, a controller, a
+model, a migration or a template. The bet is that those conventions are worth
+a layer, and that the layer can be smaller when it borrows the HTTP stack.
+
+### Why not Diesel or SeaORM
+
+They are ORMs, and they are more capable than this one. The interesting part
+of iron is not the query builder; it is the integration of routing,
+controllers, views and migrations into one shape, with the ORM following the
+same conventions. If you need a mature ORM today, use one of them.
 
 ---
 
-## What to lead with
+## Audience and jobs
 
-1. **The wager.** Rails' conventions can live in the type system and the file
-   layout. The route registers its controller type; the association names its
-   target type. That is the interesting idea.
-2. **The shape.** A side-by-side of `resources` → controller → model → view is
-   more convincing than any feature list.
-3. **Honesty.** The README's "Not implemented" section is a feature of the
-   project, not an apology. Lead with it and the thread stays technical.
-4. **The doctrine.** `DOCTRINE.md` is the argument, including its costs. Link
-   it for the people who want to disagree in detail.
-5. **The demo.** A blog with CRUD, nested comments, validation, flash, CSRF
-   and migrations that runs on JSON, memory or SQLite.
+| Audience | What they already know | What they want | What to lead with | What not to say |
+|---|---|---|---|---|
+| **Rust developers who miss Rails** | Rust, maybe Rails | The speed of a Rails app without leaving Rust | The route/model/view shape and the demo | "Rust is faster" |
+| **Rails developers curious about Rust** | Rails deeply, Rust lightly | To see which Rails ideas survive | The porting losses, `method_missing`, callbacks, `form_with` | "Just rewrite it in Rust" |
+| **Framework design people** | Several frameworks | A precise design argument | The doctrine, the promise ledger, the costs | Feature lists |
+| **People who need a production framework today** | Their stack | A reason to choose or reject quickly | The "not production ready" line and the honest edges | "Production ready" |
+| **Potential contributors** | Rust and maybe Rails | A bounded first card | `PORTING.md`, the gate, the doctrine | "Help wanted" with no scope |
 
-## What not to lead with
+### The job to be done
 
-- Performance. There is no benchmark suite and no claim.
-- "Rails replacement." It is not one, and saying so invites a fight it loses.
-- Feature-count comparisons with Rails. Rails wins, and that is not the point.
-- "Production ready." It is version 0.1.0.
+> "I want to see whether Rails' shape can exist in Rust without pretending
+> Ruby's runtime exists, and I want to judge the trade-offs from code and
+> tests, not from a benchmark chart."
+
+That job is satisfied by the README, the doctrine and the demo. It is not
+satisfied by a landing page that says "blazing fast".
 
 ---
 
-## Channels and their rules
+## Proof points
 
-Read each community's current rules before posting; they change, and a removed
+Lead with things a reader can check. Every proof point has a caveat, and the
+caveat is part of the proof.
+
+| Proof point | What it proves | Caveat |
+|---|---|---|
+| `resources::<PostsController>("posts")` expands to the RESTful route set, four helpers and the view directory | The convention is real and typed | It is one route DSL, not all of Rails' routing. |
+| `save` does not validate; the controller calls `validate` | The explicitness rule is enforced in code | More controller lines than Rails. |
+| 418 tests across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no external audit exists. |
+| The same adapter contract test runs against memory and SQLite | Storage is behind one seam | The contract is the intersection of the adapters, not every database feature. |
+| The blog demo runs on JSON, memory or SQLite | The framework can build an application | It is a demo, not a production app. |
+| Migrations are reversible or refuse to guess an inverse | The schema story is honest | No `change` magic, no schema diff generator. |
+| `rust-anything prove .` reports a skipped stage as skipped | Evidence is explicit | It is a workspace prover, not a formal verification tool. |
+| The README's "Not implemented" is accurate | The project does not hide its gaps | The list is the scope, not a promise of a date. |
+| There is no benchmark suite | The project does not claim speed | It also cannot prove it is fast. |
+| Transactions are snapshots and the docs say so | The biggest cost is named | O(database size) and serialised writers are real limitations. |
+
+### The numbers we can use
+
+- **0.1.0** — the version.
+- **418** — tests passing at the time of writing.
+- **3** — storage adapters: memory, JSON file, SQLite.
+- **10** — doctrine principles.
+- **0** — `method_missing`.
+- **6** — questions in the porting test.
+- **10** — promises in the ledger.
+- **4** — stages in the prover.
+- **8 MiB** — the request-body limit.
+- **MIT** — the license.
+
+Do not turn those into a scorecard. "418 tests" is evidence of a working
+suite, not evidence of correctness. "3 adapters" is a seam, not a benchmark.
+
+### The numbers we cannot use
+
+- Requests per second, latency, throughput, memory per request, startup time,
+  compile time, lines of code, "x% faster than Rails", "10x safer", "zero
+  cost", "production grade", "battle tested", "audited", "stable".
+- Any comparison with Rails, axum, Actix, Rocket, Diesel or SeaORM that the
+  project has not measured under the same conditions.
+
+If a number is needed, the benchmark is the first deliverable.
+
+---
+
+## Message architecture
+
+### Master message
+
+> **Rails' shape, checked by Rust.** Not a line-by-line port and not a
+> benchmark claim: a convention layer where the route knows its controller,
+> the model knows its table, and the reader can see the decision.
+
+### Three pillars
+
+1. **Shape.** The application keeps Rails' skeleton: resources, controllers,
+   models, migrations, views, sessions, forms.
+2. **Proof.** The skeleton is held by types, tests and a doctrine, not by a
+   runtime that guesses. `resources` knows its controller; `save` does not
+   validate; a query runs when awaited.
+3. **Honesty.** The edges are named before they are hit: no Postgres, no mail,
+   no jobs, no MVCC, no benchmark claim. The README's "Not implemented" is a
+   feature.
+
+### Taglines
+
+Use sparingly; a tagline is not an argument.
+
+- **Rails' shape. Rust's guarantees.** (The site's headline.)
+- **Conventions the compiler can hold.**
+- **The route knows its controller.**
+- **Port the shape, not the archaeology.**
+- **One obvious way, and the receipts.**
+
+### Vocabulary
+
+Use the project's words consistently:
+
+- **shape** — the application skeleton Rails provides.
+- **convention** — a decision the framework makes and the reader can see.
+- **promise** — a public claim with evidence and a falsifier.
+- **falsifier** — an observation that would prove a promise false.
+- **edge** — a named limitation.
+- **seam** — `Adapter`, `Controller`, `ViewEngine`, `Model`, `Router`,
+  `Migrator`.
+- **snapshot transaction** — the current transaction model; not MVCC.
+- **theoretical** — a model or complexity argument, not a measurement.
+
+### Words to avoid
+
+- "blazing", "lightning", "zero-cost", "production-ready", "battle-tested",
+  "audited", "secure by default" without the list, "drop-in", "Rails
+  replacement", "Rails killer", "10x", "faster than".
+- "AI-powered", "revolutionary", "game-changing", "next-generation".
+- "Just", "simply", "obviously" when describing a trade-off.
+
+---
+
+## Repository metadata
+
+Use this once the repository exists. It is copy, not a deployment.
+
+### GitHub description (under 350 characters)
+
+> A Rails-shaped web framework in Rust, on tokio and axum: resource routing,
+> controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views,
+> with the conventions in the type system. 0.1.0, 418 tests, three storage
+> adapters, and an accurate list of what is not implemented. MIT.
+
+### Topics
+
+`rust`, `web-framework`, `rails`, `axum`, `tokio`, `orm`, `migrations`,
+`templates`, `convention-over-configuration`, `sqlite`.
+
+Do not add `production-ready`, `benchmark`, `fast` or `security` as topics.
+
+### Pinned issue
+
+**Title:** Design critique: the wager, the promise ledger, and the two biggest
+trade-offs
+
+**Body:**
+
+> This project is an experiment in porting Rails' shape to Rust without Ruby's
+> runtime. The README and `DOCTRINE.md` are the argument; the demo blog is the
+> proof that the shape can build something.
+>
+> I would like critique of two decisions in particular:
+>
+> 1. **Snapshot transactions.** They are exact, they work on every adapter,
+>    and they are O(database size) with serialised writers. Is that the right
+>    trade for a framework at this stage, or should the adapter contract grow
+>    a native transaction API first?
+> 2. **Explicit validation.** `save` saves; the controller calls `validate`.
+>    It costs lines and makes a missed validation visible. Is the explicitness
+>    worth the repetition, or is there a typed middle ground?
+>
+> Bug reports are welcome with a failing test. Design disagreements are
+> welcome as issues that quote the doctrine sentence they disagree with.
+
+### Release notes: v0.1.0
+
+> **iron 0.1.0 — Rails' shape, in Rust**
+>
+> The first public version. A working framework and a demo application, not a
+> drop-in Rails replacement.
+>
+> - Resource routing: `resources`, `resources_only`, `except`, namespace,
+>   scope, nested resources, member and collection routes.
+> - Controllers: filters, strong parameters, flash, sessions, CSRF,
+>   `rescue_from`, and one action-error-to-response edge.
+> - ORM: `#[derive(Model)]`, chainable queries, timestamps, associations,
+>   eager loading, callbacks, validations, and three adapters (memory, JSON
+>   file, SQLite).
+> - Migrations: schema builder, reversible migrations, rollback and status.
+> - Views: an ERB subset with layouts, partials, `content_for`, filters and
+>   form helpers.
+> - CLI: `new`, `generate`, `routes`, `db:migrate`, `db:rollback`, `db:status`.
+> - Prover: `rust-anything prove` reports evidence per stage and marks a
+>   skipped stage as skipped.
+>
+> **Not in this release:** Postgres/MySQL, ActionMailer, ActiveJob,
+> ActionCable, ActiveStorage, `form_with` blocks, dirty tracking, nested
+> attributes, MVCC, database-level constraints, a console, an asset pipeline,
+> streaming uploads, hot reload for Rust, and benchmarks. The README's "Not
+> implemented" section is the complete list.
+>
+> 418 tests. MIT. No performance claim.
+
+---
+
+## The site and docs
+
+The site is the front door; the README is the manual. Keep them consistent.
+
+### Home page copy
+
+**Title:** iron — Rails' shape, Rust's guarantees
+
+**Description:** iron is a Rails-shaped web framework in Rust: resource
+routing, controllers, an ActiveRecord-shaped ORM, migrations and ERB-style
+views on tokio and axum.
+
+**Hero:** Rails' shape. Rust's guarantees.
+
+**Lede:** Resource routing, controllers with filters, an ActiveRecord-shaped
+ORM, timestamped migrations, ERB-style views, sessions, flash and CSRF —
+conventions Rails taught us, rebuilt where the compiler can hold them.
+
+**Hero note:** 418 tests across the framework, CLI, demo app and prover. On
+tokio and axum. No hidden magic.
+
+**Primary CTA:** See what works. **Secondary CTA:** Read the doctrine.
+
+**Promises section:** Four promises you can check today, with a link to the
+promise ledger.
+
+**Doctrine section:** The document we argue with. Ten principles, a decision
+hierarchy, a promise ledger, the porting test, and a theoretical performance
+model.
+
+**Edges section:** What is not here, said plainly. Postgres, mail, jobs,
+websockets, uploads, `form_with` blocks, MVCC, hot reload, benchmarks.
+
+**Final CTA:** Read the code. Argue with the doctrine. MIT, 418 tests, a demo
+blog that runs on JSON, memory or SQLite.
+
+### Docs pages
+
+- **README:** the manual. Keep the quick start and the complete "Not
+  implemented" list. Add "The promise ledger" and "The theoretical
+  performance model" as short summaries linking to the doctrine.
+- **Doctrine:** the argument. The wager, the problem, the decision procedure,
+  the ten principles, the promise ledger, the porting test, the performance
+  model, the security contract and the change protocol.
+- **Porting:** the backlog. One card per feature, with the six-question test,
+  file ownership and acceptance tests.
+- **License:** MIT.
+
+### Metadata to keep current
+
+- Title, description and canonical URL on the home page and every docs page.
+- Open Graph title, description, type and URL; Twitter card `summary`.
+- `theme-color`, favicon, and the site's language.
+- No `og:image` until there is a real, readable social card. A generated
+  image with text is worse than no image.
+
+### What not to put on the site
+
+- A benchmark chart, a speed comparison or a "10x" claim.
+- A "production ready" badge.
+- A logo wall of users; there are none.
+- A pricing page or a hosted service.
+- A newsletter signup that collects addresses with no content plan.
+- A "stars" counter or a vanity metric.
+
+---
+
+## Channel plan
+
+Read each community's current rules before posting. They change, and a removed
 post is worse than a late one.
 
-| Channel | Format | Notes |
-|---|---|---|
-| **Hacker News** (Show HN) | `Show HN: iron – Rails' conventions in Rust` | Submit at https://news.ycombinator.com/submit; the title must begin "Show HN". It must be something people can try (the public repo), so wait until the repo exists. Write the text yourself — HN bans LLM-written or LLM-edited posts and comments. Be present for the first two hours. Never ask for upvotes or comments. |
-| **r/rust** | Text post: the porting notes, the trade-offs and a question — not a repo link drop | Bare repo links are treated as code dumps; the rules expect substantial work, full context and trade-offs. Check the current rules and any weekly showcase thread, flair it, disclose that you wrote it, and write the text yourself (no generated text). |
-| **r/rails** | Discussion post, not an ad: "I rebuilt Rails' shape in Rust; here is what did not translate" | Frame it as a porting post. Rails people will care about the losses (`method_missing`, callbacks with symbol lookup, `form_with` blocks) more than the wins. |
-| **Lobsters** | `iron: Rails' conventions in Rust` under `rust` / `web` | Lobsters is small and technical. A title without hype and a comment with the trade-offs works better than a sales pitch. |
-| **This Week in Rust** | Submit the repo to the weekly "crates" / project section | Use the submission form linked in the latest issue. One line: what it is, what is new. |
-| **Rust users forum** | "Announcing iron 0.1" in *Show and Tell* | Long-form is welcome there. Post the doctrine link and ask for design critique. |
-| **r/programming** | Optional, last | Broad audience, low signal. Skip it unless the other threads produce a good discussion you can point to. |
+**Primary channel: Hacker News.** The launch is one Show HN once the public
+repository exists. r/rust and Lobsters are the only secondary drafts. Every
+other channel is optional and must not delay the first post.
+
+| Channel | Format | Status | Timing | Rule that matters |
+|---|---|---|---|---|
+| **GitHub** | Public repo, README, description, topics, pinned issue | Blocked until the repo exists | T-7 | The README and links must work before any post. |
+| **Vision site** | Published home and docs | Ready to update | T-7 | Keep the copy consistent with the README. |
+| **Hacker News** | `Show HN: iron – Rails' conventions in Rust` | Primary | T-0, weekday morning US Pacific | HN bans LLM-written or LLM-edited submissions and comments. Something people can try must exist. Stay for two hours. Never ask for upvotes. |
+| **r/rust** | Text post: porting notes, trade-offs, a question | Secondary | T+7 | Bare repo links are code dumps. Full context, disclosure, no generated text. Check the weekly showcase thread. |
+| **Lobsters** | Link + first comment with the trade-offs | Secondary | T+14 | Small and technical. A hype title is punished. |
+| **r/rails** | Discussion: "I rebuilt Rails' shape in Rust; here is what did not translate" | Optional | T+21 | Frame it as a porting note, not an ad. Rails people care about the losses. |
+| **This Week in Rust** | Project submission form | Optional | T+28 | One line: what it is and what is new. Use the current issue's form. |
+| **Rust users forum** | "Announcing iron 0.1" in Show and Tell | Optional | T+35 | Long-form is welcome. Link the doctrine and ask for design critique. |
+| **dev.to** | Article: the porting notes | Optional | T+42 | Disclose authorship and link the original discussion. |
+| **r/programming** | Optional, last | Not planned | Never in this sequence | Broad audience, low signal. Skip unless a good discussion exists to point to. |
+| **X / Bluesky / Mastodon** | Short thread | Optional | Not scheduled | Personal account, after the sequence. Do not cross-post the same text. No engagement bait. |
 
 Rules that apply everywhere:
 
 - **One post per community, one community per week.** Do not cross-post the
   same day; it reads as a campaign.
 - **Disclose authorship** in the first line or the flair.
+- **Write it yourself.** No generated text, no generated edits, no generated
+  replies. This kit is raw material.
 - **Do not ask for upvotes**, do not use alt accounts, do not buy promotion.
 - **Answer every technical question** for the first few hours. "I don't know
   yet, that's a good card" is a fine answer.
 - **Do not argue with "just use Rails."** Agree that Rails is the right tool
   for most applications, and say what question this project is exploring.
-- If a moderator removes a post, do not repost it. Ask what would be
+- **If a moderator removes a post, do not repost it.** Ask what would be
   acceptable, or move on.
+- **Do not post a 404.** The repository must be public before a Show HN, an
+  r/rust post or a Lobsters link.
 
 ---
 
-## Show HN draft
+## Post drafts
+
+These are notes, not copy. Rewrite them in your own words; see the warning at
+the top. A draft is useful for the shape of the argument, not for the exact
+sentences. **Show HN is the primary draft. r/rust and Lobsters are the only
+secondary drafts. The remaining drafts are optional appendices and must not
+delay T-0.**
+
+### Show HN
 
 **Title:** `Show HN: iron – Rails' conventions in Rust, on tokio and axum`
 
-**Body (notes only — rewrite this in your own words; see the warning above):**
+**Body:**
 
 > I like how fast a Rails application takes shape, and I like the guarantees
 > Rust gives you. This is an attempt to have both: Rails' conventions moved
@@ -130,21 +495,22 @@ Rules that apply everywhere:
 > ```
 >
 > That expands to the RESTful route set, four path helpers, `views/posts/`, and
-> a controller whose `index` renders `views/posts/index.html.erb` by
-> convention. The ORM is `#[derive(Model)]` with chainable queries,
-> associations, migrations and callbacks. Views are an ERB subset with
-> layouts, partials and form helpers.
+> a controller whose `index` renders `views/posts/index.html.erb` by convention.
+> The ORM is `#[derive(Model)]` with chainable queries, associations,
+> migrations and callbacks. Views are an ERB subset with layouts, partials and
+> form helpers.
 >
 > The interesting part (for me) is what did not translate. Rails' `send` /
 > `method_missing` dynamism has no Rust equivalent, so filters are a list plus
 > a `match`, callbacks name an inherent method, and `form_with do |form|` is
 > still missing because the template engine cannot pass a block to a helper.
-> The doctrine document argues those trade-offs explicitly.
+> The doctrine document argues those trade-offs explicitly, including the
+> promise ledger and a theoretical performance model with no numbers.
 >
 > Status: 0.1.0, 418 tests, three storage adapters (memory, JSON file, SQLite),
 > a demo blog that runs on all of them. No Postgres, no mail, no jobs, no
-> websockets, no benchmark claims. The README's "Not implemented" section is
-> accurate.
+> websockets, no uploads, no benchmark claims. The README's "Not implemented"
+> section is accurate.
 >
 > Repo: https://github.com/bindles/iron
 > Doctrine: https://github.com/bindles/iron/blob/main/DOCTRINE.md
@@ -153,13 +519,15 @@ Rules that apply everywhere:
 > transactions that serialise writers) and the view engine's expression
 > language. Those are the two places I am least sure the trade-off is right.
 
----
+**What not to add:** "Please upvote", "We're on Product Hunt", a benchmark
+chart, or a claim that it is production ready. Do not edit the post with an LLM
+after submitting.
 
-## r/rust draft
+### r/rust
 
 **Title:** `What survives when you port Rails' shape to Rust (0.1.0)`
 
-**Body (rewrite in your own words; this is a discussion post, not a repo link drop):**
+**Body:**
 
 > I have been porting Rails' shape to Rust on tokio + axum. Not a line-by-line
 > port — the part an application actually feels: `resources` routing,
@@ -170,7 +538,7 @@ Rules that apply everywhere:
 > see from the call site. `save` does not validate; the controller calls
 > `validate()`. Queries execute when awaited. A filter is a `match` arm, not a
 > symbol lookup. The route registers the controller type, so the two cannot
-> disagree.
+> disagree:
 >
 > ```rust
 > app.routes().resources::<PostsController>("posts");
@@ -191,12 +559,15 @@ Rules that apply everywhere:
 > The source is not public yet; I will add the repository link in a comment
 > once it exists, rather than ask you to judge a 404.
 >
-> Happy to go into any of the trade-offs — particularly snapshot transactions,
-> the explicit-validation choice, and where the template engine should stop.
+> Happy to go into any of the trade-offs — particularly snapshot
+> transactions, the explicit-validation choice, and where the template engine
+> should stop. I am not claiming this is faster than Rails; there is no
+> benchmark.
 
----
+**What not to add:** A bare link. A generated body. A claim that the project
+is "production ready". A request for stars.
 
-## r/rails draft
+### r/rails
 
 **Title:** `I rebuilt Rails' shape in Rust. Here is what did not survive the port.`
 
@@ -236,15 +607,16 @@ Rules that apply everywhere:
 > Repo: https://github.com/bindles/iron
 > Doctrine: https://github.com/bindles/iron/blob/main/DOCTRINE.md
 
----
+**What not to add:** "Rails is dying." "Ruby is slow." A feature-count
+comparison. A demand that Rails maintainers respond.
 
-## Lobsters draft
+### Lobsters
 
 **Title:** `iron: Rails' conventions in Rust`
 
 **URL:** https://github.com/bindles/iron (once it is public)
 
-**First comment (rewrite in your own words):**
+**First comment:**
 
 > Author here. The short version: resource routing, controllers, an
 > ActiveRecord-shaped ORM, migrations and ERB-style views on axum/tokio, with
@@ -259,11 +631,13 @@ Rules that apply everywhere:
 >    a rejected write is a line you can point at.
 >
 > The README lists what is missing (Postgres, mail, jobs, websockets,
-> `form_with` blocks, MVCC) rather than implying it exists.
+> `form_with` blocks, MVCC) rather than implying it exists. There is no
+> benchmark and no speed claim.
 
----
+**What not to add:** A title with "Show", "blazing" or "Rails killer". A first
+comment that is only a link.
 
-## This Week in Rust submission
+### This Week in Rust
 
 > **Project:** iron — Rails' conventions in Rust, on tokio and axum
 > **Repo:** https://github.com/bindles/iron
@@ -271,6 +645,75 @@ Rules that apply everywhere:
 > migrations and ERB-style views, with the conventions in the type system;
 > 418 tests and an honest list of what is not implemented.
 > **License:** MIT
+
+Use the current issue's submission form. Do not submit the same project every
+week.
+
+### Rust users forum
+
+**Title:** `Announcing iron 0.1: Rails' shape, in Rust`
+
+**Body:**
+
+> This is a first public version of a Rails-shaped framework in Rust, built on
+> tokio and axum. The point is not "Rails, but Rust"; it is an experiment in
+> moving Rails' conventions into the type system and the file layout instead
+> of a dynamic runtime.
+>
+> The README is the manual; `DOCTRINE.md` is the argument. The doctrine has a
+> promise ledger with evidence and falsifiers, a six-question porting test, and
+> a theoretical performance model. It is deliberately explicit about the
+> costs: `save` does not validate, transactions are snapshots, there is no
+> Postgres adapter, and there is no benchmark.
+>
+> I would welcome design critique, especially of the transaction model and the
+> template engine's expression language. Bug reports with a failing test are
+> the most useful kind.
+
+### dev.to article
+
+**Title:** `What survives when you port Rails' shape to Rust`
+
+**Subtitle:** `A porting note about `method_missing`, `before_action`, `save`
+and the parts of Rails that are Ruby rather than shape.`
+
+**Outline:**
+
+1. The question: how much of Rails is convention and how much is Ruby?
+2. The shape: a resource, a controller, a model, a migration, a view.
+3. What moved into types: the route/controller link, the association target,
+   the table name.
+4. What became an explicit line: validation, filters, query execution.
+5. What did not survive: `method_missing`, lazy queries, `form_with` blocks,
+   real transactions.
+6. The doctrine: a promise ledger and a theoretical performance model.
+7. What is not implemented, and why that list is part of the pitch.
+8. What I would like to learn from the next application that tries it.
+
+**Disclosure:** "I wrote iron. This is a porting note, not a review of Rails."
+Do not present the article as an independent evaluation.
+
+### Short social drafts
+
+These are notes for a personal account, not a campaign. Do not cross-post the
+same text; do not use automated scheduling.
+
+**X / Bluesky / Mastodon:**
+
+> Rails' shape, checked by Rust. A resource route that knows its controller, a
+> `save` that does not validate behind your back, one adapter seam, and a
+> README that says what is missing. 0.1.0, 418 tests, no benchmark claims.
+> https://github.com/bindles/iron
+
+**LinkedIn:**
+
+> I have been working on a Rails-shaped web framework in Rust. The interesting
+> problem is not HTTP or the ORM; it is how much of Rails' productivity is
+> convention and how much is Ruby. The doctrine document is the argument, and
+> the README is honest about what is not there yet. If you have ported a
+> dynamic framework to a static language, I would like to compare notes.
+
+Do not add "thrilled to announce", "game-changing" or a request for shares.
 
 ---
 
@@ -288,10 +731,9 @@ controllers, an ORM, migrations, templates. You can use axum directly and keep
 more control; the bet here is that the conventions are worth the layer.
 
 **"Rust already has SeaORM/Diesel/sqlx."**
-Yes, and they are more capable than this ORM. The interesting part of
-iron is not the query builder; it is the integration of routing,
-controllers, views and migrations into one shape, with the ORM following the
-same conventions.
+Yes, and they are more capable than this ORM. The interesting part of iron is
+not the query builder; it is the integration of routing, controllers, views
+and migrations into one shape, with the ORM following the same conventions.
 
 **"Snapshot transactions are a toy."**
 For a large database, they are the wrong tool, and the docs say so. They are
@@ -307,50 +749,306 @@ before anyone hits them.
 
 **"The template engine is not ERB."**
 Correct. It is an ERB subset: expressions, conditionals, loops, partials,
-`content_for`, filters. No arbitrary Ruby, no block helpers (yet). The
-subset is documented tag by tag.
+`content_for`, filters. No arbitrary Ruby, no block helpers (yet). The subset
+is documented tag by tag.
+
+**"You can't call this production ready."**
+We don't. The README says 0.1.0 and the launch copy says not production ready
+before anyone can discover it. If you need production today, this is not the
+tool.
+
+**"Where are the benchmarks?"**
+There are none, so there is no performance claim. The doctrine has a
+theoretical model with a list of where the design can win and where it can
+lose, and the benchmark cards that would test it. A benchmark is the first
+deliverable for any speed claim, not a follow-up.
+
+**"`method_missing` is what makes Rails productive."**
+It is one thing that makes Rails productive, and it is the thing that cannot
+survive without a dynamic runtime. The port keeps the shape — a filter list, a
+callback order, a resource DSL — and loses the mechanism. The doctrine argues
+the cost explicitly.
+
+**"Why no `form_with`?"**
+The template engine cannot pass a block to a helper yet. `form_tag` and the
+field helpers work; `form_with do |form|` is a card, not a reason for a second
+template engine.
+
+**"Is this secure?"**
+The framework has safe defaults (CSRF, escaping, bound SQL, cookie flags,
+static path checks) and no security audit. Authentication, authorisation, TLS,
+rate limiting and a threat model are the application's job. Do not describe
+the project as audited or hardened.
+
+**"Who is this for?"**
+Rust developers who miss Rails' shape, Rails developers curious about Rust,
+and people interested in convention-over-configuration as a design problem.
+It is not for someone who needs a production framework today.
+
+**"Why should I trust the tests?"**
+You shouldn't trust a count. Run the suite. The count is a falsifiable claim,
+not a guarantee; the adapter contract test and the demo are the evidence that
+matters.
+
+**"What if I disagree with the doctrine?"**
+Open an issue that quotes the sentence you disagree with, the observation
+that contradicts it, and the cost of the change. A design disagreement with a
+falsifier is the most useful kind of issue.
+
+---
+
+## Launch sequence
+
+### T-7 days: make it real
+
+- [ ] Create an empty public repository at https://github.com/new (owner
+      `bindles`, name `iron`, no README, no license file).
+- [ ] From the workspace root, point the existing remote at it and push the
+      checked branch:
+      `git remote set-url origin https://github.com/bindles/iron.git`
+      `git push -u origin main`
+- [ ] If the push asks for credentials, sign in first with
+      `git credential-manager github login`.
+- [ ] Confirm the README renders and every relative link resolves on GitHub.
+- [ ] Add the repo description and topics above.
+- [ ] Create the pinned design-critique issue.
+- [ ] Check that `LICENSE`, `README.md`, `DOCTRINE.md`, `PORTING.md` and
+      `MARKETING.md` are on `main`.
+- [ ] Run the gate on a clean checkout: `cargo fmt --check`, `cargo clippy
+      --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
+      `cargo run -p rust-anything -- prove .`.
+- [ ] Run the docs checks: `cd site && bun install && bun run docs && bun run
+      check:docs`.
+- [ ] Run `bun run check:links` against the published site.
+- [ ] Fix the site's old hostname references if the copy still says
+      `iron-vision`; do not promise a URL rename.
+- [ ] Confirm the site's home and docs pages match the README's claims.
+- [ ] Re-read the README's "Not implemented" list and update it.
+- [ ] Make sure the demo blog runs from a fresh clone, including migrations,
+      on JSON and SQLite.
+- [ ] Remove any generated text from the launch drafts and rewrite them in your
+      own words.
+
+### T-3 days: rehearse
+
+- [ ] Read the current rules of each channel you plan to use.
+- [ ] Use Hacker News as the primary channel; r/rust and Lobsters are the
+      only secondary drafts before T+28.
+- [ ] Write the post in your own words; do not edit it with an LLM.
+- [ ] Prepare three concrete answers: the transaction trade-off, the
+      explicit-validation trade-off, and what is not implemented.
+- [ ] Prepare one question you genuinely want answered.
+- [ ] Ask one trusted person to read the post for claims the project cannot
+      support.
+- [ ] Decide what you will not argue about (Rails vs Rust, benchmark bait,
+      "just use Rails").
+- [ ] Check the time zone: a weekday morning US Pacific is a common window,
+      but the thread matters more than the minute.
+
+### T-0: publish and stay
+
+- [ ] Publish only when the repository is public and the demo is runnable.
+- [ ] Post in one channel.
+- [ ] Stay in the thread for two hours.
+- [ ] Answer technical questions; say "I don't know yet" when you don't.
+- [ ] Save every substantive objection as an issue or a `PORTING.md` card.
+- [ ] Do not ask for upvotes.
+- [ ] Do not cross-post the same day.
+- [ ] Do not edit the post with an LLM after submitting.
+- [ ] Do not argue with bad-faith comments; answer the technical ones.
+
+### T+7 to T+21: one community at a time
+
+- [ ] Post in at most one new community per week, after the first thread
+      has settled and the documentation gaps it exposed are fixed.
+- [ ] Link the first discussion when relevant; do not spam it.
+- [ ] Fix the documentation gaps the thread exposed before the next post.
+- [ ] Thank the moderators if they engaged.
+- [ ] Write a short "what the launch taught us" note and link the issues it
+      produced.
+- [ ] Do not chase a second wave of attention with the same material.
+
+### T+28 to T+60: turn attention into work
+
+- [ ] Triage every issue; label design, bug, docs, card.
+- [ ] Turn the best objection into a doctrine or `PORTING.md` change.
+- [ ] Add the missing test or benchmark the thread asked for.
+- [ ] Publish a short follow-up only if there is a real result: a fixed bug,
+      a new card, a doctrine change.
+- [ ] Do not publish a "we got X stars" post.
 
 ---
 
 ## Launch checklist
 
-Before the first post:
+### Before the first post
 
 - [ ] The GitHub repository is public and the README renders.
 - [ ] `LICENSE`, `README.md`, `DOCTRINE.md`, `PORTING.md`, `MARKETING.md` are
       on `main`.
-- [ ] `github.com/bindles/iron` exists (the README and site links
-      point at it; until it is created they return 404).
-- [ ] The vision site is published and loads at
-      https://iron-vision-rhkd1q.freebuff.site.
+- [ ] `github.com/bindles/iron` exists (the README and site links point at it;
+      until it is created they return 404).
+- [ ] The vision site is published and loads.
+- [ ] The site copy and the README agree on 0.1.0, 418 tests, three adapters
+      and the "not implemented" list.
 - [ ] `cargo test --workspace` and `cargo run -p rust-anything -- prove .`
       pass on a clean checkout.
 - [ ] `cargo run -p blog` works from a fresh clone, including migrations.
 - [ ] The "Not implemented" list is current.
 - [ ] A pinned issue invites design critique and says how to report a bug.
+- [ ] No benchmark or speed claim appears anywhere.
+- [ ] No "production ready" claim appears anywhere.
+- [ ] The launch post is written in your own words, not generated.
 
-Day of:
+### Day of
 
 - [ ] Post in one channel, in the morning (US Pacific) on a weekday.
 - [ ] Stay in the thread for two hours.
 - [ ] Save every substantive objection as an issue or a `PORTING.md` card.
-- [ ] Do not cross-post until the first thread has settled.
+- [ ] Do not cross-post the same text to two communities, and do not post in
+      a new community more than once a week.
+- [ ] Do not ask for upvotes.
+- [ ] Do not edit the post with an LLM.
 
-After:
+### After
 
 - [ ] Thank the moderators if they engaged.
 - [ ] Write a short "what the launch taught us" note and link the issues it
       produced.
 - [ ] Fix the documentation gaps the thread exposed before the next channel.
+- [ ] Check that the site still tells the truth after the fixes.
 
 ---
 
-## What success looks like
+## Measurement and learning
 
-- Someone reproduces the demo and files a bug with a failing test.
-- Someone disagrees with a doctrine principle precisely enough to improve it.
-- Someone ports a small real application and reports where the shape hurt.
-- A Postgres adapter, `form_with` blocks, or dirty tracking gets a volunteer.
+The launch is an experiment, not a campaign. Measure what teaches you
+something; ignore what only flatters the project.
 
-Not: a spike in stars that produces no issues, or a front-page thread that
-argues about benchmark numbers the project never claimed.
+### Leading indicators
+
+- **A reproduction of the demo** — someone runs it and files a bug with a
+  failing test.
+- **A precise disagreement** — someone quotes a doctrine sentence and offers a
+  falsifier.
+- **A porting report** — someone tries a small real application and says where
+  the shape hurt.
+- **A volunteer card** — someone offers to own a Postgres adapter,
+  `form_with` blocks, or dirty tracking.
+- **A docs fix** — someone finds a limitation that was not named.
+
+### Vanity indicators
+
+- Stars, upvotes, impressions, follower counts, "number one on HN" screenshots.
+  They are not useless, but they are not the goal, and they do not justify a
+  claim.
+
+### What to record
+
+- The channel, the time, the post text, and the first 10 substantive comments.
+- Every objection and whether it became an issue, a card, a docs fix or a
+  doctrine change.
+- The bug reports, with links to the failing tests.
+- The repository's issue labels and the first-time contributor count.
+- What the thread misunderstood: that is a documentation bug.
+
+### What not to record
+
+- A "conversion rate" from a free framework to a paid product; there is no
+  paid product.
+- A star velocity chart used as a proxy for quality.
+- A competitor comparison the project did not measure.
+
+### The retrospective
+
+After the first month, write one page:
+
+1. What did people understand without explanation?
+2. What did they consistently misunderstand?
+3. Which objection was right?
+4. Which promise was not believed, and why?
+5. What did the launch produce that is still useful?
+
+If the answer to (5) is "nothing", the launch was entertainment, not work.
+That is a finding, not a failure; do not repeat it without changing something.
+
+---
+
+## Risk register
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| **The repository is still 404 when someone posts** | High until created | The first impression is a broken link | Do not post until the repo is public; the checklist is a gate. |
+| **HN removes a generated post** | High if the draft is pasted | Lost launch and a bad reputation | Rewrite in your own words; no LLM edits; read the 2026 rules. |
+| **"Just use Rails" dominates the thread** | High | The design discussion is drowned | Agree that Rails is right for most apps; ask what question the project is exploring. |
+| **Benchmark bait** | High | The thread argues about numbers that do not exist | Say there is no benchmark and no claim; point to the model and the experiment cards. |
+| **"Production ready?"** | High | Someone deploys it and gets hurt | Say no in the README, the site and the first paragraph of every post. |
+| **A security issue is disclosed publicly** | Low but serious | Reputation and user harm | Have a security policy; do not claim an audit; fix and disclose clearly. |
+| **The project looks finished until the edges are hit** | Medium | Users feel misled | Lead with "Not implemented"; put the edges in the README, the site and the post. |
+| **The maintainer burns out answering the same question** | Medium | The project stalls | Write the FAQ, link the doctrine, and close duplicate issues with a link. |
+| **Scope creep from the thread** | Medium | The roadmap becomes a wish list | Save objections as cards; do not promise dates; the doctrine is the tie-breaker. |
+| **The site URL still says `ironrails`** | Certain | A small brand inconsistency | Keep the stable URL; do not promise a rename; the copy uses `iron`. |
+| **A generated social card has unreadable text** | Medium | A bad first image | No `og:image` until there is a real, readable card. |
+| **A contributor's PR conflicts with the doctrine** | Medium | A hostile review or a silent drift | Point to the doctrine and the porting test; ask for a card, not a drive-by. |
+
+---
+
+## Assets
+
+### What exists
+
+- `README.md` — the manual, the examples and the accurate "Not implemented"
+  list.
+- `DOCTRINE.md` — the argument, the promise ledger, the porting test and the
+  performance model.
+- `PORTING.md` — the task cards and acceptance tests.
+- `MARKETING.md` — this kit.
+- `site/public/index.html` — the vision site; home copy, promises, doctrine
+  summary and honest edges.
+- `site/public/docs/*.html` — the HTML edition of the README, doctrine,
+  porting backlog and license.
+- `site/public/style.css`, `site/public/docs.css` — the site styling.
+- `site/public/favicon.svg` — the rail mark.
+- The demo blog — the proof that the shape can build an application.
+
+### What is missing, and why
+
+- **A public repository.** The links are 404 until it exists.
+- **A social preview image.** A generated image with exact text is unreliable;
+  use a real screenshot or a designed card, not a generated one.
+- **A logo system.** The rail mark exists; a full identity does not. Do not
+  invent one for a launch.
+- **A benchmark harness.** It is the first deliverable for any performance
+  claim; there is no claim without it.
+- **A screencast.** A terminal recording of the demo would help, but it is not
+  a substitute for a runnable repository.
+- **A mailing list.** No list until there is a content plan and a privacy
+  story.
+- **A contributor guide.** `PORTING.md` and the gate are the start; a
+  `CONTRIBUTING.md` is a later card.
+
+---
+
+## Final readiness statement
+
+This kit is ready to use when all of these are true:
+
+- [ ] The repository is public, the README renders, and every link in it
+      resolves.
+- [ ] The site is published and its copy matches the README.
+- [ ] The gate passes on a clean checkout.
+- [ ] The demo runs from a fresh clone.
+- [ ] The "Not implemented" list is current.
+- [ ] The doctrine's promise ledger matches the code and the tests.
+- [ ] The launch post is written in your own words and contains no performance
+      claim.
+- [ ] You have read the current rules of the channel you chose.
+- [ ] You have two hours to answer comments and no expectation of a front page.
+- [ ] You are ready to hear that the transaction model is wrong.
+
+Until then, the honest status is: **the copy, docs and site are publish-ready;
+the public repository handoff is the one external blocker.**
+
+No posting is automated by this document. No account is used. No community is
+contacted. The next action is a person creating the public repository and
+reading the channel's rules.

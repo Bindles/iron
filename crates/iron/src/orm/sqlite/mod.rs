@@ -25,7 +25,9 @@
 //! - **Reading and writing block.** `rusqlite` is synchronous, so every
 //!   operation runs on `tokio`'s blocking pool rather than stalling the
 //!   reactor. The connection itself is behind a mutex, which serialises
-//!   statements the way a single-connection pool would.
+//!   statements the way a single-connection pool would. The five-second
+//!   busy timeout is requested, not guaranteed: if SQLite refuses it, the
+//!   connection continues with SQLite's default timeout.
 //!
 //! JSON values move to SQLite and back through the declared column type:
 //! `boolean` is stored as `0`/`1` and read back as `true`/`false`, `json`

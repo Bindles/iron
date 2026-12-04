@@ -272,6 +272,7 @@ h1 em { font-style: italic; color: var(--accent); }
 /* ---------- cards ---------- */
 
 .grid.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.grid.promises { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
 .card { min-width: 0; background: var(--bg-2); padding: 30px 26px 26px; position: relative; }
 .card:hover { background: var(--panel); }
 .card .num { font-family: var(--mono); font-size: 11px; color: var(--accent); letter-spacing: 0.1em; }
@@ -356,6 +357,7 @@ h1 em { font-style: italic; color: var(--accent); }
 .principles h3 { margin: 0 0 6px; font-size: 16px; }
 .principles p { margin: 0; color: var(--muted); font-size: 13.8px; line-height: 1.58; }
 .doctrine-link { margin: 26px 0 0; }
+.doctrine-link a + a { margin-left: 18px; }
 .text-link { color: var(--accent-2); text-decoration: none; border-bottom: 1px solid rgba(240, 161, 95, 0.35); font-size: 14.5px; }
 .text-link:hover { border-bottom-color: var(--accent-2); }
 
@@ -447,7 +449,8 @@ h1 em { font-style: italic; color: var(--accent); }
   body { font-size: 16px; }
   .site-header { gap: 14px; padding: 14px 20px; }
   .site-header .btn-small { margin-left: auto; }
-  .grid.cards, .steps, .principles, .edges { grid-template-columns: 1fr; }
+  .grid.cards, .grid.promises, .steps, .principles, .edges { grid-template-columns: 1fr; }
+  .doctrine-link a + a { display: block; margin: 10px 0 0; }
   .metrics { grid-template-columns: 1fr 1fr; row-gap: 22px; }
   .metrics div:nth-child(3) { border-left: 0; padding-left: 0; }
   .hero, .section, .metrics, .cta, .site-footer { width: calc(100% - 40px); }

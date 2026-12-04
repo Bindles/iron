@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const siteDir = fileURLToPath(new URL(".", import.meta.url));
 const root = dirname(siteDir);
+const siteUrl = "https://ironrails-vision-rhkd1q.freebuff.site";
 const outDir = join(siteDir, "public/docs");
 const check = process.argv.includes("--check");
 if (!check) await mkdir(outDir, { recursive: true });
@@ -61,7 +62,7 @@ const docs = [
     kicker: "Documentation · Doctrine · v0.1.0",
     title: "The iron doctrine — iron",
     description:
-      "The ten principles iron optimises for, the costs it accepts, the six-question porting test, the non-goals and what done means.",
+      "The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the theoretical performance model, the security contract, the non-goals and what done means.",
   },
   {
     key: "porting",
@@ -143,6 +144,13 @@ ${toc}
   <title>${escapeHtml(page.title)}</title>
   <meta name="description" content="${escapeHtml(page.description)}">
   <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="${siteUrl}${page.url}">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="${escapeHtml(page.title)}">
+  <meta property="og:description" content="${escapeHtml(page.description)}">
+  <meta property="og:url" content="${siteUrl}${page.url}">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/docs.css">
@@ -160,6 +168,7 @@ ${toc}
     </a>
     <nav aria-label="Sections">
       <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
       <a href="/#works">What works</a>
       <a href="/#architecture">Architecture</a>
       <a href="/#doctrine">Doctrine</a>
