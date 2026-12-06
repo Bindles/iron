@@ -244,9 +244,9 @@ impl SmtpTransport {
     /// Authenticate with `AUTH PLAIN` after `EHLO`.
     ///
     /// The username and password are sent base64-encoded as SMTP requires;
-    /// base64 is encoding, not encryption. Use [`SmtpTransport::starttls`]
-    /// when the server supports it, so the credentials do not cross the
-    /// network in the clear.
+    /// base64 is encoding, not encryption. Use [`SmtpTransport::starttls`] on
+    /// a submission port that upgrades, or [`SmtpTransport::implicit_tls`] on
+    /// port 465, so the credentials do not cross the network in the clear.
     pub fn with_credentials(
         mut self,
         username: impl Into<String>,

@@ -350,6 +350,9 @@ crates) and 4 of 4 prover stages. Mail: 36 → 40 tests; jobs 20 → 21; storage
   for an example that compiles or is `ignore`d for a stated reason on each
   item, and examples are per crate and per entry point, not per item. This is
   unblocked and unstarted: the one criterion left that needs no live server.
+  The shape of the card is mechanical — walk each crate's exported surface,
+  add an example to every item, and run the doc tests the gate already runs —
+  which is why it is a card rather than a design question.
 
 A10, `belongs_to` preloading, was the first card taken from the plan below;
 it is landed and counted in wave E.

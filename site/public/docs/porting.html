@@ -423,7 +423,10 @@ storage engine, not another feature on this one.</li>
 crates is documented and <code>missing_docs</code> is denied, but the criterion asks
 for an example that compiles or is <code>ignore</code>d for a stated reason on each
 item, and examples are per crate and per entry point, not per item. This is
-unblocked and unstarted: the one criterion left that needs no live server.</li>
+unblocked and unstarted: the one criterion left that needs no live server.
+The shape of the card is mechanical — walk each crate&#39;s exported surface,
+add an example to every item, and run the doc tests the gate already runs —
+which is why it is a card rather than a design question.</li>
 </ul>
 <p>A10, <code>belongs_to</code> preloading, was the first card taken from the plan below;
 it is landed and counted in wave E.</p>
