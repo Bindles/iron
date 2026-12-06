@@ -39,7 +39,8 @@ pub fn root() -> PathBuf {
 pub fn build() -> Result<Application> {
     let config = Config::from_env("blog")
         .with_views(root().join("views"))
-        .with_public(root().join("public"));
+        .with_public(root().join("public"))
+        .with_storage_path(root().join("storage"));
     // The checked-in JSON file is the default, not an override: an explicit
     // database in the environment wins.
     let config = if config.sqlite_path.is_none() && config.database_path.is_none() {
@@ -57,6 +58,7 @@ pub fn build_sqlite_in_memory() -> Result<Application> {
         .with_environment(Environment::Test)
         .with_views(root().join("views"))
         .with_public(root().join("public"))
+        .with_storage_path(temporary_storage_root("sqlite"))
         .with_sqlite_database(":memory:");
     build_with(config)
 }
@@ -66,8 +68,22 @@ pub fn build_in_memory(environment: Environment) -> Result<Application> {
     let config = Config::new("blog")
         .with_environment(environment)
         .with_views(root().join("views"))
-        .with_public(root().join("public"));
+        .with_public(root().join("public"))
+        .with_storage_path(temporary_storage_root("memory"));
     build_with(config)
+}
+
+/// A fresh directory for uploaded files, so a test never writes into the
+/// checkout and two runs cannot see each other's blobs.
+///
+/// The path is unused until a request uploads something; `DiskService` creates
+/// it on first use.
+fn temporary_storage_root(label: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    std::env::temp_dir().join(format!("iron-blog-{label}-{}-{nanos}", std::process::id()))
 }
 
 /// Wire routes and migrations into any configuration.

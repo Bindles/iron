@@ -1,6 +1,21 @@
 use iron::prelude::*;
+use iron_storage::{attachments, Blob, DiskService, Service};
 
 use crate::models::{Comment, Post};
+
+/// The attachment name a post's cover is stored under.
+const COVER: &str = "cover";
+/// The attachment's `record_type`: the model's class name, as Rails stores it.
+const RECORD_TYPE: &str = "Post";
+/// The form field the cover arrives on (`form.file_field("cover")`).
+const COVER_FIELD: &str = "post[cover]";
+/// The image types the demo accepts as a cover.
+///
+/// The stored type becomes a `content-type` on the way back out, so an
+/// arbitrary one would let an upload choose how the browser renders it —
+/// `text/html` served from this origin is stored XSS. `image/svg+xml` is out
+/// for the same reason: an SVG is a document that can carry script.
+const COVER_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 pub struct PostsController {
     ctx: Context,
@@ -27,6 +42,14 @@ impl Controller for PostsController {
         }
     }
 
+    /// Any action that is not one of the seven, for the member route.
+    async fn action(&mut self, name: &str) -> Result<Response> {
+        match name {
+            "cover" => self.cover().await,
+            other => Err(self.unimplemented(other)),
+        }
+    }
+
     async fn index(&mut self) -> Result<Response> {
         let posts = Post::query(self.ctx.db())
             .order_desc("created_at")
@@ -41,6 +64,21 @@ impl Controller for PostsController {
         let id = self.ctx.id()?;
         let comments: Vec<Comment> = self.ctx.db().has_many("post_id", id).await?;
         self.ctx.assign_json("comments", &comments)?;
+        // The cover is optional, so the page asks the attachments table: a
+        // post with no row renders without a figure.
+        // The URL comes from the `cover` member route; a controller mounted
+        // with plain `resources` and a cover row would find no helper, which is
+        // why `routes.rs` pins the helper in its own test.
+        let cover = attachments::one(self.ctx.db(), RECORD_TYPE, id, COVER).await?;
+        let cover = match cover {
+            Some(attachment) => json!({
+                "url": self.ctx.routes().path_for("cover_post", id)?,
+                "filename": attachment.filename,
+                "byte_size": attachment.byte_size,
+            }),
+            None => Value::Null,
+        };
+        self.ctx.assign("cover", cover);
         // The comment form is a `form_with(@comment, @comments_path)` builder
         // now, so the page hands it an empty model for the field values.
         self.ctx.assign_json("comment", &Comment::default())?;
@@ -57,6 +95,9 @@ impl Controller for PostsController {
     }
 
     async fn create(&mut self) -> Result<Response> {
+        // Read the upload before the row is written: a cover the demo refuses
+        // must not leave a saved post behind it.
+        let cover = self.cover_upload()?;
         let fields = self.ctx.permit(
             "post",
             &["title", "body", "published", "comments_attributes"],
@@ -99,6 +140,9 @@ impl Controller for PostsController {
             return Err(error);
         }
         let id = post.id.unwrap_or_default();
+        // The row is written before the upload, so a failed upload leaves a
+        // post without a cover rather than a cover without a post.
+        self.store_cover(id, cover).await?;
         self.ctx
             .flash_mut()
             .notice("Post was successfully created.");
@@ -114,6 +158,7 @@ impl Controller for PostsController {
 
     async fn update(&mut self) -> Result<Response> {
         let id = self.ctx.id()?;
+        let cover = self.cover_upload()?;
         let fields = self.ctx.permit(
             "post",
             &["title", "body", "published", "comments_attributes"],
@@ -145,6 +190,7 @@ impl Controller for PostsController {
             }
             return Err(error);
         }
+        self.store_cover(id, cover).await?;
         self.ctx
             .flash_mut()
             .notice("Post was successfully updated.");
@@ -161,12 +207,127 @@ impl Controller for PostsController {
             .delete_all()
             .await?;
         post.destroy(self.ctx.db()).await?;
+        self.discard_cover(id).await;
         self.ctx.flash_mut().notice("Post was deleted.");
         Ok(self.ctx.redirect_to("/posts"))
     }
 }
 
 impl PostsController {
+    /// `get :cover, on: :member` — the stored image's bytes.
+    ///
+    /// The bytes are served by the action rather than linked out of
+    /// `public/`: the object lives in the storage service, and a static URL
+    /// would go around it.
+    async fn cover(&mut self) -> Result<Response> {
+        let id = self.ctx.id()?;
+        let attachment = attachments::one(self.ctx.db(), RECORD_TYPE, id, COVER)
+            .await?
+            .ok_or_else(|| Error::not_found(format!("post {id} has no cover")))?;
+        let bytes = self.storage()?.download(&attachment.key).await?;
+        Ok(Response::bytes(bytes)
+            .with_header("content-type", attachment.content_type)
+            // The type is allow-listed on the way in; `nosniff` is the second
+            // lock on the same door.
+            .with_header("x-content-type-options", "nosniff")
+            .with_header("cache-control", "private, max-age=0"))
+    }
+
+    /// The disk service rooted where the configuration says uploads live.
+    ///
+    /// Building it per call is cheap — it holds a canonical path — and the
+    /// directory, not the value, is what requests share, so two of them cannot
+    /// disagree about where a blob is.
+    fn storage(&self) -> Result<DiskService> {
+        DiskService::new(&self.ctx.config().storage_path)
+    }
+
+    /// Remove the post's cover after the post is gone, best-effort.
+    ///
+    /// The row is already deleted when this runs, so a storage failure is
+    /// logged rather than answered: turning a successful delete into a 500
+    /// would make the client retry a delete that already happened. The row is
+    /// checked first so a post with no cover does no storage work at all —
+    /// building the service would create the directory as a side effect.
+    async fn discard_cover(&self, post_id: i64) {
+        match attachments::one(self.ctx.db(), RECORD_TYPE, post_id, COVER).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return,
+            Err(error) => {
+                self.ctx.logger().error("posts", "destroy", error.message());
+                return;
+            }
+        }
+        let result = match self.storage() {
+            Ok(service) => {
+                attachments::detach(self.ctx.db(), &service, RECORD_TYPE, post_id, COVER)
+                    .await
+                    .map(|_| ())
+            }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            self.ctx.logger().error("posts", "destroy", error.message());
+        }
+    }
+
+    /// Store the form's cover, when it carried one, under this post.
+    ///
+    /// A replacement keeps one row: `attach_one` writes the new bytes, updates
+    /// the row and then deletes the old object, so `has_one_attached` means
+    /// one row even after two uploads.
+    async fn store_cover(&self, post_id: i64, upload: Option<CoverUpload>) -> Result<()> {
+        let Some(upload) = upload else {
+            return Ok(());
+        };
+        let blob = Blob::new(upload.filename, upload.content_type, &upload.bytes);
+        attachments::attach_one(
+            self.ctx.db(),
+            &self.storage()?,
+            RECORD_TYPE,
+            post_id,
+            COVER,
+            &blob,
+            &upload.bytes,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// The uploaded cover, or `None` when the form left the input alone.
+    ///
+    /// A JSON or url-encoded client sends no parts, and that is not an error:
+    /// the cover is optional. `filename=""` — an untouched file input — is
+    /// already no file to `MultipartForm::file`. A type outside
+    /// [`COVER_TYPES`] is a 422: the stored type is served back as a
+    /// `content-type`, so it is not the client's to choose freely.
+    fn cover_upload(&self) -> Result<Option<CoverUpload>> {
+        if !self.ctx.request().is_multipart() {
+            return Ok(None);
+        }
+        let form = self.ctx.multipart()?;
+        let Some(part) = form.file(COVER_FIELD) else {
+            return Ok(None);
+        };
+        let content_type = part
+            .content_type()
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        if !COVER_TYPES
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(&content_type))
+        {
+            return Err(Error::unprocessable(format!(
+                "cover must be a PNG, JPEG, GIF or WebP image, got `{content_type}`"
+            )));
+        }
+        Ok(Some(CoverUpload {
+            filename: part.filename().unwrap_or(COVER).to_string(),
+            content_type,
+            bytes: part.data().to_vec(),
+        }))
+    }
+
     /// The values the form partial reads. The URL is not one of them: the
     /// template names the resource and `form_with_resource` derives the
     /// collection or member action from the model's id.
@@ -187,4 +348,11 @@ impl PostsController {
             .assign("nested_comment", json!({ "author": author, "body": body }));
         self.ctx.assign("errors", json!({}));
     }
+}
+
+/// One uploaded cover, detached from the request body.
+struct CoverUpload {
+    filename: String,
+    content_type: String,
+    bytes: Vec<u8>,
 }

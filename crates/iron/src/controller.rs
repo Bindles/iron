@@ -55,6 +55,7 @@ use crate::error::{Error, Result};
 use crate::flash::Flash;
 use crate::http::{HeaderMap, Method, Request, Response, Status};
 use crate::logging::Logger;
+use crate::multipart::MultipartForm;
 use crate::orm::Database;
 use crate::params::Params;
 use crate::router::RouteTable;
@@ -170,6 +171,9 @@ pub struct Context {
     pub target: Action,
     /// The negotiated response format.
     pub format: Format,
+    /// The parsed multipart body, when the request had one. The dispatcher
+    /// parses it once for `Params` and attaches the same value here.
+    multipart: Option<MultipartForm>,
     state: SharedState,
     routes: Arc<RouteTable>,
     assigns: Assigns,
@@ -195,6 +199,7 @@ impl Context {
             session,
             target,
             format,
+            multipart: None,
             state,
             routes,
             assigns: Assigns::new(),
@@ -585,9 +590,19 @@ impl Context {
     /// The `multipart/form-data` parts of the request body.
     ///
     /// This is where an uploaded file is: params carry the text fields of the
-    /// same form, and a file is bytes rather than a string.
-    pub fn multipart(&self) -> Result<crate::multipart::MultipartForm> {
-        crate::multipart::MultipartForm::from_request(&self.request)
+    /// same form, and a file is bytes rather than a string. The dispatcher has
+    /// already parsed the body, so this reads the form rather than scanning it
+    /// again.
+    pub fn multipart(&self) -> Result<&MultipartForm> {
+        self.multipart
+            .as_ref()
+            .ok_or_else(|| Error::bad_request("expected a multipart/form-data request body"))
+    }
+
+    /// Attach a parsed multipart body. The dispatcher does this before the
+    /// action runs; a test that builds a context by hand can do the same.
+    pub fn attach_multipart(&mut self, form: MultipartForm) {
+        self.multipart = Some(form);
     }
 
     /// One request header, if present.

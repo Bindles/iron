@@ -125,6 +125,19 @@ is kept, so an oversized body stops at the first chunk over the limit. The body
 is still assembled in memory; there is no disk spool. See the not-promised
 list.
 
+### Multipart bodies and `Context::multipart` — additive, one signature change
+
+`MultipartForm` parses `multipart/form-data`; `Params` takes its text parts and
+an upload is read as bytes (`MultipartForm::file`), never as a filename param.
+`Request::is_multipart`, `Context::attach_multipart` and
+`Params::from_request_parts` are additive.
+
+**Source change:** `Context::multipart()` returns `Result<&MultipartForm>`
+rather than `Result<MultipartForm>`. The dispatcher parses the body once and
+attaches the form, so an action reads it instead of causing a second scan of
+the same bytes. Callers that need an owned value clone it; a context built by
+hand (mostly tests) supplies one with `attach_multipart`.
+
 ## Mail
 
 ### `SmtpTransport::with_credentials` — additive
@@ -205,6 +218,16 @@ transaction commits.
 
 **Action:** add `attachments::migration()` to the application's migrations
 before calling the helpers. There is no cross-store transaction.
+
+### `Config::storage_path` — additive
+
+`Config` gained `storage_path` (default `storage`) and
+`Config::with_storage_path`. The framework only *names* the directory: the
+application builds the service (`DiskService::new(&config.storage_path)`), so
+no storage type enters `iron` and the choice between disk, memory and a
+service the application writes stays where Rails keeps
+`config.active_storage.service`. A `Config` struct literal built by hand would
+need the new field; `Config::new`/`from_env` and every builder set it.
 
 ### Checksum — unchanged decision
 

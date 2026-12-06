@@ -21,3 +21,6 @@ Thumbs.db
 
 # A stray FileAdapter snapshot written when a run says "memory".
 /memory
+
+# Uploads the demo blog writes when it runs.
+/examples/blog/storage

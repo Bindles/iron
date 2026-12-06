@@ -9,6 +9,10 @@
   <%- form.text_area("body", @post.body, "Write the post", 10) %>
   <% if @errors.body %><p class="field-error"><%= @errors.body.first %></p><% end %>
 
+  <%- form.label("cover", "Cover image") %>
+  <%- form.file_field("cover", "image/*") %>
+  <p class="hint">Optional. Leaving this empty on an edit keeps the current cover.</p>
+
   <label class="checkbox">
     <%- form.check_box("published") %>
     Publish immediately

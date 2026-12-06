@@ -6,6 +6,13 @@
   <h1><%= @post.title %></h1>
   <div class="prose"><%= @post.body %></div>
 
+  <% if @cover %>
+    <figure class="cover">
+      <img src="<%= @cover.url %>" alt="<%= @cover.filename %>">
+      <figcaption><%= @cover.filename %> · <%= @cover.byte_size %> bytes</figcaption>
+    </figure>
+  <% end %>
+
   <div class="actions">
     <a class="button ghost" href="<%= urls.edit_post %>">Edit</a>
     <form method="post" action="<%= urls.post %>" class="inline">

@@ -43,7 +43,10 @@ use crate::params::Params;
 /// turning into a large allocation of empty `Vec`s.
 pub const MAX_PARTS: usize = 1024;
 
-/// The longest boundary RFC 2046 allows, including the two leading dashes.
+/// The longest boundary parameter RFC 2046 allows, in bytes.
+///
+/// The limit covers the parameter itself, not the `--` that precedes it in the
+/// body, and a longer one is rejected rather than truncated.
 const MAX_BOUNDARY: usize = 70;
 
 /// One part of a multipart form: a text field or a file upload.
@@ -581,7 +584,14 @@ mod tests {
     fn a_content_type_without_a_boundary_is_rejected() {
         let error = MultipartForm::parse("multipart/form-data", b"--X--\r\n").unwrap_err();
         assert_eq!(error.status(), Status::BAD_REQUEST);
-        assert!(error.message().contains("boundary"));
+        // The message is the limit's, not the delimiter's: a body with no
+        // boundary at all would also fail the framing check, so a loose
+        // assertion here would pass with the check deleted.
+        assert!(
+            error.message().contains("has no boundary"),
+            "unexpected message: {}",
+            error.message()
+        );
     }
 
     #[test]
@@ -662,5 +672,13 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.status(), Status::BAD_REQUEST);
+        // Deleting the length check must fail here rather than later: a body
+        // that does not contain the boundary would otherwise answer with the
+        // framing message and pass a status-only assertion.
+        assert!(
+            error.message().contains("longer than 70"),
+            "unexpected message: {}",
+            error.message()
+        );
     }
 }

@@ -140,6 +140,7 @@ name = "blog"
 version = "0.1.0"
 dependencies = [
  "iron",
+ "iron-storage",
  "serde",
  "serde_json",
  "tokio",

@@ -245,11 +245,65 @@ unique-index enforcement and index round-tripping at the `Adapter` seam.
   browser sends for a file input left alone. The gate passed with 754 tests and
   4 of 4 prover stages; the README carries the API and the limit list.
 
-Real attachment adoption in the demo is **not** part of this card: the blog has
-no `iron-storage` dependency and no service in `SharedState`, so storing an
-upload from the post form needs a service-wiring card plus the attachments
-migration. The parser is the piece that had to land first, and it now has an
-end-to-end name for the file (`post[cover]`) that such a card can read.
+Real attachment adoption in the demo was **not** part of this card, and is the
+next one: it needs a storage root in the configuration, the attachments
+migration and a controller path, which is exactly `S6` below. The parser is
+the piece that had to land first, and it gives that card the end-to-end name
+for the file (`post[cover]`).
+
+### Card — the demo's cover upload (done, 760 tests green)
+
+- **S6 · Attachment adoption in the blog** (4, 5) · `config.rs`, the blog's
+  `Cargo.toml`, `migrations.rs`, `lib.rs`, `controllers/posts.rs`, `routes.rs`,
+  both post views, `public/app.css` and the end-to-end suite — a post cover
+  uploaded as `multipart/form-data` now reaches `iron-storage` and is served
+  back.
+
+  The wiring decision is the card's point: `Config` gained `storage_path`
+  (default `storage`, `Config::with_storage_path`) and **nothing else**. A
+  storage service in `SharedState` would have forced either a cyclic
+  dependency (`iron-storage` already depends on `iron`) or a type-erased
+  handle; naming the directory instead lets the application construct
+  `DiskService` per request — cheap, and the directory is the shared state, so
+  two requests cannot disagree about where a blob is. The blog therefore keeps
+  its `iron-storage` dependency rather than the framework gaining one. The
+  cost is named rather than hidden: `DiskService::new` runs
+  `create_dir_all` + `canonicalize` per call, because `SharedState` has no
+  slot for an application's service. Giving it one is its own card (it is the
+  same seam a memory service in tests or an S3 service in production would
+  need), not a change to fold into this one.
+
+  The body is parsed once: `Params::from_request_parts` returns the form it
+  built, the dispatcher attaches it with `Context::attach_multipart`, and
+  `ctx.multipart()` reads that value, so an upload is not scanned for params
+  and then scanned again for its bytes. `Params::from_request` is the same
+  parse with the form dropped, so existing callers are unchanged.
+
+  The path: `form.file_field("cover", "image/*")` makes the form multipart;
+  the controller reads `post[cover]` through `ctx.multipart()` and calls
+  `Blob::new` + `attachments::attach_one` after the post row is written, so a
+  failed upload leaves a post without a cover rather than the reverse. The
+  `cover` member route (`member_route::<PostsController>("posts", "cover",
+  "cover")`, helper `cover_post`) downloads the blob and answers with the
+  stored content type instead of linking the file out of `public/`. `destroy`
+  detaches the cover, and `attachments::migration()` is in the blog's list, so
+  the row schema and its indexes come from the crate.
+
+  Tests, all through `Application::call` with a real multipart body: the
+  upload writes the row and byte-identical bytes under the configured root,
+  the page links the cover, and `GET /posts/:id/cover` serves the same bytes
+  with `image/png`; a replacement writes a new object and deletes the old one
+  while keeping one row; an untouched file input (`filename=""`) writes
+  nothing and the route is a 404; deleting the post removes the row and the
+  object. The form-builder test now pins the multipart encoding.
+
+  One hole was closed before the gate: the stored type is served back as a
+  `content-type`, so a client-chosen type would let an upload be a document
+  that scripts the origin. `COVER_TYPES` allows PNG, JPEG, GIF and WebP (not
+  SVG, which is a document), the check runs before the post row is written so
+  a refused upload leaves nothing behind, and the route also sends
+  `x-content-type-options: nosniff`. That refusal is its own test. Gate: 760
+  tests, 4 of 4 stages.
 
 ### Still open
 

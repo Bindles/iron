@@ -70,6 +70,13 @@ pub struct Config {
     pub views_path: PathBuf,
     /// Root of static files (`public`).
     pub public_path: PathBuf,
+    /// Root for uploaded files (`storage`).
+    ///
+    /// iron names the directory but never opens it: the application hands this
+    /// path to `iron-storage`'s `DiskService`, so which service stores a blob —
+    /// disk, memory, or one the application writes — stays the application's
+    /// choice and not the framework's.
+    pub storage_path: PathBuf,
     /// JSON database file. `None` keeps everything in memory unless
     /// [`Config::sqlite_path`] is set.
     pub database_path: Option<PathBuf>,
@@ -126,6 +133,7 @@ impl Config {
             environment,
             views_path: PathBuf::from("views"),
             public_path: PathBuf::from("public"),
+            storage_path: PathBuf::from("storage"),
             database_path: None,
             sqlite_path: None,
             session_cookie: format!("_iron_{}_session", sanitize_name(&app_name)),
@@ -187,6 +195,12 @@ impl Config {
     /// Use `path` as the static-file root.
     pub fn with_public(mut self, path: impl Into<PathBuf>) -> Config {
         self.public_path = path.into();
+        self
+    }
+
+    /// Use `path` as the root for uploaded files.
+    pub fn with_storage_path(mut self, path: impl Into<PathBuf>) -> Config {
+        self.storage_path = path.into();
         self
     }
 

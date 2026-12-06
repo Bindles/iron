@@ -136,7 +136,7 @@ impl Controller for PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 738 passing — framework, derive, CLI, demo app and prover.</li>
+<li><strong>Tests:</strong> 760 passing — framework, derive, CLI, demo app and prover.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -343,7 +343,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 738 tests
+cargo test  --workspace                       # 760 tests
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -765,6 +765,12 @@ controller type, so routing and dispatch cannot drift apart.</p>
 <td>POST</td>
 <td><code>/posts/:id</code></td>
 <td><code>_method</code> override for forms</td>
+</tr>
+<tr>
+<td><code>cover_post</code></td>
+<td>GET</td>
+<td><code>/posts/:id/cover</code></td>
+<td><code>cover</code> (the demo&#39;s member route)</td>
 </tr>
 </tbody></table></div>
 <p>HTML forms cannot send PATCH, PUT or DELETE, so the POST member route exists
@@ -1676,6 +1682,11 @@ environment); <code>Logger::info</code> prints a message when logging is on.</p>
 <td><code>Config::with_public</code></td>
 </tr>
 <tr>
+<td><code>storage_path</code></td>
+<td><code>storage</code></td>
+<td><code>Config::with_storage_path</code></td>
+</tr>
+<tr>
 <td><code>database_path</code></td>
 <td>none (memory)</td>
 <td><code>IRON_DATABASE</code> (<code>sqlite:path</code> for SQLite), <code>Config::with_database</code></td>
@@ -1795,12 +1806,20 @@ errors re-rendered with a 422, flash messages and redirects;</li>
 <li>CSRF-protected forms, including a raw <code>button_to</code> delete;</li>
 <li>the post form is a <code>form_with ... do |form|</code> builder, so a block helper is
 exercised by the end-to-end suite;</li>
+<li>a cover image uploaded as <code>multipart/form-data</code>, stored through
+<code>iron-storage</code>&#39;s <code>DiskService</code> and served back by the <code>cover</code> member route.
+<code>form.file_field</code> makes the form multipart, <code>Params</code> reads the text parts,
+<code>MultipartForm::file(&quot;post[cover]&quot;)</code> hands the bytes to <code>attach_one</code>, and the
+page links the stored object — so the demo proves the upload path rather
+than a filename. The accepted types are PNG, JPEG, GIF and WebP; the stored
+type is served back as a <code>content-type</code> with <code>nosniff</code>, because a type the
+client chose freely would let one upload be a document that scripts another:</li>
 <li>a layout with <code>content_for</code>, flash and path helpers;</li>
-<li>migrations for posts and comments;</li>
+<li>migrations for posts, comments and iron-storage&#39;s <code>attachments</code> table;</li>
 <li>a JSON-file database by default, and one end-to-end test that runs the
 whole app on SQLite.</li>
 </ul>
-<p>Its 16 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
+<p>Its 28 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 <code>cargo run -p blog</code>, or its tests with <code>cargo test -p blog</code>.</p>
 <hr>
@@ -1819,9 +1838,9 @@ cargo test -p iron-jobs
 cargo test -p iron-cable
 cargo test -p iron-storage
 </code></pre>
-<p>738 tests, including:</p>
+<p>760 tests, including:</p>
 <ul>
-<li><strong>474 unit tests</strong> across params, routing (including shallow nesting,
+<li><strong>490 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
 formats and streaming), the ORM (associations and conditions, nested
 attributes, callbacks, dirty tracking), all three adapters, transactions,
@@ -1830,7 +1849,7 @@ form builder, assets, i18n, sessions, flash, static files (compression,
 ranges, caps and deadlines), inflections and time formatting;</li>
 <li><strong>8 tests</strong> for the code <code>#[derive(Model)]</code> generates
 (<code>crates/iron/tests/derive_model.rs</code>);</li>
-<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations) and <strong>22
+<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations) and <strong>28
 end-to-end tests</strong> through the real pipeline, one running the whole app on
 SQLite;</li>
 <li><strong>60 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, and one that generates a typed

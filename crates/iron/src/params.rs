@@ -25,6 +25,7 @@ use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::error::{Error, Result};
 use crate::http::Request;
+use crate::multipart::MultipartForm;
 
 /// One value in the parameter tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,9 +140,21 @@ impl Params {
     /// [`MultipartForm`](crate::multipart::MultipartForm) instead of landing
     /// here as a filename.
     pub fn from_request(request: &Request) -> Result<Params> {
+        Ok(Params::from_request_parts(request)?.0)
+    }
+
+    /// Parse the params and, for a multipart body, hand back the parsed form
+    /// as well.
+    ///
+    /// The dispatcher uses this so an action that reads the uploads does not
+    /// make the framework scan the body a second time: the form it attaches to
+    /// the [`Context`](crate::Context) is the one this call already built.
+    /// [`from_request`](Params::from_request) is the same parse with the form
+    /// dropped.
+    pub fn from_request_parts(request: &Request) -> Result<(Params, Option<MultipartForm>)> {
         let mut params = Params::parse_query(&request.query_string);
         if request.body.is_empty() {
-            return Ok(params);
+            return Ok((params, None));
         }
         if request.is_json() {
             let value: Json = serde_json::from_slice(&request.body)
@@ -150,12 +163,13 @@ impl Params {
         } else if request.is_multipart() {
             // Multipart is checked before `is_form`, which also accepts it:
             // a multipart body parsed as `key=value` pairs is garbage.
-            let form = crate::multipart::MultipartForm::from_request(request)?;
+            let form = MultipartForm::from_request(request)?;
             params.deep_merge(form.params());
+            return Ok((params, Some(form)));
         } else if request.is_form() {
             params.deep_merge(Params::parse_query(&request.body_string()));
         }
-        Ok(params)
+        Ok((params, None))
     }
 
     fn insert_key(&mut self, key: &str, value: String) {

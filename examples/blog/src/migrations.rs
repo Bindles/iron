@@ -11,6 +11,11 @@ pub fn all() -> Vec<Migration> {
     vec![
         Migration::new("20261203000001", "create_posts", create_posts),
         Migration::new("20261203000002", "create_comments", create_comments),
+        // Doc caches and covers live in iron-storage's attachments table. The
+        // migration ships with the crate rather than being retyped here, so
+        // the row shape and its indexes cannot drift from the helpers that
+        // read it.
+        iron_storage::attachments::migration(),
     ]
 }
 
@@ -40,11 +45,18 @@ mod tests {
     async fn migrations_create_the_expected_schema() {
         let db = Database::memory();
         let applied = Migrator::new(all()).run(&db).await.unwrap();
-        assert_eq!(applied.len(), 2);
+        assert_eq!(applied.len(), 3);
 
         let tables = db.tables().await.unwrap();
         assert!(tables.contains(&"posts".to_string()));
         assert!(tables.contains(&"comments".to_string()));
+        assert!(tables.contains(&"attachments".to_string()));
+
+        // The attachment row names the record, the name and the stored key.
+        let attachments = db.adapter().schema("attachments").await.unwrap().unwrap();
+        for column in ["record_type", "record_id", "name", "key", "filename"] {
+            assert!(attachments.has_column(column), "missing {column}");
+        }
 
         let posts = db.adapter().schema("posts").await.unwrap().unwrap();
         assert!(posts.has_column("title"));

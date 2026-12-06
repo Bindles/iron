@@ -14,6 +14,9 @@ use crate::controllers::{CommentsController, HomeController, PostsController};
 pub fn draw(app: &mut Application) {
     app.routes().root::<HomeController>("index");
     app.routes().resources::<PostsController>("posts");
+    // `get :cover, on: :member` — the stored image, served from the service.
+    app.routes()
+        .member_route::<PostsController>("posts", "cover", "cover");
     app.routes()
         .nested_resources::<CommentsController>("posts", "comments");
 }
@@ -46,6 +49,9 @@ mod tests {
             );
         }
         assert_eq!(table.path_for("post", 3).unwrap(), "/posts/3");
+        // `PostsController::show` links the cover through this helper, so a
+        // missing member route is a 500 on a page rather than a 404 on a route.
+        assert_eq!(table.path_for("cover_post", 3).unwrap(), "/posts/3/cover");
     }
 
     #[test]

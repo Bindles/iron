@@ -221,9 +221,13 @@ async fn the_form_builder_renders_the_field_names_and_the_visible_checkbox() {
     let app = app().await;
     let page = visit(&app, "/posts/new").await;
 
-    assert!(page
-        .html
-        .contains("<form method=\"post\" action=\"/posts\" class=\"stack\">"));
+    // The cover field makes the form multipart, which is the builder's rule:
+    // a file input anywhere in the block sets the encoding.
+    assert!(page.html.contains(
+        "<form method=\"post\" action=\"/posts\" class=\"stack\" enctype=\"multipart/form-data\">"
+    ));
+    assert!(page.html.contains("name=\"post[cover]\""));
+    assert!(page.html.contains("type=\"file\""));
     assert!(page.html.contains("name=\"post[body]\""));
     assert!(page.html.contains("id=\"post_body\""));
     assert!(page.html.contains("<textarea"));
@@ -587,7 +591,7 @@ async fn migrations_are_idempotent_across_boots() {
         .with_views(blog::root().join("views"))
         .with_public(blog::root().join("public"));
     let first = blog::build_with(config.clone()).unwrap();
-    assert_eq!(first.migrate().await.unwrap().len(), 2);
+    assert_eq!(first.migrate().await.unwrap().len(), 3);
     // A second boot against the same database must not re-run them.
     let mut second = blog::build_with(config).unwrap();
     second.set_database(first.database().clone());
@@ -595,4 +599,329 @@ async fn migrations_are_idempotent_across_boots() {
         second.migrate().await.unwrap().is_empty(),
         "the second boot applied nothing"
     );
+}
+
+// ----- covers: the multipart upload path ------------------------------------
+
+/// Submit a multipart form, the way a browser with a file input does.
+///
+/// The CSRF token travels as a text part, which is where `verify_csrf` looks
+/// once the body is multipart, and `_method` travels the same way.
+async fn submit_multipart(
+    app: &Application,
+    path: &str,
+    session: &Session,
+    fields: &[(&str, &str)],
+    file: Option<(&str, &str, &str, &[u8])>,
+) -> Response {
+    let boundary = "iron-test-boundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"authenticity_token\"\r\n\r\n{}\r\n",
+        session.token()
+    );
+    for (name, value) in fields {
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+        ));
+    }
+    let mut bytes = body.into_bytes();
+    if let Some((name, filename, content_type, data)) = file {
+        bytes.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        bytes.extend_from_slice(data);
+        bytes.extend_from_slice(b"\r\n");
+    }
+    bytes.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+
+    app.call(
+        Request::post(path)
+            .header("cookie", format!("{COOKIE}={}", session.cookie))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(bytes),
+    )
+    .await
+}
+
+async fn post_id_by_title(app: &Application, title: &str) -> i64 {
+    blog::models::Post::query(app.database())
+        .where_eq("title", title)
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .expect("the post was saved")
+        .id
+        .expect("the post has an id")
+}
+
+/// Where a row's key lives on disk.
+fn stored_path(app: &Application, key: &str) -> std::path::PathBuf {
+    app.config()
+        .storage_path
+        .join(key.replace('/', std::path::MAIN_SEPARATOR_STR))
+}
+
+#[tokio::test]
+async fn a_post_cover_upload_reaches_the_disk_service() {
+    let app = app().await;
+    let page = visit(&app, "/posts/new").await;
+    let image = b"\x89PNG\r\n\x1a\nbytes no text encoder would keep";
+    let response = submit_multipart(
+        &app,
+        "/posts",
+        &page,
+        &[("post[title]", "With a cover"), ("post[body]", "The body")],
+        Some(("post[cover]", "cover.png", "image/png", image)),
+    )
+    .await;
+    assert_eq!(
+        response.status,
+        Status::FOUND,
+        "creating a post redirected, got: {}",
+        response.body_string()
+    );
+
+    let id = post_id_by_title(&app, "With a cover").await;
+    let attachment = iron_storage::attachments::one(app.database(), "Post", id, "cover")
+        .await
+        .unwrap()
+        .expect("the cover row was written");
+    assert_eq!(attachment.filename, "cover.png");
+    assert_eq!(attachment.content_type, "image/png");
+    assert_eq!(attachment.byte_size as usize, image.len());
+
+    // The bytes are in the configured root, under the key the row names, and
+    // they are byte-for-byte what the form sent.
+    assert_eq!(
+        std::fs::read(stored_path(&app, &attachment.key)).unwrap(),
+        image
+    );
+
+    // The page links the cover and names the file.
+    let show = visit(&app, &format!("/posts/{id}")).await;
+    assert!(show.html.contains(&format!("/posts/{id}/cover")));
+    assert!(show.html.contains("cover.png"));
+
+    // The member route serves the same bytes with the stored type.
+    let served = app.call(Request::get(format!("/posts/{id}/cover"))).await;
+    assert_eq!(served.status, Status::OK);
+    assert_eq!(served.content_type(), Some("image/png"));
+    assert_eq!(
+        served.headers.get("x-content-type-options"),
+        Some("nosniff"),
+        "the served type is not sniffed into something else"
+    );
+    assert_eq!(served.body, image);
+}
+
+#[tokio::test]
+async fn a_cover_can_be_replaced_and_the_old_object_goes() {
+    let app = app().await;
+    let page = visit(&app, "/posts/new").await;
+    submit_multipart(
+        &app,
+        "/posts",
+        &page,
+        &[("post[title]", "Rephotographed"), ("post[body]", "Body")],
+        Some(("post[cover]", "first.png", "image/png", b"first bytes")),
+    )
+    .await;
+    let id = post_id_by_title(&app, "Rephotographed").await;
+    let first = iron_storage::attachments::one(app.database(), "Post", id, "cover")
+        .await
+        .unwrap()
+        .expect("the first cover was written");
+    let first_path = stored_path(&app, &first.key);
+    assert!(first_path.exists(), "the first object was written");
+
+    let edit = visit(&app, &format!("/posts/{id}/edit")).await;
+    let updated = submit_multipart(
+        &app,
+        &format!("/posts/{id}"),
+        &edit,
+        &[
+            ("_method", "patch"),
+            ("post[title]", "Rephotographed"),
+            ("post[body]", "Body"),
+        ],
+        Some(("post[cover]", "second.png", "image/png", b"second bytes")),
+    )
+    .await;
+    assert_eq!(
+        updated.status,
+        Status::FOUND,
+        "updating a post redirected, got: {}",
+        updated.body_string()
+    );
+
+    let second = iron_storage::attachments::one(app.database(), "Post", id, "cover")
+        .await
+        .unwrap()
+        .expect("the cover row survived the update");
+    assert_eq!(second.filename, "second.png");
+    assert_ne!(second.key, first.key, "a replacement is a new object");
+    assert!(!first_path.exists(), "the replaced object was deleted");
+    assert_eq!(
+        std::fs::read(stored_path(&app, &second.key)).unwrap(),
+        b"second bytes"
+    );
+    assert_eq!(
+        iron_storage::attachments::many(app.database(), "Post", id, "cover")
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "has_one_attached keeps one row"
+    );
+}
+
+#[tokio::test]
+async fn an_untouched_file_input_stores_no_cover() {
+    let app = app().await;
+    let page = visit(&app, "/posts/new").await;
+    let response = submit_multipart(
+        &app,
+        "/posts",
+        &page,
+        &[("post[title]", "No cover"), ("post[body]", "Body")],
+        Some(("post[cover]", "", "application/octet-stream", b"")),
+    )
+    .await;
+    assert_eq!(response.status, Status::FOUND, "{}", response.body_string());
+
+    let id = post_id_by_title(&app, "No cover").await;
+    assert!(
+        iron_storage::attachments::one(app.database(), "Post", id, "cover")
+            .await
+            .unwrap()
+            .is_none(),
+        "an empty file input writes nothing"
+    );
+
+    let show = visit(&app, &format!("/posts/{id}")).await;
+    assert!(
+        !show.html.contains(&format!("/posts/{id}/cover")),
+        "a post without a cover renders without the figure"
+    );
+    let served = app.call(Request::get(format!("/posts/{id}/cover"))).await;
+    assert_eq!(served.status, Status::NOT_FOUND, "the route is a 404");
+}
+
+#[tokio::test]
+async fn a_cover_that_is_not_an_image_is_refused_before_the_post_is_saved() {
+    let app = app().await;
+    let page = visit(&app, "/posts/new").await;
+    // The stored content type becomes a response header, so a document type
+    // would let one upload script another page.
+    let response = submit_multipart(
+        &app,
+        "/posts",
+        &page,
+        &[("post[title]", "Scripted"), ("post[body]", "Body")],
+        Some((
+            "post[cover]",
+            "loud.html",
+            "text/html",
+            b"<script>alert(1)</script>",
+        )),
+    )
+    .await;
+    assert_eq!(
+        response.status,
+        Status::UNPROCESSABLE_ENTITY,
+        "a non-image cover is refused: {}",
+        response.body_string()
+    );
+    assert!(
+        blog::models::Post::query(app.database())
+            .where_eq("title", "Scripted")
+            .all()
+            .await
+            .unwrap()
+            .is_empty(),
+        "the refused upload left no post behind"
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_post_without_a_cover_touches_no_storage() {
+    let app = app().await;
+    let page = visit(&app, "/posts/new").await;
+    let created = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &page,
+        "post[title]=Plain&post[body]=Body",
+    )
+    .await;
+    assert_eq!(created.status, Status::FOUND, "{}", created.body_string());
+    let id = post_id_by_title(&app, "Plain").await;
+    assert!(
+        !app.config().storage_path.exists(),
+        "saving a post with no cover creates no storage directory"
+    );
+
+    let show = visit(&app, &format!("/posts/{id}")).await;
+    let deleted = submit(
+        &app,
+        Method::Post,
+        &format!("/posts/{id}"),
+        &show,
+        "_method=delete",
+    )
+    .await;
+    assert_eq!(deleted.status, Status::FOUND, "{}", deleted.body_string());
+    assert!(
+        !app.config().storage_path.exists(),
+        "deleting a post with no cover does no storage work"
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_post_removes_its_cover() {
+    let app = app().await;
+    let page = visit(&app, "/posts/new").await;
+    submit_multipart(
+        &app,
+        "/posts",
+        &page,
+        &[("post[title]", "Short lived"), ("post[body]", "Body")],
+        Some(("post[cover]", "gone.png", "image/png", b"gone soon")),
+    )
+    .await;
+    let id = post_id_by_title(&app, "Short lived").await;
+    let attachment = iron_storage::attachments::one(app.database(), "Post", id, "cover")
+        .await
+        .unwrap()
+        .expect("the cover row was written");
+    let path = stored_path(&app, &attachment.key);
+
+    let show = visit(&app, &format!("/posts/{id}")).await;
+    let deleted = submit(
+        &app,
+        Method::Post,
+        &format!("/posts/{id}"),
+        &show,
+        "_method=delete",
+    )
+    .await;
+    assert_eq!(deleted.status, Status::FOUND, "{}", deleted.body_string());
+
+    assert!(
+        iron_storage::attachments::one(app.database(), "Post", id, "cover")
+            .await
+            .unwrap()
+            .is_none(),
+        "the row went with the post"
+    );
+    assert!(!path.exists(), "the object went with the post");
 }

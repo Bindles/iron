@@ -331,11 +331,60 @@ is still buffered whole. <code>filename=&quot;&quot;</code> reads as no file, wh
 browser sends for a file input left alone. The gate passed with 754 tests and
 4 of 4 prover stages; the README carries the API and the limit list.</li>
 </ul>
-<p>Real attachment adoption in the demo is <strong>not</strong> part of this card: the blog has
-no <code>iron-storage</code> dependency and no service in <code>SharedState</code>, so storing an
-upload from the post form needs a service-wiring card plus the attachments
-migration. The parser is the piece that had to land first, and it now has an
-end-to-end name for the file (<code>post[cover]</code>) that such a card can read.</p>
+<p>Real attachment adoption in the demo was <strong>not</strong> part of this card, and is the
+next one: it needs a storage root in the configuration, the attachments
+migration and a controller path, which is exactly <code>S6</code> below. The parser is
+the piece that had to land first, and it gives that card the end-to-end name
+for the file (<code>post[cover]</code>).</p>
+<h3 id="card--the-demos-cover-upload-done-760-tests-green">Card — the demo&#39;s cover upload (done, 760 tests green)</h3>
+<ul>
+<li><p><strong>S6 · Attachment adoption in the blog</strong> (4, 5) · <code>config.rs</code>, the blog&#39;s
+<code>Cargo.toml</code>, <code>migrations.rs</code>, <code>lib.rs</code>, <code>controllers/posts.rs</code>, <code>routes.rs</code>,
+both post views, <code>public/app.css</code> and the end-to-end suite — a post cover
+uploaded as <code>multipart/form-data</code> now reaches <code>iron-storage</code> and is served
+back.</p>
+<p>The wiring decision is the card&#39;s point: <code>Config</code> gained <code>storage_path</code>
+(default <code>storage</code>, <code>Config::with_storage_path</code>) and <strong>nothing else</strong>. A
+storage service in <code>SharedState</code> would have forced either a cyclic
+dependency (<code>iron-storage</code> already depends on <code>iron</code>) or a type-erased
+handle; naming the directory instead lets the application construct
+<code>DiskService</code> per request — cheap, and the directory is the shared state, so
+two requests cannot disagree about where a blob is. The blog therefore keeps
+its <code>iron-storage</code> dependency rather than the framework gaining one. The
+cost is named rather than hidden: <code>DiskService::new</code> runs
+<code>create_dir_all</code> + <code>canonicalize</code> per call, because <code>SharedState</code> has no
+slot for an application&#39;s service. Giving it one is its own card (it is the
+same seam a memory service in tests or an S3 service in production would
+need), not a change to fold into this one.</p>
+<p>The body is parsed once: <code>Params::from_request_parts</code> returns the form it
+built, the dispatcher attaches it with <code>Context::attach_multipart</code>, and
+<code>ctx.multipart()</code> reads that value, so an upload is not scanned for params
+and then scanned again for its bytes. <code>Params::from_request</code> is the same
+parse with the form dropped, so existing callers are unchanged.</p>
+<p>The path: <code>form.file_field(&quot;cover&quot;, &quot;image/*&quot;)</code> makes the form multipart;
+the controller reads <code>post[cover]</code> through <code>ctx.multipart()</code> and calls
+<code>Blob::new</code> + <code>attachments::attach_one</code> after the post row is written, so a
+failed upload leaves a post without a cover rather than the reverse. The
+<code>cover</code> member route (<code>member_route::&lt;PostsController&gt;(&quot;posts&quot;, &quot;cover&quot;, &quot;cover&quot;)</code>, helper <code>cover_post</code>) downloads the blob and answers with the
+stored content type instead of linking the file out of <code>public/</code>. <code>destroy</code>
+detaches the cover, and <code>attachments::migration()</code> is in the blog&#39;s list, so
+the row schema and its indexes come from the crate.</p>
+<p>Tests, all through <code>Application::call</code> with a real multipart body: the
+upload writes the row and byte-identical bytes under the configured root,
+the page links the cover, and <code>GET /posts/:id/cover</code> serves the same bytes
+with <code>image/png</code>; a replacement writes a new object and deletes the old one
+while keeping one row; an untouched file input (<code>filename=&quot;&quot;</code>) writes
+nothing and the route is a 404; deleting the post removes the row and the
+object. The form-builder test now pins the multipart encoding.</p>
+<p>One hole was closed before the gate: the stored type is served back as a
+<code>content-type</code>, so a client-chosen type would let an upload be a document
+that scripts the origin. <code>COVER_TYPES</code> allows PNG, JPEG, GIF and WebP (not
+SVG, which is a document), the check runs before the post row is written so
+a refused upload leaves nothing behind, and the route also sends
+<code>x-content-type-options: nosniff</code>. That refusal is its own test. Gate: 760
+tests, 4 of 4 stages.</p>
+</li>
+</ul>
 <h3 id="still-open">Still open</h3>
 <ul>
 <li><strong>A6 · Adapters: Postgres, MySQL</strong> (1) — needs a live server to verify,

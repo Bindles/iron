@@ -557,7 +557,9 @@ async fn handle_request_inner(
         return server::to_response(response);
     }
 
-    let mut params = match Params::from_request(&request) {
+    // One parse of the body, for both the params and the action: a multipart
+    // form is handed to the context below rather than read a second time.
+    let (mut params, multipart) = match Params::from_request_parts(&request) {
         Ok(params) => params,
         Err(error) => {
             state.logger.started(&request);
@@ -601,7 +603,7 @@ async fn handle_request_inner(
     state.logger.parameters(&params);
 
     let session = state.sessions.load(&request);
-    let context = Context::new(
+    let mut context = Context::new(
         request,
         params,
         session,
@@ -609,6 +611,9 @@ async fn handle_request_inner(
         table,
         Action::new(controller, action),
     );
+    if let Some(form) = multipart {
+        context.attach_multipart(form);
+    }
 
     let response = match handler(context).await {
         Ok(response) => response,

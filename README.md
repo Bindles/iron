@@ -44,7 +44,7 @@ impl Controller for PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 738 passing — framework, derive, CLI, demo app and prover.
+- **Tests:** 760 passing — framework, derive, CLI, demo app and prover.
 - **License:** MIT.
 
 ---
@@ -218,7 +218,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 738 tests
+cargo test  --workspace                       # 760 tests
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -650,6 +650,7 @@ pub fn draw(app: &mut Application) {
 | — | PATCH/PUT | `/posts/:id` | `update` |
 | — | DELETE | `/posts/:id` | `destroy` |
 | — | POST | `/posts/:id` | `_method` override for forms |
+| `cover_post` | GET | `/posts/:id/cover` | `cover` (the demo's member route) |
 
 HTML forms cannot send PATCH, PUT or DELETE, so the POST member route exists
 for `_method`; a route whose method is not overridden reaches `update`. A
@@ -1546,6 +1547,7 @@ environment); `Logger::info` prints a message when logging is on.
 | `environment` | development | `IRON_ENV` or `RAILS_ENV` |
 | `views_path` | `views` | `IRON_VIEWS`, `Config::with_views` |
 | `public_path` | `public` | `Config::with_public` |
+| `storage_path` | `storage` | `Config::with_storage_path` |
 | `database_path` | none (memory) | `IRON_DATABASE` (`sqlite:path` for SQLite), `Config::with_database` |
 | `session_cookie` | `_iron_<app>_session` | `Config` field |
 | `session_max_age` | 14 days | `Config` field |
@@ -1631,12 +1633,20 @@ test:
 - CSRF-protected forms, including a raw `button_to` delete;
 - the post form is a `form_with ... do |form|` builder, so a block helper is
   exercised by the end-to-end suite;
+- a cover image uploaded as `multipart/form-data`, stored through
+  `iron-storage`'s `DiskService` and served back by the `cover` member route.
+  `form.file_field` makes the form multipart, `Params` reads the text parts,
+  `MultipartForm::file("post[cover]")` hands the bytes to `attach_one`, and the
+  page links the stored object — so the demo proves the upload path rather
+  than a filename. The accepted types are PNG, JPEG, GIF and WebP; the stored
+  type is served back as a `content-type` with `nosniff`, because a type the
+  client chose freely would let one upload be a document that scripts another:
 - a layout with `content_for`, flash and path helpers;
-- migrations for posts and comments;
+- migrations for posts, comments and iron-storage's `attachments` table;
 - a JSON-file database by default, and one end-to-end test that runs the
   whole app on SQLite.
 
-Its 16 end-to-end tests drive `Application::call`: routing → params → CSRF →
+Its 28 end-to-end tests drive `Application::call`: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 `cargo run -p blog`, or its tests with `cargo test -p blog`.
 
@@ -1660,9 +1670,9 @@ cargo test -p iron-cable
 cargo test -p iron-storage
 ```
 
-738 tests, including:
+760 tests, including:
 
-- **474 unit tests** across params, routing (including shallow nesting,
+- **490 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all three adapters, transactions,
@@ -1671,7 +1681,7 @@ cargo test -p iron-storage
   ranges, caps and deadlines), inflections and time formatting;
 - **8 tests** for the code `#[derive(Model)]` generates
   (`crates/iron/tests/derive_model.rs`);
-- **8 unit tests** inside the demo app (models, routes, migrations) and **22
+- **8 unit tests** inside the demo app (models, routes, migrations) and **28
   end-to-end tests** through the real pipeline, one running the whole app on
   SQLite;
 - **60 CLI tests**, one of which generates a project with `new` + `generate
