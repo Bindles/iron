@@ -6,9 +6,10 @@ read the changed code and tests, ran the gate and reported findings without
 editing files. It is a code review, **not a security audit** — the
 not-promised list's "A security audit" entry still stands.
 
-Six rounds have been run: three on the Stage 1/Stage 3 tree and three on the
-Stage 4–7 wave. This file records the rounds that have reported, not a review
-that has not happened.
+Nine rounds have been run: three on the Stage 1/Stage 3 tree, three on the
+Stage 4–7 wave, and three on the final pass that closed stage 5's implicit TLS
+gap and criterion 3. This file records the rounds that have reported, not a
+review that has not happened.
 
 ## Round 1 — Stage 3, first pass
 
@@ -69,7 +70,7 @@ The findings were evidence and 1.0-honesty problems:
 | The HEAD/404 regression test compared HEAD with HEAD, so it would pass with the bug still present. | `the_in_process_and_socket_paths_agree` now also asserts the in-process HEAD length is non-zero and equals GET's page length adjusted by the method name; the type matches GET. |
 | The mail-boundary test would pass with the salt helper deleted. | `choose_boundary` is a free function tested with a chosen digest and bodies containing the unsalted and first salted delimiters; `a_boundary_is_salted_until_no_body_contains_it` requires two salts. |
 | The range-boundary collision had no test. | `range_boundary` is a free function; `a_range_boundary_is_salted_when_the_file_contains_it` requires two salts. |
-| `PORTING.md` claimed six of seven criteria; criterion 1 also asks for a per-item example. | The status is four of seven: criterion 1 partial, criterion 3 partial after re-checking which tests use a separate process, and criterion 2 blocked. |
+| `PORTING.md` claimed six of seven criteria; criterion 1 also asks for a per-item example. | The status was four of seven at that round: criterion 1 partial, criterion 3 partial after re-checking which tests use a separate process, and criterion 2 blocked. Criterion 3 is met as of the final pass. |
 | `AUDIT.md` said six rounds had run when four were recorded. | The intro records the rounds that have reported; this section is round 5. |
 
 The quality observation was closed too: an unbroken ASCII token longer than
@@ -123,6 +124,19 @@ writing are:
   measures five workloads and the README quotes them as measurements; there is
   no comparative claim and no CI threshold. `iron dev` now exists and is
   documented in [`UPGRADING.md`](UPGRADING.md).
+
+## Rounds 7–9 — the final pass
+
+The last three rounds read the tree that closed stage 5's implicit TLS gap and
+criterion 3. The first found three false public claims: the layer-5 count was
+stated as 112 where the four crates add to 113, the hand-written landing page
+still listed implicit TLS as missing, and the README roadmap said the plan was
+landed through Stage 7 where PORTING said five of seven. All three were fixed
+and the generated pages regenerated. The second found one stale public doc
+sentence — `with_credentials` pointed a port-465 reader at `starttls()`, which
+clears implicit mode — and it now names both modes. The third found no product
+bug and confirmed the tree at five of seven: criterion 1 (per-item doc
+examples) unstarted and named, criterion 2 blocked by the machine.
 
 ## What the review did not find
 
