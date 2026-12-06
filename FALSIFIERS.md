@@ -117,14 +117,15 @@ backend, or an adapter-only behaviour leaks into the core.
 **Evidence.** `orm::Adapter` is the only storage seam; `Database` holds an
 `Arc<dyn Adapter>`; `sqlite::tests::both_adapters_agree_on_the_query_script`
 runs the same script on memory and SQLite and compares the answers,
-`tests/postgres.rs` runs it on memory, the JSON file, SQLite and PostgreSQL,
-and `like_folds_all_of_unicode_like_the_other_adapters` does the same for
-`LIKE`.
+`tests/postgres.rs` and `tests/mysql.rs` each compare their server with
+memory, the JSON file and SQLite, and
+`like_folds_all_of_unicode_like_the_other_adapters` does the same for `LIKE`.
 
-**Status.** Tested on four adapters: memory, JSON file, SQLite and PostgreSQL.
-The PostgreSQL test is `#[ignore]`d by default because it needs a live server;
-set `IRON_POSTGRES_URL` and run it with `--ignored`. MySQL is the remaining
-card; criterion 2's network database is PostgreSQL, which runs.
+**Status.** Tested on five adapters: memory, JSON file, SQLite, PostgreSQL and
+MySQL/MariaDB. The PostgreSQL and MySQL tests are `#[ignore]`d by default
+because they need live servers; set `IRON_POSTGRES_URL` or `IRON_MYSQL_URL`
+and run them with `--ignored`. Both network databases run; no adapter card is
+open.
 
 ## P7 — A limitation is named where it is caused
 

@@ -200,7 +200,7 @@ reinterpreted in a pull request description.</p>
 <li><strong>More code in controllers.</strong> A Rails controller gets <code>@post</code> from a
 <code>before_action</code> for free. Here a filter is a <code>match</code> arm and a validation is
 a line. That is not an accident; it is the readability we are buying.</li>
-<li><strong>Fewer features.</strong> No MySQL adapter, no database-level constraints, no
+<li><strong>Fewer features.</strong> No database-level constraints, no
 arbitrary query language. Mail, jobs, websockets and uploads live in their
 own crates: no broker persistence and no broker-backed cable; a <code>FileBus</code>
 crosses OS processes on one host. Mail has STARTTLS, implicit TLS and AUTH. The list is in
@@ -431,7 +431,7 @@ important decision from a string, a filename or a registry at runtime.</p>
 engine, one error type. A second way to do the same thing is a design failure,
 not a convenience.</p>
 <p><strong>In the code.</strong> <code>resources</code> is the only RESTful route generator;
-<code>nested_resources</code> composes it. Storage is one <code>Adapter</code> trait with four
+<code>nested_resources</code> composes it. Storage is one <code>Adapter</code> trait with five
 implementations, and nothing above the trait knows which one is loaded.
 Sessions are server-side only. Templates have one syntax. Errors are
 <code>Result&lt;T, Error&gt;</code> everywhere; there is no exception path beside it.</p>
@@ -457,8 +457,8 @@ embarrassment to hide.</p>
 <p><strong>In the code.</strong> The README states that transactions are snapshots that
 serialise writers, not MVCC. It states that SQLite is stricter about <code>NOT NULL</code>
 than the JSON adapters. It states that a <code>has_one</code> reads the first row rather
-than enforcing uniqueness. It states that MySQL and database-level
-constraints do not exist, and that mail, jobs, websockets and uploads are
+than enforcing uniqueness. It states that database-level constraints and
+MVCC do not exist, and that mail, jobs, websockets and uploads are
 separate crates with no broker and no built-in upload
 endpoint. Module
 docs repeat the limitation next to the code that causes it, not in a separate
@@ -799,7 +799,7 @@ changes.</p>
 <tr>
 <td>P6</td>
 <td><strong>Storage is behind one <code>Adapter</code> contract.</strong> The framework does not branch on which adapter is loaded.</td>
-<td><code>Adapter</code> is the only storage seam; the same contract test runs against memory, the JSON file, SQLite and PostgreSQL and compares answers; <code>Database</code> holds an adapter, not a concrete backend.</td>
+<td><code>Adapter</code> is the only storage seam; the same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL and compares answers; <code>Database</code> holds an adapter, not a concrete backend.</td>
 <td>The contract is the intersection of the adapters&#39; capabilities; there is no backend-only feature and no adapter-specific shortcut above the seam.</td>
 <td>Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core.</td>
 </tr>
@@ -813,7 +813,7 @@ changes.</p>
 <tr>
 <td>P8</td>
 <td><strong>Tests and the prover are evidence, not decoration.</strong> A test can fail; a skipped prover stage is reported as skipped.</td>
-<td>766 tests and 1,062 doc examples across the workspace; the adapter contract test; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
+<td>766 tests and 1,068 doc examples across the workspace; the five-adapter contract tests; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
 <td>The suite is slower and integration-heavy; a feature without a failing test is conspicuous.</td>
 <td>A test still passes when its behaviour is deleted, or a skipped stage is reported as proved.</td>
 </tr>
@@ -1052,9 +1052,9 @@ the action still runs exactly once.</li>
 <code>Migration::reversible</code> or a forward-only migration.</li>
 <li><strong>A lazy relation — no.</strong> It moves the query away from the call site. The
 explicit builder is the shape.</li>
-<li><strong>MySQL adapter — card, blocked.</strong> PostgreSQL is landed behind the same
-contract and proven against a live server; MySQL needs its own driver and
-server, so it is not designed away.</li>
+<li><strong>MySQL adapter — landed.</strong> PostgreSQL and MySQL are behind the same
+contract and each is proven against a live server; the remaining database
+item is D1, the documented snapshot-transaction limit.</li>
 </ul>
 <h2 id="the-performance-model">The performance model</h2>
 <p>This section exists because &quot;faster&quot; is the easiest lie in software. It is a

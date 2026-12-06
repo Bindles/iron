@@ -59,7 +59,7 @@ above axum and tokio.
 > iron brings Rails' shape to Rust: `resources` routing, controllers with
 > filters, an ActiveRecord-shaped ORM, timestamped migrations and ERB-style
 > views on tokio and axum. The conventions live in types and file layout, not
-> in runtime lookup. 0.1.0, 766 tests and 1,062 doc examples, four database adapters, four in-process
+> in runtime lookup. 0.1.0, 766 tests and 1,068 doc examples, five database adapters, four in-process
 > layer-5 crates, and an accurate list of what is missing.
 
 ### 100 words
@@ -71,7 +71,7 @@ above axum and tokio.
 > with layouts, partials and form helpers. The design constraint is that the
 > convention must be visible from the call site: a route registers its
 > controller type, an association names its target type, and `save` does not
-> validate behind your back. 766 tests and 1,062 doc examples, four database adapters, no
+> validate behind your back. 766 tests and 1,068 doc examples, five database adapters, no
 > `method_missing`, and a README that lists exactly what is not implemented.
 > MIT.
 
@@ -134,7 +134,7 @@ explicit call, and see what survives.
 ### The honest counter-narrative
 
 The project is not finished, and the gaps are not a secret. The README has a
-"Not implemented" section that names MySQL, database-level constraints,
+"Not implemented" section that names database-level constraints,
 MVCC, the rest of the query language, streaming uploads and brokers, and
 benchmarks. That section is part of the pitch, not an apology: a limitation
 read before adoption is a decision, and a limitation discovered in production
@@ -204,8 +204,8 @@ caveat is part of the proof.
 |---|---|---|
 | `resources::<PostsController>("posts")` expands to the RESTful route set, four helpers and the view directory | The convention is real and typed | It is one route DSL, not all of Rails' routing. |
 | `save` does not validate; the controller calls `validate` | The explicitness rule is enforced in code | More controller lines than Rails. |
-| 766 tests and 1,062 doc examples across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no security audit exists. |
-| The same adapter contract test runs against memory, the JSON file, SQLite and PostgreSQL | Storage is behind one seam | The contract is the intersection of the adapters, not every database feature. |
+| 766 tests and 1,068 doc examples across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no security audit exists. |
+| The same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL | Storage is behind one seam | The contract is the intersection of the adapters, not every database feature. |
 | The blog demo runs on JSON, memory or SQLite | The framework can build an application | It is a demo, not a production app. |
 | Migrations are reversible or refuse to guess an inverse | The schema story is honest | No `change` magic, no schema diff generator. |
 | `rust-anything prove .` reports a skipped stage as skipped | Evidence is explicit | It is a workspace prover, not a formal verification tool. |
@@ -217,8 +217,8 @@ caveat is part of the proof.
 
 - **0.1.0** — the version.
 - **766** — tests passing at the time of writing.
-- **1,062** — doc examples passing, across every public library item.
-- **4** — storage adapters: memory, JSON file, SQLite and PostgreSQL.
+- **1,068** — doc examples passing, across every public library item.
+- **5** — storage adapters: memory, JSON file, SQLite, PostgreSQL and MySQL.
 - **10** — doctrine principles.
 - **0** — `method_missing`.
 - **6** — questions in the porting test.
@@ -227,7 +227,7 @@ caveat is part of the proof.
 - **8 MiB** — the request-body limit.
 - **MIT** — the license.
 
-Do not turn those into a scorecard. "766 tests and 1,062 doc examples" is evidence of a working
+Do not turn those into a scorecard. "766 tests and 1,068 doc examples" is evidence of a working
 suite, not evidence of correctness. "4 adapters" is a seam, not a benchmark.
 
 ### The numbers we cannot use
@@ -257,8 +257,8 @@ If a number is needed, the benchmark is the first deliverable.
 2. **Proof.** The skeleton is held by types, tests and a doctrine, not by a
    runtime that guesses. `resources` knows its controller; `save` does not
    validate; a query runs when awaited.
-3. **Honesty.** The edges are named before they are hit: no MySQL, no
-   database-level constraints, no MVCC, no benchmark claim. The README's
+3. **Honesty.** The edges are named before they are hit: no database-level
+   constraints, no MVCC, no benchmark claim. The README's
    "Not implemented" is a feature.
 
 ### Taglines
@@ -304,7 +304,7 @@ optional copy, not a deployment.
 
 > A Rails-shaped web framework in Rust, on tokio and axum: resource routing,
 > controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views,
-> with the conventions in the type system. 0.1.0, 766 tests and 1,062 doc examples, four storage
+> with the conventions in the type system. 0.1.0, 766 tests and 1,068 doc examples, five storage
 > adapters, and an accurate list of what is not implemented. MIT.
 
 ### Topics
@@ -350,8 +350,8 @@ trade-offs
 > - Controllers: filters, strong parameters, flash, sessions, CSRF,
 >   `rescue_from`, and one action-error-to-response edge.
 > - ORM: `#[derive(Model)]`, chainable queries, timestamps, associations,
->   eager loading, callbacks, validations, and four adapters (memory, JSON
-> file, SQLite and PostgreSQL).
+>   eager loading, callbacks, validations, and five adapters (memory, JSON
+> file, SQLite, PostgreSQL and MySQL).
 > - Migrations: schema builder, reversible migrations, rollback and status.
 > - Views: an ERB subset with layouts, partials, `content_for`, filters,
 >   helper blocks and `form_with`, the form builder, assets and i18n.
@@ -363,12 +363,12 @@ trade-offs
 > - Prover: `rust-anything prove` reports evidence per stage and marks a
 >   skipped stage as skipped.
 >
-> **Not in this release:** MySQL, MVCC, database-level constraints,
+> **Not in this release:** MVCC, database-level constraints,
 > the rest of the query language, streaming uploads, a broker-backed cable,
 > a built-in upload endpoint, and benchmarks. The README's
 > "Not implemented" section is the complete list.
 >
-> 766 tests and 1,062 doc examples. MIT. No performance claim.
+> 766 tests and 1,068 doc examples. MIT. No performance claim.
 
 ---
 
@@ -390,7 +390,7 @@ views on tokio and axum.
 ORM, timestamped migrations, ERB-style views, sessions, flash and CSRF —
 conventions Rails taught us, rebuilt where the compiler can hold them.
 
-**Hero note:** 766 tests and 1,062 doc examples across the framework, CLI, demo app and prover. On
+**Hero note:** 766 tests and 1,068 doc examples across the framework, CLI, demo app and prover. On
 tokio and axum. No hidden magic.
 
 **Primary CTA:** See what works. **Secondary CTA:** Read the doctrine.
@@ -402,11 +402,11 @@ promise ledger.
 hierarchy, a promise ledger, the porting test, and a theoretical performance
 model.
 
-**Edges section:** What is not here, said plainly. MySQL, database-level
+**Edges section:** What is not here, said plainly. Database-level
 constraints, MVCC, the rest of the query language, streaming uploads, brokers,
 Redis, in-place hot swapping, benchmarks.
 
-**Final CTA:** Read the code. Argue with the doctrine. MIT, 766 tests and 1,062 doc examples, a demo
+**Final CTA:** Read the code. Argue with the doctrine. MIT, 766 tests and 1,068 doc examples, a demo
 blog that runs on JSON, memory or SQLite.
 
 ### Docs pages
@@ -521,11 +521,10 @@ delay T-0.**
 > doctrine document argues those trade-offs explicitly, including the promise
 > ledger and a theoretical performance model with no numbers.
 >
-> Status: 0.1.0, 766 tests and 1,062 doc examples, four database adapters (memory, JSON file,
-> SQLite and PostgreSQL), a demo blog that runs on all of them, and four in-process layer-5
-> crates (mail, jobs, cable, storage). No MySQL, no database-level
-> constraints, no MVCC, no streaming uploads, no broker or Redis, no
-> benchmark claims. The README's "Not implemented" section is accurate.
+> Status: 0.1.0, 766 tests and 1,068 doc examples, five database adapters (memory, JSON file,
+> SQLite, PostgreSQL and MySQL), a demo blog that runs on JSON, memory or SQLite, and four in-process layer-5
+> crates (mail, jobs, cable, storage). No database-level constraints, no MVCC,
+> no streaming uploads, no broker or Redis, no benchmark claims. The README's "Not implemented" section is accurate.
 >
 > Repo: https://github.com/bindles/iron
 > Doctrine: https://github.com/bindles/iron/blob/main/DOCTRINE.md
@@ -569,11 +568,11 @@ after submitting.
 > CLI with a typed console, four in-process layer-5 crates, and a prover that
 > reports skipped stages as skipped.
 >
-> What is not: MySQL, database-level constraints, MVCC, streaming
+> What is not: database-level constraints, MVCC, streaming
 > uploads, a broker-backed cable, a built-in upload endpoint,
 > benchmark claims.
 >
-> 766 tests and 1,062 doc examples; the demo blog is an end-to-end test and runs on JSON, memory or
+> 766 tests and 1,068 doc examples; the demo blog is an end-to-end test and runs on JSON, memory or
 > SQLite. MIT.
 >
 > The source is public: https://github.com/bindles/iron (canonical
@@ -642,7 +641,7 @@ comparison. A demand that Rails maintainers respond.
 > Author here. The short version: resource routing, controllers, an
 > ActiveRecord-shaped ORM, migrations and ERB-style views on axum/tokio, with
 > conventions pushed into types and file layout rather than runtime lookup.
-> 0.1.0, MIT, 766 tests and 1,062 doc examples, four database adapters.
+> 0.1.0, MIT, 766 tests and 1,068 doc examples, five database adapters.
 >
 > The two design decisions most worth arguing with:
 >
@@ -651,8 +650,8 @@ comparison. A demand that Rails maintainers respond.
 > 2. `save` does not validate. Validation is a method the controller calls, so
 >    a rejected write is a line you can point at.
 >
-> The README lists what is missing (MySQL, database-level constraints,
-> MVCC, streaming uploads, brokers) rather than implying it exists. There is
+> The README lists what is missing (database-level constraints, MVCC,
+> streaming uploads, brokers) rather than implying it exists. There is
 > a small machine-dependent benchmark suite and no speed claim.
 
 **What not to add:** A title with "Show", "blazing" or "Rails killer". A first
@@ -664,7 +663,7 @@ comment that is only a link.
 > **Repo:** https://github.com/bindles/iron
 > **One line:** Resource routing, controllers, an ActiveRecord-shaped ORM,
 > migrations and ERB-style views, with the conventions in the type system;
-> 766 tests and 1,062 doc examples and an honest list of what is not implemented.
+> 766 tests and 1,068 doc examples and an honest list of what is not implemented.
 > **License:** MIT
 
 Use the current issue's submission form. Do not submit the same project every
@@ -685,7 +684,7 @@ week.
 > promise ledger with evidence and falsifiers, a six-question porting test, and
 > a theoretical performance model. It is deliberately explicit about the
 > costs: `save` does not validate, transactions are snapshots, there is no
-> MySQL adapter, and only a machine-dependent benchmark suite.
+> database-level constraints, and only a machine-dependent benchmark suite.
 >
 > I would welcome design critique, especially of the transaction model and the
 > template engine's expression language. Bug reports with a failing test are
@@ -723,7 +722,7 @@ same text; do not use automated scheduling.
 
 > Rails' shape, checked by Rust. A resource route that knows its controller, a
 > `save` that does not validate behind your back, one adapter seam, and a
-> README that says what is missing. 0.1.0, 766 tests and 1,062 doc examples, no benchmark claims.
+> README that says what is missing. 0.1.0, 766 tests and 1,068 doc examples, no benchmark claims.
 > https://github.com/bindles/iron
 
 **LinkedIn:**
@@ -763,7 +762,7 @@ adapter, and they were a deliberate trade to get one tested contract instead
 of three divergent `BEGIN` implementations. A real SQL transaction is a task
 card.
 
-**"0.1.0 and no MySQL. Why announce it?"**
+**"0.1.0 and no database-level constraints. Why announce it?"**
 Because the design is the thing worth critique, and it is easier to critique
 now than after six more subsystems depend on it. The limitations are listed
 before anyone hits them.
@@ -911,7 +910,7 @@ falsifier is the most useful kind of issue.
 - [x] `github.com/bindles/iron` exists (canonical `Bindles/iron`); the README
       and site links resolve.
 - [ ] The vision site is published and loads.
-- [ ] The site copy and the README agree on 0.1.0, 766 tests and 1,062 doc examples, four adapters
+- [ ] The site copy and the README agree on 0.1.0, 766 tests and 1,068 doc examples, five adapters
       and the "not implemented" list.
 - [ ] `cargo test --workspace` and `cargo run -p rust-anything -- prove .`
       pass on a clean checkout.
@@ -955,8 +954,8 @@ something; ignore what only flatters the project.
   falsifier.
 - **A porting report** — someone tries a small real application and says where
   the shape hurt.
-- **A volunteer card** — someone offers a MySQL server where the adapter
-  contract tests can run.
+- **A volunteer card** — someone runs the live PostgreSQL or MySQL contract
+  tests against another server version and reports what differs.
 - **A docs fix** — someone finds a limitation that was not named.
 
 ### Vanity indicators

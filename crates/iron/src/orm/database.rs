@@ -5,15 +5,16 @@
 
 use std::sync::Arc;
 
-use super::{file, memory, postgres, sqlite, Adapter, Migration, Migrator, Model, Query};
+use super::{file, memory, mysql, postgres, sqlite, Adapter, Migration, Migrator, Model, Query};
 use crate::error::Result;
 
 /// A database handle. Cheap to clone; the adapter is shared.
 ///
-/// Four adapters ship: [`Database::memory`], [`Database::file`],
-/// [`Database::sqlite`] and [`Database::postgres`]. They are interchangeable
-/// because every operation is expressed through [`Adapter`], including
-/// [`Database::transaction`] and [`Database::preload`].
+/// Five adapters ship: [`Database::memory`], [`Database::file`],
+/// [`Database::sqlite`], [`Database::postgres`] and [`Database::mysql`]. They
+/// are interchangeable because every operation is expressed through
+/// [`Adapter`], including [`Database::transaction`] and
+/// [`Database::preload`].
 ///
 /// ```
 /// # use iron::orm::{Adapter, Database};
@@ -151,6 +152,27 @@ impl Database {
     pub async fn postgres(url: impl AsRef<str>) -> Result<Database> {
         Ok(Database::from_adapter(Arc::new(
             postgres::PostgresAdapter::connect(url.as_ref()).await?,
+        )))
+    }
+
+    /// A MySQL or MariaDB database, from a MySQL URL.
+    ///
+    /// The connection is opened once and shared by every clone of this
+    /// handle. TLS is not negotiated by this adapter; put the server behind a
+    /// tunnel, or a proxy that terminates TLS, when the network is not
+    /// trusted.
+    ///
+    /// ```no_run
+    /// # use iron::orm::Database;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::mysql("mysql://root@127.0.0.1:3306/blog").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn mysql(url: impl AsRef<str>) -> Result<Database> {
+        Ok(Database::from_adapter(Arc::new(
+            mysql::MysqlAdapter::connect(url.as_ref()).await?,
         )))
     }
 

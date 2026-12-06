@@ -44,7 +44,7 @@ impl Controller for PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 1,828 passing — 766 tests and 1,062 doc examples, across the framework, derive, CLI, demo app, prover and every public library item.
+- **Tests:** 1,834 passing — 766 tests and 1,068 doc examples, across the framework, derive, CLI, demo app, prover and every public library item.
 - **License:** MIT.
 
 ---
@@ -95,7 +95,8 @@ A convention layer for Rust web applications. It gives you:
   handled by one pipeline.
 - **An ActiveRecord-shaped ORM**: `#[derive(Model)]`, chainable queries, `save`
   with timestamps, associations, eager loading, callbacks and validations, on
-  four interchangeable adapters: memory, JSON file, SQLite and PostgreSQL.
+  five adapters behind one `Adapter` contract: memory, JSON file, SQLite,
+  PostgreSQL and MySQL.
 - **Migrations** with schema building, reversible migrations, rollback and
   status.
 - **An ERB subset** with layouts, partials, `content_for`, form helpers and a
@@ -182,7 +183,7 @@ not-promised list and the full falsifiers, are in
 | P3 | A query executes when it is awaited. | The query builder has explicit `all`, `first` and `count` execution points. | Constructing or dropping a query runs SQL. |
 | P4 | Action errors become HTTP responses at one dispatch edge. | `dispatch` maps an action's `Err` through `rescue_from` or the error page; actions use `?`. | An action error escapes dispatch as a panic or an unformatted body. |
 | P5 | The listed defaults are the safe ones. | CSRF verification, escaped output, bound SQL, `HttpOnly`/`SameSite` cookies and refused static path escapes. | A default in that list is unsafe, or an escape hatch silently disables one. |
-| P6 | Storage is behind one `Adapter` contract. | The same contract test runs against memory, the JSON file, SQLite and PostgreSQL and compares answers. | Framework code branches on a concrete backend. |
+| P6 | Storage is behind one `Adapter` contract. | The same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL and compares answers. | Framework code branches on a concrete backend. |
 
 The full ledger has ten promises, each with its cost and falsifier, and a
 separate list of what is **not** promised: production readiness, MVCC, durable
@@ -218,7 +219,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 1,828 passing (766 tests + 1,062 doc examples)
+cargo test  --workspace                       # 1,834 passing (766 tests + 1,068 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -230,8 +231,8 @@ and a layout, migrations, and a JSON-file database.
 It runs unchanged on SQLite, because storage is behind the `Adapter` trait:
 
 ```bash
-IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog migrate
-IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog
+IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog migrate
+IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog
 ```
 
 ### Generate an application
@@ -586,6 +587,10 @@ crates/
         sql.rs           quoting, declared types, bound values, clauses
         schema.rs        `information_schema`, CREATE/ALTER TABLE, indexes
         rows.rs          insert/find/update/select/count/delete/restore
+      mysql/             MySQL/MariaDB adapter: network SQL, information_schema
+        sql.rs           backtick quoting, declared types, bound values, clauses
+        schema.rs        catalogue schema, CREATE/ALTER TABLE, indexes
+        rows.rs          insert/find/update/select/count/delete/restore
       testing.rs         models, counting adapter and seed data for the tests
       tests.rs           the ORM's own tests, one file per subject
     src/inflect.rs       pluralize/singularize/camelize/underscore
@@ -602,7 +607,7 @@ examples/
 ```
 
 Dependencies are deliberately few: axum, tokio, serde/serde_json, rusqlite,
-tokio-postgres, async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
+tokio-postgres, mysql_async, async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
 brotli) static compression names. `iron-cable` adds tokio-tungstenite because
 ActionCable is WebSockets; `iron-mail` adds rustls, tokio-rustls and
 webpki-roots because STARTTLS and implicit TLS need a TLS stack. There is no
@@ -1298,12 +1303,13 @@ a write applied.
 | `Database::file(path)` | one JSON document | development; atomic temp file + rename |
 | `Database::sqlite(path)` | SQLite | real SQL; WAL when supported |
 | `Database::postgres(url)` | PostgreSQL | real SQL over the network; live contract test |
+| `Database::mysql(url)` | MySQL or MariaDB | real SQL over the network; live contract test |
 
 Nothing above the trait knows which one is in use: `Model`, the query builder,
-migrations, tokens and the adapter's own tests are shared. One test runs the
-same operation script against the in-memory, JSON-file, SQLite and PostgreSQL
-adapters and asserts they answer identically, and one end-to-end test runs the
-whole blog on SQLite.
+migrations, tokens and the adapter's own tests are shared. The same operation
+script runs on the in-memory, JSON-file, SQLite, PostgreSQL and MySQL adapters
+and asserts they answer identically: each network adapter is compared with the
+local three, and one end-to-end test runs the whole blog on SQLite.
 
 That equality has limits, named in `sqlite/mod.rs`'s module docs: a comparison
 is SQL's comparison, so `views = '1'` is true against an integer column on
@@ -1313,6 +1319,11 @@ so a pattern folds all of Unicode like every other adapter (which costs the
 `LIKE` index); and SQLite enforces `NOT NULL` where the memory and JSON-file
 adapters accept a missing value, so a swap can turn a passing suite into a
 failing one — stricter, not wrong.
+
+MySQL's limits are different, and stated in `mysql/mod.rs` too: `LIKE` folds
+through `utf8mb4_unicode_ci`, an `int` column is 32-bit, a comparison coerces
+to the column's declared type, one connection serves the adapter behind a
+mutex, and the driver is compiled without TLS.
 
 The SQLite adapter binds every value as a parameter and quotes identifiers, so
 a title of `'; DROP TABLE posts; --` is stored as a title; it reads schemas back
@@ -1326,15 +1337,24 @@ mode. The five-second busy timeout is best-effort too: if SQLite refuses it,
 the adapter continues with the default timeout. Those are edges, not durability
 guarantees.
 
-PostgreSQL is the network adapter: `Database::postgres(url)` connects through
-`tokio-postgres`, reads its schema from `information_schema`, and binds every
-value as a `$n` parameter. Its contract test is ignored by default because it
-needs a live server; point `IRON_POSTGRES_URL` at a disposable database and run
-`cargo test -p iron --test postgres -- --ignored` to compare the operations on
-memory, JSON file, SQLite and PostgreSQL line for line. The adapter negotiates
-no TLS (`NoTls`); terminate TLS in front of the server when the network is not
-trusted. MySQL is not implemented; the seam and the four-way test are the shape
-to copy.
+PostgreSQL is the first network adapter: `Database::postgres(url)` connects
+through `tokio-postgres`, reads its schema from `information_schema`, and binds
+every value as a `$n` parameter. Its contract test is ignored by default
+because it needs a live server; point `IRON_POSTGRES_URL` at a disposable
+database and run `cargo test -p iron --test postgres -- --ignored` to compare
+the operations on memory, JSON file, SQLite and PostgreSQL line for line. The
+adapter negotiates no TLS (`NoTls`); terminate TLS in front of the server when
+the network is not trusted.
+
+MySQL is the second: `Database::mysql(url)` connects through `mysql_async`,
+reads its schema from `information_schema`, quotes identifiers with backticks
+and binds every value as a `?` parameter. It is tested against MariaDB 11.4 the
+same way — `IRON_MYSQL_URL=mysql://root@127.0.0.1:3306/iron_test cargo test -p
+iron --test mysql -- --ignored` compares memory, the JSON file, SQLite and
+MySQL. MariaDB stores `JSON` as checked `LONGTEXT`; the adapter detects that
+and parses it back. Ordering uses MySQL's default null placement (first
+ascending, last descending), which agrees with the local adapters. The module
+docs state those limits and the remaining divergences next to the code.
 
 ---
 
@@ -1661,7 +1681,8 @@ test:
 
 Its 28 end-to-end tests drive `Application::call`: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
-`cargo run -p blog`, or its tests with `cargo test -p blog`.
+`cargo run -p blog`, or its tests with `cargo test -p blog`. The demo has its
+own guide: [`examples/blog/README.md`](examples/blog/README.md).
 
 ---
 
@@ -1683,12 +1704,12 @@ cargo test -p iron-cable
 cargo test -p iron-storage
 ```
 
-766 tests, plus 1,062 doc examples: 1,828 passing in the default gate. The tests include:
+766 tests, plus 1,068 doc examples: 1,834 passing in the default gate. The tests include:
 
 - **491 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
-  attributes, callbacks, dirty tracking), all four adapters, transactions,
+  attributes, callbacks, dirty tracking), all five adapters, transactions,
   eager loading, migrations, the template engine and its helper blocks, the
   form builder, assets, i18n, sessions, flash, static files (compression,
   ranges, caps and deadlines), inflections and time formatting;
@@ -1774,7 +1795,7 @@ from the tool itself.
 | `save` does not validate | Rails' `save` runs validations | hidden rejection is the thing this project avoids; the controller calls `validate()` |
 | explicit query execution | lazy queries | no work happens after the line you wrote |
 | snapshot transactions | `BEGIN`/`COMMIT` per transaction | one contract for all adapters; the cost is a copy and serialised writers |
-| four adapters behind one trait | SQL everywhere | tests can be fast, and a new adapter is a real seam |
+| five adapters behind one trait | SQL everywhere | tests can be fast, and a new adapter is a real seam |
 | server-side sessions | signed cookie sessions | a client cannot forge contents; the cost is a store |
 | ERB subset, no dependency | a full template engine | layouts, partials, blocks and escaping are enough for the demo, and the parser is auditable |
 | filters as a list + `run_filter` | `before_action :sym` lookup | Rust has no method lookup by symbol; the match arm is the honest equivalent |
@@ -1963,10 +1984,6 @@ it did not run.
 
 Honest omissions, roughly in order of how much you would miss them:
 
-- **A MySQL adapter.** PostgreSQL, SQLite, JSON file and memory ship; MySQL
-  does not. `Adapter` is the seam, and the contract test runs on the other
-  four, but a MySQL adapter is not written: it is the same card with another
-  driver and another server.
 - **Database-level constraints, and MVCC.** Foreign keys are application-level
   only, and there is no `CHECK` constraint. Uniqueness is enforced by a declared
   unique index on every adapter, but it is an index rule, not a replacement for
@@ -2022,21 +2039,21 @@ Honest omissions, roughly in order of how much you would miss them:
 
 ## Roadmap
 
-One card is still blocked: **A6's MySQL half**. PostgreSQL landed and is proven
-against a live server — the same operation script produces the same answers on
-memory, JSON file, SQLite and PostgreSQL — while MySQL needs its own driver and
-server. **D1** is not a card: it is the documented limit of the one-writer
-adapter above, and lifting it would be a different storage engine.
+No porting card is open. **A6** landed both network adapters: PostgreSQL and
+MySQL are proven against live servers, and the same operation script produces
+the same answers on memory, the JSON file, SQLite and each of them. **D1** is
+not a card: it is the documented limit of the one-writer adapter above, and
+lifting it would be a different storage engine.
 
 The plan in [`PORTING.md`](PORTING.md#a-plan-to-a-finished-port) is landed
 through Stage 6, and all seven Stage 7 criteria are met. Criterion 1 is the
-per-item doc examples: 921 public declarations and 110 trait methods across
-the library crates, and 1,062 doc tests, 27 `ignore`d with a stated reason;
+per-item doc examples: 926 public declarations and 110 trait methods across
+the library crates, and 1,068 doc tests, 27 `ignore`d with a stated reason;
 the only exceptions are
 macro-generated status constants, module re-exports documented in their module
-files, and `#[doc(hidden)]` test helpers. Criterion 2 is the PostgreSQL
-adapter's four-way contract test, which needs `IRON_POSTGRES_URL` and is
-ignored by default. Criterion 3 is the cross-process tests; criteria 4–7 are
+files, and `#[doc(hidden)]` test helpers. Criterion 2 is the PostgreSQL and
+MySQL adapters' four-way contract tests, which need `IRON_POSTGRES_URL` or
+`IRON_MYSQL_URL` and are ignored by default. Criterion 3 is the cross-process tests; criteria 4–7 are
 checked by [`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md), the
 benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards.

@@ -134,6 +134,41 @@ async fn exercise(adapter: &dyn Adapter) -> Vec<String> {
         .collect();
     lines.push(format!("or {either_titles:?}"));
 
+    // A NULL in a list must not turn `NOT IN` into unknown: every adapter
+    // excludes the listed values and ignores the null entry.
+    let in_null = Query {
+        wheres: vec![Where::new("title", WhereOp::In, json!(["Rust", null]))],
+        orders: vec![Order {
+            column: "id".to_string(),
+            direction: Direction::Asc,
+        }],
+        ..Query::new()
+    };
+    let in_titles: Vec<String> = adapter
+        .select("posts", &in_null)
+        .await
+        .unwrap()
+        .iter()
+        .map(|post| post.get("title").unwrap().as_str().unwrap().to_string())
+        .collect();
+    lines.push(format!("in null {in_titles:?}"));
+    let not_in_null = Query {
+        wheres: vec![Where::new("title", WhereOp::NotIn, json!(["Rails", null]))],
+        orders: vec![Order {
+            column: "id".to_string(),
+            direction: Direction::Asc,
+        }],
+        ..Query::new()
+    };
+    let not_in_titles: Vec<String> = adapter
+        .select("posts", &not_in_null)
+        .await
+        .unwrap()
+        .iter()
+        .map(|post| post.get("title").unwrap().as_str().unwrap().to_string())
+        .collect();
+    lines.push(format!("not in null {not_in_titles:?}"));
+
     let mut comments = TableSchema::new("comments");
     for (name, kind, primary_key) in [
         ("id", ColumnType::BigInt, true),

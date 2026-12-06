@@ -170,24 +170,39 @@ pub(super) fn where_clause(
                         clause.column, clause.value
                     ))
                 })?;
-                if items.is_empty() {
+                // `IN (NULL)` never matches in SQL, but `values_equal`
+                // says a null is equal to a null, so nulls are handled
+                // separately instead of being bound. MySQL and PostgreSQL
+                // build the same shape; without it SQLite's three-valued
+                // logic would make `NOT IN (..., NULL)` return no rows.
+                let has_null = items.iter().any(Json::is_null);
+                let non_null: Vec<&Json> = items.iter().filter(|item| !item.is_null()).collect();
+                let operator = if clause.op == WhereOp::In {
+                    "IN"
+                } else {
+                    "NOT IN"
+                };
+                let mut sql = if non_null.is_empty() {
                     // `IN ()` is a syntax error in SQLite, so an empty list
                     // is decided here: nothing is in it, everything is not.
-                    parts.push(if clause.op == WhereOp::In {
+                    if clause.op == WhereOp::In {
                         "1 = 0".to_string()
                     } else {
                         "1 = 1".to_string()
-                    });
+                    }
                 } else {
-                    let operator = if clause.op == WhereOp::In {
-                        "IN"
+                    let placeholders = vec!["?"; non_null.len()].join(", ");
+                    format!("{column} {operator} ({placeholders})")
+                };
+                values.extend(non_null.into_iter().map(bind));
+                if has_null {
+                    sql = if clause.op == WhereOp::In {
+                        format!("({sql} OR {column} IS NULL)")
                     } else {
-                        "NOT IN"
+                        format!("({sql} AND {column} IS NOT NULL)")
                     };
-                    let placeholders = vec!["?"; items.len()].join(", ");
-                    parts.push(format!("{column} {operator} ({placeholders})"));
-                    values.extend(items.iter().map(bind));
                 }
+                parts.push(sql);
             }
             WhereOp::Like => {
                 parts.push(format!("{LIKE_FUNCTION}({column}, ?)"));

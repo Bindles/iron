@@ -29,6 +29,17 @@ needs transport security terminates it in front of the server.
 
 **Action:** none for existing applications.
 
+### `Database::mysql` — additive
+
+`Database::mysql(url).await` opens a `MysqlAdapter` behind the existing
+`Adapter` contract; MySQL and MariaDB are both supported. The memory, JSON-file,
+SQLite and PostgreSQL constructors and every `Adapter` method are unchanged.
+The driver is compiled without TLS, one connection serves the adapter behind a
+mutex, and JSON is read back from MariaDB's checked `LONGTEXT` representation.
+The contract test is ignored by default; `IRON_MYSQL_URL` enables it.
+
+**Action:** none for existing applications.
+
 ## Nested attributes
 
 ### `NestedAttributes::Child` now requires `Default` — breaking

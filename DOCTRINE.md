@@ -118,7 +118,7 @@ reinterpreted in a pull request description.
 - **More code in controllers.** A Rails controller gets `@post` from a
   `before_action` for free. Here a filter is a `match` arm and a validation is
   a line. That is not an accident; it is the readability we are buying.
-- **Fewer features.** No MySQL adapter, no database-level constraints, no
+- **Fewer features.** No database-level constraints, no
   arbitrary query language. Mail, jobs, websockets and uploads live in their
   own crates: no broker persistence and no broker-backed cable; a `FileBus`
   crosses OS processes on one host. Mail has STARTTLS, implicit TLS and AUTH. The list is in
@@ -301,7 +301,7 @@ engine, one error type. A second way to do the same thing is a design failure,
 not a convenience.
 
 **In the code.** `resources` is the only RESTful route generator;
-`nested_resources` composes it. Storage is one `Adapter` trait with four
+`nested_resources` composes it. Storage is one `Adapter` trait with five
 implementations, and nothing above the trait knows which one is loaded.
 Sessions are server-side only. Templates have one syntax. Errors are
 `Result<T, Error>` everywhere; there is no exception path beside it.
@@ -335,8 +335,8 @@ embarrassment to hide.
 **In the code.** The README states that transactions are snapshots that
 serialise writers, not MVCC. It states that SQLite is stricter about `NOT NULL`
 than the JSON adapters. It states that a `has_one` reads the first row rather
-than enforcing uniqueness. It states that MySQL and database-level
-constraints do not exist, and that mail, jobs, websockets and uploads are
+than enforcing uniqueness. It states that database-level constraints and
+MVCC do not exist, and that mail, jobs, websockets and uploads are
 separate crates with no broker and no built-in upload
 endpoint. Module
 docs repeat the limitation next to the code that causes it, not in a separate
@@ -623,9 +623,9 @@ changes.
 | P3 | **A query executes when it is awaited.** | The query builder returns a builder; `all`, `first`, `count` are the execution points; no `Drop` or lazy execution path exists. | Every read has an `.await`; composition is more verbose than a lazy relation. | Constructing a query, or dropping it, executes SQL. |
 | P4 | **An action's error becomes an HTTP response at one dispatch edge.** | `dispatch` converts an action's, filter's or CSRF `Err` through `rescue_from` or the framework error page; request-build and parameter-parse errors are converted before dispatch; tests cover 404, 422 and a custom `rescue_from`. | Errors must be `Result`; a panic is not an error response and is not promised to be caught. | An action error bypasses dispatch and escapes as a panic or an unformatted body. |
 | P5 | **The listed defaults are the safe ones.** CSRF is on for state-changing requests; output is escaped unless `<%-`; SQL values are bound; session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production; static paths that escape `public/` are refused. | `verify_csrf` with a constant-time comparison; the template engine's escape path; the SQL `bind` path; `SessionStore::cookie_header`; `serve_public_with`'s canonical check. | `raw` is a visible opt-out; tests need `without_csrf`; some deployments need a relaxed cookie; the defaults constrain convenience. | A default in that list is unsafe, or an escape hatch silently disables one. |
-| P6 | **Storage is behind one `Adapter` contract.** The framework does not branch on which adapter is loaded. | `Adapter` is the only storage seam; the same contract test runs against memory, the JSON file, SQLite and PostgreSQL and compares answers; `Database` holds an adapter, not a concrete backend. | The contract is the intersection of the adapters' capabilities; there is no backend-only feature and no adapter-specific shortcut above the seam. | Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core. |
+| P6 | **Storage is behind one `Adapter` contract.** The framework does not branch on which adapter is loaded. | `Adapter` is the only storage seam; the same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL and compares answers; `Database` holds an adapter, not a concrete backend. | The contract is the intersection of the adapters' capabilities; there is no backend-only feature and no adapter-specific shortcut above the seam. | Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core. |
 | P7 | **A limitation is named where it is caused.** | The README's "Not implemented"; module docs next to snapshot transactions, file writes, SQLite strictness, `has_one`, and the template subset; `PORTING.md` for the remaining work. | The project looks less finished; every new edge adds documentation work to the same change. | A user can discover a limitation only in production or by reading the source. |
-| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 766 tests and 1,062 doc examples across the workspace; the adapter contract test; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
+| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 766 tests and 1,068 doc examples across the workspace; the five-adapter contract tests; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
 | P9 | **Transactions are snapshots, not MVCC.** They copy the database before the work, restore it on error, serialise writers, and nest as savepoints. | `Database::transaction`, `snapshot` and `restore`; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback. | O(database size) per transaction, an exclusive write lock, and a reader can observe a restore. | The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction. |
 | P10 | **No performance claim without a measurement.** A dependency-free suite measures five hot-path workloads and prints machine-dependent numbers; the README quotes them as measurements, not as a comparison, and the site makes no speed claim. | `crates/iron/benches/request.rs`; the README's measured numbers; the site's "Benchmarks" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure. |
 
@@ -737,9 +737,9 @@ A "no" is a feature. It keeps the surface small enough to document.
   `Migration::reversible` or a forward-only migration.
 - **A lazy relation — no.** It moves the query away from the call site. The
   explicit builder is the shape.
-- **MySQL adapter — card, blocked.** PostgreSQL is landed behind the same
-  contract and proven against a live server; MySQL needs its own driver and
-  server, so it is not designed away.
+- **MySQL adapter — landed.** PostgreSQL and MySQL are behind the same
+  contract and each is proven against a live server; the remaining database
+  item is D1, the documented snapshot-transaction limit.
 
 ## The performance model
 

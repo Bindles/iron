@@ -193,3 +193,84 @@ error escaping dispatch, an unsafe default in the P5 list, or a concrete
 adapter matched in framework code. Absence of a finding is not proof; the
 falsifiers in [`FALSIFIERS.md`](FALSIFIERS.md) say what would disprove each
 promise.
+
+## Round 13 — MySQL, the fifth adapter
+
+Round 13 read the tree after A6 landed both network adapters. It found no
+adapter correctness bug: it independently ran the live MySQL and PostgreSQL
+contracts and both passed, including the four-way operation script, `ALTER
+TABLE`, `Migrator` run and rollback, unique-index rollback, paging, null
+ordering and restore. The SQLite `IN`/`NOT IN` NULL regression was exercised on
+all three adapters.
+
+The remaining gaps were documentation and missing evidence, and all were
+fixed rather than argued with. The README's crate map did not show `mysql/` and
+its dependency list did not name `mysql_async`; both now do. The new blog
+README said migrations ran on the first request when `prepare` runs them at
+startup, claimed three tested adapters when the suite builds only memory and
+SQLite, and used a SQLite path that resolved under the repository root; the
+wording and path are corrected in the blog README, the root README and the
+`blog::build` docs. The MySQL contract now inserts a hostile title and proves
+it round-trips with the table still present, and filters a string stored in a
+JSON column with `LIKE`, and proves an object containing the same text does not
+match, so removing value binding or the `JSON_TYPE` branch would fail the
+suite. The module docs now say the MySQL 8 native-JSON path is
+documented but not exercised, because the live server is MariaDB. A misplaced
+rustdoc comment moved to `check_alter_and_migrations`, and the verification
+log was removed from the tree.
+
+After the fixes: fmt and clippy clean, the live MySQL contract passes, the blog
+suite passes all 28 tests, and the site regenerates with 134/134 internal
+links. The measured tree is 1,834 passing (766 tests and 1,068 doc examples),
+926 public declarations, 27 ignored doc examples and the two ignored live
+contracts.
+
+## Round 14 — the evidence behind the claims
+
+Round 14 independently re-ran both live contracts, the SQLite unit tests and
+the blog suite, and checked the counts and the site. It found no adapter
+correctness bug. It did find that the new JSON-`LIKE` test proved only the
+positive case: a plain `LIKE` would also match a serialized object containing
+`needle`, so removing the `JSON_TYPE` guard would still have passed. It also
+caught a remaining blog config-table path that named `db/development.json`
+instead of the app-anchored file, README's “interchangeable” overstatement for
+adapters that `Config` cannot select, and the PORTING card's uncaveated
+“MySQL 8 handled as well.”
+
+Those were fixed: the MySQL contract now inserts `{"needle": true}` and
+asserts the same filter returns only the string row, so the guard is
+necessary; the blog table names the checked-in path; README says five adapters
+behind one contract; PORTING states that the MySQL 8 path is documented but
+not exercised because the live server is MariaDB; and the untracked gate log
+was moved outside the repository. The duplicated MySQL/PostgreSQL harness and
+the per-operation `information_schema` read remain acknowledged costs, not
+correctness gaps.
+
+After the fixes: fmt and clippy clean, live MySQL contract 1/1, blog suite
+28/28, site 134/134 internal links. The measured tree is unchanged at 1,834
+passing (766 tests + 1,068 doc examples) and 27 ignored doc examples plus the
+two live contracts.
+
+## Round 15 — the last unexercised claim
+
+Round 15 re-ran the focused surface and found no adapter logic bug, but two
+reader-facing gaps were worth closing. The README's adapter-equality paragraph
+named only SQLite's limits, so it now names MySQL's as well: `LIKE` folds
+through `utf8mb4_unicode_ci`, an `int` column is 32-bit, comparisons coerce to
+the column type, one connection is shared behind a mutex, and TLS is not
+compiled in. The module docs already said the same next to the code.
+
+The documented `DATETIME` path was asserted but unexercised. The live contract
+now creates an existing `legacy_times` table with a real `DATETIME`, inserts a
+timestamp through SQL, and asserts `find` returns its text form through the
+adapter's `CAST(... AS CHAR)` select list. The table is in the test's cleanup
+list, so a failed run cannot poison the next one. That test passes against
+MariaDB, and it would fail if the timestamp column stopped being cast.
+
+With those two changes the final gate is green on the committed tree: fmt,
+clippy, 1,834 passing (766 tests and 1,068 doc examples), the prover's four
+stages, the live PostgreSQL contract and the live MySQL contract. The site
+regenerates with 134/134 internal links. Round 15 found nothing else worth
+another pass; the duplicated network-database harness and the per-operation
+`information_schema` read remain stated simplicity costs, not correctness
+gaps.

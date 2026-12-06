@@ -33,8 +33,8 @@ pub fn root() -> PathBuf {
 /// SQLite without a code change:
 ///
 /// ```text
-/// IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog migrate
-/// IRON_DATABASE=sqlite:db/development.sqlite3 cargo run -p blog
+/// IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog migrate
+/// IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog
 /// ```
 pub fn build() -> Result<Application> {
     let config = Config::from_env("blog")

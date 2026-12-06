@@ -201,6 +201,48 @@ async fn selects_with_filters_ordering_and_paging() {
     };
     assert_eq!(adapter.select("posts", &empty_list).await.unwrap().len(), 0);
 
+    // A list containing NULL must still exclude every listed value, and the
+    // NULL itself must not turn the whole predicate into unknown. This is
+    // what the other adapters do; SQLite's plain `IN` would return no rows
+    // for `NOT IN ('a', NULL)`.
+    let in_with_null = Query {
+        wheres: vec![Where::new("title", WhereOp::In, json!(["a", null]))],
+        ..Query::new()
+    };
+    assert_eq!(
+        adapter.select("posts", &in_with_null).await.unwrap().len(),
+        1
+    );
+    let not_in_with_null = Query {
+        wheres: vec![Where::new("title", WhereOp::NotIn, json!(["a", null]))],
+        ..Query::new()
+    };
+    assert_eq!(
+        adapter
+            .select("posts", &not_in_with_null)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    let only_null = Query {
+        wheres: vec![Where::new("title", WhereOp::In, json!([null]))],
+        ..Query::new()
+    };
+    assert_eq!(adapter.select("posts", &only_null).await.unwrap().len(), 0);
+    let only_null_not_in = Query {
+        wheres: vec![Where::new("title", WhereOp::NotIn, json!([null]))],
+        ..Query::new()
+    };
+    assert_eq!(
+        adapter
+            .select("posts", &only_null_not_in)
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+
     let null = Query {
         wheres: vec![Where::new("body", WhereOp::Eq, json!(null))],
         ..Query::new()

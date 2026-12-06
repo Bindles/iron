@@ -65,6 +65,17 @@ pub mod memory;
 /// ```
 pub mod migrations;
 mod model;
+/// A MySQL or MariaDB database.
+///
+/// ```no_run
+/// # use iron::orm::mysql::MysqlAdapter;
+/// # #[tokio::main]
+/// # async fn main() -> iron::Result<()> {
+/// let adapter = MysqlAdapter::connect("mysql://root@127.0.0.1:3306/blog").await?;
+/// # Ok(())
+/// # }
+/// ```
+pub mod mysql;
 mod nested;
 /// A PostgreSQL database.
 ///
