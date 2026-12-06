@@ -1842,7 +1842,7 @@ cargo test -p iron-storage
 </code></pre>
 <p>766 tests, including:</p>
 <ul>
-<li><strong>491 unit tests</strong> across params, routing (including shallow nesting,
+<li><strong>490 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
 formats and streaming), the ORM (associations and conditions, nested
 attributes, callbacks, dirty tracking), all three adapters, transactions,
@@ -1856,7 +1856,7 @@ end-to-end tests</strong> through the real pipeline, one running the whole app o
 SQLite;</li>
 <li><strong>60 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, and one that generates a typed
 migration and builds the changed project;</li>
-<li><strong>112 tests</strong> in the four layer-5 crates: 40 mail (implicit TLS, and a fake
+<li><strong>113 tests</strong> in the four layer-5 crates: 40 mail (implicit TLS, and a fake
 SMTP server in another OS process), 21 jobs (a queue file performed by
 another process), 26 cable (WebSockets and a file bus crossing an OS-process
 boundary) and 26 storage (signed URLs, direct uploads, and a blob written
@@ -2395,11 +2395,14 @@ adapter contract tests that already run on the memory and SQLite adapters.
 <strong>D1</strong> is not a card: it is the documented limit of the one-writer adapter
 above, and lifting it would be a different storage engine.</p>
 <p>The plan in <a href="/docs/porting#a-plan-to-a-finished-port"><code>PORTING.md</code></a> is landed
-through Stage 7. Stage 2&#39;s network databases — and therefore Stage 7&#39;s
-&quot;three adapters including a network database&quot; criterion — remain blocked by
-the environment; the other Stage 7 criteria are checked by
-<a href="FALSIFIERS.md"><code>FALSIFIERS.md</code></a>, <a href="AUDIT.md"><code>AUDIT.md</code></a> and the benchmark
-suite. The remaining feature gaps are the list above, not undecided cards.</p>
+through Stage 6, and five of Stage 7&#39;s seven criteria are met. Criterion 2,
+&quot;three adapters including a network database&quot;, is blocked by the environment:
+verifying a Postgres adapter needs a live server. Criterion 1 is partial:
+every public item is documented, but per-item doc examples are not written,
+and that is the one remaining card — unstarted, not implied away. Criteria 3–7
+are checked by the cross-process tests, <a href="FALSIFIERS.md"><code>FALSIFIERS.md</code></a>,
+<a href="AUDIT.md"><code>AUDIT.md</code></a>, the benchmark suite and <a href="UPGRADING.md"><code>UPGRADING.md</code></a>.
+The remaining feature gaps are the list above, not undecided cards.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
 assets, formats and streaming, compression, ranges, caps and deadlines,

@@ -407,8 +407,8 @@ parent checks the empty queue and the file. The storage suite stores a blob, a
 child downloads those exact bytes and stores one of its own, and the parent
 downloads the child&#39;s key. Cable already had the file-bus equivalent, so every
 layer-5 crate now has an OS-process test, which is criterion 3.</p>
-<p>Gate: fmt, clippy, 766 tests (491 unit, 112 in the four layer-5 crates) and
-4 of 4 prover stages. Mail: 36 → 40 tests; jobs 20 → 21; storage 25 → 26.</p>
+<p>Gate: fmt, clippy, 766 tests (490 unit in <code>iron</code>, 113 in the four layer-5
+crates) and 4 of 4 prover stages. Mail: 36 → 40 tests; jobs 20 → 21; storage 25 → 26.</p>
 <h3 id="still-open">Still open</h3>
 <ul>
 <li><strong>A6 · Adapters: Postgres, MySQL</strong> (1) — needs a live server to verify,
@@ -419,6 +419,11 @@ omission.</li>
 <li><strong>D1 · Database-level constraints and MVCC</strong> — documented as a limit of the
 snapshot transaction model rather than a card: lifting it is a different
 storage engine, not another feature on this one.</li>
+<li><strong>Criterion 1 · per-item doc examples</strong> — every public item in the library
+crates is documented and <code>missing_docs</code> is denied, but the criterion asks
+for an example that compiles or is <code>ignore</code>d for a stated reason on each
+item, and examples are per crate and per entry point, not per item. This is
+unblocked and unstarted: the one criterion left that needs no live server.</li>
 </ul>
 <p>A10, <code>belongs_to</code> preloading, was the first card taken from the plan below;
 it is landed and counted in wave E.</p>

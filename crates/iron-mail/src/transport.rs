@@ -177,6 +177,17 @@ impl Transport for MemoryTransport {
     }
 }
 
+/// How the SMTP connection is protected, as one value rather than two flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TlsMode {
+    /// No TLS: the default.
+    Plain,
+    /// Upgrade with `STARTTLS` after the greeting.
+    StartTls,
+    /// TLS from the first byte, usually port 465.
+    Implicit,
+}
+
 /// Rails' `delivery_method = :smtp`: SMTP on a socket, plain by default and
 /// with optional STARTTLS and `AUTH PLAIN`.
 ///
@@ -199,8 +210,7 @@ impl Transport for MemoryTransport {
 pub struct SmtpTransport {
     address: String,
     credentials: Option<(String, String)>,
-    starttls: bool,
-    implicit_tls: bool,
+    tls: TlsMode,
     tls_config: Option<Arc<ClientConfig>>,
 }
 
@@ -213,8 +223,7 @@ impl fmt::Debug for SmtpTransport {
                 "credentials",
                 &self.credentials.as_ref().map(|(username, _)| username),
             )
-            .field("starttls", &self.starttls)
-            .field("implicit_tls", &self.implicit_tls)
+            .field("tls", &self.tls)
             .field("tls_config", &self.tls_config.as_ref().map(|_| "custom"))
             .finish()
     }
@@ -227,8 +236,7 @@ impl SmtpTransport {
         SmtpTransport {
             address: address.into(),
             credentials: None,
-            starttls: false,
-            implicit_tls: false,
+            tls: TlsMode::Plain,
             tls_config: None,
         }
     }
@@ -257,8 +265,7 @@ impl SmtpTransport {
     /// configuration. Calling it clears [`SmtpTransport::implicit_tls`]: the
     /// two TLS modes are alternatives, never a sequence.
     pub fn starttls(mut self) -> SmtpTransport {
-        self.starttls = true;
-        self.implicit_tls = false;
+        self.tls = TlsMode::StartTls;
         self
     }
 
@@ -270,8 +277,7 @@ impl SmtpTransport {
     /// [`SmtpTransport::starttls`], because a connection is encrypted either
     /// from its first byte or after an upgrade, not both.
     pub fn implicit_tls(mut self) -> SmtpTransport {
-        self.implicit_tls = true;
-        self.starttls = false;
+        self.tls = TlsMode::Implicit;
         self
     }
 
@@ -304,10 +310,9 @@ impl SmtpTransport {
             .collect::<Result<Vec<_>>>()?;
         // Parse the name before opening the socket, so a bad `host:port` fails
         // before the client has sent a STARTTLS command or a handshake.
-        let tls_name = if self.starttls || self.implicit_tls {
-            Some(server_name(&self.address)?)
-        } else {
-            None
+        let tls_name = match self.tls {
+            TlsMode::Plain => None,
+            TlsMode::StartTls | TlsMode::Implicit => Some(server_name(&self.address)?),
         };
 
         let stream = TcpStream::connect(&self.address).await.map_err(|err| {
@@ -320,7 +325,7 @@ impl SmtpTransport {
         // SMTP over TLS: the handshake comes before the greeting, so every
         // byte of the conversation is encrypted. Nothing is written in the
         // clear here, and a failed handshake is never retried as plaintext.
-        if self.implicit_tls {
+        if self.tls == TlsMode::Implicit {
             let name = tls_name.expect("an implicit TLS transport parsed its server name");
             let config = self.tls_config.clone().unwrap_or_else(default_tls_config);
             let tls = TlsConnector::from(config)
@@ -351,7 +356,7 @@ impl SmtpTransport {
         command(&mut write, "EHLO iron\r\n").await?;
         let mut ehlo = expect_reply(&mut reader, &[250]).await?;
 
-        if self.starttls {
+        if self.tls == TlsMode::StartTls {
             if !advertises(&ehlo, "STARTTLS") {
                 return Err(Error::internal(
                     "the SMTP server does not advertise STARTTLS",
@@ -632,18 +637,17 @@ mod tests {
     }
 
     #[test]
-    fn implicit_tls_and_starttls_are_exclusive() {
+    fn the_last_tls_choice_wins() {
         let transport = SmtpTransport::new("localhost:465").implicit_tls();
-        assert!(transport.implicit_tls);
-        assert!(!transport.starttls);
+        assert_eq!(transport.tls, TlsMode::Implicit);
 
-        // The later choice wins, so a transport can never do both.
+        // One mode is a value, not two flags: a transport cannot be both.
         let transport = transport.starttls();
-        assert!(transport.starttls);
-        assert!(!transport.implicit_tls);
+        assert_eq!(transport.tls, TlsMode::StartTls);
 
         let transport = transport.implicit_tls();
-        assert!(transport.implicit_tls);
-        assert!(!transport.starttls);
+        assert_eq!(transport.tls, TlsMode::Implicit);
+
+        assert_eq!(SmtpTransport::new("localhost:25").tls, TlsMode::Plain);
     }
 }

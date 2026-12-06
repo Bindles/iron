@@ -1674,7 +1674,7 @@ cargo test -p iron-storage
 
 766 tests, including:
 
-- **491 unit tests** across params, routing (including shallow nesting,
+- **490 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all three adapters, transactions,
@@ -1689,7 +1689,7 @@ cargo test -p iron-storage
 - **60 CLI tests**, one of which generates a project with `new` + `generate
   scaffold` and runs `cargo check` on it, and one that generates a typed
   migration and builds the changed project;
-- **112 tests** in the four layer-5 crates: 40 mail (implicit TLS, and a fake
+- **113 tests** in the four layer-5 crates: 40 mail (implicit TLS, and a fake
   SMTP server in another OS process), 21 jobs (a queue file performed by
   another process), 26 cable (WebSockets and a file bus crossing an OS-process
   boundary) and 26 storage (signed URLs, direct uploads, and a blob written
@@ -2023,11 +2023,14 @@ adapter contract tests that already run on the memory and SQLite adapters.
 above, and lifting it would be a different storage engine.
 
 The plan in [`PORTING.md`](PORTING.md#a-plan-to-a-finished-port) is landed
-through Stage 7. Stage 2's network databases — and therefore Stage 7's
-"three adapters including a network database" criterion — remain blocked by
-the environment; the other Stage 7 criteria are checked by
-[`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md) and the benchmark
-suite. The remaining feature gaps are the list above, not undecided cards.
+through Stage 6, and five of Stage 7's seven criteria are met. Criterion 2,
+"three adapters including a network database", is blocked by the environment:
+verifying a Postgres adapter needs a live server. Criterion 1 is partial:
+every public item is documented, but per-item doc examples are not written,
+and that is the one remaining card — unstarted, not implied away. Criteria 3–7
+are checked by the cross-process tests, [`FALSIFIERS.md`](FALSIFIERS.md),
+[`AUDIT.md`](AUDIT.md), the benchmark suite and [`UPGRADING.md`](UPGRADING.md).
+The remaining feature gaps are the list above, not undecided cards.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

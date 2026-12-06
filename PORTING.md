@@ -332,8 +332,8 @@ child downloads those exact bytes and stores one of its own, and the parent
 downloads the child's key. Cable already had the file-bus equivalent, so every
 layer-5 crate now has an OS-process test, which is criterion 3.
 
-Gate: fmt, clippy, 766 tests (491 unit, 112 in the four layer-5 crates) and
-4 of 4 prover stages. Mail: 36 → 40 tests; jobs 20 → 21; storage 25 → 26.
+Gate: fmt, clippy, 766 tests (490 unit in `iron`, 113 in the four layer-5
+crates) and 4 of 4 prover stages. Mail: 36 → 40 tests; jobs 20 → 21; storage 25 → 26.
 
 ### Still open
 
@@ -345,6 +345,11 @@ Gate: fmt, clippy, 766 tests (491 unit, 112 in the four layer-5 crates) and
 - **D1 · Database-level constraints and MVCC** — documented as a limit of the
   snapshot transaction model rather than a card: lifting it is a different
   storage engine, not another feature on this one.
+- **Criterion 1 · per-item doc examples** — every public item in the library
+  crates is documented and `missing_docs` is denied, but the criterion asks
+  for an example that compiles or is `ignore`d for a stated reason on each
+  item, and examples are per crate and per entry point, not per item. This is
+  unblocked and unstarted: the one criterion left that needs no live server.
 
 A10, `belongs_to` preloading, was the first card taken from the plan below;
 it is landed and counted in wave E.

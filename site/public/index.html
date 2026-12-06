@@ -348,7 +348,7 @@
       </div>
       <div class="edges">
         <div class="edge"><h3>Postgres and MySQL</h3><p>SQLite, JSON file and memory ship. <code>Adapter</code> is the seam and its contract is tested between two adapters; a Postgres adapter is not written.</p></div>
-        <div class="edge"><h3>Layer 5, single host</h3><p>Mail, jobs, websockets and uploads are separate crates: no broker-backed cable, no implicit TLS, no built-in upload endpoint. STARTTLS, signed URLs, direct uploads and attachments exist, and FileBus crosses OS processes on one host.</p></div>
+        <div class="edge"><h3>Layer 5, single host</h3><p>Mail, jobs, websockets and uploads are separate crates: no broker-backed cable and no built-in upload endpoint. STARTTLS and implicit TLS ship, signed URLs, direct uploads and attachments exist, and FileBus crosses OS processes on one host.</p></div>
         <div class="edge"><h3>Streaming uploads and brokers</h3><p>The request body is buffered with an 8 MiB cap. A streaming body and a broker-backed queue are different contracts, not a flag.</p></div>
         <div class="edge"><h3>MVCC and constraints</h3><p>Transactions are snapshots that serialise writers. Uniqueness and foreign keys are application-level. Column types and lengths are enforced.</p></div>
         <div class="edge"><h3>Hot reload for Rust</h3><p>Templates reload in development; Rust code is rebuilt and restarted by <code>iron dev</code>. There is no in-place code swap.</p></div>
