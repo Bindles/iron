@@ -22,6 +22,24 @@ pub struct Post {
     pub updated_at: String,
 }
 
+/// `accepts_nested_attributes_for :comments`, as a declaration on the
+/// parent. The form's `fields_for(form, "comments_attributes", 0)` writes the
+/// rows this reads, and `save_with_nested` writes them in the post's
+/// transaction.
+impl NestedAttributes for Post {
+    type Child = Comment;
+
+    fn foreign_key() -> &'static str {
+        "post_id"
+    }
+
+    /// The post form applies the same comment rules as the comment route, so
+    /// a nested row cannot store what a direct comment would reject.
+    fn validate_child(child: &Comment) -> Validation {
+        child.validate()
+    }
+}
+
 impl Post {
     /// Validations, mirroring `validates :title, presence: true`.
     ///
@@ -53,6 +71,10 @@ impl Post {
 }
 
 /// A comment on a post.
+///
+/// `Default` is what a nested-attributes row starts from, so a form can post
+/// only the fields it shows; `save_with_nested` writes the attributes over
+/// those defaults and `save` fills the timestamps.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Model)]
 pub struct Comment {
     pub id: Option<i64>,

@@ -13,8 +13,11 @@
 //! resolves the name, parses the template once (in production) and hands it to
 //! the template engine, which fills in expressions, blocks and partials.
 
+pub mod assets;
 pub mod engine;
+pub mod form;
 pub mod helpers;
+pub mod i18n;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -24,6 +27,7 @@ use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::error::{Error, Result};
 use engine::{Template, TemplateLoader};
+use i18n::Translations;
 
 /// The variables a template can see: `@post.title` reads `assigns["post"]["title"]`.
 pub type Assigns = JsonMap<String, Json>;
@@ -32,6 +36,9 @@ pub type Assigns = JsonMap<String, Json>;
 #[derive(Debug)]
 pub struct ViewEngine {
     root: PathBuf,
+    assets_root: PathBuf,
+    i18n: Arc<Translations>,
+    locale: String,
     cache: Mutex<HashMap<String, Arc<Template>>>,
     eager: bool,
 }
@@ -43,21 +50,84 @@ impl ViewEngine {
     /// templates are re-read from disk on each request so edits appear without
     /// a restart.
     pub fn new(root: impl Into<PathBuf>, eager: bool) -> ViewEngine {
+        let root = root.into();
+        // The conventional layout is a sibling: `views/` and `public/` sit
+        // side by side in an iron application, so `asset_path` needs no
+        // configuration for the normal case. An application with another
+        // layout overrides it with `with_assets_root`.
+        let assets_root = root
+            .parent()
+            .map(|parent| parent.join("public"))
+            .unwrap_or_else(|| PathBuf::from("public"));
+        let i18n = Arc::new(Translations::new("en"));
+        let locale = i18n.default_locale().to_string();
         ViewEngine {
-            root: root.into(),
+            root,
+            assets_root,
+            i18n,
+            locale,
             cache: Mutex::new(HashMap::new()),
             eager,
         }
     }
 
+    /// The template root this engine reads from.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
+    /// The `public/` directory `asset_path` reads its manifest from.
+    ///
+    /// Defaults to the sibling of [`root`](ViewEngine::root), as
+    /// `app/views` and `public` are laid out in Rails. A render sets it
+    /// for [`crate::view::assets::asset_path`], so a helper sees the
+    /// same directory in a page, a partial and a layout.
+    pub fn assets_root(&self) -> &Path {
+        &self.assets_root
+    }
+
+    /// Use `root` as the public directory for `asset_path`.
+    pub fn with_assets_root(mut self, root: impl Into<PathBuf>) -> ViewEngine {
+        self.assets_root = root.into();
+        self
+    }
+
+    /// The translations `t` reads during a render.
+    ///
+    /// A fresh engine has an empty set whose default locale is `en`, so
+    /// `t` reports the visible missing-translation marker until an
+    /// application supplies its locale files.
+    pub fn i18n(&self) -> &Translations {
+        &self.i18n
+    }
+
+    /// The locale `t` uses during a render; `en` by default.
+    pub fn locale(&self) -> &str {
+        &self.locale
+    }
+
+    /// Use `translations` for `t`, with its default locale current.
+    ///
+    /// Set a different current locale afterwards with
+    /// [`with_locale`](ViewEngine::with_locale).
+    pub fn with_i18n(mut self, translations: Translations) -> ViewEngine {
+        self.locale = translations.default_locale().to_string();
+        self.i18n = Arc::new(translations);
+        self
+    }
+
+    /// Use `locale` for `t` during this engine's renders.
+    pub fn with_locale(mut self, locale: impl Into<String>) -> ViewEngine {
+        self.locale = locale.into();
+        self
+    }
+
     /// Render a template without a layout.
     pub fn render(&self, name: &str, assigns: &Assigns) -> Result<String> {
-        let template = self.load(name)?;
-        template.render(assigns, None, self)
+        self.with_render_context(|| {
+            let template = self.load(name)?;
+            template.render(assigns, None, self)
+        })
     }
 
     /// Render a template inside a layout, which receives the body as `yield`.
@@ -67,25 +137,44 @@ impl ViewEngine {
         layout: Option<&str>,
         assigns: &Assigns,
     ) -> Result<String> {
-        let content = self.render(name, assigns)?;
-        match layout {
-            None => Ok(content),
-            Some(layout) => {
-                let layout_name = if layout.contains('/') {
-                    layout.to_string()
-                } else {
-                    format!("layouts/{layout}")
-                };
-                let template = self.load(&layout_name)?;
-                template.render(assigns, Some(&content), self)
+        // One context for the page and the layout: the layout's `yield` and
+        // its `content_for` blocks belong to the same render, and a nested
+        // `render` call would restore the context too early.
+        self.with_render_context(|| {
+            let template = self.load(name)?;
+            let content = template.render(assigns, None, self)?;
+            match layout {
+                None => Ok(content),
+                Some(layout) => {
+                    let layout_name = if layout.contains('/') {
+                        layout.to_string()
+                    } else {
+                        format!("layouts/{layout}")
+                    };
+                    let template = self.load(&layout_name)?;
+                    template.render(assigns, Some(&content), self)
+                }
             }
-        }
+        })
     }
 
     /// Render an in-memory template. Used by tests and by error pages.
     pub fn render_source(&self, source: &str, assigns: &Assigns) -> Result<String> {
-        let template = Template::parse(source, "<inline>")?;
-        template.render(assigns, None, self)
+        self.with_render_context(|| {
+            let template = Template::parse(source, "<inline>")?;
+            template.render(assigns, None, self)
+        })
+    }
+
+    /// Set the public root and the translations for one render.
+    ///
+    /// Both guards restore the previous value, so a partial or a layout
+    /// rendered inside this one sees the same roots and a failed render
+    /// cannot leak them into the next request.
+    fn with_render_context<R>(&self, work: impl FnOnce() -> R) -> R {
+        assets::with_root(self.assets_root.clone(), || {
+            i18n::with_context(self.i18n.clone(), self.locale.clone(), work)
+        })
     }
 
     /// Does a template exist?
@@ -113,12 +202,14 @@ impl ViewEngine {
     /// This is what makes a typo in a template a boot error in production
     /// rather than a 500 on the page a user happens to visit.
     pub fn preload(&self) -> Result<usize> {
-        let mut loaded = 0;
-        for name in self.list_templates()? {
-            self.load(&name)?;
-            loaded += 1;
-        }
-        Ok(loaded)
+        assets::with_root(self.assets_root.clone(), || {
+            let mut loaded = 0;
+            for name in self.list_templates()? {
+                self.load(&name)?;
+                loaded += 1;
+            }
+            Ok(loaded)
+        })
     }
 
     /// Every template file, named relative to the root without its extension.
@@ -178,6 +269,7 @@ impl ViewEngine {
             .clear();
     }
 
+    /// How many compiled templates are cached.
     pub fn cached_count(&self) -> usize {
         self.cache
             .lock()
@@ -247,6 +339,9 @@ fn collect_templates(root: &Path, directory: &Path, found: &mut Vec<String>) -> 
 pub fn assigns() -> Assigns {
     JsonMap::new()
 }
+
+#[cfg(test)]
+mod stage_three;
 
 #[cfg(test)]
 mod tests {
@@ -350,6 +445,97 @@ mod tests {
         assert_eq!(
             templates,
             vec!["layouts/application".to_string(), "posts/index".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn translated_engine(locale: &str) -> ViewEngine {
+        let mut translations = Translations::new("en");
+        translations
+            .load_str(
+                "en",
+                r#"{
+                    "greeting": "Hello",
+                    "escaping": "<b>%{name}</b>",
+                    "posts": { "count": { "one": "1 post", "other": "%{count} posts" } }
+                }"#,
+            )
+            .unwrap();
+        translations.insert("fr", "greeting", "Bonjour");
+        ViewEngine::new(std::env::temp_dir(), false)
+            .with_i18n(translations)
+            .with_locale(locale)
+    }
+
+    #[test]
+    fn renders_translations_with_counts_and_escapes_them() {
+        let engine = translated_engine("en");
+        let mut assigns = Assigns::new();
+        assigns.insert("vars".to_string(), json!({ "name": "Grace" }));
+
+        assert_eq!(
+            engine
+                .render_source("<%= t(\"posts.count\", 3) %>", &assigns)
+                .unwrap(),
+            "3 posts"
+        );
+        // A translation is escaped by `<%= %>` like any other value; the
+        // helper does not return trusted markup.
+        assert_eq!(
+            engine
+                .render_source("<%= t(\"escaping\", 0, @vars) %>", &assigns)
+                .unwrap(),
+            "&lt;b&gt;Grace&lt;/b&gt;"
+        );
+    }
+
+    #[test]
+    fn the_configured_locale_is_used_by_the_helper() {
+        let engine = translated_engine("fr");
+        assert_eq!(engine.locale(), "fr");
+        assert_eq!(
+            engine
+                .render_source("<%= t(\"greeting\") %>", &Assigns::new())
+                .unwrap(),
+            "Bonjour"
+        );
+        // French has no plural forms here, so the lookup falls back to the
+        // English default locale.
+        assert_eq!(
+            engine
+                .render_source("<%= t(\"posts.count\", 2) %>", &Assigns::new())
+                .unwrap(),
+            "2 posts"
+        );
+    }
+
+    #[test]
+    fn a_layout_sees_the_page_locale_and_capture_context() {
+        let root = fixture("i18n-layout");
+        std::fs::write(
+            root.join("posts/index.html.erb"),
+            "<h1><%= t(\"greeting\") %></h1>",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("layouts/application.html.erb"),
+            "<body><%= yield %></body>",
+        )
+        .unwrap();
+        let engine = ViewEngine::new(&root, false)
+            .with_i18n({
+                let mut translations = Translations::new("en");
+                translations.insert("en", "greeting", "Hello");
+                translations.insert("fr", "greeting", "Bonjour");
+                translations
+            })
+            .with_locale("fr");
+
+        assert_eq!(
+            engine
+                .render_layout("posts/index", Some("application"), &Assigns::new())
+                .unwrap(),
+            "<body><h1>Bonjour</h1></body>"
         );
         let _ = std::fs::remove_dir_all(root);
     }

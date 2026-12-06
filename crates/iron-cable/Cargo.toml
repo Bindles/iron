@@ -1,0 +1,27 @@
+[package]
+name = "iron-cable"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Rails-shaped channels and broadcasting for iron"
+
+[dependencies]
+iron = { path = "../iron" }
+tokio.workspace = true
+# ActionCable is a WebSocket protocol. `tokio-tungstenite` is the one new
+# dependency the card allows: it implements RFC 6455 (handshake and frames)
+# instead of this crate reimplementing a fragile subset of it.
+tokio-tungstenite = "0.30"
+# `SinkExt`/`StreamExt` split a WebSocket into its writing and reading
+# halves. The crate is already in the workspace (axum uses it), so this is
+# not a new package in `Cargo.lock`.
+futures-util = "0.3"
+# The identifier and the broadcast envelope are JSON, the same as
+# ActionCable's. Both crates are already in the workspace dependency graph.
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }

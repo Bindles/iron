@@ -145,12 +145,21 @@ pub(super) fn value_from(value: &SqlValue, kind: Option<ColumnType>) -> Json {
 }
 
 /// `(sql, values)` for a set of clauses.
-pub(super) fn where_clause(wheres: &[Where]) -> Result<(String, Vec<SqlValue>)> {
+///
+/// A `table` qualifies every column, so a joined query cannot be ambiguous
+/// when both tables have the column.
+pub(super) fn where_clause(
+    wheres: &[Where],
+    table: Option<&str>,
+) -> Result<(String, Vec<SqlValue>)> {
     let mut parts: Vec<String> = Vec::new();
     let mut values: Vec<SqlValue> = Vec::new();
 
     for clause in wheres {
-        let column = quote_ident(&clause.column);
+        let column = match table {
+            Some(table) => format!("{}.{}", quote_ident(table), quote_ident(&clause.column)),
+            None => quote_ident(&clause.column),
+        };
         match clause.op {
             WhereOp::IsNull => parts.push(format!("{column} IS NULL")),
             WhereOp::IsNotNull => parts.push(format!("{column} IS NOT NULL")),
@@ -213,8 +222,59 @@ pub(super) fn where_clause(wheres: &[Where]) -> Result<(String, Vec<SqlValue>)> 
     Ok((sql, values))
 }
 
-/// ` ORDER BY …`, or nothing when there is no order.
-pub(super) fn order_clause(query: &Query) -> String {
+/// ` WHERE …` for a whole query, including its OR groups.
+///
+/// The base `wheres` is the first group, so `where(a).or(where(b))` becomes
+/// `WHERE (a) OR (b)`, and `.or(where(b))` on an unrestricted query becomes
+/// `WHERE (1 = 1) OR (b)`, which matches every row, as the in-memory matcher
+/// does.
+pub(super) fn query_where_clause(
+    query: &Query,
+    table: Option<&str>,
+) -> Result<(String, Vec<SqlValue>)> {
+    if query.or_groups.is_empty() {
+        return where_clause(&query.wheres, table);
+    }
+
+    let mut groups: Vec<String> = Vec::new();
+    let mut values: Vec<SqlValue> = Vec::new();
+    for group in std::iter::once(&query.wheres).chain(query.or_groups.iter()) {
+        let (sql, mut group_values) = where_clause(group, table)?;
+        let clauses = sql.strip_prefix(" WHERE ").unwrap_or(&sql);
+        groups.push(if clauses.is_empty() {
+            "1 = 1".to_string()
+        } else {
+            format!("({clauses})")
+        });
+        values.append(&mut group_values);
+    }
+    Ok((format!(" WHERE {}", groups.join(" OR ")), values))
+}
+
+/// ` INNER JOIN …` for every join on a query, or nothing.
+///
+/// The queried table's column is on the left and the joined table's on the
+/// right, which is the shape the in-memory adapter evaluates.
+pub(super) fn join_clause(table: &str, query: &Query) -> String {
+    query
+        .joins
+        .iter()
+        .map(|join| {
+            format!(
+                " INNER JOIN {} ON {}.{} = {}.{}",
+                quote_ident(&join.table),
+                quote_ident(table),
+                quote_ident(&join.left),
+                quote_ident(&join.table),
+                quote_ident(&join.right)
+            )
+        })
+        .collect()
+}
+
+/// ` ORDER BY …` with the queried table as a prefix when a join makes an
+/// unqualified column ambiguous.
+pub(super) fn order_clause_for(table: Option<&str>, query: &Query) -> String {
     if query.orders.is_empty() {
         return String::new();
     }
@@ -226,7 +286,14 @@ pub(super) fn order_clause(query: &Query) -> String {
                 Direction::Asc => "ASC",
                 Direction::Desc => "DESC",
             };
-            format!("{} {direction}", quote_ident(&order.column))
+            match table {
+                Some(table) => format!(
+                    "{}.{} {direction}",
+                    quote_ident(table),
+                    quote_ident(&order.column)
+                ),
+                None => format!("{} {direction}", quote_ident(&order.column)),
+            }
         })
         .collect();
     format!(" ORDER BY {}", terms.join(", "))

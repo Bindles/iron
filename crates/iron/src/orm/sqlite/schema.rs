@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::error::{Error, Result};
-use crate::orm::adapter::{Column, ColumnType, TableSchema};
+use crate::orm::adapter::{Column, ColumnType, Index, TableSchema};
 
 use super::sql::{declared_type, parse_declared, quote_ident, sqlite_error};
 
@@ -114,6 +114,104 @@ pub(super) fn ensure_table_sync(conn: &Connection, schema: &TableSchema) -> Resu
         .map_err(sqlite_error)?;
     }
     Ok(())
+}
+
+/// Create a real SQLite index, checking the table and columns first so the
+/// error names the problem rather than SQLite's message.
+pub(super) fn create_index_sync(conn: &Connection, table: &str, index: &Index) -> Result<()> {
+    if !table_exists(conn, table)? {
+        return Err(Error::database(format!(
+            "cannot index `{table}`: the table does not exist"
+        )));
+    }
+    if index.columns.is_empty() {
+        return Err(Error::database("an index needs at least one column"));
+    }
+    let schema = schema_sync(conn, table)?;
+    for column in &index.columns {
+        if !schema
+            .as_ref()
+            .is_some_and(|schema| schema.has_column(column))
+        {
+            return Err(Error::database(format!(
+                "cannot index `{column}`: `{table}` has no such column"
+            )));
+        }
+    }
+    if let Some(existing) = indexes_sync(conn, table)?
+        .into_iter()
+        .find(|existing| existing.name == index.name)
+    {
+        return if existing == *index {
+            Ok(())
+        } else {
+            Err(Error::database(format!(
+                "index `{}` already exists with a different definition",
+                index.name
+            )))
+        };
+    }
+
+    let unique = if index.unique { "UNIQUE " } else { "" };
+    let columns = index
+        .columns
+        .iter()
+        .map(|column| quote_ident(column))
+        .collect::<Vec<_>>()
+        .join(", ");
+    conn.execute_batch(&format!(
+        "CREATE {unique}INDEX {} ON {} ({columns})",
+        quote_ident(&index.name),
+        quote_ident(table)
+    ))
+    .map_err(sqlite_error)
+}
+
+/// The indexes created with `CREATE INDEX` on a table.
+///
+/// SQLite's own auto-indexes (a primary key, a `UNIQUE` column constraint)
+/// are left out: they were not declared through `add_index`, so they are not
+/// part of the schema this adapter reports.
+pub(super) fn indexes_sync(conn: &Connection, table: &str) -> Result<Vec<Index>> {
+    if !table_exists(conn, table)? {
+        return Ok(Vec::new());
+    }
+    let mut statement = conn
+        .prepare(&format!("PRAGMA index_list({})", quote_ident(table)))
+        .map_err(sqlite_error)?;
+    let listed = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(sqlite_error)?;
+
+    let mut indexes = Vec::new();
+    for entry in listed {
+        let (name, unique, origin) = entry.map_err(sqlite_error)?;
+        if origin != "c" {
+            continue;
+        }
+        let mut info = conn
+            .prepare(&format!("PRAGMA index_info({})", quote_ident(&name)))
+            .map_err(sqlite_error)?;
+        let column_rows = info
+            .query_map([], |row| row.get::<_, String>(2))
+            .map_err(sqlite_error)?;
+        let mut columns = Vec::new();
+        for column in column_rows {
+            columns.push(column.map_err(sqlite_error)?);
+        }
+        indexes.push(Index {
+            name,
+            columns,
+            unique: unique != 0,
+        });
+    }
+    Ok(indexes)
 }
 
 /// Infer a schema from a row, the way the in-memory adapter does.

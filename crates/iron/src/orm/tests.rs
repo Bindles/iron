@@ -4,4 +4,7 @@
 //! The fixtures they build on are in [`testing`](super::testing).
 
 mod associations;
+mod dirty;
+mod nested;
+mod stage_one;
 mod transactions;

@@ -26,21 +26,25 @@ pub mod adapter;
 mod associations;
 mod callbacks;
 mod database;
+mod dirty;
 pub mod file;
 pub mod memory;
 pub mod migrations;
 mod model;
+mod nested;
 pub mod query;
 pub mod sqlite;
 mod transaction;
 mod validation;
 
 pub use adapter::{
-    Adapter, Column, ColumnType, Direction, Order, Query, TableSchema, Where, WhereOp,
+    Adapter, Column, ColumnType, Direction, Index, Join, Order, Query, TableSchema, Where, WhereOp,
 };
 pub use database::Database;
+pub use dirty::{Change, Changes, Reload, Tracked};
 pub use migrations::{Migration, Migrator, Schema, TableBuilder};
 pub use model::Model;
+pub use nested::{reject_all_blank, NestedAttributes};
 pub use query::QueryBuilder;
 pub use validation::Validation;
 

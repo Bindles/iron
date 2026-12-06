@@ -13,6 +13,7 @@
 //! Every method takes `self` and returns `Self`, so a query is built up in one
 //! expression and executed by `all`/`first`/`count`/`exists`/`delete_all`.
 
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
 use serde_json::{Map as JsonMap, Value as Json};
@@ -26,6 +27,10 @@ use crate::error::{Error, Result};
 pub struct QueryBuilder<M: Model> {
     db: super::Database,
     query: Query,
+    /// The column `counts` groups by; `None` for a row query.
+    group: Option<String>,
+    /// A count comparison `counts` applies to each group.
+    having: Option<(WhereOp, u64)>,
     marker: PhantomData<M>,
 }
 
@@ -36,16 +41,21 @@ impl<M: Model> Clone for QueryBuilder<M> {
         QueryBuilder {
             db: self.db.clone(),
             query: self.query.clone(),
+            group: self.group.clone(),
+            having: self.having,
             marker: PhantomData,
         }
     }
 }
 
 impl<M: Model> QueryBuilder<M> {
+    /// An unrestricted query for `M` against `db`.
     pub fn new(db: super::Database) -> QueryBuilder<M> {
         QueryBuilder {
             db,
             query: Query::new(),
+            group: None,
+            having: None,
             marker: PhantomData,
         }
     }
@@ -60,26 +70,32 @@ impl<M: Model> QueryBuilder<M> {
         self
     }
 
+    /// `where(column = value)`.
     pub fn where_eq(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Eq, value.into())
     }
 
+    /// `where(column != value)`.
     pub fn where_not(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::NotEq, value.into())
     }
 
+    /// `where(column > value)`.
     pub fn where_gt(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Gt, value.into())
     }
 
+    /// `where(column >= value)`.
     pub fn where_gte(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Gte, value.into())
     }
 
+    /// `where(column < value)`.
     pub fn where_lt(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Lt, value.into())
     }
 
+    /// `where(column <= value)`.
     pub fn where_lte(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Lte, value.into())
     }
@@ -89,6 +105,7 @@ impl<M: Model> QueryBuilder<M> {
         self.push(column, WhereOp::Like, Json::String(pattern.to_string()))
     }
 
+    /// `where(column IN values)`.
     pub fn where_in<I>(self, column: &str, values: I) -> Self
     where
         I: IntoIterator,
@@ -98,6 +115,7 @@ impl<M: Model> QueryBuilder<M> {
         self.push(column, WhereOp::In, Json::Array(values))
     }
 
+    /// `where(column NOT IN values)`.
     pub fn where_not_in<I>(self, column: &str, values: I) -> Self
     where
         I: IntoIterator,
@@ -107,14 +125,61 @@ impl<M: Model> QueryBuilder<M> {
         self.push(column, WhereOp::NotIn, Json::Array(values))
     }
 
+    /// `where(column IS NULL)`.
     pub fn where_null(self, column: &str) -> Self {
         self.push(column, WhereOp::IsNull, Json::Null)
     }
 
+    /// `where(column IS NOT NULL)`.
     pub fn where_not_null(self, column: &str) -> Self {
         self.push(column, WhereOp::IsNotNull, Json::Null)
     }
 
+    /// Combine this query with another, OR-ing their conditions.
+    ///
+    /// `where_eq("a", 1).or(where_eq("b", 2))` matches rows satisfying
+    /// either side. The other query contributes only its conditions: its
+    /// order, limit and offset are ignored, as Rails' `or` ignores a
+    /// relation's order. Both sides must carry the same joins, or the call
+    /// returns an error: a join on one side alone would narrow the union.
+    ///
+    /// An empty side matches everything, so `.or(...)` on an unrestricted
+    /// query is that query — the OR has a group with no conditions.
+    pub fn or(mut self, other: QueryBuilder<M>) -> Result<Self> {
+        // Both sides have to stand on the same joins: `(a OR b) AND join` is
+        // only the union when the join holds for both sides, so a query with
+        // a different join is refused instead of silently narrowing the OR.
+        if self.query.joins != other.query.joins {
+            return Err(Error::database(
+                "or() cannot combine queries with different joins",
+            ));
+        }
+        // The base `wheres` is already the first group; the other query's
+        // conditions become one more group, and its own OR groups stay groups.
+        self.query.or_groups.push(other.query.wheres);
+        self.query.or_groups.extend(other.query.or_groups);
+        Ok(self)
+    }
+
+    /// Restrict to rows that have a matching row in another table.
+    ///
+    /// `Post::query(&db).joins::<Comment>("id", "post_id")` returns posts
+    /// that have at least one comment: an inner join used as a predicate.
+    /// Two matching comments still return the post once, which keeps the
+    /// in-memory and SQLite answers the same (`EXISTS`, not a duplicate
+    /// source). `left` is this model's column, `right` the other table's.
+    ///
+    /// A joined query can be read (`all`, `first`, `count`, aggregates) but
+    /// not bulk-written: `delete_all` and `update_all` report that a join is
+    /// not a target.
+    pub fn joins<Other: Model>(mut self, left: &str, right: &str) -> Self {
+        self.query
+            .joins
+            .push(super::adapter::Join::new(Other::table_name(), left, right));
+        self
+    }
+
+    /// Append an `ORDER BY` term.
     pub fn order(self, column: &str, direction: Direction) -> Self {
         let mut builder = self;
         builder.query.orders.push(Order {
@@ -124,10 +189,12 @@ impl<M: Model> QueryBuilder<M> {
         builder
     }
 
+    /// Append an ascending `ORDER BY` term.
     pub fn order_asc(self, column: &str) -> Self {
         self.order(column, Direction::Asc)
     }
 
+    /// Append a descending `ORDER BY` term.
     pub fn order_desc(self, column: &str) -> Self {
         self.order(column, Direction::Desc)
     }
@@ -145,19 +212,23 @@ impl<M: Model> QueryBuilder<M> {
         self
     }
 
+    /// Replace the order with one ascending column.
     pub fn reorder_asc(self, column: &str) -> Self {
         self.reorder(column, Direction::Asc)
     }
 
+    /// Replace the order with one descending column.
     pub fn reorder_desc(self, column: &str) -> Self {
         self.reorder(column, Direction::Desc)
     }
 
+    /// Return at most `limit` rows.
     pub fn limit(mut self, limit: u32) -> Self {
         self.query.limit = Some(limit);
         self
     }
 
+    /// Skip `offset` rows before returning any.
     pub fn offset(mut self, offset: u32) -> Self {
         self.query.offset = Some(offset);
         self
@@ -193,6 +264,7 @@ impl<M: Model> QueryBuilder<M> {
             .collect()
     }
 
+    /// The first row, or `None`.
     pub async fn first(mut self) -> Result<Option<M>> {
         if self.query.orders.is_empty() {
             self.query.orders.push(Order {
@@ -212,6 +284,7 @@ impl<M: Model> QueryBuilder<M> {
         }
     }
 
+    /// The last row, or `None`.
     pub async fn last(mut self) -> Result<Option<M>> {
         if self.query.orders.is_empty() {
             self.query.orders.push(Order {
@@ -247,10 +320,52 @@ impl<M: Model> QueryBuilder<M> {
         self.where_eq(column, value).first().await
     }
 
+    /// Find the first row matching this builder and `column`, or create one.
+    ///
+    /// The closure builds the new model; `column` is set to `value` in its row
+    /// before it is saved, so a lookup column cannot be forgotten. The
+    /// builder's other conditions are predicates, not attributes: they are not
+    /// copied into the new row, which is how Rails reads a relation's
+    /// `find_or_create_by`.
+    ///
+    /// Two concurrent callers can both miss and both insert: there is no
+    /// unique constraint here, so the race is named rather than hidden. Add an
+    /// index (or a database-level uniqueness rule) when the row must be unique.
+    pub async fn find_or_create_by(
+        self,
+        column: &str,
+        value: impl Into<Json>,
+        build: impl FnOnce() -> M,
+    ) -> Result<M> {
+        require_column::<M>(column)?;
+        let mut value = value.into();
+        // Use the declared column's rules when they are known, so `"10"`
+        // finds a numeric 10 instead of missing and inserting a second row.
+        if let Some(schema) = self.db.adapter().schema(&M::table_name()).await? {
+            if let Some(schema_column) = schema.column(column) {
+                value = schema_column.kind.coerce(value)?;
+            }
+        }
+        if let Some(found) = self.clone().find_by(column, value.clone()).await? {
+            return Ok(found);
+        }
+
+        let mut row = build().to_row()?;
+        let Json::Object(object) = &mut row else {
+            return Err(Error::database("model did not serialise to an object"));
+        };
+        object.insert(column.to_string(), value);
+        let mut model = M::from_row(row)?;
+        model.save(&self.db).await?;
+        Ok(model)
+    }
+
+    /// How many rows match, without loading them.
     pub async fn count(self) -> Result<u64> {
         self.db.adapter().count(&M::table_name(), &self.query).await
     }
 
+    /// Whether at least one row matches.
     pub async fn exists(self) -> Result<bool> {
         Ok(self.count().await? > 0)
     }
@@ -328,6 +443,68 @@ impl<M: Model> QueryBuilder<M> {
         Ok(Numbers::of::<M>(column, rows)?.minimum())
     }
 
+    /// Group matching rows by one column and count each group.
+    ///
+    /// `group_by("published").counts()` is Rails' `group(:published).count`:
+    /// a map from the group's value to how many rows have it. Values are
+    /// rendered as keys (`true`, `42`, the text itself), in key order; a
+    /// string that spells a number therefore shares a key with that number,
+    /// which the string-keyed map cannot tell apart.
+    ///
+    /// [`QueryBuilder::having`] filters the groups. `counts` is the only
+    /// execution point that reads the grouping; `all`, `count` and the
+    /// aggregates are row operations and ignore it, so use `counts` when a
+    /// result is per group.
+    pub async fn counts(self) -> Result<BTreeMap<String, u64>> {
+        let group = self
+            .group
+            .clone()
+            .ok_or_else(|| Error::database("counts() needs group_by(column)"))?;
+        require_column::<M>(&group)?;
+        let having = self.having;
+        if let Some((op, _)) = having {
+            if !matches!(
+                op,
+                WhereOp::Eq
+                    | WhereOp::NotEq
+                    | WhereOp::Gt
+                    | WhereOp::Gte
+                    | WhereOp::Lt
+                    | WhereOp::Lte
+            ) {
+                return Err(Error::database(
+                    "having takes a comparison (Eq, NotEq, Gt, Gte, Lt or Lte)",
+                ));
+            }
+        }
+
+        let rows = self.rows().await?;
+        let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+        for row in rows {
+            let value = row.get(&group).cloned().unwrap_or(Json::Null);
+            *counts.entry(group_key(&value)).or_default() += 1;
+        }
+        if let Some((op, threshold)) = having {
+            counts.retain(|_, count| compare_count(*count, op, threshold));
+        }
+        Ok(counts)
+    }
+
+    /// Group matching rows by `column` before [`QueryBuilder::counts`].
+    pub fn group_by(mut self, column: &str) -> Self {
+        self.group = Some(column.to_string());
+        self
+    }
+
+    /// Keep only groups whose count satisfies `op threshold`.
+    ///
+    /// `having(WhereOp::Gt, 1)` keeps groups with more than one row, which is
+    /// Rails' `having("count(*) > 1")` without the SQL string.
+    pub fn having(mut self, op: WhereOp, threshold: u64) -> Self {
+        self.having = Some((op, threshold));
+        self
+    }
+
     /// The largest value of one numeric column, or `None` when nothing
     /// matches. The same `NULL` and storage rules as `minimum`.
     pub async fn maximum(self, column: &str) -> Result<Option<Json>> {
@@ -347,6 +524,11 @@ impl<M: Model> QueryBuilder<M> {
 
     /// Update every matching row with the same changes.
     pub async fn update_all(self, changes: JsonMap<String, Json>) -> Result<u64> {
+        if !self.query.joins.is_empty() {
+            return Err(Error::database(
+                "update_all does not accept a joined query: update the rows a read selects",
+            ));
+        }
         // `all` consumes the builder, so keep the handle before taking
         // anything from the builder that is being moved.
         let db = self.db.clone();
@@ -464,6 +646,32 @@ impl Numbers {
     }
 }
 
+/// A group value rendered as a map key.
+///
+/// Strings stay as they are, `null` and booleans spell themselves, and a
+/// number uses its JSON spelling. The map cannot distinguish the string
+/// `"1"` from the number `1`; that is a property of a string-keyed map, not
+/// of the grouping.
+fn group_key(value: &Json) -> String {
+    match value {
+        Json::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Whether a group count satisfies a `having` comparison.
+fn compare_count(count: u64, op: WhereOp, threshold: u64) -> bool {
+    match op {
+        WhereOp::Eq => count == threshold,
+        WhereOp::NotEq => count != threshold,
+        WhereOp::Gt => count > threshold,
+        WhereOp::Gte => count >= threshold,
+        WhereOp::Lt => count < threshold,
+        WhereOp::Lte => count <= threshold,
+        _ => false,
+    }
+}
+
 /// The error for a column that holds something other than a number.
 fn non_numeric<M: Model>(column: &str, value: &Json) -> Error {
     Error::database(format!(
@@ -524,6 +732,37 @@ mod tests {
                 self.created_at = created.to_string();
             }
             self.updated_at = updated.to_string();
+        }
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct Comment {
+        id: Option<i64>,
+        post_id: i64,
+        body: String,
+    }
+
+    impl Model for Comment {
+        const COLUMNS: &'static [&'static str] = &["id", "post_id", "body"];
+
+        fn table_name() -> String {
+            "comments".to_string()
+        }
+
+        fn id(&self) -> Option<i64> {
+            self.id
+        }
+
+        fn set_id(&mut self, id: i64) {
+            self.id = Some(id);
+        }
+
+        fn from_row(row: Json) -> Result<Self> {
+            serde_json::from_value(row).map_err(|err| Error::database(err.to_string()))
+        }
+
+        fn to_row(&self) -> Result<Json> {
+            serde_json::to_value(self).map_err(|err| Error::database(err.to_string()))
         }
     }
 
@@ -834,6 +1073,210 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(busiest.title, "Rust intro");
+    }
+
+    #[tokio::test]
+    async fn or_matches_either_side_on_memory_and_sqlite() {
+        async fn script(db: &Database) -> Vec<String> {
+            for (title, views, published) in [
+                ("Rust intro", 10, true),
+                ("Rails intro", 5, true),
+                ("Draft post", 1, false),
+            ] {
+                Post::new(title, views, published).save(db).await.unwrap();
+            }
+            let rows = Post::query(db)
+                .where_eq("title", "Rust intro")
+                .or(Post::query(db).where_eq("title", "Draft post"))
+                .unwrap()
+                .all()
+                .await
+                .unwrap();
+            rows.into_iter().map(|post| post.title).collect()
+        }
+
+        assert_eq!(
+            script(&Database::memory()).await,
+            vec!["Rust intro", "Draft post"]
+        );
+        assert_eq!(
+            script(&Database::sqlite_memory().unwrap()).await,
+            vec!["Rust intro", "Draft post"]
+        );
+    }
+
+    #[tokio::test]
+    async fn or_composes_with_other_conditions_and_counts() {
+        let db = seeded().await;
+        let query = || {
+            Post::query(&db)
+                .where_eq("published", true)
+                .or(Post::query(&db).where_lt("views", 2))
+                .unwrap()
+        };
+        assert_eq!(query().count().await.unwrap(), 3);
+        assert_eq!(query().all().await.unwrap().len(), 3);
+
+        // An unrestricted side matches everything, as `1 = 1` does.
+        let everything = Post::query(&db)
+            .or(Post::query(&db).where_eq("views", 999))
+            .unwrap()
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(everything.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn or_refuses_queries_with_different_joins() {
+        let db = Database::memory();
+        let alone = Post::query(&db);
+        let joined = Post::query(&db).joins::<Comment>("id", "post_id");
+        assert!(alone.or(joined).is_err());
+
+        let left = Post::query(&db).joins::<Comment>("id", "post_id");
+        let right = Post::query(&db);
+        assert!(left.or(right).is_err());
+    }
+
+    #[tokio::test]
+    async fn find_or_create_by_finds_then_creates() {
+        let db = seeded().await;
+
+        let found = Post::query(&db)
+            .find_or_create_by("title", "Rails intro", || Post::new("unused", 0, false))
+            .await
+            .unwrap();
+        assert_eq!(found.views, 5);
+        assert_eq!(Post::count(&db).await.unwrap(), 3);
+
+        let created = Post::query(&db)
+            .find_or_create_by("title", "New", || Post::new("ignored", 3, true))
+            .await
+            .unwrap();
+        assert_eq!(created.title, "New");
+        assert_eq!(created.views, 3);
+        assert!(created.id.is_some());
+        assert_eq!(Post::count(&db).await.unwrap(), 4);
+
+        assert!(Post::query(&db)
+            .find_or_create_by("nope", 1, || Post::new("x", 0, false))
+            .await
+            .is_err());
+
+        // The lookup value is coerced to the declared column, so a numeric
+        // string finds the number instead of inserting a second row.
+        let coerced = Post::query(&db)
+            .find_or_create_by("views", "5", || Post::new("unused", 0, false))
+            .await
+            .unwrap();
+        assert_eq!(coerced.title, "Rails intro");
+        assert_eq!(Post::count(&db).await.unwrap(), 4);
+    }
+
+    #[tokio::test]
+    async fn counts_groups_and_having_filters_groups() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            for (title, views, published) in [
+                ("Rust intro", 10, true),
+                ("Rails intro", 5, true),
+                ("Draft post", 1, false),
+            ] {
+                Post::new(title, views, published).save(&db).await.unwrap();
+            }
+
+            let counts = Post::query(&db)
+                .group_by("published")
+                .counts()
+                .await
+                .unwrap();
+            assert_eq!(counts.get("true"), Some(&2));
+            assert_eq!(counts.get("false"), Some(&1));
+
+            let busy = Post::query(&db)
+                .group_by("published")
+                .having(WhereOp::Gt, 1)
+                .counts()
+                .await
+                .unwrap();
+            assert_eq!(busy.len(), 1);
+            assert_eq!(busy.get("true"), Some(&2));
+
+            assert!(Post::query(&db).counts().await.is_err());
+            assert!(Post::query(&db).group_by("nope").counts().await.is_err());
+            assert!(Post::query(&db)
+                .group_by("published")
+                .having(WhereOp::In, 1)
+                .counts()
+                .await
+                .is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn joins_filters_by_an_existing_row_without_duplicates() {
+        async fn script(db: &Database) -> (Vec<String>, u64) {
+            let mut with = Post::new("with comments", 0, true);
+            with.save(db).await.unwrap();
+            let mut without = Post::new("without comments", 0, true);
+            without.save(db).await.unwrap();
+
+            for body in ["one", "two"] {
+                Comment {
+                    id: None,
+                    post_id: with.id.unwrap(),
+                    body: body.to_string(),
+                }
+                .save(db)
+                .await
+                .unwrap();
+            }
+
+            let posts = Post::query(db)
+                .joins::<Comment>("id", "post_id")
+                .all()
+                .await
+                .unwrap();
+            let count = Post::query(db)
+                .joins::<Comment>("id", "post_id")
+                .count()
+                .await
+                .unwrap();
+            // The same joins on both sides are structurally compatible, so
+            // `or` is allowed and the join is the shared context.
+            let either: Vec<String> = Post::query(db)
+                .joins::<Comment>("id", "post_id")
+                .where_eq("title", "with comments")
+                .or(Post::query(db)
+                    .joins::<Comment>("id", "post_id")
+                    .where_eq("title", "without comments"))
+                .unwrap()
+                .all()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|post| post.title)
+                .collect();
+            assert_eq!(either, vec!["with comments"]);
+
+            let update_refused = Post::query(db)
+                .joins::<Comment>("id", "post_id")
+                .update_all(serde_json::Map::new())
+                .await
+                .is_err();
+            let delete_refused = Post::query(db)
+                .joins::<Comment>("id", "post_id")
+                .delete_all()
+                .await
+                .is_err();
+            assert!(update_refused && delete_refused);
+            (posts.into_iter().map(|post| post.title).collect(), count)
+        }
+
+        let memory = script(&Database::memory()).await;
+        let sqlite = script(&Database::sqlite_memory().unwrap()).await;
+        assert_eq!(memory, (vec!["with comments".to_string()], 1));
+        assert_eq!(sqlite, memory);
     }
 
     #[tokio::test]

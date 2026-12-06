@@ -168,18 +168,22 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
         Self::query(db).where_eq(column, value).all().await
     }
 
+    /// The first row, ordered by primary key, or `None`.
     async fn first(db: &Database) -> Result<Option<Self>> {
         Self::query(db).first().await
     }
 
+    /// The last row, ordered by primary key, or `None`.
     async fn last(db: &Database) -> Result<Option<Self>> {
         Self::query(db).last().await
     }
 
+    /// How many rows the table holds.
     async fn count(db: &Database) -> Result<u64> {
         Self::query(db).count().await
     }
 
+    /// Whether a row with `id` exists.
     async fn exists(db: &Database, id: i64) -> Result<bool> {
         Ok(Self::find_optional(db, id).await?.is_some())
     }

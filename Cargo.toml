@@ -4,6 +4,10 @@ members = [
     "crates/iron",
     "crates/iron-derive",
     "crates/iron-cli",
+    "crates/iron-mail",
+    "crates/iron-jobs",
+    "crates/iron-cable",
+    "crates/iron-storage",
     "crates/rust-anything",
     "examples/blog",
 ]

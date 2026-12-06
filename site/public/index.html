@@ -53,7 +53,7 @@
           <a class="btn btn-ghost" href="#doctrine">Read the doctrine</a>
         </div>
         <p class="hero-note">
-          418 tests across the framework, CLI, demo app and prover.
+          738 tests across the framework, CLI, demo app and prover.
           On tokio and axum. No hidden magic.
         </p>
       </div>
@@ -80,15 +80,15 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>418</strong><span>tests passing</span></div>
-      <div><strong>3</strong><span>storage adapters</span></div>
+      <div><strong>738</strong><span>tests passing</span></div>
+      <div><strong>3</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
     </section>
 
-    <section id="wager" class="section split">
+    <section class="section split">
       <div>
-        <p class="kicker">01 — The wager</p>
+        <p class="kicker" id="wager">01 — The wager</p>
         <h2>Productive conventions, without a runtime that guesses.</h2>
       </div>
       <div class="prose">
@@ -112,8 +112,8 @@
       </div>
     </section>
 
-    <section class="section" id="promises">
-      <p class="kicker">02 — The promise ledger</p>
+    <section class="section">
+      <p class="kicker" id="promises">02 — The promise ledger</p>
       <div class="section-head">
         <h2>Four promises you can check today.</h2>
         <p>Not a warranty. Each promise names the code that keeps it and the observation that would prove it false. The full ledger has ten.</p>
@@ -150,8 +150,8 @@
       </p>
     </section>
 
-    <section class="section" id="works">
-      <p class="kicker">03 — What works today</p>
+    <section class="section">
+      <p class="kicker" id="works">03 — What works today</p>
       <div class="section-head">
         <h2>Six subsystems, built and tested.</h2>
         <p>Not a mock-up. Every card below is exercised by the suite and by a real demo application.</p>
@@ -247,8 +247,8 @@
       </div>
     </section>
 
-    <section class="section" id="architecture">
-      <p class="kicker">05 — Architecture</p>
+    <section class="section">
+      <p class="kicker" id="architecture">05 — Architecture</p>
       <div class="section-head">
         <h2>Boring at the bottom. Novel at the top.</h2>
         <p>We do not write an HTTP server, an async runtime or a database driver. We write the part Rails actually is.</p>
@@ -294,8 +294,8 @@
       </div>
     </section>
 
-    <section class="section doctrine" id="doctrine">
-      <p class="kicker">06 — Doctrine</p>
+    <section class="section doctrine">
+      <p class="kicker" id="doctrine">06 — Doctrine</p>
       <div class="section-head">
         <h2>The document we argue with.</h2>
         <p>Ten principles, a hierarchy for when they collide, and a ledger of promises with evidence and falsifiers. When a pull request and the doctrine disagree, one of them changes on purpose.</p>
@@ -340,42 +340,38 @@
       </div>
     </section>
 
-    <section class="section" id="edges">
-      <p class="kicker">08 — Honest edges</p>
+    <section class="section">
+      <p class="kicker" id="edges">08 — Honest edges</p>
       <div class="section-head">
         <h2>What is not here, said plainly.</h2>
         <p>A limitation discovered in production is a bug report. A limitation read in the README is a decision. This project prefers decisions.</p>
       </div>
       <div class="edges">
         <div class="edge"><h3>Postgres and MySQL</h3><p>SQLite, JSON file and memory ship. <code>Adapter</code> is the seam and its contract is tested between two adapters; a Postgres adapter is not written.</p></div>
-        <div class="edge"><h3>Mail, jobs, websockets, uploads</h3><p>No ActionMailer, ActiveJob, ActionCable or ActiveStorage. Separate crates, later.</p></div>
-        <div class="edge"><h3><code>form_with</code> blocks</h3><p><code>form_tag</code> and field helpers work. The engine cannot pass a block to a helper yet — that is the next structural card.</p></div>
+        <div class="edge"><h3>Layer 5, single host</h3><p>Mail, jobs, websockets and uploads are separate crates: no broker-backed cable, no implicit TLS, no built-in upload endpoint. STARTTLS, signed URLs, direct uploads and attachments exist, and FileBus crosses OS processes on one host.</p></div>
+        <div class="edge"><h3>Streaming uploads and brokers</h3><p>The request body is buffered with an 8 MiB cap. A streaming body and a broker-backed queue are different contracts, not a flag.</p></div>
         <div class="edge"><h3>MVCC and constraints</h3><p>Transactions are snapshots that serialise writers. Uniqueness and foreign keys are application-level. Column types and lengths are enforced.</p></div>
-        <div class="edge"><h3>Hot reload for Rust</h3><p>Templates reload in development; Rust code needs a rebuild. Pretending otherwise would be a lie about the language.</p></div>
-        <div class="edge"><h3>Benchmarks</h3><p>There is no benchmark suite, so there is no performance claim. If numbers are needed, the benchmark gets written first.</p></div>
+        <div class="edge"><h3>Hot reload for Rust</h3><p>Templates reload in development; Rust code is rebuilt and restarted by <code>iron dev</code>. There is no in-place code swap.</p></div>
+        <div class="edge"><h3>Benchmarks</h3><p>The benchmark suite measures five hot-path workloads and prints machine-dependent numbers. The README quotes them as measurements, not as a comparison, so there is no speed claim.</p></div>
       </div>
     </section>
 
     <section class="section roadmap">
       <p class="kicker">09 — Roadmap</p>
       <div class="section-head">
-        <h2>The next six cards.</h2>
-        <p>Each has an owner, a file scope and acceptance tests. Nothing is promised by version 0.1.0; the version is what the tests prove.</p>
+        <h2>One card left, and it is blocked.</h2>
+        <p>A card has an owner, a file scope and acceptance tests. Nothing else is promised by version 0.1.0; the version is what the tests prove.</p>
       </div>
       <ol class="timeline">
-        <li><span>V5</span><div><h3>Split the view engine, add helper blocks</h3><p>Parser, renderer, capture state — then <code>form_with do |form|</code>, with the demo form migrated as proof.</p></div></li>
-        <li><span>2</span><div><h3>Dirty tracking and nested attributes</h3><p><code>changed?</code>, <code>saved_changes</code>, <code>accepts_nested_attributes_for</code> for <code>has_many</code>.</p></div></li>
-        <li><span>3</span><div><h3>Association conditions and preloading</h3><p><code>where</code> on an association, and eager loading that removes the remaining N+1.</p></div></li>
-        <li><span>4</span><div><h3>Postgres adapter</h3><p>Verified against a live server, behind the existing contract tests.</p></div></li>
-        <li><span>5</span><div><h3>Jobs and mail</h3><p>Separate crates with an inline test adapter and a captured delivery.</p></div></li>
-        <li><span>6</span><div><h3>Realtime and storage</h3><p>After the core seams have settled, not before.</p></div></li>
+        <li><span>A6</span><div><h3>Postgres adapter</h3><p>Behind the existing <code>Adapter</code> contract, but it needs a live server to verify, and neither Docker nor Podman is installed here. Blocked by the environment, not designed away.</p></div></li>
+        <li><span>D1</span><div><h3>MVCC and database constraints</h3><p>A documented limit of the one-writer snapshot adapter, not a card: lifting it is a different storage engine.</p></div></li>
       </ol>
     </section>
 
     <section class="cta">
       <div>
         <h2>Read the code.<br>Argue with the doctrine.</h2>
-        <p>MIT licensed. 418 tests. A demo blog that runs on JSON, memory or SQLite. The list of what is missing is accurate, and it is in the README.</p>
+        <p>MIT licensed. 738 tests. A demo blog that runs on JSON, memory or SQLite. The list of what is missing is accurate, and it is in the README.</p>
       </div>
       <div class="cta-actions">
         <a class="btn" href="/docs/readme">Read the README</a>

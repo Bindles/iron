@@ -1,0 +1,28 @@
+[package]
+name = "iron-mail"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Rails-shaped mailers and delivery for iron"
+
+[dependencies]
+iron = { path = "../iron" }
+# `deliver_later` hands a rendered message to a queue; the job crate owns the
+# queue and the worker, so the mail crate does not grow one of its own.
+iron-jobs = { path = "../iron-jobs" }
+tokio.workspace = true
+# STARTTLS needs a TLS stack. rustls is pure Rust and webpki-roots supplies the
+# public roots, so the crate does not depend on a system OpenSSL.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "0.26"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }
+# A self-signed certificate for the local STARTTLS test server.
+rcgen = "0.13"
+# rcgen's `time` dependency resolves to a release newer than the workspace's
+# 1.75 MSRV; pin the last compatible one for the test build.
+time = "=0.3.36"

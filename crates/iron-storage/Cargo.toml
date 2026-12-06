@@ -1,0 +1,21 @@
+[package]
+name = "iron-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Rails-shaped file storage for iron"
+
+[dependencies]
+iron = { path = "../iron" }
+# Rails gives every blob a random key; the workspace already pins `uuid`
+# with the `v4` feature for sessions, so storage uses the same source.
+uuid.workspace = true
+# `Attachment` is a `Model`, and `Model` is `Serialize + DeserializeOwned`.
+# Both are already workspace dependencies; no new package enters the lockfile.
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }

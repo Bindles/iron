@@ -62,6 +62,7 @@ impl ParamValue {
         }
     }
 
+    /// Whether this value is a nested object with no entries.
     pub fn is_nil(&self) -> bool {
         match self {
             ParamValue::Single(value) => value.is_empty(),
@@ -78,6 +79,7 @@ pub struct Params {
 }
 
 impl Params {
+    /// An empty parameter tree.
     pub fn new() -> Self {
         Params::default()
     }
@@ -130,7 +132,12 @@ impl Params {
     }
 
     /// Parse the params for a request: query string first, then the body
-    /// (form-encoded or JSON), body values winning.
+    /// (url-encoded form, multipart form or JSON), body values winning.
+    ///
+    /// A multipart body contributes its text parts only; an uploaded file is
+    /// bytes, not a string, so it is read through
+    /// [`MultipartForm`](crate::multipart::MultipartForm) instead of landing
+    /// here as a filename.
     pub fn from_request(request: &Request) -> Result<Params> {
         let mut params = Params::parse_query(&request.query_string);
         if request.body.is_empty() {
@@ -140,6 +147,11 @@ impl Params {
             let value: Json = serde_json::from_slice(&request.body)
                 .map_err(|err| Error::bad_request(format!("malformed JSON body: {err}")))?;
             params.deep_merge(Params::from_json(&value));
+        } else if request.is_multipart() {
+            // Multipart is checked before `is_form`, which also accepts it:
+            // a multipart body parsed as `key=value` pairs is garbage.
+            let form = crate::multipart::MultipartForm::from_request(request)?;
+            params.deep_merge(form.params());
         } else if request.is_form() {
             params.deep_merge(Params::parse_query(&request.body_string()));
         }
@@ -165,10 +177,12 @@ impl Params {
             .insert(key.into(), ParamValue::Single(value.into()));
     }
 
+    /// The raw value under `key`, if present.
     pub fn get(&self, key: &str) -> Option<&ParamValue> {
         self.map.get(key)
     }
 
+    /// Whether `key` is present, even with an empty value.
     pub fn contains(&self, key: &str) -> bool {
         self.map.contains_key(key)
     }
@@ -262,6 +276,50 @@ impl Params {
         out
     }
 
+    /// Strong parameters for a nested collection under `key`.
+    ///
+    /// Rails writes `params.require(:post).permit(comments_attributes: [:id, :body])`;
+    /// [`permit`](Params::permit) is top-level only, so this is the nested
+    /// form. Each row under `key` keeps only the `allowed` keys, and the
+    /// result holds only `key` — the caller already has the parent's other
+    /// fields. A value under `key` that is not an object is dropped rather
+    /// than passed through, so a scalar cannot reach nested assignment.
+    pub fn permit_nested(&self, key: &str, allowed: &[&str]) -> Params {
+        let mut out = Params::new();
+        let Some(children) = self.nested(key) else {
+            return out;
+        };
+        let mut rows = Params::new();
+        for (index, value) in children.iter() {
+            if let Some(row) = value.as_params() {
+                rows.insert(index, ParamValue::Nested(row.permit(allowed)));
+            }
+        }
+        out.insert(key, ParamValue::Nested(rows));
+        out
+    }
+
+    /// The filtered nested rows under `key`, in numeric index order.
+    ///
+    /// This is the whole shape a nested write needs: each row keeps only the
+    /// `allowed` keys (Rails' `permit(comments_attributes: [:id, :body])`),
+    /// a row that is not an object is dropped, and the rows come back in the
+    /// order the form sent (`0, 1, …, 10`) rather than the map's
+    /// lexicographic order (`0, 10, 2`). The result is ready for
+    /// [`Database::save_with_nested`](crate::orm::Database::save_with_nested).
+    pub fn nested_rows(&self, key: &str, allowed: &[&str]) -> Vec<Json> {
+        let filtered = self.permit_nested(key, allowed);
+        let Some(children) = filtered.nested(key) else {
+            return Vec::new();
+        };
+        let Json::Object(rows) = children.to_json() else {
+            return Vec::new();
+        };
+        let mut rows: Vec<(String, Json)> = rows.into_iter().collect();
+        rows.sort_by_key(|(index, _)| index.parse::<i64>().unwrap_or(i64::MAX));
+        rows.into_iter().map(|(_, row)| row).collect()
+    }
+
     /// Keep everything except the named keys.
     pub fn except(&self, rejected: &[&str]) -> Params {
         let mut out = Params::new();
@@ -291,22 +349,27 @@ impl Params {
         }
     }
 
+    /// Deep-merge `other` into this tree, with `other`'s values winning.
     pub fn merge(&mut self, other: &Params) {
         self.deep_merge(other.clone());
     }
 
+    /// Whether the tree has no keys.
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
 
+    /// How many keys the tree has at this level.
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
+    /// The keys at this level, in sorted order.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.map.keys().map(|key| key.as_str())
     }
 
+    /// Every key and raw value at this level.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &ParamValue)> {
         self.map.iter().map(|(key, value)| (key.as_str(), value))
     }
@@ -530,6 +593,47 @@ mod tests {
         assert_eq!(permitted.str("body"), Some("Text"));
         assert!(!permitted.contains("admin"));
         assert_eq!(permitted.len(), 2);
+    }
+
+    #[test]
+    fn permit_nested_filters_every_row() {
+        let params = Params::parse_query(
+            "post[comments_attributes][0][body]=ok&post[comments_attributes][0][created_at]=x\
+             &post[comments_attributes][1][id]=7&post[comments_attributes][1][admin]=1",
+        );
+        let post = params.require("post").unwrap();
+        let filtered = post.permit_nested("comments_attributes", &["id", "body"]);
+        let children = filtered.require("comments_attributes").unwrap();
+
+        assert_eq!(children.nested("0").unwrap().str("body"), Some("ok"));
+        assert!(!children.nested("0").unwrap().contains("created_at"));
+        assert_eq!(children.nested("1").unwrap().str("id"), Some("7"));
+        assert!(!children.nested("1").unwrap().contains("admin"));
+
+        // A missing key is an empty tree, not an error.
+        assert!(post.permit_nested("missing", &["id"]).is_empty());
+    }
+
+    #[test]
+    fn nested_rows_are_filtered_ordered_and_drop_non_objects() {
+        let params = Params::parse_query(
+            "post[comments_attributes][10][body]=ten\
+             &post[comments_attributes][2][body]=two&post[comments_attributes][2][admin]=1\
+             &post[comments_attributes][0][body]=zero\
+             &post[comments_attributes][3]=not-an-object",
+        );
+        let post = params.require("post").unwrap();
+        let rows = post.nested_rows("comments_attributes", &["id", "body"]);
+
+        let bodies: Vec<&str> = rows
+            .iter()
+            .map(|row| row.get("body").and_then(Json::as_str).unwrap_or(""))
+            .collect();
+        assert_eq!(bodies, vec!["zero", "two", "ten"], "numeric index order");
+        assert!(rows[1].get("admin").is_none(), "the filter applies per row");
+        assert_eq!(rows.len(), 3, "the scalar row was dropped");
+
+        assert!(post.nested_rows("missing", &["id"]).is_empty());
     }
 
     #[test]

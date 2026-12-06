@@ -108,10 +108,12 @@ impl Database {
         Database::memory()
     }
 
+    /// A handle over an application-supplied adapter.
     pub fn with_adapter(adapter: Arc<dyn Adapter>) -> Database {
         Database::from_adapter(adapter)
     }
 
+    /// The adapter this handle writes through.
     pub fn adapter(&self) -> &dyn Adapter {
         self.adapter.as_ref()
     }

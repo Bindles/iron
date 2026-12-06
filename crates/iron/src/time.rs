@@ -7,8 +7,39 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Full and abbreviated month names, in calendar order.
+const MONTH_NAMES: [(&str, &str); 12] = [
+    ("January", "Jan"),
+    ("February", "Feb"),
+    ("March", "Mar"),
+    ("April", "Apr"),
+    ("May", "May"),
+    ("June", "Jun"),
+    ("July", "Jul"),
+    ("August", "Aug"),
+    ("September", "Sep"),
+    ("October", "Oct"),
+    ("November", "Nov"),
+    ("December", "Dec"),
+];
+
+/// Full and abbreviated weekday names, starting on Sunday.
+const WEEKDAY_NAMES: [(&str, &str); 7] = [
+    ("Sunday", "Sun"),
+    ("Monday", "Mon"),
+    ("Tuesday", "Tue"),
+    ("Wednesday", "Wed"),
+    ("Thursday", "Thu"),
+    ("Friday", "Fri"),
+    ("Saturday", "Sat"),
+];
+
 /// Days since 1970-01-01 → (year, month, day), Howard Hinnant's algorithm.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+///
+/// The framework's one calendar conversion: the HTTP date, RFC 5322 mail
+/// dates and timestamp formatting all use it, so three formats cannot drift
+/// apart by a day.
+pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097; // [0, 146096]
@@ -21,8 +52,8 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// (year, month, day) → days since 1970-01-01.
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+/// (year, month, day) → days since 1970-01-01, the inverse above.
+pub(crate) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -32,14 +63,38 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// Seconds since the Unix epoch, or `None` for a time before it.
+///
+/// `SystemTime` has no portable accessor for this, so the subtraction lives
+/// here for the HTTP date, the mail date and [`now_unix`] alike.
+pub fn unix_seconds(time: SystemTime) -> Option<i64> {
+    time.duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|duration| duration.as_secs() as i64)
+}
+
+/// The month number for an abbreviated name (`Jan` → 1).
+pub(crate) fn month_number(name: &str) -> Option<u32> {
+    MONTH_NAMES
+        .iter()
+        .position(|(_, abbreviation)| *abbreviation == name)
+        .map(|index| index as u32 + 1)
+}
+
 /// Broken-down UTC time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UtcTime {
+    /// The calendar year.
     pub year: i64,
+    /// The month, `1`–`12`.
     pub month: u32,
+    /// The day of the month, `1`–`31`.
     pub day: u32,
+    /// The hour, `0`–`23`.
     pub hour: u32,
+    /// The minute, `0`–`59`.
     pub minute: u32,
+    /// The second, `0`–`59`.
     pub second: u32,
 }
 
@@ -91,56 +146,27 @@ impl UtcTime {
         )
     }
 
+    /// The full month name, `December`.
     pub fn month_name(self) -> &'static str {
-        const MONTHS: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-        MONTHS[(self.month.clamp(1, 12) - 1) as usize]
+        MONTH_NAMES[(self.month.clamp(1, 12) - 1) as usize].0
     }
 
+    /// The abbreviated month name, `Dec`.
     pub fn month_abbrev(self) -> &'static str {
-        const MONTHS: [&str; 12] = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
-        MONTHS[(self.month.clamp(1, 12) - 1) as usize]
+        MONTH_NAMES[(self.month.clamp(1, 12) - 1) as usize].1
     }
 
+    /// The full weekday name, `Thursday`.
     pub fn weekday_name(self) -> &'static str {
         // 1970-01-01 was a Thursday.
-        const DAYS: [&str; 7] = [
-            "Sunday",
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-        ];
         let days = days_from_civil(self.year, self.month, self.day);
-        DAYS[(days + 4).rem_euclid(7) as usize]
+        WEEKDAY_NAMES[(days + 4).rem_euclid(7) as usize].0
     }
 
+    /// The abbreviated weekday name, `Thu`.
     pub fn weekday_abbrev(self) -> &'static str {
-        match self.weekday_name() {
-            "Sunday" => "Sun",
-            "Monday" => "Mon",
-            "Tuesday" => "Tue",
-            "Wednesday" => "Wed",
-            "Thursday" => "Thu",
-            "Friday" => "Fri",
-            _ => "Sat",
-        }
+        let days = days_from_civil(self.year, self.month, self.day);
+        WEEKDAY_NAMES[(days + 4).rem_euclid(7) as usize].1
     }
 }
 
@@ -151,10 +177,7 @@ pub fn now() -> UtcTime {
 
 /// Seconds since the Unix epoch.
 pub fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs() as i64)
-        .unwrap_or(0)
+    unix_seconds(SystemTime::now()).unwrap_or(0)
 }
 
 /// The current time as RFC 3339, the format stored in model timestamps.

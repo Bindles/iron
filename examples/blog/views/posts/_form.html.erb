@@ -1,25 +1,34 @@
-<% if @post.id %>
-  <%- form_tag(@form_action, "patch", "stack") %>
-<% else %>
-  <%- form_tag(@form_action, "post", "stack") %>
-<% end %>
+<%- form_with_resource("posts", @post, "", "stack") do |form| %>
+  <% if @errors.base %><p class="field-error"><%= @errors.base.first %></p><% end %>
 
-  <%- label("post", "title", "Title") %>
-  <%- text_field("post", "title", @post.title, "A clear headline") %>
+  <%- form.label("title", "Title") %>
+  <%- form.text_field("title", @post.title, "A clear headline") %>
   <% if @errors.title %><p class="field-error"><%= @errors.title.first %></p><% end %>
 
-  <%- label("post", "body", "Body") %>
-  <%- text_area("post", "body", @post.body, "Write the post", 10) %>
+  <%- form.label("body", "Body") %>
+  <%- form.text_area("body", @post.body, "Write the post", 10) %>
   <% if @errors.body %><p class="field-error"><%= @errors.body.first %></p><% end %>
 
   <label class="checkbox">
-    <%- check_box("post", "published", @post.published) %>
+    <%- form.check_box("published") %>
     Publish immediately
   </label>
 
+  <% unless @post.id %>
+    <fieldset>
+      <legend>First comment (optional)</legend>
+      <%- fields_for(form, "comments_attributes", 0, @nested_comment) do |comment| %>
+        <%- comment.label("author", "Name") %>
+        <%- comment.text_field("author", @nested_comment.author, "Anonymous") %>
+        <%- comment.label("body", "Comment") %>
+        <%- comment.text_area("body", @nested_comment.body, "Say something useful", 3) %>
+      <% end %>
+    </fieldset>
+  <% end %>
+
   <div class="actions">
-    <%- submit("Save post", "button") %>
+    <%- form.submit("Save post", "button") %>
     <a class="button ghost" href="<%= urls.posts %>">Cancel</a>
   </div>
 
-<%- form_end() %>
+<% end %>

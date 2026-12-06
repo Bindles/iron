@@ -24,8 +24,7 @@
 //! <%- button_to("Delete", urls.post, "delete") %>
 //! ```
 //!
-//! A form is bracketed rather than written as a block, because the engine
-//! passes arguments and not closures:
+//! A form can be bracketed with `form_tag` and `form_end`:
 //!
 //! ```erb
 //! <%- form_tag("/posts", "post", "stack") %>
@@ -33,8 +32,23 @@
 //!   <%- text_field("post", "title", @post.title) %>
 //! <%- form_end() %>
 //! ```
+//!
+//! or written as a builder block (`form_with`, `form_with_resource` and
+//! `fields_for`), which reaches the same field helpers with the model's name
+//! already known; [`super::form`] documents that shape.
+//!
+//! `t` reads the translations and locale of the render in progress:
+//!
+//! ```erb
+//! <%= t("posts.count", 3) %>
+//! <%= t("greeting", 0, @vars) %>
+//! ```
+//!
+//! The count and the variables are positional because the engine has no
+//! keyword arguments; [`crate::view::i18n`] documents the shape and the
+//! per-locale plural rules.
 
-use serde_json::Value as Json;
+use serde_json::{Map as JsonMap, Value as Json};
 
 use super::engine::{display, truthy};
 use crate::inflect;
@@ -59,6 +73,7 @@ pub fn call_with(name: &str, arguments: &[Json], csrf_token: Option<&str>) -> Op
     }
 }
 
+/// Call the blockless helper `name`, or `None` when no helper has that name.
 pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
     let first = arguments.first();
     let text = |value: &Json| display(value);
@@ -173,6 +188,15 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
                 "<{tag}>{}</{tag}>",
                 crate::http::escape_html(&content)
             ))
+        }
+        "t" | "translate" => translate_helper(arguments)?,
+        "asset_path" => asset_path(arguments)?,
+        "javascript_include_tag" => include_tag(arguments, IncludeTag::Script)?,
+        // Rails calls it `stylesheet_link_tag`; the card that named this
+        // helper called it `stylesheet_include_tag`, so both names reach
+        // the same tag rather than one of them being an unknown helper.
+        "stylesheet_link_tag" | "stylesheet_include_tag" => {
+            include_tag(arguments, IncludeTag::Stylesheet)?
         }
 
         // ----- forms ---------------------------------------------------------
@@ -461,6 +485,22 @@ pub fn select(arguments: &[Json]) -> Option<Json> {
     let options = arguments.get(2)?.as_array()?;
     let selected = arguments.get(3).map(display).unwrap_or_default();
 
+    let html = render_options(options, &selected);
+    let name = escaped(&name);
+    let id = escaped(&id);
+    Some(Json::String(format!(
+        "<select name=\"{name}\" id=\"{id}\">{html}</select>"
+    )))
+}
+
+/// The `<option>` list a `select` needs, shared by the blockless helper and
+/// the form builder's `select`.
+///
+/// Each entry is a `[value, label]` pair or an object with `value` and
+/// `label` keys. A pair with an empty label uses the value as its text, and
+/// the option whose value equals `selected` is marked. Every value and label
+/// is escaped here: the caller writes the surrounding `<select>`.
+pub(crate) fn render_options(options: &[Json], selected: &str) -> String {
     let mut html = String::new();
     for option in options {
         let (value, label) = match option {
@@ -486,12 +526,7 @@ pub fn select(arguments: &[Json]) -> Option<Json> {
             "<option value=\"{value}\"{selected_attribute}>{label}</option>"
         ));
     }
-
-    let name = escaped(&name);
-    let id = escaped(&id);
-    Some(Json::String(format!(
-        "<select name=\"{name}\" id=\"{id}\">{html}</select>"
-    )))
+    html
 }
 
 /// `<%- submit("Save post", "button") %>` — the form's submit button.
@@ -539,6 +574,55 @@ pub fn number_to_currency(arguments: &[Json]) -> String {
     format!("{sign}{unit}{grouped}")
 }
 
+/// The tag `javascript_include_tag` and `stylesheet_link_tag` build.
+///
+/// One enum keeps the two shapes together: the name and escaping are the
+/// same, and only the wrapper differs.
+enum IncludeTag {
+    Script,
+    Stylesheet,
+}
+
+/// `<%= asset_path("app.css") %>` — the path of a compiled asset.
+///
+/// The manifest written by [`crate::view::assets::fingerprint`] is read under
+/// the current render's public root; an uncompiled asset falls back to
+/// `/<name>` in development. An invalid name is `None`, so the template
+/// reports an unknown helper rather than an `<img src="../">` that names the
+/// wrong thing.
+pub fn asset_path(arguments: &[Json]) -> Option<Json> {
+    let name = arguments.first().map(display)?;
+    super::assets::asset_path(&name).map(Json::String)
+}
+
+/// `<%= javascript_include_tag("app.js") %>` — a script tag for an asset.
+pub fn javascript_include_tag(arguments: &[Json]) -> Option<Json> {
+    include_tag(arguments, IncludeTag::Script)
+}
+
+/// `<%= stylesheet_link_tag("app.css") %>` — a stylesheet link for an asset.
+///
+/// Rails' name is `stylesheet_link_tag`; `stylesheet_include_tag` reaches
+/// the same helper, because the card that asked for this helper used that
+/// spelling.
+pub fn stylesheet_link_tag(arguments: &[Json]) -> Option<Json> {
+    include_tag(arguments, IncludeTag::Stylesheet)
+}
+
+/// The common half of the two include tags.
+///
+/// The asset path is HTML-escaped as an attribute value: a name is a path,
+/// not trusted markup, and `asset_path` refuses the names that could leave
+/// `public/`. A missing or invalid name is `None`.
+fn include_tag(arguments: &[Json], tag: IncludeTag) -> Option<Json> {
+    let name = arguments.first().map(display)?;
+    let path = escaped(&super::assets::asset_path(&name)?);
+    Some(Json::String(match tag {
+        IncludeTag::Script => format!("<script src=\"{path}\"></script>"),
+        IncludeTag::Stylesheet => format!("<link rel=\"stylesheet\" href=\"{path}\">"),
+    }))
+}
+
 /// `("post", "title")` → `("post[title]", "post_title")`: the name `Params`
 /// nests and the id a label points at.
 ///
@@ -552,6 +636,42 @@ fn field_attributes(model: &Json, field: &Json) -> Option<(String, String)> {
         return None;
     }
     Some((format!("{model}[{field}]"), format!("{model}_{field}")))
+}
+
+/// `t("posts.count", 3, @vars, "fr", "Posts")` — the translation helper.
+///
+/// The key is the first argument, the count the optional second, the
+/// variables the optional third (a JSON object, `@vars`), a per-call locale
+/// the optional fourth and a fallback the optional fifth. The engine passes
+/// positional arguments, so named variables are one object rather than
+/// Rails' keyword arguments; that is documented in [`crate::view::i18n`].
+/// An empty fourth argument means the render's locale. A missing message is
+/// Rails' visible `translation missing: locale.key` marker rather than an
+/// empty string or a failed page; the module function returns the error for
+/// a caller that needs it. The rendered value is escaped by the engine as
+/// any other `<%= %>` value is.
+fn translate_helper(arguments: &[Json]) -> Option<Json> {
+    let key = arguments.first()?.as_str()?;
+    let count = arguments.get(1).and_then(|value| {
+        value
+            .as_i64()
+            .or_else(|| value.as_str().and_then(|text| text.parse::<i64>().ok()))
+    });
+    let variables = match arguments.get(2) {
+        Some(Json::Object(variables)) => variables.clone(),
+        _ => JsonMap::new(),
+    };
+    let locale = arguments
+        .get(3)
+        .and_then(Json::as_str)
+        .filter(|locale| !locale.is_empty());
+    let default = arguments.get(4).and_then(Json::as_str);
+    let translated = super::i18n::translate_in(key, count, &variables, locale, default)
+        .unwrap_or_else(|_| match locale {
+            Some(locale) => super::i18n::missing_marker_in(locale, key),
+            None => super::i18n::missing_marker(key),
+        });
+    Some(Json::String(translated))
 }
 
 /// HTML-escape one value. Every attribute and text node the form helpers
@@ -756,6 +876,58 @@ mod tests {
     fn unknown_helpers_return_none() {
         assert!(call("does_not_exist", &[]).is_none());
         assert!(filter("does_not_exist", json!("x"), None).is_none());
+    }
+
+    #[test]
+    fn asset_helpers_use_the_manifest_and_fall_back() {
+        let root = std::env::temp_dir().join(format!(
+            "iron-asset-helpers-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let source = root.join("src");
+        let public = root.join("public");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("app.css"), "body {}").unwrap();
+        let compiled = {
+            crate::view::assets::fingerprint(&public, &source).unwrap();
+            crate::view::assets::manifest_entries(&public)["app.css"].clone()
+        };
+
+        crate::view::assets::with_root(&public, || {
+            assert_eq!(
+                call("asset_path", &[json!("app.css")]).unwrap(),
+                json!(compiled)
+            );
+            assert_eq!(
+                call("asset_path", &[json!("print.css")]).unwrap(),
+                json!("/print.css")
+            );
+            assert_eq!(
+                call("stylesheet_link_tag", &[json!("app.css")]).unwrap(),
+                json!(format!("<link rel=\"stylesheet\" href=\"{compiled}\">"))
+            );
+            assert_eq!(
+                call("javascript_include_tag", &[json!("app.js")]).unwrap(),
+                json!("<script src=\"/app.js\"></script>")
+            );
+        });
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn include_tags_escape_paths_and_refuse_traversal() {
+        crate::view::assets::with_root(std::env::temp_dir(), || {
+            assert_eq!(
+                call("stylesheet_link_tag", &[json!("a&b.css")]).unwrap(),
+                json!("<link rel=\"stylesheet\" href=\"/a&amp;b.css\">")
+            );
+            for name in ["../app.css", "/app.css", "a\\b.css", "a:b.css"] {
+                assert!(call("asset_path", &[json!(name)]).is_none());
+                assert!(call("javascript_include_tag", &[json!(name)]).is_none());
+                assert!(call("stylesheet_link_tag", &[json!(name)]).is_none());
+            }
+        });
     }
 
     #[test]
@@ -1022,5 +1194,79 @@ mod tests {
         assert!(call("select", &[json!("post"), json!("status")]).is_none());
         assert!(call("label", &[json!("post")]).is_none());
         assert!(call("hidden_field", &[json!("post")]).is_none());
+    }
+
+    #[test]
+    fn t_and_translate_use_the_current_locale_and_count() {
+        use std::sync::Arc;
+
+        let mut translations = crate::view::i18n::Translations::new("en");
+        translations
+            .load_str(
+                "en",
+                r#"{
+                    "greeting": "Hi %{name}",
+                    "posts": { "count": { "one": "1 post", "other": "%{count} posts" } }
+                }"#,
+            )
+            .unwrap();
+        let translations = Arc::new(translations);
+
+        crate::view::i18n::with_context(translations, "en", || {
+            assert_eq!(
+                call("t", &[json!("posts.count"), json!(3)]).unwrap(),
+                json!("3 posts")
+            );
+            assert_eq!(
+                call("translate", &[json!("posts.count"), json!(1)]).unwrap(),
+                json!("1 post")
+            );
+            assert_eq!(
+                call(
+                    "t",
+                    &[json!("greeting"), json!(0), json!({ "name": "Grace" })]
+                )
+                .unwrap(),
+                json!("Hi Grace")
+            );
+            // A missing message is visible, not empty.
+            assert_eq!(
+                call("t", &[json!("posts.missing")]).unwrap(),
+                json!("translation missing: en.posts.missing")
+            );
+
+            // A per-call locale is the fourth argument and a fallback the
+            // fifth; the marker names the locale that was asked for.
+            assert_eq!(
+                call(
+                    "t",
+                    &[
+                        json!("posts.missing"),
+                        json!(0),
+                        json!({}),
+                        json!("fr"),
+                        json!("Rien")
+                    ]
+                )
+                .unwrap(),
+                json!("Rien")
+            );
+            assert_eq!(
+                call(
+                    "t",
+                    &[json!("posts.missing"), json!(0), json!({}), json!("fr")]
+                )
+                .unwrap(),
+                json!("translation missing: fr.posts.missing")
+            );
+        });
+
+        // Outside a render there is no current locale; the helper still
+        // returns a marker rather than an empty string.
+        assert_eq!(
+            call("t", &[json!("greeting")]).unwrap(),
+            json!("translation missing: greeting")
+        );
+        assert!(call("t", &[]).is_none());
     }
 }

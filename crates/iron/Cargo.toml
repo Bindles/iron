@@ -24,8 +24,16 @@ futures-util = "0.3"
 uuid.workspace = true
 
 axum = { version = "0.8", features = ["http1", "tokio", "query"] }
+# The two encodings S3 negotiates for static files; neither is in the
+# standard library, and a hand-written codec would not be worth trusting.
+flate2 = "1"
+brotli = "7"
 tower = { version = "0.5", features = ["util"] }
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }
+
+[[bench]]
+name = "request"
+harness = false

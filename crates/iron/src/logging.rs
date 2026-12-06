@@ -26,6 +26,7 @@ pub struct Logger {
 }
 
 impl Logger {
+    /// A logger configured by `config`: enabled outside tests, with its filters.
     pub fn new(config: &Config) -> Logger {
         Logger {
             enabled: config.log_requests,
@@ -33,6 +34,7 @@ impl Logger {
         }
     }
 
+    /// A logger that prints, with the default redacted keys.
     pub fn enabled() -> Logger {
         Logger {
             enabled: true,
@@ -40,6 +42,7 @@ impl Logger {
         }
     }
 
+    /// A logger that prints nothing, for tests and quiet commands.
     pub fn disabled() -> Logger {
         Logger {
             enabled: false,
@@ -47,6 +50,7 @@ impl Logger {
         }
     }
 
+    /// Whether this logger prints.
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }

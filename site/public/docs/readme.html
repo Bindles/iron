@@ -136,7 +136,7 @@ impl Controller for PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 418 passing — framework, derive, CLI, demo app and prover.</li>
+<li><strong>Tests:</strong> 738 passing — framework, derive, CLI, demo app and prover.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -207,8 +207,8 @@ application actually feels, plus the pieces needed to make it real.</li>
 iron uses a trait, a match or an explicit registration.</li>
 <li><strong>Not a drop-in replacement.</strong> An existing Rails application does not move
 here unchanged; <a href="#not-implemented">Not implemented</a> is the list of why.</li>
-<li><strong>Not a benchmark winner.</strong> There is no benchmark suite, so no performance
-claim is made.</li>
+<li><strong>Not a benchmark winner.</strong> The suite measures five workloads on one
+machine; no comparative or platform-wide performance claim is made.</li>
 <li><strong>Not finished.</strong> The framework is young, the surface is honest, and the
 missing pieces are written down instead of implied.</li>
 </ul>
@@ -343,7 +343,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 418 tests
+cargo test  --workspace                       # 738 tests
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -599,21 +599,26 @@ pipeline around it.</p>
   │
   ├─ axum router: method + path match, path parameters extracted
   │
-  ├─ session load (cookie → server-side session, idle check)
+  ├─ body cap (`413`) and a whole-request deadline (`408`)
   │
-  ├─ params: query string, form body, JSON body, path params (path wins)
+  ├─ constraints: a failed segment constraint is a 404 before any filter
+  │
+  ├─ params: query string, form body, JSON body, route defaults, path params
+  │   (path wins over query, query over route defaults)
   │
   ├─ Rack::MethodOverride: POST + `_method=patch|put|delete` on a member route
   │
+  ├─ session load (cookie → server-side session, idle check)
+  │
   ├─ CSRF verification for state-changing methods
   │
-  ├─ filters (before actions, `only`/`except`)
+  ├─ before filters (minus `skip_before_action`), then around filters
   │
   ├─ action (index/show/new/create/edit/update/destroy, or a custom method)
-  │      ├─ render template, or redirect, or JSON, or head
+  │      ├─ render template, stream chunks, redirect, XML/text/JSON, or head
   │      └─ `Err` → rescue_from → framework error page
   │
-  ├─ session commit (flash consumed, new session cookie if needed)
+  ├─ around after hooks, then session commit (flash consumed, cookie written)
   │
   └─ response + request log line
 </code></pre>
@@ -625,19 +630,29 @@ drive form submissions, flash and redirects.</p>
   iron/            the framework
     src/http.rs          Method/Status/HeaderMap/Request/Response
     src/params.rs        nested params (`post[tags][]`), strong parameters
+    src/multipart.rs     multipart/form-data parts, file uploads
     src/router.rs        the `resources` DSL → axum routes, path helpers
     src/controller.rs    Controller trait, Context, filters, CSRF, dispatch
     src/application.rs   wiring, in-process `call`, axum router, server
-    src/server.rs        axum ↔ iron bridge, static files, error pages
+    src/server.rs        axum ↔ iron bridge, static files, compression, ranges
     src/session.rs       server-side sessions + CSRF tokens
     src/flash.rs         messages that survive one redirect
-    src/view/            template engine (ERB subset) + helpers
+    src/view/            template engine (ERB subset), helper blocks, helpers
+      engine.rs          parser, renderer and the one capture owner
+      helpers.rs         formatting/markup helpers, assets and i18n dispatch
+      form.rs            `form_with` and the form builder
+      assets.rs          fingerprinting, the manifest, `asset_path`
+      i18n.rs            translations and per-locale plural rules
     src/orm/             Model, query builder, adapters, migrations
       mod.rs             module docs and the public re-exports
       model.rs           the `Model` trait: save, find, query, destroy
       database.rs        the handle: one adapter, one writer at a time
-      associations.rs    `has_many`, `has_one`, `belongs_to`, `through`, `preload`
+      associations.rs    `has_many`, `has_one`, `belongs_to`, `through`,
+                         conditioned `has_many`, `preload`, `preload_belongs_to`,
+                         `preload_through`
       callbacks.rs       Rails&#39; callback order around a write
+      dirty.rs           `Tracked&lt;M&gt;`: changes, direct updates, reload
+      nested.rs          `accepts_nested_attributes_for`, blank-row rejection
       transaction.rs     snapshot transactions and savepoints
       validation.rs      collected validation failures, with its tests
       adapter.rs         the storage contract, and the JSON row semantics
@@ -653,14 +668,21 @@ drive form submissions, flash and redirects.</p>
     src/inflect.rs       pluralize/singularize/camelize/underscore
     src/time.rs          RFC 3339 timestamps and strftime, no date crate
   iron-derive/     `#[derive(Model)]`
-  iron-cli/        `new`, `generate`, `routes`, `db:*`
+  iron-cli/        `new`, `generate`, `routes`, `db:*`, `console`
+  iron-mail/       mailers, SMTP delivery and captured test delivery
+  iron-jobs/       jobs, queues, retries and the inline test adapter
+  iron-cable/      channels over WebSockets and broadcasting
+  iron-storage/    uploads, disk/memory services and variants
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
 examples/
   blog/                 the demo application and its end-to-end tests
 </code></pre>
 <p>Dependencies are deliberately few: axum, tokio, serde/serde_json, rusqlite,
-async-trait, percent-encoding, uuid and futures-util. There is no date
-library, no template parser dependency and no ORM crate.</p>
+async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
+brotli) static compression names. <code>iron-cable</code> adds tokio-tungstenite because
+ActionCable is WebSockets; <code>iron-mail</code> adds rustls, tokio-rustls and
+webpki-roots because STARTTLS needs a TLS stack. There is no date library, no
+template parser dependency and no ORM crate.</p>
 <h3 id="startup">Startup</h3>
 <pre><code class="language-rust">#[tokio::main]
 async fn main() -&gt; Result&lt;()&gt; {
@@ -759,9 +781,39 @@ app.routes().collection_route::&lt;PostsController&gt;(&quot;posts&quot;, &quot;
 app.routes().get::&lt;PostsController&gt;(&quot;/about&quot;, &quot;about&quot;);
 app.routes().get_named::&lt;PostsController&gt;(&quot;/health&quot;, &quot;health&quot;, &quot;health&quot;);
 app.routes().redirect(&quot;/old&quot;, &quot;/new&quot;);
+
+// Rails: shallow do resources :posts do resources :comments end end
+app.routes().shallow(|routes| {
+    routes
+        .resources::&lt;PostsController&gt;(&quot;posts&quot;)
+        .nested_resources::&lt;CommentsController&gt;(&quot;posts&quot;, &quot;comments&quot;);
+});
+
+// Rails: constraints(id: /\d+/) do resources :posts end
+app.routes().constrain(&amp;[(&quot;id&quot;, Constraint::Integer)], |routes| {
+    routes.resources::&lt;PostsController&gt;(&quot;posts&quot;);
+});
+
+// Rails: get &quot;preview/:id&quot;, defaults: { format: &quot;json&quot; }
+app.routes().get_with_defaults::&lt;PostsController&gt;(
+    &quot;/preview/:id&quot;,
+    &quot;preview&quot;,
+    &amp;[(&quot;format&quot;, &quot;json&quot;)],
+);
+
+// Rails: get &quot;files/*path&quot;
+app.routes().get::&lt;FilesController&gt;(&quot;/files/*path&quot;, &quot;show&quot;);
 </code></pre>
 <p><code>only</code> and <code>except</code> reject a name that is not a RESTful action, because a typo
 would otherwise produce a route that never matches.</p>
+<p><code>shallow</code> keeps collection routes under the parent (<code>/posts/:post_id/comments</code>,
+<code>post_comments</code>) and moves member routes to <code>/comments/:id</code> (<code>comment</code>,
+<code>edit_comment</code>), as Rails does. <code>constrain</code> checks only the named path
+segments, before any filter: <code>/posts/12</code> matches <code>Integer</code>, <code>/posts/abc</code> is a
+404 and the controller never runs. The built-ins are <code>Integer</code>, <code>Uuid</code> and
+<code>Slug</code>; arbitrary regexes are not supported. A route default is used only when
+the request did not supply the key, and a wildcard (<code>*path</code>) captures the rest
+of the path and must be the last segment. A wildcard helper needs the tail.</p>
 <h3 id="namespaces-and-scopes">Namespaces and scopes</h3>
 <pre><code class="language-rust">app.routes().namespace(&quot;admin&quot;, |routes| {
     routes.resources::&lt;PostsController&gt;(&quot;posts&quot;);
@@ -881,6 +933,19 @@ async fn run_filter(&amp;mut self, name: &amp;str) -&gt; Result&lt;()&gt; {
 }
 </code></pre>
 <p>A filter that returns <code>Err</code> halts the action and renders the error.</p>
+<p><code>skip_before_action</code> removes a named before filter for chosen actions, even
+when the default <code>filters()</code> lists it:</p>
+<pre><code class="language-rust">fn skipped_filters(&amp;self) -&gt; Vec&lt;FilterSkip&gt; {
+    vec![FilterSkip::new(&quot;require_login&quot;).only(&amp;[&quot;index&quot;])]
+}
+</code></pre>
+<p>An around filter wraps the action. Because the action needs <code>&amp;mut self</code>, the
+shape is two hooks rather than a <code>Next</code> value: <code>around_filter(name)</code> runs
+before the action and may answer without yielding (<code>AroundDecision::Respond</code>),
+and <code>after_around_filter(name, result)</code> runs after it, including after an
+error, and can replace the result. Around filters nest outermost-first. The
+action runs exactly once; a before hook that answers early skips the action
+and its own after hook, while outer after hooks still run.</p>
 <h3 id="errors-and-rescue_from">Errors and <code>rescue_from</code></h3>
 <p>Actions use <code>?</code>. The dispatcher converts an error into a response:</p>
 <div class="table-wrap"><table>
@@ -911,6 +976,14 @@ async fn run_filter(&amp;mut self, name: &amp;str) -&gt; Result&lt;()&gt; {
 <td>409</td>
 </tr>
 <tr>
+<td><code>Error::request_timeout</code></td>
+<td>408</td>
+</tr>
+<tr>
+<td><code>Error::payload_too_large</code></td>
+<td>413</td>
+</tr>
+<tr>
 <td><code>Error::unprocessable</code></td>
 <td>422</td>
 </tr>
@@ -934,11 +1007,18 @@ status only. A controller can answer an error itself:</p>
 </code></pre>
 <p><code>rescue_from</code> is consulted before the framework&#39;s error page, for action
 errors and CSRF failures alike.</p>
-<h3 id="formats">Formats</h3>
-<p><code>ctx.format</code> reports <code>Html</code>, <code>Json</code> or <code>Other</code>, from the route suffix or the
-<code>Accept</code> header. <code>render_json</code> sets <code>application/json</code>; a JSON request that
-errors gets a structured JSON error body instead of an HTML page. There is no
-<code>respond_to</code> block DSL beyond this.</p>
+<h3 id="formats-and-streaming">Formats and streaming</h3>
+<p><code>ctx.format()</code> negotiates <code>Html</code>, <code>Json</code>, <code>Xml</code> or <code>Text</code> from the <code>Accept</code>
+header (and the request content type); HTML still wins when the client accepts
+it. <code>ctx.respond_to(|format| ...)</code> branches once on the negotiated format, the
+Rust-shaped <code>respond_to</code> block. <code>render_json</code>, <code>render_xml</code> and <code>render_text</code>
+set the matching content type, and an error gets the negotiated error body.</p>
+<p>A body can be buffered or streamed. <code>Response::stream</code> takes a
+<code>futures_util::Stream</code> of byte chunks and the server sends it with
+<code>Body::from_stream</code>, without collecting it first; <code>ctx.stream(chunks)</code> is the
+action-shaped helper. A buffered <code>Response</code> keeps its <code>body: Vec&lt;u8&gt;</code> and its
+old equality; a clone of a streamed response shares the one stream, which can
+only be consumed once. Buffered and streamed responses are not equal.</p>
 <h3 id="strong-parameters">Strong parameters</h3>
 <pre><code class="language-rust">let params = self.ctx.permit(&quot;post&quot;, &amp;[&quot;title&quot;, &quot;body&quot;, &quot;published&quot;])?;
 let title = params.string(&quot;title&quot;);
@@ -946,7 +1026,34 @@ let published = params.bool_field(&quot;published&quot;);
 </code></pre>
 <p><code>Params</code> nests <code>post[title]</code>, <code>post[tags][]</code> and JSON bodies; a missing root is
 a 400. <code>permit</code> returns a copy with only the allowed keys, so a field the form
-does not own cannot be mass-assigned.</p>
+does not own cannot be mass-assigned. A nested collection has its own filter:
+<code>params.nested_rows(&quot;comments_attributes&quot;, &amp;[&quot;id&quot;, &quot;body&quot;])</code> keeps only those
+keys in each row — Rails&#39; <code>permit(comments_attributes: [:id, :body])</code> — drops
+a row that is not an object, and returns the rows in numeric index order,
+ready for <code>save_with_nested</code>. <code>permit_nested</code> is the tree-shaped version when
+the caller needs <code>Params</code> back. A posted <code>created_at</code> or a future column
+cannot be written.</p>
+<p>A form with a file input submits <code>multipart/form-data</code>, not a url-encoded
+body. Its text parts reach <code>Params</code> by the same names, and its uploads are
+read as bytes rather than strings:</p>
+<pre><code class="language-rust">let form = self.ctx.multipart()?;
+if let Some(cover) = form.file(&quot;post[cover]&quot;) {
+    let blob = Blob::new(
+        cover.filename().unwrap_or(&quot;upload&quot;),
+        cover.content_type().unwrap_or(&quot;application/octet-stream&quot;),
+        cover.data(),
+    );
+}
+</code></pre>
+<p>An upload never appears in <code>Params</code>, so a file cannot stand in for a value the
+controller stores. <code>MultipartForm</code> parses the boundary (quoted or not), quoted
+parameter values and each part&#39;s own <code>Content-Type</code>; a body with no boundary,
+a part with no <code>Content-Disposition</code>, an unterminated part or more than 1024
+parts is a 400. <code>filename=&quot;&quot;</code> — a file input left alone — reads as no file, so
+a blank upload is <code>None</code> rather than a zero-byte attachment. Two limits are
+stated rather than guessed at: a part&#39;s data ends at the first
+<code>\r\n--boundary</code>, so the client must choose a boundary absent from its payload
+(as a browser does), and <code>filename*=</code> (RFC 5987) is not decoded.</p>
 <hr>
 <h2 id="models-and-the-orm">Models and the ORM</h2>
 <h3 id="defining-a-model">Defining a model</h3>
@@ -1005,6 +1112,10 @@ nothing hidden can reject a write.</p>
 <td><code>where_eq</code>, <code>where_not</code>, <code>where_gt</code>, <code>where_gte</code>, <code>where_lt</code>, <code>where_lte</code>, <code>where_like</code>, <code>where_in</code>, <code>where_not_in</code>, <code>where_null</code>, <code>where_not_null</code></td>
 </tr>
 <tr>
+<td>Composition</td>
+<td><code>or(other_query)</code>, <code>joins::&lt;Other&gt;(left, right)</code></td>
+</tr>
+<tr>
 <td>Order</td>
 <td><code>order</code>, <code>order_asc</code>, <code>order_desc</code>, <code>reorder</code>, <code>reorder_asc</code>, <code>reorder_desc</code></td>
 </tr>
@@ -1014,7 +1125,7 @@ nothing hidden can reject a write.</p>
 </tr>
 <tr>
 <td>Fetch</td>
-<td><code>all</code>, <code>first</code>, <code>last</code>, <code>one</code>, <code>count</code>, <code>exists</code>, <code>count_and_all</code>, <code>find_by</code></td>
+<td><code>all</code>, <code>first</code>, <code>last</code>, <code>one</code>, <code>count</code>, <code>exists</code>, <code>count_and_all</code>, <code>find_by</code>, <code>find_or_create_by</code></td>
 </tr>
 <tr>
 <td>Projection</td>
@@ -1022,7 +1133,7 @@ nothing hidden can reject a write.</p>
 </tr>
 <tr>
 <td>Aggregates</td>
-<td><code>sum</code>, <code>average</code>, <code>minimum</code>, <code>maximum</code></td>
+<td><code>sum</code>, <code>average</code>, <code>minimum</code>, <code>maximum</code>, <code>group_by(column)</code> + <code>counts</code> (with <code>having</code>)</td>
 </tr>
 <tr>
 <td>Bulk</td>
@@ -1033,8 +1144,18 @@ nothing hidden can reject a write.</p>
 hidden lifetime. Aggregates read the matching rows and compute in Rust, so they
 are correct on every adapter at the cost of not using SQL&#39;s aggregate functions
 for now.</p>
+<p><code>or</code> ORs another query&#39;s conditions with this one&#39;s. <code>joins::&lt;Other&gt;(left, right)</code> keeps rows that have a matching row in another table without
+duplicating them: it is an EXISTS-style predicate, not a row multiplier.
+<code>group_by(&quot;published&quot;).counts()</code> returns a map from value to count, and
+<code>having(op, n)</code> filters groups; <code>all</code>, <code>count</code> and the aggregates ignore the
+grouping. <code>find_or_create_by(column, value, build)</code> is a find and then an
+insert, so two callers can both miss and both insert; a unique index (below)
+is what makes the column unique. When the table has a declared schema, its
+lookup value is coerced to the column&#39;s type, so <code>&quot;10&quot;</code> finds the number 10.
+<code>or</code> needs both sides to carry the same joins.</p>
 <h3 id="associations">Associations</h3>
 <pre><code class="language-rust">let comments = db.has_many::&lt;Comment&gt;(&quot;post_id&quot;, post_id).await?;
+let published = db.has_many_where_eq::&lt;Comment&gt;(&quot;post_id&quot;, post_id, &quot;published&quot;, true).await?;
 let author = db.has_one::&lt;Author&gt;(&quot;post_id&quot;, post_id).await?;
 let parent = db.belongs_to::&lt;Post&gt;(comment.post_id).await?;
 let tags = db.has_many_through::&lt;Tagging, Tag&gt;(&quot;post_id&quot;, post_id, &quot;tag_id&quot;).await?;
@@ -1047,9 +1168,35 @@ let deleted = db.has_many_dependent::&lt;Comment&gt;(&quot;post_id&quot;, post_i
 </code></pre>
 <p>A test wraps the adapter in a counting adapter and proves two queries for any
 number of parents, so the N+1 is gone rather than moved.</p>
-<p>What is <strong>not</strong> here: <code>where</code> on an association, eager loading of a <code>through</code>
-association for many parents, and <code>belongs_to</code> preloading. <code>has_one</code> reads the
-first child by id — it does not enforce uniqueness.</p>
+<p><code>preload_belongs_to</code> is <code>includes</code> for <code>belongs_to</code>:</p>
+<pre><code class="language-rust">let posts = db.preload_belongs_to::&lt;Post&gt;(&amp;post_ids).await?;  // one query
+</code></pre>
+<p>The map is keyed by parent id: every id that names a row gets an entry, and a
+stale foreign key is left out, which is the <code>nil</code> Rails&#39; <code>belongs_to</code> returns.</p>
+<p>A conditioned association is explicit at the call site, because iron has no
+association proxy: <code>has_many_where</code> and <code>has_many_where_eq</code> are Rails&#39;
+<code>has_many :comments, -&gt; { where(...) }</code>, and <code>preload_through_where</code> is the
+same scope when eagerly loading a <code>through</code> association. <code>preload_through</code> is
+<code>includes</code> for a <code>through</code> association: all join rows, then all targets, two
+queries for any number of parents, grouped into a complete <code>BTreeMap</code>,
+deduplicated and ordered by target id. <code>preload_nested</code> adds one more level
+for a plain <code>has_many</code> (Rails&#39; <code>includes(comments: :replies)</code>): two queries,
+each child paired with its own grandchildren.</p>
+<pre><code class="language-rust">let rust_tags = db
+    .preload_through_where::&lt;Tagging, Tag&gt;(
+        &quot;post_id&quot;,
+        &amp;post_ids,
+        &quot;tag_id&quot;,
+        &amp;[Where::new(&quot;name&quot;, WhereOp::Eq, json!(&quot;rust&quot;))],
+    )
+    .await?;
+let nested = db
+    .preload_nested::&lt;Comment, Reply&gt;(&quot;post_id&quot;, &amp;post_ids, &quot;comment_id&quot;)
+    .await?;
+</code></pre>
+<p>What is <strong>not</strong> here: an association proxy that could be chained
+(<code>post.comments.published</code>), or includes deeper than two levels. <code>has_one</code>
+reads the first child by id — it does not enforce uniqueness.</p>
 <h3 id="callbacks">Callbacks</h3>
 <p>The eight Rails hooks run around a write in Rails&#39; order:</p>
 <div class="table-wrap"><table>
@@ -1089,6 +1236,69 @@ error stops the write (<code>throw(:abort)</code>); an <code>after_*</code> erro
 write applied unless the save runs inside a transaction. Hooks are synchronous
 and get no database handle, so a callback that writes another record is done
 after <code>save</code> returns — there is no <code>around_*</code>.</p>
+<h3 id="dirty-tracking-and-direct-updates">Dirty tracking and direct updates</h3>
+<p>Rails records a dirty attribute when its setter runs. A Rust field has no
+setter to intercept, so iron&#39;s shape is explicit: <code>Tracked&lt;M&gt;</code> keeps the row
+the model was loaded from (or last saved to) and diffs the model against it.</p>
+<pre><code class="language-rust">let mut post: Tracked&lt;Post&gt; = Tracked::load(&amp;db, 7).await?;
+post.model_mut().title = &quot;Edited&quot;.to_string();
+
+assert_eq!(post.changed()?, vec![&quot;title&quot;.to_string()]);
+let changes = post.changes()?;
+assert_eq!(changes.get(&quot;title&quot;).unwrap().old, json!(&quot;Hello&quot;));
+assert_eq!(changes.get(&quot;title&quot;).unwrap().new, json!(&quot;Edited&quot;));
+
+post.save(&amp;db).await?;
+assert!(!post.is_changed()?);
+assert!(post.saved_changes().contains(&quot;title&quot;));
+</code></pre>
+<p><code>changed?</code> is <code>is_changed()</code>; <code>changed</code> is <code>changed()</code>; <code>changes</code> and
+<code>saved_changes</code> have Rails&#39; old/new shape for columns changed through
+<code>Tracked</code>. A new <code>Tracked</code> treats its current values as clean, so an insert
+reports the timestamps it added, not the initial fields or the adapter-assigned
+id (Rails reports those too; that difference is deliberate). <code>update_columns</code>
+writes only the named columns, with no callbacks and no timestamp, so local changes to other
+columns stay local; unlike Rails, the written columns are also recorded in
+<code>saved_changes</code>, so a direct write stays observable. <code>reload</code> takes an
+explicit policy:
+<code>Reload::DiscardChanges</code> is Rails&#39; reload, and <code>Reload::KeepChanges</code>
+refreshes unchanged columns while keeping local values for changed ones.
+<code>saved_changes</code> survives later local edits until the next write.</p>
+<p>What is not here: dirty tracking on a bare model — the baseline is
+<code>Tracked</code>&#39;s. <code>save</code> still writes the whole row; dirty tracking records what
+changed, it does not make <code>save</code> partial.</p>
+<h3 id="nested-attributes">Nested attributes</h3>
+<p>Rails&#39; <code>accepts_nested_attributes_for :comments</code> is an explicit trait impl,
+and the save is an explicit call, so <code>Model::save</code> still writes no children:</p>
+<pre><code class="language-rust">impl NestedAttributes for Post {
+    type Child = Comment;
+    fn foreign_key() -&gt; &amp;&#39;static str {
+        &quot;post_id&quot;
+    }
+}
+
+let count = db
+    .save_with_nested(
+        &amp;mut post,
+        vec![json!({ &quot;body&quot;: &quot;one&quot; }), json!({ &quot;body&quot;: &quot;two&quot; })],
+    )
+    .await?;
+</code></pre>
+<p>The parent is saved first, blank rows are rejected with Rails&#39; <code>:all_blank</code>
+rule, each remaining row is merged into an existing child (by <code>id</code>) or a new
+one, the foreign key is set, and everything is one transaction: a bad row
+rolls the parent and earlier children back, and the Rust parent value is
+restored too. An id that names another parent&#39;s child is a 404, not a
+re-parented row. <code>_destroy</code> is ignored because there is no <code>allow_destroy</code>
+declaration, exactly as Rails ignores it without one.</p>
+<p>The child type must be <code>Default</code>, because a posted row may name only the
+fields the form shows: a new child starts from <code>Comment::default()</code> before the
+posted attributes are written over it, as Rails&#39; <code>Comment.new(attributes)</code>
+does. <code>validate_child</code> is the hook that applies the child&#39;s own rules to the
+nested path; a failure is a 422 that rolls the parent and earlier children
+back. There is no association proxy to read back, no deeper nesting and no
+automatic <code>comments_attributes</code> extraction: <code>Params::nested_rows</code> supplies the
+rows the caller passes.</p>
 <h3 id="validations">Validations</h3>
 <pre><code class="language-rust">pub fn validate(&amp;self) -&gt; Validation {
     Validation::new()
@@ -1124,10 +1334,20 @@ pub fn down(schema: &amp;mut Schema) {
     schema.drop_table(&quot;posts&quot;);
 }
 </code></pre>
-<p><code>Schema</code> supports <code>create_table</code>, <code>drop_table</code>, <code>add_column</code>, <code>remove_column</code>
-and <code>rename_column</code>. <code>remove_column</code> and <code>rename_column</code> rebuild the table
-(schema + rows) through the <code>Adapter</code> contract, because the contract has no
-<code>ALTER</code> for them; the cost is O(rows) and it is documented.</p>
+<p><code>Schema</code> supports <code>create_table</code>, <code>drop_table</code>, <code>add_column</code>, <code>remove_column</code>,
+<code>rename_column</code>, <code>change_column</code>, <code>change_column_with_limit</code>, <code>add_index</code>,
+<code>add_unique_index</code> and <code>add_named_index</code>. <code>remove_column</code>, <code>rename_column</code> and
+<code>change_column</code> rebuild the table (schema + rows) through the <code>Adapter</code>
+contract, because the contract has no <code>ALTER</code> for them; the cost is O(rows),
+it is documented, and declared indexes are put back after the rebuild — one
+on a renamed column is rewritten to the new name, and one on a removed column
+is dropped with it. Every adapter records an index and enforces <code>unique</code>;
+SQLite also creates a real SQL index. Adding a unique index over rows that
+already contain a duplicate fails on every adapter, as it does in SQL, and a
+unique index is the supported way to make <code>find_or_create_by</code> safe, though the
+racing caller of a concurrent insert gets an error rather than the row.
+<code>change_column</code> converts existing values to the new type, and fails before
+dropping anything when a value cannot convert.</p>
 <p><code>TableBuilder</code> has <code>string(name, len)</code>, <code>text</code>, <code>integer</code>, <code>bigint</code>, <code>float</code>,
 <code>boolean</code>, <code>timestamp</code>, <code>json</code>, <code>required_string</code>, <code>references</code> and
 <code>timestamps</code>; column types and string lengths are enforced on write by every
@@ -1135,6 +1355,9 @@ adapter.</p>
 <p><code>Migrator</code> runs the list in version order, records applied versions in the
 <code>_iron_migrations</code> table and exposes <code>run</code>, <code>migrate</code>, <code>rollback</code>,
 <code>history</code>, <code>applied_versions</code>, <code>is_applied</code> and <code>count_where</code>. A migration
+is a sequence, not a transaction: a failure in a later operation leaves the
+earlier ones applied and the version unrecorded, so keep each migration to
+one change or make it safe to retry. A migration
 registered with <code>Migration::reversible(version, name, up, down)</code> can be rolled
 back; one registered with <code>Migration::new</code> cannot, and rollback says so before
 undoing anything.</p>
@@ -1299,8 +1522,68 @@ blank text.</p>
 typo into <code>update</code>. <code>check_box</code> deliberately does not emit Rails&#39; hidden <code>&quot;0&quot;</code>
 companion: this framework&#39;s params read a repeated scalar key as a list, so the
 pair would not mean &quot;unchecked&quot;.</p>
-<p>There is no <code>form_with do |form|</code> yet: the engine cannot pass a block to a
-helper. That is the <a href="#roadmap">next structural card</a>.</p>
+<h3 id="helper-blocks-form_with-and-nested-forms">Helper blocks, <code>form_with</code> and nested forms</h3>
+<p>The engine passes a block to a helper (the parser, the renderer and the one
+capture owner are separate), so the form builder has Rails&#39; <code>do |form|</code> shape:</p>
+<pre><code class="language-erb">&lt;%- form_with_resource(&quot;posts&quot;, @post, &quot;&quot;, &quot;stack&quot;) do |form| %&gt;
+  &lt;%- form.label(&quot;title&quot;, &quot;Title&quot;) %&gt;
+  &lt;%- form.text_field(&quot;title&quot;, @post.title, &quot;A clear headline&quot;) %&gt;
+  &lt;%- form.select(&quot;status&quot;, @status_options) %&gt;
+  &lt;%- form.file_field(&quot;cover&quot;, &quot;image/*&quot;) %&gt;
+  &lt;%- form.rich_text_area(&quot;body&quot;) %&gt;
+  &lt;%- fields_for(form, &quot;comments_attributes&quot;, 0) do |comment| %&gt;
+    &lt;%- comment.text_field(&quot;author&quot;) %&gt;
+  &lt;% end %&gt;
+  &lt;%- form.submit(&quot;Save post&quot;, &quot;button&quot;) %&gt;
+&lt;% end %&gt;
+</code></pre>
+<p><code>form_with(model, url[, method][, class][, options])</code> infers <code>patch</code> when the
+model has an id and <code>post</code> otherwise, emits the CSRF field and the <code>_method</code>
+override, and names fields <code>post[title]</code> with ids <code>post_title</code>.
+<code>form_with_resource(&quot;posts&quot;, @post, ...)</code> is the same builder when the caller
+names the model&#39;s class — the collection segment — instead of the URL: it
+derives <code>/posts</code> or <code>/posts/7</code> and the method from the id. Rust has no runtime
+class, so that name is the one thing Rails infers and iron is told.</p>
+<p>The builder adds <code>select</code> (options prepared by the controller as a JSON array,
+as the blockless helper takes them), <code>file_field</code> (which makes the form
+<code>multipart/form-data</code>, because the builder sees the field it wrote),
+<code>rich_text_area</code> (a textarea marked <code>data-rich-text</code> for a client editor,
+since no editor ships), and <code>fields_for</code>, which writes
+<code>post[comments_attributes][0][body]</code> — the names <code>Params</code> nests and
+<code>accepts_nested_attributes_for</code> reads. <code>fields_for</code> is a top-level helper, not
+<code>form.fields_for</code>, because the engine&#39;s block syntax has no receiver. The fifth
+argument is an options object (<code>@form_options</code>) with <code>remote</code>, which writes
+<code>data-remote=&quot;true&quot;</code> for a client library; without one the browser submits the
+form the ordinary way. A block helper is a seam (<code>form::call_block</code>); an
+unknown block helper is a template error that names the template. The blog&#39;s
+post and comment forms are the end-to-end proof, and a nested comment posted
+with a post round-trips through <code>Params</code> into <code>save_with_nested</code>.</p>
+<h3 id="assets">Assets</h3>
+<p><code>assets::fingerprint(public, &quot;app/assets&quot;)</code> copies sources to
+<code>public/assets/&lt;stem&gt;-&lt;fnv&gt;.ext</code>, writes <code>public/assets/manifest.json</code>, and
+works for nested files too. <code>asset_path(name)</code> reads the manifest and returns
+the fingerprinted <code>/assets/...</code> path, falling back to <code>/&lt;name&gt;</code> in development
+when no manifest entry exists; traversal and absolute names are refused.
+<code>javascript_include_tag</code> and <code>stylesheet_include_tag</code> emit escaped tags. FNV
+is a cache fingerprint, not a security token. <code>compile</code> expands <code>//= require</code>
+and <code>*= require</code> directives and writes the expanded bytes unchanged; it does
+not minify. Boot-time compile and <code>assets:clobber</code> are part of the same
+pipeline, and minification belongs to the application&#39;s build tool.</p>
+<h3 id="i18n">i18n</h3>
+<p><code>Translations</code> loads flat JSON locale trees and <code>PluralRule</code> selects the form
+from the count for English, French, Russian, Arabic, Japanese, Polish, Czech,
+Ukrainian and Chinese; an unsupported locale falls back to English.
+<code>t(&quot;posts.count&quot;, 3, {...})</code> interpolates <code>%{count}</code>/named variables and uses
+the render&#39;s configured locale (<code>ViewEngine::with_i18n</code>, <code>with_locale</code>); a
+per-call locale is the fourth argument and a fallback the fifth
+(<code>t(&quot;posts.title&quot;, 0, @vars, &quot;fr&quot;, &quot;Posts&quot;)</code>). A missing key is a visible
+<code>translation missing</code> marker inside a template while <code>translate</code> returns an
+error. Locale files are JSON, not YAML — the tree is the same, and a YAML file
+converts with
+<code>ruby -ryaml -rjson -e &#39;puts JSON.pretty_generate(YAML.load_file(ARGV[0]))&#39;</code>;
+parsing YAML would be a dependency for a format the tree does not need.
+<code>scope:</code> is not implemented, and a <code>default</code> is one string rather than a chain
+of keys.</p>
 <hr>
 <h2 id="sessions-flash-csrf">Sessions, flash, CSRF</h2>
 <p>The cookie carries an opaque random session id; data stays on the server, so a
@@ -1331,6 +1614,22 @@ carries an <code>ETag</code> and a <code>Last-Modified</code> date, so <code>If-
 <code>If-Modified-Since</code> gets <code>304 Not Modified</code> with no body — the validator is a
 fingerprint of the bytes for caching, not a security token — and <code>HEAD</code> answers
 like <code>GET</code> with the body dropped. A path that escapes <code>public/</code> is refused.</p>
+<p>The same answer is compressed when the client accepts <code>br</code> or <code>gzip</code> (q-values
+and <code>*</code> are honoured, <code>br</code> wins a tie) and the body is at least 256 bytes; the
+response carries <code>content-encoding</code> and <code>vary: accept-encoding</code>, and the weak
+ETag remains the validator of the uncompressed bytes. A single
+<code>Range: bytes=…</code> (start-end, start- or -suffix) is sliced from the
+uncompressed file and answered with <code>206</code> and <code>content-range</code>; an unsatisfiable
+range is <code>416</code>; malformed and multi-range requests get the full <code>200</code>, because
+only one range is implemented. A conditional <code>304</code> wins over both. <code>If-Range</code>
+is not implemented.</p>
+<p>Every request has a configurable body cap (<code>Config::with_max_body_bytes</code>,
+<code>IRON_MAX_BODY_BYTES</code>, 8 MiB by default; larger bodies get <code>413</code>) and a
+whole-request deadline (<code>Config::with_request_timeout</code>,
+<code>IRON_REQUEST_TIMEOUT_SECONDS</code>, 30 seconds by default; a request that
+outlives it gets <code>408</code>). The deadline includes the body read and the action,
+and the action future is dropped; it is not a per-byte idle timer because
+hyper exposes no header-read knob through this router.</p>
 <p>Unknown paths get an HTML 404 page or a JSON error object, depending on the
 request. In development the page names the error; in production it does not.</p>
 <p><code>Application::run(address)</code> serves until Ctrl-C (<code>shutdown_signal</code> handles
@@ -1426,6 +1725,16 @@ environment); <code>Logger::info</code> prints a message when logging is on.</p>
 <td>on in production</td>
 <td><code>Config::with_secure_cookies</code></td>
 </tr>
+<tr>
+<td><code>max_body_bytes</code></td>
+<td>8 MiB</td>
+<td><code>IRON_MAX_BODY_BYTES</code>, <code>Config::with_max_body_bytes</code></td>
+</tr>
+<tr>
+<td><code>request_timeout</code></td>
+<td>30 s</td>
+<td><code>IRON_REQUEST_TIMEOUT_SECONDS</code>, <code>Config::with_request_timeout</code></td>
+</tr>
 </tbody></table></div>
 <p><code>Config::from_env(name)</code> reads the variables at startup;
 <code>Config::new(name)</code> is what tests and the CLI use.</p>
@@ -1440,9 +1749,13 @@ new NAME [DIR]                       Create an application (default DIR: NAME)
 generate model NAME field:type ...   src/models/&lt;name&gt;.rs and a migration
 generate controller NAME action ...  src/controllers/&lt;name&gt;_controller.rs and views
 generate scaffold NAME field:type ... model, controller, views and migration
-generate migration NAME              an empty timestamped migration
+generate migration NAME [field:type ...]
+                                     an empty or typed, reversible migration
 
 routes                               print the routes declared in src/routes.rs
+console                              open the app console (`cargo run -- console`)
+dev                                  rebuild and restart on Rust, config or manifest changes
+assets:clobber                       remove the compiled public/assets directory
 db:migrate                           run `cargo run -- migrate` here
 db:rollback [N]                      undo the last N applied migrations (default 1)
 db:status                            show every migration as up or down
@@ -1450,9 +1763,26 @@ db:status                            show every migration as up or down
 <p>Field types: <code>string</code>, <code>text</code>, <code>integer</code>, <code>bigint</code>, <code>boolean</code>, <code>float</code>,
 <code>timestamp</code>, <code>references</code> (<code>author:references</code> → <code>author_id</code>).</p>
 <p>A scaffolded migration is registered with <code>Migration::reversible</code> and emits a
-<code>down</code>, so <code>db:rollback</code> works on a project the CLI just generated.</p>
+<code>down</code>, so <code>db:rollback</code> works on a project the CLI just generated. Running
+<code>generate model</code> again for an existing model refuses and writes nothing: the
+struct is the source of truth, and the error names the explicit path. A schema
+change is a typed migration: <code>iron generate migration add_body_to_posts body:text</code> writes a reversible <code>up</code>/<code>down</code>, and <code>remove_body_from_posts</code>
+removes a column with a reversible restore. The table comes from the
+<code>_to_</code>/<code>_from_</code> name; a name with fields that does not match either shape is
+refused rather than guessed.</p>
+<p><code>iron dev</code> builds the app and watches <code>src/</code>, <code>views/</code>, <code>config/</code> and
+<code>Cargo.toml</code>. Rust, config and manifest changes restart the child process;
+view changes are hot-reloaded and do not restart it. <code>iron assets:clobber</code>
+removes the compiled <code>public/assets</code> directory and never the sources.</p>
 <p><code>iron routes</code> is a static scan of <code>src/routes.rs</code>: it reports what it can
 see in the source, not a compiled route table.</p>
+<p><code>iron console</code> runs the generated app&#39;s <code>cargo run -- console</code>, because only
+the application crate has its routes, models and migrations compiled. The
+console loads the <code>Application</code> and accepts <code>routes</code>, <code>migrate</code>, <code>db</code>/<code>database</code>,
+<code>help</code> and <code>quit</code>/<code>exit</code>; an unknown command is reported without ending the
+session. Rails&#39; console evaluates arbitrary Ruby; Rust has no interpreter here,
+so this is a typed command language — a documented divergence, not an
+equivalent.</p>
 <hr>
 <h2 id="the-demo-application">The demo application</h2>
 <p><code>examples/blog</code> is a complete application used as the framework&#39;s integration
@@ -1463,12 +1793,14 @@ test:</p>
 errors re-rendered with a 422, flash messages and redirects;</li>
 <li>nested comments under posts, with a partial;</li>
 <li>CSRF-protected forms, including a raw <code>button_to</code> delete;</li>
+<li>the post form is a <code>form_with ... do |form|</code> builder, so a block helper is
+exercised by the end-to-end suite;</li>
 <li>a layout with <code>content_for</code>, flash and path helpers;</li>
 <li>migrations for posts and comments;</li>
 <li>a JSON-file database by default, and one end-to-end test that runs the
 whole app on SQLite.</li>
 </ul>
-<p>Its 15 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
+<p>Its 16 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 <code>cargo run -p blog</code>, or its tests with <code>cargo test -p blog</code>.</p>
 <hr>
@@ -1482,20 +1814,38 @@ cargo test -p iron view
 cargo test -p iron --test derive_model
 cargo test -p iron-cli
 cargo test -p blog
+cargo test -p iron-mail
+cargo test -p iron-jobs
+cargo test -p iron-cable
+cargo test -p iron-storage
 </code></pre>
-<p>418 tests, including:</p>
+<p>738 tests, including:</p>
 <ul>
-<li><strong>290 unit tests</strong> across params, routing, controllers, the ORM, all three
-adapters, transactions, eager loading, migrations, the template engine,
-sessions, flash, static files, inflections and time formatting;</li>
+<li><strong>474 unit tests</strong> across params, routing (including shallow nesting,
+constraints, defaults and wildcards), controllers (around/skip filters,
+formats and streaming), the ORM (associations and conditions, nested
+attributes, callbacks, dirty tracking), all three adapters, transactions,
+eager loading, migrations, the template engine and its helper blocks, the
+form builder, assets, i18n, sessions, flash, static files (compression,
+ranges, caps and deadlines), inflections and time formatting;</li>
 <li><strong>8 tests</strong> for the code <code>#[derive(Model)]</code> generates
 (<code>crates/iron/tests/derive_model.rs</code>);</li>
-<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations) and <strong>15
+<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations) and <strong>22
 end-to-end tests</strong> through the real pipeline, one running the whole app on
 SQLite;</li>
-<li><strong>38 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it;</li>
+<li><strong>60 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, and one that generates a typed
+migration and builds the changed project;</li>
+<li><strong>107 tests</strong> in the four layer-5 crates: 36 mail (including a fake SMTP
+server and a STARTTLS handshake), 20 jobs (including a file adapter across a
+reopen), 26 cable (WebSockets and a file bus crossing an OS-process
+boundary) and 25 storage (including signed URLs, direct uploads and
+attachments over a row);</li>
 <li><strong>58 tests</strong> for the prover described below, and <strong>one doc test</strong>.</li>
 </ul>
+<p>The 1.0 criteria are tracked by <a href="FALSIFIERS.md">FALSIFIERS.md</a> (one
+falsifier per promise), <a href="AUDIT.md"><code>AUDIT.md</code></a> (the review record and the
+remaining gaps) and <a href="UPGRADING.md"><code>UPGRADING.md</code></a> (every
+source-compatibility change since 0.1).</p>
 <p>These counts, the route set and the storage table also appear in
 <a href="/docs/doctrine"><code>DOCTRINE.md</code></a>, <code>MARKETING.md</code> and the site.
 When one changes, change all four — the duplication is deliberate for the
@@ -1599,9 +1949,19 @@ from the tool itself.</p>
 <td>repeated scalar keys read as lists here; the divergence is documented</td>
 </tr>
 <tr>
-<td><code>form_tag</code> + field helpers</td>
-<td><code>form_with do |form|</code></td>
-<td>the engine has no helper block parameters yet; the next card fixes it</td>
+<td>one capture owner in the view engine</td>
+<td>a parser that captures helper output</td>
+<td>a helper block has one owner, so the parser, renderer and <code>form_with</code> cannot disagree</td>
+</tr>
+<tr>
+<td>around filters as two hooks</td>
+<td>Rails&#39; <code>around_action</code> yielding a block</td>
+<td>Rust has no method wrapper to yield; <code>around_filter</code> + <code>after_around_filter</code> keeps the action running once</td>
+</tr>
+<tr>
+<td><code>iron console</code> is a typed command set</td>
+<td>a Rust REPL</td>
+<td>Rust has no interpreter; <code>routes</code>, <code>migrate</code>, <code>db</code>, <code>help</code> are the commands the app needs</td>
 </tr>
 </tbody></table></div>
 <p>Trade-offs we accept, stated so they can be argued with:</p>
@@ -1612,6 +1972,34 @@ from the tool itself.</p>
 <li>The template engine is small on purpose; complex views may want more.</li>
 <li>One obvious way means some edge cases are awkward rather than handled twice.</li>
 </ul>
+<h3 id="api-breaks-in-this-version">API breaks in this version</h3>
+<p>Version 0.1.0 makes no compatibility promise, but the breaks below are
+deliberate and named rather than buried. <a href="UPGRADING.md"><code>UPGRADING.md</code></a> is the
+complete list, including the additive/defaulted changes:</p>
+<ul>
+<li><strong><code>Response</code> no longer accepts an external struct literal.</strong> It gained a
+private <code>stream</code> field so a body can be sent as chunks; <code>Response::stream</code>
+builds one. Buffered construction through <code>Response::new</code>, <code>Response::ok</code>,
+<code>Response::html</code>, <code>Response::json</code> and their siblings is unchanged, and
+<code>Response::body</code> is still public. The break is the price of streaming; a
+second response type would be the second mechanism this project refuses.
+A streamed response is equal only to a clone that shares its stream handle,
+because two streams cannot be compared without consuming them.</li>
+<li><strong><code>Route</code> gained public <code>defaults</code> and <code>constraints</code> fields.</strong> A struct
+literal written outside the crate no longer compiles. Routes are built by
+the DSL (<code>get_with_defaults</code>, <code>constrain</code>, <code>shallow</code>), which is where those
+fields are meant to be set; a <code>Route</code> is not a second, unchecked way to
+declare a route. The fields are public so the dispatcher and a listing can
+read them.</li>
+</ul>
+<p>The Stage 3–7 additions add two more source-compatibility changes worth
+naming here: <code>NestedAttributes::Child</code> now requires <code>Default</code> (a posted row
+may name only the fields the form shows), and <code>Outcome</code> gained a <code>Discarded</code>
+variant (so an exhaustive match needs an arm). <code>Route</code> gained
+<code>request_timeout</code>/<code>max_body_bytes</code>, and the static file <code>ETag</code> is now strong
+so <code>If-Range</code> can match it. All are listed with their migration action in
+<a href="UPGRADING.md"><code>UPGRADING.md</code></a>. The breaks are pre-1.0 and argued here rather
+than left for a user to discover from a compiler error.</p>
 <hr>
 <h2 id="rails--iron">Rails → iron</h2>
 <div class="table-wrap"><table>
@@ -1674,6 +2062,10 @@ from the tool itself.</p>
 <td><code>ctx.permit(&quot;post&quot;, &amp;[&quot;title&quot;])?</code></td>
 </tr>
 <tr>
+<td><code>permit(comments_attributes: [:id, :body])</code></td>
+<td><code>params.permit_nested(&quot;comments_attributes&quot;, &amp;[&quot;id&quot;, &quot;body&quot;])</code></td>
+</tr>
+<tr>
 <td><code>before_action :set_post, only: [...]</code></td>
 <td><code>fn filters()</code> + <code>run_filter(name)</code></td>
 </tr>
@@ -1718,6 +2110,10 @@ from the tool itself.</p>
 <td><code>db.preload::&lt;Comment&gt;(&quot;post_id&quot;, &amp;ids).await?</code></td>
 </tr>
 <tr>
+<td><code>Post.all.includes(:author)</code> (<code>belongs_to</code>)</td>
+<td><code>db.preload_belongs_to::&lt;Author&gt;(&amp;ids).await?</code></td>
+</tr>
+<tr>
 <td><code>has_many :tags, through: :taggings</code></td>
 <td><code>db.has_many_through::&lt;Tagging, Tag&gt;(&quot;post_id&quot;, id, &quot;tag_id&quot;).await?</code></td>
 </tr>
@@ -1736,6 +2132,10 @@ from the tool itself.</p>
 <tr>
 <td><code>remove_column</code> / <code>rename_column</code></td>
 <td><code>Schema::remove_column</code> / <code>Schema::rename_column</code></td>
+</tr>
+<tr>
+<td><code>change_column</code> / <code>add_index</code></td>
+<td><code>Schema::change_column</code> / <code>Schema::add_index</code> (and <code>add_unique_index</code>)</td>
 </tr>
 <tr>
 <td><code>views/posts/index.html.erb</code></td>
@@ -1770,6 +2170,14 @@ from the tool itself.</p>
 <td><code>&lt;%- form_tag(...) %&gt;</code>, <code>&lt;%- text_field(...) %&gt;</code>, … <code>&lt;%- form_end() %&gt;</code></td>
 </tr>
 <tr>
+<td><code>form_with do |form|</code></td>
+<td><code>&lt;%- form.text_field(...) %&gt;</code> inside <code>form_with(...) do |form|</code></td>
+</tr>
+<tr>
+<td><code>form.fields_for :comments</code></td>
+<td><code>fields_for(form, &quot;comments_attributes&quot;, 0)</code></td>
+</tr>
+<tr>
 <td><code>protect_from_forgery</code></td>
 <td>on by default; <code>authenticity_token</code> in every form</td>
 </tr>
@@ -1790,7 +2198,9 @@ from the tool itself.</p>
 <td><code>iron db:migrate</code> / <code>db:rollback [N]</code> / <code>db:status</code></td>
 </tr>
 </tbody></table></div>
-<p><code>form_with do |form|</code> has no equivalent yet; see the roadmap.</p>
+<p><code>form_with(model, url[, method][, class][, options]) do |form|</code>,
+<code>form_with_resource(&quot;posts&quot;, @post, ...) do |form|</code> and its builder helpers are
+in, on one capture owner in the view engine.</p>
 <hr>
 <h2 id="the-porting-doctrine">The porting doctrine</h2>
 <p>The design rules live in <a href="/docs/doctrine"><code>DOCTRINE.md</code></a>, and the remaining work is
@@ -1816,9 +2226,15 @@ test</a>, the next artefact is a task card, not a pull
 request.</p>
 <hr>
 <h2 id="the-theoretical-performance-model">The theoretical performance model</h2>
-<p>There is no benchmark suite, so there is no performance claim. The model below
-is a map of where work goes, not a result: it has both signs, and a benchmark is
-the first deliverable for any speed claim.</p>
+<p><code>crates/iron/benches/request.rs</code> measures five workloads with a dependency-free
+harness (<code>cargo bench -p iron --bench request</code>). On the machine this port was
+built on the medians were: route lookup 357 ns, nested-form <code>Params</code> parse
+5.8 µs, a small view render 4.8 µs, a JSON response 478 ns, and a full
+in-process <code>GET /</code> dispatch 44.7 µs. These are machine-dependent measurements,
+not a comparison with Rails or any other framework, and nothing here turns
+them into a speed claim.</p>
+<p>The model below is a map of where work goes, not a result: it has both signs,
+and a benchmark is the first deliverable for any speed claim.</p>
 <ul>
 <li>The route table is built once, but each request clones its endpoint and route
 strings, reads the whole body, parses every parameter, and loads and clones
@@ -1892,57 +2308,82 @@ it did not run.</p>
 <ul>
 <li><strong>Postgres and MySQL adapters.</strong> SQLite, JSON file and in memory ship; the
 two network databases do not. <code>Adapter</code> is the seam, and its contract is
-tested between two adapters, but a Postgres adapter is not written.</li>
-<li><strong>ActionMailer, ActiveJob, ActionCable, ActiveStorage.</strong> No mail, jobs,
-websockets or file uploads.</li>
-<li><strong><code>form_with do |form|</code> and helper blocks.</strong> <code>form_tag</code> and the field helpers
-work; the engine cannot pass a block to a helper yet.</li>
-<li><strong><code>has_many :through</code> with conditions, and <code>belongs_to</code> preloading.</strong>
-<code>has_many</code>, <code>has_one</code>, <code>belongs_to</code>, <code>preload</code>, <code>has_many_through</code>,
-<code>has_and_belongs_to_many</code> and <code>dependent: :destroy</code> as an explicit call work;
-there is no <code>where</code> on an association and no eager loading of a <code>through</code>
-association for many parents. <code>preload</code> is explicit — forgetting it is still
-an N+1.</li>
-<li><strong>Saving another record from a callback, <code>around_action</code>,
-<code>skip_before_action</code>.</strong> A callback is synchronous with no database handle, so
-Rails&#39; <code>after_create :create_profile</code> is done after <code>save</code> returns.</li>
-<li><strong>Database-level constraints, and MVCC.</strong> Uniqueness and foreign keys are
-application-level only; column types and declared string lengths are the only
+tested between two adapters, but a Postgres adapter is not written and cannot
+be verified here: there is no live server and no Docker or Podman. This card
+is blocked by the environment, not by the design.</li>
+<li><strong>Database-level constraints, and MVCC.</strong> Foreign keys are application-level
+only, and there is no <code>CHECK</code> constraint. Uniqueness is enforced by a declared
+unique index on every adapter, but it is an index rule, not a replacement for
+foreign keys. Column types and declared string lengths are the only other
 schema rules enforced on write. Transactions are snapshots that serialise
-writers, not row-level isolation.</li>
-<li><strong>The rest of the query language.</strong> No <code>or</code>, <code>group</code>, <code>having</code>, <code>joins</code>,
-<code>find_or_create_by</code>; no <code>change_column</code> or <code>add_index</code> in migrations; no
-<code>shallow</code> nesting, router constraints or defaults.</li>
-<li><strong>Dirty tracking and nested attributes.</strong> No <code>changed?</code>, <code>saved_changes</code>,
-<code>update_columns</code> or <code>accepts_nested_attributes_for</code>.</li>
-<li><strong>Hot reloading for Rust code.</strong> Templates reload in development; Rust needs
-a rebuild.</li>
-<li><strong>A migration generator that derives the schema from a model diff.</strong>
-Migrations are written by hand or scaffolded from <code>field:type</code> arguments.</li>
-<li><strong>i18n, an asset pipeline, <code>respond_to</code> formats beyond HTML/JSON, streaming.</strong></li>
-<li><strong>A <code>rails console</code>.</strong> The CLI has no REPL.</li>
-<li><strong>Benchmarks.</strong> No performance claim is made.</li>
+writers, not row-level isolation. This is the documented limit of the
+single-writer adapter, not an omission waiting for a card.</li>
+<li><strong>The edges of the query language.</strong> <code>group_by</code>/<code>having</code> only drive
+<code>counts</code>, not <code>all</code>; <code>joins</code> is a presence filter, so it does not duplicate
+rows the way SQL&#39;s <code>JOIN</code> can; <code>find_or_create_by</code> does not make its column
+unique. There is no association proxy that chains
+(<code>post.comments.published</code>), and includes stop at two levels. Those are the
+call-site helpers: <code>has_many_where</code>, <code>preload</code>, <code>preload_belongs_to</code>,
+<code>preload_through</code>, <code>preload_through_where</code> and <code>preload_nested</code>.</li>
+<li><strong>The form builder&#39;s remaining edges.</strong> <code>fields_for</code> is a top-level helper
+because a block head has no receiver; <code>remote</code> writes a marker but no client
+script ships; <code>rich_text_area</code> is a marked textarea with no editor; and the
+URL is explicit in <code>form_with</code> (use <code>form_with_resource</code> to infer it from a
+named class). Pressing a nested collection beyond one level is a sequence of
+<code>save_with_nested</code> calls. A callback still cannot save another record: it is
+synchronous with no database handle, so Rails&#39; <code>after_create :create_profile</code>
+is done after <code>save</code> returns.</li>
+<li><strong>Implicit mail TLS.</strong> STARTTLS, SMTP AUTH, attachments, encoded-word
+headers and <code>deliver_later</code> ship and are tested; STARTTLS is checked against
+a self-signed local server. Implicit TLS (SMTPS, usually port 465) is not
+implemented. Plain SMTP remains the default, and <code>with_credentials</code> still
+permits it for local/test use, so a network deployment should call
+<code>starttls()</code>.</li>
+<li><strong>A broker-backed cable adapter.</strong> <code>FileBus</code> broadcasts across processes on
+one host through a shared JSON-lines file; there is no Redis or NATS
+adapter, and a same-length file rotation is not detected. The connection
+authentication hook and the per-connection <code>ping</code> timer are implemented.</li>
+<li><strong>Spooled uploads and per-route fallback caps.</strong> <code>multipart/form-data</code> is
+parsed into fields and file parts, but the body is read whole into memory
+first: the reader checks the cap per chunk, so memory is bounded by the cap,
+but a disk-spooled request needs a <code>Request</code>/<code>Params</code> restructure.
+<code>Router::limits</code> applies to matched routes, while the static/404 fallback
+uses the application-wide cap.</li>
+<li><strong>Image processing.</strong> Storage has the <code>Transformer</code> seam and variants; no
+image library ships, so the application supplies one.</li>
+<li><strong>i18n beyond nine plural rules and flat JSON.</strong> English, French, Russian,
+Arabic, Japanese, Polish, Czech, Ukrainian and Chinese are implemented;
+another locale falls back to English. Locale files are JSON, not YAML, there
+is no <code>scope:</code>, and <code>default:</code> is one string rather than a chain of keys.</li>
+<li><strong>A <code>rails console</code> that evaluates application code.</strong> <code>iron console</code> is a
+typed command language (<code>routes</code>, <code>migrate</code>, <code>db</code>, <code>help</code>), not a Rust REPL.</li>
+<li><strong>Per-item doc examples.</strong> Every public item is documented and the core
+crates deny <code>missing_docs</code>; not every item has its own compiled example.
+Module- and type-level examples are <code>ignore</code>d where they need a database or
+server, with the reason stated.</li>
+<li><strong>A benchmark comparison.</strong> The suite measures five workloads on one
+machine and the README quotes them; there is no comparative claim and no CI
+threshold.</li>
 </ul>
 <hr>
 <h2 id="roadmap">Roadmap</h2>
-<p>The next cards, in order, each with its own file ownership and acceptance tests
-in <a href="/docs/porting"><code>PORTING.md</code></a>:</p>
-<ol>
-<li><strong>V5 — split the view engine and add helper blocks.</strong> Parser, renderer and
-one owner of the capture state; then <code>form_with do |form|</code> with
-<code>form.text_field(...)</code>, and the blog form migrated as proof.</li>
-<li><strong>Dirty tracking and nested attributes.</strong> <code>changed?</code>, <code>saved_changes</code>,
-<code>update_columns</code>, <code>accepts_nested_attributes_for</code> for <code>has_many</code>.</li>
-<li><strong>Association conditions and <code>belongs_to</code> preloading.</strong> <code>where</code> on an
-association, and eager loading that removes the remaining N+1.</li>
-<li><strong>Postgres adapter</strong>, verified against a live server, behind the existing
-contract tests.</li>
-<li><strong>ActiveJob and ActionMailer</strong> as separate crates with an inline test
-adapter and a captured delivery.</li>
-<li><strong>ActionCable and ActiveStorage</strong>, after the core seams have settled.</li>
-</ol>
-<p>Nothing on this list is promised by the current version; the version is what
-the tests prove.</p>
+<p>One card is blocked: <strong>A6, the Postgres adapter</strong>. Verifying it needs a live
+server, and neither Docker nor Podman is installed here; it sits behind the
+adapter contract tests that already run on the memory and SQLite adapters.
+<strong>D1</strong> is not a card: it is the documented limit of the one-writer adapter
+above, and lifting it would be a different storage engine.</p>
+<p>The plan in <a href="/docs/porting#a-plan-to-a-finished-port"><code>PORTING.md</code></a> is landed
+through Stage 7. Stage 2&#39;s network databases — and therefore Stage 7&#39;s
+&quot;three adapters including a network database&quot; criterion — remain blocked by
+the environment; the other Stage 7 criteria are checked by
+<a href="FALSIFIERS.md"><code>FALSIFIERS.md</code></a>, <a href="AUDIT.md"><code>AUDIT.md</code></a> and the benchmark
+suite. The remaining feature gaps are the list above, not undecided cards.</p>
+<p>Everything the earlier roadmap promised — helper blocks, nested attributes,
+conditioned associations and preloading, mail, jobs, cable, storage, i18n,
+assets, formats and streaming, compression, ranges, caps and deadlines,
+shallow routes, constraints and route defaults, and the console — is
+implemented and covered by the tests counted above. Nothing beyond them is
+promised by this version; the version is what the tests prove.</p>
 <hr>
 <h2 id="contributing">Contributing</h2>
 <p>The gate:</p>

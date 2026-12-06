@@ -82,8 +82,9 @@ where complexity lives.
   from the call site. Borrowed magic is still magic.
 - **It is not "zero cost."** Every abstraction has a cost. The doctrine names
   the ones this project accepts; it does not pretend they disappeared.
-- **It is not a performance bet.** There is no benchmark suite, so there is no
-  speed claim. The theoretical model is in
+- **It is not a performance bet.** The benchmark suite is a small,
+  dependency-free harness that prints machine-dependent numbers; no speed
+  claim is made from it. The theoretical model is in
   [The performance model](#the-performance-model), and it is explicitly a
   model, not a result.
 
@@ -117,9 +118,13 @@ reinterpreted in a pull request description.
 - **More code in controllers.** A Rails controller gets `@post` from a
   `before_action` for free. Here a filter is a `match` arm and a validation is
   a line. That is not an accident; it is the readability we are buying.
-- **Fewer features.** No mailers, no jobs, no websockets, no uploads, no
-  Postgres adapter. The list is in [the README's "Not implemented"](README.md#not-implemented),
-  and it is accurate.
+- **Fewer features.** No Postgres adapter, no database-level constraints, no
+  arbitrary query language. Mail, jobs, websockets and uploads live in their
+  own crates: no broker persistence and no broker-backed cable; a `FileBus`
+  crosses OS processes on one host. Mail has STARTTLS and AUTH, but no implicit
+  TLS. The list is in
+  [the README's "Not implemented"](README.md#not-implemented), and it is
+  accurate.
 - **No Ruby dynamism.** No `method_missing`, no open classes, no runtime
   symbol lookup. Some Rails libraries are impossible to port in spirit, not
   merely in syntax.
@@ -331,9 +336,12 @@ embarrassment to hide.
 **In the code.** The README states that transactions are snapshots that
 serialise writers, not MVCC. It states that SQLite is stricter about `NOT NULL`
 than the JSON adapters. It states that a `has_one` reads the first row rather
-than enforcing uniqueness. It states that Postgres, mailers, jobs, websockets
-and uploads do not exist. Module docs repeat the limitation next to the code
-that causes it, not in a separate wiki that drifts.
+than enforcing uniqueness. It states that Postgres and database-level
+constraints do not exist, and that mail, jobs, websockets and uploads are
+separate crates with no broker, no implicit TLS and no built-in upload
+endpoint. Module
+docs repeat the limitation next to the code that causes it, not in a separate
+wiki that drifts.
 
 **Why "honest edges" is a principle and not a disclaimer.** A disclaimer
 protects the author. A limitation next to the code protects the user. If a
@@ -358,7 +366,7 @@ source or by hitting it in production.
 
 Tests are evidence, not decoration. A test that cannot fail is not a test.
 
-**In the code.** 418 tests across the framework, the derive, the CLI, the demo
+**In the code.** 738 tests across the framework, the derive, the CLI, the demo
 and the prover. The adapter contract is tested by running the *same* operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog's end-to-end tests drive the real pipeline — routing, params, CSRF,
@@ -488,12 +496,17 @@ without a measured reason and a plan to maintain it.
 Rails has twenty years of compatibility layers. We port what a new application
 actually uses, in the order a new application needs it.
 
-**In the code.** `resources`, filters, validations, callbacks, associations,
-migrations, ERB, flash, sessions, CSRF and a CLI are in. ActionMailer,
-ActiveJob, ActionCable, ActiveStorage, the asset pipeline and a console are
-out, and listed. Within features, we take the modern shape: `form_tag` and
-field helpers rather than `form_for`, `has_many_through` with a join model,
-reversible migrations rather than `change` magic.
+**In the code.** `resources`, filters (before, around and skip), validations,
+callbacks, associations (including conditions and `preload_through`), nested
+attributes, migrations, ERB with helper blocks and `form_with`, assets, i18n,
+flash, sessions, CSRF, response formats and streaming, static compression and
+ranges, request limits, and a CLI with a typed console are in; mail, jobs,
+websockets and uploads are separate crates. Within features, we take the modern
+shape: `form_with` and a form builder rather than `form_for`, `has_many_through`
+with a join model, reversible migrations rather than `change` magic. `rails
+console` becomes a typed command set rather than a Rust REPL. The layer-5
+crates have no broker and no implicit TLS; STARTTLS and a single-host file bus
+are implemented.
 
 **Why "a new application" is the test.** Compatibility is a program with no
 end: every legacy idiom is a reason to add another. A new application is a
@@ -501,10 +514,12 @@ falsifiable scope: it has a demo, a test and a list of missing pieces. If a
 feature exists only to keep a 2012 application working unchanged, it is not
 part of this shape.
 
-**What it costs.** A Rails application with mailers cannot move here
-unchanged. The README says so before you try. Some modern Rails features are
-also missing (`form_with` blocks, nested attributes, dirty tracking), and they
-are on the roadmap rather than implied.
+**What it costs.** A Rails application that relies on a mail broker, a
+broker-backed cable, implicit TLS or a built-in upload endpoint cannot move
+here unchanged. The README says so before you try. `form_with` blocks, nested
+attributes, association conditions and `around_action` did translate;
+conditioned `through` preloading is still missing and is listed rather than
+implied.
 
 **The rule.** Port what the demo application would use. A feature that exists
 only to support a legacy idiom waits until someone needs it and can test it.
@@ -565,9 +580,10 @@ The hierarchy is not a scorecard. It is a set of questions, in order:
   for a large upload, but it changes when errors happen and what the action can
   see. Explicitness wins until a benchmark and a streaming API exist; the
   performance cost is named in [The performance model](#the-performance-model).
-- **One obvious way vs porting the shape.** A second template engine would make
-  `form_with` blocks easier to port. It loses: one template engine is the
-  promise, and `form_with` is a card, not a second engine.
+- **One obvious way vs porting the shape.** A second template engine would
+  make helper blocks easier to port. It loses: one template engine with one
+  capture owner is the promise, and `form_with` is a builder on that engine,
+  not a second engine.
 - **Honest edges vs marketing.** The launch copy wants "production ready".
   Honest edges wins; the README says pre-1.0 and the marketing kit says the
   same.
@@ -611,9 +627,9 @@ changes.
 | P5 | **The listed defaults are the safe ones.** CSRF is on for state-changing requests; output is escaped unless `<%-`; SQL values are bound; session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production; static paths that escape `public/` are refused. | `verify_csrf` with a constant-time comparison; the template engine's escape path; the SQL `bind` path; `SessionStore::cookie_header`; `serve_public_with`'s canonical check. | `raw` is a visible opt-out; tests need `without_csrf`; some deployments need a relaxed cookie; the defaults constrain convenience. | A default in that list is unsafe, or an escape hatch silently disables one. |
 | P6 | **Storage is behind one `Adapter` contract.** The framework does not branch on which adapter is loaded. | `Adapter` is the only storage seam; the same contract test runs against memory and SQLite and compares answers; `Database` holds an adapter, not a concrete backend. | The contract is the intersection of the adapters' capabilities; there is no Postgres-only feature and no adapter-specific shortcut above the seam. | Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core. |
 | P7 | **A limitation is named where it is caused.** | The README's "Not implemented"; module docs next to snapshot transactions, file writes, SQLite strictness, `has_one`, and the template subset; `PORTING.md` for the remaining work. | The project looks less finished; every new edge adds documentation work to the same change. | A user can discover a limitation only in production or by reading the source. |
-| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 418 tests across the workspace; the adapter contract test; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
+| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 738 tests across the workspace; the adapter contract test; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
 | P9 | **Transactions are snapshots, not MVCC.** They copy the database before the work, restore it on error, serialise writers, and nest as savepoints. | `Database::transaction`, `snapshot` and `restore`; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback. | O(database size) per transaction, an exclusive write lock, and a reader can observe a restore. | The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction. |
-| P10 | **No performance claim without a measurement.** There is no benchmark suite, so the README and the site make no speed claim. | The absence of a benchmark; the README's performance section; the site's "Benchmarks" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure. |
+| P10 | **No performance claim without a measurement.** A dependency-free suite measures five hot-path workloads and prints machine-dependent numbers; the README quotes them as measurements, not as a comparison, and the site makes no speed claim. | `crates/iron/benches/request.rs`; the README's measured numbers; the site's "Benchmarks" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure. |
 
 ### What is not promised
 
@@ -708,24 +724,30 @@ A "no" is a feature. It keeps the surface small enough to document.
 - **`method_missing` — no.** There is no Rust equivalent that is not a macro
   pretending to be Ruby; emulating it would break both explicitness and the
   type system.
-- **`form_with do |form|` — card.** The shape is right; the template engine
-  cannot pass a block to a helper yet. That is a view-engine change, not a
-  reason for a second engine.
-- **`accepts_nested_attributes_for` — card.** The shape needs a dirty-tracking
-  and association-write design, not a runtime reflection shortcut.
-- **`has_many :through` with conditions — shape/card.** The join model is in;
-  an association-level `where` needs a query design and a test.
+- **`form_with do |form|` — shape.** The engine passes a block to a helper
+  with one owner of the capture state; the builder is `form_with`, not a second
+  engine.
+- **`accepts_nested_attributes_for` — shape.** An explicit trait impl and an
+  explicit `save_with_nested` call, not a runtime reflection shortcut.
+- **`has_many :through` with conditions — shape.** The join model,
+  association-level `has_many_where`, and `preload_through_where` for eager
+  loading are in. There is still no association proxy to chain them on.
+- **`around_action` — shape.** Two hooks (`around_filter` and
+  `after_around_filter`) because Rust has no method wrapper to yield to, and
+  the action still runs exactly once.
 - **`change` migrations — no.** Inferring an inverse is a guess. Use
   `Migration::reversible` or a forward-only migration.
 - **A lazy relation — no.** It moves the query away from the call site. The
   explicit builder is the shape.
-- **Postgres adapter — card.** It belongs behind the existing `Adapter`
-  contract and needs a live-server test, not a branch in the core.
+- **Postgres adapter — card, blocked.** It belongs behind the existing
+  `Adapter` contract and needs a live-server test; neither Docker nor Podman is
+  installed here, so it is not designed away.
 
 ## The performance model
 
 This section exists because "faster" is the easiest lie in software. It is a
-model, not a result. There is no benchmark suite, so the project makes no
+model, not a result. The benchmark suite measures five workloads on one
+machine and is not a comparison, so the project makes no
 speed claim, and nothing in this section should be quoted as one.
 
 The model has three rules:
@@ -1204,9 +1226,12 @@ These are decisions, not a backlog:
 - **A second mechanism for the same thing.** No second router, ORM, session
   store, template engine or error type. A replacement is allowed; a
   coexistence without a seam is not.
-- **Hot code reloading for Rust.** Templates reload in development; Rust code
-  needs a rebuild. Pretending otherwise would be a lie about the language.
-- **Performance claims without measurement.** There is no benchmark suite, so
+- **Hot code reloading for Rust without a rebuild.** `iron dev` rebuilds and
+  restarts on Rust changes; templates reload in place. Live Rust state is not
+  preserved across a restart, and pretending otherwise would be a lie about
+  the language.
+- **Performance claims without measurement.** The suite is small and
+  machine-dependent and makes no comparison, so
   the README makes no speed claim. The model is not a result.
 - **Database-level constraints and MVCC.** Column types and string lengths are
   enforced on write; uniqueness and foreign keys are application-level.

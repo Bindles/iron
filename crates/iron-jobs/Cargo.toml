@@ -1,0 +1,20 @@
+[package]
+name = "iron-jobs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Rails-shaped jobs and queues for iron"
+
+[dependencies]
+iron = { path = "../iron" }
+tokio.workspace = true
+# The file adapter writes a job's kind and payload as JSON. Both crates are
+# already in the workspace dependency graph (iron uses serde_json for params
+# and assigns), so this adds no new package to Cargo.lock.
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }

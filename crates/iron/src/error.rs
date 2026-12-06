@@ -23,6 +23,10 @@ pub enum Error {
     Forbidden(String),
     /// 409 — conflicting state.
     Conflict(String),
+    /// 408 — the request did not finish before its deadline.
+    RequestTimeout(String),
+    /// 413 — the request body is larger than the configured cap.
+    PayloadTooLarge(String),
     /// 422 — validation failed.
     UnprocessableEntity(String),
     /// 500 — persistence failure.
@@ -36,33 +40,51 @@ pub enum Error {
 }
 
 impl Error {
+    /// A 404 for a missing record or route.
     pub fn not_found(message: impl Into<String>) -> Self {
         Error::NotFound(message.into())
     }
+    /// A 400 for malformed input.
     pub fn bad_request(message: impl Into<String>) -> Self {
         Error::BadRequest(message.into())
     }
+    /// A 401 when authentication is required.
     pub fn unauthorized(message: impl Into<String>) -> Self {
         Error::Unauthorized(message.into())
     }
+    /// A 403 when the client is not allowed.
     pub fn forbidden(message: impl Into<String>) -> Self {
         Error::Forbidden(message.into())
     }
+    /// A 409 for a conflicting state.
     pub fn conflict(message: impl Into<String>) -> Self {
         Error::Conflict(message.into())
     }
+    /// A 408 when the request outlived its deadline.
+    pub fn request_timeout(message: impl Into<String>) -> Self {
+        Error::RequestTimeout(message.into())
+    }
+    /// A 413 when the body exceeds the configured cap.
+    pub fn payload_too_large(message: impl Into<String>) -> Self {
+        Error::PayloadTooLarge(message.into())
+    }
+    /// A 422 for a failed validation.
     pub fn unprocessable(message: impl Into<String>) -> Self {
         Error::UnprocessableEntity(message.into())
     }
+    /// A 500 for a persistence failure.
     pub fn database(message: impl Into<String>) -> Self {
         Error::Database(message.into())
     }
+    /// A 500 for a template failure.
     pub fn template(message: impl Into<String>) -> Self {
         Error::Template(message.into())
     }
+    /// A 500 for a configuration problem.
     pub fn config(message: impl Into<String>) -> Self {
         Error::Config(message.into())
     }
+    /// A 500 for anything else.
     pub fn internal(message: impl Into<String>) -> Self {
         Error::Internal(message.into())
     }
@@ -75,6 +97,8 @@ impl Error {
             Error::Unauthorized(_) => Status::UNAUTHORIZED,
             Error::Forbidden(_) => Status::FORBIDDEN,
             Error::Conflict(_) => Status::CONFLICT,
+            Error::RequestTimeout(_) => Status::REQUEST_TIMEOUT,
+            Error::PayloadTooLarge(_) => Status::PAYLOAD_TOO_LARGE,
             Error::UnprocessableEntity(_) => Status::UNPROCESSABLE_ENTITY,
             _ => Status::INTERNAL_SERVER_ERROR,
         }
@@ -88,6 +112,8 @@ impl Error {
             | Error::Unauthorized(m)
             | Error::Forbidden(m)
             | Error::Conflict(m)
+            | Error::RequestTimeout(m)
+            | Error::PayloadTooLarge(m)
             | Error::UnprocessableEntity(m)
             | Error::Database(m)
             | Error::Template(m)
@@ -105,6 +131,8 @@ impl Error {
             Error::Unauthorized(_) => "unauthorized",
             Error::Forbidden(_) => "forbidden",
             Error::Conflict(_) => "conflict",
+            Error::RequestTimeout(_) => "request_timeout",
+            Error::PayloadTooLarge(_) => "payload_too_large",
             Error::UnprocessableEntity(_) => "unprocessable_entity",
             Error::Database(_) => "database",
             Error::Template(_) => "template",
@@ -148,3 +176,25 @@ impl From<std::num::ParseIntError> for Error {
 
 /// Framework result alias.
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_limits_have_their_own_statuses_and_kinds() {
+        let timeout = Error::request_timeout("too slow");
+        assert_eq!(timeout.status(), Status::REQUEST_TIMEOUT);
+        assert_eq!(timeout.kind(), "request_timeout");
+        assert_eq!(timeout.message(), "too slow");
+
+        let large = Error::payload_too_large("too big");
+        assert_eq!(large.status(), Status::PAYLOAD_TOO_LARGE);
+        assert_eq!(large.kind(), "payload_too_large");
+
+        // Both are client errors, so the production handler does not hide
+        // them behind the generic 500 page.
+        assert!(!timeout.is_server_error());
+        assert!(!large.is_server_error());
+    }
+}

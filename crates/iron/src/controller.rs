@@ -26,6 +26,23 @@
 //!     vec![Filter::new("require_login").except(&["index", "show"])]
 //! }
 //! ```
+//!
+//! `skip_before_action` removes a named filter for chosen actions, and an
+//! around filter wraps the action:
+//!
+//! ```ignore
+//! fn skipped_filters(&self) -> Vec<FilterSkip> {
+//!     vec![FilterSkip::new("require_login").only(&["index"])]
+//! }
+//!
+//! fn around_filters(&self) -> Vec<AroundFilter> {
+//!     vec![AroundFilter::new("in_transaction")]
+//! }
+//! ```
+//!
+//! An around filter is two hooks, one before the action and one after it;
+//! the module docs on [`Controller::around_filter`] explain why, and what
+//! that keeps of Rails' `around_action`.
 
 use std::sync::Arc;
 
@@ -47,10 +64,15 @@ use crate::view::{Assigns, ViewEngine};
 /// Immutable services shared by every request.
 #[derive(Debug)]
 pub struct AppState {
+    /// The application configuration, including the layouts and limits.
     pub config: Config,
+    /// The database handle shared by every request.
     pub db: Database,
+    /// The compiled view engine, shared for its template cache.
     pub views: Arc<ViewEngine>,
+    /// The session store and its cookie settings.
     pub sessions: Arc<SessionStore>,
+    /// The request logger.
     pub logger: Logger,
 }
 
@@ -60,30 +82,53 @@ pub type SharedState = Arc<AppState>;
 /// What the client asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
+    /// An HTML page.
     Html,
+    /// JSON.
     Json,
+    /// XML.
+    Xml,
+    /// Plain text.
+    Text,
 }
 
 impl Format {
-    /// `respond_to`: JSON when the client asks for JSON, HTML otherwise.
+    /// `respond_to`: the first format the `Accept` header names, HTML when
+    /// it names none of them.
+    ///
+    /// An HTML page wins over the others when the client accepts it, which
+    /// is the order Rails' default `respond_to` block declares. A JSON body
+    /// sent to the action (`is_json`) is JSON before the header is read.
+    /// Quality factors are not interpreted: this is the same simple
+    /// substring negotiation the HTML/JSON check always used.
     pub fn detect(request: &Request) -> Format {
         if request.is_json() {
             return Format::Json;
         }
-        match request.headers.get("accept") {
-            Some(accept)
-                if accept.contains("application/json") && !accept.contains("text/html") =>
-            {
-                Format::Json
-            }
-            _ => Format::Html,
+        let Some(accept) = request.headers.get("accept") else {
+            return Format::Html;
+        };
+        let accept = accept.to_ascii_lowercase();
+        if accept.contains("text/html") {
+            Format::Html
+        } else if accept.contains("application/json") {
+            Format::Json
+        } else if accept.contains("application/xml") || accept.contains("text/xml") {
+            Format::Xml
+        } else if accept.contains("text/plain") {
+            Format::Text
+        } else {
+            Format::Html
         }
     }
 
+    /// The uppercase name used in logs and tests: `HTML`, `JSON`, ...
     pub fn as_str(self) -> &'static str {
         match self {
             Format::Html => "HTML",
             Format::Json => "JSON",
+            Format::Xml => "XML",
+            Format::Text => "TEXT",
         }
     }
 }
@@ -102,6 +147,7 @@ pub struct Action {
 }
 
 impl Action {
+    /// The action `controller#action`.
     pub fn new(controller: impl Into<String>, action: impl Into<String>) -> Action {
         Action {
             controller: controller.into(),
@@ -113,12 +159,16 @@ impl Action {
 /// Everything an action can see about the current request.
 #[derive(Debug)]
 pub struct Context {
+    /// The inbound request, including its headers and body.
     pub request: Request,
+    /// The parsed parameters, including the captured path segments.
     pub params: Params,
+    /// The session loaded for this request.
     pub session: Session,
     /// Where the request was routed: the resource, the action and the
     /// pattern. One owner, so the three cannot disagree.
     pub target: Action,
+    /// The negotiated response format.
     pub format: Format,
     state: SharedState,
     routes: Arc<RouteTable>,
@@ -129,6 +179,7 @@ pub struct Context {
 }
 
 impl Context {
+    /// Build a context from a routed request and the shared services.
     pub fn new(
         request: Request,
         params: Params,
@@ -155,32 +206,39 @@ impl Context {
 
     // ----- services -------------------------------------------------------
 
+    /// The shared services behind this context.
     pub fn state(&self) -> &SharedState {
         &self.state
     }
 
+    /// The application configuration.
     pub fn config(&self) -> &Config {
         &self.state.config
     }
 
+    /// The database handle.
     pub fn db(&self) -> &Database {
         &self.state.db
     }
 
+    /// The request logger.
     pub fn logger(&self) -> &Logger {
         &self.state.logger
     }
 
+    /// The compiled route table, for URL helpers.
     pub fn routes(&self) -> &RouteTable {
         &self.routes
     }
 
     // ----- params ---------------------------------------------------------
 
+    /// A scalar parameter as a string slice, if it is present.
     pub fn param(&self, key: &str) -> Option<&str> {
         self.params.str(key)
     }
 
+    /// A scalar parameter as an owned string, empty when missing.
     pub fn string(&self, key: &str) -> String {
         self.params.string(key)
     }
@@ -207,22 +265,27 @@ impl Context {
 
     // ----- session and flash ---------------------------------------------
 
+    /// The session for this request.
     pub fn session(&self) -> &Session {
         &self.session
     }
 
+    /// The session, mutably, for a filter or action that writes to it.
     pub fn session_mut(&mut self) -> &mut Session {
         &mut self.session
     }
 
+    /// The flash messages carried by the session.
     pub fn flash(&self) -> &Flash {
         self.session.flash()
     }
 
+    /// The flash messages, mutably.
     pub fn flash_mut(&mut self) -> &mut Flash {
         self.session.flash_mut()
     }
 
+    /// This session's CSRF token, for a form's hidden field.
     pub fn csrf_token(&self) -> &str {
         self.session.csrf_token()
     }
@@ -255,6 +318,7 @@ impl Context {
 
     // ----- view assigns ---------------------------------------------------
 
+    /// Assign a JSON value to a template variable.
     pub fn assign(&mut self, name: impl Into<String>, value: Json) {
         self.assigns.insert(name.into(), value);
     }
@@ -267,22 +331,51 @@ impl Context {
         Ok(())
     }
 
+    /// The template variables assigned so far.
     pub fn assigns(&self) -> &Assigns {
         &self.assigns
     }
 
     /// Read a view variable back, useful in filter chains.
+    /// Read a template variable back, for a filter that inspects one.
     pub fn assigned(&self, name: &str) -> Option<&Json> {
         self.assigns.get(name)
     }
 
     // ----- responses ------------------------------------------------------
 
+    /// The negotiated format, for an explicit `respond_to` branch.
+    pub fn format(&self) -> Format {
+        self.format
+    }
+
+    /// Rails' `respond_to do |format| … end`, as a closure over the
+    /// negotiated [`Format`].
+    ///
+    /// ```ignore
+    /// self.ctx.respond_to(|format| match format {
+    ///     Format::Html => self.ctx.render(),
+    ///     Format::Json => self.ctx.render_json(&json!(posts)),
+    ///     Format::Xml => self.ctx.render_xml(posts_xml),
+    ///     Format::Text => self.ctx.render_text("posts"),
+    /// })
+    /// ```
+    ///
+    /// The closure must answer every format it declares, because Rust has no
+    /// method-missing fallback: a branch that returns `None` is not possible.
+    pub fn respond_to<F>(&self, answer: F) -> Result<Response>
+    where
+        F: FnOnce(Format) -> Result<Response>,
+    {
+        answer(self.format)
+    }
+
     /// Set the status used by the next `render`.
     pub fn set_status(&mut self, status: Status) {
         self.status = status;
     }
 
+    /// The status the next render uses.
     pub fn status(&self) -> Status {
         self.status
     }
@@ -316,6 +409,7 @@ impl Context {
         self.render_template_with_status(template, status)
     }
 
+    /// Render a named template with `status` instead of the context's status.
     pub fn render_template_with_status(
         &mut self,
         template: &str,
@@ -384,8 +478,51 @@ impl Context {
         Response::json(value)
     }
 
+    /// Render JSON with an explicit status.
     pub fn render_json_status(&mut self, value: &Json, status: Status) -> Result<Response> {
         Response::json(value).map(|response| response.with_status(status))
+    }
+
+    /// Render a value as XML with the response's status: Rails'
+    /// `render xml: @post`.
+    ///
+    /// The value is serialised through `serde_json`, then written as an XML
+    /// document whose root is the type's name (`Post` → `post`). An object
+    /// key becomes a child element, an array repeats the singular element
+    /// (`comments` → `<comment>…</comment>`), and a `null` is omitted.
+    /// This is Rails' `to_xml` shape without its type attributes
+    /// (`type="integer"`) or `nil="true"`: the model's fields are the
+    /// same, but the attributes are an XML builder's, which iron does not
+    /// ship. Values are XML-escaped. A `Vec<T>` is `<records
+    /// type="array">` with `<record>` children; Rails would use the
+    /// element's own plural, which needs a singular/plural pair at the
+    /// call site rather than only a type name.
+    pub fn render_xml<T: Serialize>(&mut self, value: &T) -> Result<Response> {
+        let json = serde_json::to_value(value)
+            .map_err(|err| Error::internal(format!("could not serialise XML: {err}")))?;
+        let root = xml_root::<T>();
+        let mut body = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        write_xml_root(&mut body, &root, &json);
+        Ok(Response::xml(body).with_status(self.status))
+    }
+
+    /// Render plain text with the response's status (`render plain:`).
+    pub fn render_text(&mut self, body: impl Into<String>) -> Result<Response> {
+        Ok(Response::text(body).with_status(self.status))
+    }
+
+    /// Start a streamed body: this is the controller's half of
+    /// [`Response::stream`], with the action's status.
+    ///
+    /// A streamed action is a response whose chunks leave as they are
+    /// produced. Set the content type on the returned response with
+    /// [`Response::with_header`] when it is not the default
+    /// `application/octet-stream`.
+    pub fn stream<S>(&mut self, chunks: S) -> Response
+    where
+        S: futures_util::Stream<Item = Result<Vec<u8>>> + Send + 'static,
+    {
+        Response::stream(chunks).with_status(self.status)
     }
 
     /// 302 to another path, the usual end of a `create`/`update`/`destroy`.
@@ -412,6 +549,7 @@ impl Context {
         self.redirect_to(target)
     }
 
+    /// A `204 No Content` response.
     pub fn no_content(&mut self) -> Response {
         Response::no_content()
     }
@@ -439,14 +577,30 @@ impl Context {
         Error::not_found(message)
     }
 
+    /// The request being handled.
+    pub fn request(&self) -> &Request {
+        &self.request
+    }
+
+    /// The `multipart/form-data` parts of the request body.
+    ///
+    /// This is where an uploaded file is: params carry the text fields of the
+    /// same form, and a file is bytes rather than a string.
+    pub fn multipart(&self) -> Result<crate::multipart::MultipartForm> {
+        crate::multipart::MultipartForm::from_request(&self.request)
+    }
+
+    /// One request header, if present.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.request.headers.get(name)
     }
 
+    /// Every request header.
     pub fn headers(&self) -> &HeaderMap {
         &self.request.headers
     }
 
+    /// The (possibly rewritten) request method.
     pub fn method(&self) -> Method {
         self.request.method
     }
@@ -457,6 +611,99 @@ impl Context {
     pub fn commit_session(&mut self, response: &mut Response) {
         let sessions = self.state.sessions.clone();
         sessions.commit(&mut self.session, response);
+    }
+}
+
+/// The XML root element for a serialised type: `Post` → `post`.
+fn xml_root<T>() -> String {
+    let name = std::any::type_name::<T>();
+    if name.starts_with("alloc::vec::Vec<") || name.starts_with("std::vec::Vec<") {
+        return "records".to_string();
+    }
+    let last = crate::inflect::demodulize(name);
+    let last = last.split('<').next().unwrap_or(last);
+    let name = crate::inflect::underscore(last);
+    if name.is_empty() {
+        "record".to_string()
+    } else {
+        name
+    }
+}
+
+fn write_xml_root(out: &mut String, root: &str, value: &Json) {
+    match value {
+        Json::Array(items) => {
+            let name = xml_element(root);
+            out.push_str(&format!("<{name} type=\"array\">"));
+            let item_name = if name == "records" {
+                "record".to_string()
+            } else {
+                crate::inflect::singularize_last(&name)
+            };
+            for item in items {
+                write_xml(out, &item_name, item);
+            }
+            out.push_str(&format!("</{name}>"));
+        }
+        other => write_xml(out, root, other),
+    }
+}
+
+fn write_xml(out: &mut String, name: &str, value: &Json) {
+    let name = xml_element(name);
+    match value {
+        Json::Object(object) => {
+            if object.is_empty() {
+                out.push_str(&format!("<{name}/>"));
+                return;
+            }
+            out.push_str(&format!("<{name}>"));
+            for (key, child) in object {
+                write_xml(out, key, child);
+            }
+            out.push_str(&format!("</{name}>"));
+        }
+        Json::Array(items) => {
+            let item_name = crate::inflect::singularize_last(&name);
+            for item in items {
+                write_xml(out, &item_name, item);
+            }
+        }
+        Json::Null => {}
+        Json::Bool(boolean) => element(out, &name, if *boolean { "true" } else { "false" }),
+        Json::Number(number) => element(out, &name, &number.to_string()),
+        Json::String(text) => element(out, &name, text),
+    }
+}
+
+fn element(out: &mut String, name: &str, text: &str) {
+    out.push_str(&format!("<{name}>{}</{name}>", escape_xml(text)));
+}
+
+fn escape_xml(text: &str) -> String {
+    crate::http::escape_html(text)
+}
+
+/// An XML element name from an attribute name: anything that is not a
+/// letter, digit, `_`, `-` or `.` becomes `_`, and a leading digit is
+/// prefixed so the document stays well-formed.
+fn xml_element(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for ch in name.chars() {
+        let valid = ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == '.';
+        if valid {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.starts_with(|ch: char| ch.is_ascii_digit() || ch == '-' || ch == '.') {
+        out.insert(0, '_');
+    }
+    if out.is_empty() {
+        "value".to_string()
+    } else {
+        out
     }
 }
 
@@ -471,15 +718,30 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     difference == 0
 }
 
+/// Rails' `only`/`except` matching, shared by the three filter shapes.
+fn in_scope(only: &[&'static str], except: &[&'static str], action: &str) -> bool {
+    if only.is_empty() && except.is_empty() {
+        true
+    } else if !only.is_empty() {
+        only.contains(&action)
+    } else {
+        !except.contains(&action)
+    }
+}
+
 /// A `before_action`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Filter {
+    /// The hook name, matched to [`Controller::run_filter`].
     pub name: &'static str,
+    /// Actions the filter runs for; empty means every action.
     pub only: Vec<&'static str>,
+    /// Actions the filter skips.
     pub except: Vec<&'static str>,
 }
 
 impl Filter {
+    /// A filter that runs for every action until `only`/`except` narrows it.
     pub fn new(name: &'static str) -> Filter {
         Filter {
             name,
@@ -500,15 +762,109 @@ impl Filter {
         self
     }
 
+    /// Whether the filter applies to `action` under `only`/`except`.
     pub fn applies_to(&self, action: &str) -> bool {
-        if self.only.is_empty() && self.except.is_empty() {
-            return true;
-        }
-        if !self.only.is_empty() {
-            return self.only.contains(&action);
-        }
-        !self.except.contains(&action)
+        in_scope(&self.only, &self.except, action)
     }
+}
+
+/// Rails' `skip_before_action :name, only: [:index]`.
+///
+/// A skip is matched by name against [`Controller::filters`]: a filter with
+/// the same name does not run for the actions the skip names. A skip never
+/// removes an around filter, which is what `skip_before_action` means in
+/// Rails too. A skip for a filter a controller does not declare is
+/// harmless, like an unknown filter name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterSkip {
+    /// The name of the filter to skip.
+    pub name: &'static str,
+    /// Actions the skip applies to; empty means every action.
+    pub only: Vec<&'static str>,
+    /// Actions the skip does not apply to.
+    pub except: Vec<&'static str>,
+}
+
+impl FilterSkip {
+    /// A skip for the named filter.
+    pub fn new(name: &'static str) -> FilterSkip {
+        FilterSkip {
+            name,
+            only: Vec::new(),
+            except: Vec::new(),
+        }
+    }
+
+    /// Skip only for these actions.
+    pub fn only(mut self, actions: &[&'static str]) -> FilterSkip {
+        self.only = actions.to_vec();
+        self
+    }
+
+    /// Skip for every action except these.
+    pub fn except(mut self, actions: &[&'static str]) -> FilterSkip {
+        self.except = actions.to_vec();
+        self
+    }
+
+    /// Whether the skip applies to `action` under `only`/`except`.
+    pub fn applies_to(&self, action: &str) -> bool {
+        in_scope(&self.only, &self.except, action)
+    }
+}
+
+/// Rails' `around_action :name, only: [..]`.
+///
+/// The filter itself is [`Controller::around_filter`] and
+/// [`Controller::after_around_filter`], not a value here: the action runs
+/// between the two calls, so the value only has to name the filter and
+/// scope it to actions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AroundFilter {
+    /// The hook name, matched to the controller's around hooks.
+    pub name: &'static str,
+    /// Actions wrapped; empty means every action.
+    pub only: Vec<&'static str>,
+    /// Actions not wrapped.
+    pub except: Vec<&'static str>,
+}
+
+impl AroundFilter {
+    /// An around filter that wraps every action until narrowed.
+    pub fn new(name: &'static str) -> AroundFilter {
+        AroundFilter {
+            name,
+            only: Vec::new(),
+            except: Vec::new(),
+        }
+    }
+
+    /// Wrap only these actions.
+    pub fn only(mut self, actions: &[&'static str]) -> AroundFilter {
+        self.only = actions.to_vec();
+        self
+    }
+
+    /// Wrap every action except these.
+    pub fn except(mut self, actions: &[&'static str]) -> AroundFilter {
+        self.except = actions.to_vec();
+        self
+    }
+
+    /// Whether the filter wraps `action` under `only`/`except`.
+    pub fn applies_to(&self, action: &str) -> bool {
+        in_scope(&self.only, &self.except, action)
+    }
+}
+
+/// What an around filter does before the action.
+#[derive(Debug)]
+pub enum AroundDecision {
+    /// Run the action, then this filter's after hook.
+    Continue,
+    /// Answer without running the action, and without this filter's after
+    /// hook: that is Rails' `around_action` returning before `yield`.
+    Respond(Response),
 }
 
 /// Implemented by every controller.
@@ -540,6 +896,51 @@ pub trait Controller: Sized + Send + 'static {
         Ok(())
     }
 
+    /// Rails' `skip_before_action`: named [`filters`](Controller::filters)
+    /// that do not run for the actions each skip names.
+    fn skipped_filters(&self) -> Vec<FilterSkip> {
+        Vec::new()
+    }
+
+    /// Rails' `around_action`, outermost first.
+    ///
+    /// An around filter is two hooks because the action needs `&mut self`
+    /// and Rust has no re-entrant mutable borrow: a `Next`-style future
+    /// would have to hand the action a borrow of the controller while the
+    /// hook still holds one. [`around_filter`](Controller::around_filter)
+    /// runs before the action and
+    /// [`after_around_filter`](Controller::after_around_filter) runs after
+    /// it, with the action's result. The dispatcher runs the before hooks
+    /// outermost-first and the after hooks inner-to-outer, which is Rails'
+    /// nesting order; the action runs once, between them.
+    ///
+    /// A before hook that answers
+    /// [`AroundDecision::Respond`] (or returns an error) skips the action
+    /// and its own after hook, while the after hooks of the outer filters
+    /// that did continue still run. That is Rails' around filter returning
+    /// before `yield`, and an outer around filter still seeing that
+    /// answer. An error from the action is passed to every entered after
+    /// hook, so an after hook can replace it with a response (Rails'
+    /// `rescue` inside `around_action`); a result left as an error still
+    /// goes through `rescue_from` and the error page.
+    fn around_filters(&self) -> Vec<AroundFilter> {
+        Vec::new()
+    }
+
+    /// The before half of an around filter. The default is a no-op that
+    /// lets the action run.
+    async fn around_filter(&mut self, name: &'static str) -> Result<AroundDecision> {
+        let _ = name;
+        Ok(AroundDecision::Continue)
+    }
+
+    /// The after half of an around filter. It may replace the action's
+    /// result, including turning an error into a response; the default
+    /// leaves it untouched.
+    async fn after_around_filter(&mut self, name: &'static str, result: &mut Result<Response>) {
+        let _ = (name, result);
+    }
+
     /// Rails' `rescue_from`: answer an error raised by an action, a filter or
     /// the CSRF check with a response of this controller's own.
     ///
@@ -566,31 +967,39 @@ pub trait Controller: Sized + Send + 'static {
 
     // ----- the seven RESTful actions --------------------------------------
 
+    /// `GET /posts`: list the collection.
     async fn index(&mut self) -> Result<Response> {
         Err(self.unimplemented("index"))
     }
 
+    /// `GET /posts/:id`: show one member.
     async fn show(&mut self) -> Result<Response> {
         Err(self.unimplemented("show"))
     }
 
-    /// `new` as an action; `new` is taken by the constructor.
+    /// `GET /posts/new`: render the create form.
+    ///
+    /// `new` is taken by the constructor, so the action is `new_form`.
     async fn new_form(&mut self) -> Result<Response> {
         Err(self.unimplemented("new"))
     }
 
+    /// `POST /posts`: create a member from the form.
     async fn create(&mut self) -> Result<Response> {
         Err(self.unimplemented("create"))
     }
 
+    /// `GET /posts/:id/edit`: render the update form.
     async fn edit(&mut self) -> Result<Response> {
         Err(self.unimplemented("edit"))
     }
 
+    /// `PATCH /posts/:id`: update a member from the form.
     async fn update(&mut self) -> Result<Response> {
         Err(self.unimplemented("update"))
     }
 
+    /// `DELETE /posts/:id`: destroy a member.
     async fn destroy(&mut self) -> Result<Response> {
         Err(self.unimplemented("destroy"))
     }
@@ -600,6 +1009,8 @@ pub trait Controller: Sized + Send + 'static {
         Err(self.unimplemented(name))
     }
 
+    /// The 404 an unimplemented action returns, naming the controller and
+    /// action so a missing route handler is obvious.
     fn unimplemented(&self, action: &str) -> Error {
         Error::not_found(format!(
             "{}#{} is not implemented",
@@ -662,9 +1073,16 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
         return finish(&mut controller, response).await;
     }
 
+    let skips = controller.skipped_filters();
     let filters = controller.filters();
     for filter in filters {
         if !filter.applies_to(&action) {
+            continue;
+        }
+        if skips
+            .iter()
+            .any(|skip| skip.name == filter.name && skip.applies_to(&action))
+        {
             continue;
         }
         if let Err(error) = controller.run_filter(filter.name).await {
@@ -673,7 +1091,49 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
         }
     }
 
-    let result = match action.as_str() {
+    let arounds = controller.around_filters();
+    let mut entered: Vec<&'static str> = Vec::new();
+    let mut stopped = false;
+    // Overwritten on every path below; the value only lets the compiler
+    // see the assignment, and is never returned.
+    let mut result: Result<Response> = Err(Error::internal("around filters did not run"));
+    for filter in &arounds {
+        if !filter.applies_to(&action) {
+            continue;
+        }
+        match controller.around_filter(filter.name).await {
+            Ok(AroundDecision::Continue) => entered.push(filter.name),
+            Ok(AroundDecision::Respond(response)) => {
+                result = Ok(response);
+                stopped = true;
+                break;
+            }
+            Err(error) => {
+                result = Err(error);
+                stopped = true;
+                break;
+            }
+        }
+    }
+    if !stopped {
+        result = run_action(&mut controller, &action).await;
+    }
+    for name in entered.iter().rev() {
+        controller.after_around_filter(name, &mut result).await;
+    }
+
+    match result {
+        Ok(response) => finish(&mut controller, response).await,
+        Err(error) => {
+            let response = handle_error(&mut controller, &error);
+            finish(&mut controller, response).await
+        }
+    }
+}
+
+/// Run the action the request reached, once, inside the around filters.
+async fn run_action<C: Controller>(controller: &mut C, action: &str) -> Result<Response> {
+    match action {
         "index" => controller.index().await,
         "show" => controller.show().await,
         "new" => controller.new_form().await,
@@ -682,14 +1142,6 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
         "update" => controller.update().await,
         "destroy" => controller.destroy().await,
         other => controller.action(other).await,
-    };
-
-    match result {
-        Ok(response) => finish(&mut controller, response).await,
-        Err(error) => {
-            let response = handle_error(&mut controller, &error);
-            finish(&mut controller, response).await
-        }
     }
 }
 
@@ -879,6 +1331,112 @@ mod tests {
     }
 
     #[test]
+    fn xml_and_text_formats_are_detected() {
+        assert_eq!(
+            Format::detect(&Request::get("/").header("accept", "application/xml")),
+            Format::Xml
+        );
+        assert_eq!(
+            Format::detect(&Request::get("/").header("accept", "text/xml")),
+            Format::Xml
+        );
+        assert_eq!(
+            Format::detect(&Request::get("/").header("accept", "text/plain")),
+            Format::Text
+        );
+        // HTML wins when the client accepts it, even beside XML.
+        assert_eq!(
+            Format::detect(&Request::get("/").header("accept", "application/xml, text/html")),
+            Format::Html
+        );
+        // A browser's `*/*` is HTML, as it was before XML and text existed.
+        assert_eq!(
+            Format::detect(&Request::get("/").header("accept", "*/*")),
+            Format::Html
+        );
+        assert_eq!(
+            Format::detect(&Request::get("/").header("accept", "text/csv")),
+            Format::Html
+        );
+    }
+
+    #[test]
+    fn respond_to_answers_the_negotiated_format() {
+        let mut ctx = context(state(), Method::Get, "/posts");
+        ctx.request = ctx.request.header("accept", "application/xml");
+        ctx.format = Format::Xml;
+        let response = ctx
+            .respond_to(|format| Ok(Response::text(format.as_str())))
+            .unwrap();
+        assert_eq!(response.body_string(), "XML");
+
+        ctx.format = Format::Json;
+        let response = ctx
+            .respond_to(|format| Ok(Response::text(format.as_str())))
+            .unwrap();
+        assert_eq!(response.body_string(), "JSON");
+    }
+
+    #[derive(serde::Serialize)]
+    struct XmlPost {
+        id: i64,
+        title: String,
+    }
+
+    #[test]
+    fn render_xml_and_text_set_status_and_content_type() {
+        let mut ctx = context(state(), Method::Get, "/posts");
+        ctx.set_status(Status::CREATED);
+
+        let xml = ctx
+            .render_xml(&XmlPost {
+                id: 7,
+                title: "Hi & <bye>".to_string(),
+            })
+            .unwrap();
+        assert_eq!(xml.status, Status::CREATED);
+        assert_eq!(xml.content_type(), Some("application/xml; charset=utf-8"));
+        assert_eq!(
+            xml.body_string(),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xml_post><id>7</id><title>Hi &amp; &lt;bye&gt;</title></xml_post>"
+        );
+
+        let list = ctx
+            .render_xml(&vec![XmlPost {
+                id: 1,
+                title: "First".to_string(),
+            }])
+            .unwrap();
+        assert_eq!(
+            list.body_string(),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><records type=\"array\"><record><id>1</id><title>First</title></record></records>"
+        );
+
+        let text = ctx.render_text("plain").unwrap();
+        assert_eq!(text.status, Status::CREATED);
+        assert_eq!(text.content_type(), Some("text/plain; charset=utf-8"));
+        assert_eq!(text.body_string(), "plain");
+    }
+
+    #[test]
+    fn xml_element_names_are_sanitised() {
+        assert_eq!(xml_element("title"), "title");
+        assert_eq!(xml_element("1st"), "_1st");
+        assert_eq!(xml_element("a b<&\""), "a_b___");
+        assert_eq!(xml_element(""), "value");
+        assert_eq!(xml_element("-dash"), "_-dash");
+    }
+
+    #[tokio::test]
+    async fn stream_keeps_the_actions_status() {
+        let mut ctx = context(state(), Method::Get, "/posts");
+        ctx.set_status(Status::ACCEPTED);
+        let response = ctx.stream(futures_util::stream::iter(vec![Ok(b"a".to_vec())]));
+        assert_eq!(response.status, Status::ACCEPTED);
+        assert!(response.is_streaming());
+    }
+
+    #[test]
     fn default_template_follows_convention() {
         let ctx = context(state(), Method::Get, "/posts");
         assert_eq!(ctx.default_template(), "posts/index");
@@ -1055,5 +1613,277 @@ mod tests {
         assert_eq!(response.content_type(), Some("application/xhtml+xml"));
 
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    thread_local! {
+        /// One test's log. A `current_thread` runtime keeps the whole test
+        /// on this thread, so parallel tests do not share it.
+        static LOG: std::cell::RefCell<Vec<&'static str>> =
+            std::cell::RefCell::new(Vec::with_capacity(8));
+    }
+
+    fn reset_log() {
+        LOG.with(|log| log.borrow_mut().clear());
+    }
+
+    fn log_entries() -> Vec<&'static str> {
+        LOG.with(|log| log.borrow().clone())
+    }
+
+    fn push_log(entry: &'static str) {
+        LOG.with(|log| log.borrow_mut().push(entry));
+    }
+
+    /// Two around filters and an action: the order is Rails' nesting
+    /// order, and the action runs once.
+    struct Wrapped {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Wrapped {
+        controller_context!();
+
+        fn around_filters(&self) -> Vec<AroundFilter> {
+            vec![
+                AroundFilter::new("outer"),
+                AroundFilter::new("inner").only(&["index"]),
+            ]
+        }
+
+        async fn around_filter(&mut self, name: &'static str) -> Result<AroundDecision> {
+            push_log(match name {
+                "outer" => "before outer",
+                _ => "before inner",
+            });
+            Ok(AroundDecision::Continue)
+        }
+
+        async fn after_around_filter(&mut self, name: &'static str, result: &mut Result<Response>) {
+            assert!(result.is_ok());
+            push_log(match name {
+                "outer" => "after outer",
+                _ => "after inner",
+            });
+        }
+
+        async fn index(&mut self) -> Result<Response> {
+            push_log("action");
+            Ok(Response::text("done"))
+        }
+    }
+
+    #[tokio::test]
+    async fn around_filters_nest_in_rails_order_and_run_the_action_once() {
+        reset_log();
+        let response = dispatch::<Wrapped>(context(state(), Method::Get, "/posts"))
+            .await
+            .unwrap();
+        assert_eq!(response.body_string(), "done");
+        assert_eq!(
+            log_entries(),
+            vec![
+                "before outer",
+                "before inner",
+                "action",
+                "after inner",
+                "after outer",
+            ]
+        );
+    }
+
+    /// An around filter that answers before the action: the action and the
+    /// filter's own after hook do not run.
+    struct Early {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Early {
+        controller_context!();
+
+        fn around_filters(&self) -> Vec<AroundFilter> {
+            vec![AroundFilter::new("short")]
+        }
+
+        async fn around_filter(&mut self, name: &'static str) -> Result<AroundDecision> {
+            assert_eq!(name, "short");
+            push_log("before");
+            Ok(AroundDecision::Respond(
+                Response::text("short").with_status(Status::CREATED),
+            ))
+        }
+
+        async fn after_around_filter(
+            &mut self,
+            _name: &'static str,
+            _result: &mut Result<Response>,
+        ) {
+            push_log("after");
+        }
+
+        async fn index(&mut self) -> Result<Response> {
+            push_log("action");
+            panic!("an early around filter must not run the action")
+        }
+    }
+
+    #[tokio::test]
+    async fn an_around_filter_can_answer_without_yielding() {
+        reset_log();
+        let response = dispatch::<Early>(context(state(), Method::Get, "/posts"))
+            .await
+            .unwrap();
+        assert_eq!(response.status, Status::CREATED);
+        assert_eq!(response.body_string(), "short");
+        assert_eq!(log_entries(), vec!["before"]);
+    }
+
+    /// An outer around filter sees an inner filter's early error and turns
+    /// it into a response; the inner filter's own after hook never runs.
+    struct OuterRescue {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for OuterRescue {
+        controller_context!();
+
+        fn around_filters(&self) -> Vec<AroundFilter> {
+            vec![AroundFilter::new("outer"), AroundFilter::new("gate")]
+        }
+
+        async fn around_filter(&mut self, name: &'static str) -> Result<AroundDecision> {
+            if name == "gate" {
+                return Err(Error::forbidden("closed"));
+            }
+            Ok(AroundDecision::Continue)
+        }
+
+        async fn after_around_filter(&mut self, name: &'static str, result: &mut Result<Response>) {
+            assert_eq!(name, "outer");
+            push_log("outer after");
+            if result.is_err() {
+                *result = Ok(Response::text("outer rescued").with_status(Status::UNAUTHORIZED));
+            }
+        }
+
+        async fn index(&mut self) -> Result<Response> {
+            panic!("a gate that answered must not run the action")
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_entered_around_filters_run_their_after_hooks() {
+        reset_log();
+        let response = dispatch::<OuterRescue>(context(state(), Method::Get, "/posts"))
+            .await
+            .unwrap();
+        assert_eq!(response.status, Status::UNAUTHORIZED);
+        assert_eq!(response.body_string(), "outer rescued");
+        assert_eq!(log_entries(), vec!["outer after"]);
+    }
+
+    /// An after hook rescues the action's error, so `rescue_from` and the
+    /// error page never see it.
+    struct ActionRescue {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for ActionRescue {
+        controller_context!();
+
+        fn around_filters(&self) -> Vec<AroundFilter> {
+            vec![AroundFilter::new("wrap")]
+        }
+
+        async fn after_around_filter(
+            &mut self,
+            _name: &'static str,
+            result: &mut Result<Response>,
+        ) {
+            if result.is_err() {
+                *result = Ok(Response::text("rescued"));
+            }
+        }
+
+        async fn index(&mut self) -> Result<Response> {
+            Err(Error::not_found("missing"))
+        }
+    }
+
+    #[tokio::test]
+    async fn an_around_filter_can_rescue_the_actions_error() {
+        let response = dispatch::<ActionRescue>(context(state(), Method::Get, "/posts"))
+            .await
+            .unwrap();
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.body_string(), "rescued");
+    }
+
+    /// `skip_before_action` removes one named filter for one action.
+    struct Skipping {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Skipping {
+        controller_context!();
+
+        fn filters(&self) -> Vec<Filter> {
+            vec![Filter::new("auth"), Filter::new("track")]
+        }
+
+        fn skipped_filters(&self) -> Vec<FilterSkip> {
+            vec![FilterSkip::new("auth").only(&["index"])]
+        }
+
+        async fn run_filter(&mut self, name: &str) -> Result<()> {
+            push_log(if name == "auth" { "auth" } else { "track" });
+            Ok(())
+        }
+
+        async fn index(&mut self) -> Result<Response> {
+            Ok(Response::text("index"))
+        }
+
+        async fn show(&mut self) -> Result<Response> {
+            Ok(Response::text("show"))
+        }
+    }
+
+    #[tokio::test]
+    async fn skip_before_action_skips_only_the_named_action() {
+        reset_log();
+        dispatch::<Skipping>(context(state(), Method::Get, "/posts"))
+            .await
+            .unwrap();
+        assert_eq!(log_entries(), vec!["track"]);
+
+        reset_log();
+        let mut ctx = context(state(), Method::Get, "/posts/1");
+        ctx.target.action = "show".to_string();
+        dispatch::<Skipping>(ctx).await.unwrap();
+        assert_eq!(log_entries(), vec!["auth", "track"]);
+    }
+
+    #[test]
+    fn filter_skips_scope_their_actions() {
+        assert!(FilterSkip::new("auth").only(&["index"]).applies_to("index"));
+        assert!(!FilterSkip::new("auth").only(&["index"]).applies_to("show"));
+        assert!(!FilterSkip::new("auth")
+            .except(&["index"])
+            .applies_to("index"));
+        assert!(FilterSkip::new("auth")
+            .except(&["index"])
+            .applies_to("show"));
+        assert!(FilterSkip::new("auth").applies_to("anything"));
+        assert!(AroundFilter::new("wrap")
+            .only(&["create"])
+            .applies_to("create"));
+        assert!(!AroundFilter::new("wrap")
+            .only(&["create"])
+            .applies_to("index"));
     }
 }

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::cli::Field;
+use crate::cli::{Field, FieldKind};
 use crate::templates::{self, Names};
 
 /// Writes files underneath an application root.
@@ -147,6 +147,7 @@ pub fn new_project(
     let mut generator = Generator::new(&root, force);
     generator.write("Cargo.toml", &templates::cargo_toml(name, iron_path))?;
     generator.write("src/main.rs", &templates::main_rs(name))?;
+    generator.write("src/console.rs", &templates::console_rs())?;
     generator.write("src/routes.rs", &templates::routes_rs())?;
     generator.write("src/models/mod.rs", &templates::models_mod_rs())?;
     generator.write("src/controllers/mod.rs", &templates::controllers_mod_rs())?;
@@ -186,6 +187,18 @@ pub fn generate_model(
 ) -> Result<(), String> {
     ensure_application(root)?;
     let names = Names::new(name)?;
+    let model_path = names.model_path();
+    // A model that already exists is the source of truth for its table, and
+    // this generator cannot know whether a removed or retyped field was meant
+    // as a rename, a drop, or a mistake. Refuse before writing anything and
+    // point at the explicit migration path.
+    if root.join(&model_path).exists() {
+        return Err(format!(
+            "`{model_path}` already exists; edit it by hand and run `iron generate migration add_<column>_to_{} <column>:<type>` for the schema change",
+            names.table()
+        ));
+    }
+
     let mut generator = Generator::new(root, force);
 
     ensure_registry(
@@ -217,6 +230,28 @@ pub fn generate_model(
         names.controller, names.plural
     );
     Ok(())
+}
+
+fn add_line(table: &str, name: &str, kind: FieldKind) -> String {
+    format!(
+        "    schema.add_column(\"{table}\", \"{name}\", {});\n",
+        column_type(kind)
+    )
+}
+
+fn remove_line(table: &str, name: &str) -> String {
+    format!("    schema.remove_column(\"{table}\", \"{name}\");\n")
+}
+
+/// The `ColumnType` a generated model field maps to.
+fn column_type(kind: FieldKind) -> &'static str {
+    match kind {
+        FieldKind::String | FieldKind::Text | FieldKind::Timestamp => "ColumnType::Text",
+        FieldKind::Integer | FieldKind::References => "ColumnType::Integer",
+        FieldKind::Bigint => "ColumnType::BigInt",
+        FieldKind::Boolean => "ColumnType::Boolean",
+        FieldKind::Float => "ColumnType::Float",
+    }
 }
 
 /// `iron generate scaffold`
@@ -354,25 +389,38 @@ pub fn generate_controller(
     Ok(())
 }
 
-/// `iron generate migration`
-pub fn generate_migration(root: &Path, name: &str, force: bool) -> Result<(), String> {
-    ensure_application(root)?;
-    let slug = iron::inflect::underscore(name.trim());
-    if slug.is_empty() || !crate::cli::is_identifier(&slug) {
-        return Err(format!("`{name}` is not a valid migration name"));
+/// Which way a typed migration changes a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MigrationChange {
+    Add,
+    Remove,
+}
+
+/// Read the table and direction from a Rails-shaped typed migration name.
+///
+/// `add_body_to_posts` and `remove_body_from_posts` are the two shapes. The
+/// column segment is checked for being present, not matched against the
+/// fields: `references` expands to `<name>_id`, and a multi-column change has
+/// no single column to name.
+fn typed_migration_target(slug: &str) -> Option<(MigrationChange, &str)> {
+    let (change, rest) = if let Some(rest) = slug.strip_prefix("add_") {
+        (MigrationChange::Add, rest)
+    } else {
+        (MigrationChange::Remove, slug.strip_prefix("remove_")?)
+    };
+    let (column, table) = match change {
+        MigrationChange::Add => rest.split_once("_to_")?,
+        MigrationChange::Remove => rest.split_once("_from_")?,
+    };
+    if column.is_empty() || table.is_empty() {
+        return None;
     }
+    Some((change, table))
+}
 
-    let mut generator = Generator::new(root, force);
-    ensure_registry(
-        &mut generator,
-        "src/migrations/mod.rs",
-        &templates::migrations_mod_rs(),
-    )?;
-
-    let version = next_version(root);
-    let module = format!("m{version}_{slug}");
-    let file = format!("src/migrations/{module}.rs");
-    let contents = format!(
+/// The empty migration stub, for names that do not declare a change.
+fn empty_migration_module(version: &str, slug: &str) -> String {
+    format!(
         "//! Migration {version}: {slug}.\n\
          //!\n\
          //! Fill in `up`; it runs once, in version order. Add a `down` and\n\
@@ -388,10 +436,107 @@ pub fn generate_migration(root: &Path, name: &str, force: bool) -> Result<(), St
          \x20   // schema.create_table(\"tags\", |t| {{ t.timestamps(); t.string(\"name\", 80); }});\n\
          \x20   let _ = schema;\n\
          }}\n"
-    );
-    generator.write(&file, &contents)?;
+    )
+}
 
-    let entry = format!("        Migration::new(\"{version}\", \"{slug}\", {module}::up),");
+/// A reversible migration for the fields a typed name declares.
+fn typed_migration_module(
+    version: &str,
+    slug: &str,
+    change: MigrationChange,
+    table: &str,
+    fields: &[Field],
+) -> String {
+    let (verb, undo) = match change {
+        MigrationChange::Add => ("Add", "Remove"),
+        MigrationChange::Remove => ("Remove", "Add"),
+    };
+    let columns = fields
+        .iter()
+        .map(|field| format!("`{}` ({})", field.name, field.kind.rust_type()))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let mut up = String::new();
+    let mut down = String::new();
+    for field in fields {
+        match change {
+            MigrationChange::Add => {
+                up.push_str(&add_line(table, &field.name, field.kind));
+                down.push_str(&remove_line(table, &field.name));
+            }
+            MigrationChange::Remove => {
+                up.push_str(&remove_line(table, &field.name));
+                down.push_str(&add_line(table, &field.name, field.kind));
+            }
+        }
+    }
+
+    format!(
+        "//! Migration {version}: {slug}.\n\
+         //!\n\
+         //! {verb} {columns} on the `{table}` table. Generated by\n\
+         //! `iron generate migration`; edit the model by hand to match.\n\
+         \n\
+         use iron::prelude::*;\n\
+         \n\
+         /// {verb} the columns.\n\
+         pub fn up(schema: &mut Schema) {{\n\
+         {up}\n\
+         }}\n\
+         \n\
+         /// {undo} the columns.\n\
+         pub fn down(schema: &mut Schema) {{\n\
+         {down}\n\
+         }}\n"
+    )
+}
+
+/// `iron generate migration`
+pub fn generate_migration(
+    root: &Path,
+    name: &str,
+    fields: &[Field],
+    force: bool,
+) -> Result<(), String> {
+    ensure_application(root)?;
+    let slug = iron::inflect::underscore(name.trim());
+    if slug.is_empty() || !crate::cli::is_identifier(&slug) {
+        return Err(format!("`{name}` is not a valid migration name"));
+    }
+    let typed = if fields.is_empty() {
+        None
+    } else {
+        Some(typed_migration_target(&slug).ok_or_else(|| {
+            format!(
+                "`{slug}` does not name a typed migration; use `add_<column>_to_<table>` or `remove_<column>_from_<table>`, e.g. `add_body_to_posts body:text`"
+            )
+        })?)
+    };
+
+    let mut generator = Generator::new(root, force);
+    ensure_registry(
+        &mut generator,
+        "src/migrations/mod.rs",
+        &templates::migrations_mod_rs(),
+    )?;
+
+    let version = next_version(root);
+    let module = format!("m{version}_{slug}");
+    let file = format!("src/migrations/{module}.rs");
+    let (contents, entry) = match typed {
+        None => (
+            empty_migration_module(&version, &slug),
+            format!("        Migration::new(\"{version}\", \"{slug}\", {module}::up),"),
+        ),
+        Some((change, table)) => (
+            typed_migration_module(&version, &slug, change, table, fields),
+            format!(
+                "        Migration::reversible(\"{version}\", \"{slug}\", {module}::up, {module}::down),"
+            ),
+        ),
+    };
+    generator.write(&file, &contents)?;
     register_migration(&mut generator, &module, &entry)?;
     Ok(())
 }
@@ -538,6 +683,7 @@ mod tests {
         for relative in [
             "Cargo.toml",
             "src/main.rs",
+            "src/console.rs",
             "src/routes.rs",
             "src/models/mod.rs",
             "src/controllers/mod.rs",
@@ -557,6 +703,92 @@ mod tests {
 
         let manifest = std::fs::read_to_string(directory.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("iron = { path = \"/tmp/iron\" }"));
+
+        let console = std::fs::read_to_string(directory.join("src/console.rs")).unwrap();
+        assert!(console.contains("pub async fn start(app: Application)"));
+        assert!(console.contains("\"routes\" =>"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A generated project with an explicit typed migration still compiles.
+    ///
+    /// This is a second full `cargo check` (the generated projects need
+    /// different targets), so it costs about as long as
+    /// [`generated_project_compiles`]; the proof is a real build, not a
+    /// string match on the migration source.
+    #[test]
+    fn a_generated_project_compiles_a_typed_migration() {
+        let root = temp_dir("typed-migration");
+        let app = root.join("shop");
+        let framework = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("crates directory")
+            .join("iron");
+        new_project(
+            "shop",
+            app.to_str().unwrap(),
+            framework.to_str().unwrap(),
+            false,
+        )
+        .unwrap();
+
+        let original = vec![
+            Field::parse("title:string").unwrap(),
+            Field::parse("published:boolean").unwrap(),
+        ];
+        generate_model(&app, "post", &original, false).unwrap();
+
+        let model_path = app.join("src/models/post.rs");
+        let model = std::fs::read_to_string(&model_path).unwrap();
+        assert_eq!(migration_files(&app).len(), 1, "the table is created once");
+
+        generate_migration(
+            &app,
+            "add_body_to_posts",
+            &[Field::parse("body:text").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&model_path).unwrap(),
+            model,
+            "the existing model is not rewritten"
+        );
+        assert_eq!(
+            migration_files(&app).len(),
+            2,
+            "exactly one typed migration was added"
+        );
+        let update = typed_migration_source(&app, "add_body_to_posts");
+        assert!(
+            update.contains("schema.add_column(\"posts\", \"body\", ColumnType::Text)"),
+            "the added field is migrated: {update}"
+        );
+        assert!(
+            update.contains("schema.remove_column(\"posts\", \"body\")"),
+            "the down restores the column: {update}"
+        );
+        assert!(
+            update.contains("pub fn down"),
+            "the migration is reversible"
+        );
+        let registry = std::fs::read_to_string(app.join("src/migrations/mod.rs")).unwrap();
+        assert!(registry.contains("add_body_to_posts"));
+        assert!(registry.contains("Migration::reversible("));
+
+        let status = std::process::Command::new("cargo")
+            .arg("check")
+            .arg("--quiet")
+            .current_dir(&app)
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .status()
+            .expect("cargo should be available");
+        assert!(
+            status.success(),
+            "a generated application with a typed migration must compile"
+        );
 
         let _ = std::fs::remove_dir_all(root);
     }
@@ -687,15 +919,163 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// The generated migration modules, sorted; `mod.rs` is not one.
+    fn migration_files(root: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(root.join("src/migrations"))
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with('m') && name.ends_with(".rs") && name != "mod.rs")
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn typed_migration_source(root: &Path, slug: &str) -> String {
+        let name = migration_files(root)
+            .into_iter()
+            .find(|name| name.contains(slug))
+            .unwrap_or_else(|| panic!("a {slug} migration"));
+        std::fs::read_to_string(root.join("src/migrations").join(name)).unwrap()
+    }
+
+    #[test]
+    fn an_existing_model_is_refused_without_writing() {
+        let root = temp_dir("model-exists");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        let model_path = root.join("src/models/post.rs");
+        let model = std::fs::read_to_string(&model_path).unwrap();
+        let migrations = migration_files(&root);
+        let registry = std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap();
+
+        let error = generate_model(
+            &root,
+            "post",
+            &[
+                Field::parse("title:string").unwrap(),
+                Field::parse("body:text").unwrap(),
+            ],
+            true,
+        )
+        .unwrap_err();
+
+        assert!(error.contains("already exists"), "{error}");
+        assert!(error.contains("iron generate migration"), "{error}");
+        assert_eq!(std::fs::read_to_string(&model_path).unwrap(), model);
+        assert_eq!(
+            migration_files(&root),
+            migrations,
+            "no migration is written"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap(),
+            registry,
+            "the registry is not touched"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_typed_add_migration_adds_every_field_and_removes_them_in_down() {
+        let root = temp_dir("typed-add");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_migration(
+            &root,
+            "add_body_to_posts",
+            &[
+                Field::parse("body:text").unwrap(),
+                Field::parse("published:boolean").unwrap(),
+            ],
+            false,
+        )
+        .unwrap();
+
+        let source = typed_migration_source(&root, "add_body_to_posts");
+        assert!(source.contains("schema.add_column(\"posts\", \"body\", ColumnType::Text)"));
+        assert!(source.contains("schema.add_column(\"posts\", \"published\", ColumnType::Boolean)"));
+        assert!(source.contains("schema.remove_column(\"posts\", \"body\")"));
+        assert!(source.contains("schema.remove_column(\"posts\", \"published\")"));
+        assert!(source.contains("pub fn up"));
+        assert!(source.contains("pub fn down"));
+
+        let registry = std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap();
+        assert!(registry.contains("Migration::reversible("));
+        assert!(registry.contains("add_body_to_posts"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_typed_remove_migration_removes_and_restores_the_same_fields() {
+        let root = temp_dir("typed-remove");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_migration(
+            &root,
+            "remove_body_from_posts",
+            &[Field::parse("body:text").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        let source = typed_migration_source(&root, "remove_body_from_posts");
+        assert!(source.contains("schema.remove_column(\"posts\", \"body\")"));
+        assert!(source.contains("schema.add_column(\"posts\", \"body\", ColumnType::Text)"));
+        assert!(source.contains("pub fn down"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_typed_migration_rejects_a_name_without_a_table() {
+        let root = temp_dir("typed-bad-name");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        let before = migration_files(&root);
+        let registry = std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap();
+
+        let error = generate_migration(
+            &root,
+            "add_body",
+            &[Field::parse("body:text").unwrap()],
+            false,
+        )
+        .unwrap_err();
+
+        assert!(error.contains("add_<column>_to_<table>"), "{error}");
+        assert!(error.contains("remove_<column>_from_<table>"), "{error}");
+        assert_eq!(migration_files(&root), before, "nothing is written");
+        assert_eq!(
+            std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap(),
+            registry,
+            "the registry is not touched"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn migration_generator_creates_a_compilable_stub() {
         let root = temp_dir("migration");
         new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
-        generate_migration(&root, "add_slug_to_posts", false).unwrap();
+        generate_migration(&root, "add_slug_to_posts", &[], false).unwrap();
 
         let registry = std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap();
         assert!(registry.contains("add_slug_to_posts"));
-        assert!(registry.contains("::up),"));
+        assert!(registry.contains("Migration::new("));
+        let source = typed_migration_source(&root, "add_slug_to_posts");
+        assert!(source.contains("let _ = schema;"));
+        assert!(
+            !source.contains("pub fn down"),
+            "the stub is not reversible"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 }

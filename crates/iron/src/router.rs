@@ -22,7 +22,9 @@
 //! static-beats-dynamic priority) is axum's, not a reimplementation.
 
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value as Json;
 
@@ -47,6 +49,7 @@ pub type Handler = Arc<dyn Fn(Context) -> HandlerFuture + Send + Sync>;
 /// One entry in the route table.
 #[derive(Clone)]
 pub struct Route {
+    /// The HTTP method the route answers.
     pub method: Method,
     /// Rails-style pattern, e.g. `/posts/:id`.
     pub pattern: String,
@@ -58,6 +61,18 @@ pub struct Route {
     pub helper: Option<String>,
     /// The same pattern in axum syntax, `/posts/{id}`.
     pub axum_pattern: String,
+    /// Default parameters merged into the request when it did not supply
+    /// the key: Rails' `defaults: { format: "json" }`.
+    pub defaults: BTreeMap<String, String>,
+    /// Segment constraints that have to hold for a request to reach the
+    /// action: Rails' `constraints(id: /\d+/)`.
+    pub constraints: Vec<(String, Constraint)>,
+    /// A deadline for this route, overriding
+    /// [`Config::request_timeout`](crate::config::Config::request_timeout).
+    pub request_timeout: Option<Duration>,
+    /// A body cap for this route, overriding
+    /// [`Config::max_body_bytes`](crate::config::Config::max_body_bytes).
+    pub max_body_bytes: Option<usize>,
 }
 
 impl std::fmt::Debug for Route {
@@ -68,6 +83,10 @@ impl std::fmt::Debug for Route {
             .field("controller", &self.controller)
             .field("action", &self.action)
             .field("helper", &self.helper)
+            .field("defaults", &self.defaults)
+            .field("constraints", &self.constraints)
+            .field("request_timeout", &self.request_timeout)
+            .field("max_body_bytes", &self.max_body_bytes)
             .finish()
     }
 }
@@ -77,25 +96,125 @@ impl Route {
     pub fn controller_class(&self) -> String {
         inflect::controller_struct_name(&self.controller)
     }
+
+    /// Merge this route's defaults into `params`, without overriding a
+    /// parameter the request already supplied.
+    ///
+    /// Rails' route defaults are the lowest-precedence source: a path
+    /// segment or a query string of the same name wins, including one
+    /// explicitly sent empty. A parameter is "supplied" when
+    /// [`Params::contains`] says so, which is what makes an empty query
+    /// value win here.
+    pub fn apply_defaults(&self, params: &mut Params) {
+        for (key, value) in &self.defaults {
+            if !params.contains(key) {
+                params.set(key.clone(), value.clone());
+            }
+        }
+    }
+
+    /// The first segment constraint this request fails, if any.
+    ///
+    /// Only path parameters are constrained: Rails' `constraints` are
+    /// written against the route's segments (`:id`), not against a query
+    /// parameter that happens to share a name. A missing path parameter
+    /// cannot satisfy a constraint either, so it is reported as failing.
+    pub fn failed_constraint(&self, path_params: &HashMap<String, String>) -> Option<&str> {
+        self.constraints
+            .iter()
+            .find_map(|(name, constraint)| match path_params.get(name) {
+                Some(value) if constraint.matches(value) => None,
+                _ => Some(name.as_str()),
+            })
+    }
 }
 
-/// Replace `:name` segments with axum's `{name}` syntax.
+/// A segment constraint, Rails' `constraints(id: /\d+/)` without a regex
+/// dependency.
+///
+/// Rails takes an arbitrary regular expression; iron provides the shapes
+/// that cover the common route segments, and a route may use a different
+/// one only by adding a variant. The three built-ins are deliberately
+/// strict about the whole segment: `Integer` is ASCII digits (`\d+`),
+/// `Uuid` is the canonical 8-4-4-4-12 hex form, and `Slug` is lowercase
+/// letters/digits separated by single hyphens. None of them is a
+/// security check; they decide whether a route matches, no more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Constraint {
+    /// `\d+`: one or more ASCII digits.
+    Integer,
+    /// The canonical UUID form, `8-4-4-4-12` hexadecimal digits.
+    Uuid,
+    /// A lowercase slug: `some-thing`, no leading or trailing hyphen.
+    Slug,
+}
+
+impl Constraint {
+    /// Whether `value` satisfies this constraint.
+    pub fn matches(self, value: &str) -> bool {
+        match self {
+            Constraint::Integer => {
+                !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+            }
+            Constraint::Uuid => {
+                value.len() == 36
+                    && value.bytes().enumerate().all(|(index, byte)| {
+                        if matches!(index, 8 | 13 | 18 | 23) {
+                            byte == b'-'
+                        } else {
+                            byte.is_ascii_hexdigit()
+                        }
+                    })
+            }
+            Constraint::Slug => {
+                !value.is_empty()
+                    && !value.starts_with('-')
+                    && !value.ends_with('-')
+                    && value.bytes().all(|byte| {
+                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
+                    })
+                    && !value.contains("--")
+            }
+        }
+    }
+}
+
+/// Replace Rails' `:name` and `*name` segments with axum's `{name}` and
+/// `{*name}` syntax.
+///
+/// A catch-all (`*name`, Rails' wildcard) has to be the last segment, as it
+/// is in axum; [`Router::register`](Router) refuses a pattern where it is
+/// not, rather than letting axum panic when the server is built.
 pub fn to_axum_pattern(pattern: &str) -> String {
     pattern
         .split('/')
-        .map(|segment| match segment.strip_prefix(':') {
-            Some(name) => format!("{{{name}}}"),
-            None => segment.to_string(),
+        .map(|segment| {
+            if let Some(name) = segment.strip_prefix(':') {
+                format!("{{{name}}}")
+            } else if let Some(name) = segment.strip_prefix('*') {
+                format!("{{*{name}}}")
+            } else {
+                segment.to_string()
+            }
         })
         .collect::<Vec<_>>()
         .join("/")
 }
 
-/// Fill `:name` segments from params, or return `None` if one is missing.
+/// Fill `:name` and `*name` segments from params, or return `None` if one
+/// is missing.
+///
+/// A named segment may not be empty; a catch-all may not be empty either,
+/// and may contain `/` (that is what a wildcard is for). A missing or
+/// empty value is `None` rather than a partially filled path, so a helper
+/// never emits a URL that cannot match.
 pub fn fill_pattern(pattern: &str, params: &Params) -> Option<String> {
     let mut parts = Vec::new();
     for segment in pattern.split('/') {
-        match segment.strip_prefix(':') {
+        match segment
+            .strip_prefix(':')
+            .or_else(|| segment.strip_prefix('*'))
+        {
             Some(name) => {
                 let value = params.str(name)?;
                 if value.is_empty() {
@@ -117,18 +236,22 @@ pub struct RouteTable {
 }
 
 impl RouteTable {
+    /// An empty route table.
     pub fn new() -> RouteTable {
         RouteTable::default()
     }
 
+    /// Every route, in registration order.
     pub fn routes(&self) -> &[Route] {
         &self.routes
     }
 
+    /// Whether no route is registered.
     pub fn is_empty(&self) -> bool {
         self.routes.is_empty()
     }
 
+    /// How many routes are registered.
     pub fn len(&self) -> usize {
         self.routes.len()
     }
@@ -138,6 +261,7 @@ impl RouteTable {
         self.helpers.get(helper).map(|pattern| pattern.as_str())
     }
 
+    /// Every named URL helper, in sorted order.
     pub fn helper_names(&self) -> impl Iterator<Item = &str> {
         self.helpers.keys().map(|name| name.as_str())
     }
@@ -147,7 +271,7 @@ impl RouteTable {
         let pattern = self
             .pattern(helper)
             .ok_or_else(|| Error::internal(format!("unknown route helper `{helper}`")))?;
-        if pattern.contains(':') {
+        if pattern.contains(':') || pattern.contains('*') {
             return Err(Error::internal(format!(
                 "route helper `{helper}` needs parameters; use path_with"
             )));
@@ -215,6 +339,13 @@ pub struct Router {
     /// controller name, which is what sends `/admin/posts` to
     /// `views/admin/posts/*`.
     namespaces: Vec<String>,
+    /// How many enclosing `shallow` blocks a route is registered in.
+    shallow: usize,
+    /// Constraints applied to every route registered inside `constrain`.
+    constraints: Vec<(String, Constraint)>,
+    /// Limits applied to every route registered inside `limits`, innermost
+    /// last. `None` on a route means the application's defaults.
+    limits: Vec<(Duration, usize)>,
 }
 
 impl std::fmt::Debug for Router {
@@ -226,18 +357,22 @@ impl std::fmt::Debug for Router {
 }
 
 impl Router {
+    /// An empty router with no routes and no controller handlers.
     pub fn new() -> Router {
         Router::default()
     }
 
+    /// A snapshot of the compiled routes.
     pub fn table(&self) -> RouteTable {
         self.table.clone()
     }
 
+    /// The dispatch handler registered for `controller`, if any.
     pub fn handler(&self, controller: &str) -> Option<Handler> {
         self.handlers.get(controller).cloned()
     }
 
+    /// Every route registered so far.
     pub fn routes(&self) -> &[Route] {
         self.table.routes()
     }
@@ -294,32 +429,158 @@ impl Router {
         self
     }
 
+    /// `shallow do resources :posts do resources :comments end end`
+    ///
+    /// Inside the block, [`nested_resources`](Router::nested_resources)
+    /// keeps the collection routes under the parent (`/posts/:post_id/comments`,
+    /// `.../new`, POST `.../comments`) and moves the member routes to the
+    /// shallow path (`/comments/:id`, `/comments/:id/edit`, PATCH/PUT/DELETE
+    /// `/comments/:id`), exactly as Rails' `shallow` does. Helpers follow
+    /// Rails too: `post_comments` and `new_post_comment` for the collection,
+    /// `comment` and `edit_comment` for the member routes; the non-shallow
+    /// `post_comment` is not registered.
+    ///
+    /// Routes registered outside the block, and `resources` (not nested),
+    /// are unchanged. One level is covered: a nested resource is shallow
+    /// relative to its parent, and deeper nesting is not generated by this
+    /// API. Nesting `shallow` inside `shallow` has no additional effect,
+    /// because a route is either shallow or not.
+    ///
+    /// ```ignore
+    /// app.routes().shallow(|routes| {
+    ///     routes.resources::<PostsController>("posts");
+    ///     routes.nested_resources::<CommentsController>("posts", "comments");
+    /// });
+    /// ```
+    pub fn shallow<F>(&mut self, body: F) -> &mut Self
+    where
+        F: FnOnce(&mut Router),
+    {
+        self.shallow += 1;
+        body(self);
+        self.shallow -= 1;
+        self
+    }
+
+    /// `constraints(id: /\d+/) do resources :posts end`
+    ///
+    /// Every route registered inside `body` carries the constraints; the
+    /// request is answered with a 404 when a matched route's path segment
+    /// does not satisfy one, before the controller or any filter runs.
+    /// Only path segments are constrained, and a constraint naming a
+    /// segment the pattern does not have panics at registration — a typo
+    /// must not quietly produce a route that never matches.
+    ///
+    /// ```ignore
+    /// app.routes().constrain(&[("id", Constraint::Integer)], |routes| {
+    ///     routes.resources::<PostsController>("posts");
+    /// });
+    /// ```
+    pub fn constrain<F>(&mut self, constraints: &[(&str, Constraint)], body: F) -> &mut Self
+    where
+        F: FnOnce(&mut Router),
+    {
+        let added = constraints.len();
+        let first_route = self.table.routes.len();
+        self.constraints.extend(
+            constraints
+                .iter()
+                .map(|(name, constraint)| ((*name).to_string(), *constraint)),
+        );
+        body(self);
+        self.constraints.truncate(self.constraints.len() - added);
+        // A constraint naming no segment of any route registered in this
+        // block is a typo. It is allowed on a route that does not have the
+        // segment (Rails' `constraints(id: ...)` applies to the member
+        // routes of `resources`, not to `index`), but it has to name a
+        // segment of at least one route or it can never be satisfied.
+        for (name, _) in constraints {
+            let named = self.table.routes[first_route..]
+                .iter()
+                .any(|route| route.constraints.iter().any(|(key, _)| key == name));
+            assert!(
+                named,
+                "constraint `{name}` names no segment of any route in the constraint block"
+            );
+        }
+        self
+    }
+
+    /// Set a deadline and a body cap for every route registered inside the
+    /// block.
+    ///
+    /// The shape follows [`constrain`](Router::constrain): the block applies
+    /// to the routes it registers, nesting restores the outer values, and a
+    /// route registered outside the block keeps the application's defaults
+    /// from [`Config`](crate::config::Config). A deadline covers the body
+    /// read and the action; a body cap is a maximum, so exactly `bytes` is
+    /// accepted and one more is `413`.
+    ///
+    /// ```ignore
+    /// use std::time::Duration;
+    ///
+    /// app.routes().limits(Duration::from_secs(5), 64 * 1024, |routes| {
+    ///     routes.post::<UploadsController>("/uploads", "create");
+    /// });
+    /// ```
+    pub fn limits<F>(&mut self, timeout: Duration, max_body_bytes: usize, body: F) -> &mut Self
+    where
+        F: FnOnce(&mut Router),
+    {
+        self.limits.push((timeout, max_body_bytes));
+        body(self);
+        self.limits.pop();
+        self
+    }
+
     /// `root to: "home#index"`
     pub fn root<C: Controller>(&mut self, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Get, "/", action, None, &name)
     }
 
+    /// `get "/about", to: "pages#about"` as a typed route.
     pub fn get<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Get, path, action, None, &name)
     }
 
+    /// `get "posts/:id", defaults: { format: "json" }`
+    ///
+    /// The defaults are merged into the request params when the request did
+    /// not supply that key; a path segment or query string of the same
+    /// name wins, exactly as Rails' route defaults do. They affect the
+    /// request only, not helper generation (`path_for` still emits
+    /// `/posts/3`).
+    pub fn get_with_defaults<C: Controller>(
+        &mut self,
+        path: &str,
+        action: &str,
+        defaults: &[(&str, &str)],
+    ) -> &mut Self {
+        let name = C::controller_name();
+        self.register_with::<C>(Method::Get, path, action, None, &name, defaults)
+    }
+
+    /// Register a `POST` route for one controller action.
     pub fn post<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Post, path, action, None, &name)
     }
 
+    /// Register a `PUT` route for one controller action.
     pub fn put<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Put, path, action, None, &name)
     }
 
+    /// Register a `PATCH` route for one controller action.
     pub fn patch<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Patch, path, action, None, &name)
     }
 
+    /// Register a `DELETE` route for one controller action.
     pub fn delete<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Delete, path, action, None, &name)
@@ -345,6 +606,19 @@ impl Router {
     /// (`admin/posts`), which is what decides the view directory.
     pub fn resources<C: Controller>(&mut self, name: &str) -> &mut Self {
         self.resources_actions::<C>(name, &RESTFUL_ACTIONS)
+    }
+
+    /// The seven RESTful routes, each carrying the same defaults.
+    ///
+    /// Rails writes this as `resources :posts, defaults: { format: "json" }`.
+    /// The defaults are merged only for a request that did not supply the
+    /// key, and are unrelated to the helpers.
+    pub fn resources_with_defaults<C: Controller>(
+        &mut self,
+        name: &str,
+        defaults: &[(&str, &str)],
+    ) -> &mut Self {
+        self.resources_actions_with_defaults::<C>(name, &RESTFUL_ACTIONS, defaults)
     }
 
     /// `resources :posts, only: [:index, :show]`
@@ -390,6 +664,15 @@ impl Router {
     }
 
     fn resources_actions<C: Controller>(&mut self, name: &str, actions: &[&str]) -> &mut Self {
+        self.resources_actions_with_defaults::<C>(name, actions, &[])
+    }
+
+    fn resources_actions_with_defaults<C: Controller>(
+        &mut self,
+        name: &str,
+        actions: &[&str],
+        defaults: &[(&str, &str)],
+    ) -> &mut Self {
         let base = format!("/{}", name.trim_matches('/'));
         let member = format!("{base}/:id");
         let singular = inflect::singularize_last(name);
@@ -397,47 +680,56 @@ impl Router {
 
         if includes("index") {
             let helper = self.route_name(None, name);
-            self.register::<C>(Method::Get, &base, "index", Some(&helper), name);
+            self.register_with::<C>(Method::Get, &base, "index", Some(&helper), name, defaults);
         }
         if includes("new") {
             let helper = self.route_name(Some("new"), &singular);
-            self.register::<C>(
+            self.register_with::<C>(
                 Method::Get,
                 &format!("{base}/new"),
                 "new",
                 Some(&helper),
                 name,
+                defaults,
             );
         }
         if includes("create") {
-            self.register::<C>(Method::Post, &base, "create", None, name);
+            self.register_with::<C>(Method::Post, &base, "create", None, name, defaults);
         }
         if includes("show") {
             let helper = self.route_name(None, &singular);
-            self.register::<C>(Method::Get, &member, "show", Some(&helper), name);
+            self.register_with::<C>(Method::Get, &member, "show", Some(&helper), name, defaults);
         }
         if includes("edit") {
             let helper = self.route_name(Some("edit"), &singular);
-            self.register::<C>(
+            self.register_with::<C>(
                 Method::Get,
                 &format!("{member}/edit"),
                 "edit",
                 Some(&helper),
                 name,
+                defaults,
             );
         }
         if includes("update") {
-            self.register::<C>(Method::Patch, &member, "update", None, name);
-            self.register::<C>(Method::Put, &member, "update", None, name);
+            self.register_with::<C>(Method::Patch, &member, "update", None, name, defaults);
+            self.register_with::<C>(Method::Put, &member, "update", None, name, defaults);
         }
         if includes("destroy") {
-            self.register::<C>(Method::Delete, &member, "destroy", None, name);
+            self.register_with::<C>(Method::Delete, &member, "destroy", None, name, defaults);
         }
         // HTML forms cannot send PUT/PATCH/DELETE. They POST to the member
         // path with a hidden `_method` field, which the request pipeline
         // applies before dispatch (Rack::MethodOverride, in Rust).
         if includes("update") || includes("destroy") {
-            self.register::<C>(Method::Post, &member, "__method_override", None, name);
+            self.register_with::<C>(
+                Method::Post,
+                &member,
+                "__method_override",
+                None,
+                name,
+                defaults,
+            );
         }
         self
     }
@@ -494,13 +786,30 @@ impl Router {
         let foreign_key = format!("{parent_singular}_id");
         let base = format!("/{}/:{}", parent.trim_matches('/'), foreign_key);
         let collection = format!("{base}/{name}");
-        let member = format!("{collection}/:id");
         let singular = inflect::singularize_last(name);
+        // Inside `shallow`, the member routes are at `/{name}/:id`; the
+        // collection routes stay under the parent, because `index`, `new`
+        // and `create` need the parent id to know which collection they
+        // act on. That is Rails' split, exactly.
+        let shallow_member = self.shallow > 0;
+        let member = if shallow_member {
+            format!("/{name}/:id")
+        } else {
+            format!("{collection}/:id")
+        };
         let prefix = format!("{parent_singular}_{name}");
         let index_helper = self.route_name(None, &prefix);
         let new_helper = self.route_name(Some("new"), &format!("{parent_singular}_{singular}"));
-        let show_helper = self.route_name(None, &format!("{parent_singular}_{singular}"));
-        let edit_helper = self.route_name(Some("edit"), &format!("{parent_singular}_{singular}"));
+        let show_helper = if shallow_member {
+            self.route_name(None, &singular)
+        } else {
+            self.route_name(None, &format!("{parent_singular}_{singular}"))
+        };
+        let edit_helper = if shallow_member {
+            self.route_name(Some("edit"), &singular)
+        } else {
+            self.route_name(Some("edit"), &format!("{parent_singular}_{singular}"))
+        };
 
         self.register::<C>(Method::Get, &collection, "index", Some(&index_helper), name);
         self.register::<C>(
@@ -554,6 +863,10 @@ impl Router {
             controller: key,
             action: "redirect".to_string(),
             helper: None,
+            defaults: BTreeMap::new(),
+            constraints: Vec::new(),
+            request_timeout: self.limits.last().map(|(timeout, _)| *timeout),
+            max_body_bytes: self.limits.last().map(|(_, bytes)| *bytes),
         });
         self
     }
@@ -572,6 +885,18 @@ impl Router {
         helper: Option<&str>,
         controller: &str,
     ) -> &mut Self {
+        self.register_with::<C>(method, pattern, action, helper, controller, &[])
+    }
+
+    fn register_with<C: Controller>(
+        &mut self,
+        method: Method,
+        pattern: &str,
+        action: &str,
+        helper: Option<&str>,
+        controller: &str,
+        defaults: &[(&str, &str)],
+    ) -> &mut Self {
         let pattern = normalize_pattern(pattern);
         let pattern = if self.path_prefixes.is_empty() {
             pattern
@@ -583,6 +908,32 @@ impl Router {
         } else {
             format!("{}/{}", self.namespaces.join("/"), controller)
         };
+
+        // A catch-all has to be the last segment, as axum requires; failing
+        // here names the route, where axum would panic later without it.
+        let segments: Vec<&str> = pattern.split('/').collect();
+        if let Some(index) = segments.iter().position(|segment| segment.starts_with('*')) {
+            assert!(
+                index + 1 == segments.len(),
+                "wildcard segment must be last in `{pattern}`"
+            );
+        }
+        // A constrained segment that this route does not have is simply not
+        // a constraint on this route: Rails' `constraints(id: ...)` applies
+        // to the member routes of a resource, not to its collection routes.
+        // `constrain` checks afterwards that each name occurs on at least
+        // one route, so a typo is still caught.
+        let constraints: Vec<(String, Constraint)> = self
+            .constraints
+            .iter()
+            .filter(|(name, _)| {
+                segments.iter().any(|segment| {
+                    segment.strip_prefix(':') == Some(name.as_str())
+                        || segment.strip_prefix('*') == Some(name.as_str())
+                })
+            })
+            .cloned()
+            .collect();
 
         // A method and a pattern may only be registered once: axum panics on
         // an overlapping route, and by then the message no longer says which
@@ -613,6 +964,13 @@ impl Router {
             controller,
             action: action.to_string(),
             helper: helper.map(|name| name.to_string()),
+            defaults: defaults
+                .iter()
+                .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+                .collect(),
+            constraints,
+            request_timeout: self.limits.last().map(|(timeout, _)| *timeout),
+            max_body_bytes: self.limits.last().map(|(_, bytes)| *bytes),
         });
         if let Some(helper) = helper {
             self.table.helpers.insert(helper.to_string(), pattern);
@@ -684,6 +1042,21 @@ mod tests {
         router
     }
 
+    struct Comments;
+
+    #[async_trait]
+    impl Controller for Comments {
+        fn new(_context: Context) -> Self {
+            Comments
+        }
+        fn context(&self) -> &Context {
+            unimplemented!()
+        }
+        fn context_mut(&mut self) -> &mut Context {
+            unimplemented!()
+        }
+    }
+
     #[test]
     fn resources_expands_to_seven_actions() {
         let table = router().table();
@@ -710,6 +1083,7 @@ mod tests {
             "/posts/{post_id}/comments/{id}"
         );
         assert_eq!(to_axum_pattern("/about"), "/about");
+        assert_eq!(to_axum_pattern("/files/*path"), "/files/{*path}");
     }
 
     #[test]
@@ -930,5 +1304,173 @@ mod tests {
             .routes()
             .iter()
             .any(|route| route.pattern == "/articles/:id"));
+    }
+
+    #[test]
+    fn wildcards_translate_and_fill_from_the_tail() {
+        let mut router = Router::new();
+        router.get_named::<Posts>("/files/*path", "show", "files");
+        let table = router.table();
+        let route = table
+            .routes()
+            .iter()
+            .find(|route| route.pattern == "/files/*path")
+            .unwrap();
+        assert_eq!(route.axum_pattern, "/files/{*path}");
+        assert_eq!(
+            table.path_with("files", &[("path", "a/b")]).unwrap(),
+            "/files/a/b"
+        );
+        assert!(table.path("files").is_err());
+        assert!(table.path_with("files", &[("path", "")]).is_err());
+        assert!(fill_pattern("/files/*path", &Params::new()).is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "wildcard segment must be last")]
+    fn a_wildcard_before_the_end_is_refused() {
+        Router::new().get::<Posts>("/files/*path/edit", "show");
+    }
+
+    #[test]
+    fn shallow_nesting_flattens_member_routes_only() {
+        let mut router = Router::new();
+        router.shallow(|routes| {
+            routes.resources::<Posts>("posts");
+            routes.nested_resources::<Comments>("posts", "comments");
+        });
+        let table = router.table();
+
+        // The collection still knows its parent.
+        assert_eq!(
+            table
+                .path_with("post_comments", &[("post_id", "4")])
+                .unwrap(),
+            "/posts/4/comments"
+        );
+        assert_eq!(
+            table
+                .path_with("new_post_comment", &[("post_id", "4")])
+                .unwrap(),
+            "/posts/4/comments/new"
+        );
+
+        // The member routes are top-level, with Rails' helpers.
+        assert_eq!(table.path_for("comment", 9).unwrap(), "/comments/9");
+        assert_eq!(
+            table.path_for("edit_comment", 9).unwrap(),
+            "/comments/9/edit"
+        );
+        assert!(table.pattern("post_comment").is_none());
+        assert!(table
+            .routes()
+            .iter()
+            .any(|route| route.method == Method::Delete && route.pattern == "/comments/:id"));
+    }
+
+    #[test]
+    fn shallow_does_not_change_routes_outside_it() {
+        let mut router = Router::new();
+        router.shallow(|routes| {
+            routes.nested_resources::<Comments>("posts", "comments");
+        });
+        router.resources::<Posts>("articles");
+
+        let table = router.table();
+        assert_eq!(table.path_for("article", 2).unwrap(), "/articles/2");
+        assert_eq!(table.path_for("comment", 2).unwrap(), "/comments/2");
+    }
+
+    #[test]
+    fn shallow_nesting_inside_a_namespace_keeps_the_namespace() {
+        let mut router = Router::new();
+        router.namespace("admin", |routes| {
+            routes.shallow(|routes| {
+                routes.nested_resources::<Comments>("posts", "comments");
+            });
+        });
+        let table = router.table();
+        assert_eq!(
+            table.path_for("admin_comment", 3).unwrap(),
+            "/admin/comments/3"
+        );
+        assert_eq!(
+            table
+                .path_with("admin_post_comments", &[("post_id", "4")])
+                .unwrap(),
+            "/admin/posts/4/comments"
+        );
+    }
+
+    #[test]
+    fn route_defaults_are_recorded_and_do_not_change_helpers() {
+        let mut router = Router::new();
+        router.get_with_defaults::<Posts>("posts/:id", "show", &[("format", "json")]);
+        router.resources_with_defaults::<Posts>("articles", &[("format", "xml")]);
+        let table = router.table();
+
+        let show = table
+            .routes()
+            .iter()
+            .find(|route| route.pattern == "/posts/:id")
+            .unwrap();
+        assert_eq!(show.defaults["format"], "json");
+        assert_eq!(show.constraints, Vec::new());
+        // Helpers are unaffected by defaults.
+        assert_eq!(table.path_for("article", 7).unwrap(), "/articles/7");
+    }
+
+    #[test]
+    fn constraints_are_recorded_on_the_routes_inside_the_block() {
+        let mut router = Router::new();
+        router.constrain(&[("id", Constraint::Integer)], |routes| {
+            routes.resources::<Posts>("posts");
+        });
+        router.get::<Posts>("/free/:id", "show");
+        let table = router.table();
+
+        let constrained = table
+            .routes()
+            .iter()
+            .find(|route| route.pattern == "/posts/:id")
+            .unwrap();
+        assert_eq!(
+            constrained.constraints,
+            vec![("id".into(), Constraint::Integer)]
+        );
+        let free = table
+            .routes()
+            .iter()
+            .find(|route| route.pattern == "/free/:id")
+            .unwrap();
+        assert!(free.constraints.is_empty());
+        // A constrained route's helper still generates the path.
+        assert_eq!(table.path_for("post", 12).unwrap(), "/posts/12");
+    }
+
+    #[test]
+    fn constraints_are_checked_against_the_whole_segment() {
+        assert!(Constraint::Integer.matches("12"));
+        assert!(!Constraint::Integer.matches("12a"));
+        assert!(!Constraint::Integer.matches(""));
+        assert!(!Constraint::Integer.matches("-1"));
+
+        assert!(Constraint::Uuid.matches("550e8400-e29b-41d4-a716-446655440000"));
+        assert!(!Constraint::Uuid.matches("550e8400e29b41d4a716446655440000"));
+        assert!(!Constraint::Uuid.matches("550e8400-e29b-41d4-a716-44665544000z"));
+
+        assert!(Constraint::Slug.matches("some-thing"));
+        assert!(Constraint::Slug.matches("thing2"));
+        assert!(!Constraint::Slug.matches("Some-Thing"));
+        assert!(!Constraint::Slug.matches("-thing"));
+        assert!(!Constraint::Slug.matches("some--thing"));
+    }
+
+    #[test]
+    #[should_panic(expected = "names no segment")]
+    fn a_constraint_on_a_missing_segment_is_refused() {
+        Router::new().constrain(&[("slug", Constraint::Slug)], |routes| {
+            routes.resources::<Posts>("posts");
+        });
     }
 }

@@ -4,6 +4,9 @@
 //! production hides internal errors and requires a session secret.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::server::MAX_BODY_BYTES;
 
 /// Which environment the application is running in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -11,11 +14,14 @@ pub enum Environment {
     /// The default: loud, forgiving, and with exceptions shown.
     #[default]
     Development,
+    /// Quiet, deterministic and with a throwaway database.
     Test,
+    /// Hides exceptions, requires a secret and compiles templates at boot.
     Production,
 }
 
 impl Environment {
+    /// Read `IRON_ENV`/`RAILS_ENV`; anything unrecognised is development.
     pub fn parse(value: &str) -> Environment {
         match value.trim().to_ascii_lowercase().as_str() {
             "production" | "prod" => Environment::Production,
@@ -24,6 +30,7 @@ impl Environment {
         }
     }
 
+    /// The lowercase name used in logs and `IRON_ENV`.
     pub fn as_str(self) -> &'static str {
         match self {
             Environment::Development => "development",
@@ -32,12 +39,15 @@ impl Environment {
         }
     }
 
+    /// Whether this is the development environment.
     pub fn is_development(self) -> bool {
         self == Environment::Development
     }
+    /// Whether this is the test environment.
     pub fn is_test(self) -> bool {
         self == Environment::Test
     }
+    /// Whether this is the production environment.
     pub fn is_production(self) -> bool {
         self == Environment::Production
     }
@@ -54,6 +64,7 @@ impl std::fmt::Display for Environment {
 pub struct Config {
     /// Application name, used in log lines, the session cookie and page titles.
     pub app_name: String,
+    /// The environment this process runs in.
     pub environment: Environment,
     /// Root of the template tree (`views`).
     pub views_path: PathBuf,
@@ -77,7 +88,9 @@ pub struct Config {
     pub show_exceptions: bool,
     /// Print a `Started`/`Completed` line per request.
     pub log_requests: bool,
+    /// The address the server binds to; `127.0.0.1` by default.
     pub server_host: String,
+    /// The port the server binds to; `3000` by default.
     pub server_port: u16,
     /// Layout used when a controller does not pick one.
     pub default_layout: Option<String>,
@@ -89,9 +102,18 @@ pub struct Config {
     /// Mark the session cookie `Secure`, so it is only sent over HTTPS.
     /// On by default in production.
     pub secure_session_cookie: bool,
+    /// Largest request body accepted, in bytes. A larger body is answered
+    /// with `413 Payload Too Large`. Eight mebibytes by default, the same cap
+    /// `server::MAX_BODY_BYTES` documents.
+    pub max_body_bytes: usize,
+    /// How long one request may take, body read included. A request that
+    /// outlives it is answered with `408 Request Timeout`. Thirty seconds by
+    /// default.
+    pub request_timeout: Duration,
 }
 
 impl Config {
+    /// Defaults for `app_name`, with the environment read from the process.
     pub fn new(app_name: impl Into<String>) -> Config {
         let app_name = app_name.into();
         let environment = Environment::parse(
@@ -122,6 +144,8 @@ impl Config {
             ],
             eager_load_views: environment.is_production(),
             secure_session_cookie: environment.is_production(),
+            max_body_bytes: MAX_BODY_BYTES,
+            request_timeout: Duration::from_secs(30),
         };
         config
     }
@@ -142,11 +166,25 @@ impl Config {
         self
     }
 
+    /// Set the largest request body accepted, in bytes.
+    pub fn with_max_body_bytes(mut self, bytes: usize) -> Config {
+        self.max_body_bytes = bytes;
+        self
+    }
+
+    /// Set the deadline for one request.
+    pub fn with_request_timeout(mut self, timeout: Duration) -> Config {
+        self.request_timeout = timeout;
+        self
+    }
+
+    /// Use `path` as the template root.
     pub fn with_views(mut self, path: impl Into<PathBuf>) -> Config {
         self.views_path = path.into();
         self
     }
 
+    /// Use `path` as the static-file root.
     pub fn with_public(mut self, path: impl Into<PathBuf>) -> Config {
         self.public_path = path.into();
         self
@@ -170,17 +208,20 @@ impl Config {
         self
     }
 
+    /// Keep every row in memory; nothing is written to disk.
     pub fn with_in_memory_database(mut self) -> Config {
         self.database_path = None;
         self.sqlite_path = None;
         self
     }
 
+    /// Bind to `port` on the current host.
     pub fn with_port(mut self, port: u16) -> Config {
         self.server_port = port;
         self
     }
 
+    /// Bind to `host:port`.
     pub fn with_bind(mut self, host: impl Into<String>, port: u16) -> Config {
         self.server_host = host.into();
         self.server_port = port;
@@ -193,6 +234,7 @@ impl Config {
         self
     }
 
+    /// Use `layout` for controllers that do not choose one; `None` renders bare.
     pub fn with_layout(mut self, layout: Option<&str>) -> Config {
         self.default_layout = layout.map(|name| name.to_string());
         self
@@ -219,25 +261,42 @@ impl Config {
         if let Ok(views) = std::env::var("IRON_VIEWS") {
             config.views_path = PathBuf::from(views);
         }
+        if let Some(bytes) = std::env::var("IRON_MAX_BODY_BYTES")
+            .ok()
+            .and_then(|value| parse_max_body_bytes(&value))
+        {
+            config.max_body_bytes = bytes;
+        }
+        if let Some(seconds) = std::env::var("IRON_REQUEST_TIMEOUT_SECONDS")
+            .ok()
+            .and_then(|value| parse_timeout_seconds(&value))
+        {
+            config.request_timeout = seconds;
+        }
         config
     }
 
+    /// Whether this configuration is production.
     pub fn is_production(&self) -> bool {
         self.environment.is_production()
     }
 
+    /// Whether this configuration is development.
     pub fn is_development(&self) -> bool {
         self.environment.is_development()
     }
 
+    /// Whether this configuration is test.
     pub fn is_test(&self) -> bool {
         self.environment.is_test()
     }
 
+    /// The template root.
     pub fn views(&self) -> &Path {
         &self.views_path
     }
 
+    /// The static-file root.
     pub fn public(&self) -> &Path {
         &self.public_path
     }
@@ -265,6 +324,28 @@ impl Config {
                     .to_ascii_lowercase()
                     .contains(&filter.to_ascii_lowercase())
         })
+    }
+}
+
+/// `IRON_MAX_BODY_BYTES`: a positive byte count, or `None` to keep the
+/// default. A zero or malformed value is ignored rather than disabling the
+/// cap, because an unbounded body is not what a typo should mean.
+fn parse_max_body_bytes(value: &str) -> Option<usize> {
+    match value.trim().parse::<usize>() {
+        Ok(bytes) if bytes > 0 => Some(bytes),
+        _ => None,
+    }
+}
+
+/// `IRON_REQUEST_TIMEOUT_SECONDS`: a positive number of seconds, or `None`
+/// to keep the default. Fractional seconds are accepted so a test can use a
+/// few milliseconds without a second environment variable.
+fn parse_timeout_seconds(value: &str) -> Option<Duration> {
+    match value.trim().parse::<f64>() {
+        Ok(seconds) if seconds.is_finite() && seconds > 0.0 => {
+            Some(Duration::from_secs_f64(seconds))
+        }
+        _ => None,
     }
 }
 
@@ -397,5 +478,35 @@ mod tests {
         let config = Config::new("blog").with_bind("0.0.0.0", 4000);
         assert_eq!(config.bind_address(), "0.0.0.0:4000");
         assert_eq!(config.default_url(), "http://127.0.0.1:4000");
+    }
+
+    #[test]
+    fn request_limits_have_defaults_and_builders() {
+        let config = Config::new("blog");
+        assert_eq!(config.max_body_bytes, MAX_BODY_BYTES);
+        assert_eq!(config.request_timeout, Duration::from_secs(30));
+
+        let config = config
+            .with_max_body_bytes(1024)
+            .with_request_timeout(Duration::from_millis(250));
+        assert_eq!(config.max_body_bytes, 1024);
+        assert_eq!(config.request_timeout, Duration::from_millis(250));
+    }
+
+    #[test]
+    fn request_limit_environment_values_are_strict_about_zero() {
+        assert_eq!(parse_max_body_bytes("1024"), Some(1024));
+        assert_eq!(parse_max_body_bytes(" 2048 "), Some(2048));
+        // Zero would mean no cap, which a typo must not turn on.
+        assert_eq!(parse_max_body_bytes("0"), None);
+        assert_eq!(parse_max_body_bytes("many"), None);
+
+        assert_eq!(
+            parse_timeout_seconds("1.5"),
+            Some(Duration::from_millis(1500))
+        );
+        assert_eq!(parse_timeout_seconds("0"), None);
+        assert_eq!(parse_timeout_seconds("-1"), None);
+        assert_eq!(parse_timeout_seconds("inf"), None);
     }
 }

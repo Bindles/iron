@@ -220,6 +220,37 @@ pub fn db_status() -> Result<u8, String> {
     run_in_application(&["status"], "db:status")
 }
 
+/// `iron console` — run the application's console.
+///
+/// The console needs the application's compiled routes, models and
+/// migrations, so it lives in the application: `rails console` loads the app
+/// environment for the same reason. This command delegates to the generated
+/// `console` entry point with the terminal attached.
+///
+/// An application generated before the console existed is refused with a
+/// message rather than served: its `main` would ignore the argument and start
+/// the HTTP server, which is not a console.
+pub fn console() -> Result<u8, String> {
+    let main = Path::new("src/main.rs");
+    if main.exists() {
+        let source = std::fs::read_to_string(main)
+            .map_err(|error| format!("could not read {} ({error})", main.display()))?;
+        if !has_console_entry(&source) {
+            return Err(
+                "this application has no console entry point; add `mod console;`, \
+                 `src/console.rs` and the `console::start(app)` arm to src/main.rs"
+                    .to_string(),
+            );
+        }
+    }
+    run_in_application(&["console"], "console")
+}
+
+/// Whether `main` wires the generated console.
+fn has_console_entry(source: &str) -> bool {
+    source.contains("console::start(app)")
+}
+
 /// Run `cargo run -- <arguments>` in the application this directory holds.
 fn run_in_application(arguments: &[&str], command: &str) -> Result<u8, String> {
     if !Path::new("src/main.rs").exists() {
@@ -301,6 +332,14 @@ pub fn draw(app: &mut Application) {
             parse_string_literals(r#""a", "b\"c", "d""#),
             vec!["a", "b\"c", "d"]
         );
+    }
+
+    #[test]
+    fn console_entry_point_is_recognised_in_generated_main() {
+        assert!(has_console_entry(
+            "        Some(\"console\") => {\n            console::start(app).await?;\n"
+        ));
+        assert!(!has_console_entry("Some(\"migrate\") => {}"));
     }
 
     #[test]

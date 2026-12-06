@@ -9,9 +9,13 @@
 //! iron db:migrate
 //! iron db:rollback 2
 //! iron db:status
+//! iron console
+//! iron dev
 //! ```
 
+mod assets;
 mod cli;
+mod dev;
 mod generators;
 mod project;
 mod templates;
@@ -73,10 +77,17 @@ fn run(args: &[String]) -> Result<u8, String> {
             generators::generate_scaffold(Path::new("."), &name, &fields, force)?;
             Ok(0)
         }
-        cli::Command::GenerateMigration { name, force } => {
-            generators::generate_migration(Path::new("."), &name, force)?;
+        cli::Command::GenerateMigration {
+            name,
+            fields,
+            force,
+        } => {
+            generators::generate_migration(Path::new("."), &name, &fields, force)?;
             Ok(0)
         }
+        cli::Command::Console => project::console(),
+        cli::Command::Dev => dev::run(),
+        cli::Command::AssetsClobber => assets::clobber(),
         cli::Command::Routes => {
             print!("{}", project::routes_report(Path::new("."))?);
             Ok(0)

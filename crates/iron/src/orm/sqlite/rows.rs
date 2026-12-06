@@ -10,8 +10,8 @@ use crate::orm::adapter::{enforce_limits, Query, TableSchema};
 
 use super::schema::{create_table_sync, infer_schema, schema_sync, table_exists};
 use super::sql::{
-    bind, limit_clause, order_clause, quote_ident, quote_list, sqlite_error, value_from,
-    where_clause,
+    bind, join_clause, limit_clause, order_clause_for, query_where_clause, quote_ident, quote_list,
+    sqlite_error, value_from,
 };
 
 fn row_from_sql(
@@ -181,12 +181,26 @@ pub(super) fn select_sync(
         // in-memory adapter does and what `Model::all` relies on.
         return Ok(Vec::new());
     }
-    let (wheres, values) = where_clause(&query.wheres)?;
+    let (wheres, values) = query_where_clause(query, (!query.joins.is_empty()).then_some(table))?;
+    let distinct = if query.joins.is_empty() {
+        ""
+    } else {
+        "DISTINCT "
+    };
     let sql = format!(
-        "SELECT * FROM {}{}{}{}",
+        "SELECT {distinct}{}.* FROM {}{}{}{}{}",
         quote_ident(table),
+        quote_ident(table),
+        join_clause(table, query),
         wheres,
-        order_clause(query),
+        order_clause_for(
+            if query.joins.is_empty() {
+                None
+            } else {
+                Some(table)
+            },
+            query
+        ),
         limit_clause(query)
     );
     let mut statement = conn.prepare(&sql).map_err(sqlite_error)?;
@@ -216,8 +230,22 @@ pub(super) fn count_sync(conn: &Connection, table: &str, query: &Query) -> Resul
     if !table_exists(conn, table)? {
         return Ok(0);
     }
-    let (wheres, values) = where_clause(&query.wheres)?;
-    let sql = format!("SELECT COUNT(*) FROM {}{}", quote_ident(table), wheres);
+    let (wheres, values) = query_where_clause(query, (!query.joins.is_empty()).then_some(table))?;
+    let count = if query.joins.is_empty() {
+        "COUNT(*)".to_string()
+    } else {
+        format!(
+            "COUNT(DISTINCT {}.{})",
+            quote_ident(table),
+            quote_ident("id")
+        )
+    };
+    let sql = format!(
+        "SELECT {count} FROM {}{}{}",
+        quote_ident(table),
+        join_clause(table, query),
+        wheres
+    );
     let count: i64 = conn
         .query_row(&sql, params_from_iter(values), |row| row.get(0))
         .map_err(sqlite_error)?;
@@ -228,7 +256,12 @@ pub(super) fn delete_where_sync(conn: &Connection, table: &str, query: &Query) -
     if !table_exists(conn, table)? {
         return Ok(0);
     }
-    let (wheres, values) = where_clause(&query.wheres)?;
+    if !query.joins.is_empty() {
+        return Err(Error::database(
+            "delete_all does not accept a joined query: delete the rows a read selects",
+        ));
+    }
+    let (wheres, values) = query_where_clause(query, None)?;
     let sql = format!("DELETE FROM {}{}", quote_ident(table), wheres);
     let deleted = conn
         .execute(&sql, params_from_iter(values))

@@ -49,7 +49,7 @@ impl Post {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Comment {
     pub(super) id: Option<i64>,
     pub(super) post_id: i64,
@@ -60,6 +60,32 @@ impl Model for Comment {
     const COLUMNS: &'static [&'static str] = &["id", "post_id", "body"];
     fn table_name() -> String {
         "comments".to_string()
+    }
+    fn id(&self) -> Option<i64> {
+        self.id
+    }
+    fn set_id(&mut self, id: i64) {
+        self.id = Some(id);
+    }
+    fn from_row(row: Json) -> Result<Self> {
+        serde_json::from_value(row).map_err(|err| Error::database(err.to_string()))
+    }
+    fn to_row(&self) -> Result<Json> {
+        serde_json::to_value(self).map_err(|err| Error::database(err.to_string()))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Reply {
+    pub(super) id: Option<i64>,
+    pub(super) comment_id: i64,
+    pub(super) body: String,
+}
+
+impl Model for Reply {
+    const COLUMNS: &'static [&'static str] = &["id", "comment_id", "body"];
+    fn table_name() -> String {
+        "replies".to_string()
     }
     fn id(&self) -> Option<i64> {
         self.id

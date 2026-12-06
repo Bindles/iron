@@ -1,3 +1,5 @@
+#![deny(missing_docs)]
+
 //! # iron
 //!
 //! A Rails-shaped web framework for Rust, built on [`tokio`] and [`axum`].
@@ -7,7 +9,7 @@
 //!
 //! | Rails | iron |
 //! |---|---|
-//! | `config/routes.rb` + `resources` | [`Router::resources`] |
+//! | `config/routes.rb` + `resources` | [`router::Router::resources`] |
 //! | `ActionController::Base` | [`Controller`] |
 //! | `before_action` filters | [`controller::Filter`] |
 //! | `ActiveRecord::Base` | [`orm::Model`] + [`orm::Database`] |
@@ -56,6 +58,7 @@ pub mod flash;
 pub mod http;
 pub mod inflect;
 pub mod logging;
+pub mod multipart;
 pub mod orm;
 pub mod params;
 pub mod prelude;

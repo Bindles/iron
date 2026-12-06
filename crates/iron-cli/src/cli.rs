@@ -127,9 +127,13 @@ pub enum Command {
     },
     GenerateMigration {
         name: String,
+        fields: Vec<Field>,
         force: bool,
     },
     Routes,
+    Console,
+    Dev,
+    AssetsClobber,
     DbMigrate,
     DbRollback {
         steps: usize,
@@ -152,9 +156,16 @@ COMMANDS:
     generate model NAME field:type ...   Create src/models/<name>.rs and a migration
     generate controller NAME action ...  Create src/controllers/<name>_controller.rs and views
     generate scaffold NAME field:type ... Create model, controller, views and migration
-    generate migration NAME              Create an empty timestamped migration
+    generate migration NAME [field:type ...]
+                                         Create an empty or typed migration; typed
+                                         names are add_X_to_TABLE / remove_X_from_TABLE
 
+    console                              Open the application console: routes, the
+                                         database and migrations, loaded from the app
+    dev                                  Build and run the app, rebuilding on Rust or
+                                         Cargo.toml changes; templates reload live
     routes                               Print the routes declared in src/routes.rs
+    assets:clobber                       Remove the compiled public/assets directory
     db:migrate                           Run `cargo run -- migrate` in the current directory
     db:rollback [N]                      Undo the last N applied migrations (default: 1)
     db:status                            Show which migrations are applied
@@ -171,12 +182,16 @@ NOTES:
     `iron routes` is a static scan of src/routes.rs. It reports what it can
     see in the source, not a compiled route table; run the app to see the latter.
 
+    `iron console` runs the application's own `cargo run -- console`, because
+    only the compiled application can load its routes, models and migrations.
+
 EXAMPLES:
     iron new blog
     cd blog && cargo run
     iron generate scaffold post title:string body:text published:boolean
     iron db:migrate
     iron db:rollback 2
+    iron console
 ";
 
 /// Parse the arguments after the program name.
@@ -194,7 +209,14 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     match args[0].as_str() {
         "new" => parse_new(&args[1..]),
         "generate" | "g" => parse_generate(&args[1..]),
+        "console" if args.len() == 1 => Ok(Command::Console),
+        "console" => Err("`console` takes no arguments".to_string()),
+        "dev" if args.len() == 1 => Ok(Command::Dev),
+        "dev" => Err("`dev` takes no arguments".to_string()),
         "routes" => Ok(Command::Routes),
+        "assets:clobber" if args.len() == 1 => Ok(Command::AssetsClobber),
+        "assets:clobber" => Err("`assets:clobber` takes no arguments".to_string()),
+        "assets" => parse_assets(&args[1..]),
         "db:migrate" if args.len() == 1 => Ok(Command::DbMigrate),
         "db:migrate" => Err("`db:migrate` takes no arguments".to_string()),
         "db:rollback" => parse_rollback(&args[1..]),
@@ -203,6 +225,18 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         other => Err(format!(
             "unknown command `{other}`\n\nRun `iron --help` for usage."
         )),
+    }
+}
+
+/// The `assets` command aliases: `assets clobber`.
+fn parse_assets(args: &[String]) -> Result<Command, String> {
+    match args.first().map(String::as_str) {
+        Some("clobber") if args.len() == 1 => Ok(Command::AssetsClobber),
+        Some("clobber") => Err("`assets clobber` takes no arguments".to_string()),
+        Some(other) => Err(format!(
+            "unknown assets command `{other}`; expected clobber"
+        )),
+        None => Err("`iron assets` needs a command: clobber".to_string()),
     }
 }
 
@@ -327,21 +361,10 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             })
         }
         "migration" => {
-            let mut name = None;
-            let mut force = false;
-            for arg in rest {
-                if arg == "--force" {
-                    force = true;
-                } else if arg.starts_with('-') {
-                    return Err(format!("unknown flag `{arg}`"));
-                } else if name.is_none() {
-                    name = Some(arg.clone());
-                } else {
-                    return Err(format!("unexpected argument `{arg}`"));
-                }
-            }
+            let (name, fields, force) = parse_named_with_fields(rest, "migration")?;
             Ok(Command::GenerateMigration {
-                name: name.ok_or_else(|| "`generate migration` needs a name".to_string())?,
+                name,
+                fields,
                 force,
             })
         }
@@ -589,6 +612,40 @@ mod tests {
     }
 
     #[test]
+    fn parses_typed_migration_fields() {
+        let command = parse(&args(&[
+            "generate",
+            "migration",
+            "add_body_to_posts",
+            "body:text",
+            "published:boolean",
+        ]))
+        .unwrap();
+        let Command::GenerateMigration { name, fields, .. } = command else {
+            panic!("expected a migration");
+        };
+        assert_eq!(name, "add_body_to_posts");
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0].name, "body");
+        assert_eq!(fields[0].kind, FieldKind::Text);
+        assert_eq!(fields[1].name, "published");
+        assert_eq!(fields[1].kind, FieldKind::Boolean);
+    }
+
+    #[test]
+    fn parses_an_empty_migration() {
+        let command = parse(&args(&["generate", "migration", "backfill_slugs"])).unwrap();
+        assert_eq!(
+            command,
+            Command::GenerateMigration {
+                name: "backfill_slugs".to_string(),
+                fields: Vec::new(),
+                force: false,
+            }
+        );
+    }
+
+    #[test]
     fn parses_controller_actions() {
         let command = parse(&args(&["generate", "controller", "posts", "index", "show"])).unwrap();
         assert_eq!(
@@ -651,6 +708,44 @@ mod tests {
         assert!(parse(&args(&["db:migrate", "extra"])).is_err());
         assert!(parse(&args(&["db"])).is_err());
         assert!(parse(&args(&["db", "unknown"])).is_err());
+    }
+
+    #[test]
+    fn parses_console() {
+        assert_eq!(parse(&args(&["console"])).unwrap(), Command::Console);
+        assert!(parse(&args(&["console", "extra"])).is_err());
+    }
+
+    #[test]
+    fn parses_dev() {
+        assert_eq!(parse(&args(&["dev"])).unwrap(), Command::Dev);
+        assert!(parse(&args(&["dev", "extra"])).is_err());
+        assert!(HELP.contains("iron dev") || HELP.contains("    dev"));
+    }
+
+    #[test]
+    fn parses_assets_clobber() {
+        assert_eq!(
+            parse(&args(&["assets:clobber"])).unwrap(),
+            Command::AssetsClobber
+        );
+        assert_eq!(
+            parse(&args(&["assets", "clobber"])).unwrap(),
+            Command::AssetsClobber
+        );
+        assert!(parse(&args(&["assets:clobber", "extra"])).is_err());
+        assert!(parse(&args(&["assets"])).is_err());
+        assert!(parse(&args(&["assets", "unknown"])).is_err());
+    }
+
+    #[test]
+    fn help_mentions_assets_clobber() {
+        assert!(HELP.contains("assets:clobber"));
+    }
+
+    #[test]
+    fn help_mentions_console() {
+        assert!(HELP.contains("iron console"));
     }
 
     #[test]

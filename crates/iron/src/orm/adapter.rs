@@ -14,12 +14,19 @@ use crate::error::{Error, Result};
 /// The type of a column, used for schema declarations and light coercion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColumnType {
+    /// A 32-bit whole number.
     Integer,
+    /// A 64-bit whole number, used for ids and counts.
     BigInt,
+    /// UTF-8 text.
     Text,
+    /// `true` or `false`.
     Boolean,
+    /// A double-precision number.
     Float,
+    /// A timestamp stored as RFC 3339 text.
     Timestamp,
+    /// Arbitrary JSON, stored as-is.
     Json,
 }
 
@@ -27,6 +34,9 @@ impl ColumnType {
     /// Coerce a JSON value to this type, or explain why it cannot be.
     pub fn coerce(self, value: Json) -> Result<Json> {
         match (self, &value) {
+            // Null is null for every type, and it must come before the text
+            // arm: `null.to_string()` would otherwise store the word "null".
+            (_, Json::Null) => Ok(Json::Null),
             (ColumnType::Json, _) => Ok(value),
             (ColumnType::Text, Json::String(_)) => Ok(value),
             (ColumnType::Text, other) => Ok(Json::String(other.to_string())),
@@ -36,7 +46,6 @@ impl ColumnType {
                 .parse::<i64>()
                 .map(Json::from)
                 .map_err(|_| Error::database(format!("`{text}` is not an integer"))),
-            (ColumnType::Integer | ColumnType::BigInt, Json::Null) => Ok(Json::Null),
             (ColumnType::Boolean, Json::Bool(_)) => Ok(value),
             (ColumnType::Boolean, Json::String(text)) => Ok(Json::Bool(matches!(
                 text.as_str(),
@@ -49,11 +58,11 @@ impl ColumnType {
                 .map(Json::from)
                 .map_err(|_| Error::database(format!("`{text}` is not a number"))),
             (ColumnType::Timestamp, Json::String(_)) => Ok(value),
-            (_, Json::Null) => Ok(Json::Null),
             _ => Err(Error::database(format!("cannot store {value} as {self:?}"))),
         }
     }
 
+    /// The type's name in migrations and schema output.
     pub fn as_str(self) -> &'static str {
         match self {
             ColumnType::Integer => "integer",
@@ -91,9 +100,13 @@ pub fn enforce_limits(schema: &TableSchema, row: &JsonMap<String, Json>) -> Resu
 /// A declared column.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Column {
+    /// The column name as written in the schema.
     pub name: String,
+    /// The declared type.
     pub kind: ColumnType,
+    /// Whether a row may leave the column null.
     pub nullable: bool,
+    /// Whether the column identifies the row.
     pub primary_key: bool,
     /// Maximum number of characters for a text column, from
     /// `t.string "title", 140`. Enforced by the adapter on write.
@@ -104,11 +117,14 @@ pub struct Column {
 /// A table's declared shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableSchema {
+    /// The table name.
     pub name: String,
+    /// The declared columns, in declaration order.
     pub columns: Vec<Column>,
 }
 
 impl TableSchema {
+    /// An empty schema for `name`.
     pub fn new(name: impl Into<String>) -> TableSchema {
         TableSchema {
             name: name.into(),
@@ -116,14 +132,17 @@ impl TableSchema {
         }
     }
 
+    /// Declare one more column.
     pub fn push(&mut self, column: Column) {
         self.columns.push(column);
     }
 
+    /// The column named `name`, if it is declared.
     pub fn column(&self, name: &str) -> Option<&Column> {
         self.columns.iter().find(|column| column.name == name)
     }
 
+    /// Whether `name` is declared.
     pub fn has_column(&self, name: &str) -> bool {
         self.column(name).is_some()
     }
@@ -138,31 +157,60 @@ impl TableSchema {
     }
 }
 
+/// A declared index.
+///
+/// The in-memory and file adapters have no query planner, so an index there
+/// is a uniqueness rule and a record; SQLite creates a real index.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Index {
+    /// The index name.
+    pub name: String,
+    /// The indexed columns, in order.
+    pub columns: Vec<String>,
+    /// Whether duplicate values are rejected.
+    pub unique: bool,
+}
+
 /// Comparison operators available to queries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhereOp {
+    /// Equal.
     Eq,
+    /// Not equal.
     NotEq,
+    /// Greater than.
     Gt,
+    /// Greater than or equal.
     Gte,
+    /// Less than.
     Lt,
+    /// Less than or equal.
     Lte,
+    /// SQL `LIKE`: `%` matches any run, `_` one character.
     Like,
+    /// Equal to any value in the list.
     In,
+    /// Equal to no value in the list.
     NotIn,
+    /// The column is null.
     IsNull,
+    /// The column is not null.
     IsNotNull,
 }
 
 /// One clause of a query.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Where {
+    /// The column the clause compares.
     pub column: String,
+    /// The comparison to apply.
     pub op: WhereOp,
+    /// The value, or the list of values for `In`/`NotIn`.
     pub value: Json,
 }
 
 impl Where {
+    /// A clause comparing `column` with `value` under `op`.
     pub fn new(column: impl Into<String>, op: WhereOp, value: Json) -> Where {
         Where {
             column: column.into(),
@@ -175,11 +223,14 @@ impl Where {
 /// Sort direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
+    /// Smallest first.
     Asc,
+    /// Largest first.
     Desc,
 }
 
 impl Direction {
+    /// The SQL keyword, `ASC` or `DESC`.
     pub fn as_str(self) -> &'static str {
         match self {
             Direction::Asc => "ASC",
@@ -191,26 +242,72 @@ impl Direction {
 /// One `ORDER BY` term.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {
+    /// The column to sort by.
     pub column: String,
+    /// The direction to sort in.
     pub direction: Direction,
+}
+
+/// An inner-join filter.
+///
+/// A row of the queried table is returned when a row of `table` has
+/// `right == left` for it. The join is a predicate, not a duplicate source:
+/// two matching rows still return the parent once, as an `EXISTS` would,
+/// which keeps the in-memory and SQLite answers the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Join {
+    /// The joined table.
+    pub table: String,
+    /// The column on the joined table.
+    pub left: String,
+    /// The column on the queried table that must equal `left`.
+    pub right: String,
+}
+
+impl Join {
+    /// A join filter from `table.left` to the queried table's `right`.
+    pub fn new(
+        table: impl Into<String>,
+        left: impl Into<String>,
+        right: impl Into<String>,
+    ) -> Join {
+        Join {
+            table: table.into(),
+            left: left.into(),
+            right: right.into(),
+        }
+    }
 }
 
 /// A read/delete query.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Query {
+    /// Clauses that are ANDed together.
     pub wheres: Vec<Where>,
+    /// OR-ed groups. Each group is ANDed; the base `wheres` is the first
+    /// group. Empty means the base clauses alone.
+    pub or_groups: Vec<Vec<Where>>,
+    /// Inner-join filters, ANDed with the conditions.
+    pub joins: Vec<Join>,
+    /// Sort terms, applied left to right.
     pub orders: Vec<Order>,
+    /// The maximum number of rows to return.
     pub limit: Option<u32>,
+    /// How many rows to skip before returning any.
     pub offset: Option<u32>,
 }
 
 impl Query {
+    /// An unrestricted query: every row, in storage order.
     pub fn new() -> Query {
         Query::default()
     }
 
+    /// Whether the query has no conditions, joins, order or paging.
     pub fn is_unrestricted(&self) -> bool {
         self.wheres.is_empty()
+            && self.or_groups.is_empty()
+            && self.joins.is_empty()
             && self.orders.is_empty()
             && self.limit.is_none()
             && self.offset.is_none()
@@ -241,12 +338,16 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// Delete one row. `false` when it did not exist.
     async fn delete(&self, table: &str, id: i64) -> Result<bool>;
 
+    /// One row by primary key, or `None`.
     async fn find(&self, table: &str, id: i64) -> Result<Option<JsonMap<String, Json>>>;
 
+    /// Every row matching `query`, after ordering and paging.
     async fn select(&self, table: &str, query: &Query) -> Result<Vec<JsonMap<String, Json>>>;
 
+    /// How many rows match `query`, ignoring its ordering and paging.
     async fn count(&self, table: &str, query: &Query) -> Result<u64>;
 
+    /// Delete every row matching `query`, returning how many were removed.
     async fn delete_where(&self, table: &str, query: &Query) -> Result<u64>;
 
     /// Replace a table's rows with exactly these, ids included.
@@ -267,12 +368,29 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// Remove a table entirely, schema included.
     async fn drop_table(&self, table: &str) -> Result<()>;
 
+    /// Every table the adapter knows, in a stable order.
     async fn tables(&self) -> Result<Vec<String>>;
 
     /// The schema of a table, when the adapter tracks one.
     async fn schema(&self, table: &str) -> Result<Option<TableSchema>> {
         let _ = table;
         Ok(None)
+    }
+
+    /// Create an index, or report why it cannot exist.
+    ///
+    /// An adapter that scans rows instead of planning a query still records
+    /// the index and enforces `unique`, so the behaviour is the same on every
+    /// backend. The default is for an adapter that cannot do either.
+    async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
+        let _ = (table, index);
+        Err(Error::database("this adapter does not support indexes"))
+    }
+
+    /// The indexes declared on a table, in creation order.
+    async fn indexes(&self, table: &str) -> Result<Vec<Index>> {
+        let _ = table;
+        Ok(Vec::new())
     }
 
     /// Short description for logs and `Debug`.
@@ -350,6 +468,19 @@ pub fn like_matches(haystack: &str, pattern: &str) -> bool {
     p == pattern.len()
 }
 
+/// Test whether a row satisfies a query's conditions.
+///
+/// Without `or_groups` this is [`row_matches`] on `wheres`. Otherwise the
+/// base `wheres` is the first group, every group is ANDed internally and the
+/// groups are ORed. An empty base with groups matches every row, which is
+/// what `.or(...)` on an unrestricted query means.
+pub fn query_matches(row: &JsonMap<String, Json>, query: &Query) -> bool {
+    if query.or_groups.is_empty() {
+        return row_matches(row, &query.wheres);
+    }
+    row_matches(row, &query.wheres) || query.or_groups.iter().any(|group| row_matches(row, group))
+}
+
 /// Test whether a row satisfies every clause.
 pub fn row_matches(row: &JsonMap<String, Json>, wheres: &[Where]) -> bool {
     wheres.iter().all(|clause| {
@@ -425,6 +556,9 @@ mod tests {
             ColumnType::Integer.coerce(json!(null)).unwrap(),
             json!(null)
         );
+        // Null is not the string "null", even for a text column.
+        assert_eq!(ColumnType::Text.coerce(json!(null)).unwrap(), json!(null));
+        assert_eq!(ColumnType::Text.coerce(json!(true)).unwrap(), json!("true"));
     }
 
     #[test]

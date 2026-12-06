@@ -28,10 +28,19 @@
 //! | `<% x.each do \|item\| %>` / `<% each item in x do %>` | loop |
 //! | `<%= render "partial", key: value %>` | partial |
 //! | `<% content_for :name do %> … <% end %>` | capture a block for the layout |
+//! | `<% helper(...) do \|value\| %> … <% end %>` | a helper that takes a block |
 //! | `<%= yield %>` | layout body |
 //! | `<%= yield :name %>` | a captured block, raw |
 //!
 //! `yield` is always raw: a layout must not escape the page it wraps.
+//!
+//! A block helper's result is markup, so every tag form prints it raw and
+//! exactly once: `<%`, `<%=` and `<%-` differ for an ordinary expression,
+//! but `<%= form_with … do %>` must not escape the form. The block helpers
+//! are [`super::form`]'s `form_with`, `form_with_resource` and `fields_for`;
+//! the engine parses the shape and the helper implements the content. The
+//! terminator is `<% end %>`; `<%- end %>` is not a terminator, because the
+//! dash is the raw-print marker on a tag.
 //!
 //! `content_for` captures a block instead of printing it, and the layout that
 //! wraps the page inserts it:
@@ -65,6 +74,7 @@ pub type Assigns = JsonMap<String, Json>;
 
 /// Loads a template by name, for partials and layouts.
 pub trait TemplateLoader {
+    /// Load and compile the template named `name`.
     fn load(&self, name: &str) -> Result<Arc<Template>>;
 }
 
@@ -98,6 +108,18 @@ enum Node {
     Render {
         template: String,
         locals: Vec<(String, String)>,
+    },
+    /// A helper that takes a block: `form_with(@post, "/posts") do |form|`.
+    HelperBlock {
+        name: String,
+        /// The raw argument list, evaluated when the template renders.
+        arguments: String,
+        /// The block parameter the helper yields, if it has one.
+        variable: Option<String>,
+        body: Vec<Node>,
+        /// Whether the helper's result is printed. Every tag form prints a
+        /// block helper's markup; see `Parser::parse_helper_block`.
+        print: bool,
     },
 }
 
@@ -135,6 +157,7 @@ impl Template {
         })
     }
 
+    /// The template's logical name, `posts/index`.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -249,6 +272,41 @@ impl Template {
                     capture(name, &captured);
                 }
 
+                Node::HelperBlock {
+                    name,
+                    arguments,
+                    variable,
+                    body,
+                    print,
+                } => {
+                    let mut values = Vec::new();
+                    for argument in split_arguments(arguments) {
+                        values.push(evaluate(&argument, assigns, content, loader, &self.name)?);
+                    }
+                    let token = assigns.get("csrf_token").and_then(|value| value.as_str());
+
+                    // The helper renders its own block: it receives the
+                    // value it yields (`form`, `fields`) and writes the
+                    // block's output through this callback. The engine does
+                    // not know which helpers take blocks, so the seam is in
+                    // `form`, which owns `form_with`, `form_with_resource`
+                    // and `fields_for`.
+                    let mut render = |value: &Json, out: &mut String| -> Result<()> {
+                        let mut scope = assigns.clone();
+                        if let Some(variable) = variable {
+                            scope.insert(variable.clone(), value.clone());
+                        }
+                        self.render_nodes(body, &scope, content, loader, out)
+                    };
+                    let rendered = super::form::call_block(name, &values, token, &mut render)?
+                        .ok_or_else(|| {
+                            Error::template(format!("{}: unknown block helper `{name}`", self.name))
+                        })?;
+                    if *print {
+                        out.push_str(&rendered);
+                    }
+                }
+
                 Node::Render { template, locals } => {
                     let resolved = resolve_partial(&self.name, template);
                     let partial = loader.load(&resolved)?;
@@ -267,37 +325,98 @@ impl Template {
     }
 }
 
-// A `const` initializer would let these skip lazy setup, but clippy 1.100's
+/// One owner for the captures of the renders on this thread.
+///
+/// The two states used to be two thread-locals whose correctness depended
+/// on render nesting order: one held the frames, one held the page's
+/// captures between the page render and the layout render. They are one
+/// struct now, so the order is the struct's methods and a third state
+/// cannot disagree with them.
+#[derive(Debug)]
+struct CaptureState {
+    /// One frame per template render, holding the blocks it captured. A
+    /// partial's frame merges into the frame of the template that
+    /// rendered it, so its captures reach the page.
+    frames: Vec<BTreeMap<String, String>>,
+    /// What the page rendered before a layout captured, in input order.
+    /// The layout render takes it, because `ViewEngine::render_layout`
+    /// renders the page and the layout as two calls on one thread.
+    page: Vec<(String, String)>,
+}
+
+impl CaptureState {
+    fn new() -> CaptureState {
+        CaptureState {
+            frames: Vec::with_capacity(8),
+            page: Vec::with_capacity(4),
+        }
+    }
+
+    fn in_render(&self) -> bool {
+        !self.frames.is_empty()
+    }
+
+    /// Start one template render: a new page, or the layout that wraps the
+    /// page rendered just before it.
+    fn begin(&mut self, is_layout: bool) {
+        let frame = if is_layout {
+            std::mem::take(&mut self.page).into_iter().collect()
+        } else {
+            if !self.in_render() {
+                // A new page renders: what an earlier page captured is stale.
+                self.page.clear();
+            }
+            BTreeMap::new()
+        };
+        self.frames.push(frame);
+    }
+
+    /// Finish one template render, merging its captures into its parent
+    /// render, or keeping them for the layout when it was a page.
+    fn finish(&mut self, is_layout: bool) {
+        let Some(frame) = self.frames.pop() else {
+            return;
+        };
+        if let Some(parent) = self.frames.last_mut() {
+            for (name, captured) in frame {
+                parent
+                    .entry(name)
+                    .and_modify(|existing| existing.push_str(&captured))
+                    .or_insert(captured);
+            }
+            return;
+        }
+        if is_layout {
+            self.page.clear();
+        } else {
+            self.page = frame.into_iter().collect();
+        }
+    }
+
+    /// Append to the block `name` of the render in progress.
+    fn capture(&mut self, name: &str, content: &str) {
+        let Some(frame) = self.frames.last_mut() else {
+            return;
+        };
+        frame
+            .entry(name.to_string())
+            .and_modify(|existing| existing.push_str(content))
+            .or_insert_with(|| content.to_string());
+    }
+
+    /// The block `name` captured for the render in progress.
+    fn captured(&self, name: &str) -> Option<String> {
+        self.frames.last()?.get(name).cloned()
+    }
+}
+
+// A `const` initializer would let this skip lazy setup, but clippy 1.100's
 // `missing_const_for_thread_local` false-positives on this target
 // (`x86_64-pc-windows-gnu`, rust-clippy#17566): it fires on initializers
 // that are already const. Lazy initialization is the form that passes
 // `-D warnings` without an `#[allow]`, so the capacity is spelled out.
 thread_local! {
-    /// One frame per template render, holding the blocks it captured. A
-    /// partial's frame merges into the frame of the template that rendered
-    /// it, so its captures reach the page.
-    static FRAMES: RefCell<Vec<BTreeMap<String, String>>> =
-        RefCell::new(Vec::with_capacity(8));
-    /// What the page rendered before a layout captured, in input order.
-    /// The layout render takes it, because `ViewEngine::render_layout`
-    /// renders the page and the layout as two calls on one thread.
-    static PAGE: RefCell<Vec<(String, String)>> =
-        RefCell::new(Vec::with_capacity(4));
-}
-
-/// The page's captures as a frame.
-fn take_page() -> BTreeMap<String, String> {
-    PAGE.with(|page| std::mem::take(&mut *page.borrow_mut()))
-        .into_iter()
-        .collect()
-}
-
-fn clear_page() {
-    PAGE.with(|page| page.borrow_mut().clear());
-}
-
-fn set_page(frame: BTreeMap<String, String>) {
-    PAGE.with(|page| *page.borrow_mut() = frame.into_iter().collect());
+    static CAPTURES: RefCell<CaptureState> = RefCell::new(CaptureState::new());
 }
 
 /// The name in `yield :name`.
@@ -314,65 +433,23 @@ fn yielded_name(expression: &str) -> Option<&str> {
 /// Start one template render: a new page, or the layout that wraps the page
 /// rendered just before it.
 fn begin_render(is_layout: bool) {
-    let frame = if is_layout {
-        take_page()
-    } else {
-        if !in_render() {
-            // A new page renders: what an earlier page captured is stale.
-            clear_page();
-        }
-        BTreeMap::new()
-    };
-    FRAMES.with(|frames| frames.borrow_mut().push(frame));
+    CAPTURES.with(|state| state.borrow_mut().begin(is_layout));
 }
 
 /// Finish one template render, merging its captures into its parent render,
 /// or keeping them for the layout when it was a page.
 fn finish_render(is_layout: bool) {
-    let Some(frame) = FRAMES.with(|frames| frames.borrow_mut().pop()) else {
-        return;
-    };
-    if in_render() {
-        FRAMES.with(|frames| {
-            let mut frames = frames.borrow_mut();
-            let parent = frames.last_mut().expect("checked just above");
-            for (name, captured) in frame {
-                parent
-                    .entry(name)
-                    .and_modify(|existing| existing.push_str(&captured))
-                    .or_insert(captured);
-            }
-        });
-        return;
-    }
-    if is_layout {
-        clear_page();
-    } else {
-        set_page(frame);
-    }
-}
-
-fn in_render() -> bool {
-    FRAMES.with(|frames| !frames.borrow().is_empty())
+    CAPTURES.with(|state| state.borrow_mut().finish(is_layout));
 }
 
 /// Append to the block `name`, or start it.
 fn capture(name: &str, content: &str) {
-    FRAMES.with(|frames| {
-        let mut frames = frames.borrow_mut();
-        let Some(frame) = frames.last_mut() else {
-            return;
-        };
-        frame
-            .entry(name.to_string())
-            .and_modify(|existing| existing.push_str(content))
-            .or_insert_with(|| content.to_string());
-    });
+    CAPTURES.with(|state| state.borrow_mut().capture(name, content));
 }
 
 /// The block `name` captured for the render in progress.
 fn captured(name: &str) -> Option<String> {
-    FRAMES.with(|frames| frames.borrow().last()?.get(name).cloned())
+    CAPTURES.with(|state| state.borrow().captured(name))
 }
 
 fn tokenize(source: &str, name: &str) -> Result<Vec<Token>> {
@@ -443,6 +520,10 @@ impl Parser {
                         if expression.is_empty() {
                             return Err(self.error(line, "empty expression in `<%= %>`"));
                         }
+                        if let Some(node) = self.parse_helper_block(expression, line, true)? {
+                            nodes.push(node);
+                            continue;
+                        }
                         if let Some(render) = parse_render(expression) {
                             nodes.push(render?);
                         } else {
@@ -455,6 +536,10 @@ impl Parser {
                         let expression = expression.trim();
                         if expression.is_empty() {
                             return Err(self.error(line, "empty expression in `<%- %>`"));
+                        }
+                        if let Some(node) = self.parse_helper_block(expression, line, true)? {
+                            nodes.push(node);
+                            continue;
                         }
                         nodes.push(Node::Raw(expression.to_string()));
                         continue;
@@ -476,6 +561,10 @@ impl Parser {
                         continue;
                     }
                     if let Some(node) = self.parse_each(trimmed, line)? {
+                        nodes.push(node);
+                        continue;
+                    }
+                    if let Some(node) = self.parse_helper_block(trimmed, line, true)? {
                         nodes.push(node);
                         continue;
                     }
@@ -606,9 +695,91 @@ impl Parser {
         Ok(None)
     }
 
+    /// A helper call with a block: `form_with(@post, "/posts") do |form|`.
+    ///
+    /// The engine parses the shape, not the helper: `form_with`,
+    /// `form_with_resource` and `fields_for` are behind
+    /// [`super::form::call_block`], and a helper that needs a block adds
+    /// itself there. A tag that is not `… do |name|` is left to the other
+    /// parsers.
+    ///
+    /// Every tag form prints the block helper's result, `<%`, `<%=` and
+    /// `<%-` alike: a block helper returns the markup that wraps its
+    /// block, so escaping or discarding it would lose the form. That is a
+    /// divergence from ERB's `<%` (which prints nothing); the blog uses
+    /// `<%-`, the form that prints raw.
+    fn parse_helper_block(&mut self, tag: &str, line: usize, print: bool) -> Result<Option<Node>> {
+        let Some((head, variable)) = split_block_open(tag) else {
+            return Ok(None);
+        };
+        let Some((name, arguments)) = split_helper_call(head) else {
+            return Ok(None);
+        };
+        if name == "content_for" || name.starts_with("if ") || name.starts_with("unless ") {
+            return Ok(None);
+        }
+
+        let (body, terminator) = self.block(&["end"])?;
+        if terminator.is_none() {
+            return Err(self.error(
+                line,
+                &format!("`{name}` block without a matching `<% end %>`"),
+            ));
+        }
+        Ok(Some(Node::HelperBlock {
+            name: name.to_string(),
+            arguments: arguments.to_string(),
+            variable: variable.map(str::to_string),
+            body,
+            print,
+        }))
+    }
+
     fn error(&self, line: usize, message: &str) -> Error {
         Error::template(format!("{}:{line}: {message}", self.name))
     }
+}
+
+/// Split `name(args) do |value|` into the head and the block parameter.
+fn split_block_open(tag: &str) -> Option<(&str, Option<&str>)> {
+    let tag = tag.trim_end();
+    if let Some(index) = tag.rfind(" do |") {
+        let variable = tag[index + " do |".len()..].strip_suffix('|')?.trim();
+        if variable.is_empty() {
+            return None;
+        }
+        let head = tag[..index].trim();
+        if head.is_empty() {
+            return None;
+        }
+        return Some((head, Some(variable)));
+    }
+    let head = tag.strip_suffix(" do")?.trim();
+    if head.is_empty() {
+        return None;
+    }
+    Some((head, None))
+}
+
+/// Split `form_with(@post, "/posts")` into the name and the raw arguments.
+fn split_helper_call(head: &str) -> Option<(&str, &str)> {
+    let head = head.trim();
+    if let Some(open) = head.find('(') {
+        let name = head[..open].trim();
+        let arguments = head[open + 1..].strip_suffix(')')?;
+        if name.is_empty()
+            || name.chars().any(char::is_whitespace)
+            || name.contains('.')
+            || name.contains('|')
+        {
+            return None;
+        }
+        return Some((name, arguments));
+    }
+    if head.is_empty() || head.chars().any(char::is_whitespace) || head.contains('.') {
+        return None;
+    }
+    Some((head, ""))
 }
 
 fn parse_render(expression: &str) -> Option<Result<Node>> {
@@ -740,9 +911,23 @@ pub fn evaluate(
             // request, so the engine — which has the assigns — hands it
             // over. `button_to` is the only helper that wants it.
             let token = assigns.get("csrf_token").and_then(|value| value.as_str());
+            // A form builder call: `form.text_field(...)`. The block
+            // parameter is a value in the assigns, so the engine resolves
+            // the receiver there and asks `form` for the field. A receiver
+            // that is not a builder, or a method it does not know, falls
+            // through to the ordinary helpers (and their error).
+            if let Some((receiver, method)) = name.split_once('.') {
+                if let Some(value) = assigns.get(receiver) {
+                    if let Some(markup) = super::form::call_method(value, method, &values)? {
+                        return Ok(Json::String(markup));
+                    }
+                }
+            }
             return helpers::call_with(name, &values, token).ok_or_else(|| {
                 Error::template(if name == "button_to" {
                     format!("{template_name}: `button_to` needs a label and an action")
+                } else if name == "form_with" {
+                    format!("{template_name}: `form_with` needs a block")
                 } else {
                     format!("{template_name}: unknown helper `{name}` in `{expression}`")
                 })
@@ -1617,5 +1802,101 @@ mod tests {
             .unwrap_err()
             .message()
             .contains("matching"));
+    }
+
+    #[test]
+    fn helper_blocks_bind_the_builder_they_yield() {
+        let mut assigns = assigns();
+        assigns["post"]["id"] = Json::from(7);
+        let source = r#"<%- form_with(@post, "/posts/7") do |form| %>
+            <%- form.label("title", "Title") %>
+            <%- form.text_field("title") %>
+            <%- form.check_box("published") %>
+            <%- form.submit("Save post", "button") %>
+        <% end %>"#;
+        let html = Template::parse(source, "posts/edit")
+            .unwrap()
+            .render(&assigns, None, &MapLoader::new(&[]))
+            .unwrap();
+
+        assert!(html.starts_with("<form method=\"post\" action=\"/posts/7\">"));
+        assert!(html.contains("name=\"_method\" value=\"patch\""));
+        assert!(html.contains("<label for=\"post_title\">Title</label>"));
+        assert!(html.contains(
+            "<input type=\"text\" name=\"post[title]\" id=\"post_title\" value=\"Rust\">"
+        ));
+        assert!(html.contains("name=\"post[published]\""));
+        assert!(html.contains("<button type=\"submit\" class=\"button\">Save post</button>"));
+        assert!(html.ends_with("</form>"));
+    }
+
+    #[test]
+    fn helper_blocks_print_in_every_tag_form() {
+        let mut assigns = assigns();
+        assigns["post"]["id"] = Json::from(7);
+        for open in ["<%", "<%=", "<%-"] {
+            let source = format!(
+                "{open} form_with(@post, \"/posts/7\") do |form| %><%- form.submit(\"Save\") %><% end %>"
+            );
+            let html = Template::parse(&source, "posts/edit")
+                .unwrap()
+                .render(&assigns, None, &MapLoader::new(&[]))
+                .unwrap();
+            assert!(html.starts_with("<form"), "{open} printed the form");
+            assert!(html.ends_with("</form>"));
+        }
+    }
+
+    #[test]
+    fn helper_blocks_without_an_end_name_the_template_and_line() {
+        let error = Template::parse(
+            "<%- form_with(@post, \"/posts\") do |form| %>x",
+            "posts/new",
+        )
+        .unwrap_err();
+        assert!(error.message().contains("posts/new:1"));
+        assert!(error.message().contains("matching"));
+    }
+
+    #[test]
+    fn unknown_block_helpers_are_errors() {
+        let error = Template::parse("<%- nope(@post) do |x| %>x<% end %>", "posts/index")
+            .unwrap()
+            .render(&assigns(), None, &MapLoader::new(&[]))
+            .unwrap_err();
+        assert!(error.message().contains("posts/index"));
+        assert!(error.message().contains("unknown block helper"));
+        assert!(error.message().contains("nope"));
+    }
+
+    #[test]
+    fn a_block_can_capture_for_the_layout() {
+        let mut assigns = assigns();
+        assigns["post"]["id"] = Json::from(7);
+        let page = "<% content_for :head do %>\
+                    <%- form_with(@post, \"/posts/7\") do |form| %>\
+                    <%- form.hidden_field(\"id\") %>\
+                    <% end %><% end %>body";
+        let page = Template::parse(page, "posts/edit").unwrap();
+        let body = page.render(&assigns, None, &MapLoader::new(&[])).unwrap();
+        assert_eq!(body, "body");
+        let layout = Template::parse("[<%= yield :head %>]", "layouts/application").unwrap();
+        let html = layout
+            .render(&assigns, Some(&body), &MapLoader::new(&[]))
+            .unwrap();
+        assert!(html.contains("name=\"post[id]\""));
+        assert!(html.contains("<form method=\"post\""));
+    }
+
+    #[test]
+    fn a_builder_without_a_field_is_an_error() {
+        let error = Template::parse(
+            "<%- form_with(@post, \"/posts\") do |form| %><%- form.text_field() %><% end %>",
+            "posts/new",
+        )
+        .unwrap()
+        .render(&assigns(), None, &MapLoader::new(&[]))
+        .unwrap_err();
+        assert!(error.message().contains("needs a field name"));
     }
 }

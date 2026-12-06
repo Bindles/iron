@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use crate::orm::testing::{row, seed, Comment, CountingAdapter, Post, Tag, Tagging};
-use crate::orm::{Database, Model};
+use crate::orm::testing::{row, seed, Comment, CountingAdapter, Post, Reply, Tag, Tagging};
+use crate::orm::{Database, Model, Where, WhereOp};
 
 #[tokio::test]
 async fn preload_groups_children_and_costs_one_query() {
@@ -31,6 +31,78 @@ async fn preload_groups_children_and_costs_one_query() {
     // No parents, no query, empty map.
     let empty = db.preload::<Comment>("post_id", &[]).await.unwrap();
     assert!(empty.is_empty());
+}
+
+#[tokio::test]
+async fn preload_belongs_to_reads_each_parent_once() {
+    let counting = Arc::new(CountingAdapter::new());
+    let db = Database::with_adapter(counting.clone());
+    seed(&db).await;
+
+    let comments = Comment::all(&db).await.unwrap();
+    let ids: Vec<i64> = comments.iter().map(|comment| comment.post_id).collect();
+    assert_eq!(ids.len(), 3);
+
+    let selects = counting.selects();
+    let posts = db.preload_belongs_to::<Post>(&ids).await.unwrap();
+    // One query for every parent, not one query per child.
+    assert_eq!(counting.selects() - selects, 1);
+    assert_eq!(posts.len(), 2);
+    assert_eq!(posts[&ids[0]].title, "first");
+    assert_eq!(posts[&ids[2]].title, "second");
+
+    // A stale foreign key names no row and is left out, as Rails' `nil`
+    // is; a duplicate id is still one query.
+    let selects = counting.selects();
+    let posts = db
+        .preload_belongs_to::<Post>(&[999, ids[0], ids[0]])
+        .await
+        .unwrap();
+    assert_eq!(counting.selects() - selects, 1);
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[&ids[0]].title, "first");
+
+    // No ids, no query, empty map.
+    let selects = counting.selects();
+    let none = db.preload_belongs_to::<Post>(&[]).await.unwrap();
+    assert!(none.is_empty());
+    assert_eq!(counting.selects(), selects);
+}
+
+#[tokio::test]
+async fn preload_belongs_to_reads_each_parent_once_on_sqlite() {
+    let db = Database::sqlite_memory().unwrap();
+    seed(&db).await;
+
+    let comments = Comment::all(&db).await.unwrap();
+    let ids: Vec<i64> = comments.iter().map(|comment| comment.post_id).collect();
+    let posts = db.preload_belongs_to::<Post>(&ids).await.unwrap();
+
+    // The same answer as the in-memory adapter: both parents, by id.
+    assert_eq!(posts.len(), 2);
+    assert_eq!(posts[&ids[0]].title, "first");
+    assert_eq!(posts[&ids[2]].title, "second");
+}
+
+#[tokio::test]
+async fn preload_belongs_to_groups_on_the_json_file_adapter() {
+    let path = std::env::temp_dir().join(format!(
+        "iron-preload-belongs-to-{}.json",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let db = Database::file(&path).unwrap();
+    seed(&db).await;
+
+    let comments = Comment::all(&db).await.unwrap();
+    let ids: Vec<i64> = comments.iter().map(|comment| comment.post_id).collect();
+    let posts = db.preload_belongs_to::<Post>(&ids).await.unwrap();
+
+    assert_eq!(posts.len(), 2);
+    assert_eq!(posts[&ids[0]].title, "first");
+    assert_eq!(posts[&ids[2]].title, "second");
+
+    drop(db);
+    let _ = std::fs::remove_file(&path);
 }
 
 #[tokio::test]
@@ -194,4 +266,348 @@ async fn has_and_belongs_to_many_reads_a_join_table_without_a_model() {
         .await
         .unwrap();
     assert!(missing.is_empty());
+}
+
+/// A conditioned `has_many`: `has_many :comments, -> { where(...) }`.
+async fn conditioned_children(db: &Database) {
+    seed(db).await;
+
+    let only_zero = db
+        .has_many_where::<Comment>(
+            "post_id",
+            1,
+            &[Where::new("body", WhereOp::Eq, json!("comment 0"))],
+        )
+        .await
+        .unwrap();
+    assert_eq!(only_zero.len(), 1);
+    assert_eq!(only_zero[0].body, "comment 0");
+    assert_eq!(only_zero[0].post_id, 1);
+
+    // Two conditions are ANDed, and the order is still by id.
+    let only_one = db
+        .has_many_where::<Comment>(
+            "post_id",
+            1,
+            &[
+                Where::new("body", WhereOp::Like, json!("comment %")),
+                Where::new("body", WhereOp::NotEq, json!("comment 0")),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(only_one.len(), 1);
+    assert_eq!(only_one[0].body, "comment 1");
+
+    // The parent key still filters: the second post has the same body.
+    let parent_two = db
+        .has_many_where_eq::<Comment>("post_id", 2, "body", "comment 0")
+        .await
+        .unwrap();
+    assert_eq!(parent_two.len(), 1);
+    assert_eq!(parent_two[0].post_id, 2);
+
+    // No conditions is `has_many`; a condition with no match is empty.
+    assert_eq!(
+        db.has_many_where::<Comment>("post_id", 1, &[])
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(db
+        .has_many_where_eq::<Comment>("post_id", 1, "body", "nothing")
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(db
+        .has_many_where::<Comment>("post_id", 99, &[])
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn conditioned_has_many_filters_on_memory() {
+    conditioned_children(&Database::memory()).await;
+}
+
+#[tokio::test]
+async fn conditioned_has_many_filters_on_sqlite() {
+    conditioned_children(&Database::sqlite_memory().unwrap()).await;
+}
+
+async fn tag(db: &Database, name: &str) -> i64 {
+    let mut tag = Tag {
+        id: None,
+        name: name.to_string(),
+    };
+    tag.save(db).await.unwrap();
+    tag.id.unwrap()
+}
+
+/// Three posts: the first has two tags (one twice), the second one, the
+/// third none.
+async fn tagged_posts(db: &Database) -> (i64, i64, i64) {
+    let mut one = Post::new("one");
+    one.save(db).await.unwrap();
+    let mut two = Post::new("two");
+    two.save(db).await.unwrap();
+    let mut three = Post::new("three");
+    three.save(db).await.unwrap();
+    let (one, two, three) = (one.id.unwrap(), two.id.unwrap(), three.id.unwrap());
+
+    let rust = tag(db, "rust").await;
+    let web = tag(db, "web").await;
+    for (post_id, tag_id) in [(one, rust), (one, web), (one, rust), (two, web)] {
+        Tagging {
+            id: None,
+            post_id,
+            tag_id,
+        }
+        .save(db)
+        .await
+        .unwrap();
+    }
+    (one, two, three)
+}
+
+/// Eager loading of `has_many :tags, through: :taggings` for many parents.
+async fn grouped_through_children(db: &Database) {
+    let (one, two, three) = tagged_posts(db).await;
+    let grouped = db
+        .preload_through::<Tagging, Tag>("post_id", &[one, two, three], "tag_id")
+        .await
+        .unwrap();
+
+    let names = |parent: i64| -> Vec<String> {
+        grouped[&parent]
+            .iter()
+            .map(|tag| tag.name.clone())
+            .collect()
+    };
+    assert_eq!(names(one), vec!["rust", "web"]);
+    assert_eq!(names(two), vec!["web"]);
+    assert!(names(three).is_empty());
+    assert_eq!(grouped.len(), 3);
+
+    // Duplicate parents still make one entry; a target reached from two
+    // parents is a value per parent, not a shared one.
+    let duplicate = db
+        .preload_through::<Tagging, Tag>("post_id", &[one, one], "tag_id")
+        .await
+        .unwrap();
+    assert_eq!(duplicate.len(), 1);
+    assert_eq!(duplicate[&one].len(), 2);
+    assert_eq!(grouped[&one][1].name, grouped[&two][0].name);
+
+    // No parents is no query and an empty map.
+    let none = db
+        .preload_through::<Tagging, Tag>("post_id", &[], "tag_id")
+        .await
+        .unwrap();
+    assert!(none.is_empty());
+}
+
+#[tokio::test]
+async fn preload_through_groups_on_memory() {
+    grouped_through_children(&Database::memory()).await;
+}
+
+#[tokio::test]
+async fn preload_through_groups_on_sqlite() {
+    grouped_through_children(&Database::sqlite_memory().unwrap()).await;
+}
+
+#[tokio::test]
+async fn preload_through_costs_two_queries_for_many_parents() {
+    let counting = Arc::new(CountingAdapter::new());
+    let db = Database::with_adapter(counting.clone());
+    let (one, two, three) = tagged_posts(&db).await;
+
+    let selects = counting.selects();
+    let grouped = db
+        .preload_through::<Tagging, Tag>("post_id", &[one, two, three], "tag_id")
+        .await
+        .unwrap();
+    // One query for every join row, one for every target, not one per parent.
+    assert_eq!(counting.selects() - selects, 2);
+    assert_eq!(grouped[&one].len(), 2);
+    assert_eq!(grouped[&two].len(), 1);
+    assert!(grouped[&three].is_empty());
+
+    let selects = counting.selects();
+    let none = db
+        .preload_through::<Tagging, Tag>("post_id", &[], "tag_id")
+        .await
+        .unwrap();
+    assert!(none.is_empty());
+    assert_eq!(counting.selects(), selects);
+}
+
+#[tokio::test]
+async fn preload_through_skips_null_and_non_numeric_target_ids() {
+    let db = Database::memory();
+    let mut post = Post::new("odd");
+    post.save(&db).await.unwrap();
+    let post_id = post.id.unwrap();
+    let rust = tag(&db, "rust").await;
+    let web = tag(&db, "web").await;
+
+    for tag_id in [
+        json!(null),
+        json!("not a number"),
+        json!(rust.to_string()),
+        json!(web),
+        json!(9999),
+    ] {
+        db.adapter()
+            .insert(
+                "taggings",
+                row(&[("post_id", json!(post_id)), ("tag_id", tag_id)]),
+            )
+            .await
+            .unwrap();
+    }
+
+    let grouped = db
+        .preload_through::<Tagging, Tag>("post_id", &[post_id], "tag_id")
+        .await
+        .unwrap();
+    let names: Vec<&str> = grouped[&post_id]
+        .iter()
+        .map(|tag| tag.name.as_str())
+        .collect();
+    // The numeric string names rust and the number names web; null, text and
+    // a target row that does not exist name nothing.
+    assert_eq!(names, vec!["rust", "web"]);
+}
+
+#[tokio::test]
+async fn preload_through_keeps_a_parent_with_no_join_rows() {
+    let db = Database::memory();
+    let mut post = Post::new("alone");
+    post.save(&db).await.unwrap();
+    let post_id = post.id.unwrap();
+
+    let grouped = db
+        .preload_through::<Tagging, Tag>("post_id", &[post_id], "tag_id")
+        .await
+        .unwrap();
+    assert_eq!(grouped.len(), 1);
+    assert!(grouped[&post_id].is_empty());
+}
+
+#[tokio::test]
+async fn preload_through_where_filters_the_targets() {
+    for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+        let (one, two, _) = tagged_posts(&db).await;
+        let grouped = db
+            .preload_through_where::<Tagging, Tag>(
+                "post_id",
+                &[one, two],
+                "tag_id",
+                &[Where::new("name", WhereOp::Eq, json!("web"))],
+            )
+            .await
+            .unwrap();
+        let names = |parent: i64| -> Vec<String> {
+            grouped[&parent]
+                .iter()
+                .map(|tag| tag.name.clone())
+                .collect()
+        };
+        assert_eq!(names(one), vec!["web"]);
+        assert_eq!(names(two), vec!["web"]);
+
+        // A condition nothing matches is empty lists, not an error.
+        let none = db
+            .preload_through_where::<Tagging, Tag>(
+                "post_id",
+                &[one],
+                "tag_id",
+                &[Where::new("name", WhereOp::Eq, json!("nope"))],
+            )
+            .await
+            .unwrap();
+        assert_eq!(none.len(), 1);
+        assert!(none[&one].is_empty());
+    }
+}
+
+async fn seeded_replies(db: &Database) -> (Vec<i64>, i64) {
+    seed(db).await;
+    let posts = Post::all(db).await.unwrap();
+    let ids: Vec<i64> = posts.iter().filter_map(|post| post.id).collect();
+    let comments = Comment::all(db).await.unwrap();
+    let first_comment = comments[0].id.unwrap();
+    for body in ["a", "b"] {
+        Reply {
+            id: None,
+            comment_id: first_comment,
+            body: body.to_string(),
+        }
+        .save(db)
+        .await
+        .unwrap();
+    }
+    (ids, first_comment)
+}
+
+#[tokio::test]
+async fn preload_nested_pairs_children_with_grandchildren() {
+    for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+        let (ids, first_comment) = seeded_replies(&db).await;
+        let nested = db
+            .preload_nested::<Comment, Reply>("post_id", &ids, "comment_id")
+            .await
+            .unwrap();
+
+        assert_eq!(nested.len(), 3);
+        let first = &nested[&ids[0]];
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].0.id, Some(first_comment));
+        let bodies: Vec<&str> = first[0].1.iter().map(|reply| reply.body.as_str()).collect();
+        assert_eq!(bodies, vec!["a", "b"]);
+        // A child with no replies keeps its place with an empty list.
+        assert!(first[1].1.is_empty());
+        assert_eq!(nested[&ids[1]].len(), 1);
+        assert!(nested[&ids[1]][0].1.is_empty());
+        assert!(nested[&ids[2]].is_empty());
+    }
+}
+
+#[tokio::test]
+async fn preload_nested_costs_two_queries_for_many_parents() {
+    let counting = Arc::new(CountingAdapter::new());
+    let db = Database::with_adapter(counting.clone());
+    let (ids, _) = seeded_replies(&db).await;
+
+    let selects = counting.selects();
+    let nested = db
+        .preload_nested::<Comment, Reply>("post_id", &ids, "comment_id")
+        .await
+        .unwrap();
+    // One query for every child, one for every grandchild.
+    assert_eq!(counting.selects() - selects, 2);
+    assert_eq!(nested[&ids[0]][0].1.len(), 2);
+
+    // No parents is no query and an empty map.
+    let selects = counting.selects();
+    let none = db
+        .preload_nested::<Comment, Reply>("post_id", &[], "comment_id")
+        .await
+        .unwrap();
+    assert!(none.is_empty());
+    assert_eq!(counting.selects(), selects);
+
+    // A parent with no children costs only the child query: there are no
+    // child ids to look grandchildren up by.
+    let selects = counting.selects();
+    let alone = db
+        .preload_nested::<Comment, Reply>("post_id", &[ids[2]], "comment_id")
+        .await
+        .unwrap();
+    assert!(alone[&ids[2]].is_empty());
+    assert_eq!(counting.selects() - selects, 1);
 }

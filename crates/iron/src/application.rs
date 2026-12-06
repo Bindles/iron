@@ -15,7 +15,7 @@ use tower::ServiceExt;
 use crate::config::Config;
 use crate::controller::{Action, AppState, Context, Format, SharedState};
 use crate::error::{Error, Result};
-use crate::http::{HeaderMap, Method, Request, Response, Status};
+use crate::http::{Method, Request, Response, Status};
 use crate::logging::Logger;
 use crate::orm::{Database, Migration, Migrator};
 use crate::params::Params;
@@ -106,18 +106,22 @@ impl Application {
 
     // ----- configuration --------------------------------------------------
 
+    /// The application configuration.
     pub fn config(&self) -> &Config {
         &self.config
     }
 
+    /// The configuration, mutably, for a builder-style setup.
     pub fn config_mut(&mut self) -> &mut Config {
         &mut self.config
     }
 
+    /// The application name.
     pub fn name(&self) -> &str {
         &self.config.app_name
     }
 
+    /// The environment this application runs in.
     pub fn environment(&self) -> crate::config::Environment {
         self.config.environment
     }
@@ -129,6 +133,7 @@ impl Application {
         &mut self.router
     }
 
+    /// The compiled route table, for URL helpers and listings.
     pub fn route_table(&self) -> RouteTable {
         self.router.table()
     }
@@ -156,10 +161,12 @@ impl Application {
 
     // ----- database -------------------------------------------------------
 
+    /// The database handle.
     pub fn database(&self) -> &Database {
         &self.db
     }
 
+    /// Replace the database handle, for a test or a custom adapter.
     pub fn set_database(&mut self, db: Database) -> &mut Self {
         self.db = db;
         self
@@ -171,6 +178,7 @@ impl Application {
         self
     }
 
+    /// Add several migrations at once.
     pub fn add_migrations(&mut self, migrations: impl IntoIterator<Item = Migration>) -> &mut Self {
         self.migrations.extend(migrations);
         self
@@ -190,8 +198,25 @@ impl Application {
 
     // ----- views ----------------------------------------------------------
 
+    /// The compiled view engine.
     pub fn views(&self) -> &ViewEngine {
         &self.views
+    }
+
+    /// Compile `app/assets` into `public/` before the server starts.
+    ///
+    /// Development keeps the on-demand lookup, so editing an asset or a
+    /// template is visible without a rebuild. Every other environment runs
+    /// the directive/compile pipeline once, before the router is built; a
+    /// missing `require`, a cycle or an unreadable file is a startup error
+    /// returned from [`Application::run`], not a 500 on a later request. An
+    /// application with no `app/assets` directory compiles nothing and
+    /// succeeds, which keeps generated projects working unchanged.
+    pub fn prepare_assets(&self) -> Result<usize> {
+        if self.config.is_development() {
+            return Ok(0);
+        }
+        crate::view::assets::compile_default(self.config.public())
     }
 
     // ----- serving --------------------------------------------------------
@@ -250,34 +275,10 @@ impl Application {
             router = router.route(&route.axum_pattern, method_router);
         }
 
-        let public = self.config.public_path.clone();
+        let fallback_state = state.clone();
         router.fallback(move |request: axum::extract::Request| {
-            let public = public.clone();
-            async move {
-                let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
-                let path = request.uri().path().to_string();
-                let format = match request
-                    .headers()
-                    .get("accept")
-                    .and_then(|value| value.to_str().ok())
-                {
-                    Some(accept)
-                        if accept.contains("application/json") && !accept.contains("text/html") =>
-                    {
-                        Format::Json
-                    }
-                    _ => Format::Html,
-                };
-                let mut headers = HeaderMap::new();
-                for (name, value) in request.headers().iter() {
-                    if let Ok(value) = value.to_str() {
-                        headers.append(name.as_str(), value);
-                    }
-                }
-                server::to_response(server::fallback_with(
-                    &public, method, &path, format, &headers,
-                ))
-            }
+            let state = fallback_state.clone();
+            async move { handle_fallback(state, request).await }
         })
     }
 
@@ -328,6 +329,11 @@ impl Application {
             println!("Loaded {count} templates");
         }
 
+        let compiled = self.prepare_assets()?;
+        if compiled > 0 {
+            println!("Compiled {compiled} assets");
+        }
+
         let router = self.build_router();
         let listener = tokio::net::TcpListener::bind(&address)
             .await
@@ -373,7 +379,131 @@ struct Endpoint {
     route: Route,
 }
 
+/// Serve a request that matched no route: a static file, then a 404.
+///
+/// The fallback is the same request edge as a routed request: the body cap
+/// and the deadline cover it, and a static file answer is logged. A request
+/// that never became an iron request (a body over the cap) logs only its
+/// completion, exactly as a routed one does.
+async fn handle_fallback(
+    state: SharedState,
+    request: axum::extract::Request,
+) -> axum::response::Response {
+    let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
+    let requested_path = request.uri().path().to_string();
+    let format = format_of(request.headers());
+    let started = Instant::now();
+    let timeout = state.config.request_timeout;
+
+    match tokio::time::timeout(
+        timeout,
+        server::to_request_with_limit(request, &HashMap::new(), state.config.max_body_bytes),
+    )
+    .await
+    {
+        Ok(Ok(request)) => {
+            state.logger.started(&request);
+            let response = server::fallback_with_details(
+                &state.config.public_path,
+                request.method,
+                &request.path,
+                Format::detect(&request),
+                &request.headers,
+                state.config.show_exceptions,
+            );
+            state.logger.completed(
+                request.method,
+                &request.path,
+                response.status,
+                started.elapsed(),
+            );
+            server::to_response(response)
+        }
+        Ok(Err(error)) => {
+            state
+                .logger
+                .completed(method, &requested_path, error.status(), started.elapsed());
+            server::to_response(server::error_response(
+                &error,
+                format,
+                state.config.show_exceptions,
+            ))
+        }
+        Err(_) => {
+            let error = Error::request_timeout(format!(
+                "request timed out after {}ms",
+                timeout.as_millis()
+            ));
+            state
+                .logger
+                .completed(method, &requested_path, error.status(), started.elapsed());
+            server::to_response(server::error_response(
+                &error,
+                format,
+                state.config.show_exceptions,
+            ))
+        }
+    }
+}
+
 async fn handle_request(
+    state: SharedState,
+    endpoint: Endpoint,
+    path_params: HashMap<String, String>,
+    request: axum::extract::Request,
+) -> axum::response::Response {
+    let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
+    let path = request.uri().path().to_string();
+    let format = format_of(request.headers());
+    let started = Instant::now();
+    // A route's own deadline and cap win over the application's defaults.
+    // Both cover the body read and the action, not just the controller: a
+    // client that sends a body slowly is bounded by the same clock. Dropping
+    // the future is what stops the action; it cannot write after the timeout
+    // has been answered.
+    let timeout = endpoint
+        .route
+        .request_timeout
+        .unwrap_or(state.config.request_timeout);
+
+    match tokio::time::timeout(
+        timeout,
+        handle_request_inner(state.clone(), endpoint, path_params, request),
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err(_) => {
+            let error = Error::request_timeout(format!(
+                "request timed out after {}ms",
+                timeout.as_millis()
+            ));
+            let response = server::error_response(&error, format, state.config.show_exceptions);
+            state
+                .logger
+                .completed(method, &path, response.status, started.elapsed());
+            server::to_response(response)
+        }
+    }
+}
+
+/// The request's wire format from its headers, before a body is read.
+///
+/// `Format::detect` needs a [`Request`], and the body is still an axum body
+/// at this point, so this builds a header-only probe rather than duplicating
+/// the negotiation rules. A body read error still answers in the format the
+/// client asked for.
+fn format_of(headers: &axum::http::HeaderMap) -> Format {
+    let mut probe = Request::get("");
+    for (name, value) in headers.iter() {
+        if let Ok(value) = value.to_str() {
+            probe = probe.header(name.as_str(), value);
+        }
+    }
+    Format::detect(&probe)
+}
+
+async fn handle_request_inner(
     state: SharedState,
     endpoint: Endpoint,
     path_params: HashMap<String, String>,
@@ -386,20 +516,46 @@ async fn handle_request(
         route,
     } = endpoint;
     let (controller, action) = (route.controller.clone(), route.action.clone());
+    let body_limit = route.max_body_bytes.unwrap_or(state.config.max_body_bytes);
 
-    let request = match server::to_request(request, &path_params).await {
+    let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
+    let path = request.uri().path().to_string();
+    let format = format_of(request.headers());
+    let request = match server::to_request_with_limit(request, &path_params, body_limit).await {
         Ok(request) => request,
         Err(error) => {
+            // A body that never became a request is still one completed
+            // exchange; there is no `Started` line because no route ran.
+            state
+                .logger
+                .completed(method, &path, error.status(), started.elapsed());
             return server::to_response(server::error_response(
                 &error,
-                Format::Html,
+                format,
                 state.config.show_exceptions,
-            ))
+            ));
         }
     };
 
     let format = Format::detect(&request);
     let path = request.path.clone();
+
+    // Rails' `constraints` are checked before the action and before any
+    // filter: a segment that does not satisfy its constraint is simply not
+    // this route. The 404 is rendered in the negotiated format, like any
+    // other miss.
+    if route.failed_constraint(&path_params).is_some() {
+        state.logger.started(&request);
+        let response = server::error_response(
+            &Error::not_found(format!("no route matches `{}`", request.path)),
+            format,
+            state.config.show_exceptions,
+        );
+        state
+            .logger
+            .completed(request.method, &path, response.status, started.elapsed());
+        return server::to_response(response);
+    }
 
     let mut params = match Params::from_request(&request) {
         Ok(params) => params,
@@ -417,6 +573,10 @@ async fn handle_request(
     for (key, value) in &path_params {
         params.set(key.clone(), value.clone());
     }
+    // Route defaults are the lowest-precedence source: a path segment or
+    // query string of the same name has already won, and `apply_defaults`
+    // is what keeps an explicitly empty query value winning too.
+    route.apply_defaults(&mut params);
 
     // Rack::MethodOverride: an HTML form tunnels PUT/PATCH/DELETE through POST
     // with a hidden `_method` field. Only the member route that exists for this
@@ -473,11 +633,10 @@ async fn into_iron_response(response: axum::response::Response) -> Response {
     let body = axum::body::to_bytes(response.into_body(), server::MAX_BODY_BYTES)
         .await
         .unwrap_or_default();
-    Response {
-        status,
-        headers,
-        body: body.to_vec(),
-    }
+    let mut iron = Response::new(status);
+    iron.headers = headers;
+    iron.body = body.to_vec();
+    iron
 }
 
 #[cfg(test)]
@@ -486,7 +645,9 @@ mod tests {
     use crate::config::Environment;
     use crate::controller::{Controller, Filter};
     use crate::prelude::json;
+    use crate::router::Constraint;
     use async_trait::async_trait;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     struct Home {
         ctx: Context,
@@ -539,6 +700,142 @@ mod tests {
         }
     }
 
+    /// Set by the constrained action, so a 404 can prove it never ran.
+    static GUARDED_RAN: AtomicBool = AtomicBool::new(false);
+
+    struct Guarded {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Guarded {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            GUARDED_RAN.store(true, Ordering::SeqCst);
+            Ok(Response::text(format!(
+                "{}:{}",
+                self.ctx.string("id"),
+                self.ctx.string("mode")
+            )))
+        }
+    }
+
+    struct Free {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Free {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            Ok(Response::text(self.ctx.string("id")))
+        }
+    }
+
+    struct Prefs {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Prefs {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            Ok(Response::text(self.ctx.string("format")))
+        }
+    }
+
+    struct Files {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Files {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            Ok(Response::text(self.ctx.string("path")))
+        }
+    }
+
+    /// Set by `Payload`, so a 413 can prove the action never ran.
+    static PAYLOAD_RAN: AtomicBool = AtomicBool::new(false);
+
+    struct Payload {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Payload {
+        crate::controller_context!();
+
+        async fn create(&mut self) -> Result<Response> {
+            PAYLOAD_RAN.store(true, Ordering::SeqCst);
+            Ok(Response::text("payload accepted"))
+        }
+    }
+
+    /// A payload controller with no shared flag, for tests that run beside
+    /// `Payload` and must not race its static.
+    struct QuietPayload {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for QuietPayload {
+        crate::controller_context!();
+
+        async fn create(&mut self) -> Result<Response> {
+            Ok(Response::text("accepted"))
+        }
+    }
+
+    /// Set after the action's sleep, so a timeout can prove it was dropped.
+    static TIMED_OUT_AFTER: AtomicBool = AtomicBool::new(false);
+
+    struct Sleepy {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Sleepy {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+            TIMED_OUT_AFTER.store(true, Ordering::SeqCst);
+            Ok(Response::text("late"))
+        }
+    }
+
+    struct Quick {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Quick {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            Ok(Response::text("quick"))
+        }
+    }
+
+    struct Fixed {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Fixed {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            Ok(Response::text("static"))
+        }
+    }
+
     fn views_fixture() -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("iron-app-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(root.join("layouts")).unwrap();
@@ -578,11 +875,201 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_streamed_action_reaches_the_client_as_one_body() {
+        struct Streaming {
+            ctx: Context,
+        }
+
+        #[async_trait]
+        impl Controller for Streaming {
+            crate::controller_context!();
+
+            async fn index(&mut self) -> Result<Response> {
+                let chunks =
+                    futures_util::stream::iter(vec![Ok(b"one".to_vec()), Ok(b"two".to_vec())]);
+                Ok(self
+                    .ctx
+                    .stream(chunks)
+                    .with_header("content-type", "text/plain; charset=utf-8"))
+            }
+        }
+
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .with_views(views_fixture())
+            .without_csrf();
+        let mut app = Application::with_config(config).unwrap();
+        app.routes().root::<Streaming>("index");
+
+        // `Application::call` buffers an axum body, exactly as the in-process
+        // test client always has; `server::to_response` is the streaming
+        // seam the test in that module exercises directly.
+        let response = app.call(Request::get("/")).await;
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.body_string(), "onetwo");
+        assert_eq!(response.content_type(), Some("text/plain; charset=utf-8"));
+    }
+
+    #[tokio::test]
+    async fn negotiated_formats_and_errors_reach_the_router() {
+        struct Formats {
+            ctx: Context,
+        }
+
+        #[async_trait]
+        impl Controller for Formats {
+            crate::controller_context!();
+
+            async fn index(&mut self) -> Result<Response> {
+                let format = self.ctx.format();
+                match format {
+                    Format::Html => Ok(Response::html("html")),
+                    Format::Json => Response::json(&json!({"format": "json"})),
+                    Format::Xml => self.ctx.render_xml(&json!({"format": "xml"})),
+                    Format::Text => self.ctx.render_text("text"),
+                }
+            }
+        }
+
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .with_views(views_fixture())
+            .without_csrf();
+        let mut app = Application::with_config(config).unwrap();
+        app.routes().root::<Formats>("index");
+
+        let html = app.call(Request::get("/")).await;
+        assert_eq!(html.body_string(), "html");
+
+        let json = app
+            .call(Request::get("/").header("accept", "application/json"))
+            .await;
+        assert_eq!(json.content_type(), Some("application/json; charset=utf-8"));
+        assert_eq!(json.body_string(), r#"{"format":"json"}"#);
+
+        let xml = app
+            .call(Request::get("/").header("accept", "application/xml"))
+            .await;
+        assert_eq!(xml.content_type(), Some("application/xml; charset=utf-8"));
+        assert_eq!(
+            xml.body_string(),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><value><format>xml</format></value>"
+        );
+
+        let text = app
+            .call(Request::get("/").header("accept", "text/plain"))
+            .await;
+        assert_eq!(text.content_type(), Some("text/plain; charset=utf-8"));
+        assert_eq!(text.body_string(), "text");
+
+        // A route that does not exist answers in the negotiated format too,
+        // through the router's fallback.
+        let xml_miss = app
+            .call(Request::get("/nope").header("accept", "application/xml"))
+            .await;
+        assert_eq!(xml_miss.status, Status::NOT_FOUND);
+        assert_eq!(
+            xml_miss.content_type(),
+            Some("application/xml; charset=utf-8")
+        );
+
+        let text_miss = app
+            .call(Request::get("/nope").header("accept", "text/plain"))
+            .await;
+        assert_eq!(text_miss.status, Status::NOT_FOUND);
+        assert_eq!(text_miss.content_type(), Some("text/plain; charset=utf-8"));
+    }
+
+    #[tokio::test]
     async fn path_parameters_are_extracted() {
         let app = app();
         let response = app.call(Request::get("/pages/42")).await;
         assert_eq!(response.status, Status::OK);
         assert_eq!(response.body_string(), "id=42");
+    }
+
+    #[tokio::test]
+    async fn a_constrained_segment_that_does_not_match_is_a_404_before_the_action() {
+        GUARDED_RAN.store(false, Ordering::SeqCst);
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .with_views(views_fixture())
+            .without_csrf();
+        let mut app = Application::with_config(config).unwrap();
+        app.routes()
+            .constrain(&[("id", Constraint::Integer)], |routes| {
+                routes.get_with_defaults::<Guarded>("/guarded/:id", "show", &[("mode", "strict")]);
+            });
+        // A route outside the constraint block stays unconstrained.
+        app.routes().get::<Free>("/free/:id", "show");
+
+        let matched = app.call(Request::get("/guarded/12")).await;
+        assert_eq!(matched.status, Status::OK);
+        assert_eq!(matched.body_string(), "12:strict");
+        assert!(GUARDED_RAN.load(Ordering::SeqCst));
+
+        GUARDED_RAN.store(false, Ordering::SeqCst);
+        let missed = app.call(Request::get("/guarded/abc")).await;
+        assert_eq!(missed.status, Status::NOT_FOUND);
+        assert!(!GUARDED_RAN.load(Ordering::SeqCst));
+        assert!(!missed.body_string().contains("abc:strict"));
+
+        // The constraint did not leak to the other route.
+        let free = app.call(Request::get("/free/abc")).await;
+        assert_eq!(free.status, Status::OK);
+        assert_eq!(free.body_string(), "abc");
+    }
+
+    #[tokio::test]
+    async fn route_defaults_fill_only_missing_parameters() {
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .with_views(views_fixture())
+            .without_csrf();
+        let mut app = Application::with_config(config).unwrap();
+        app.routes()
+            .get_with_defaults::<Prefs>("/format", "show", &[("format", "json")]);
+        app.routes()
+            .get_with_defaults::<Prefs>("/format/:format", "show", &[("format", "json")]);
+        app.routes().get::<Prefs>("/plain", "show");
+
+        let defaulted = app.call(Request::get("/format")).await;
+        assert_eq!(defaulted.body_string(), "json");
+
+        // A query string of the same name wins, empty included.
+        let query = app.call(Request::get("/format?format=csv")).await;
+        assert_eq!(query.body_string(), "csv");
+        let empty = app.call(Request::get("/format?format=")).await;
+        assert_eq!(empty.body_string(), "");
+
+        // A path segment wins too.
+        let path = app.call(Request::get("/format/xml")).await;
+        assert_eq!(path.body_string(), "xml");
+
+        // A route without defaults gets none.
+        let plain = app.call(Request::get("/plain")).await;
+        assert_eq!(plain.body_string(), "");
+    }
+
+    #[tokio::test]
+    async fn a_wildcard_route_reaches_the_action_with_its_tail() {
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .with_views(views_fixture())
+            .without_csrf();
+        let mut app = Application::with_config(config).unwrap();
+        app.routes().get::<Files>("/files/*path", "show");
+        // A static route beats a dynamic one, including a catch-all; that
+        // priority is axum's, and the point of building on it.
+        app.routes().get::<Fixed>("/files/new", "show");
+
+        let tail = app.call(Request::get("/files/a/b")).await;
+        assert_eq!(tail.status, Status::OK);
+        assert_eq!(tail.body_string(), "a/b");
+
+        let static_route = app.call(Request::get("/files/new")).await;
+        assert_eq!(static_route.status, Status::OK);
+        assert_eq!(static_route.body_string(), "static");
     }
 
     #[tokio::test]
@@ -827,5 +1314,312 @@ mod tests {
         );
         let body: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
         assert_eq!(body["status"], 404);
+    }
+
+    fn limited_app(max_body_bytes: usize, request_timeout: std::time::Duration) -> Application {
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .with_views(views_fixture())
+            .with_max_body_bytes(max_body_bytes)
+            .with_request_timeout(request_timeout)
+            .without_csrf();
+        Application::with_config(config).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_body_over_the_cap_is_413_and_never_reaches_the_action() {
+        PAYLOAD_RAN.store(false, Ordering::SeqCst);
+        let mut app = limited_app(8, std::time::Duration::from_secs(30));
+        app.routes().post::<Payload>("/payloads", "create");
+
+        let over = app.call(Request::post("/payloads").form("123456789")).await;
+        assert_eq!(over.status, Status::PAYLOAD_TOO_LARGE);
+        assert!(
+            !PAYLOAD_RAN.load(Ordering::SeqCst),
+            "the action did not run"
+        );
+
+        // Exactly at the cap is allowed: the cap is a maximum, not a bound
+        // one byte below it.
+        let at = app.call(Request::post("/payloads").form("12345678")).await;
+        assert_eq!(at.status, Status::OK);
+        assert_eq!(at.body_string(), "payload accepted");
+        assert!(PAYLOAD_RAN.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn over_cap_json_gets_a_json_413() {
+        let mut app = limited_app(8, std::time::Duration::from_secs(30));
+        app.routes().post::<Payload>("/payloads", "create");
+
+        let response = app
+            .call(Request::post("/payloads").json("{\"data\":\"1234\"}"))
+            .await;
+        assert_eq!(response.status, Status::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            response.content_type(),
+            Some("application/json; charset=utf-8")
+        );
+        let body: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+        assert_eq!(body["status"], 413);
+    }
+
+    #[tokio::test]
+    async fn a_fallback_body_over_the_cap_is_413_too() {
+        // The static/404 fallback is a request edge like any route: a body
+        // cap that applied only to matched routes would be a way around it.
+        let app = limited_app(8, std::time::Duration::from_secs(30));
+        let response = app
+            .call(Request::post("/does-not-exist").form("123456789"))
+            .await;
+        assert_eq!(response.status, Status::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn production_404s_do_not_name_the_missing_path() {
+        let config = Config::new("test")
+            .with_environment(Environment::Production)
+            .with_views(views_fixture());
+        let app = Application::with_config(config).unwrap();
+
+        let response = app.call(Request::get("/secret-missing-path")).await;
+        assert_eq!(response.status, Status::NOT_FOUND);
+        assert!(!response.body_string().contains("secret-missing-path"));
+
+        let json = app
+            .call(Request::get("/secret-missing-path").header("accept", "application/json"))
+            .await;
+        assert_eq!(json.status, Status::NOT_FOUND);
+        assert!(!json.body_string().contains("secret-missing-path"));
+    }
+
+    #[tokio::test]
+    async fn an_action_past_the_deadline_is_408_and_is_dropped() {
+        TIMED_OUT_AFTER.store(false, Ordering::SeqCst);
+        let mut app = limited_app(8, std::time::Duration::from_millis(100));
+        app.routes().get::<Sleepy>("/slow", "show");
+
+        let response = app.call(Request::get("/slow")).await;
+        assert_eq!(response.status, Status::REQUEST_TIMEOUT);
+        assert!(!response.body_string().contains("late"));
+        assert!(
+            !TIMED_OUT_AFTER.load(Ordering::SeqCst),
+            "the action was dropped"
+        );
+        // A timeout is not a successful login: it cannot leak a session.
+        assert!(response.cookie("_iron_test_session").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_fast_action_is_not_affected_by_the_deadline() {
+        let mut app = limited_app(8, std::time::Duration::from_millis(100));
+        app.routes().get::<Quick>("/quick", "show");
+
+        let response = app.call(Request::get("/quick")).await;
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.body_string(), "quick");
+    }
+
+    #[tokio::test]
+    async fn a_route_body_cap_overrides_the_application_cap() {
+        let mut app = limited_app(1024, std::time::Duration::from_secs(30));
+        app.routes()
+            .limits(std::time::Duration::from_secs(30), 8, |routes| {
+                routes.post::<QuietPayload>("/payloads", "create");
+            });
+        app.routes().post::<QuietPayload>("/loose", "create");
+
+        // The route's cap is tighter than the application's, so a body the
+        // global setting would accept is refused here.
+        let over = app.call(Request::post("/payloads").form("123456789")).await;
+        assert_eq!(over.status, Status::PAYLOAD_TOO_LARGE);
+
+        let at = app.call(Request::post("/payloads").form("12345678")).await;
+        assert_eq!(at.status, Status::OK);
+
+        // Outside the block the application's cap still applies.
+        let loose = app.call(Request::post("/loose").form("123456789")).await;
+        assert_eq!(loose.status, Status::OK);
+    }
+
+    #[tokio::test]
+    async fn a_route_deadline_overrides_the_application_deadline() {
+        TIMED_OUT_AFTER.store(false, Ordering::SeqCst);
+        let mut app = limited_app(1024, std::time::Duration::from_secs(5));
+        app.routes()
+            .limits(std::time::Duration::from_millis(100), 1024, |routes| {
+                routes.get::<Sleepy>("/slow", "show");
+            });
+
+        let started = Instant::now();
+        let response = app.call(Request::get("/slow")).await;
+        assert_eq!(response.status, Status::REQUEST_TIMEOUT);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "the route's 100ms deadline fired before the 5s one"
+        );
+        assert!(!TIMED_OUT_AFTER.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn a_nested_limits_block_restores_the_outer_values() {
+        let mut app = limited_app(1024, std::time::Duration::from_secs(30));
+        app.routes()
+            .limits(std::time::Duration::from_secs(30), 16, |routes| {
+                routes.limits(std::time::Duration::from_secs(30), 4, |routes| {
+                    routes.post::<QuietPayload>("/inner", "create");
+                });
+                routes.post::<QuietPayload>("/outer", "create");
+            });
+
+        let inner = app.call(Request::post("/inner").form("12345")).await;
+        assert_eq!(inner.status, Status::PAYLOAD_TOO_LARGE);
+        let outer = app.call(Request::post("/outer").form("12345")).await;
+        assert_eq!(outer.status, Status::OK);
+    }
+
+    #[tokio::test]
+    async fn head_answers_like_get_without_a_body() {
+        let mut app = app();
+        app.routes().get::<Quick>("/quick", "show");
+
+        let get = app.call(Request::get("/quick")).await;
+        let head = app.call(Request::head("/quick")).await;
+
+        assert_eq!(head.status, get.status);
+        assert_eq!(head.body_string(), "");
+        assert_eq!(get.body_string(), "quick");
+        for name in ["content-type", "content-length"] {
+            assert_eq!(head.headers.get(name), get.headers.get(name), "{name}");
+        }
+        assert_eq!(get.headers.get("content-length"), Some("5"));
+    }
+
+    /// One raw HTTP/1.1 exchange against a real `axum::serve` socket.
+    async fn over_a_socket(
+        app: &Application,
+        request: &str,
+    ) -> (u16, Vec<(String, String)>, Vec<u8>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = app.build_router();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).await.unwrap();
+        server.abort();
+
+        let split = raw
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .expect("a complete response head");
+        let head = std::str::from_utf8(&raw[..split]).unwrap();
+        let mut lines = head.split("\r\n");
+        let status = lines
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|code| code.parse().ok())
+            .unwrap();
+        let headers = lines
+            .filter_map(|line| line.split_once(": "))
+            .map(|(name, value)| (name.to_ascii_lowercase(), value.to_string()))
+            .collect();
+        (status, headers, raw[split + 4..].to_vec())
+    }
+
+    async fn assert_same_over_the_socket(
+        app: &Application,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) {
+        let mut request = Request::new(Method::parse(method).unwrap(), path);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let in_process = app.call(request).await;
+
+        let mut raw =
+            format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
+        for (name, value) in headers {
+            raw.push_str(&format!("{name}: {value}\r\n"));
+        }
+        raw.push_str("\r\n");
+        let (status, socket_headers, body) = over_a_socket(app, &raw).await;
+
+        assert_eq!(status, in_process.status.code(), "{method} {path} status");
+        assert_eq!(body, in_process.body, "{method} {path} body");
+        for name in ["content-type", "content-length", "content-range", "etag"] {
+            let socket = socket_headers
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str());
+            assert_eq!(
+                socket,
+                in_process.headers.get(name),
+                "{method} {path} {name}"
+            );
+        }
+    }
+
+    /// The Stage 4 exit test: the in-process call and a real socket answer
+    /// the same status, headers and bytes for a static range, a route and a
+    /// 404.
+    #[tokio::test]
+    async fn the_in_process_and_socket_paths_agree() {
+        let root =
+            std::env::temp_dir().join(format!("iron-exit-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&root).unwrap();
+        let css = "abcdefghij".repeat(100);
+        std::fs::write(root.join("app.css"), &css).unwrap();
+
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .with_views(views_fixture())
+            .with_public(&root)
+            .without_csrf();
+        let mut app = Application::with_config(config).unwrap();
+        app.routes().get::<Quick>("/quick", "show");
+
+        assert_same_over_the_socket(&app, "GET", "/app.css", &[("Range", "bytes=0-9")]).await;
+        assert_same_over_the_socket(&app, "GET", "/quick", &[]).await;
+        assert_same_over_the_socket(&app, "HEAD", "/quick", &[]).await;
+        assert_same_over_the_socket(&app, "GET", "/missing", &[]).await;
+        assert_same_over_the_socket(&app, "HEAD", "/missing", &[]).await;
+
+        // The socket comparison above is HEAD-to-HEAD: without the fallback's
+        // length fix both sides would advertise zero. The page names the
+        // method, so HEAD's page is a byte longer than GET's; the contract to
+        // check here is that the length is the HEAD page's real length, not
+        // zero, and that the type matches GET's.
+        let get_missing = app.call(Request::new(Method::Get, "/missing")).await;
+        let head_missing = app.call(Request::new(Method::Head, "/missing")).await;
+        assert!(head_missing.body.is_empty());
+        assert!(!get_missing.body.is_empty(), "the 404 page has a body");
+        assert_eq!(
+            head_missing.headers.get("content-type"),
+            get_missing.headers.get("content-type"),
+            "HEAD keeps the GET content type"
+        );
+        let length = head_missing
+            .headers
+            .get("content-length")
+            .expect("HEAD advertises a length")
+            .parse::<usize>()
+            .expect("the length is a number");
+        assert!(length > 0, "the length is the error page's, not zero");
+        assert_eq!(
+            length,
+            get_missing.body.len() + "HEAD".len() - "GET".len(),
+            "HEAD's page differs from GET's only by the method name"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }

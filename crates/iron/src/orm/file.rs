@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use serde_json::{Map as JsonMap, Value as Json};
 
-use super::adapter::{Adapter, Query, TableSchema};
+use super::adapter::{Adapter, Index, Query, TableSchema};
 use super::memory::{MemoryAdapter, Store, Table};
 use crate::error::{Error, Result};
 
@@ -65,6 +65,7 @@ impl FileAdapter {
         Ok(adapter)
     }
 
+    /// The JSON file this adapter persists to.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -190,6 +191,15 @@ impl Adapter for FileAdapter {
         self.inner.schema(table).await
     }
 
+    async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
+        self.inner.create_index(table, index).await?;
+        self.flush()
+    }
+
+    async fn indexes(&self, table: &str) -> Result<Vec<Index>> {
+        self.inner.indexes(table).await
+    }
+
     fn describe(&self) -> String {
         format!("file:{}", self.path.display())
     }
@@ -201,6 +211,7 @@ pub fn table_from_rows(schema: TableSchema, rows: Vec<JsonMap<String, Json>>) ->
         schema,
         rows: Default::default(),
         next_id: 1,
+        indexes: Vec::new(),
     };
     for row in rows {
         let id = table.next_id;

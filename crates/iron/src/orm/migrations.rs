@@ -29,7 +29,9 @@
 
 use serde_json::{Map as JsonMap, Value as Json};
 
-use super::adapter::{Column, ColumnType, Direction, Order, Query, TableSchema, Where, WhereOp};
+use super::adapter::{
+    Column, ColumnType, Direction, Index, Order, Query, TableSchema, Where, WhereOp,
+};
 use super::Database;
 use crate::error::{Error, Result};
 use crate::time;
@@ -42,6 +44,7 @@ pub const MIGRATIONS_TABLE: &str = "_iron_migrations";
 pub struct Migration {
     /// Sortable identifier, `YYYYMMDDHHMMSS` by convention.
     pub version: String,
+    /// The migration's name, shown in history and rollback errors.
     pub name: String,
     /// The forward operation, written against [`Schema`].
     pub run: fn(&mut Schema),
@@ -104,20 +107,50 @@ impl Migration {
 /// What a migration asks the database to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaOp {
+    /// Create a table, or add any missing columns to an existing one.
     CreateTable(TableSchema),
+    /// Drop a table and every row in it.
     DropTable(String),
+    /// Add a nullable column.
     AddColumn {
+        /// The table to alter.
         table: String,
+        /// The column to add.
         column: Column,
     },
+    /// Remove a column, rebuilding the table.
     RemoveColumn {
+        /// The table to alter.
         table: String,
+        /// The column to remove.
         column: String,
     },
+    /// Rename a column, rebuilding the table.
     RenameColumn {
+        /// The table to alter.
         table: String,
+        /// The old column name.
         from: String,
+        /// The new column name.
         to: String,
+    },
+    /// Change a column's type and optional text limit, rebuilding the table.
+    ChangeColumn {
+        /// The table to alter.
+        table: String,
+        /// The column to change.
+        column: String,
+        /// The new type.
+        kind: ColumnType,
+        /// A text length limit, or `None`.
+        limit: Option<usize>,
+    },
+    /// Add an index.
+    AddIndex {
+        /// The table to index.
+        table: String,
+        /// The index to create.
+        index: Index,
     },
 }
 
@@ -128,6 +161,7 @@ pub struct Schema {
 }
 
 impl Schema {
+    /// An empty set of operations.
     pub fn new() -> Schema {
         Schema::default()
     }
@@ -155,11 +189,13 @@ impl Schema {
         self
     }
 
+    /// `drop_table "posts"`
     pub fn drop_table(&mut self, name: &str) -> &mut Schema {
         self.operations.push(SchemaOp::DropTable(name.to_string()));
         self
     }
 
+    /// `add_column :posts, :slug, :text` — a nullable column.
     pub fn add_column(&mut self, table: &str, name: &str, kind: ColumnType) -> &mut Schema {
         self.operations.push(SchemaOp::AddColumn {
             table: table.to_string(),
@@ -179,8 +215,10 @@ impl Schema {
     /// The table is rebuilt: its schema and rows are read, the table is
     /// dropped and created again without the column, and the rows are
     /// restored. Everything except the column survives, including every id.
-    /// The `id` column itself cannot be removed, and removing a column that
-    /// does not exist is an error, not a silent no-op that hides a typo.
+    /// An index that contains the removed column is dropped with it; every
+    /// other index is recreated. The `id` column itself cannot be removed,
+    /// and removing a column that does not exist is an error, not a silent
+    /// no-op that hides a typo.
     pub fn remove_column(&mut self, table: &str, column: &str) -> &mut Schema {
         self.operations.push(SchemaOp::RemoveColumn {
             table: table.to_string(),
@@ -203,9 +241,98 @@ impl Schema {
         self
     }
 
+    /// `change_column :posts, :title, :text`
+    ///
+    /// The table is rebuilt like [`Schema::rename_column`]: the column keeps
+    /// its name and nullability, takes the new type, and loses any length
+    /// limit ([`Schema::change_column_with_limit`] sets one, for a text
+    /// column only). Existing values are converted by [`ColumnType::coerce`]:
+    /// text accepts any scalar, integer and float accept numbers and numeric
+    /// strings, and boolean accepts booleans and its string spellings. A
+    /// value outside those rules — a word where an integer is wanted, or a
+    /// number where a boolean is wanted — fails the migration before the
+    /// table is dropped, and the table is left as it was.
+    pub fn change_column(&mut self, table: &str, column: &str, kind: ColumnType) -> &mut Schema {
+        self.operations.push(SchemaOp::ChangeColumn {
+            table: table.to_string(),
+            column: column.to_string(),
+            kind,
+            limit: None,
+        });
+        self
+    }
+
+    /// [`Schema::change_column`] with a text length limit.
+    pub fn change_column_with_limit(
+        &mut self,
+        table: &str,
+        column: &str,
+        kind: ColumnType,
+        limit: usize,
+    ) -> &mut Schema {
+        self.operations.push(SchemaOp::ChangeColumn {
+            table: table.to_string(),
+            column: column.to_string(),
+            kind,
+            limit: Some(limit),
+        });
+        self
+    }
+
+    /// `add_index :posts, [:title]`
+    ///
+    /// The name is Rails': `index_posts_on_title`. Every adapter records the
+    /// index; the two scanning adapters also enforce `unique`, and SQLite
+    /// creates a real SQL index.
+    pub fn add_index(&mut self, table: &str, columns: &[&str]) -> &mut Schema {
+        self.push_index(table, index_name(table, columns), columns, false)
+    }
+
+    /// [`Schema::add_index`] with `UNIQUE`.
+    pub fn add_unique_index(&mut self, table: &str, columns: &[&str]) -> &mut Schema {
+        self.push_index(table, index_name(table, columns), columns, true)
+    }
+
+    /// An index with a caller-chosen name, as Rails' `name:` option does.
+    pub fn add_named_index(
+        &mut self,
+        table: &str,
+        name: &str,
+        columns: &[&str],
+        unique: bool,
+    ) -> &mut Schema {
+        self.push_index(table, name.to_string(), columns, unique)
+    }
+
+    fn push_index(
+        &mut self,
+        table: &str,
+        name: String,
+        columns: &[&str],
+        unique: bool,
+    ) -> &mut Schema {
+        self.operations.push(SchemaOp::AddIndex {
+            table: table.to_string(),
+            index: Index {
+                name,
+                columns: columns.iter().map(|column| (*column).to_string()).collect(),
+                unique,
+            },
+        });
+        self
+    }
+
+    /// The operations this migration asks for, in call order.
     pub fn operations(&self) -> &[SchemaOp] {
         &self.operations
     }
+}
+
+/// Rails' generated index name: `index_posts_on_title_and_body`.
+fn index_name(table: &str, columns: &[&str]) -> String {
+    let sanitize = |name: &str| name.replace(|ch: char| !ch.is_ascii_alphanumeric(), "_");
+    let columns: Vec<String> = columns.iter().map(|column| sanitize(column)).collect();
+    format!("index_{}_on_{}", sanitize(table), columns.join("_and_"))
 }
 
 /// The `t.` receiver inside `create_table`.
@@ -236,31 +363,37 @@ impl TableBuilder<'_> {
         self
     }
 
+    /// `t.text "body"` — unbounded text, nullable.
     pub fn text(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Text, true);
         self
     }
 
+    /// `t.integer "views"`.
     pub fn integer(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Integer, true);
         self
     }
 
+    /// `t.bigint "views"`.
     pub fn bigint(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::BigInt, true);
         self
     }
 
+    /// `t.float "rating"`.
     pub fn float(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Float, true);
         self
     }
 
+    /// `t.boolean "published"`.
     pub fn boolean(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Boolean, true);
         self
     }
 
+    /// `t.json "metadata"`.
     pub fn json(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Json, true);
         self
@@ -301,17 +434,21 @@ pub struct Migrator {
 /// The result of a migration run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MigrationReport {
+    /// Versions applied by this run, in order.
     pub applied: Vec<String>,
+    /// Versions that had already run.
     pub skipped: Vec<String>,
 }
 
 impl MigrationReport {
+    /// Whether this run applied nothing.
     pub fn is_up_to_date(&self) -> bool {
         self.applied.is_empty()
     }
 }
 
 impl Migrator {
+    /// A migrator over `migrations`, sorted by version.
     pub fn new(mut migrations: Vec<Migration>) -> Migrator {
         migrations.sort_by(|a, b| a.version.cmp(&b.version));
         Migrator { migrations }
@@ -327,6 +464,7 @@ impl Migrator {
         self
     }
 
+    /// The migrations in version order.
     pub fn migrations(&self) -> &[Migration] {
         &self.migrations
     }
@@ -370,6 +508,12 @@ impl Migrator {
     }
 
     /// Apply every migration that has not run yet.
+    ///
+    /// A migration is a sequence of operations, not a transaction: each
+    /// operation completes on its own, and a failure in a later operation
+    /// leaves the earlier ones applied. The version is recorded only after
+    /// every operation succeeds, so a failed migration is retried from the
+    /// start; keep a migration to one change, or write it so a retry is safe.
     pub async fn run(&self, db: &Database) -> Result<Vec<String>> {
         Ok(self.migrate(db).await?.applied)
     }
@@ -565,6 +709,13 @@ async fn apply(db: &Database, operation: &SchemaOp) -> Result<()> {
         }
         SchemaOp::RemoveColumn { table, column } => remove_column(db, table, column).await,
         SchemaOp::RenameColumn { table, from, to } => rename_column(db, table, from, to).await,
+        SchemaOp::ChangeColumn {
+            table,
+            column,
+            kind,
+            limit,
+        } => change_column(db, table, column, *kind, *limit).await,
+        SchemaOp::AddIndex { table, index } => db.adapter().create_index(table, index).await,
     }
 }
 
@@ -604,11 +755,17 @@ async fn remove_column(db: &Database, table: &str, column: &str) -> Result<()> {
         }
     }
 
+    let original = rows.clone();
     let mut kept = rows;
     for row in &mut kept {
         row.remove(column);
     }
-    rebuild(db, &current, &next, kept).await
+    // An index over the removed column cannot survive it; the other indexes
+    // are recreated by the rebuild.
+    rebuild(db, &current, &next, &original, kept, |index| {
+        !index.columns.iter().any(|indexed| indexed == column)
+    })
+    .await
 }
 
 /// `rename_column`, applied through the same rebuild.
@@ -639,13 +796,74 @@ async fn rename_column(db: &Database, table: &str, from: &str, to: &str) -> Resu
         next.push(column);
     }
 
+    let original = rows.clone();
     let mut moved = rows;
     for row in &mut moved {
         if let Some(value) = row.remove(from) {
             row.insert(to.to_string(), value);
         }
     }
-    rebuild(db, &current, &next, moved).await
+    // The index keeps its name but points at the renamed column, the way
+    // SQLite's own `RENAME COLUMN` rewrites an index.
+    rebuild(db, &current, &next, &original, moved, |index| {
+        for indexed in &mut index.columns {
+            if indexed == from {
+                *indexed = to.to_string();
+            }
+        }
+        true
+    })
+    .await
+}
+
+/// `change_column`, applied through the same rebuild.
+async fn change_column(
+    db: &Database,
+    table: &str,
+    column: &str,
+    kind: ColumnType,
+    limit: Option<usize>,
+) -> Result<()> {
+    if column == "id" {
+        return Err(Error::database(format!(
+            "cannot change the primary key of `{table}`"
+        )));
+    }
+    if limit.is_some() && kind != ColumnType::Text {
+        return Err(Error::database(
+            "a length limit needs a text column; pass None for any other type",
+        ));
+    }
+    let (current, rows) = current_table(db, table, &format!("change `{column}`")).await?;
+    if !current.has_column(column) {
+        return Err(Error::database(format!(
+            "cannot change `{column}`: `{table}` has no such column"
+        )));
+    }
+
+    let mut next = TableSchema::new(table);
+    for existing in &current.columns {
+        let mut changed = existing.clone();
+        if changed.name == column {
+            changed.kind = kind;
+            changed.limit = limit;
+        }
+        next.push(changed);
+    }
+
+    // Convert before dropping anything: memory and file keep the JSON value
+    // as written, while SQLite would re-read it through the new declared
+    // type. Converting here keeps every adapter's rows the same, and a value
+    // that cannot convert fails with the table still intact.
+    let original = rows.clone();
+    let mut converted = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        if let Some(value) = row.remove(column) {
+            row.insert(column.to_string(), kind.coerce(value)?);
+        }
+        converted.push(row);
+    }
+    rebuild(db, &current, &next, &original, converted, |_| true).await
 }
 
 /// Rebuild `table` from `next`, restoring `rows`.
@@ -654,24 +872,60 @@ async fn rename_column(db: &Database, table: &str, from: &str, to: &str) -> Resu
 /// migration leaves the table it was changing as it was. This is best effort:
 /// the adapter has no transaction here, and the caller holds the write lock,
 /// so no other writer can observe the gap.
-async fn rebuild(
+async fn rebuild<F>(
     db: &Database,
     current: &TableSchema,
     next: &TableSchema,
+    original_rows: &[JsonMap<String, Json>],
     rows: Vec<JsonMap<String, Json>>,
-) -> Result<()> {
+    mut prepare_index: F,
+) -> Result<()>
+where
+    F: FnMut(&mut Index) -> bool,
+{
     let adapter = db.adapter();
     let table = current.name.as_str();
+    // A rebuild drops the table, which drops its indexes too; the kept ones
+    // are put back, rewritten for a rename or filtered for a remove. Reading
+    // them is part of the migration: losing an index is worse than failing
+    // while the table is still intact.
+    let indexes = adapter.indexes(table).await?;
+    let mut kept = Vec::new();
+    for mut index in indexes.clone() {
+        if prepare_index(&mut index) {
+            kept.push(index);
+        }
+    }
     adapter.drop_table(table).await?;
 
-    let outcome = match adapter.ensure_table(next).await {
-        Ok(()) => adapter.restore_rows(table, rows.clone()).await,
-        Err(error) => Err(error),
-    };
+    let outcome = async {
+        adapter.ensure_table(next).await?;
+        adapter.restore_rows(table, rows.clone()).await?;
+        for index in &kept {
+            adapter.create_index(table, index).await?;
+        }
+        Ok(())
+    }
+    .await;
     if let Err(error) = outcome {
+        // Restore the schema, the rows as they were *before* the transform,
+        // and the indexes as they were. The transformed rows belong to the
+        // new schema `next`, not to the old one.
         let _ = adapter.drop_table(table).await;
-        let _ = adapter.ensure_table(current).await;
-        let _ = adapter.restore_rows(table, rows).await;
+        let recovery: Result<()> = async {
+            adapter.ensure_table(current).await?;
+            adapter.restore_rows(table, original_rows.to_vec()).await?;
+            for index in &indexes {
+                adapter.create_index(table, index).await?;
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(recovery_error) = recovery {
+            return Err(Error::database(format!(
+                "{error}; restoring the original table also failed: {recovery_error}"
+            )));
+        }
         return Err(error);
     }
     Ok(())
@@ -892,6 +1146,582 @@ mod tests {
             assert!(rows[0].get("title").is_none());
             assert_eq!(rows[0].get("body"), Some(&Json::from("one")));
         }
+    }
+
+    fn change_title(schema: &mut Schema) {
+        schema.change_column_with_limit("posts", "title", ColumnType::Text, 20);
+    }
+
+    fn unique_title(schema: &mut Schema) {
+        schema.add_unique_index("posts", &["title"]);
+    }
+
+    fn published_as_text(schema: &mut Schema) {
+        schema.change_column("posts", "published", ColumnType::Text);
+    }
+
+    fn title_as_integer(schema: &mut Schema) {
+        schema.change_column("posts", "title", ColumnType::Integer);
+    }
+
+    fn add_count(schema: &mut Schema) {
+        schema.add_column("posts", "count", ColumnType::Text);
+    }
+
+    fn count_as_integer(schema: &mut Schema) {
+        schema.change_column("posts", "count", ColumnType::Integer);
+    }
+
+    fn create_posts_and_comments(schema: &mut Schema) {
+        create_posts(schema);
+        create_comments(schema);
+    }
+
+    fn body_as_text(schema: &mut Schema) {
+        schema.change_column("posts", "body", ColumnType::Text);
+    }
+
+    fn rename_title_column(schema: &mut Schema) {
+        schema.rename_column("posts", "title", "headline");
+    }
+
+    fn drop_headline(schema: &mut Schema) {
+        schema.remove_column("posts", "headline");
+    }
+
+    #[tokio::test]
+    async fn change_column_keeps_the_values_and_takes_the_new_limit() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            seed_posts(&db).await;
+
+            Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "change_title",
+                change_title,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+
+            let schema = db.adapter().schema("posts").await.unwrap().unwrap();
+            let title = schema.column("title").expect("title");
+            assert_eq!(title.kind, ColumnType::Text, "{}", db.adapter().describe());
+            assert_eq!(title.limit, Some(20));
+            // The change does not touch the other columns or the rows.
+            assert_eq!(schema.column("body").unwrap().kind, ColumnType::Text);
+            let rows = by_id(db.adapter().select("posts", &Query::new()).await.unwrap());
+            assert_eq!(rows[0].get("title"), Some(&Json::from("first")));
+            assert_eq!(rows[1].get("body"), Some(&Json::from("two")));
+
+            // The values are converted, not merely re-declared, so memory
+            // and SQLite read the same JSON after the type change.
+            Migrator::new(vec![Migration::new(
+                "20261203000003",
+                "published_as_text",
+                published_as_text,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            let schema = db.adapter().schema("posts").await.unwrap().unwrap();
+            assert_eq!(schema.column("published").unwrap().kind, ColumnType::Text);
+            let rows = by_id(db.adapter().select("posts", &Query::new()).await.unwrap());
+            assert_eq!(rows[0].get("published"), Some(&Json::from("true")));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_length_limit_needs_a_text_column() {
+        let db = Database::memory();
+        Migrator::new(vec![Migration::new(
+            "20261203000001",
+            "create_posts",
+            create_posts,
+        )])
+        .run(&db)
+        .await
+        .unwrap();
+
+        let error = Migrator::new(vec![Migration::new(
+            "20261203000002",
+            "bad_limit",
+            |schema| {
+                schema.change_column_with_limit("posts", "published", ColumnType::Integer, 10);
+            },
+        )])
+        .run(&db)
+        .await
+        .unwrap_err();
+        assert!(error.message().contains("length limit"));
+    }
+
+    fn titled(title: &str) -> JsonMap<String, Json> {
+        let mut row = JsonMap::new();
+        row.insert("title".to_string(), Json::from(title));
+        row.insert("body".to_string(), Json::from("body"));
+        row.insert("published".to_string(), Json::from(true));
+        row.insert("created_at".to_string(), Json::from("2026-12-03 00:00:00"));
+        row.insert("updated_at".to_string(), Json::from("2026-12-03 00:00:00"));
+        row
+    }
+
+    #[tokio::test]
+    async fn a_unique_index_is_enforced_and_survives_a_rebuild() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "unique_title",
+                unique_title,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            seed_posts(&db).await;
+
+            let error = db
+                .adapter()
+                .insert("posts", titled("first"))
+                .await
+                .unwrap_err();
+            assert!(
+                error.message().to_lowercase().contains("unique"),
+                "{}: {}",
+                db.adapter().describe(),
+                error.message()
+            );
+
+            db.adapter().insert("posts", titled("third")).await.unwrap();
+
+            // An update is checked too, and nulls stay distinct as SQL's
+            // unique indexes make them.
+            let rows = db.adapter().select("posts", &Query::new()).await.unwrap();
+            let second = rows
+                .iter()
+                .find(|row| row.get("title") == Some(&Json::from("second")))
+                .unwrap();
+            let second_id = second.get("id").unwrap().as_i64().unwrap();
+            let mut changes = JsonMap::new();
+            changes.insert("title".to_string(), Json::from("first"));
+            assert!(db
+                .adapter()
+                .update("posts", second_id, changes)
+                .await
+                .is_err());
+            let mut without_title = titled("unused");
+            without_title.remove("title");
+            db.adapter()
+                .insert("posts", without_title.clone())
+                .await
+                .unwrap();
+            db.adapter().insert("posts", without_title).await.unwrap();
+
+            let indexes = db.adapter().indexes("posts").await.unwrap();
+            assert_eq!(indexes.len(), 1, "{}", db.adapter().describe());
+            assert_eq!(indexes[0].name, "index_posts_on_title");
+            assert!(indexes[0].unique);
+
+            // `remove_column` rebuilds the table; the index is put back.
+            Migrator::new(vec![Migration::new(
+                "20261203000003",
+                "disable_body",
+                disable_body,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            assert_eq!(db.adapter().indexes("posts").await.unwrap().len(), 1);
+            assert!(db.adapter().insert("posts", titled("first")).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_rebuild_restores_the_original_rows_and_indexes() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "unique_title",
+                unique_title,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            for title in ["1", "01"] {
+                db.adapter().insert("posts", titled(title)).await.unwrap();
+            }
+
+            // Both titles convert to the number 1, so recreating the unique
+            // index on the new column fails after the table was rebuilt.
+            let error = Migrator::new(vec![Migration::new(
+                "20261203000003",
+                "title_as_integer",
+                title_as_integer,
+            )])
+            .run(&db)
+            .await
+            .unwrap_err();
+            assert!(error.message().to_lowercase().contains("unique"));
+
+            // The rollback has to put the pre-conversion rows and the index
+            // back, not the converted rows the new schema wanted.
+            let schema = db.adapter().schema("posts").await.unwrap().unwrap();
+            let title = schema.column("title").unwrap();
+            assert_eq!(title.kind, ColumnType::Text, "{}", db.adapter().describe());
+            assert_eq!(title.limit, Some(200));
+            let rows = by_id(db.adapter().select("posts", &Query::new()).await.unwrap());
+            assert_eq!(rows[0].get("title"), Some(&Json::from("1")));
+            assert_eq!(rows[1].get("title"), Some(&Json::from("01")));
+            let indexes = db.adapter().indexes("posts").await.unwrap();
+            assert_eq!(indexes.len(), 1);
+            assert!(db.adapter().insert("posts", titled("1")).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn changing_a_nullable_text_column_keeps_nulls() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            let mut row = titled("n");
+            row.remove("body");
+            db.adapter().insert("posts", row).await.unwrap();
+
+            Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "body_as_text",
+                body_as_text,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            let rows = db.adapter().select("posts", &Query::new()).await.unwrap();
+            // Memory omits a key it never stored; SQLite reads the column as
+            // null. Either way the value must be null, not the text "null".
+            assert_eq!(
+                rows[0].get("body").cloned().unwrap_or(Json::Null),
+                Json::Null
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn change_column_converts_a_numeric_string_to_a_number() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "add_count",
+                add_count,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            let mut row = titled("n");
+            row.insert("count".to_string(), Json::from("42"));
+            db.adapter().insert("posts", row).await.unwrap();
+
+            Migrator::new(vec![Migration::new(
+                "20261203000003",
+                "count_as_integer",
+                count_as_integer,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            let rows = db.adapter().select("posts", &Query::new()).await.unwrap();
+            assert_eq!(rows[0].get("count"), Some(&Json::from(42)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_conversion_leaves_the_table_intact() {
+        let db = Database::memory();
+        Migrator::new(vec![Migration::new(
+            "20261203000001",
+            "create_posts",
+            create_posts,
+        )])
+        .run(&db)
+        .await
+        .unwrap();
+        db.adapter().insert("posts", titled("first")).await.unwrap();
+
+        let error = Migrator::new(vec![Migration::new(
+            "20261203000002",
+            "title_as_integer",
+            title_as_integer,
+        )])
+        .run(&db)
+        .await
+        .unwrap_err();
+        assert!(error.message().contains("not an integer"));
+
+        let schema = db.adapter().schema("posts").await.unwrap().unwrap();
+        assert_eq!(schema.column("title").unwrap().kind, ColumnType::Text);
+        let rows = db.adapter().select("posts", &Query::new()).await.unwrap();
+        assert_eq!(rows[0].get("title"), Some(&Json::from("first")));
+    }
+
+    #[tokio::test]
+    async fn index_names_are_global_on_every_adapter() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts_and_comments",
+                create_posts_and_comments,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+
+            let error = Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "duplicate_index_name",
+                |schema| {
+                    schema.add_named_index("posts", "shared_index", &["title"], false);
+                    schema.add_named_index("comments", "shared_index", &["body"], false);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap_err();
+            assert!(error.message().to_lowercase().contains("exists"));
+        }
+    }
+
+    #[tokio::test]
+    async fn indexes_follow_a_rename_and_are_dropped_with_their_column() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "unique_title",
+                unique_title,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            seed_posts(&db).await;
+
+            Migrator::new(vec![Migration::new(
+                "20261203000003",
+                "rename_title",
+                rename_title_column,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            let indexes = db.adapter().indexes("posts").await.unwrap();
+            assert_eq!(indexes.len(), 1, "{}", db.adapter().describe());
+            assert_eq!(indexes[0].columns, vec!["headline".to_string()]);
+
+            // The rewritten index still enforces uniqueness.
+            let mut duplicate = titled("first");
+            let title = duplicate.remove("title").unwrap();
+            duplicate.insert("headline".to_string(), title);
+            assert!(db.adapter().insert("posts", duplicate).await.is_err());
+
+            // Removing the indexed column drops that index rather than
+            // failing to recreate it.
+            Migrator::new(vec![Migration::new(
+                "20261203000004",
+                "drop_headline",
+                drop_headline,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
+            let schema = db.adapter().schema("posts").await.unwrap().unwrap();
+            assert!(!schema.has_column("headline"));
+        }
+    }
+
+    async fn existing_duplicates_reject_a_unique_index(db: &Database) {
+        Migrator::new(vec![Migration::new(
+            "20261203000001",
+            "create_posts",
+            create_posts,
+        )])
+        .run(db)
+        .await
+        .unwrap();
+        for _ in 0..2 {
+            db.adapter().insert("posts", titled("dup")).await.unwrap();
+        }
+
+        let error = Migrator::new(vec![Migration::new(
+            "20261203000002",
+            "unique_title",
+            unique_title,
+        )])
+        .run(db)
+        .await
+        .unwrap_err();
+        assert!(
+            error.message().to_lowercase().contains("unique"),
+            "{}: {}",
+            db.adapter().describe(),
+            error.message()
+        );
+        assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_unique_index_refuses_existing_duplicates_on_every_adapter() {
+        existing_duplicates_reject_a_unique_index(&Database::memory()).await;
+        existing_duplicates_reject_a_unique_index(&Database::sqlite_memory().unwrap()).await;
+
+        let path = std::env::temp_dir().join(format!(
+            "iron-duplicate-index-{}.json",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let file = Database::file(&path).unwrap();
+        existing_duplicates_reject_a_unique_index(&file).await;
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn a_file_index_survives_a_reopen() {
+        let path = std::env::temp_dir().join(format!(
+            "iron-file-index-{}.json",
+            uuid::Uuid::new_v4().simple()
+        ));
+        {
+            let db = Database::file(&path).unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "unique_title",
+                unique_title,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            seed_posts(&db).await;
+        }
+        {
+            let db = Database::file(&path).unwrap();
+            let indexes = db.adapter().indexes("posts").await.unwrap();
+            assert_eq!(indexes.len(), 1);
+            assert!(indexes[0].unique);
+            assert!(db.adapter().insert("posts", titled("first")).await.is_err());
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn an_index_needs_at_least_one_column() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000001",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+
+            let error = Migrator::new(vec![Migration::new(
+                "20261203000002",
+                "empty_index",
+                |schema| {
+                    schema.add_index("posts", &[]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap_err();
+            assert!(error.message().contains("at least one column"));
+        }
+    }
+
+    #[tokio::test]
+    async fn schema_changes_name_a_missing_column_or_primary_key() {
+        let db = Database::memory();
+        Migrator::new(vec![Migration::new(
+            "20261203000001",
+            "create_posts",
+            create_posts,
+        )])
+        .run(&db)
+        .await
+        .unwrap();
+
+        let missing = Migrator::new(vec![Migration::new(
+            "20261203000002",
+            "change_missing",
+            |schema| {
+                schema.change_column("posts", "nope", ColumnType::Text);
+            },
+        )])
+        .run(&db)
+        .await
+        .unwrap_err();
+        assert!(missing.message().contains("no such column"));
+
+        let primary = Migrator::new(vec![Migration::new(
+            "20261203000002",
+            "change_id",
+            |schema| {
+                schema.change_column("posts", "id", ColumnType::Text);
+            },
+        )])
+        .run(&db)
+        .await
+        .unwrap_err();
+        assert!(primary.message().contains("primary key"));
     }
 
     #[tokio::test]

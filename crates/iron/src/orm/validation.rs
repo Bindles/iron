@@ -17,6 +17,7 @@ pub struct Validation {
 }
 
 impl Validation {
+    /// No errors yet.
     pub fn new() -> Validation {
         Validation::default()
     }
@@ -208,14 +209,17 @@ impl Validation {
         self
     }
 
+    /// Whether no rule failed.
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
     }
 
+    /// How many messages were collected.
     pub fn len(&self) -> usize {
         self.errors.len()
     }
 
+    /// Every `(field, message)` pair, in the order the rules ran.
     pub fn errors(&self) -> &[(String, String)] {
         &self.errors
     }

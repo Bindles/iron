@@ -82,7 +82,7 @@
 .doc-toc a:hover { color: var(--accent-2); }
 
 .doc-content { min-width: 0; }
-.doc-content :is(h2, h3) { scroll-margin-top: 92px; }
+.doc-content :is(h2, h3) { scroll-margin-top: var(--header-offset); }
 
 .doc-kicker {
   margin: 0 0 18px;
@@ -284,7 +284,30 @@
   .doc-content h2 { font-size: 27px; margin-top: 42px; }
   .doc-content h3 { font-size: 18px; }
   .doc-toc ol { grid-template-columns: 1fr; }
-  .doc-content table { font-size: 12.5px; }
+  .doc-content table { font-size: 12.5px; min-width: var(--table-min); }
+  .table-wrap {
+    scrollbar-width: thin;
+    scrollbar-color: #343a42 transparent;
+  }
+  .table-wrap::-webkit-scrollbar { height: 8px; }
+  .table-wrap::-webkit-scrollbar-track { background: transparent; }
+  .table-wrap::-webkit-scrollbar-thumb { background: #343a42; border-radius: 999px; }
+  .table-wrap::before {
+    content: "Swipe →";
+    display: block;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: max-content;
+    padding: 5px 10px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted-2);
+    background: var(--bg);
+    border-bottom: 1px solid var(--line-soft);
+  }
   .doc-content th,
   .doc-content td { padding: 8px 10px; }
   .doc-content pre code {

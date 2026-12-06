@@ -5,8 +5,12 @@
 //! `public/`, and renders the error pages.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
+
+use flate2::write::GzEncoder;
+use flate2::Compression;
 
 use axum::body::Body;
 use axum::extract::Request as AxumRequest;
@@ -15,8 +19,13 @@ use axum::http::{HeaderName, HeaderValue};
 use crate::controller::Format;
 use crate::error::{Error, Result};
 use crate::http::{escape_html, HeaderMap, Method, Request, Response, Status};
+use crate::time::{days_from_civil, month_number, unix_seconds, UtcTime};
 
 /// Requests larger than this are rejected with 413.
+///
+/// This is the default for [`to_request`] and
+/// [`Config::max_body_bytes`](crate::config::Config::max_body_bytes), which
+/// can lower or raise it per application.
 pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 
 /// Convert an axum request into an iron request, reading the body.
@@ -24,11 +33,42 @@ pub async fn to_request(
     request: AxumRequest,
     path_params: &HashMap<String, String>,
 ) -> Result<Request> {
+    to_request_with_limit(request, path_params, MAX_BODY_BYTES).await
+}
+
+/// Convert an axum request, enforcing a caller's body cap.
+///
+/// `to_request` is this with [`MAX_BODY_BYTES`], so the public default is
+/// unchanged; the application passes its configured
+/// [`Config::max_body_bytes`](crate::config::Config::max_body_bytes), or a
+/// route's own cap.
+///
+/// The body is read one chunk at a time and the cap is checked before a chunk
+/// is kept, so a body that announces (or simply sends) more than the cap is
+/// refused without reading the rest: the first chunk that would cross the
+/// limit is the last one pulled. The accepted chunks are still assembled in
+/// memory, because [`Request::body`] is a `Vec<u8>` and `Params` parses it as
+/// text; there is no disk-spooled body here.
+pub async fn to_request_with_limit(
+    request: AxumRequest,
+    path_params: &HashMap<String, String>,
+    limit: usize,
+) -> Result<Request> {
+    use futures_util::StreamExt as _;
+
     let (parts, body) = request.into_parts();
 
-    let bytes = axum::body::to_bytes(body, MAX_BODY_BYTES)
-        .await
-        .map_err(|_| Error::bad_request("request body is too large"))?;
+    let mut bytes = Vec::new();
+    let mut chunks = body.into_data_stream();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk.map_err(|error| {
+            Error::bad_request(format!("could not read the request body: {error}"))
+        })?;
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(Error::payload_too_large("request body is too large"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
 
     let mut headers = HeaderMap::new();
     for (name, value) in parts.headers.iter() {
@@ -58,9 +98,21 @@ pub async fn to_request(
 }
 
 /// Convert an iron response into an axum response.
+///
+/// A buffered response is sent as one body, as before. A streamed response
+/// becomes axum's `Body::from_stream`, so its chunks leave as they are
+/// produced instead of being collected here first. A clone of a streamed
+/// response cannot be sent: the one stream is consumed by the first clone to
+/// reach this function, and the later clone has an empty body.
 pub fn to_response(response: Response) -> axum::response::Response {
-    let mut builder = axum::http::Response::builder().status(response.status.code());
-    for (name, value) in response.headers.iter() {
+    let Response {
+        status,
+        headers,
+        body,
+        stream,
+    } = response;
+    let mut builder = axum::http::Response::builder().status(status.code());
+    for (name, value) in headers.iter() {
         if let (Ok(name), Ok(value)) = (
             HeaderName::from_bytes(name.as_bytes()),
             HeaderValue::from_str(value),
@@ -68,7 +120,27 @@ pub fn to_response(response: Response) -> axum::response::Response {
             builder = builder.header(name, value);
         }
     }
-    builder.body(Body::from(response.body)).unwrap_or_else(|_| {
+    let buffered = stream.is_none();
+    // A buffered body has a known length, so the in-process `Application::call`
+    // answers with the same `content-length` a socket would. A streamed body
+    // is framed by the transport instead. Bodies that must not have one (304,
+    // 204) keep their absence.
+    if buffered
+        && !headers.contains("content-length")
+        && status.code() != 304
+        && status.code() != 204
+    {
+        builder = builder.header("content-length", body.len().to_string());
+    }
+    let body = match stream.and_then(|stream| stream.take()) {
+        Some(stream) => Body::from_stream(futures_util::StreamExt::map(stream, |chunk| {
+            chunk
+                .map(axum::body::Bytes::from)
+                .map_err(|error| std::io::Error::other(error.message().to_string()))
+        })),
+        None => Body::from(body),
+    };
+    builder.body(body).unwrap_or_else(|_| {
         axum::http::Response::builder()
             .status(500)
             .body(Body::from("response could not be built"))
@@ -85,13 +157,47 @@ pub fn serve_public(public: &Path, path: &str) -> Option<Response> {
     serve_public_with(public, Method::Get, &HeaderMap::new(), path)
 }
 
-/// Serve a file, honouring `If-None-Match`, `If-Modified-Since` and `HEAD`.
+/// Serve a file, honouring conditional GET, `Range`, `Accept-Encoding` and
+/// `HEAD`.
 ///
 /// Every answer carries an `ETag` and a `Last-Modified` date, so a client can
 /// revalidate with either. A validator that still matches the file answers
 /// `304 Not Modified` with both validators, no body and no `content-type` —
-/// there is nothing to describe. `HEAD` answers exactly like `GET` with the
-/// body dropped, which is what `HEAD` means.
+/// there is nothing to describe; a conditional GET wins over a `Range`.
+/// `HEAD` answers exactly like `GET` with the body dropped, which is what
+/// `HEAD` means.
+///
+/// ## Compression
+///
+/// The response is encoded with `br` or `gzip` when the request's
+/// `Accept-Encoding` allows one and the selected body is at least
+/// `MIN_COMPRESS_BYTES`. The best accepted encoding wins by quality
+/// value, with `br` preferred on a tie; `gzip;q=0` refuses gzip even when
+/// `*` accepts it, and `*` is the fallback only when the encoding is not
+/// named. The `ETag` stays the validator of the *uncompressed*
+/// representation, so it is the same for both encodings and a cache still
+/// revalidates; every answer that could be compressed carries
+/// `vary: accept-encoding`, and a `304` carries no `content-encoding`
+/// because it has no representation to describe.
+///
+/// ## Ranges
+///
+/// A `Range: bytes=…` request is answered with `206 Partial Content`. One
+/// range gets its slice and a `content-range`; two or more satisfiable
+/// ranges get a `multipart/byteranges` body with one part per range, each
+/// part carrying its own `content-type` and `content-range`, and no
+/// top-level `content-range`. An unsatisfiable range is `416 Range Not
+/// Satisfiable` with `content-range: bytes */…` and no body. A malformed
+/// header, a unit other than `bytes`, or more than `MAX_RANGES` (8) ranges is
+/// ignored and the whole file is sent, so a header cannot make the server
+/// build an unbounded number of parts.
+///
+/// `If-Range` is honoured: an entity tag is compared strongly and a date
+/// against `last-modified`; a validator that does not match, or a
+/// malformed one, sends the whole file with `200`. The range is taken from
+/// the uncompressed file *before* compression, so a compressed `206`
+/// decodes to exactly the requested bytes; a multipart answer is not
+/// compressed, because each part already names its own range.
 pub fn serve_public_with(
     public: &Path,
     method: Method,
@@ -117,42 +223,390 @@ pub fn serve_public_with(
         .ok()
         .and_then(|metadata| metadata.modified().ok());
     let etag = etag_for(&bytes);
-    let fresh = is_fresh(request_headers, &etag, modified);
 
-    let mut response = if fresh {
-        Response::new(Status::NOT_MODIFIED)
-    } else {
-        Response::bytes(bytes)
+    let validators = |mut response: Response| {
+        response = response
+            .with_header("cache-control", "public, max-age=3600")
+            .with_header("etag", etag.clone())
+            .with_header("accept-ranges", "bytes");
+        if let Some(modified) = modified {
+            response = response.with_header("last-modified", http_date(modified));
+        }
+        append_vary(&mut response.headers, "accept-encoding");
+        response
     };
-    if !fresh {
-        response = response.with_header("content-type", mime_for(&canonical));
+
+    if is_fresh(request_headers, &etag, modified) {
+        return Some(validators(Response::new(Status::NOT_MODIFIED)));
     }
-    response = response
-        .with_header("cache-control", "public, max-age=3600")
-        .with_header("etag", etag);
-    if let Some(modified) = modified {
-        response = response.with_header("last-modified", http_date(modified));
+
+    let requested = if range_matches(request_headers, &etag, modified) {
+        requested_range(request_headers, bytes.len())
+    } else {
+        RangeRequest::None
+    };
+    if requested == RangeRequest::Unsatisfiable {
+        let response = Response::new(Status::from_u16(416).unwrap_or(Status::BAD_REQUEST))
+            .with_header("content-range", format!("bytes */{}", bytes.len()));
+        return Some(validators(response));
     }
+
+    let content_type = mime_for(&canonical);
+    if let RangeRequest::Multiple(ranges) = &requested {
+        let (content_type, payload) = multipart_ranges(&bytes, ranges, content_type);
+        let mut response = Response::bytes(payload).with_status(Status::PARTIAL_CONTENT);
+        response = response.with_header("content-type", content_type);
+        response = validators(response);
+        response
+            .headers
+            .insert("content-length", response.body.len().to_string());
+        if method == Method::Head {
+            response.body.clear();
+        }
+        return Some(response);
+    }
+
+    let (status, payload) = match requested {
+        RangeRequest::Valid { start, end } => (Status::PARTIAL_CONTENT, &bytes[start..=end]),
+        _ => (Status::OK, &bytes[..]),
+    };
+
+    let mut response = Response::bytes(payload.to_vec()).with_status(status);
+    response = response.with_header("content-type", content_type);
+    if let RangeRequest::Valid { start, end } = requested {
+        response = response.with_header(
+            "content-range",
+            format!("bytes {start}-{end}/{}", bytes.len()),
+        );
+    }
+    response = validators(response);
+
+    if !response.body.is_empty() && response.body.len() >= MIN_COMPRESS_BYTES {
+        if let Some(encoding) = negotiate_encoding(request_headers) {
+            if let Some(compressed) = compress(&response.body, encoding) {
+                if compressed.len() < response.body.len() {
+                    response.body = compressed;
+                    response
+                        .headers
+                        .insert("content-encoding", encoding.as_str());
+                }
+            }
+        }
+    }
+    response
+        .headers
+        .insert("content-length", response.body.len().to_string());
+
     if method == Method::Head {
         response.body.clear();
     }
     Some(response)
 }
 
-/// A weak `ETag` for a file: its length and an FNV-1a hash of its bytes.
+/// Static payloads smaller than this are sent uncompressed: the framing cost
+/// is larger than the saving.
+const MIN_COMPRESS_BYTES: usize = 256;
+
+/// The content codings a static response can negotiate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Encoding {
+    Brotli,
+    Gzip,
+}
+
+impl Encoding {
+    fn as_str(self) -> &'static str {
+        match self {
+            Encoding::Brotli => "br",
+            Encoding::Gzip => "gzip",
+        }
+    }
+}
+
+/// The encoding to use, if one is accepted.
+///
+/// Quality values decide; `br` wins a tie. A specific quality of zero refuses
+/// that encoding even when `*` accepts everything else, because a named coding
+/// is more specific than the wildcard.
+fn negotiate_encoding(headers: &HeaderMap) -> Option<Encoding> {
+    let value = headers.get("accept-encoding")?;
+    let mut brotli = None;
+    let mut gzip = None;
+    let mut wildcard = None;
+
+    for part in value.split(',') {
+        let mut pieces = part.split(';');
+        let name = pieces.next().unwrap_or("").trim().to_ascii_lowercase();
+        let mut quality = 1.0f32;
+        for piece in pieces {
+            if let Some(raw) = piece.trim().strip_prefix("q=") {
+                quality = raw.parse::<f32>().unwrap_or(0.0).clamp(0.0, 1.0);
+            }
+        }
+        match name.as_str() {
+            "br" => brotli = Some(quality),
+            "gzip" | "x-gzip" => gzip = Some(quality),
+            "*" => wildcard = Some(quality),
+            _ => {}
+        }
+    }
+
+    let brotli = brotli.unwrap_or_else(|| wildcard.unwrap_or(0.0));
+    let gzip = gzip.unwrap_or_else(|| wildcard.unwrap_or(0.0));
+    if brotli <= 0.0 && gzip <= 0.0 {
+        return None;
+    }
+    if brotli >= gzip && brotli > 0.0 {
+        Some(Encoding::Brotli)
+    } else if gzip > 0.0 {
+        Some(Encoding::Gzip)
+    } else {
+        None
+    }
+}
+
+/// Compress `bytes`, or `None` if the encoder failed.
+fn compress(bytes: &[u8], encoding: Encoding) -> Option<Vec<u8>> {
+    match encoding {
+        Encoding::Gzip => {
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+            encoder.write_all(bytes).ok()?;
+            encoder.finish().ok()
+        }
+        Encoding::Brotli => {
+            let mut compressed = Vec::new();
+            {
+                let mut encoder = brotli::CompressorWriter::new(&mut compressed, 4096, 5, 22);
+                encoder.write_all(bytes).ok()?;
+                encoder.flush().ok()?;
+            }
+            Some(compressed)
+        }
+    }
+}
+
+/// More ranges than this in one `Range` header are ignored: a client cannot
+/// make the server allocate one part per comma in an unbounded header.
+const MAX_RANGES: usize = 8;
+
+/// One byte range, or the request to ignore it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RangeRequest {
+    /// No `Range` header, or one this handler does not implement.
+    None,
+    /// One satisfiable byte range, inclusive at both ends.
+    Valid { start: usize, end: usize },
+    /// Two or more satisfiable ranges, each inclusive at both ends.
+    Multiple(Vec<(usize, usize)>),
+    /// A syntactically valid range that the file cannot satisfy.
+    Unsatisfiable,
+}
+
+/// What one `first-last` specification selects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RangeSpec {
+    Valid { start: usize, end: usize },
+    Unsatisfiable,
+    Malformed,
+}
+
+/// Parse the request's `Range` header against a file of `total` bytes.
+///
+/// A malformed header, a unit other than `bytes` and a header with more than
+/// [`MAX_RANGES`] ranges are ignored (`None`). In a multi-range header, a
+/// malformed specification ignores the whole header (a parser cannot know
+/// which parts the client meant); unsatisfiable specifications are dropped,
+/// and `416` is answered only when none is satisfiable.
+fn requested_range(headers: &HeaderMap, total: usize) -> RangeRequest {
+    let Some(value) = headers.get("range") else {
+        return RangeRequest::None;
+    };
+    let Some(ranges) = value.trim().strip_prefix("bytes=") else {
+        return RangeRequest::None;
+    };
+    let specs: Vec<&str> = ranges.split(',').map(str::trim).collect();
+    if specs.len() > MAX_RANGES {
+        return RangeRequest::None;
+    }
+    if specs.len() == 1 {
+        return match one_range(specs[0], total) {
+            RangeSpec::Valid { start, end } => RangeRequest::Valid { start, end },
+            RangeSpec::Unsatisfiable => RangeRequest::Unsatisfiable,
+            RangeSpec::Malformed => RangeRequest::None,
+        };
+    }
+
+    let mut satisfiable = Vec::new();
+    for spec in specs {
+        match one_range(spec, total) {
+            RangeSpec::Valid { start, end } => satisfiable.push((start, end)),
+            RangeSpec::Unsatisfiable => {}
+            RangeSpec::Malformed => return RangeRequest::None,
+        }
+    }
+    match satisfiable.len() {
+        0 => RangeRequest::Unsatisfiable,
+        1 => RangeRequest::Valid {
+            start: satisfiable[0].0,
+            end: satisfiable[0].1,
+        },
+        _ => RangeRequest::Multiple(satisfiable),
+    }
+}
+
+/// Parse one `first-last` specification against a file of `total` bytes.
+fn one_range(spec: &str, total: usize) -> RangeSpec {
+    if total == 0 {
+        return RangeSpec::Unsatisfiable;
+    }
+    let Some((first, last)) = spec.split_once('-') else {
+        return RangeSpec::Malformed;
+    };
+    let first = first.trim();
+    let last = last.trim();
+    if first.is_empty() && last.is_empty() {
+        return RangeSpec::Malformed;
+    }
+
+    if first.is_empty() {
+        let Ok(suffix) = last.parse::<u64>() else {
+            return RangeSpec::Malformed;
+        };
+        if suffix == 0 {
+            return RangeSpec::Unsatisfiable;
+        }
+        let take = (suffix as usize).min(total);
+        return RangeSpec::Valid {
+            start: total - take,
+            end: total - 1,
+        };
+    }
+
+    let Ok(start) = first.parse::<u64>() else {
+        return RangeSpec::Malformed;
+    };
+    if start >= total as u64 {
+        return RangeSpec::Unsatisfiable;
+    }
+    let end = if last.is_empty() {
+        total as u64 - 1
+    } else {
+        let Ok(end) = last.parse::<u64>() else {
+            return RangeSpec::Malformed;
+        };
+        if end < start {
+            return RangeSpec::Unsatisfiable;
+        }
+        end.min(total as u64 - 1)
+    };
+    RangeSpec::Valid {
+        start: start as usize,
+        end: end as usize,
+    }
+}
+
+/// Whether `If-Range` allows the `Range` header to be used.
+///
+/// An entity tag is compared exactly (strong comparison: a weak tag never
+/// matches the strong tag this server sends), and a date is compared against
+/// `last-modified`. No `If-Range` means the range is used; a stale or
+/// malformed validator means it is not, which sends `200` with the file.
+fn range_matches(headers: &HeaderMap, etag: &str, modified: Option<SystemTime>) -> bool {
+    let Some(value) = headers.get("if-range") else {
+        return true;
+    };
+    let value = value.trim();
+    if value.starts_with('"') || value.starts_with("W/") {
+        return value == etag;
+    }
+    modified
+        .map(|modified| http_date(modified) == value)
+        .unwrap_or(false)
+}
+
+/// A multipart boundary that does not occur in the file.
+///
+/// A file that contains the delimiter would break the framing, so the
+/// boundary is salted until the delimiter is absent. The bytes are already in
+/// memory, so this is a scan, not a second read. Kept separate from the body
+/// builder so the collision path is testable with a chosen hash.
+fn range_boundary(hash: u64, bytes: &[u8]) -> String {
+    let mut salt = 0u32;
+    loop {
+        let boundary = if salt == 0 {
+            format!("iron-range-{hash:016x}")
+        } else {
+            format!("iron-range-{hash:016x}-{salt}")
+        };
+        let delimiter = format!("--{boundary}");
+        if !bytes
+            .windows(delimiter.len())
+            .any(|window| window == delimiter.as_bytes())
+        {
+            return boundary;
+        }
+        salt += 1;
+    }
+}
+
+/// Build a `multipart/byteranges` body and its content type.
+fn multipart_ranges(
+    bytes: &[u8],
+    ranges: &[(usize, usize)],
+    content_type: &str,
+) -> (String, Vec<u8>) {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for (start, end) in ranges {
+        for byte in start.to_le_bytes().iter().chain(end.to_le_bytes().iter()) {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    let boundary = range_boundary(hash, bytes);
+    let mut body = Vec::new();
+    for (start, end) in ranges {
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Type: {content_type}\r\nContent-Range: bytes {start}-{end}/{}\r\n\r\n",
+                bytes.len()
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(&bytes[*start..=*end]);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    (format!("multipart/byteranges; boundary={boundary}"), body)
+}
+
+/// Append `accept-encoding` to the response's `vary` headers once.
+fn append_vary(headers: &mut HeaderMap, name: &str) {
+    let already = headers.get_all("vary").iter().any(|value| {
+        value
+            .split(',')
+            .any(|token| token.trim().eq_ignore_ascii_case(name))
+    });
+    if !already {
+        headers.append("vary", name);
+    }
+}
+
+/// A strong `ETag` for a file: its length and an FNV-1a hash of its bytes.
 ///
 /// FNV-1a is fixed by its specification, so the value does not drift between
 /// compiler versions the way `DefaultHasher` may, and it is a hash of the
 /// bytes rather than of the modification time, so a rewrite inside one
 /// filesystem timestamp still gets a new validator. It is a cache validator,
-/// not a security token: FNV is not cryptographic.
+/// not a security token: FNV is not cryptographic. The tag is strong because
+/// it names these bytes, which is what makes `If-Range` usable with it; a
+/// compressed answer carries the same tag for the decoded bytes.
 fn etag_for(bytes: &[u8]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bytes {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    format!("W/\"{:x}-{hash:x}\"", bytes.len())
+    format!("\"{:x}-{hash:x}\"", bytes.len())
 }
 
 /// Whether the request already has this version of the file.
@@ -183,33 +637,18 @@ fn without_weak_prefix(etag: &str) -> &str {
     etag.strip_prefix("W/").unwrap_or(etag)
 }
 
-/// Seconds since the Unix epoch, or `None` for a time before it.
-fn unix_seconds(time: SystemTime) -> Option<i64> {
-    time.duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|duration| duration.as_secs() as i64)
-}
-
-const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
 /// A `SystemTime` as an HTTP date, `Sun, 06 Nov 1994 08:49:37 GMT`.
 fn http_date(time: SystemTime) -> String {
-    let seconds = unix_seconds(time).unwrap_or(0);
-    let days = seconds.div_euclid(86_400);
-    let clock = seconds.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    // 1970-01-01 was a Thursday.
-    let weekday = (days + 4).rem_euclid(7) as usize;
+    let time = UtcTime::from_unix(unix_seconds(time).unwrap_or(0));
     format!(
-        "{}, {day:02} {} {year} {:02}:{:02}:{:02} GMT",
-        WEEKDAYS[weekday],
-        MONTHS[month as usize - 1],
-        clock / 3_600,
-        (clock % 3_600) / 60,
-        clock % 60
+        "{}, {:02} {} {} {:02}:{:02}:{:02} GMT",
+        time.weekday_abbrev(),
+        time.day,
+        time.month_abbrev(),
+        time.year,
+        time.hour,
+        time.minute,
+        time.second
     )
 }
 
@@ -229,47 +668,6 @@ fn http_date_seconds(value: &str) -> Option<i64> {
         return None;
     }
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second)
-}
-
-fn month_number(name: &str) -> Option<u32> {
-    MONTHS
-        .iter()
-        .position(|month| *month == name)
-        .map(|index| index as u32 + 1)
-}
-
-/// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = if year >= 0 { year } else { year - 399 } / 400;
-    let year_of_era = year - era * 400;
-    let month_position = i64::from(if month > 2 { month - 3 } else { month + 9 });
-    let day_of_year = (153 * month_position + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// The civil date for a number of days since 1970-01-01, the inverse above.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let shifted = days + 719_468;
-    let era = if shifted >= 0 {
-        shifted
-    } else {
-        shifted - 146_096
-    } / 146_097;
-    let day_of_era = (shifted - era * 146_097) as u32;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let year = i64::from(year_of_era) + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_position = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_position + 2) / 5 + 1;
-    let month = if month_position < 10 {
-        month_position + 3
-    } else {
-        month_position - 9
-    };
-    (year + i64::from(month <= 2), month, day)
 }
 
 /// A best-effort content type for a static file.
@@ -309,7 +707,7 @@ pub fn error_response(error: &Error, format: Format, show_details: bool) -> Resp
         Format::Json => {
             let body = serde_json::json!({
                 "error": error.kind(),
-                "message": if show_details || status.is_client_error() {
+                "message": if show_details {
                     error.message().to_string()
                 } else {
                     "Something went wrong".to_string()
@@ -322,6 +720,28 @@ pub fn error_response(error: &Error, format: Format, show_details: bool) -> Resp
         }
         Format::Html => {
             Response::html(error_page_html(error, status, show_details)).with_status(status)
+        }
+        Format::Xml => {
+            let message = if show_details {
+                error.message()
+            } else {
+                "Something went wrong"
+            };
+            let body = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><error><status>{}</status><kind>{}</kind><message>{}</message></error>",
+                status.code(),
+                escape_html(error.kind()),
+                escape_html(message)
+            );
+            Response::xml(body).with_status(status)
+        }
+        Format::Text => {
+            let message = if show_details {
+                error.message()
+            } else {
+                "Something went wrong"
+            };
+            Response::text(message).with_status(status)
         }
     }
 }
@@ -351,8 +771,6 @@ fn error_page_html(error: &Error, status: Status, show_details: bool) -> String 
             escape_html(error.kind()),
             escape_html(error.message())
         )
-    } else if status.is_client_error() {
-        format!("<p class=\"detail\">{}</p>", escape_html(error.message()))
     } else {
         String::new()
     };
@@ -413,14 +831,36 @@ pub fn fallback_with(
     format: Format,
     request_headers: &HeaderMap,
 ) -> Response {
+    fallback_with_details(public, method, path, format, request_headers, false)
+}
+
+/// [`fallback_with`], with `show_details` deciding whether the 404 page
+/// names the request that missed.
+///
+/// An application passes `Config::show_exceptions`, so a production 404 does
+/// not echo the path or the table a missing record named.
+pub fn fallback_with_details(
+    public: &Path,
+    method: Method,
+    path: &str,
+    format: Format,
+    request_headers: &HeaderMap,
+    show_details: bool,
+) -> Response {
     if matches!(method, Method::Get | Method::Head) {
         if let Some(response) = serve_public_with(public, method, request_headers, path) {
             return response;
         }
     }
     let error = Error::not_found(format!("No route matches {method} {path}"));
-    let mut response = error_response(&error, format, false);
+    let mut response = error_response(&error, format, show_details);
     if method == Method::Head {
+        // HEAD answers with the GET headers. The error page is buffered, so
+        // record its length before dropping the body; otherwise a HEAD 404
+        // would advertise `content-length: 0` while GET sends the page.
+        response
+            .headers
+            .insert("content-length", response.body.len().to_string());
         response.body.clear();
     }
     response
@@ -434,6 +874,8 @@ pub async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read as _;
+    use std::time::UNIX_EPOCH;
 
     #[test]
     fn mime_types_cover_the_common_assets() {
@@ -453,6 +895,16 @@ mod tests {
         assert_eq!(public.status, Status::INTERNAL_SERVER_ERROR);
         assert!(!public.body_string().contains("database exploded"));
 
+        // A client error is not a licence to disclose details in production:
+        // a missing record's message names the table and the id.
+        let missing = error_response(
+            &Error::not_found("Couldn't find Post with 'id'=1"),
+            Format::Html,
+            false,
+        );
+        assert_eq!(missing.status, Status::NOT_FOUND);
+        assert!(!missing.body_string().contains("Post with 'id'"));
+
         let shown = error_response(&error, Format::Html, true);
         assert!(shown.body_string().contains("database exploded"));
     }
@@ -469,6 +921,54 @@ mod tests {
         assert_eq!(body["status"], 404);
         assert_eq!(body["error"], "not_found");
         assert_eq!(body["message"], "Couldn't find Post with 'id'=1");
+    }
+
+    #[test]
+    fn xml_errors_are_structured_and_escaped() {
+        let error = Error::not_found("Couldn't find <Post> with 'id'=1 & 2");
+        let response = error_response(&error, Format::Xml, true);
+        assert_eq!(
+            response.content_type(),
+            Some("application/xml; charset=utf-8")
+        );
+        let body = response.body_string();
+        assert!(body.starts_with("<?xml version=\"1.0\""));
+        assert!(body.contains("<status>404</status>"));
+        assert!(body.contains("<kind>not_found</kind>"));
+        assert!(body.contains("Couldn&#39;t find &lt;Post&gt; with &#39;id&#39;=1 &amp; 2"));
+
+        let hidden = error_response(&Error::internal("secret detail"), Format::Xml, false);
+        assert!(!hidden.body_string().contains("secret detail"));
+        assert!(hidden.body_string().contains("Something went wrong"));
+    }
+
+    #[test]
+    fn text_errors_are_plain_text() {
+        let response = error_response(&Error::not_found("no such post"), Format::Text, true);
+        assert_eq!(response.status, Status::NOT_FOUND);
+        assert_eq!(response.content_type(), Some("text/plain; charset=utf-8"));
+        assert_eq!(response.body_string(), "no such post");
+
+        let hidden = error_response(&Error::internal("secret detail"), Format::Text, false);
+        assert_eq!(hidden.body_string(), "Something went wrong");
+    }
+
+    #[tokio::test]
+    async fn a_streamed_response_yields_its_chunks_in_order() {
+        let chunks = futures_util::stream::iter(vec![
+            Ok(b"one".to_vec()),
+            Ok(b"two".to_vec()),
+            Ok(b"three".to_vec()),
+        ]);
+        let response = Response::stream(chunks).with_header("content-type", "text/plain");
+        let axum_response = to_response(response);
+        assert_eq!(axum_response.headers()["content-type"], "text/plain");
+        assert!(axum_response.headers().get("content-length").is_none());
+
+        let body = axum::body::to_bytes(axum_response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"onetwothree");
     }
 
     #[test]
@@ -496,6 +996,14 @@ mod tests {
 
         let json = fallback(Path::new("no-such-dir"), Method::Get, "/nope", Format::Json);
         assert_eq!(json.content_type(), Some("application/json; charset=utf-8"));
+
+        let xml = fallback(Path::new("no-such-dir"), Method::Get, "/nope", Format::Xml);
+        assert_eq!(xml.status, Status::NOT_FOUND);
+        assert_eq!(xml.content_type(), Some("application/xml; charset=utf-8"));
+
+        let text = fallback(Path::new("no-such-dir"), Method::Get, "/nope", Format::Text);
+        assert_eq!(text.status, Status::NOT_FOUND);
+        assert_eq!(text.content_type(), Some("text/plain; charset=utf-8"));
     }
 
     #[test]
@@ -538,7 +1046,7 @@ mod tests {
         let fresh = serve_public(&root, "/app.css").unwrap();
         let etag = fresh.headers.get("etag").unwrap().to_string();
         let last_modified = fresh.headers.get("last-modified").unwrap().to_string();
-        assert!(etag.starts_with("W/\""));
+        assert!(etag.starts_with('"'));
         assert!(last_modified.ends_with(" GMT"));
 
         let mut headers = HeaderMap::new();
@@ -639,5 +1147,471 @@ mod tests {
         assert_eq!(response.status, Status::NOT_FOUND);
         assert_eq!(response.content_type(), Some("text/html; charset=utf-8"));
         assert!(response.body.is_empty());
+    }
+
+    /// A compressible file well over the compression threshold.
+    fn large_file() -> String {
+        "abcdefghij".repeat(400)
+    }
+
+    fn write_large(root: &Path) -> String {
+        let body = large_file();
+        std::fs::write(root.join("app.css"), &body).unwrap();
+        body
+    }
+
+    fn accepting(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("accept-encoding", value);
+        headers
+    }
+
+    fn decoding(encoding: &str, body: &[u8]) -> Vec<u8> {
+        let mut decoded = Vec::new();
+        match encoding {
+            "gzip" => {
+                flate2::read::GzDecoder::new(body)
+                    .read_to_end(&mut decoded)
+                    .unwrap();
+            }
+            "br" => {
+                brotli::Decompressor::new(body, 4096)
+                    .read_to_end(&mut decoded)
+                    .unwrap();
+            }
+            other => panic!("unexpected encoding {other}"),
+        }
+        decoded
+    }
+
+    fn has_vary(response: &Response, token: &str) -> bool {
+        response.headers.get_all("vary").iter().any(|value| {
+            value
+                .split(',')
+                .any(|part| part.trim().eq_ignore_ascii_case(token))
+        })
+    }
+
+    #[test]
+    fn gzip_compresses_a_large_static_file() {
+        let root = public_root();
+        let body = write_large(&root);
+        let headers = accepting("gzip");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.headers.get("content-encoding"), Some("gzip"));
+        assert_eq!(response.content_type(), Some("text/css; charset=utf-8"));
+        assert_eq!(decoding("gzip", &response.body), body.as_bytes());
+        assert_eq!(
+            response.headers.get("content-length"),
+            Some(response.body.len().to_string().as_str())
+        );
+        assert!(has_vary(&response, "accept-encoding"));
+        assert!(response.headers.get("etag").unwrap().starts_with('"'));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn brotli_is_preferred_when_both_are_accepted() {
+        let root = public_root();
+        let body = write_large(&root);
+        let headers = accepting("gzip, br");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.headers.get("content-encoding"), Some("br"));
+        assert_eq!(decoding("br", &response.body), body.as_bytes());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn quality_values_choose_the_encoding() {
+        let root = public_root();
+        let body = write_large(&root);
+        let headers = accepting("br;q=0.5, gzip;q=1");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.headers.get("content-encoding"), Some("gzip"));
+        assert_eq!(decoding("gzip", &response.body), body.as_bytes());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_zero_quality_refuses_an_encoding() {
+        let root = public_root();
+        let body = write_large(&root);
+
+        // A named zero beats the wildcard, so this accepts gzip only.
+        let headers = accepting("br;q=0, *;q=1");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.headers.get("content-encoding"), Some("gzip"));
+        assert_eq!(decoding("gzip", &response.body), body.as_bytes());
+
+        let headers = accepting("gzip;q=0, br;q=0");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert!(response.headers.get("content-encoding").is_none());
+        assert_eq!(response.body_string(), body);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn small_files_and_unknown_encodings_are_not_compressed() {
+        let root = public_root();
+        std::fs::write(root.join("app.css"), "body{}").unwrap();
+
+        let headers = accepting("gzip, br");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert!(response.headers.get("content-encoding").is_none());
+        assert_eq!(response.body_string(), "body{}");
+
+        let body = write_large(&root);
+        let headers = accepting("deflate");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert!(response.headers.get("content-encoding").is_none());
+        assert_eq!(response.body_string(), body);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_304_ignores_accept_encoding() {
+        let root = public_root();
+        write_large(&root);
+        let fresh = serve_public(&root, "/app.css").unwrap();
+        let etag = fresh.headers.get("etag").unwrap().to_string();
+
+        let mut headers = accepting("gzip, br");
+        headers.insert("if-none-match", etag.clone());
+        let cached = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(cached.status, Status::NOT_MODIFIED);
+        assert_eq!(cached.headers.get("etag"), Some(etag.as_str()));
+        assert!(cached.headers.get("content-encoding").is_none());
+        assert!(cached.headers.get("content-type").is_none());
+        assert!(cached.body.is_empty());
+        assert!(has_vary(&cached, "accept-encoding"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_range_returns_exactly_the_requested_bytes() {
+        let root = public_root();
+        let body = write_large(&root);
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=10-19");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.status, Status::PARTIAL_CONTENT);
+        assert_eq!(response.body, body.as_bytes()[10..=19].to_vec());
+        assert_eq!(
+            response.headers.get("content-range"),
+            Some(format!("bytes 10-19/{}", body.len()).as_str())
+        );
+        assert_eq!(response.headers.get("accept-ranges"), Some("bytes"));
+        assert_eq!(response.content_type(), Some("text/css; charset=utf-8"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn suffix_and_open_ranges_are_accepted() {
+        let root = public_root();
+        let body = write_large(&root);
+
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=-10");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.status, Status::PARTIAL_CONTENT);
+        assert_eq!(response.body, body.as_bytes()[body.len() - 10..].to_vec());
+
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=100-");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.body, body.as_bytes()[100..].to_vec());
+
+        // A suffix longer than the file is the whole file.
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=-999999");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.body, body.as_bytes());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_unsatisfiable_range_answers_416() {
+        let root = public_root();
+        let body = write_large(&root);
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=999999-");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.status.code(), 416);
+        assert!(response.body.is_empty());
+        assert_eq!(
+            response.headers.get("content-range"),
+            Some(format!("bytes */{}", body.len()).as_str())
+        );
+        assert!(response.headers.get("content-type").is_none());
+
+        // A range whose last byte precedes its first selects nothing.
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=9-3");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.status.code(), 416);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn malformed_ranges_send_the_whole_file() {
+        let root = public_root();
+        let body = write_large(&root);
+        for range in ["items=0-1", "bytes=abc", "bytes=0-1,zz"] {
+            let mut headers = HeaderMap::new();
+            headers.insert("range", range);
+            let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+            assert_eq!(response.status, Status::OK, "range {range}");
+            assert_eq!(response.body, body.as_bytes(), "range {range}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn multiple_ranges_are_multipart_byteranges() {
+        let root = public_root();
+        let body = write_large(&root);
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=0-3,10-13,20-24");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.status, Status::PARTIAL_CONTENT);
+        let content_type = response.headers.get("content-type").unwrap();
+        let boundary = content_type
+            .strip_prefix("multipart/byteranges; boundary=")
+            .expect("a multipart answer names its boundary");
+        assert!(
+            response.headers.get("content-range").is_none(),
+            "the parts carry content-range, not the whole body"
+        );
+
+        let bytes = body.as_bytes();
+        let text = String::from_utf8(response.body.clone()).unwrap();
+        for (start, end) in [(0usize, 3usize), (10, 13), (20, 24)] {
+            let part = format!(
+                "--{boundary}\r\nContent-Type: text/css; charset=utf-8\r\nContent-Range: bytes {start}-{end}/{}\r\n\r\n{}",
+                bytes.len(),
+                std::str::from_utf8(&bytes[start..=end]).unwrap()
+            );
+            assert!(text.contains(&part), "part {start}-{end} in {text}");
+        }
+        assert!(text.ends_with(&format!("--{boundary}--\r\n")));
+        let length = response.body.len().to_string();
+        assert_eq!(
+            response.headers.get("content-length"),
+            Some(length.as_str())
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn if_range_applies_to_multiple_ranges() {
+        let root = public_root();
+        let body = write_large(&root);
+        let etag = serve_public(&root, "/app.css")
+            .unwrap()
+            .headers
+            .get("etag")
+            .unwrap()
+            .to_string();
+
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=0-3,10-13");
+        headers.insert("if-range", etag.as_str());
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.status, Status::PARTIAL_CONTENT);
+
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=0-3,10-13");
+        headers.insert("if-range", "\"stale\"");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.body, body.as_bytes());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_range_boundary_is_salted_when_the_file_contains_it() {
+        let payload =
+            b"prefix --iron-range-0000000000000001 and --iron-range-0000000000000001-1 suffix";
+        let boundary = range_boundary(1, payload);
+
+        assert_eq!(boundary, "iron-range-0000000000000001-2");
+        let delimiter = format!("--{boundary}");
+        assert!(!payload
+            .windows(delimiter.len())
+            .any(|window| window == delimiter.as_bytes()));
+    }
+
+    #[test]
+    fn a_range_header_past_the_cap_is_ignored() {
+        let root = public_root();
+        let body = write_large(&root);
+        let mut range = String::from("bytes=");
+        for index in 0..=MAX_RANGES {
+            if index > 0 {
+                range.push(',');
+            }
+            range.push_str(&format!("{}-{}", index * 2, index * 2 + 1));
+        }
+        let mut headers = HeaderMap::new();
+        headers.insert("range", range.as_str());
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.body, body.as_bytes());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn if_range_accepts_a_matching_etag_or_date_and_refuses_a_stale_one() {
+        let root = public_root();
+        let body = write_large(&root);
+        let fresh = serve_public(&root, "/app.css").unwrap();
+        let etag = fresh.headers.get("etag").unwrap().to_string();
+        let last_modified = fresh.headers.get("last-modified").unwrap().to_string();
+
+        for validator in [etag.clone(), last_modified.clone()] {
+            let mut headers = HeaderMap::new();
+            headers.insert("range", "bytes=0-3");
+            headers.insert("if-range", validator.as_str());
+            let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+            assert_eq!(response.status, Status::PARTIAL_CONTENT, "{validator}");
+            assert_eq!(response.body, body.as_bytes()[..4].to_vec());
+        }
+
+        for validator in ["\"stale\"", "Sun, 06 Nov 1994 08:49:37 GMT"] {
+            let mut headers = HeaderMap::new();
+            headers.insert("range", "bytes=0-3");
+            headers.insert("if-range", validator);
+            let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+            assert_eq!(response.status, Status::OK, "{validator}");
+            assert_eq!(response.body, body.as_bytes(), "{validator}");
+        }
+
+        // Strong comparison: the weak form of the same tag does not match.
+        let weak = format!("W/{etag}");
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=0-3");
+        headers.insert("if-range", weak.as_str());
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.body, body.as_bytes());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn head_with_a_range_keeps_206_and_drops_the_body() {
+        let root = public_root();
+        let body = write_large(&root);
+        let mut headers = HeaderMap::new();
+        headers.insert("range", "bytes=0-9");
+        let response = serve_public_with(&root, Method::Head, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.status, Status::PARTIAL_CONTENT);
+        assert_eq!(
+            response.headers.get("content-range"),
+            Some(format!("bytes 0-9/{}", body.len()).as_str())
+        );
+        assert!(response.body.is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_compressed_range_decodes_to_the_same_slice() {
+        let root = public_root();
+        let body = write_large(&root);
+        let mut headers = accepting("gzip");
+        headers.insert("range", "bytes=0-499");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+
+        assert_eq!(response.status, Status::PARTIAL_CONTENT);
+        assert_eq!(response.headers.get("content-encoding"), Some("gzip"));
+        assert_eq!(decoding("gzip", &response.body), body.as_bytes()[..500]);
+        assert_eq!(
+            response.headers.get("content-range"),
+            Some(format!("bytes 0-499/{}", body.len()).as_str())
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_conditional_get_wins_over_a_range() {
+        let root = public_root();
+        write_large(&root);
+        let fresh = serve_public(&root, "/app.css").unwrap();
+        let etag = fresh.headers.get("etag").unwrap().to_string();
+
+        let mut headers = HeaderMap::new();
+        headers.insert("if-none-match", etag.clone());
+        headers.insert("range", "bytes=0-9");
+        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        assert_eq!(response.status, Status::NOT_MODIFIED);
+        assert_eq!(response.headers.get("etag"), Some(etag.as_str()));
+        assert!(response.body.is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn a_caller_can_lower_the_body_cap() {
+        fn request(bytes: usize) -> AxumRequest {
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/")
+                .body(Body::from(vec![b'x'; bytes]))
+                .unwrap()
+        }
+
+        let params = HashMap::new();
+        let at = to_request_with_limit(request(8), &params, 8).await.unwrap();
+        assert_eq!(at.body.len(), 8);
+
+        let over = to_request_with_limit(request(9), &params, 8)
+            .await
+            .unwrap_err();
+        assert_eq!(over.status(), Status::PAYLOAD_TOO_LARGE);
+        assert_eq!(over.kind(), "payload_too_large");
+
+        // `to_request` keeps the public eight mebibyte default.
+        let defaulted = to_request(request(9), &params).await.unwrap();
+        assert_eq!(defaulted.body.len(), 9);
+    }
+
+    #[tokio::test]
+    async fn an_over_cap_body_stops_at_the_first_extra_chunk() {
+        use futures_util::StreamExt as _;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let pulled = Arc::new(AtomicUsize::new(0));
+        let counter = pulled.clone();
+        let chunks = futures_util::stream::iter(vec![
+            Ok::<_, std::io::Error>(axum::body::Bytes::from(vec![b'x'; 5])),
+            Ok(axum::body::Bytes::from(vec![b'x'; 5])),
+            Ok(axum::body::Bytes::from(vec![b'x'; 5])),
+        ])
+        .inspect(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        let request = AxumRequest::builder()
+            .method("POST")
+            .uri("/")
+            .body(Body::from_stream(chunks))
+            .unwrap();
+
+        let error = to_request_with_limit(request, &HashMap::new(), 8)
+            .await
+            .unwrap_err();
+        assert_eq!(error.status(), Status::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            pulled.load(Ordering::SeqCst),
+            2,
+            "the third chunk was never pulled"
+        );
     }
 }

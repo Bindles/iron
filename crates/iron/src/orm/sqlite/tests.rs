@@ -2,7 +2,7 @@
 //! in-memory adapter on the same query script.
 
 use super::*;
-use crate::orm::adapter::{Column, ColumnType, Direction, Order, Where, WhereOp};
+use crate::orm::adapter::{Column, ColumnType, Direction, Index, Join, Order, Where, WhereOp};
 use crate::orm::memory::MemoryAdapter;
 use crate::orm::testing::{row, schema};
 use serde_json::json;
@@ -377,6 +377,133 @@ async fn exercise(adapter: &dyn Adapter) -> Vec<String> {
             post.get("views").unwrap()
         ));
     }
+
+    let either = Query {
+        wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
+        or_groups: vec![vec![Where::new("views", WhereOp::Lt, json!(2))]],
+        orders: vec![Order {
+            column: "id".to_string(),
+            direction: Direction::Asc,
+        }],
+        ..Query::new()
+    };
+    let either_titles: Vec<String> = adapter
+        .select("posts", &either)
+        .await
+        .unwrap()
+        .iter()
+        .map(|post| post.get("title").unwrap().as_str().unwrap().to_string())
+        .collect();
+    lines.push(format!("or {either_titles:?}"));
+
+    let mut comments = TableSchema::new("comments");
+    for (name, kind, primary_key) in [
+        ("id", ColumnType::BigInt, true),
+        ("post_id", ColumnType::BigInt, false),
+        ("body", ColumnType::Text, false),
+        // A column named like the parent's, to prove joined conditions are
+        // qualified rather than left ambiguous.
+        ("title", ColumnType::Text, false),
+    ] {
+        comments.push(Column {
+            name: name.to_string(),
+            kind,
+            nullable: false,
+            primary_key,
+            limit: None,
+        });
+    }
+    adapter.ensure_table(&comments).await.unwrap();
+    for (post_id, body) in [(1, "one"), (1, "two"), (2, "three")] {
+        adapter
+            .insert(
+                "comments",
+                row(&[
+                    ("post_id", json!(post_id)),
+                    ("body", json!(body)),
+                    ("title", json!("comment")),
+                ]),
+            )
+            .await
+            .unwrap();
+    }
+    let joined = Query {
+        joins: vec![Join::new("comments", "id", "post_id")],
+        orders: vec![Order {
+            column: "id".to_string(),
+            direction: Direction::Asc,
+        }],
+        ..Query::new()
+    };
+    lines.push(format!(
+        "joined {} {}",
+        adapter.select("posts", &joined).await.unwrap().len(),
+        adapter.count("posts", &joined).await.unwrap()
+    ));
+    // `title` exists on both tables; the parent's value decides the filter.
+    let ambiguous = Query {
+        wheres: vec![Where::new("title", WhereOp::Eq, json!("Rust"))],
+        joins: vec![Join::new("comments", "id", "post_id")],
+        ..Query::new()
+    };
+    lines.push(format!(
+        "ambiguous {}",
+        adapter.select("posts", &ambiguous).await.unwrap().len()
+    ));
+    let missing = Query {
+        joins: vec![Join::new("missing", "id", "post_id")],
+        ..Query::new()
+    };
+    lines.push(format!(
+        "missing join error {}",
+        adapter.select("posts", &missing).await.is_err()
+    ));
+    // A missing parent table is empty, not an error, even with a join.
+    lines.push(format!(
+        "missing parent {}",
+        adapter.select("nowhere", &joined).await.unwrap().len()
+    ));
+    let unknown = Query {
+        joins: vec![Join::new("comments", "id", "nope")],
+        ..Query::new()
+    };
+    lines.push(format!(
+        "unknown join column error {}",
+        adapter.select("posts", &unknown).await.is_err()
+    ));
+    let joined_like = Query {
+        wheres: vec![Where::new("title", WhereOp::Like, json!("%u%"))],
+        joins: vec![Join::new("comments", "id", "post_id")],
+        ..Query::new()
+    };
+    lines.push(format!(
+        "joined like {}",
+        adapter.select("posts", &joined_like).await.unwrap().len()
+    ));
+    let joined_not_in = Query {
+        wheres: vec![Where::new("title", WhereOp::NotIn, json!(["Rails"]))],
+        joins: vec![Join::new("comments", "id", "post_id")],
+        ..Query::new()
+    };
+    lines.push(format!(
+        "joined not in {}",
+        adapter.select("posts", &joined_not_in).await.unwrap().len()
+    ));
+
+    let index = Index {
+        name: "index_posts_on_title".to_string(),
+        columns: vec!["title".to_string()],
+        unique: true,
+    };
+    adapter.create_index("posts", &index).await.unwrap();
+    lines.push(format!(
+        "indexes {:?}",
+        adapter.indexes("posts").await.unwrap()
+    ));
+    let duplicate = adapter
+        .insert("posts", row(&[("title", json!("Rust"))]))
+        .await;
+    lines.push(format!("duplicate rejected {}", duplicate.is_err()));
 
     let published = Query {
         wheres: vec![

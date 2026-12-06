@@ -81,34 +81,42 @@ impl Session {
         self.created
     }
 
+    /// Whether [`Session::destroy`] has marked this session for deletion.
     pub fn is_destroyed(&self) -> bool {
         self.destroyed
     }
 
+    /// The value stored under `key`, if any.
     pub fn get(&self, key: &str) -> Option<&str> {
         self.data.get(key).map(|value| value.as_str())
     }
 
+    /// Store a string value under `key`.
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
         self.data.insert(key.into(), value.into());
     }
 
+    /// Remove `key`, returning its value.
     pub fn remove(&mut self, key: &str) -> Option<String> {
         self.data.remove(key)
     }
 
+    /// Remove every value from the session.
     pub fn clear(&mut self) {
         self.data.clear();
     }
 
+    /// Whether `key` has a value.
     pub fn contains(&self, key: &str) -> bool {
         self.data.contains_key(key)
     }
 
+    /// The flash messages attached to this session.
     pub fn flash(&self) -> &Flash {
         &self.flash
     }
 
+    /// The flash messages, mutably.
     pub fn flash_mut(&mut self) -> &mut Flash {
         &mut self.flash
     }
@@ -132,6 +140,7 @@ impl Session {
         self.data.clear();
     }
 
+    /// The session's values as a JSON object, for diagnostics.
     pub fn to_json(&self) -> Json {
         let mut object = JsonMap::new();
         for (key, value) in &self.data {
@@ -160,6 +169,7 @@ pub struct SessionStore {
 }
 
 impl SessionStore {
+    /// A store whose cookie is `cookie_name` and whose idle timeout is `max_age` seconds.
     pub fn new(cookie_name: impl Into<String>, max_age: i64) -> SessionStore {
         SessionStore {
             cookie_name: cookie_name.into(),
@@ -195,6 +205,7 @@ impl SessionStore {
             .secure(config.secure_session_cookie)
     }
 
+    /// The session cookie's name.
     pub fn cookie_name(&self) -> &str {
         &self.cookie_name
     }
@@ -204,6 +215,7 @@ impl SessionStore {
         self.lock().len()
     }
 
+    /// Whether the store holds no live session.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

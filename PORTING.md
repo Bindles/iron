@@ -66,12 +66,9 @@ integrated tree, and `rust-anything prove .` proved 4 of 4 stages.
   `examples/blog/tests/blog.rs` — `form_tag`, `text_field`, `text_area`,
   `label`, `select`, `check_box`, `hidden_field`, `submit`, `number_to_currency`.
   The blog's form is rewritten with them, so the end-to-end suite is the proof.
-  Landed as `form_tag`/`form_end` rather than a `form_with` block: the view
-  engine cannot pass a block parameter to a helper yet, so the fields are
-  separate calls. `form_with` with `do |form|` is not supported yet — the
-  engine has no helper block parameters, so it is the follow-up card V5, not
-  something V2 delivered. Two divergences are recorded rather than papered
-  over:
+  Landed first as `form_tag`/`form_end`; `form_with do |form|` arrived with
+  wave D's V5 once the engine had one owner of the capture state. Two
+  divergences are recorded rather than papered over:
   `check_box` sends no Rails hidden `"0"` companion (a repeated scalar key
   reads as `Many` here, so the pair would not mean unchecked), and
   `form_tag` refuses a method it does not know instead of tunnelling it into
@@ -123,49 +120,150 @@ integrated tree, and `rust-anything prove .` proved 4 of 4 stages.
   the generated-project compile test, and the rollback by the library's own
   `Migrator::rollback` tests).
 
-### Backlog — the remaining cards
+### Wave C — changes and direct writes (done, 427 tests green)
 
-Not started, in rough order of how much their absence is felt:
+- **A7 · Dirty tracking** (1) · `orm/dirty.rs`, `orm/tests/dirty.rs` —
+  `Tracked<M>` keeps the row a model was loaded from and diffs against it:
+  `changed()`, `is_changed()` (`changed?`), `changes()`, `saved_changes()`,
+  direct `update_columns` without callbacks or timestamps (a named divergence:
+  the written columns are recorded in `saved_changes`, where Rails leaves it
+  untouched), and `reload` with `Reload::DiscardChanges` /
+  `Reload::KeepChanges`. Tests: load then mutate, save and saved changes, both
+  reload policies on both adapters, direct updates skipping a callback and a
+  timestamp, an adapter-assigned id, and a rejected local id change.
+  Landed as a wrapper rather than model methods: Rust fields are written
+  directly, so a bare struct has no setter to hook; the baseline is explicit
+  at the call site, and the change names map `changed?` → `is_changed()`.
+  An insert's `saved_changes` reports only the timestamps the write added,
+  not the initial fields or the adapter-assigned id; Rails reports those too,
+  and that second difference is deliberate as well.
 
-- **A6 · Adapters: Postgres, MySQL** (1) — needs a live server to verify; the
-  `Adapter` seam and its two-adapter contract test are the shape to copy. Until
-  then the README states the omission.
-- **A7 · Dirty tracking** (1) — `changed?`, `changed`, `saved_changes`,
-  `update_columns`, `reload` keeping or dropping local changes explicitly.
-- **A8 · Nested attributes** (1) — `accepts_nested_attributes_for` for
-  `has_many`, with rejection of blank rows.
-- **A9 · Association conditions** (1) — `where` on `has_many` and eager loading
-  of a `through` association for many parents.
-- **C2 · More formats and streaming** (2) — `respond_to` beyond HTML/JSON, and
-  a body that is streamed rather than buffered.
-- **C3 · `around_action`, `skip_before_action`** (2) — the remaining filter
-  shapes.
-- **R2 · Router extras** (2) — `shallow` nesting, constraints, defaults,
-  wildcard segments.
-- **V3 · Asset pipeline** (3) — `asset_path`, fingerprinting, include tags.
-- **V4 · i18n** (3) — `t()` with per-locale plural rules.
-- **V5 · Helper blocks and `form_with`** (3) · `view/engine.rs` — split the
-  engine into a parser, a renderer and one owner of the capture state (two
-  thread-locals whose correctness depends on render nesting order are the
-  reason helper blocks were not added), then pass a block to a helper and
-  give the form builder a `do |form|` shape (`form.text_field(...)`).
-  Migrate the blog's form and keep the current blockless helpers working.
-- **S3 · Compression and ranges** (4) — gzip/br, `Range` for static files.
-- **S4 · Request limits and timeouts** (4) — body size caps, slow-client
-  timeouts.
-- **T2 · A console** (5) — `rails console` equivalent: a REPL with the app's
-  environment loaded.
+### Wave D — layer 5 and the remaining display gaps (done, 594 tests green)
+
+The fifteen cards below landed in three fan-out waves and one orchestrator
+turn, then were integrated here (module declarations, re-exports, prelude,
+README and PORTING counts) before the gate ran: 594 tests pass, the prover
+still proves 4 of 4 stages, and `fmt`/`clippy` are clean. The count is wave
+D's own; later waves raised it, and wave E's heading records the current one.
+
+- **A8 · Nested attributes** (1) · `orm/nested.rs`, `orm/tests/nested.rs` —
+  `accepts_nested_attributes_for` for `has_many`, with blank-row rejection,
+  id-based merging and a transactional rollback. Eight tests, on memory and
+  SQLite.
+- **A9 · Association conditions** (1) · `orm/associations.rs` —
+  `has_many_where`/`has_many_where_eq` and `preload_through`, two queries
+  for any number of parents. Seven tests.
+- **C2 · More formats and streaming** (2) · `controller.rs`, `http.rs` —
+  XML and text formats, `respond_to`, `render_xml`/`render_text`, and a body
+  that is streamed through a `Response` seam rather than buffered.
+- **C3 · `around_action`, `skip_before_action`** (2) · `controller.rs` —
+  around and skip filter shapes, with the action running exactly once.
+- **R2 · Router extras** (2) · `router.rs`, `application.rs` — `shallow`
+  nesting, `constrain` (`Integer`, `Uuid`, `Slug`), `get_with_defaults`,
+  `resources_with_defaults` and wildcard segments.
+- **V3 · Asset pipeline** (3) · `view/assets.rs`, `view/helpers.rs` —
+  `asset_path`, fingerprinting, a manifest and include tags.
+- **V4 · i18n** (3) · `view/i18n.rs`, `view/engine.rs` — `t()` with plural
+  rules for five locales, a render-context locale and thread-local context.
+- **V5 · Helper blocks and `form_with`** (3) · `view/engine.rs`,
+  `view/form.rs`, `examples/blog` — one owner of the capture state, generic
+  helper blocks, and `form_with do |form|`; the blog form is migrated and
+  keeps the blockless helpers working.
+- **S3 · Compression and ranges** (4) · `server.rs` — gzip/br negotiation,
+  single ranges, `206`/`416` and `vary`.
+- **S4 · Request limits and timeouts** (4) · `config.rs`, `server.rs`,
+  `error.rs` — body cap (`413`) and whole-request deadline (`408`), with
+  environment variables and tests.
+- **T2 · A console** (5) · `iron-cli/src/{cli,main,project,templates,generators}.rs`
+  — `iron console`, a typed command set (`routes`, `migrate`, `db`, `help`),
+  not a Rust REPL; 59 CLI tests.
 - **M1 · ActionMailer** (5, new crate `iron-mail`) — mailers, templates,
-  delivery through an SMTP or captured transport, and a test delivery mode.
+  SMTP and captured test delivery; 15 tests, one against a fake SMTP server.
 - **J1 · ActiveJob** (5, new crate `iron-jobs`) — jobs, queues, adapters,
-  retries, and an inline test adapter.
+  retries and an inline test adapter; 12 tests.
 - **K1 · ActionCable** (5, new crate `iron-cable`) — channels over
-  WebSockets, subscriptions, broadcasting.
+  WebSockets, subscriptions and broadcasts; 14 tests, including a real
+  WebSocket client.
 - **G1 · ActiveStorage** (5, new crate `iron-storage`) — uploads, disk and
-  memory services, variants.
+  memory services, variants; 9 tests.
+
+### Wave E — stage 1 (done, 625 tests green)
+
+Nine cards, all in-process and all proven on memory, JSON file and SQLite.
+The four groups of work are described here; the plan's stage 1 list is the
+card-by-card record.
+
+- **A10 · `belongs_to` preloading** (1) · `orm/associations.rs`,
+  `orm/tests/associations.rs` — `Database::preload_belongs_to`, one query
+  for every parent of any number of children, keyed by parent id. A stale
+  foreign key is left out, which is Rails' `nil`. Tests: a counting adapter
+  proves one query for three children, one query for duplicates and a stale
+  id, and no query for no ids; the same answers are proven on SQLite and the
+  JSON-file adapter.
+- **The query builder's missing clauses** (1) · `orm/query.rs`,
+  `orm/adapter.rs`, `orm/memory.rs`, `orm/sqlite/{sql,rows}.rs` — `or`
+  (OR-ed groups, with an unrestricted side matching everything),
+  `joins::<Other>(left, right)` as an EXISTS-style presence filter that does
+  not duplicate parents, `find_or_create_by` with the miss-and-insert race
+  named, and `group_by`/`having`/`counts`, which is the one execution point
+  that reads a grouping. SQLite answers `or` and `joins` in SQL with
+  `DISTINCT`; memory and file filter in Rust. `delete_all` refuses a joined
+  query rather than guessing which table it meant.
+- **Schema changes** (1) · `orm/migrations.rs`, `orm/sqlite/schema.rs` —
+  `change_column`/`change_column_with_limit` through the same rebuild as
+  `remove_column`, keeping the other columns, values and nullability, and
+  `add_index`/`add_unique_index`/`add_named_index` with Rails' generated
+  names. Every adapter records the index and enforces `unique` (nulls stay
+  distinct, as in SQL); SQLite creates a real index. A rebuild puts declared
+  indexes back afterwards instead of dropping them.
+- **Eager loading's last two shapes** (1) · `orm/associations.rs` —
+  `preload_through_where` (Rails' `has_many :tags, -> { where(...) },
+  through:`) ANDs conditions onto the target query; `preload_nested` is
+  `includes(comments: :replies)` for a plain `has_many`, two queries and each
+  child paired with its own grandchildren.
+
+The stage's exit test, `stage_one_operations_agree_on_every_adapter`, drives
+all nine operations on memory, JSON file and SQLite and compares the answers;
+the adapter contract script in `sqlite/tests.rs` also covers `or`, `joins`,
+unique-index enforcement and index round-tripping at the `Adapter` seam.
+
+### Card — the request edge's multipart gap (done, 754 tests green)
+
+- **S5 · `multipart/form-data` request bodies** (4) · `multipart.rs`,
+  `params.rs`, `http.rs`, `controller.rs`, `prelude.rs` — `MultipartForm` and
+  `Part`, `Request::is_multipart`, `Context::multipart`, and a
+  `Params::from_request` branch that reads a multipart body's text parts.
+  Before this card `is_form()` claimed `multipart/form-data` and the body went
+  through the url-encoded parser, so every field arrived as garbage and an
+  upload was invisible. No new dependency; 16 tests, of which
+  `params_from_a_multipart_request_read_the_text_fields` is the regression,
+  driven through the same `Params::from_request` the dispatcher calls. The
+  limits are stated rather than papered over: a part's data ends at the first
+  `\r\n--boundary` (the client must pick a boundary absent from its payload),
+  `filename*=` is not decoded, a form may hold at most 1024 parts, and the body
+  is still buffered whole. `filename=""` reads as no file, which is what a
+  browser sends for a file input left alone. The gate passed with 754 tests and
+  4 of 4 prover stages; the README carries the API and the limit list.
+
+Real attachment adoption in the demo is **not** part of this card: the blog has
+no `iron-storage` dependency and no service in `SharedState`, so storing an
+upload from the post form needs a service-wiring card plus the attachments
+migration. The parser is the piece that had to land first, and it now has an
+end-to-end name for the file (`post[cover]`) that such a card can read.
+
+### Still open
+
+- **A6 · Adapters: Postgres, MySQL** (1) — needs a live server to verify,
+  and neither Docker nor Podman is installed here. The `Adapter` seam and its
+  two-adapter contract test are the shape to copy; this card is blocked by
+  the environment, not designed away. Until it lands the README states the
+  omission.
 - **D1 · Database-level constraints and MVCC** — documented as a limit of the
-  snapshot transaction model rather than a task until a real database at that
-  level is an adapter.
+  snapshot transaction model rather than a card: lifting it is a different
+  storage engine, not another feature on this one.
+
+A10, `belongs_to` preloading, was the first card taken from the plan below;
+it is landed and counted in wave E.
 
 One integration gap the cards could not close within their ownership was
 closed by the orchestrator: the router's fallback in `application.rs` now
@@ -182,3 +280,228 @@ The wave's cards are integrated by the orchestrator, not by the cards: module
 declarations, re-exports, `prelude`, the README's tables and its "Not
 implemented" list are edited once, after the wave, so no two cards race for
 them. Then the gate runs, and the next wave starts only on a green tree.
+
+## A plan to a finished port
+
+The waves above were the work that already had a card and an owner. What is
+left is not one more wave: it is seven stages, ordered by what unblocks what,
+and each stage ends in a test that does not exist yet. A stage is done when
+its exit test passes and the gate is still green. The order is the plan's
+only promise; a stage may be cut into cards the way the waves were.
+
+| Stage | State | Blocked by |
+|---|---|---|
+| 0 · hold the line | green | — |
+| 1 · ORM and schema gaps | green (9 of 9 cards) | — |
+| 2 · adapter parity | blocked | a live Postgres or MySQL server |
+| 3 · view, form and i18n parity | green (2 of 2 cards) | — |
+| 4 · the request edge | green | — |
+| 5 · layer-5 production parity | green (two named gaps) | implicit TLS, a real broker |
+| 6 · the developer's loop | green | — |
+| 7 · the 1.0 criteria | four of seven (1 and 3 partial) | stage 2 (network database) |
+
+### Stage 0 — hold the line
+
+The gate is the exit test: `fmt`, `clippy`, the workspace suite and the
+prover's four stages. Every landed card has a test that fails without it, and
+a regression demotes the plan back to this stage.
+
+### Stage 1 — the ORM and schema gaps that need no new environment
+
+Everything here is in-process, uses the `Adapter` contract as it stands, and
+runs on every adapter, so no live server is needed. Each bullet is its own
+card, because they can land independently.
+
+- **A10 · `belongs_to` preloading** — landed: `Database::preload_belongs_to`,
+  one query for every parent, keyed by parent id, with a stale foreign key
+  left out as Rails' `nil`.
+- **`find_or_create_by`** — landed: find, then insert on a miss, with the
+  race named rather than hidden; a unique index is the documented answer.
+- **`or` in the query builder** — landed: OR-ed groups, and an unrestricted
+  side matches everything.
+- **`group`/`having` in the query builder** — landed: `group_by(column)`,
+  `having(op, count)` and `counts()`; the row terminators ignore grouping.
+- **`joins`** — landed as a query-builder clause, an EXISTS-style presence
+  filter that does not duplicate parents.
+- **`change_column` in the migration schema** — landed, rebuilt through the
+  same schema-and-rows path `remove_column` uses and keeping values.
+- **`add_index` in the migration schema** — landed with unique and named
+  variants; recorded and enforced on every adapter, a real index on SQLite.
+- **Conditions on a `through` association** — landed as
+  `preload_through_where`, conditions on the target in two queries.
+- **Nested `includes`** — landed as `preload_nested`, two levels in two
+  queries, pairing each child with its own grandchildren.
+
+**Exit test:** `stage_one_operations_agree_on_every_adapter` runs each
+operation against memory, JSON file and SQLite and requires the same answers;
+`both_adapters_agree_on_the_query_script` now also covers `or`, `joins`,
+unique-index enforcement and index round-tripping at the `Adapter` seam.
+
+### Stage 2 — adapter parity
+
+- **A6, Postgres**, behind the existing `Adapter` seam, once a server exists.
+- The adapter contract extended to column types, nulls, `LIKE`, transactions
+  and migrations on every adapter, so a new adapter is proven before it is
+  documented.
+- MySQL after Postgres, reusing that suite.
+
+**Exit test:** the contract suite runs against the live server and against the
+local adapters with the same answers. This stage is blocked by the
+environment, not redesigned away; D1 stays out of it, because lifting D1 is a
+different storage engine.
+
+### Stage 3 — view, form and i18n parity (landed)
+
+Two cards, both additive to the APIs wave D left behind.
+
+- **The form builder's missing pieces** · `view/form.rs`, `view/helpers.rs` —
+  `fields_for` (the nested builder the engine's block syntax can reach:
+  `fields_for(form, "comments_attributes", 0) do |comment|`, writing
+  `post[comments_attributes][0][body]` and nesting again), `form.select`,
+  `form.file_field` (which adds the form's `multipart/form-data`), a
+  `rich_text_area` that is a real textarea marked `data-rich-text` because no
+  editor ships, a `remote` form option that writes `data-remote` for a client
+  library, and `form_with_resource("posts", @post)`, which infers the
+  collection or member URL and POST/PATCH from the named class and the id.
+  Divergences are stated where they are: `fields_for` is not `form.fields_for`
+  (the block head has no receiver), remote submission is a marker rather than a
+  script, and rich text posts as plain text.
+- **i18n** · `view/i18n.rs`, `view/helpers.rs` — Polish, Czech, Ukrainian and
+  Chinese plural rules beside the original five, `Translations::translate_in`
+  for a per-call locale and default, and the helper's fourth and fifth
+  arguments for the same. Locale files stay JSON: the YAML answer is a stated
+  conversion, not a partial parser.
+
+**Exit test:** `view/stage_three.rs` renders a `form_with_resource` form with a
+file field, a select, a rich-text area and a nested `fields_for`, reads the
+names a browser would submit, parses them with `Params`, and checks that the
+child comes back under `post[comments_attributes][0]`; the blog's post and
+comment forms are migrated to the builder, and its integration suite creates a
+post with a nested comment through the real pipeline. The demo also closes the
+nested boundary: `Params::nested_rows` filters each row and returns numeric
+index order, and `NestedAttributes::validate_child` applies the comment's own
+rules to the nested path, with the parent rolled back on a failure. The new
+locale passes the same table-driven `form`/`translate` table as the five
+original locales.
+
+### Stage 4 — the request edge
+
+- Multiple byte ranges, and `If-Range`.
+- Streaming uploads, so a large body is bounded without being buffered.
+- A per-route deadline and body cap, not only the application-wide ones.
+- `HEAD` derived from every route, not only from the static handler.
+
+**Exit test:** a request through `Application::call` and one over a real
+socket answer the same status, headers and bytes for each case.
+
+**Status:** landed. `serve_public_with` answers multi-range requests as
+`multipart/byteranges` and honours `If-Range` on both validators;
+`Router::limits` sets a per-route deadline and cap that override the
+application's; `HEAD` is derived from every GET route and the static handler;
+`to_response` sets `content-length` for a buffered body. The body read is
+chunked and bounded, not spooled, and the static/404 fallback keeps the
+application cap — both documented. The exit test is
+`the_in_process_and_socket_paths_agree`.
+
+### Stage 5 — layer-5 production parity
+
+- Mail: STARTTLS, AUTH, attachments, encoded-word headers, `deliver_later`.
+  Implicit TLS remains a separate, documented gap.
+- Jobs: a persistent adapter and job serialisation, so a restart does not
+  lose the queue; `discard_on` and jitter.
+- Cable: a multi-process adapter, a connection authentication hook and a
+  server-side `ping` timer.
+- Storage: direct uploads, signed URLs, `has_one_attached`/`has_many_attached`
+  over a database row, an image-processing seam beside `Transformer`, and a
+  stated checksum choice: FNV-1a stays the cache fingerprint, or a
+  cryptographic digest is added with its dependency justified.
+- Assets: a directive processor, boot-time compile and `assets:clobber`.
+  Minification was tried, then removed: a hand-rolled lexer changed JavaScript
+  semantics, and a real build tool owns that job.
+
+**Exit test:** each crate keeps its in-process adapter and gains one
+out-of-process test that runs both and asserts the observable behaviour
+matches.
+
+**Status:** landed with two named gaps. Mail gained attachments, encoded-word
+headers, SMTP AUTH, `deliver_later` and STARTTLS; implicit TLS (SMTPS) remains
+out. Jobs gained `FileAdapter` + `JobCodec` persistence, `discard_on` and
+jitter. Cable gained a connection authentication hook, a per-connection ping
+timer and the single-host `FileBus` (no Redis/NATS broker); a record is now
+proven to cross a real OS-process boundary. Storage gained signed URLs, direct
+uploads and attachments over a real row, and states that FNV-1a is a cache
+fingerprint, not a URL signature. Assets gained a directive processor,
+boot-time compile and `assets:clobber`; the minifier was removed rather than
+kept as a lexer with semantic bugs. Out-of-process evidence: a fake SMTP
+server (including a STARTTLS handshake), a file adapter reopened from disk, a
+`FileBus` record written by another OS process, and the disk service.
+
+### Stage 6 — the developer's loop
+
+- An explicit, typed migration generator instead of a model diff.
+- Template hot reloading extended to Rust in development.
+- `iron console` evaluating a typed subset, or the limit written down again.
+
+**Exit test:** a generated project receives a typed `add_…_to_…` or
+`remove_…_from_…` migration, the existing model is left untouched, and the
+CLI's generated-project compile test builds the result.
+
+**Status:** landed. `generate model` refuses an existing model and points at
+`generate migration`; a typed migration name writes a reversible
+`up`/`down`, and a name with fields that does not match the shape is refused.
+`a_generated_project_compiles_a_typed_migration` runs `cargo check` on the
+result. The model-diff generator was removed: removing or retyping a field left
+the struct stale, and the generated migration then broke the running app.
+`iron dev` rebuilds and restarts on Rust, manifest and config changes while
+leaving template reloading to the view engine. The console bullet stays at the
+written limit: a typed command language, not a Rust REPL.
+
+### Stage 7 — the 1.0 criteria
+
+1. Every public item has docs, and a doc example that compiles or is
+   `ignore`d for a stated reason.
+2. The adapter contract runs on at least three adapters, one of them a
+   network database.
+3. The layer-5 crates each have an out-of-process test.
+4. The promise ledger's ten promises each have a falsifier, and the
+   not-promised list is still accurate.
+5. An external audit has read the tree and its findings are answered.
+6. A benchmark suite publishes numbers, or the no-claim section stays.
+7. An upgrade guide names every API break since 0.1.
+
+**Exit test:** the list itself; each criterion is checked by a named test or
+document, not by a date.
+
+**Status:** four of seven criteria are met; two are partial and one is blocked.
+Criterion 1 is partial: every public item in the library crates is documented
+and `iron`, `iron-mail` and `iron-storage` deny `missing_docs`, but examples
+are not per item (the prover binary's internal `pub` items are not a public
+API). Criterion 2 is blocked: only memory and SQLite adapters run here, and a
+network-database adapter needs a live server. Criterion 3 is partial: cable
+now has a real OS-process `FileBus` test, but mail's loopback SMTP server,
+jobs' reopened file and storage's disk service still run in the test process,
+so the "each layer-5 crate" claim is not met. Criterion 4 is met by
+[`FALSIFIERS.md`](FALSIFIERS.md), criterion 5 by [`AUDIT.md`](AUDIT.md),
+criterion 6 by the benchmark, and criterion 7 by [`UPGRADING.md`](UPGRADING.md).
+Criterion 2 is **blocked**: only memory and SQLite adapters run here, and a
+network-database adapter needs a live server.
+
+### What is not in the plan
+
+These are decisions, not deferred cards; the doctrine already records why.
+
+- **Ruby semantics** — open classes, `method_missing`, monkey-patching.
+- **A drop-in Rails replacement** — the shape is the contract, not the API.
+- **An association proxy that chains** (`post.comments.published`). iron's
+  call-site helpers exist because Rust fields have no method to hook; adding
+  a proxy would be a second association API, not a missing feature.
+- **Callbacks that write another record.** Hooks are synchronous and get no
+  database handle, so `after_create :create_profile` is an application job
+  after `save` returns.
+- **Jobs that receive a database handle.** `perform` is a synchronous
+  function of the job's own data, as ActiveJob's is; a job that writes loads
+  the database by configuration itself.
+- **A different storage engine to lift D1.** That is a new backend, not a
+  feature on this one.
+- **A performance claim without a benchmark**; the no-claim section stays
+  until stage 7's benchmark exists.

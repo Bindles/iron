@@ -21,6 +21,7 @@ pub struct Flash {
 }
 
 impl Flash {
+    /// An empty flash state.
     pub fn new() -> Flash {
         Flash::default()
     }
@@ -71,39 +72,47 @@ impl Flash {
         self.current.insert(kind.into(), message.into());
     }
 
+    /// `flash.notice`: a message for the next request.
     pub fn notice(&mut self, message: impl Into<String>) {
         self.set("notice", message);
     }
 
+    /// `flash.alert`: a warning for the next request.
     pub fn alert(&mut self, message: impl Into<String>) {
         self.set("alert", message);
     }
 
     /// Carry an existing message forward one more request.
+    /// Keep a message that is already visible for the next request too.
     pub fn keep_existing(&mut self, key: &str) {
         if let Some(value) = self.current.get(key).cloned() {
             self.pending.insert(key.to_string(), value);
         }
     }
 
+    /// Remove a message from both the current and the pending sets.
     pub fn remove(&mut self, key: &str) -> Option<String> {
         self.pending.remove(key);
         self.current.remove(key)
     }
 
+    /// Remove every current and pending message.
     pub fn clear(&mut self) {
         self.current.clear();
         self.pending.clear();
     }
 
+    /// Whether no message is visible in this request.
     pub fn is_empty(&self) -> bool {
         self.current.is_empty()
     }
 
+    /// How many messages are visible in this request.
     pub fn len(&self) -> usize {
         self.current.len()
     }
 
+    /// The visible messages, in key order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.current
             .iter()
@@ -115,6 +124,7 @@ impl Flash {
         &self.pending
     }
 
+    /// The visible messages as a JSON object, for templates.
     pub fn to_json(&self) -> Json {
         let mut object = JsonMap::new();
         for (key, value) in &self.current {

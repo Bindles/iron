@@ -5,24 +5,36 @@
 //! translates between them at the edge.
 
 use std::fmt;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 
 use crate::error::{Error, Result};
 
 /// An HTTP request method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Method {
+    /// `GET`: read a representation.
     Get,
+    /// `HEAD`: the headers `GET` would answer, without the body.
     Head,
+    /// `POST`: submit data; neither safe nor idempotent.
     Post,
+    /// `PUT`: replace a resource; idempotent.
     Put,
+    /// `PATCH`: apply a partial update.
     Patch,
+    /// `DELETE`: remove a resource; idempotent.
     Delete,
+    /// `OPTIONS`: report what the resource allows.
     Options,
+    /// `TRACE`: echo the request back.
     Trace,
+    /// `CONNECT`: tunnel to another host.
     Connect,
 }
 
 impl Method {
+    /// Every method iron knows, in the order a route table lists them.
     pub const ALL: [Method; 9] = [
         Method::Get,
         Method::Head,
@@ -35,6 +47,7 @@ impl Method {
         Method::Connect,
     ];
 
+    /// The uppercase wire token, such as `"GET"`.
     pub fn as_str(self) -> &'static str {
         match self {
             Method::Get => "GET",
@@ -104,7 +117,10 @@ pub struct Status(u16);
 macro_rules! statuses {
     ($($name:ident = $code:expr, $reason:literal;)*) => {
         impl Status {
-            $(pub const $name: Status = Status($code);)*
+            $(
+                #[doc = concat!("`", stringify!($name), "` (", stringify!($code), "): ", $reason, ".")]
+                pub const $name: Status = Status($code);
+            )*
 
             /// The canonical reason phrase, if this is a known status.
             pub fn canonical_reason(self) -> Option<&'static str> {
@@ -153,6 +169,7 @@ statuses! {
 }
 
 impl Status {
+    /// A status from its three-digit code, or `None` outside 100–599.
     pub const fn from_u16(code: u16) -> Option<Status> {
         if code >= 100 && code <= 599 {
             Some(Status(code))
@@ -161,22 +178,28 @@ impl Status {
         }
     }
 
+    /// The numeric status code, such as `404`.
     pub const fn code(self) -> u16 {
         self.0
     }
 
+    /// True for `1xx`, where the request is still in progress.
     pub fn is_informational(self) -> bool {
         (100..200).contains(&self.0)
     }
+    /// True for `2xx`.
     pub fn is_success(self) -> bool {
         (200..300).contains(&self.0)
     }
+    /// True for `3xx`, which the client follows to another location.
     pub fn is_redirection(self) -> bool {
         (300..400).contains(&self.0)
     }
+    /// True for `4xx`, caused by the request.
     pub fn is_client_error(self) -> bool {
         (400..500).contains(&self.0)
     }
+    /// True for `5xx`, caused by the server.
     pub fn is_server_error(self) -> bool {
         (500..600).contains(&self.0)
     }
@@ -201,6 +224,7 @@ pub struct HeaderMap {
 }
 
 impl HeaderMap {
+    /// An empty header map.
     pub fn new() -> Self {
         Self::default()
     }
@@ -237,24 +261,29 @@ impl HeaderMap {
             .collect()
     }
 
+    /// Whether any value is stored under `name`.
     pub fn contains(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
 
+    /// Remove the first value for `name`, returning it.
     pub fn remove(&mut self, name: &str) -> Option<String> {
         let name = name.to_ascii_lowercase();
         let index = self.entries.iter().position(|(k, _)| *k == name)?;
         Some(self.entries.remove(index).1)
     }
 
+    /// Every header, in insertion order, names lowercased.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.entries.iter().map(|(k, v)| (k.as_str(), v.as_str()))
     }
 
+    /// How many header values are stored, counting repeats.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    /// Whether no header is stored.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -299,20 +328,26 @@ impl<'a> IntoIterator for &'a HeaderMap {
 /// An inbound HTTP request.
 #[derive(Debug, Clone)]
 pub struct Request {
+    /// The request method.
     pub method: Method,
     /// The decoded path, always starting with `/` and never containing a
     /// query string. Duplicate slashes are collapsed.
     pub path: String,
     /// The raw query string, without the leading `?`.
     pub query_string: String,
+    /// The request headers, names case-insensitive.
     pub headers: HeaderMap,
+    /// The request body, exactly as it arrived.
     pub body: Vec<u8>,
     /// Path parameters captured by the router, in pattern order.
+    /// Path parameters captured by the router, in pattern order.
     pub path_params: Vec<(String, String)>,
+    /// The socket peer address, when the server has one.
     pub remote_addr: Option<String>,
 }
 
 impl Request {
+    /// A request for `path`, with the method and no body or headers.
     pub fn new(method: Method, path: impl Into<String>) -> Self {
         let path = path.into();
         let (path, query_string) = match path.split_once('?') {
@@ -335,30 +370,37 @@ impl Request {
         Request::new(method, path)
     }
 
+    /// A `GET` request, the fluent test-client form.
     pub fn get(path: impl Into<String>) -> Self {
         Request::new(Method::Get, path)
     }
 
+    /// A `POST` request.
     pub fn post(path: impl Into<String>) -> Self {
         Request::new(Method::Post, path)
     }
 
+    /// A `PUT` request.
     pub fn put(path: impl Into<String>) -> Self {
         Request::new(Method::Put, path)
     }
 
+    /// A `PATCH` request.
     pub fn patch(path: impl Into<String>) -> Self {
         Request::new(Method::Patch, path)
     }
 
+    /// A `DELETE` request.
     pub fn delete(path: impl Into<String>) -> Self {
         Request::new(Method::Delete, path)
     }
 
+    /// A `HEAD` request.
     pub fn head(path: impl Into<String>) -> Self {
         Request::new(Method::Head, path)
     }
 
+    /// An `OPTIONS` request.
     pub fn options(path: impl Into<String>) -> Self {
         Request::new(Method::Options, path)
     }
@@ -372,11 +414,13 @@ impl Request {
         self
     }
 
+    /// Set the raw request body.
     pub fn body(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
         self
     }
 
+    /// Set a URL-encoded form body and its content type.
     pub fn form(mut self, body: impl Into<String>) -> Self {
         self.headers
             .insert("content-type", "application/x-www-form-urlencoded");
@@ -384,12 +428,14 @@ impl Request {
         self
     }
 
+    /// Set a JSON body and its content type.
     pub fn json(mut self, body: impl Into<String>) -> Self {
         self.headers.insert("content-type", "application/json");
         self.body = body.into().into_bytes();
         self
     }
 
+    /// The captured path parameter `name`, if the route has one.
     pub fn path_param(&self, name: &str) -> Option<&str> {
         self.path_params
             .iter()
@@ -397,12 +443,14 @@ impl Request {
             .map(|(_, value)| value.as_str())
     }
 
+    /// The media type without its parameters, if the request names one.
     pub fn content_type(&self) -> Option<&str> {
         self.headers
             .get("content-type")
             .map(|value| value.split(';').next().unwrap_or(value).trim())
     }
 
+    /// Whether the body is a form, including a request with no content type.
     pub fn is_form(&self) -> bool {
         matches!(
             self.content_type(),
@@ -410,10 +458,21 @@ impl Request {
         ) || self.content_type().is_none()
     }
 
+    /// Whether the content type is exactly `application/json`.
     pub fn is_json(&self) -> bool {
         self.content_type() == Some("application/json")
     }
 
+    /// Whether the body is a `multipart/form-data` submission.
+    ///
+    /// This is the content type a form with a file input sends. Its parts are
+    /// read with [`MultipartForm`](crate::multipart::MultipartForm); params see
+    /// only the text parts.
+    pub fn is_multipart(&self) -> bool {
+        self.content_type() == Some("multipart/form-data")
+    }
+
+    /// The body as UTF-8, replacing invalid sequences rather than failing.
     pub fn body_string(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
@@ -429,11 +488,13 @@ impl Request {
         }
     }
 
+    /// Whether the client prefers JSON by `Accept` or sent a JSON body.
     pub fn wants_json(&self) -> bool {
         matches!(self.headers.get("accept"), Some(accept) if accept.contains("application/json"))
             || self.is_json()
     }
 
+    /// The first cookie named `name`, if the request carries one.
     pub fn cookie(&self, name: &str) -> Option<String> {
         self.headers
             .cookies()
@@ -479,13 +540,69 @@ pub fn normalize_path(path: &str) -> String {
     out
 }
 
-/// An outbound HTTP response.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Response {
-    pub status: Status,
-    pub headers: HeaderMap,
-    pub body: Vec<u8>,
+/// A body produced as chunks, for a response that is streamed rather than
+/// buffered.
+pub type BodyStream = Pin<Box<dyn futures_util::Stream<Item = Result<Vec<u8>>> + Send>>;
+
+/// The handle a streamed response clones: the stream itself can only be
+/// consumed once, so a clone shares the same stream.
+#[derive(Clone)]
+pub(crate) struct SharedStream(Arc<Mutex<Option<BodyStream>>>);
+
+impl SharedStream {
+    fn new(stream: BodyStream) -> SharedStream {
+        SharedStream(Arc::new(Mutex::new(Some(stream))))
+    }
+
+    /// Take the stream out, leaving `None` for any later clone.
+    pub(crate) fn take(&self) -> Option<BodyStream> {
+        self.0.lock().ok().and_then(|mut stream| stream.take())
+    }
 }
+
+impl fmt::Debug for SharedStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SharedStream(..)")
+    }
+}
+
+impl PartialEq for SharedStream {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SharedStream {}
+
+/// An outbound HTTP response.
+///
+/// A buffered response keeps its bytes in [`Response::body`], exactly as
+/// before. A streamed response carries a [`BodyStream`] instead; the server
+/// hands it to axum so the chunks leave as they are produced. Equality of
+/// buffered responses is unchanged; a streamed response is equal to another
+/// only when they share the same stream handle (a clone), because two
+/// streams cannot be compared without consuming them.
+#[derive(Debug, Clone)]
+pub struct Response {
+    /// The response status.
+    pub status: Status,
+    /// The response headers.
+    pub headers: HeaderMap,
+    /// The buffered response body; empty for a streamed response.
+    pub body: Vec<u8>,
+    pub(crate) stream: Option<SharedStream>,
+}
+
+impl PartialEq for Response {
+    fn eq(&self, other: &Self) -> bool {
+        self.status == other.status
+            && self.headers == other.headers
+            && self.body == other.body
+            && self.stream == other.stream
+    }
+}
+
+impl Eq for Response {}
 
 impl Default for Response {
     fn default() -> Self {
@@ -493,31 +610,38 @@ impl Default for Response {
             status: Status::OK,
             headers: HeaderMap::new(),
             body: Vec::new(),
+            stream: None,
         }
     }
 }
 
 impl Response {
+    /// An empty response with `status`.
     pub fn new(status: Status) -> Self {
         Response {
             status,
             headers: HeaderMap::new(),
             body: Vec::new(),
+            stream: None,
         }
     }
 
+    /// A `200 OK` with no body.
     pub fn ok() -> Self {
         Response::new(Status::OK)
     }
 
+    /// A `201 Created` with no body.
     pub fn created() -> Self {
         Response::new(Status::CREATED)
     }
 
+    /// A `204 No Content`, which must not carry a body.
     pub fn no_content() -> Self {
         Response::new(Status::NO_CONTENT)
     }
 
+    /// A `404 Not Found` with no body.
     pub fn not_found() -> Self {
         Response::new(Status::NOT_FOUND)
     }
@@ -533,6 +657,7 @@ impl Response {
         response
     }
 
+    /// A `200 OK` with an HTML body and content type.
     pub fn html(body: impl Into<String>) -> Self {
         let mut response = Response::ok();
         response
@@ -542,6 +667,7 @@ impl Response {
         response
     }
 
+    /// A `200 OK` with a plain-text body and content type.
     pub fn text(body: impl Into<String>) -> Self {
         let mut response = Response::ok();
         response
@@ -551,6 +677,7 @@ impl Response {
         response
     }
 
+    /// A `200 OK` with `value` serialised as JSON.
     pub fn json(value: &serde_json::Value) -> Result<Self> {
         let body = serde_json::to_vec(value)
             .map_err(|err| Error::Internal(format!("could not encode json: {err}")))?;
@@ -562,6 +689,7 @@ impl Response {
         Ok(response)
     }
 
+    /// A `200 OK` with raw bytes and `application/octet-stream`.
     pub fn bytes(body: impl Into<Vec<u8>>) -> Self {
         let mut response = Response::ok();
         response
@@ -571,18 +699,58 @@ impl Response {
         response
     }
 
+    /// An XML response, `application/xml; charset=utf-8`.
+    ///
+    /// iron does not ship an XML serialiser, so the caller supplies the
+    /// document text. That is the same seam as Rails' `render xml:`, whose
+    /// serialisation comes from the application's model.
+    pub fn xml(body: impl Into<String>) -> Self {
+        let mut response = Response::ok();
+        response
+            .headers
+            .insert("content-type", "application/xml; charset=utf-8");
+        response.body = body.into().into_bytes();
+        response
+    }
+
+    /// A response whose body is produced as chunks, for a `Context::stream`
+    /// action.
+    ///
+    /// The chunks are yielded in order and are not collected by iron; the
+    /// server translates the stream to axum's `Body::from_stream`. A
+    /// streamed response's `body` stays empty: setting it with
+    /// [`Response::with_body`] would make the response buffered instead,
+    /// and `with_body` clears the stream to keep that meaning.
+    pub fn stream<S>(chunks: S) -> Self
+    where
+        S: futures_util::Stream<Item = Result<Vec<u8>>> + Send + 'static,
+    {
+        let mut response = Response::bytes(Vec::new());
+        response.stream = Some(SharedStream::new(Box::pin(chunks)));
+        response
+    }
+
+    /// Whether this response carries a stream rather than buffered bytes.
+    pub fn is_streaming(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    /// Replace the status.
     pub fn with_status(mut self, status: Status) -> Self {
         self.status = status;
         self
     }
 
+    /// Insert a header, replacing an existing value with the same name.
     pub fn with_header(mut self, name: impl AsRef<str>, value: impl Into<String>) -> Self {
         self.headers.insert(name, value);
         self
     }
 
+    /// Replace the body; a previously streamed response becomes buffered.
     pub fn with_body(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
+        self.stream = None;
         self
     }
 
@@ -615,22 +783,27 @@ impl Response {
         self
     }
 
+    /// The response's content type, if it names one.
     pub fn content_type(&self) -> Option<&str> {
         self.headers.get("content-type")
     }
 
+    /// The `Location` header of a redirect, if there is one.
     pub fn location(&self) -> Option<&str> {
         self.headers.get("location")
     }
 
+    /// The body as UTF-8, replacing invalid sequences rather than failing.
     pub fn body_string(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
+    /// Whether the status is `2xx`.
     pub fn is_success(&self) -> bool {
         self.status.is_success()
     }
 
+    /// Whether the status is `3xx`.
     pub fn is_redirect(&self) -> bool {
         self.status.is_redirection()
     }
@@ -652,6 +825,7 @@ impl Response {
 }
 
 /// Minimal HTML escaping, used whenever iron writes user data into a page.
+/// Escape the five HTML-significant characters (`& < > " '`) for text content.
 pub fn escape_html(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
@@ -762,5 +936,44 @@ mod tests {
             Some("application/json; charset=utf-8")
         );
         assert_eq!(response.body_string(), r#"{"ok":true}"#);
+    }
+
+    #[test]
+    fn buffered_responses_still_compare_by_their_bytes() {
+        let left = Response::text("same");
+        let right = Response::text("same");
+        assert_eq!(left, right);
+        assert_ne!(left, Response::text("different"));
+    }
+
+    #[test]
+    fn a_streamed_response_is_not_equal_to_a_buffered_one() {
+        let streamed = Response::stream(futures_util::stream::iter(vec![Ok(b"one".to_vec())]));
+        assert!(streamed.is_streaming());
+        assert!(streamed.body.is_empty());
+        assert_ne!(streamed, Response::text(""));
+
+        // A clone shares the handle, so it still compares equal: the two
+        // name the same stream, even though only one can consume it.
+        assert_eq!(streamed.clone(), streamed);
+    }
+
+    #[test]
+    fn xml_responses_set_their_content_type() {
+        let response = Response::xml("<post><title>Hi</title></post>");
+        assert_eq!(
+            response.content_type(),
+            Some("application/xml; charset=utf-8")
+        );
+        assert_eq!(response.body_string(), "<post><title>Hi</title></post>");
+    }
+
+    #[test]
+    fn replacing_the_body_makes_a_streamed_response_buffered() {
+        let streamed = Response::stream(futures_util::stream::iter(vec![Ok(b"one".to_vec())]))
+            .with_body("replacement");
+        assert!(!streamed.is_streaming());
+        assert_eq!(streamed.body_string(), "replacement");
+        assert_eq!(streamed, Response::bytes("replacement"));
     }
 }

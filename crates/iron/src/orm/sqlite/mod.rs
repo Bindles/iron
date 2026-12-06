@@ -65,7 +65,7 @@ use async_trait::async_trait;
 use rusqlite::Connection;
 use serde_json::{Map as JsonMap, Value as Json};
 
-use super::adapter::{Adapter, Query, TableSchema};
+use super::adapter::{Adapter, Index, Query, TableSchema};
 use crate::error::{Error, Result};
 
 mod rows;
@@ -76,7 +76,7 @@ use rows::{
     count_sync, delete_where_sync, find_sync, insert_sync, restore_rows_sync, select_sync,
     update_sync,
 };
-use schema::{ensure_table_sync, schema_sync};
+use schema::{create_index_sync, ensure_table_sync, indexes_sync, schema_sync};
 use sql::{quote_ident, register_like_function, sqlite_error};
 
 /// An [`Adapter`] backed by SQLite.
@@ -260,6 +260,18 @@ impl Adapter for SqliteAdapter {
     async fn schema(&self, table: &str) -> Result<Option<TableSchema>> {
         let table = table.to_string();
         self.with(move |conn| schema_sync(conn, &table)).await
+    }
+
+    async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
+        let table = table.to_string();
+        let index = index.clone();
+        self.with(move |conn| create_index_sync(conn, &table, &index))
+            .await
+    }
+
+    async fn indexes(&self, table: &str) -> Result<Vec<Index>> {
+        let table = table.to_string();
+        self.with(move |conn| indexes_sync(conn, &table)).await
     }
 
     async fn restore_rows(&self, table: &str, rows: Vec<JsonMap<String, Json>>) -> Result<()> {

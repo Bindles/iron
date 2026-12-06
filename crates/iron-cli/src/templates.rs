@@ -99,10 +99,12 @@ pub fn main_rs(app_name: &str) -> String {
     fill(
         r#"//! The %%APP%% application.
 //!
-//! Run with `cargo run`; `cargo run -- migrate`, `cargo run -- rollback [N]`
-//! and `cargo run -- status` (every migration, `up` or `down`) are the
-//! database commands.
+//! Run with `cargo run`; `cargo run -- console` opens the application
+//! console, and `cargo run -- migrate`, `cargo run -- rollback [N]` and
+//! `cargo run -- status` (every migration, `up` or `down`) are the database
+//! commands.
 
+mod console;
 mod controllers;
 mod migrations;
 mod models;
@@ -123,10 +125,15 @@ async fn main() -> Result<()> {
     routes::draw(&mut app);
     app.add_migrations(migrations::all());
 
-    // `cargo run -- migrate` is what `iron db:migrate` calls;
-    // `rollback [N]` and `status` are `db:rollback` and `db:status`.
+    // `cargo run -- console` is what `iron console` runs; `migrate` is what
+    // `iron db:migrate` calls, and `rollback [N]` and `status` are
+    // `db:rollback` and `db:status`.
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
+        Some("console") => {
+            console::start(app).await?;
+            return Ok(());
+        }
         Some("migrate") => {
             let applied = app.migrate().await?;
             if applied.is_empty() {
@@ -198,6 +205,105 @@ async fn main() -> Result<()> {
 "#,
         &[("%%APP%%", app_name)],
     )
+}
+
+/// The application console, written to `src/console.rs`.
+///
+/// `iron console` runs `cargo run -- console`, so this is the app side of
+/// that command: it has the compiled routes, models and migrations, which
+/// the CLI cannot load from outside the application. Rails' console
+/// evaluates arbitrary Ruby against the app; Rust has no such interpreter,
+/// so the REPL takes explicit commands instead. That is the deliberate
+/// divergence, and `help` states it.
+pub fn console_rs() -> String {
+    r#"//! The application console: a REPL with the application loaded.
+//!
+//! `iron console` runs `cargo run -- console`, so this file is the app side
+//! of that command: it has the compiled routes, models and migrations, which
+//! the CLI cannot load from outside the application.
+//!
+//! Rails' console evaluates arbitrary Ruby against the app. Rust has no such
+//! interpreter, so the REPL takes the explicit commands below instead: a
+//! typed command is checked at compile time, and an unknown one is reported
+//! rather than evaluated.
+
+use std::io::{self, Write};
+
+use iron::prelude::*;
+
+/// What `help` prints.
+const HELP: &str = "\
+iron console — commands:
+  db, database   show the adapter and its tables
+  help           show this help
+  migrate        run pending migrations
+  quit, exit     leave the console
+  routes         print the compiled route table
+
+Rails' console evaluates Ruby expressions against the application. Rust has
+no such interpreter here, so this console takes the commands above: a typed
+command is checked at compile time, and an unknown one is reported instead
+of being evaluated.
+";
+
+/// Read commands until `quit` or end of input.
+///
+/// This is a terminal command, not the server: the read blocks the async
+/// main on purpose, because nothing else should run while the user is at the
+/// prompt. `cargo run -- console` can therefore share the terminal with the
+/// process that started it.
+pub async fn start(app: Application) -> Result<()> {
+    println!("iron console — type `help` for commands");
+    let mut line = String::new();
+    loop {
+        print!("iron> ");
+        io::stdout()
+            .flush()
+            .map_err(|error| Error::internal(format!("could not write the prompt: {error}")))?;
+        line.clear();
+        let read = io::stdin()
+            .read_line(&mut line)
+            .map_err(|error| Error::internal(format!("could not read a command: {error}")))?;
+        if read == 0 {
+            // End of input: leave the prompt on its own line.
+            println!();
+            return Ok(());
+        }
+
+        match line.trim() {
+            "" => {}
+            "help" => print!("{}", HELP),
+            "routes" => print!("{}", app.routes_listing()),
+            "migrate" => match app.migrate().await {
+                Ok(applied) if applied.is_empty() => println!("Already up to date."),
+                Ok(applied) => {
+                    for version in applied {
+                        println!("applied {version}");
+                    }
+                }
+                Err(error) => eprintln!("migrate: {error}"),
+            },
+            "db" | "database" => {
+                println!("{:?}", app.database());
+                match app.database().tables().await {
+                    Ok(tables) if tables.is_empty() => println!("  (no tables)"),
+                    Ok(tables) => {
+                        for table in tables {
+                            println!("  {table}");
+                        }
+                    }
+                    Err(error) => eprintln!("db: {error}"),
+                }
+            }
+            "quit" | "exit" => return Ok(()),
+            other => {
+                eprintln!("unknown console command `{other}`; type `help` for commands");
+            }
+        }
+    }
+}
+"#
+    .to_string()
 }
 
 pub fn routes_rs() -> String {
@@ -506,6 +612,20 @@ cargo run
 The server listens on <http://127.0.0.1:3000>. Data is stored in
 `db/development.json`.
 
+## Console
+
+The application has a console with its routes, database and migrations
+loaded:
+
+```sh
+iron console
+```
+
+It runs `cargo run -- console` in the application, because only the
+application can load its own types. Rust has no Rails-style expression
+evaluator, so the console takes the commands `routes`, `db`, `migrate`,
+`help` and `quit`; type `help` inside it for the list.
+
 ## Migrations
 
 Migrations live in `src/migrations/` and are registered in
@@ -532,6 +652,7 @@ migration. Add its route to `src/routes.rs` (the generator prints the line).
 
 ```
 src/main.rs            application boot
+src/console.rs         application console (iron console)
 src/routes.rs          route table
 src/models/            #[derive(iron::Model)] structs
 src/controllers/       Controller implementations
@@ -1260,6 +1381,9 @@ mod tests {
         assert!(main.contains("Some(\"rollback\")"));
         assert!(main.contains("Some(\"status\")"));
         assert!(main.contains(".rollback(app.database(), steps)"));
+        assert!(main.contains("mod console;"));
+        assert!(main.contains("Some(\"console\")"));
+        assert!(main.contains("console::start(app)"));
 
         let routes = routes_rs();
         assert!(routes.contains("// iron:routes"));
@@ -1268,6 +1392,14 @@ mod tests {
         let migrations = migrations_mod_rs();
         assert!(migrations.contains("// iron:migrations-modules"));
         assert!(migrations.contains("// iron:migrations-list"));
+
+        let console = console_rs();
+        assert!(console.contains("pub async fn start(app: Application)"));
+        assert!(console.contains("\"routes\" =>"));
+        assert!(console.contains("\"migrate\" =>"));
+        assert!(console.contains("\"db\" | \"database\" =>"));
+        assert!(console.contains("\"quit\" | \"exit\" =>"));
+        assert!(console.contains("unknown console command"));
 
         let controller = home_controller_rs();
         assert!(controller.contains("crate::APP_NAME"));

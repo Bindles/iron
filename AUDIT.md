@@ -1,0 +1,133 @@
+# Audit record
+
+This is the external-review record for the port. The reviewer was an
+independent auditing agent given the tree, the conversation and the gate; it
+read the changed code and tests, ran the gate and reported findings without
+editing files. It is a code review, **not a security audit** — the
+not-promised list's "A security audit" entry still stands.
+
+Six rounds have been run: three on the Stage 1/Stage 3 tree and three on the
+Stage 4–7 wave. This file records the rounds that have reported, not a review
+that has not happened.
+
+## Round 1 — Stage 3, first pass
+
+Scores: SPEC 7, DESIGN 7, CORRECTNESS 8, QUALITY 7.
+
+| Finding | Answer in the tree |
+|---|---|
+| Nested rows were extracted from raw params, so a posted `created_at` or an unknown column could reach the child write. | `Params::permit_nested` filters each row; the blog uses it (later replaced by `Params::nested_rows`, which filters and orders in one call). `updating_a_post_filters_nested_comment_attributes` posts a `created_at` on an existing child and asserts the stored timestamp survives. |
+| A 422 re-render dropped the comment the user had typed. | `Post::create` carries the first filtered row into `@nested_comment`; `an_invalid_post_keeps_the_typed_nested_comment` asserts it is rendered back. |
+| Nested indices were visited lexicographically (`0, 10, 2`), not in form order. | `Params::nested_rows` sorts numeric keys; `nested_rows_are_filtered_ordered_and_drop_non_objects` covers `10` before `2`. |
+| A child row was merged without a `Default` starting point, so a partial row could not work. | `NestedAttributes::Child: Default`; new children start from `default()` and the blog's broad `#[serde(default)]` workaround was removed. |
+| Stale module docs and `<%- end %>` examples that the engine rejects. | Rewritten; the engine's block terminator is `<% end %>`. |
+| A duplicated locale arm (Russian/Ukrainian) and duplicated form assembly. | A shared locale arm and `finish_form`; behaviour unchanged and the 9-locale table still passes. |
+
+## Round 2 — Stage 3, second pass
+
+| Finding | Answer in the tree |
+|---|---|
+| **Must-fix:** the nested path bypassed `Comment::validate`, so the post form could store a comment the comment route rejects. | `NestedAttributes::validate_child` (defaulted), called before each child write; a non-empty `Validation` is a 422 that rolls back. The blog forwards to `Comment::validate`. `an_invalid_nested_comment_rolls_the_post_back` posts a 2,001-character body and asserts 422, form re-render and rollback; `an_invalid_nested_comment_on_update_keeps_the_edit_form` covers the update branch. |
+| Should-fix: row extraction/order lived in the demo controller. | Moved to `Params::nested_rows` with its unit test; the controller's local helper was deleted. |
+| Should-fix: the update-path timestamp test was vacuous on insert. | The insert assertion was removed; the update test is the meaningful one. |
+| Should-fix: numeric-sort/non-object tests and field-argument docs. | The `nested_rows` test covers both; `form.rs` has the field-argument table. |
+
+## Round 3 — Stage 3, final pass
+
+- **No must-fix remained.** The reviewer re-ran the gate and confirmed the
+  nested-validation must-fix was closed.
+- Recommended polish: surface a child error on the nested field instead of a
+  form-level `@errors.base` message, and add the update-path 422 test. The
+  update-path test was added (`an_invalid_nested_comment_on_update_keeps_the_edit_form`);
+  the per-field error placement was **not** changed — the base message is
+  shown at the top of the builder form. That remains a known rough edge.
+- Also noted, not changed: `view/form.rs` and `view/stage_three.rs` are long;
+  the blog repeats the 422 catch block in `create` and `update`; `nested_rows`
+  filters through a tree then serialises. These are quality observations, not
+  correctness findings.
+
+## Round 4 — Stage 4–7, first pass
+
+Scores: SPEC 7, DESIGN 6, CORRECTNESS 7, QUALITY 6.
+
+| Finding | Answer in the tree |
+|---|---|
+| **Must-fix:** `HEAD /missing` advertised `content-length: 0` while `GET /missing` sent the error page. | The fallback records the error page's length before clearing the body; `the_in_process_and_socket_paths_agree` now compares `HEAD /missing` with the socket and the GET path. |
+| `FileBus` started its cursor at the file's byte length, inside a record another process was appending, then skipped the torn line and lost the record. | `FileBus::end` now returns the position after the last newline (0 when no complete record exists); `the_end_cursor_is_the_last_complete_record` covers torn then completed lines. |
+| Multipart boundaries were predictable and unchecked, so a body containing the delimiter could break framing. | The range boundary is salted until the delimiter is absent from the payload; mail's alternative and mixed boundaries are chosen the same way. `the_alternative_boundary_is_absent_from_both_bodies` covers mail; the range path is the same loop. |
+| A long ASCII `Subject` was never folded, so a line could exceed RFC 5322's comfort limit. | `encode_header_value` folds ASCII at spaces with `\r\n ` (a single over-long token is left alone); `a_long_ascii_subject_is_folded_without_changing_it` asserts the unfolded text and the line limit. |
+| Stale 1.0 text: `FALSIFIERS.md` said the README did not quote the measured numbers, and `PORTING.md` claimed every public item was documented including the prover binary. | The README now quotes the five measurements as machine-dependent; the claim is narrowed to the library crates (`iron`, `iron-mail`, `iron-storage` deny `missing_docs`); `FALSIFIERS.md` P10 is updated. |
+
+## Round 5 — Stage 4–7, second pass
+
+No new product bug was found in range parsing, `If-Range`, per-route limits,
+`FileAdapter`, `FileBus`, signed tokens, attachment ordering or mail MIME/AUTH.
+The findings were evidence and 1.0-honesty problems:
+
+| Finding | Answer in the tree |
+|---|---|
+| The HEAD/404 regression test compared HEAD with HEAD, so it would pass with the bug still present. | `the_in_process_and_socket_paths_agree` now also asserts the in-process HEAD length is non-zero and equals GET's page length adjusted by the method name; the type matches GET. |
+| The mail-boundary test would pass with the salt helper deleted. | `choose_boundary` is a free function tested with a chosen digest and bodies containing the unsalted and first salted delimiters; `a_boundary_is_salted_until_no_body_contains_it` requires two salts. |
+| The range-boundary collision had no test. | `range_boundary` is a free function; `a_range_boundary_is_salted_when_the_file_contains_it` requires two salts. |
+| `PORTING.md` claimed six of seven criteria; criterion 1 also asks for a per-item example. | The status is four of seven: criterion 1 partial, criterion 3 partial after re-checking which tests use a separate process, and criterion 2 blocked. |
+| `AUDIT.md` said six rounds had run when four were recorded. | The intro records the rounds that have reported; this section is round 5. |
+
+The quality observation was closed too: an unbroken ASCII token longer than
+the limit is split into adjacent encoded words, and tabs are treated as
+whitespace (`a_single_long_ascii_token_is_split_as_encoded_words`).
+
+## Round 6 — Stage 4–7, final pass
+
+Scores: SPEC 7, DESIGN 4, CORRECTNESS 8, QUALITY 5. No must-fix and no new
+product bug; the reviewer confirmed the round-5 fixes fail without their
+behaviour. Two cheap correctness notes were closed:
+
+| Finding | Answer in the tree |
+|---|---|
+| `fold_ascii` could still exceed 78 columns when a short word preceded a long token, because the encoded-word block started at the current column. | The block always starts on a folded line; the long-token test now puts a short word before it. |
+| `If-Range` was tested with a single range only. | `if_range_applies_to_multiple_ranges` covers a matching ETag (206) and a stale one (200, whole file). |
+
+The remaining findings are the documented gaps and quality observations below.
+**STARTTLS is now implemented** and tested against a self-signed local server;
+plain SMTP remains the default, and implicit TLS (SMTPS) is still not
+implemented, so a network deployment must call `starttls()` or terminate TLS
+in front of the transport.
+
+Not changed, recorded as quality observations: `server.rs` is long and could
+extract its range/multipart code; `signed.rs` repeats token parsing/verifying;
+`attachments.rs` repeats row construction; `deliver_later` uses one thread per
+delivery; per-item doc examples are absent. The known gaps at the time of
+writing are:
+
+- **Implicit mail TLS is absent.** STARTTLS and AUTH PLAIN exist and are
+  tested against a fake server, but the default transport is plain, and
+  `with_credentials` still permits a plaintext connection for local/test use.
+- **Cable has a single-host bus, not a broker.** `FileBus` is a shared JSON-lines
+  file: single-host, at-least-once, never compacted, and it cannot see a
+  same-length truncation/rotation. Redis or another broker is not implemented.
+- **Uploads are bounded, not spooled.** The reader checks the cap per chunk,
+  but the body is still assembled in memory. The not-promised "Streaming
+  uploads" entry is accurate.
+- **Postgres/MySQL are blocked.** Stage 2's network-database adapters need a
+  live server (none on this host, no Docker/Podman), so the Stage 7
+  "three adapters including a network database" criterion is not met. Memory +
+  SQLite are the two adapters that run.
+- **Per-item doc examples are not added.** Missing-docs cleanup was in
+  progress; this record does not claim every public item has a compiling
+  example. The crates' module-level examples are `ignore`d where they need a
+  database or a server, with the reason stated.
+- **Static fallback has no per-route limit.** `Router::limits` applies to
+  matched routes; the static/404 fallback uses the application-wide body cap.
+- **The benchmark is machine-dependent.** `crates/iron/benches/request.rs`
+  measures five workloads and the README quotes them as measurements; there is
+  no comparative claim and no CI threshold. `iron dev` now exists and is
+  documented in [`UPGRADING.md`](UPGRADING.md).
+
+## What the review did not find
+
+The rounds did not find a route dispatching to the wrong controller, a
+validation hidden inside `save`, a lazy query executing on drop, an action
+error escaping dispatch, an unsafe default in the P5 list, or a concrete
+adapter matched in framework code. Absence of a finding is not proof; the
+falsifiers in [`FALSIFIERS.md`](FALSIFIERS.md) say what would disprove each
+promise.

@@ -59,8 +59,8 @@ above axum and tokio.
 > iron brings Rails' shape to Rust: `resources` routing, controllers with
 > filters, an ActiveRecord-shaped ORM, timestamped migrations and ERB-style
 > views on tokio and axum. The conventions live in types and file layout, not
-> in runtime lookup. 0.1.0, 418 tests, three storage adapters, and an accurate
-> list of what is missing.
+> in runtime lookup. 0.1.0, 738 tests, three database adapters, four in-process
+> layer-5 crates, and an accurate list of what is missing.
 
 ### 100 words
 
@@ -71,7 +71,7 @@ above axum and tokio.
 > with layouts, partials and form helpers. The design constraint is that the
 > convention must be visible from the call site: a route registers its
 > controller type, an association names its target type, and `save` does not
-> validate behind your back. 418 tests, three storage adapters, no
+> validate behind your back. 738 tests, three database adapters, no
 > `method_missing`, and a README that lists exactly what is not implemented.
 > MIT.
 
@@ -87,12 +87,14 @@ distance without importing Ruby's runtime.
 
 - **Not a Rails replacement.** It is not API-compatible, and the README says
   so before the first example.
-- **Not a benchmark winner.** There is no benchmark suite.
+- **Not a benchmark winner.** The suite measures five workloads on one machine; no comparative claim is made.
 - **Not production ready.** 0.1.0, no audit, no operations story.
 - **Not "Rust is better than Ruby".** It is a design experiment in what
   survives when a dynamic framework's shape meets a static language.
-- **Not a full-stack framework.** No mail, jobs, websockets, uploads or asset
-  pipeline.
+- **Not a full-stack framework in Rails' deployment shape.** Mail, jobs,
+  websockets and uploads are separate crates: no broker, no broker-backed
+  cable, no implicit TLS, no built-in upload endpoint. Assets are
+  fingerprinted, not minified.
 
 ### The one-sentence why
 
@@ -132,10 +134,13 @@ explicit call, and see what survives.
 ### The honest counter-narrative
 
 The project is not finished, and the gaps are not a secret. The README has a
-"Not implemented" section that names Postgres, mail, jobs, websockets,
-uploads, `form_with` blocks, MVCC and benchmarks. That section is part of the
-pitch, not an apology: a limitation read before adoption is a decision, and a
-limitation discovered in production is a bug report.
+"Not implemented" section that names Postgres, database-level constraints,
+MVCC, the rest of the query language, streaming uploads and brokers, and
+benchmarks. That section is part of the pitch, not an apology: a limitation
+read before adoption is a decision, and a limitation discovered in production
+is a bug report. Mail, jobs, websockets and uploads are in, but mostly
+in-process: the section says what that costs (no durable mail queue, no
+broker-backed cable, no implicit TLS).
 
 ### Why now
 
@@ -174,7 +179,7 @@ same conventions. If you need a mature ORM today, use one of them.
 | Audience | What they already know | What they want | What to lead with | What not to say |
 |---|---|---|---|---|
 | **Rust developers who miss Rails** | Rust, maybe Rails | The speed of a Rails app without leaving Rust | The route/model/view shape and the demo | "Rust is faster" |
-| **Rails developers curious about Rust** | Rails deeply, Rust lightly | To see which Rails ideas survive | The porting losses, `method_missing`, callbacks, `form_with` | "Just rewrite it in Rust" |
+| **Rails developers curious about Rust** | Rails deeply, Rust lightly | To see which Rails ideas survive | The porting losses, `method_missing`, callbacks, conditioned `through` preloading | "Just rewrite it in Rust" |
 | **Framework design people** | Several frameworks | A precise design argument | The doctrine, the promise ledger, the costs | Feature lists |
 | **People who need a production framework today** | Their stack | A reason to choose or reject quickly | The "not production ready" line and the honest edges | "Production ready" |
 | **Potential contributors** | Rust and maybe Rails | A bounded first card | `PORTING.md`, the gate, the doctrine | "Help wanted" with no scope |
@@ -199,19 +204,19 @@ caveat is part of the proof.
 |---|---|---|
 | `resources::<PostsController>("posts")` expands to the RESTful route set, four helpers and the view directory | The convention is real and typed | It is one route DSL, not all of Rails' routing. |
 | `save` does not validate; the controller calls `validate` | The explicitness rule is enforced in code | More controller lines than Rails. |
-| 418 tests across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no external audit exists. |
+| 738 tests across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no external audit exists. |
 | The same adapter contract test runs against memory and SQLite | Storage is behind one seam | The contract is the intersection of the adapters, not every database feature. |
 | The blog demo runs on JSON, memory or SQLite | The framework can build an application | It is a demo, not a production app. |
 | Migrations are reversible or refuse to guess an inverse | The schema story is honest | No `change` magic, no schema diff generator. |
 | `rust-anything prove .` reports a skipped stage as skipped | Evidence is explicit | It is a workspace prover, not a formal verification tool. |
 | The README's "Not implemented" is accurate | The project does not hide its gaps | The list is the scope, not a promise of a date. |
-| There is no benchmark suite | The project does not claim speed | It also cannot prove it is fast. |
+| The benchmark suite is small and machine-dependent | The project quotes measurements, not a comparison | It cannot prove it is faster than another framework. |
 | Transactions are snapshots and the docs say so | The biggest cost is named | O(database size) and serialised writers are real limitations. |
 
 ### The numbers we can use
 
 - **0.1.0** — the version.
-- **418** — tests passing at the time of writing.
+- **738** — tests passing at the time of writing.
 - **3** — storage adapters: memory, JSON file, SQLite.
 - **10** — doctrine principles.
 - **0** — `method_missing`.
@@ -221,7 +226,7 @@ caveat is part of the proof.
 - **8 MiB** — the request-body limit.
 - **MIT** — the license.
 
-Do not turn those into a scorecard. "418 tests" is evidence of a working
+Do not turn those into a scorecard. "738 tests" is evidence of a working
 suite, not evidence of correctness. "3 adapters" is a seam, not a benchmark.
 
 ### The numbers we cannot use
@@ -251,9 +256,9 @@ If a number is needed, the benchmark is the first deliverable.
 2. **Proof.** The skeleton is held by types, tests and a doctrine, not by a
    runtime that guesses. `resources` knows its controller; `save` does not
    validate; a query runs when awaited.
-3. **Honesty.** The edges are named before they are hit: no Postgres, no mail,
-   no jobs, no MVCC, no benchmark claim. The README's "Not implemented" is a
-   feature.
+3. **Honesty.** The edges are named before they are hit: no Postgres, no
+   database-level constraints, no MVCC, no benchmark claim. The README's
+   "Not implemented" is a feature.
 
 ### Taglines
 
@@ -298,7 +303,7 @@ optional copy, not a deployment.
 
 > A Rails-shaped web framework in Rust, on tokio and axum: resource routing,
 > controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views,
-> with the conventions in the type system. 0.1.0, 418 tests, three storage
+> with the conventions in the type system. 0.1.0, 738 tests, three storage
 > adapters, and an accurate list of what is not implemented. MIT.
 
 ### Topics
@@ -347,19 +352,22 @@ trade-offs
 >   eager loading, callbacks, validations, and three adapters (memory, JSON
 >   file, SQLite).
 > - Migrations: schema builder, reversible migrations, rollback and status.
-> - Views: an ERB subset with layouts, partials, `content_for`, filters and
->   form helpers.
-> - CLI: `new`, `generate`, `routes`, `db:migrate`, `db:rollback`, `db:status`.
+> - Views: an ERB subset with layouts, partials, `content_for`, filters,
+>   helper blocks and `form_with`, the form builder, assets and i18n.
+> - CLI: `new`, `generate`, `routes`, `console`, `db:migrate`, `db:rollback`,
+>   `db:status`.
+> - Layer 5: `iron-mail` (mailers, SMTP and captured test delivery),
+>   `iron-jobs` (queues, retries, inline adapter), `iron-cable` (channels
+>   over WebSockets) and `iron-storage` (disk and memory uploads, variants).
 > - Prover: `rust-anything prove` reports evidence per stage and marks a
 >   skipped stage as skipped.
 >
-> **Not in this release:** Postgres/MySQL, ActionMailer, ActiveJob,
-> ActionCable, ActiveStorage, `form_with` blocks, dirty tracking, nested
-> attributes, MVCC, database-level constraints, a console, an asset pipeline,
-> streaming uploads, hot reload for Rust, and benchmarks. The README's "Not
-> implemented" section is the complete list.
+> **Not in this release:** Postgres/MySQL, MVCC, database-level constraints,
+> the rest of the query language, streaming uploads, a broker-backed cable,
+> implicit TLS, a built-in upload endpoint, and benchmarks. The README's
+> "Not implemented" section is the complete list.
 >
-> 418 tests. MIT. No performance claim.
+> 738 tests. MIT. No performance claim.
 
 ---
 
@@ -381,7 +389,7 @@ views on tokio and axum.
 ORM, timestamped migrations, ERB-style views, sessions, flash and CSRF —
 conventions Rails taught us, rebuilt where the compiler can hold them.
 
-**Hero note:** 418 tests across the framework, CLI, demo app and prover. On
+**Hero note:** 738 tests across the framework, CLI, demo app and prover. On
 tokio and axum. No hidden magic.
 
 **Primary CTA:** See what works. **Secondary CTA:** Read the doctrine.
@@ -393,10 +401,11 @@ promise ledger.
 hierarchy, a promise ledger, the porting test, and a theoretical performance
 model.
 
-**Edges section:** What is not here, said plainly. Postgres, mail, jobs,
-websockets, uploads, `form_with` blocks, MVCC, hot reload, benchmarks.
+**Edges section:** What is not here, said plainly. Postgres, database-level
+constraints, MVCC, the rest of the query language, streaming uploads, brokers,
+Redis, implicit TLS, in-place hot swapping, benchmarks.
 
-**Final CTA:** Read the code. Argue with the doctrine. MIT, 418 tests, a demo
+**Final CTA:** Read the code. Argue with the doctrine. MIT, 738 tests, a demo
 blog that runs on JSON, memory or SQLite.
 
 ### Docs pages
@@ -504,15 +513,18 @@ delay T-0.**
 >
 > The interesting part (for me) is what did not translate. Rails' `send` /
 > `method_missing` dynamism has no Rust equivalent, so filters are a list plus
-> a `match`, callbacks name an inherent method, and `form_with do |form|` is
-> still missing because the template engine cannot pass a block to a helper.
-> The doctrine document argues those trade-offs explicitly, including the
-> promise ledger and a theoretical performance model with no numbers.
+> a `match` and callbacks name an inherent method. `around_action` becomes two
+> hooks because Rust has no method wrapper to yield; `form_with do |form|` works
+> because the view engine now has one owner of its capture state; a
+> `rails console` becomes a typed command set, because Rust has no REPL. The
+> doctrine document argues those trade-offs explicitly, including the promise
+> ledger and a theoretical performance model with no numbers.
 >
-> Status: 0.1.0, 418 tests, three storage adapters (memory, JSON file, SQLite),
-> a demo blog that runs on all of them. No Postgres, no mail, no jobs, no
-> websockets, no uploads, no benchmark claims. The README's "Not implemented"
-> section is accurate.
+> Status: 0.1.0, 738 tests, three database adapters (memory, JSON file,
+> SQLite), a demo blog that runs on all of them, and four in-process layer-5
+> crates (mail, jobs, cable, storage). No Postgres, no database-level
+> constraints, no MVCC, no streaming uploads, no broker or Redis, no
+> benchmark claims. The README's "Not implemented" section is accurate.
 >
 > Repo: https://github.com/bindles/iron
 > Doctrine: https://github.com/bindles/iron/blob/main/DOCTRINE.md
@@ -546,16 +558,21 @@ after submitting.
 > app.routes().resources::<PostsController>("posts");
 > ```
 >
-> What is in: resource routing (nested, namespace, scope, member/collection),
-> strong parameters, filters, `rescue_from`, derived models, chainable queries,
-> associations, eager loading proven with a counting adapter, reversible
-> migrations with rollback, an ERB subset, sessions, flash, CSRF, static files
-> with ETags, a CLI, and a prover that reports skipped stages as skipped.
+> What is in: resource routing (nested, shallow, constrained, defaults,
+> member/collection), strong parameters, filters (before, around and skip),
+> formats and streaming, `rescue_from`, derived models, chainable queries,
+> associations (conditions, nested attributes, eager loading proven with a
+> counting adapter), reversible migrations with rollback, an ERB subset with
+> helper blocks and `form_with`, assets, i18n, sessions, flash, CSRF, static
+> files with ETags, compression and ranges, request caps and deadlines, a
+> CLI with a typed console, four in-process layer-5 crates, and a prover that
+> reports skipped stages as skipped.
 >
-> What is not: Postgres/MySQL, mail, jobs, websockets, uploads, `form_with`
-> blocks, MVCC, hot reload for Rust code, benchmark claims.
+> What is not: Postgres/MySQL, database-level constraints, MVCC, streaming
+> uploads, a broker-backed cable, implicit TLS, a built-in upload endpoint,
+> benchmark claims.
 >
-> 418 tests; the demo blog is an end-to-end test and runs on JSON, memory or
+> 738 tests; the demo blog is an end-to-end test and runs on JSON, memory or
 > SQLite. MIT.
 >
 > The source is public: https://github.com/bindles/iron (canonical
@@ -593,10 +610,11 @@ is "production ready". A request for stars.
 >
 > - `method_missing` / `send`-based dispatch. Filters became an explicit list
 >   and a `match`; callbacks name an inherent method.
-> - `form_with do |form|`. The template engine has no block-parameter support
->   yet, so it is `form_tag` plus field helpers. This is the next card.
-> - `accepts_nested_attributes_for`, dirty tracking, `has_many ... through`
->   conditions, eager loading of `through`, `around_action`.
+> - `method_missing` as a dispatch mechanism; an explicit list and a `match`
+>   keep the convention readable. `form_with do |form|` did translate, with
+>   one owner of the capture state.
+> - Conditioned `through` preloading and `belongs_to` preloading. Nested
+>   attributes, `has_many` conditions and `around_action` did translate.
 > - Real transactions. This implementation uses snapshot transactions that
 >   serialise writers, not MVCC. It is exact and it does not scale to a large
 >   database.
@@ -623,7 +641,7 @@ comparison. A demand that Rails maintainers respond.
 > Author here. The short version: resource routing, controllers, an
 > ActiveRecord-shaped ORM, migrations and ERB-style views on axum/tokio, with
 > conventions pushed into types and file layout rather than runtime lookup.
-> 0.1.0, MIT, 418 tests, three storage adapters.
+> 0.1.0, MIT, 738 tests, three database adapters.
 >
 > The two design decisions most worth arguing with:
 >
@@ -632,9 +650,9 @@ comparison. A demand that Rails maintainers respond.
 > 2. `save` does not validate. Validation is a method the controller calls, so
 >    a rejected write is a line you can point at.
 >
-> The README lists what is missing (Postgres, mail, jobs, websockets,
-> `form_with` blocks, MVCC) rather than implying it exists. There is no
-> benchmark and no speed claim.
+> The README lists what is missing (Postgres, database-level constraints,
+> MVCC, streaming uploads, brokers) rather than implying it exists. There is
+> a small machine-dependent benchmark suite and no speed claim.
 
 **What not to add:** A title with "Show", "blazing" or "Rails killer". A first
 comment that is only a link.
@@ -645,7 +663,7 @@ comment that is only a link.
 > **Repo:** https://github.com/bindles/iron
 > **One line:** Resource routing, controllers, an ActiveRecord-shaped ORM,
 > migrations and ERB-style views, with the conventions in the type system;
-> 418 tests and an honest list of what is not implemented.
+> 738 tests and an honest list of what is not implemented.
 > **License:** MIT
 
 Use the current issue's submission form. Do not submit the same project every
@@ -666,7 +684,7 @@ week.
 > promise ledger with evidence and falsifiers, a six-question porting test, and
 > a theoretical performance model. It is deliberately explicit about the
 > costs: `save` does not validate, transactions are snapshots, there is no
-> Postgres adapter, and there is no benchmark.
+> Postgres adapter, and only a machine-dependent benchmark suite.
 >
 > I would welcome design critique, especially of the transaction model and the
 > template engine's expression language. Bug reports with a failing test are
@@ -686,8 +704,8 @@ and the parts of Rails that are Ruby rather than shape.`
 3. What moved into types: the route/controller link, the association target,
    the table name.
 4. What became an explicit line: validation, filters, query execution.
-5. What did not survive: `method_missing`, lazy queries, `form_with` blocks,
-   real transactions.
+5. What did not survive: `method_missing`, lazy queries, conditioned
+   `through` preloading, real transactions.
 6. The doctrine: a promise ledger and a theoretical performance model.
 7. What is not implemented, and why that list is part of the pitch.
 8. What I would like to learn from the next application that tries it.
@@ -704,7 +722,7 @@ same text; do not use automated scheduling.
 
 > Rails' shape, checked by Rust. A resource route that knows its controller, a
 > `save` that does not validate behind your back, one adapter seam, and a
-> README that says what is missing. 0.1.0, 418 tests, no benchmark claims.
+> README that says what is missing. 0.1.0, 738 tests, no benchmark claims.
 > https://github.com/bindles/iron
 
 **LinkedIn:**
@@ -771,10 +789,10 @@ survive without a dynamic runtime. The port keeps the shape — a filter list, a
 callback order, a resource DSL — and loses the mechanism. The doctrine argues
 the cost explicitly.
 
-**"Why no `form_with`?"**
-The template engine cannot pass a block to a helper yet. `form_tag` and the
-field helpers work; `form_with do |form|` is a card, not a reason for a second
-template engine.
+**"Why is `form_with` a builder, not a second engine?"**
+The view engine gives the parser, renderer and capture state one owner, so a
+helper can receive a block. `form_tag` still works; `form_with do |form|` is a
+builder on that engine, not a reason for a second template engine.
 
 **"Is this secure?"**
 The framework has safe defaults (CSRF, escaping, bound SQL, cookie flags,
@@ -892,7 +910,7 @@ falsifier is the most useful kind of issue.
 - [x] `github.com/bindles/iron` exists (canonical `Bindles/iron`); the README
       and site links resolve.
 - [ ] The vision site is published and loads.
-- [ ] The site copy and the README agree on 0.1.0, 418 tests, three adapters
+- [ ] The site copy and the README agree on 0.1.0, 738 tests, three adapters
       and the "not implemented" list.
 - [ ] `cargo test --workspace` and `cargo run -p rust-anything -- prove .`
       pass on a clean checkout.
@@ -936,8 +954,8 @@ something; ignore what only flatters the project.
   falsifier.
 - **A porting report** — someone tries a small real application and says where
   the shape hurt.
-- **A volunteer card** — someone offers to own a Postgres adapter,
-  `form_with` blocks, or dirty tracking.
+- **A volunteer card** — someone offers a Postgres server where the adapter
+  contract tests can run.
 - **A docs fix** — someone finds a limitation that was not named.
 
 ### Vanity indicators
@@ -984,7 +1002,7 @@ That is a finding, not a failure; do not repeat it without changing something.
 | **A stale 404 claim or link when someone posts** | Low now that the repo is live | A misleading first impression | Recheck the README and links before any post; keep this kit's status current. |
 | **HN removes a generated post** | High if the draft is pasted | Lost launch and a bad reputation | Rewrite in your own words; no LLM edits; read the 2026 rules. |
 | **"Just use Rails" dominates the thread** | High | The design discussion is drowned | Agree that Rails is right for most apps; ask what question the project is exploring. |
-| **Benchmark bait** | High | The thread argues about numbers that do not exist | Say there is no benchmark and no claim; point to the model and the experiment cards. |
+| **Benchmark bait** | High | The thread argues about a comparison that does not exist | Say the suite is a small machine-dependent harness, not a comparison; point to the model and the experiment cards. |
 | **"Production ready?"** | High | Someone deploys it and gets hurt | Say no in the README, the site and the first paragraph of every post. |
 | **A security issue is disclosed publicly** | Low but serious | Reputation and user harm | Have a security policy; do not claim an audit; fix and disclose clearly. |
 | **The project looks finished until the edges are hit** | Medium | Users feel misled | Lead with "Not implemented"; put the edges in the README, the site and the post. |

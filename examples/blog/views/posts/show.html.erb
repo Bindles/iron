@@ -27,15 +27,12 @@
     <% end %>
   <% end %>
 
-  <form class="stack" method="post" action="<%= @comments_path %>">
+  <%- form_with(@comment, @comments_path, "", "stack") do |form| %>
     <h3>Add a comment</h3>
-    <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
-    <label>Name
-      <input name="comment[author]" placeholder="Anonymous">
-    </label>
-    <label>Comment
-      <textarea name="comment[body]" rows="4" placeholder="Say something useful"></textarea>
-    </label>
-    <button class="button" type="submit">Post comment</button>
-  </form>
+    <%- form.label("author", "Name") %>
+    <%- form.text_field("author", "", "Anonymous") %>
+    <%- form.label("body", "Comment") %>
+    <%- form.text_area("body", "", "Say something useful", 4) %>
+    <%- form.submit("Post comment", "button") %>
+  <% end %>
 </section>

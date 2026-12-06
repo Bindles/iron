@@ -1,0 +1,294 @@
+# Upgrading
+
+This guide covers source-compatibility changes in the unreleased tree after
+0.1.0. There is no newer release yet and no dates are implied: the sections
+are the actions a 0.1 application must take when it moves to this tree.
+
+Adding a defaulted trait method or a new item is marked **additive**. A change
+that stops existing code compiling, or changes an observable default, is
+marked **breaking** or **behaviour**. Every entry names the action.
+
+## Nested attributes
+
+### `NestedAttributes::Child` now requires `Default` — breaking
+
+Posted nested rows may name only the fields a form shows, so a new child is
+built from `Child::default()` and the posted attributes are written over it.
+An existing `impl NestedAttributes` whose child has no `Default` no longer
+compiles.
+
+**Action:** derive or implement `Default` for the child and make the default
+the values a new form would start with. In the blog, `Comment` derives
+`Default` and no longer uses `#[serde(default)]` as a workaround.
+
+### `NestedAttributes::validate_child` — additive, defaulted
+
+`Database::save_with_nested` now calls `validate_child` before each child
+write. The default returns an empty `Validation`, so an existing impl behaves
+as before.
+
+**Action:** override it when the nested path must enforce what the child's own
+route enforces; return the child's `validate()` result. A non-empty result is a
+422 that rolls the parent and earlier children back. The blog's
+`impl NestedAttributes for Post` does this, and
+`an_invalid_nested_comment_rolls_the_post_back` covers it.
+
+### `Params::nested_rows` — additive
+
+`params.nested_rows("comments_attributes", &["id", "body"])` filters each row,
+drops non-object rows and returns numeric index order, ready for
+`save_with_nested`. `permit_nested` remains the tree-shaped filter.
+
+**Action:** replace hand-written row extraction and sorting with it if you
+were copying the blog's old helper.
+
+## Jobs
+
+### `Job::discard_on` — additive, defaulted
+
+Called after a failed attempt; returning `true` removes the job instead of
+retrying. The default is `false`.
+
+### `Outcome::Discarded` — breaking for exhaustive matches
+
+A discarded job reports `Outcome::Discarded { queue, attempts, error }`.
+`is_failure()` includes it; `is_discarded()` identifies it.
+
+**Action:** add the variant to every exhaustive `match` on `Outcome`.
+
+### `JobCodec`, `Queue::enqueue_serialized`, `Adapter::enqueue_serialized` — additive
+
+A persisted job implements `JobCodec` (`kind`, `encode`, `decode`) and is
+enqueued with `enqueue_serialized`. `Adapter::enqueue_serialized` has a default
+that returns a clear error on the in-process adapters, so existing adapters
+still compile.
+
+### `FileAdapter` — additive
+
+`FileAdapter::open(path)`, `register::<J>()` and `path()`. The adapter writes
+the queue to an atomically renamed JSON file and reloads it after a restart.
+It is single-host and at-least-once: a crash after `perform` and before the
+record is removed can run the job again. Attempt counts are persisted.
+
+### `MemoryAdapter::with_jitter` — additive
+
+Jitter applies to the retry delay, not the first attempt, and is deterministic
+for a fixed input so tests do not sleep. `retry_delay_for(attempt)` is the
+pure function.
+
+## Request handling
+
+### `Route` has new public fields — breaking for struct literals
+
+`Route` gained `request_timeout: Option<Duration>` and
+`max_body_bytes: Option<usize>`. Code that constructs a `Route` by listing
+every field no longer compiles.
+
+**Action:** add the two fields (`None` keeps the config defaults), or build
+routes through `Router`.
+
+### `Router::limits` — additive
+
+```rust
+app.routes().limits(Duration::from_secs(2), 64 * 1024, |routes| {
+    routes.resources::<UploadsController>("uploads");
+});
+```
+
+The block applies to every route registered inside it, nests and restores like
+`scope`/`constrain`, and overrides `Config::request_timeout` and
+`Config::max_body_bytes` for matched routes. The static/404 fallback still uses
+the application-wide cap; it has no route to name.
+
+### Strong ETag and `content-length` — behaviour
+
+Static files now carry a strong ETag (`"len-hash"`) instead of a weak
+`W/"..."` tag, because a weak validator can never satisfy `If-Range`.
+`If-Range` is now honoured: a matching ETag or `Last-Modified` serves the
+range, a stale one serves the whole file. Buffered responses (including
+`HEAD`) now set `content-length`.
+
+**Action:** if a client compared the exact ETag string, update it. Cache
+revalidation and `If-None-Match` keep working.
+
+### Multiple ranges — behaviour
+
+A `Range` with two to eight satisfiable ranges now answers
+`206 multipart/byteranges`; more than eight ranges fall back to the whole
+file. Previously every multi-range request was ignored. Single-range behaviour
+is unchanged.
+
+### Body reading — behaviour
+
+The request body is read chunk by chunk and the cap is checked before a chunk
+is kept, so an oversized body stops at the first chunk over the limit. The body
+is still assembled in memory; there is no disk spool. See the not-promised
+list.
+
+## Mail
+
+### `SmtpTransport::with_credentials` — additive
+
+Enables `AUTH PLAIN`. The server must advertise it in the `EHLO` reply; the
+transport sends `AUTH PLAIN base64(\0user\0pass)` and requires `235`. Plain SMTP
+remains the default, so credentials cross the connection in cleartext unless
+`starttls()` is called or TLS is terminated in front of it.
+`SmtpTransport::new` is unchanged.
+
+### `Mail::attach` — additive
+
+`attach(filename, content_type, bytes)` builds a `multipart/mixed` message with
+base64 parts (76-column lines) and RFC 2231 filenames for non-ASCII names. A
+message without attachments is byte-identical to before.
+
+### Non-ASCII headers — behaviour
+
+Non-ASCII subjects and display names are encoded as RFC 2047 encoded words.
+ASCII headers are unchanged. `validate()` still rejects CR/LF.
+
+### `Mailer::deliver_later` — additive
+
+```rust
+fn deliver_later(
+    &self,
+    views: &ViewEngine,
+    queue: &iron_jobs::Queue,
+    transport: &SmtpTransport,
+) -> Result<()>;
+```
+
+The message is rendered at the call site, then enqueued on the `"mail"` queue
+with one attempt (no retry: an SMTP failure is ambiguous). `iron-mail` now
+depends on `iron-jobs`; the job is **not** `JobCodec`-serialisable, so a
+`FileAdapter` cannot store it, and each delivery uses a dedicated OS thread to
+await the async transport. Both limits are documented in the crate.
+
+## Cable
+
+### `Server::authenticate` and `Handshake` — additive
+
+The builder consumes the server and takes a closure over the upgrade request's
+headers, query and cookies; returning `false` answers 401 before the WebSocket
+upgrades. The default accepts everything.
+
+### `Server::with_ping_interval` — additive
+
+Sends ActionCable's `{"type":"ping","message":<unix seconds>}` per connection
+while it has subscriptions. Off by default.
+
+### `Server::with_bus` / `with_bus_interval` / `FileBus` — additive
+
+A `Bus` publishes broadcasts across server instances. `FileBus` is a shared
+JSON-lines file that is polled; it is single-host, at-least-once, never
+compacted, and not a broker. A publisher's own subscribers are served locally
+once, and the poller skips its own records.
+
+## Storage
+
+### `SignedUrl`, `DirectUpload`, `Signer` — additive
+
+`SignedUrl` signs `key\nexpires\nmethod`; `DirectUpload` adds `PUT`, content
+type and maximum length. Both are strings the application routes; no upload
+endpoint ships. `Signer` is application-supplied (an HMAC in production).
+`KeyedFnvSigner` is a hidden test double (`iron_storage::signed::testing`), not
+a crate-root export, and is **not** cryptographic — do not use it to protect
+anything.
+
+### `Attachment` and `has_one_attached`/`has_many_attached` — additive
+
+`Attachment` is a hand-written `Model` over the `attachments` table;
+`Attachment::migration()` creates it. `attach_one`, `replace`, `attach_many`,
+`one`, `many` and `detach` take the database and service explicitly. There is
+no association proxy, as before. An object is uploaded before its row; a failed
+row write removes the object. Replace deletes the old object only after the row
+transaction commits.
+
+**Action:** add `attachments::migration()` to the application's migrations
+before calling the helpers. There is no cross-store transaction.
+
+### Checksum — unchanged decision
+
+FNV-1a remains the cache fingerprint; it is not a signature and is not used for
+signed URLs. The signer is the application's.
+
+## Assets
+
+### `view::assets::compile` / `compile_default` / `clobber` — additive
+
+`compile` expands `//= require` / `*= require` directives recursively and
+writes the expanded bytes unchanged, plus fingerprinted files and
+`public/assets/manifest.json`; it does not minify. `compile_default` does the same for a sibling
+`app/assets` directory. `clobber` removes only the compiled output.
+
+**Behaviour:** in a non-development environment, `Application` now compiles
+`app/assets` at startup when that directory exists. A broken directive is a
+startup error rather than a later 500. An application without `app/assets` is
+unchanged; development keeps on-demand fingerprinting.
+
+### `iron assets:clobber` — additive
+
+Removes `public/assets` (never the sources). `iron assets clobber` is the same
+command.
+
+## CLI
+
+### `iron dev` — additive
+
+`iron dev` builds the application, runs the binary, and watches `src/`,
+`views/`, `config/` and `Cargo.toml`. A `.rs`, config or manifest change stops
+the child, waits and rebuilds; a view change is reported and does not restart
+(the view engine hot-reloads templates). It is additive: no existing command
+changes. Limits: no signal handler (the child shares the console's process
+group; Ctrl+C reaches it), a custom `[[bin]]` name is refused, and a target
+directory configured only in `.cargo/config.toml` is not honoured.
+
+## Stage 3 form and i18n additions (for completeness)
+
+These are additive and have no action for an application that does not use
+them: `form_with_resource`, `fields_for`, `form.select`, `form.file_field`,
+`form.rich_text_area`, the fifth options object (`{"remote": true}`), the
+fourth locale argument and fifth default argument to `t`, and `translate_in`.
+Remote is a `data-remote="true"` marker with no client script; rich text is a
+`<textarea data-rich-text="true">` with no editor. Both are documented
+divergences, not silent fallbacks.
+
+## The subtraction wave
+
+### `generate model` no longer diffs an existing model — behaviour
+
+A second `iron generate model` used to parse the existing struct and write an
+`update_<table>` migration while leaving the struct untouched. Removing or
+retyping a field then produced a migration the model could not read. It now
+refuses, writes nothing, and names `generate migration`.
+
+**Action:** edit the model by hand and use `iron generate migration
+add_body_to_posts body:text` (or `remove_body_from_posts`). A typed migration is
+reversible; a name with fields that is neither `add_…_to_…` nor
+`remove_…_from_…` is refused.
+
+### Asset compilation no longer minifies — behaviour
+
+`view::assets::compile` expands directives and copies the expanded bytes
+unchanged. The old JavaScript/CSS minifier was a lexer, not a parser, and could
+change semantics (`return\n42` became `return 42`).
+
+**Action:** minify in the application's build tool (esbuild, lightningcss or
+similar), not in the framework. The manifest, fingerprint, boot compile and
+`assets:clobber` are unchanged.
+
+### `KeyedFnvSigner` moved behind `signed::testing` — breaking
+
+It is no longer a crate-root export, so `use iron_storage::KeyedFnvSigner`
+stops compiling. The hidden path is `iron_storage::signed::testing::KeyedFnvSigner`.
+It remains a test double, not a MAC.
+
+**Action:** supply a real `Signer` (an HMAC) in production; update tests to the
+hidden path.
+
+### `SmtpTransport::starttls` — additive
+
+`starttls()` upgrades the SMTP connection before credentials or the message,
+fails if the server does not advertise STARTTLS, and verifies the certificate
+against the public webpki roots by default. `with_tls_config(Arc<ClientConfig>)`
+supplies a private CA or a test configuration. Plain SMTP stays the default, and
+implicit TLS (SMTPS) is not implemented.
