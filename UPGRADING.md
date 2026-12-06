@@ -313,5 +313,12 @@ hidden path.
 `starttls()` upgrades the SMTP connection before credentials or the message,
 fails if the server does not advertise STARTTLS, and verifies the certificate
 against the public webpki roots by default. `with_tls_config(Arc<ClientConfig>)`
-supplies a private CA or a test configuration. Plain SMTP stays the default, and
-implicit TLS (SMTPS) is not implemented.
+supplies a private CA or a test configuration. Plain SMTP stays the default.
+
+### `SmtpTransport::implicit_tls` — additive
+
+`implicit_tls()` speaks TLS from the first byte (SMTPS, usually port 465),
+handshaking before any SMTP command and failing rather than falling back to
+plaintext. It uses the same `server_name` and `with_tls_config` path as
+STARTTLS, and the two modes clear each other, so a transport cannot be both.
+No existing call site changes: plain SMTP remains the default.

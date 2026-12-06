@@ -89,9 +89,10 @@ behaviour. Two cheap correctness notes were closed:
 
 The remaining findings are the documented gaps and quality observations below.
 **STARTTLS is now implemented** and tested against a self-signed local server;
-plain SMTP remains the default, and implicit TLS (SMTPS) is still not
-implemented, so a network deployment must call `starttls()` or terminate TLS
-in front of the transport.
+plain SMTP remains the default, so a network deployment must call `starttls()`
+or `implicit_tls()`, or terminate TLS in front of the transport. Implicit TLS
+landed after this round, with the other layer-5 out-of-process tests; see
+PORTING.md's stage-5 card.
 
 Not changed, recorded as quality observations: `server.rs` is long and could
 extract its range/multipart code; `signed.rs` repeats token parsing/verifying;

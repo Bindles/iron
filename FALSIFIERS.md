@@ -137,7 +137,7 @@ template subset, the layer-5 crates' divergence sections; the README's "Not
 implemented"; `PORTING.md` for the remaining work.
 
 **Status.** A documentation property with no mechanical test. The new
-layer-5 limits (TLS, single-host `FileBus`, no broker, no spooled uploads) are
+layer-5 limits (single-host `FileBus`, no broker, no spooled uploads) are
 recorded in the module docs and in [`AUDIT.md`](AUDIT.md).
 
 ## P8 — Tests and the prover are evidence, not decoration

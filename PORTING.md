@@ -310,6 +310,31 @@ for the file (`post[cover]`).
   throw the post away — the demo's own bug, not the user's. Gate: 760 tests,
   4 of 4 stages.
 
+### Card — layer-5 evidence in other processes, and implicit TLS (done, 766 tests green)
+
+Stage 5 had one environment-independent gap and criterion 3 had one simulated
+claim; this card closes both without a network.
+
+Mail gained `SmtpTransport::implicit_tls()`: TLS from the first byte, usually
+port 465, handshaking before any SMTP byte and failing rather than falling back
+to plaintext when the handshake fails. `starttls()` and `implicit_tls()` clear
+each other, so a transport cannot be both. Both modes verify the certificate
+against the public roots unless `with_tls_config` supplies another, and both
+are tested against a self-signed local server.
+
+The "out-of-process" claim stopped being simulated inside the test process. The
+mail suite re-runs its own binary as a child that serves one SMTP delivery and
+records the conversation; the parent delivers over a socket and reads what the
+other process received. The jobs suite enqueues through `FileAdapter`, then a
+child opens the same queue file, performs the job and appends its line; the
+parent checks the empty queue and the file. The storage suite stores a blob, a
+child downloads those exact bytes and stores one of its own, and the parent
+downloads the child's key. Cable already had the file-bus equivalent, so every
+layer-5 crate now has an OS-process test, which is criterion 3.
+
+Gate: fmt, clippy, 766 tests (491 unit, 112 in the four layer-5 crates) and
+4 of 4 prover stages. Mail: 36 → 40 tests; jobs 20 → 21; storage 25 → 26.
+
 ### Still open
 
 - **A6 · Adapters: Postgres, MySQL** (1) — needs a live server to verify,
@@ -355,9 +380,9 @@ only promise; a stage may be cut into cards the way the waves were.
 | 2 · adapter parity | blocked | a live Postgres or MySQL server |
 | 3 · view, form and i18n parity | green (2 of 2 cards) | — |
 | 4 · the request edge | green | — |
-| 5 · layer-5 production parity | green (two named gaps) | implicit TLS, a real broker |
+| 5 · layer-5 production parity | green (one named gap) | a real broker |
 | 6 · the developer's loop | green | — |
-| 7 · the 1.0 criteria | four of seven (1 and 3 partial) | stage 2 (network database) |
+| 7 · the 1.0 criteria | five of seven (1 partial) | stage 2 (network database) |
 
 ### Stage 0 — hold the line
 
@@ -482,18 +507,21 @@ application cap — both documented. The exit test is
 out-of-process test that runs both and asserts the observable behaviour
 matches.
 
-**Status:** landed with two named gaps. Mail gained attachments, encoded-word
-headers, SMTP AUTH, `deliver_later` and STARTTLS; implicit TLS (SMTPS) remains
-out. Jobs gained `FileAdapter` + `JobCodec` persistence, `discard_on` and
-jitter. Cable gained a connection authentication hook, a per-connection ping
-timer and the single-host `FileBus` (no Redis/NATS broker); a record is now
-proven to cross a real OS-process boundary. Storage gained signed URLs, direct
-uploads and attachments over a real row, and states that FNV-1a is a cache
-fingerprint, not a URL signature. Assets gained a directive processor,
-boot-time compile and `assets:clobber`; the minifier was removed rather than
-kept as a lexer with semantic bugs. Out-of-process evidence: a fake SMTP
-server (including a STARTTLS handshake), a file adapter reopened from disk, a
-`FileBus` record written by another OS process, and the disk service.
+**Status:** green with one named gap, a broker. Mail gained attachments,
+encoded-word headers, SMTP AUTH, `deliver_later`, STARTTLS and implicit TLS;
+each TLS mode is checked against a self-signed local server, and a delivery is
+proven to cross an OS-process boundary. Jobs gained `FileAdapter` + `JobCodec`
+persistence, `discard_on` and jitter; a queue file written by one process is
+performed by another. Cable gained a connection authentication hook, a
+per-connection ping timer and the single-host `FileBus` (no Redis/NATS broker);
+a record is proven to cross a real OS-process boundary. Storage gained signed
+URLs, direct uploads and attachments over a real row, states that FNV-1a is a
+cache fingerprint rather than a URL signature, and a blob written by one
+process is read by another (and the reverse). Assets gained a directive
+processor, boot-time compile and `assets:clobber`; the minifier was removed
+rather than kept as a lexer with semantic bugs. The broker is the only gap:
+`FileBus` broadcasts on one host through a shared file, and there is no
+Redis/NATS adapter.
 
 ### Stage 6 — the developer's loop
 
@@ -531,19 +559,17 @@ written limit: a typed command language, not a Rust REPL.
 **Exit test:** the list itself; each criterion is checked by a named test or
 document, not by a date.
 
-**Status:** four of seven criteria are met; two are partial and one is blocked.
+**Status:** five of seven criteria are met; one is partial and one is blocked.
 Criterion 1 is partial: every public item in the library crates is documented
 and `iron`, `iron-mail` and `iron-storage` deny `missing_docs`, but examples
 are not per item (the prover binary's internal `pub` items are not a public
-API). Criterion 2 is blocked: only memory and SQLite adapters run here, and a
-network-database adapter needs a live server. Criterion 3 is partial: cable
-now has a real OS-process `FileBus` test, but mail's loopback SMTP server,
-jobs' reopened file and storage's disk service still run in the test process,
-so the "each layer-5 crate" claim is not met. Criterion 4 is met by
-[`FALSIFIERS.md`](FALSIFIERS.md), criterion 5 by [`AUDIT.md`](AUDIT.md),
+API). Criterion 3 is met: each of the four layer-5 crates has a test that
+re-runs its own binary as a child process and asserts what that other process
+saw — a `FileBus` record, an SMTP delivery, a performed job, and a downloaded
+and stored blob. Criterion 2 is **blocked**: only memory and SQLite adapters
+run here, and a network-database adapter needs a live server. Criterion 4 is
+met by [`FALSIFIERS.md`](FALSIFIERS.md), criterion 5 by [`AUDIT.md`](AUDIT.md),
 criterion 6 by the benchmark, and criterion 7 by [`UPGRADING.md`](UPGRADING.md).
-Criterion 2 is **blocked**: only memory and SQLite adapters run here, and a
-network-database adapter needs a live server.
 
 ### What is not in the plan
 

@@ -460,7 +460,7 @@ serialise writers, not MVCC. It states that SQLite is stricter about <code>NOT N
 than the JSON adapters. It states that a <code>has_one</code> reads the first row rather
 than enforcing uniqueness. It states that Postgres and database-level
 constraints do not exist, and that mail, jobs, websockets and uploads are
-separate crates with no broker, no implicit TLS and no built-in upload
+separate crates with no broker and no built-in upload
 endpoint. Module
 docs repeat the limitation next to the code that causes it, not in a separate
 wiki that drifts.</p>
@@ -480,7 +480,7 @@ source or by hitting it in production.</p>
 <hr>
 <h2 id="6-prove-dont-assert">6. Prove, don&#39;t assert</h2>
 <p>Tests are evidence, not decoration. A test that cannot fail is not a test.</p>
-<p><strong>In the code.</strong> 760 tests across the framework, the derive, the CLI, the demo
+<p><strong>In the code.</strong> 766 tests across the framework, the derive, the CLI, the demo
 and the prover. The adapter contract is tested by running the <em>same</em> operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog&#39;s end-to-end tests drive the real pipeline — routing, params, CSRF,
@@ -585,16 +585,15 @@ ranges, request limits, and a CLI with a typed console are in; mail, jobs,
 websockets and uploads are separate crates. Within features, we take the modern
 shape: <code>form_with</code> and a form builder rather than <code>form_for</code>, <code>has_many_through</code>
 with a join model, reversible migrations rather than <code>change</code> magic. <code>rails console</code> becomes a typed command set rather than a Rust REPL. The layer-5
-crates have no broker and no implicit TLS; STARTTLS and a single-host file bus
-are implemented.</p>
+crates have no broker; STARTTLS, implicit TLS and a single-host file bus are
+implemented.</p>
 <p><strong>Why &quot;a new application&quot; is the test.</strong> Compatibility is a program with no
 end: every legacy idiom is a reason to add another. A new application is a
 falsifiable scope: it has a demo, a test and a list of missing pieces. If a
 feature exists only to keep a 2012 application working unchanged, it is not
 part of this shape.</p>
 <p><strong>What it costs.</strong> A Rails application that relies on a mail broker, a
-broker-backed cable, implicit TLS or a built-in upload endpoint cannot move
-here unchanged. The README says so before you try. <code>form_with</code> blocks, nested
+broker-backed cable or a built-in upload endpoint cannot move here unchanged. The README says so before you try. <code>form_with</code> blocks, nested
 attributes, association conditions and <code>around_action</code> did translate;
 conditioned <code>through</code> preloading is still missing and is listed rather than
 implied.</p>
@@ -815,7 +814,7 @@ changes.</p>
 <tr>
 <td>P8</td>
 <td><strong>Tests and the prover are evidence, not decoration.</strong> A test can fail; a skipped prover stage is reported as skipped.</td>
-<td>760 tests across the workspace; the adapter contract test; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
+<td>766 tests across the workspace; the adapter contract test; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
 <td>The suite is slower and integration-heavy; a feature without a failing test is conspicuous.</td>
 <td>A test still passes when its behaviour is deleted, or a skipped stage is reported as proved.</td>
 </tr>

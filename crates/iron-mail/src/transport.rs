@@ -187,17 +187,20 @@ impl Transport for MemoryTransport {
 /// server that does not is an error, never a silent unauthenticated send.
 ///
 /// Plain SMTP remains the default. [`SmtpTransport::starttls`] upgrades the
-/// connection before credentials or the message are written, and fails if the
-/// server does not advertise STARTTLS. The default trust store is the public
-/// webpki root set; [`SmtpTransport::with_tls_config`] supplies a custom
-/// [`ClientConfig`] for a private CA or a test. Implicit TLS (SMTP over TLS
-/// from the first byte, usually port 465) is not implemented; this transport
-/// speaks plaintext first so it can negotiate STARTTLS.
+/// connection after the greeting and before credentials or the message are
+/// written, and fails if the server does not advertise STARTTLS.
+/// [`SmtpTransport::implicit_tls`] speaks TLS from the first byte (usually
+/// port 465): the handshake happens before the server's greeting, so no byte
+/// of the conversation is ever in the clear. The two are alternatives, and
+/// setting one clears the other. The default trust store is the public webpki
+/// root set; [`SmtpTransport::with_tls_config`] supplies a custom
+/// [`ClientConfig`] for a private CA or a test, in either TLS mode.
 #[derive(Clone)]
 pub struct SmtpTransport {
     address: String,
     credentials: Option<(String, String)>,
     starttls: bool,
+    implicit_tls: bool,
     tls_config: Option<Arc<ClientConfig>>,
 }
 
@@ -211,6 +214,7 @@ impl fmt::Debug for SmtpTransport {
                 &self.credentials.as_ref().map(|(username, _)| username),
             )
             .field("starttls", &self.starttls)
+            .field("implicit_tls", &self.implicit_tls)
             .field("tls_config", &self.tls_config.as_ref().map(|_| "custom"))
             .finish()
     }
@@ -224,6 +228,7 @@ impl SmtpTransport {
             address: address.into(),
             credentials: None,
             starttls: false,
+            implicit_tls: false,
             tls_config: None,
         }
     }
@@ -249,18 +254,34 @@ impl SmtpTransport {
     /// A server that does not advertise STARTTLS is an error; the client never
     /// falls back to plaintext. The certificate is checked against the public
     /// webpki roots unless [`SmtpTransport::with_tls_config`] supplies another
-    /// configuration.
+    /// configuration. Calling it clears [`SmtpTransport::implicit_tls`]: the
+    /// two TLS modes are alternatives, never a sequence.
     pub fn starttls(mut self) -> SmtpTransport {
         self.starttls = true;
+        self.implicit_tls = false;
         self
     }
 
-    /// Use `config` for the STARTTLS handshake instead of the public roots.
+    /// Speak TLS from the first byte, usually port 465, as SMTP over TLS.
     ///
-    /// This is for a private CA, a pinned certificate, or a test. It does not
-    /// enable STARTTLS by itself; call [`SmtpTransport::starttls`] as well.
-    /// The caller remains responsible for certificate verification: this crate
-    /// ships no insecure verifier.
+    /// The handshake happens before the server's `220` greeting, so the whole
+    /// conversation is encrypted. A failed handshake is an error; the client
+    /// never retries in plaintext. Calling it clears
+    /// [`SmtpTransport::starttls`], because a connection is encrypted either
+    /// from its first byte or after an upgrade, not both.
+    pub fn implicit_tls(mut self) -> SmtpTransport {
+        self.implicit_tls = true;
+        self.starttls = false;
+        self
+    }
+
+    /// Use `config` for a TLS handshake instead of the public roots.
+    ///
+    /// This is for a private CA, a pinned certificate, or a test, and applies
+    /// to both [`SmtpTransport::starttls`] and
+    /// [`SmtpTransport::implicit_tls`]. It does not enable TLS by itself; call
+    /// one of those as well. The caller remains responsible for certificate
+    /// verification: this crate ships no insecure verifier.
     pub fn with_tls_config(mut self, config: Arc<ClientConfig>) -> SmtpTransport {
         self.tls_config = Some(config);
         self
@@ -282,8 +303,8 @@ impl SmtpTransport {
             .map(|address| envelope_address(address).map(str::to_string))
             .collect::<Result<Vec<_>>>()?;
         // Parse the name before opening the socket, so a bad `host:port` fails
-        // before the client has sent a STARTTLS command.
-        let tls_name = if self.starttls {
+        // before the client has sent a STARTTLS command or a handshake.
+        let tls_name = if self.starttls || self.implicit_tls {
             Some(server_name(&self.address)?)
         } else {
             None
@@ -295,6 +316,34 @@ impl SmtpTransport {
                 self.address
             ))
         })?;
+
+        // SMTP over TLS: the handshake comes before the greeting, so every
+        // byte of the conversation is encrypted. Nothing is written in the
+        // clear here, and a failed handshake is never retried as plaintext.
+        if self.implicit_tls {
+            let name = tls_name.expect("an implicit TLS transport parsed its server name");
+            let config = self.tls_config.clone().unwrap_or_else(default_tls_config);
+            let tls = TlsConnector::from(config)
+                .connect(name, stream)
+                .await
+                .map_err(|error| Error::internal(format!("SMTP TLS handshake failed: {error}")))?;
+            let (read, mut write) = tokio::io::split(tls);
+            let mut reader = BufReader::new(read);
+            expect_reply(&mut reader, &[220]).await?;
+            command(&mut write, "EHLO iron\r\n").await?;
+            let ehlo = expect_reply(&mut reader, &[250]).await?;
+            return send_authenticated(
+                &mut reader,
+                &mut write,
+                &ehlo,
+                self.credentials.as_ref(),
+                &from,
+                &recipients,
+                &message,
+            )
+            .await;
+        }
+
         let (read, mut write) = stream.into_split();
         let mut reader = BufReader::new(read);
 
@@ -580,5 +629,21 @@ mod tests {
     fn starttls_is_a_whole_capability_token() {
         assert!(advertises("250-fake\r\n250-STARTTLS\r\n", "STARTTLS"));
         assert!(!advertises("250-NOSTARTTLS\r\n", "STARTTLS"));
+    }
+
+    #[test]
+    fn implicit_tls_and_starttls_are_exclusive() {
+        let transport = SmtpTransport::new("localhost:465").implicit_tls();
+        assert!(transport.implicit_tls);
+        assert!(!transport.starttls);
+
+        // The later choice wins, so a transport can never do both.
+        let transport = transport.starttls();
+        assert!(transport.starttls);
+        assert!(!transport.implicit_tls);
+
+        let transport = transport.implicit_tls();
+        assert!(transport.implicit_tls);
+        assert!(!transport.starttls);
     }
 }

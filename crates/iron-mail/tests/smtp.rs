@@ -5,6 +5,7 @@
 
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -284,6 +285,32 @@ async fn smtp_auth_requires_the_server_to_advertise_plain() {
     );
 }
 
+/// A self-signed certificate for `localhost` and `127.0.0.1`, with a client
+/// configuration that trusts only that certificate. The STARTTLS and
+/// implicit-TLS fake servers share it, so both prove the same trust story.
+fn self_signed_pair() -> (Arc<ClientConfig>, Arc<ServerConfig>) {
+    let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+    params.subject_alt_names.push(rcgen::SanType::IpAddress(
+        "127.0.0.1".parse::<IpAddr>().unwrap(),
+    ));
+    let key_pair = rcgen::KeyPair::generate().unwrap();
+    let certificate = params.self_signed(&key_pair).unwrap();
+    let cert_der = CertificateDer::from(certificate.der().to_vec());
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_pair.serialize_der()));
+
+    let server = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der.clone()], key_der)
+        .unwrap();
+
+    let mut roots = RootCertStore::empty();
+    roots.add(cert_der).unwrap();
+    let client = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    (Arc::new(client), Arc::new(server))
+}
+
 /// A fake SMTP server that can advertise and accept STARTTLS.
 ///
 /// The certificate is generated for `localhost` and `127.0.0.1`, and the
@@ -299,28 +326,8 @@ struct FakeStartTls {
 
 impl FakeStartTls {
     async fn start(advertise_starttls: bool) -> FakeStartTls {
-        let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
-        params.subject_alt_names.push(rcgen::SanType::IpAddress(
-            "127.0.0.1".parse::<IpAddr>().unwrap(),
-        ));
-        let key_pair = rcgen::KeyPair::generate().unwrap();
-        let certificate = params.self_signed(&key_pair).unwrap();
-        let cert_der = CertificateDer::from(certificate.der().to_vec());
-        let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_pair.serialize_der()));
-
-        let server_config = ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert_der.clone()], key_der)
-            .unwrap();
-        let acceptor = TlsAcceptor::from(Arc::new(server_config));
-
-        let mut roots = RootCertStore::empty();
-        roots.add(cert_der).unwrap();
-        let client_config = Arc::new(
-            ClientConfig::builder()
-                .with_root_certificates(roots)
-                .with_no_client_auth(),
-        );
+        let (client_config, server_config) = self_signed_pair();
+        let acceptor = TlsAcceptor::from(server_config);
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
@@ -537,6 +544,127 @@ async fn smtp_starttls_requires_the_server_to_advertise_it() {
     );
 }
 
+/// A fake SMTP server that expects TLS from the first byte, as port 465 does.
+/// Every command arrives after the handshake, and `serve_tls` logs them with
+/// the `TLS ` prefix.
+struct FakeImplicitTls {
+    address: String,
+    client_config: Arc<ClientConfig>,
+    logs: Arc<Mutex<Vec<String>>>,
+    handle: JoinHandle<()>,
+}
+
+impl FakeImplicitTls {
+    async fn start() -> FakeImplicitTls {
+        let (client_config, server_config) = self_signed_pair();
+        let acceptor = TlsAcceptor::from(server_config);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let logs = Arc::new(Mutex::new(Vec::new()));
+        let server_logs = logs.clone();
+
+        let handle = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let tls = acceptor.accept(socket).await.unwrap();
+            let (read, mut write) = tokio::io::split(tls);
+            let mut reader = BufReader::new(read);
+            write
+                .write_all(b"220 fake ESMTP iron-mail\r\n")
+                .await
+                .unwrap();
+            serve_tls(&mut reader, &mut write, &server_logs).await;
+        });
+
+        FakeImplicitTls {
+            address,
+            client_config,
+            logs,
+            handle,
+        }
+    }
+
+    fn address(&self) -> String {
+        self.address.clone()
+    }
+
+    fn client_config(&self) -> Arc<ClientConfig> {
+        self.client_config.clone()
+    }
+
+    async fn finish(self) -> Vec<String> {
+        tokio::time::timeout(Duration::from_secs(5), self.handle)
+            .await
+            .expect("the fake implicit-TLS server should finish")
+            .expect("the fake implicit-TLS server task should not panic");
+        self.logs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+#[tokio::test]
+async fn smtp_implicit_tls_encrypts_from_the_first_byte() {
+    let fake = FakeImplicitTls::start().await;
+    let transport = SmtpTransport::new(fake.address())
+        .implicit_tls()
+        .with_tls_config(fake.client_config());
+    let mail =
+        Mail::new("hello@example.com", ["bob@example.com"], "Hi").with_text("encrypted body");
+
+    transport.deliver(&mail).await.unwrap();
+
+    let logs = fake.finish().await;
+    assert!(logs.iter().any(|line| line == "TLS EHLO iron"), "{logs:?}");
+    assert!(
+        logs.iter()
+            .any(|line| line == "TLS MAIL FROM:<hello@example.com>"),
+        "the envelope crossed over TLS: {logs:?}"
+    );
+    assert!(
+        logs.iter()
+            .any(|line| line == "TLS RCPT TO:<bob@example.com>"),
+        "{logs:?}"
+    );
+    assert!(logs.iter().any(|line| line == "TLS DATA"), "{logs:?}");
+    assert!(
+        logs.iter().any(|line| line == "TLS encrypted body"),
+        "{logs:?}"
+    );
+    assert!(
+        !logs.iter().any(|line| line.contains("STARTTLS")),
+        "SMTP over TLS never negotiates an upgrade: {logs:?}"
+    );
+}
+
+#[tokio::test]
+async fn smtp_implicit_tls_never_falls_back_to_plaintext() {
+    // A server that speaks plaintext: its `220` greeting is not a TLS record,
+    // so the handshake fails. The client must answer with an error rather
+    // than retrying the delivery unencrypted.
+    let fake = FakeSmtp::start(false, false).await;
+    let transport = SmtpTransport::new(fake.address()).implicit_tls();
+    let mail = Mail::new("hello@example.com", ["bob@example.com"], "Hi")
+        .with_text("must not cross in the clear");
+
+    let error = transport.deliver(&mail).await.unwrap_err();
+    assert!(
+        error.message().contains("TLS handshake"),
+        "{}",
+        error.message()
+    );
+
+    let logs = fake.finish().await;
+    assert!(
+        !logs.iter().any(|line| line.starts_with("MAIL FROM")),
+        "the envelope must not be written in the clear: {logs:?}"
+    );
+    assert!(
+        !logs.iter().any(|line| line.starts_with("DATA")),
+        "the message must not be written in the clear: {logs:?}"
+    );
+}
+
 /// A mailer with a body override: no template file is needed, so the test
 /// can render into a temporary `views/` directory.
 struct LaterWelcome;
@@ -659,4 +787,95 @@ async fn test_mode_captures_without_connecting_to_an_smtp_server() {
     let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
     transport.deliver(&mail).await.unwrap();
     assert_eq!(transport.len(), 1);
+}
+
+/// The in-process tests prove the protocol. This one proves the part a
+/// mailer depends on: the SMTP conversation crosses a real OS process
+/// boundary, so the greeting, the socket and the DATA lines are not an
+/// artefact of the test's own runtime.
+///
+/// The child is this same test binary, re-run with `--exact` and a guard
+/// environment variable. The child branch serves one delivery and returns;
+/// only the parent branch spawns, so the test cannot recurse.
+#[tokio::test]
+async fn smtp_delivery_crosses_an_os_process_boundary() {
+    const CHILD_GUARD: &str = "IRON_MAIL_SMTP_CHILD";
+    const CAPTURE: &str = "IRON_MAIL_SMTP_CAPTURE";
+    const TEST_NAME: &str = "smtp_delivery_crosses_an_os_process_boundary";
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let capture = std::env::temp_dir().join(format!(
+        "iron-mail-cross-process-{}-{}.txt",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+
+    if std::env::var_os(CHILD_GUARD).is_some() {
+        let path = std::env::var_os(CAPTURE).expect("the parent passes a capture path");
+        let fake = FakeSmtp::start(false, false).await;
+        // The harness prints too, so the parent looks for this marker.
+        println!("IRON_SMTP_ADDRESS {}", fake.address());
+        let logs = fake.finish().await;
+        std::fs::write(path, logs.join("\r\n")).expect("the child can write its capture");
+        return;
+    }
+
+    let executable = std::env::current_exe().expect("the test binary has a path");
+    let mut child = tokio::process::Command::new(executable)
+        .arg("--exact")
+        .arg(TEST_NAME)
+        .arg("--nocapture")
+        .env(CHILD_GUARD, "1")
+        .env(CAPTURE, &capture)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the child process starts");
+    let stdout = child.stdout.take().expect("the child has a piped stdout");
+    let mut lines = BufReader::new(stdout).lines();
+
+    let address = tokio::time::timeout(Duration::from_secs(20), async {
+        while let Some(line) = lines
+            .next_line()
+            .await
+            .expect("the child stdout is readable")
+        {
+            if let Some(address) = line.strip_prefix("IRON_SMTP_ADDRESS ") {
+                return address.trim().to_string();
+            }
+        }
+        panic!("the child exited before printing its address");
+    })
+    .await
+    .expect("the child prints its address in time");
+
+    let transport = SmtpTransport::new(address);
+    let mail = Mail::new("hello@example.com", ["child@example.com"], "Cross process")
+        .with_text("from another process");
+    transport.deliver(&mail).await.unwrap();
+
+    let status = tokio::time::timeout(Duration::from_secs(20), child.wait())
+        .await
+        .expect("the child finishes after one delivery")
+        .expect("the child can be waited on");
+    assert!(status.success(), "the child failed: {status:?}");
+    // Drain whatever the harness printed after the marker, so the child can
+    // never block writing to a full pipe.
+    while let Ok(Some(_)) = lines.next_line().await {}
+
+    let captured = std::fs::read_to_string(&capture).expect("the child left its capture");
+    assert!(captured.contains("EHLO iron"), "{captured}");
+    assert!(
+        captured.contains("MAIL FROM:<hello@example.com>"),
+        "{captured}"
+    );
+    assert!(
+        captured.contains("RCPT TO:<child@example.com>"),
+        "{captured}"
+    );
+    assert!(
+        captured.contains("DATA Subject: Cross process"),
+        "{captured}"
+    );
+    assert!(captured.contains("from another process"), "{captured}");
+    let _ = std::fs::remove_file(&capture);
 }

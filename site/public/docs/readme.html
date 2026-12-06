@@ -136,7 +136,7 @@ impl Controller for PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 760 passing — framework, derive, CLI, demo app and prover.</li>
+<li><strong>Tests:</strong> 766 passing — framework, derive, CLI, demo app and prover.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -343,7 +343,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 760 tests
+cargo test  --workspace                       # 766 tests
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -681,8 +681,8 @@ examples/
 async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
 brotli) static compression names. <code>iron-cable</code> adds tokio-tungstenite because
 ActionCable is WebSockets; <code>iron-mail</code> adds rustls, tokio-rustls and
-webpki-roots because STARTTLS needs a TLS stack. There is no date library, no
-template parser dependency and no ORM crate.</p>
+webpki-roots because STARTTLS and implicit TLS need a TLS stack. There is no
+date library, no template parser dependency and no ORM crate.</p>
 <h3 id="startup">Startup</h3>
 <pre><code class="language-rust">#[tokio::main]
 async fn main() -&gt; Result&lt;()&gt; {
@@ -1840,9 +1840,9 @@ cargo test -p iron-jobs
 cargo test -p iron-cable
 cargo test -p iron-storage
 </code></pre>
-<p>760 tests, including:</p>
+<p>766 tests, including:</p>
 <ul>
-<li><strong>490 unit tests</strong> across params, routing (including shallow nesting,
+<li><strong>491 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
 formats and streaming), the ORM (associations and conditions, nested
 attributes, callbacks, dirty tracking), all three adapters, transactions,
@@ -1856,11 +1856,11 @@ end-to-end tests</strong> through the real pipeline, one running the whole app o
 SQLite;</li>
 <li><strong>60 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, and one that generates a typed
 migration and builds the changed project;</li>
-<li><strong>107 tests</strong> in the four layer-5 crates: 36 mail (including a fake SMTP
-server and a STARTTLS handshake), 20 jobs (including a file adapter across a
-reopen), 26 cable (WebSockets and a file bus crossing an OS-process
-boundary) and 25 storage (including signed URLs, direct uploads and
-attachments over a row);</li>
+<li><strong>112 tests</strong> in the four layer-5 crates: 40 mail (implicit TLS, and a fake
+SMTP server in another OS process), 21 jobs (a queue file performed by
+another process), 26 cable (WebSockets and a file bus crossing an OS-process
+boundary) and 26 storage (signed URLs, direct uploads, and a blob written
+and read across a process boundary);</li>
 <li><strong>58 tests</strong> for the prover described below, and <strong>one doc test</strong>.</li>
 </ul>
 <p>The 1.0 criteria are tracked by <a href="FALSIFIERS.md">FALSIFIERS.md</a> (one
@@ -2354,12 +2354,13 @@ named class). Pressing a nested collection beyond one level is a sequence of
 <code>save_with_nested</code> calls. A callback still cannot save another record: it is
 synchronous with no database handle, so Rails&#39; <code>after_create :create_profile</code>
 is done after <code>save</code> returns.</li>
-<li><strong>Implicit mail TLS.</strong> STARTTLS, SMTP AUTH, attachments, encoded-word
-headers and <code>deliver_later</code> ship and are tested; STARTTLS is checked against
-a self-signed local server. Implicit TLS (SMTPS, usually port 465) is not
-implemented. Plain SMTP remains the default, and <code>with_credentials</code> still
-permits it for local/test use, so a network deployment should call
-<code>starttls()</code>.</li>
+<li><strong>A mail broker.</strong> SMTP, STARTTLS, implicit TLS, SMTP AUTH, attachments,
+encoded-word headers and <code>deliver_later</code> ship and are tested; each TLS mode
+is checked against a self-signed local server, and a delivery is proven to
+cross an OS-process boundary. There is no broker behind the queue:
+<code>deliver_later</code> enqueues into the job adapter you supply, so durability is
+that adapter&#39;s. Plain SMTP remains the default; a network deployment should
+call <code>starttls()</code> or <code>implicit_tls()</code>.</li>
 <li><strong>A broker-backed cable adapter.</strong> <code>FileBus</code> broadcasts across processes on
 one host through a shared JSON-lines file; there is no Redis or NATS
 adapter, and a same-length file rotation is not detected. The connection

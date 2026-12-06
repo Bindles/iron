@@ -44,7 +44,7 @@ impl Controller for PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 760 passing — framework, derive, CLI, demo app and prover.
+- **Tests:** 766 passing — framework, derive, CLI, demo app and prover.
 - **License:** MIT.
 
 ---
@@ -218,7 +218,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 760 tests
+cargo test  --workspace                       # 766 tests
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -601,8 +601,8 @@ Dependencies are deliberately few: axum, tokio, serde/serde_json, rusqlite,
 async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
 brotli) static compression names. `iron-cable` adds tokio-tungstenite because
 ActionCable is WebSockets; `iron-mail` adds rustls, tokio-rustls and
-webpki-roots because STARTTLS needs a TLS stack. There is no date library, no
-template parser dependency and no ORM crate.
+webpki-roots because STARTTLS and implicit TLS need a TLS stack. There is no
+date library, no template parser dependency and no ORM crate.
 
 ### Startup
 
@@ -1672,9 +1672,9 @@ cargo test -p iron-cable
 cargo test -p iron-storage
 ```
 
-760 tests, including:
+766 tests, including:
 
-- **490 unit tests** across params, routing (including shallow nesting,
+- **491 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all three adapters, transactions,
@@ -1689,11 +1689,11 @@ cargo test -p iron-storage
 - **60 CLI tests**, one of which generates a project with `new` + `generate
   scaffold` and runs `cargo check` on it, and one that generates a typed
   migration and builds the changed project;
-- **107 tests** in the four layer-5 crates: 36 mail (including a fake SMTP
-  server and a STARTTLS handshake), 20 jobs (including a file adapter across a
-  reopen), 26 cable (WebSockets and a file bus crossing an OS-process
-  boundary) and 25 storage (including signed URLs, direct uploads and
-  attachments over a row);
+- **112 tests** in the four layer-5 crates: 40 mail (implicit TLS, and a fake
+  SMTP server in another OS process), 21 jobs (a queue file performed by
+  another process), 26 cable (WebSockets and a file bus crossing an OS-process
+  boundary) and 26 storage (signed URLs, direct uploads, and a blob written
+  and read across a process boundary);
 - **58 tests** for the prover described below, and **one doc test**.
 
 The 1.0 criteria are tracked by [FALSIFIERS.md](FALSIFIERS.md) (one
@@ -1979,12 +1979,13 @@ Honest omissions, roughly in order of how much you would miss them:
   `save_with_nested` calls. A callback still cannot save another record: it is
   synchronous with no database handle, so Rails' `after_create :create_profile`
   is done after `save` returns.
-- **Implicit mail TLS.** STARTTLS, SMTP AUTH, attachments, encoded-word
-  headers and `deliver_later` ship and are tested; STARTTLS is checked against
-  a self-signed local server. Implicit TLS (SMTPS, usually port 465) is not
-  implemented. Plain SMTP remains the default, and `with_credentials` still
-  permits it for local/test use, so a network deployment should call
-  `starttls()`.
+- **A mail broker.** SMTP, STARTTLS, implicit TLS, SMTP AUTH, attachments,
+  encoded-word headers and `deliver_later` ship and are tested; each TLS mode
+  is checked against a self-signed local server, and a delivery is proven to
+  cross an OS-process boundary. There is no broker behind the queue:
+  `deliver_later` enqueues into the job adapter you supply, so durability is
+  that adapter's. Plain SMTP remains the default; a network deployment should
+  call `starttls()` or `implicit_tls()`.
 - **A broker-backed cable adapter.** `FileBus` broadcasts across processes on
   one host through a shared JSON-lines file; there is no Redis or NATS
   adapter, and a same-length file rotation is not detected. The connection

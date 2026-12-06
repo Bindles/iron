@@ -3,9 +3,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use iron::Error;
 use iron_storage::{checksum, Blob, DiskService, MemoryService, Service, Transformer, Variant};
+use tokio::time::timeout;
 
 struct Uppercase;
 
@@ -313,4 +315,92 @@ async fn variant_names_are_sanitised_and_keys_are_random() {
     let derived = service.variant(&first, &variant, &Uppercase).await.unwrap();
     assert!(derived.key.starts_with(&format!("variants/{}/", first.key)));
     assert!(!derived.key.contains(".."));
+}
+
+/// A blob stored by one OS process is readable by another, and the reverse.
+///
+/// The child is this same test binary, re-run with `--exact` and a guard
+/// environment variable. The parent stores a blob first, then the child
+/// proves both directions in one spawn: it downloads the parent's bytes and
+/// stores a blob the parent then downloads.
+#[tokio::test]
+async fn a_disk_blob_crosses_an_os_process_boundary() {
+    const CHILD_GUARD: &str = "IRON_STORAGE_CROSS_PROCESS_CHILD";
+    const ROOT: &str = "IRON_STORAGE_CROSS_PROCESS_ROOT";
+    const PARENT_KEY: &str = "IRON_STORAGE_CROSS_PROCESS_PARENT_KEY";
+    const CHILD_READ: &str = "IRON_STORAGE_CROSS_PROCESS_CHILD_READ";
+    const CHILD_KEY: &str = "IRON_STORAGE_CROSS_PROCESS_CHILD_KEY";
+    const TEST_NAME: &str = "a_disk_blob_crosses_an_os_process_boundary";
+
+    let root = temp_root("cross-process");
+    let child_read = root.join("the-child-read-the-parent.bin");
+    let child_key_file = root.join("the-child-key.txt");
+
+    if std::env::var_os(CHILD_GUARD).is_some() {
+        let root = std::env::var_os(ROOT).expect("the parent passes the root");
+        let parent_key = std::env::var_os(PARENT_KEY).expect("the parent passes its key");
+        let child_read = std::env::var_os(CHILD_READ).expect("the parent passes the capture path");
+        let child_key_file = std::env::var_os(CHILD_KEY).expect("the parent passes the key path");
+
+        let service = DiskService::new(root).expect("the child opens the shared root");
+        let bytes = service
+            .download(&parent_key.to_string_lossy())
+            .await
+            .expect("the child reads the parent's blob");
+        std::fs::write(child_read, &bytes).expect("the child records what it read");
+
+        let own = b"written by the child process";
+        let blob = Blob::new("child.txt", "text/plain", own);
+        service
+            .upload(&blob, own)
+            .await
+            .expect("the child stores a blob");
+        std::fs::write(child_key_file, &blob.key).expect("the child records its key");
+        return;
+    }
+
+    let service = DiskService::new(&root).unwrap();
+    let parent_bytes = b"written by the parent process";
+    let parent = Blob::new("parent.txt", "text/plain", parent_bytes);
+    service.upload(&parent, parent_bytes).await.unwrap();
+
+    let executable = std::env::current_exe().expect("the test binary has a path");
+    let child = timeout(
+        Duration::from_secs(20),
+        tokio::process::Command::new(executable)
+            .arg("--exact")
+            .arg(TEST_NAME)
+            .arg("--nocapture")
+            .env(CHILD_GUARD, "1")
+            .env(ROOT, root.as_os_str())
+            .env(PARENT_KEY, &parent.key)
+            .env(CHILD_READ, &child_read)
+            .env(CHILD_KEY, &child_key_file)
+            .output(),
+    )
+    .await
+    .expect("the child process finishes within the timeout")
+    .expect("the child process starts");
+
+    assert!(
+        child.status.success(),
+        "the child process failed: status={:?}\nstdout={}\nstderr={}",
+        child.status,
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+
+    assert_eq!(
+        std::fs::read(&child_read).unwrap(),
+        parent_bytes,
+        "the child read the parent's bytes exactly"
+    );
+
+    let child_key = std::fs::read_to_string(&child_key_file).unwrap();
+    assert_eq!(
+        service.download(&child_key).await.unwrap(),
+        b"written by the child process",
+        "the parent reads the blob the child stored"
+    );
+    cleanup(&root);
 }

@@ -59,7 +59,7 @@ above axum and tokio.
 > iron brings Rails' shape to Rust: `resources` routing, controllers with
 > filters, an ActiveRecord-shaped ORM, timestamped migrations and ERB-style
 > views on tokio and axum. The conventions live in types and file layout, not
-> in runtime lookup. 0.1.0, 760 tests, three database adapters, four in-process
+> in runtime lookup. 0.1.0, 766 tests, three database adapters, four in-process
 > layer-5 crates, and an accurate list of what is missing.
 
 ### 100 words
@@ -71,7 +71,7 @@ above axum and tokio.
 > with layouts, partials and form helpers. The design constraint is that the
 > convention must be visible from the call site: a route registers its
 > controller type, an association names its target type, and `save` does not
-> validate behind your back. 760 tests, three database adapters, no
+> validate behind your back. 766 tests, three database adapters, no
 > `method_missing`, and a README that lists exactly what is not implemented.
 > MIT.
 
@@ -93,7 +93,7 @@ distance without importing Ruby's runtime.
   survives when a dynamic framework's shape meets a static language.
 - **Not a full-stack framework in Rails' deployment shape.** Mail, jobs,
   websockets and uploads are separate crates: no broker, no broker-backed
-  cable, no implicit TLS, no built-in upload endpoint. Assets are
+  cable, no built-in upload endpoint. Assets are
   fingerprinted, not minified.
 
 ### The one-sentence why
@@ -140,7 +140,7 @@ benchmarks. That section is part of the pitch, not an apology: a limitation
 read before adoption is a decision, and a limitation discovered in production
 is a bug report. Mail, jobs, websockets and uploads are in, but mostly
 in-process: the section says what that costs (no durable mail queue, no
-broker-backed cable, no implicit TLS).
+broker-backed cable).
 
 ### Why now
 
@@ -204,7 +204,7 @@ caveat is part of the proof.
 |---|---|---|
 | `resources::<PostsController>("posts")` expands to the RESTful route set, four helpers and the view directory | The convention is real and typed | It is one route DSL, not all of Rails' routing. |
 | `save` does not validate; the controller calls `validate` | The explicitness rule is enforced in code | More controller lines than Rails. |
-| 760 tests across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no external audit exists. |
+| 766 tests across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no external audit exists. |
 | The same adapter contract test runs against memory and SQLite | Storage is behind one seam | The contract is the intersection of the adapters, not every database feature. |
 | The blog demo runs on JSON, memory or SQLite | The framework can build an application | It is a demo, not a production app. |
 | Migrations are reversible or refuse to guess an inverse | The schema story is honest | No `change` magic, no schema diff generator. |
@@ -216,7 +216,7 @@ caveat is part of the proof.
 ### The numbers we can use
 
 - **0.1.0** — the version.
-- **760** — tests passing at the time of writing.
+- **766** — tests passing at the time of writing.
 - **3** — storage adapters: memory, JSON file, SQLite.
 - **10** — doctrine principles.
 - **0** — `method_missing`.
@@ -226,7 +226,7 @@ caveat is part of the proof.
 - **8 MiB** — the request-body limit.
 - **MIT** — the license.
 
-Do not turn those into a scorecard. "760 tests" is evidence of a working
+Do not turn those into a scorecard. "766 tests" is evidence of a working
 suite, not evidence of correctness. "3 adapters" is a seam, not a benchmark.
 
 ### The numbers we cannot use
@@ -303,7 +303,7 @@ optional copy, not a deployment.
 
 > A Rails-shaped web framework in Rust, on tokio and axum: resource routing,
 > controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views,
-> with the conventions in the type system. 0.1.0, 760 tests, three storage
+> with the conventions in the type system. 0.1.0, 766 tests, three storage
 > adapters, and an accurate list of what is not implemented. MIT.
 
 ### Topics
@@ -364,10 +364,10 @@ trade-offs
 >
 > **Not in this release:** Postgres/MySQL, MVCC, database-level constraints,
 > the rest of the query language, streaming uploads, a broker-backed cable,
-> implicit TLS, a built-in upload endpoint, and benchmarks. The README's
+> a built-in upload endpoint, and benchmarks. The README's
 > "Not implemented" section is the complete list.
 >
-> 760 tests. MIT. No performance claim.
+> 766 tests. MIT. No performance claim.
 
 ---
 
@@ -389,7 +389,7 @@ views on tokio and axum.
 ORM, timestamped migrations, ERB-style views, sessions, flash and CSRF —
 conventions Rails taught us, rebuilt where the compiler can hold them.
 
-**Hero note:** 760 tests across the framework, CLI, demo app and prover. On
+**Hero note:** 766 tests across the framework, CLI, demo app and prover. On
 tokio and axum. No hidden magic.
 
 **Primary CTA:** See what works. **Secondary CTA:** Read the doctrine.
@@ -403,9 +403,9 @@ model.
 
 **Edges section:** What is not here, said plainly. Postgres, database-level
 constraints, MVCC, the rest of the query language, streaming uploads, brokers,
-Redis, implicit TLS, in-place hot swapping, benchmarks.
+Redis, in-place hot swapping, benchmarks.
 
-**Final CTA:** Read the code. Argue with the doctrine. MIT, 760 tests, a demo
+**Final CTA:** Read the code. Argue with the doctrine. MIT, 766 tests, a demo
 blog that runs on JSON, memory or SQLite.
 
 ### Docs pages
@@ -520,7 +520,7 @@ delay T-0.**
 > doctrine document argues those trade-offs explicitly, including the promise
 > ledger and a theoretical performance model with no numbers.
 >
-> Status: 0.1.0, 760 tests, three database adapters (memory, JSON file,
+> Status: 0.1.0, 766 tests, three database adapters (memory, JSON file,
 > SQLite), a demo blog that runs on all of them, and four in-process layer-5
 > crates (mail, jobs, cable, storage). No Postgres, no database-level
 > constraints, no MVCC, no streaming uploads, no broker or Redis, no
@@ -569,10 +569,10 @@ after submitting.
 > reports skipped stages as skipped.
 >
 > What is not: Postgres/MySQL, database-level constraints, MVCC, streaming
-> uploads, a broker-backed cable, implicit TLS, a built-in upload endpoint,
+> uploads, a broker-backed cable, a built-in upload endpoint,
 > benchmark claims.
 >
-> 760 tests; the demo blog is an end-to-end test and runs on JSON, memory or
+> 766 tests; the demo blog is an end-to-end test and runs on JSON, memory or
 > SQLite. MIT.
 >
 > The source is public: https://github.com/bindles/iron (canonical
@@ -641,7 +641,7 @@ comparison. A demand that Rails maintainers respond.
 > Author here. The short version: resource routing, controllers, an
 > ActiveRecord-shaped ORM, migrations and ERB-style views on axum/tokio, with
 > conventions pushed into types and file layout rather than runtime lookup.
-> 0.1.0, MIT, 760 tests, three database adapters.
+> 0.1.0, MIT, 766 tests, three database adapters.
 >
 > The two design decisions most worth arguing with:
 >
@@ -663,7 +663,7 @@ comment that is only a link.
 > **Repo:** https://github.com/bindles/iron
 > **One line:** Resource routing, controllers, an ActiveRecord-shaped ORM,
 > migrations and ERB-style views, with the conventions in the type system;
-> 760 tests and an honest list of what is not implemented.
+> 766 tests and an honest list of what is not implemented.
 > **License:** MIT
 
 Use the current issue's submission form. Do not submit the same project every
@@ -722,7 +722,7 @@ same text; do not use automated scheduling.
 
 > Rails' shape, checked by Rust. A resource route that knows its controller, a
 > `save` that does not validate behind your back, one adapter seam, and a
-> README that says what is missing. 0.1.0, 760 tests, no benchmark claims.
+> README that says what is missing. 0.1.0, 766 tests, no benchmark claims.
 > https://github.com/bindles/iron
 
 **LinkedIn:**
@@ -910,7 +910,7 @@ falsifier is the most useful kind of issue.
 - [x] `github.com/bindles/iron` exists (canonical `Bindles/iron`); the README
       and site links resolve.
 - [ ] The vision site is published and loads.
-- [ ] The site copy and the README agree on 0.1.0, 760 tests, three adapters
+- [ ] The site copy and the README agree on 0.1.0, 766 tests, three adapters
       and the "not implemented" list.
 - [ ] `cargo test --workspace` and `cargo run -p rust-anything -- prove .`
       pass on a clean checkout.

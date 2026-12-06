@@ -10,6 +10,7 @@ use std::time::Duration;
 use iron::Error;
 use iron_jobs::{FileAdapter, InlineAdapter, Job, JobCodec, MemoryAdapter, Outcome, Queue};
 use serde_json::{json, Value};
+use tokio::time::timeout;
 
 /// A job whose only effect is one count.
 struct Count(Arc<AtomicUsize>);
@@ -548,4 +549,90 @@ async fn a_retry_delay_does_not_change_the_attempts() {
     assert!(outcome.is_success());
     assert_eq!(outcome.attempts(), 2);
     assert_eq!(attempts.load(Ordering::SeqCst), 2);
+}
+
+/// The queue file itself crosses a process boundary: the parent writes a job
+/// through `FileAdapter`, and a *different OS process* opens the same file,
+/// decodes the payload and performs it.
+///
+/// The child is this same test binary, re-run with `--exact` and a guard
+/// environment variable; the child branch returns before the spawn, so the
+/// test cannot recurse.
+#[tokio::test]
+async fn a_file_queue_crosses_an_os_process_boundary() {
+    const CHILD_GUARD: &str = "IRON_JOBS_CROSS_PROCESS_CHILD";
+    const QUEUE_PATH: &str = "IRON_JOBS_CROSS_PROCESS_QUEUE";
+    const TEST_NAME: &str = "a_file_queue_crosses_an_os_process_boundary";
+
+    let queue_path = temp_path("cross-process.json");
+    let output = temp_path("cross-process.txt");
+
+    if std::env::var_os(CHILD_GUARD).is_some() {
+        let path = std::env::var_os(QUEUE_PATH).expect("the parent passes the queue path");
+        let adapter = FileAdapter::open(path).expect("the child opens the shared queue");
+        adapter.register::<AppendJob>();
+        let queue = Queue::new(adapter);
+        assert_eq!(queue.len("default"), 1, "the child sees the parent's job");
+        let outcome = queue
+            .perform_one("default")
+            .await
+            .expect("the child can perform");
+        assert!(
+            outcome.is_success(),
+            "the child's job did not succeed: {:?}",
+            outcome.error().map(|error| error.message().to_string())
+        );
+        assert!(queue.is_empty("default"), "the child removed its job");
+        return;
+    }
+
+    {
+        let adapter = FileAdapter::open(&queue_path).unwrap();
+        adapter.register::<AppendJob>();
+        let queue = Queue::new(adapter);
+        queue
+            .enqueue_serialized(AppendJob {
+                path: output.display().to_string(),
+                line: "from another process".to_string(),
+            })
+            .unwrap();
+        assert_eq!(queue.len("default"), 1);
+    }
+
+    let executable = std::env::current_exe().expect("the test binary has a path");
+    let child = timeout(
+        Duration::from_secs(20),
+        tokio::process::Command::new(executable)
+            .arg("--exact")
+            .arg(TEST_NAME)
+            .arg("--nocapture")
+            .env(CHILD_GUARD, "1")
+            .env(QUEUE_PATH, &queue_path)
+            .output(),
+    )
+    .await
+    .expect("the child process finishes within the timeout")
+    .expect("the child process starts");
+
+    assert!(
+        child.status.success(),
+        "the child process failed: status={:?}\nstdout={}\nstderr={}",
+        child.status,
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+
+    assert_eq!(
+        fs::read_to_string(&output).unwrap(),
+        "from another process\n",
+        "the child ran the parent's job"
+    );
+    let stored: Value = serde_json::from_str(&fs::read_to_string(&queue_path).unwrap()).unwrap();
+    assert_eq!(
+        stored["jobs"].as_array().unwrap().len(),
+        0,
+        "the child removed the job it performed"
+    );
+    let _ = fs::remove_file(&queue_path);
+    let _ = fs::remove_file(&output);
 }

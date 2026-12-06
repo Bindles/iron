@@ -338,7 +338,7 @@ serialise writers, not MVCC. It states that SQLite is stricter about `NOT NULL`
 than the JSON adapters. It states that a `has_one` reads the first row rather
 than enforcing uniqueness. It states that Postgres and database-level
 constraints do not exist, and that mail, jobs, websockets and uploads are
-separate crates with no broker, no implicit TLS and no built-in upload
+separate crates with no broker and no built-in upload
 endpoint. Module
 docs repeat the limitation next to the code that causes it, not in a separate
 wiki that drifts.
@@ -366,7 +366,7 @@ source or by hitting it in production.
 
 Tests are evidence, not decoration. A test that cannot fail is not a test.
 
-**In the code.** 760 tests across the framework, the derive, the CLI, the demo
+**In the code.** 766 tests across the framework, the derive, the CLI, the demo
 and the prover. The adapter contract is tested by running the *same* operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog's end-to-end tests drive the real pipeline — routing, params, CSRF,
@@ -505,8 +505,8 @@ websockets and uploads are separate crates. Within features, we take the modern
 shape: `form_with` and a form builder rather than `form_for`, `has_many_through`
 with a join model, reversible migrations rather than `change` magic. `rails
 console` becomes a typed command set rather than a Rust REPL. The layer-5
-crates have no broker and no implicit TLS; STARTTLS and a single-host file bus
-are implemented.
+crates have no broker; STARTTLS, implicit TLS and a single-host file bus are
+implemented.
 
 **Why "a new application" is the test.** Compatibility is a program with no
 end: every legacy idiom is a reason to add another. A new application is a
@@ -515,8 +515,7 @@ feature exists only to keep a 2012 application working unchanged, it is not
 part of this shape.
 
 **What it costs.** A Rails application that relies on a mail broker, a
-broker-backed cable, implicit TLS or a built-in upload endpoint cannot move
-here unchanged. The README says so before you try. `form_with` blocks, nested
+broker-backed cable or a built-in upload endpoint cannot move here unchanged. The README says so before you try. `form_with` blocks, nested
 attributes, association conditions and `around_action` did translate;
 conditioned `through` preloading is still missing and is listed rather than
 implied.
@@ -627,7 +626,7 @@ changes.
 | P5 | **The listed defaults are the safe ones.** CSRF is on for state-changing requests; output is escaped unless `<%-`; SQL values are bound; session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production; static paths that escape `public/` are refused. | `verify_csrf` with a constant-time comparison; the template engine's escape path; the SQL `bind` path; `SessionStore::cookie_header`; `serve_public_with`'s canonical check. | `raw` is a visible opt-out; tests need `without_csrf`; some deployments need a relaxed cookie; the defaults constrain convenience. | A default in that list is unsafe, or an escape hatch silently disables one. |
 | P6 | **Storage is behind one `Adapter` contract.** The framework does not branch on which adapter is loaded. | `Adapter` is the only storage seam; the same contract test runs against memory and SQLite and compares answers; `Database` holds an adapter, not a concrete backend. | The contract is the intersection of the adapters' capabilities; there is no Postgres-only feature and no adapter-specific shortcut above the seam. | Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core. |
 | P7 | **A limitation is named where it is caused.** | The README's "Not implemented"; module docs next to snapshot transactions, file writes, SQLite strictness, `has_one`, and the template subset; `PORTING.md` for the remaining work. | The project looks less finished; every new edge adds documentation work to the same change. | A user can discover a limitation only in production or by reading the source. |
-| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 760 tests across the workspace; the adapter contract test; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
+| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 766 tests across the workspace; the adapter contract test; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
 | P9 | **Transactions are snapshots, not MVCC.** They copy the database before the work, restore it on error, serialise writers, and nest as savepoints. | `Database::transaction`, `snapshot` and `restore`; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback. | O(database size) per transaction, an exclusive write lock, and a reader can observe a restore. | The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction. |
 | P10 | **No performance claim without a measurement.** A dependency-free suite measures five hot-path workloads and prints machine-dependent numbers; the README quotes them as measurements, not as a comparison, and the site makes no speed claim. | `crates/iron/benches/request.rs`; the README's measured numbers; the site's "Benchmarks" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure. |
 
