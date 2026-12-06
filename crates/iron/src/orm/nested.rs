@@ -20,6 +20,10 @@
 //!     .await?;
 //! ```
 //!
+//! This module example is `ignore`d because it is a fragment: it names
+//! `Post`, `Comment`, `db` and `json!` without defining or importing them.
+//! The runnable example is on [`Database::save_with_nested`].
+//!
 //! # What is added, and what is not
 //!
 //! The trait is the declaration Rails writes as a class macro: implementing
@@ -78,7 +82,13 @@ use crate::error::{Error, Result};
 /// child that points back at the parent (`"post_id"` for `Post` and
 /// `Comment`).
 ///
-/// ```ignore
+/// ```
+/// # use iron::orm::{Model, NestedAttributes};
+/// # use serde::{Deserialize, Serialize};
+/// # #[derive(Serialize, Deserialize, iron::Model)]
+/// # struct Post { id: Option<i64>, title: String }
+/// # #[derive(Default, Serialize, Deserialize, iron::Model)]
+/// # struct Comment { id: Option<i64>, post_id: i64, body: String }
 /// impl NestedAttributes for Post {
 ///     type Child = Comment;
 ///     fn foreign_key() -> &'static str {
@@ -97,6 +107,22 @@ pub trait NestedAttributes: Model {
     type Child: Model + Default;
 
     /// The foreign key column on the child, e.g. `"post_id"`.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, NestedAttributes};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(Default, Serialize, Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64, body: String }
+    /// impl NestedAttributes for Post {
+    ///     type Child = Comment;
+    ///     fn foreign_key() -> &'static str {
+    ///         "post_id"
+    ///     }
+    /// }
+    /// assert_eq!(Post::foreign_key(), "post_id");
+    /// ```
     fn foreign_key() -> &'static str;
 
     /// Whether a nested row is thrown away before it is read.
@@ -107,6 +133,22 @@ pub trait NestedAttributes: Model {
     /// an id as blank, so a row holding only an id is not rejected;
     /// here an id with nothing to write is blank, because there is
     /// nothing to write.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, NestedAttributes};
+    /// # use serde::{Deserialize, Serialize};
+    /// # use serde_json::json;
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(Default, Serialize, Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64, body: String }
+    /// # impl NestedAttributes for Post {
+    /// #     type Child = Comment;
+    /// #     fn foreign_key() -> &'static str { "post_id" }
+    /// # }
+    /// assert!(Post::reject_if_blank(&json!({ "body": "" })));
+    /// assert!(!Post::reject_if_blank(&json!({ "body": "one" })));
+    /// ```
     fn reject_if_blank(row: &Json) -> bool {
         reject_all_blank(row)
     }
@@ -118,6 +160,21 @@ pub trait NestedAttributes: Model {
     /// enforce what the child's own route enforces calls the model's
     /// `validate` here; a non-empty result is a 422 and rolls the parent and
     /// the earlier children back.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, NestedAttributes};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(Default, Serialize, Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64, body: String }
+    /// # impl NestedAttributes for Post {
+    /// #     type Child = Comment;
+    /// #     fn foreign_key() -> &'static str { "post_id" }
+    /// # }
+    /// let errors = Post::validate_child(&Comment::default());
+    /// assert!(errors.is_empty());
+    /// ```
     fn validate_child(child: &Self::Child) -> Validation {
         let _ = child;
         Validation::new()
@@ -137,13 +194,31 @@ impl Database {
     /// is a 422, as is a child that does not deserialise; an id that
     /// names no child of this parent is a 404.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use iron::orm::{Database, Model, NestedAttributes};
+    /// # use serde::{Deserialize, Serialize};
+    /// # use serde_json::json;
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(Default, Serialize, Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64, body: String }
+    /// # impl NestedAttributes for Post {
+    /// #     type Child = Comment;
+    /// #     fn foreign_key() -> &'static str { "post_id" }
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "nested".into() };
     /// let count = db
     ///     .save_with_nested(
     ///         &mut post,
     ///         vec![json!({ "body": "one" }), json!({ "body": "two" })],
     ///     )
     ///     .await?;
+    /// assert_eq!(count, 2);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn save_with_nested<P: NestedAttributes>(
         &self,
@@ -215,6 +290,13 @@ impl Database {
 /// [`NestedAttributes::reject_if_blank`] can add its own rule and still
 /// call this one. A row that is not an object is not blank: it is
 /// malformed and has to be reported rather than skipped.
+///
+/// ```
+/// # use iron::orm::reject_all_blank;
+/// # use serde_json::json;
+/// assert!(reject_all_blank(&json!({ "body": "" })));
+/// assert!(!reject_all_blank(&json!({ "body": "one" })));
+/// ```
 pub fn reject_all_blank(row: &Json) -> bool {
     let Json::Object(object) = row else {
         return false;

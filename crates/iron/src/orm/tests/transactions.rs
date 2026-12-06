@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::error::{Error, Result};
 use crate::orm::testing::{row, schema, Post};
-use crate::orm::{Column, ColumnType, Database, Model, Query, TableSchema};
+use crate::orm::{Column, ColumnType, Database, Index, Model, Query, TableSchema};
 
 #[tokio::test]
 async fn a_transaction_keeps_every_write_when_it_succeeds() {
@@ -256,6 +256,49 @@ async fn nested_transactions_are_savepoints() {
         .map(|post| post.get("title").unwrap().as_str().unwrap().to_string())
         .collect();
     assert_eq!(titles, vec!["kept"]);
+}
+
+#[tokio::test]
+async fn a_rollback_restores_the_tables_indexes() {
+    for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+        db.adapter().ensure_table(&schema()).await.unwrap();
+        let unique = Index {
+            name: "index_posts_on_title".to_string(),
+            columns: vec!["title".to_string()],
+            unique: true,
+        };
+        db.adapter().create_index("posts", &unique).await.unwrap();
+        db.adapter()
+            .insert("posts", row(&[("title", json!("kept"))]))
+            .await
+            .unwrap();
+
+        let result = db
+            .transaction(|db| async move {
+                db.adapter()
+                    .insert("posts", row(&[("title", json!("inside"))]))
+                    .await?;
+                Err::<(), _>(Error::database("rollback"))
+            })
+            .await;
+        assert!(result.is_err());
+
+        // Rebuilding the table during the rollback must put the index back,
+        // or the unique constraint silently stops being enforced.
+        assert_eq!(
+            db.adapter().indexes("posts").await.unwrap(),
+            vec![unique],
+            "a rollback must preserve a table's indexes"
+        );
+        let duplicate = db
+            .adapter()
+            .insert("posts", row(&[("title", json!("kept"))]))
+            .await;
+        assert!(
+            duplicate.is_err(),
+            "the unique index must still be enforced after a rollback"
+        );
+    }
 }
 
 #[tokio::test]

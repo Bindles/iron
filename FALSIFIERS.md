@@ -116,12 +116,15 @@ backend, or an adapter-only behaviour leaks into the core.
 
 **Evidence.** `orm::Adapter` is the only storage seam; `Database` holds an
 `Arc<dyn Adapter>`; `sqlite::tests::both_adapters_agree_on_the_query_script`
-runs the same script on memory and SQLite and compares the answers, and
-`like_folds_all_of_unicode_like_the_other_adapters` does the same for `LIKE`.
+runs the same script on memory and SQLite and compares the answers,
+`tests/postgres.rs` runs it on memory, the JSON file, SQLite and PostgreSQL,
+and `like_folds_all_of_unicode_like_the_other_adapters` does the same for
+`LIKE`.
 
-**Status.** Tested for the two adapters that exist (memory and SQLite). The
-Stage 7 criterion asks for three adapters including a network database; that
-is blocked on a live Postgres/MySQL server (Stage 2), not on the contract.
+**Status.** Tested on four adapters: memory, JSON file, SQLite and PostgreSQL.
+The PostgreSQL test is `#[ignore]`d by default because it needs a live server;
+set `IRON_POSTGRES_URL` and run it with `--ignored`. MySQL is the remaining
+card; criterion 2's network database is PostgreSQL, which runs.
 
 ## P7 — A limitation is named where it is caused
 
@@ -209,7 +212,7 @@ The ledger's boundary list, checked against the tree:
 | **Row-level isolation / MVCC** | Yes. Transactions are snapshots. |
 | **Referential integrity and uniqueness at the database level** | Yes. Application-level only. |
 | **Encrypted or signed session payloads** | Yes. The cookie is an opaque bearer ID. |
-| **A security audit** | Yes. The three rounds in [`AUDIT.md`](AUDIT.md) are code reviews by an independent agent, not a security audit. |
+| **A security audit** | Yes. The rounds in [`AUDIT.md`](AUDIT.md) are code reviews by an independent agent, not a security audit. |
 | **Stable 1.0 API** | Yes. 0.1.0; the recent stages added breaking changes (see [`UPGRADING.md`](UPGRADING.md)). |
 | **Performance parity or superiority** | The boundary still holds, but its stated reason ("No benchmark exists") is stale: a benchmark suite now exists and has measured numbers, while no parity/superiority claim is made. |
 | **A maintained ecosystem** | Yes. One maintainer, one template engine, no plugin API. |

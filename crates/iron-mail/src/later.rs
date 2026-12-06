@@ -27,6 +27,15 @@ use crate::{Mail, Mailer, SmtpTransport, Transport};
 /// ambiguous (the server may have accepted the message before the
 /// connection failed), and a retry can therefore send it twice. Rails'
 /// `deliver_later` also retries only through its own queue's policy.
+///
+/// The constructor is private: [`Mailer::deliver_later`] builds this value and
+/// hands it to the queue, so an example cannot name one it made itself. This
+/// is the reason the `Examples` sections below are `ignore`d.
+///
+/// ```ignore
+/// // A `DeliverLater` comes from `Mailer::deliver_later`:
+/// welcome.deliver_later(&views, &queue, &transport)?;
+/// ```
 pub struct DeliverLater {
     mail: Mail,
     transport: SmtpTransport,
@@ -38,11 +47,23 @@ impl DeliverLater {
     }
 
     /// The message this job will send.
+    ///
+    /// ```ignore
+    /// let mail = job.mail();
+    /// ```
+    ///
+    /// `ignore`d because [`DeliverLater`] has no public constructor.
     pub fn mail(&self) -> &Mail {
         &self.mail
     }
 
     /// The transport this job will use.
+    ///
+    /// ```ignore
+    /// let transport = job.transport();
+    /// ```
+    ///
+    /// `ignore`d because [`DeliverLater`] has no public constructor.
     pub fn transport(&self) -> &SmtpTransport {
         &self.transport
     }
@@ -96,6 +117,28 @@ impl Job for DeliverLater {
 ///
 /// This is [`Mailer::deliver_later`]; the free function exists so a caller
 /// that already has the mailer value can call it without the trait in scope.
+///
+/// ```no_run
+/// use iron::view::ViewEngine;
+/// use iron_jobs::{MemoryAdapter, Queue};
+/// use iron_mail::{deliver_later, Mailer, SmtpTransport};
+///
+/// # struct Welcome;
+/// # impl Mailer for Welcome {
+/// #     fn action(&self) -> &'static str { "welcome" }
+/// #     fn from(&self) -> String { "hello@example.com".into() }
+/// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+/// #     fn subject(&self) -> String { "Welcome".into() }
+/// #     fn text_body(&self) -> Option<String> { Some("Hello".into()) }
+/// # }
+/// # fn main() -> iron::Result<()> {
+/// let views = ViewEngine::new("views", false);
+/// let queue = Queue::new(MemoryAdapter::new());
+/// let transport = SmtpTransport::new("smtp.example.com:587");
+/// deliver_later(&Welcome, &views, &queue, &transport)?;
+/// # Ok(())
+/// # }
+/// ```
 pub fn deliver_later<M: Mailer + ?Sized>(
     mailer: &M,
     views: &iron::view::ViewEngine,

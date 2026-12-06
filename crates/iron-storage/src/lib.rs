@@ -17,14 +17,27 @@
 //! | `has_one_attached`, `has_many_attached` | [`attachments`]: explicit helpers over an [`attachments::Attachment`] row, with no association proxy |
 //! | direct uploads and signed URLs | [`SignedUrl`], [`DirectUpload`] and [`Service::accept_direct_upload`]: signed tokens the application routes; no endpoint ships |
 //!
-//! ```ignore
+//! ```no_run
+//! use iron_storage::{Blob, DiskService, Service, Transformer, Variant};
+//!
+//! struct Uppercase;
+//! impl Transformer for Uppercase {
+//!     fn transform(&self, bytes: &[u8]) -> iron_storage::Result<Vec<u8>> {
+//!         Ok(bytes.to_ascii_uppercase())
+//!     }
+//! }
+//!
+//! # #[tokio::main]
+//! # async fn main() -> iron_storage::Result<()> {
 //! let service = DiskService::new("storage")?;
 //! let blob = Blob::new("greeting.txt", "text/plain", b"hello");
 //! service.upload(&blob, b"hello").await?;
 //! let bytes = service.download(&blob.key).await?;
-//! let shout = service
-//!     .variant(&blob, &Variant::new("shout"), &uppercase)
-//!     .await?;
+//! let shout = service.variant(&blob, &Variant::new("shout"), &Uppercase).await?;
+//! assert_eq!(bytes, b"hello");
+//! assert_eq!(shout.byte_size, 5);
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! The checksum stays an FNV-1a digest rather than base64 MD5: it is a
@@ -45,16 +58,22 @@
 //! and the service explicitly. The migration
 //! [`attachments::migration`] creates the row:
 //!
-//! ```ignore
-//! db.migrate(&[iron_storage::attachments::migration()]).await?;
+//! ```no_run
+//! use iron::orm::Database;
+//! use iron_storage::{attachments, Blob, MemoryService};
 //!
+//! # #[tokio::main]
+//! # async fn main() -> iron_storage::Result<()> {
+//! let db = Database::memory();
+//! db.migrate(&[attachments::migration()]).await?;
+//! let service = MemoryService::new();
+//! let bytes = b"png";
 //! let blob = Blob::new("avatar.png", "image/png", bytes);
-//! iron_storage::attachments::attach_one(
-//!     &db, &service, "User", user.id.unwrap(), "avatar", &blob, bytes,
-//! )
-//! .await?;
-//!
-//! let avatar = iron_storage::attachments::one(&db, "User", user.id.unwrap(), "avatar").await?;
+//! attachments::attach_one(&db, &service, "User", 7, "avatar", &blob, bytes).await?;
+//! let avatar = attachments::one(&db, "User", 7, "avatar").await?;
+//! assert!(avatar.is_some());
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! The bytes are written before the row, and a failed row write deletes

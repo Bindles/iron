@@ -12,6 +12,14 @@ use crate::http::Status;
 
 /// The error type used throughout iron.
 #[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::error::Error;
+/// let error = Error::not_found("missing post");
+/// assert_eq!(error.status().code(), 404);
+/// ```
 pub enum Error {
     /// 404 — the record or route does not exist.
     NotFound(String),
@@ -41,55 +49,156 @@ pub enum Error {
 
 impl Error {
     /// A 404 for a missing record or route.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert_eq!(Error::not_found("missing").status().code(), 404);
+    /// ```
     pub fn not_found(message: impl Into<String>) -> Self {
         Error::NotFound(message.into())
     }
     /// A 400 for malformed input.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert_eq!(Error::bad_request("malformed").status().code(), 400);
+    /// ```
     pub fn bad_request(message: impl Into<String>) -> Self {
         Error::BadRequest(message.into())
     }
     /// A 401 when authentication is required.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert_eq!(Error::unauthorized("sign in").status().code(), 401);
+    /// ```
     pub fn unauthorized(message: impl Into<String>) -> Self {
         Error::Unauthorized(message.into())
     }
     /// A 403 when the client is not allowed.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert_eq!(Error::forbidden("not yours").status().code(), 403);
+    /// ```
     pub fn forbidden(message: impl Into<String>) -> Self {
         Error::Forbidden(message.into())
     }
     /// A 409 for a conflicting state.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert_eq!(Error::conflict("already exists").status().code(), 409);
+    /// ```
     pub fn conflict(message: impl Into<String>) -> Self {
         Error::Conflict(message.into())
     }
     /// A 408 when the request outlived its deadline.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert_eq!(Error::request_timeout("too slow").status().code(), 408);
+    /// ```
     pub fn request_timeout(message: impl Into<String>) -> Self {
         Error::RequestTimeout(message.into())
     }
     /// A 413 when the body exceeds the configured cap.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert_eq!(Error::payload_too_large("too big").status().code(), 413);
+    /// ```
     pub fn payload_too_large(message: impl Into<String>) -> Self {
         Error::PayloadTooLarge(message.into())
     }
     /// A 422 for a failed validation.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// let error = Error::unprocessable("title is required");
+    /// assert_eq!(error.status().code(), 422);
+    /// ```
     pub fn unprocessable(message: impl Into<String>) -> Self {
         Error::UnprocessableEntity(message.into())
     }
     /// A 500 for a persistence failure.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// let error = Error::database("connection lost");
+    /// assert_eq!(error.status().code(), 500);
+    /// assert_eq!(error.kind(), "database");
+    /// ```
     pub fn database(message: impl Into<String>) -> Self {
         Error::Database(message.into())
     }
     /// A 500 for a template failure.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// let error = Error::template("posts/index.html.erb:3");
+    /// assert_eq!(error.status().code(), 500);
+    /// assert_eq!(error.kind(), "template");
+    /// ```
     pub fn template(message: impl Into<String>) -> Self {
         Error::Template(message.into())
     }
     /// A 500 for a configuration problem.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// let error = Error::config("missing session secret");
+    /// assert_eq!(error.status().code(), 500);
+    /// assert_eq!(error.kind(), "config");
+    /// ```
     pub fn config(message: impl Into<String>) -> Self {
         Error::Config(message.into())
     }
     /// A 500 for anything else.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// let error = Error::internal("unexpected");
+    /// assert_eq!(error.status().code(), 500);
+    /// assert!(error.is_server_error());
+    /// ```
     pub fn internal(message: impl Into<String>) -> Self {
         Error::Internal(message.into())
     }
 
     /// The HTTP status this error maps to.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// # use iron::http::Status;
+    /// assert_eq!(Error::conflict("exists").status(), Status::CONFLICT);
+    /// ```
     pub fn status(&self) -> Status {
         match self {
             Error::NotFound(_) => Status::NOT_FOUND,
@@ -105,6 +214,15 @@ impl Error {
     }
 
     /// The human readable message, without any status decoration.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// let error = Error::forbidden("not allowed");
+    /// assert_eq!(error.message(), "not allowed");
+    /// assert_eq!(error.to_string(), "not allowed");
+    /// ```
     pub fn message(&self) -> &str {
         match self {
             Error::NotFound(m)
@@ -124,6 +242,14 @@ impl Error {
 
     /// Stable identifier for the kind of error, used by the exception handler
     /// to pick a template and by logs to group failures.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert_eq!(Error::not_found("x").kind(), "not_found");
+    /// assert_eq!(Error::internal("x").kind(), "internal");
+    /// ```
     pub fn kind(&self) -> &'static str {
         match self {
             Error::NotFound(_) => "not_found",
@@ -143,6 +269,14 @@ impl Error {
 
     /// True for errors that indicate a server-side problem, which the
     /// production exception handler hides behind a generic page.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert!(Error::database("down").is_server_error());
+    /// assert!(!Error::not_found("missing").is_server_error());
+    /// ```
     pub fn is_server_error(&self) -> bool {
         self.status().is_server_error()
     }
@@ -175,6 +309,17 @@ impl From<std::num::ParseIntError> for Error {
 }
 
 /// Framework result alias.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::error::{Error, Result};
+/// fn parse_port(value: &str) -> Result<u16> {
+///     value.parse().map_err(|_| Error::bad_request("port must be a number"))
+/// }
+/// assert_eq!(parse_port("3000").unwrap(), 3000);
+/// assert!(parse_port("http").is_err());
+/// ```
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(test)]

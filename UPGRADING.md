@@ -8,6 +8,27 @@ Adding a defaulted trait method or a new item is marked **additive**. A change
 that stops existing code compiling, or changes an observable default, is
 marked **breaking** or **behaviour**. Every entry names the action.
 
+## Toolchain
+
+### `rust-version` is now 1.89 — breaking
+
+The workspace claimed 1.75, but the resolved dependency tree already required
+newer: the PostgreSQL driver needs 1.85 and `uuid` needs 1.89. The claim now
+matches what the tree actually builds with.
+
+**Action:** build with Rust 1.89 or newer.
+
+## Storage
+
+### `Database::postgres` — additive
+
+`Database::postgres(url).await` opens a `PostgresAdapter` behind the existing
+`Adapter` contract. The memory, JSON-file and SQLite constructors and every
+`Adapter` method are unchanged. The adapter uses `NoTls`; a deployment that
+needs transport security terminates it in front of the server.
+
+**Action:** none for existing applications.
+
 ## Nested attributes
 
 ### `NestedAttributes::Child` now requires `Default` — breaking

@@ -7,6 +7,14 @@
 //! before writing. A key is
 //! checked before it is turned into a path at all (see [`Service`]), and
 //! an existing symlink at the target is refused rather than followed.
+//!
+//! ```no_run
+//! use iron_storage::DiskService;
+//!
+//! let service = DiskService::new("storage")?;
+//! assert!(service.root().is_absolute());
+//! # Ok::<(), iron_storage::Error>(())
+//! ```
 
 use std::path::{Path, PathBuf};
 
@@ -16,10 +24,19 @@ use crate::{Error, Result, Service};
 
 /// A service that stores blobs as files below one directory.
 ///
-/// ```ignore
+/// # Examples
+///
+/// ```no_run
+/// use iron_storage::{Blob, DiskService, Service};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
 /// let service = DiskService::new("storage")?;
 /// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
 /// service.upload(&blob, b"hello").await?;
+/// assert_eq!(service.download(&blob.key).await?, b"hello");
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone)]
 pub struct DiskService {
@@ -33,6 +50,16 @@ impl DiskService {
     /// directories lazily; iron creates the root here, because a missing
     /// root is a configuration error the caller should see once rather than
     /// on the first upload.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use iron_storage::DiskService;
+    ///
+    /// let service = DiskService::new("storage")?;
+    /// assert!(service.root().ends_with("storage"));
+    /// # Ok::<(), iron_storage::Error>(())
+    /// ```
     pub fn new(root: impl AsRef<Path>) -> Result<DiskService> {
         let root = root.as_ref();
         std::fs::create_dir_all(root)?;
@@ -42,6 +69,16 @@ impl DiskService {
     }
 
     /// The canonical root every file is below.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use iron_storage::DiskService;
+    ///
+    /// let service = DiskService::new("storage")?;
+    /// assert!(service.root().is_absolute());
+    /// # Ok::<(), iron_storage::Error>(())
+    /// ```
     pub fn root(&self) -> &Path {
         &self.root
     }

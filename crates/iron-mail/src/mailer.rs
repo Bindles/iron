@@ -30,33 +30,127 @@ use crate::{DeliverLater, Mail, SmtpTransport, Transport};
 /// }
 /// ```
 ///
+/// That example is `ignore`d because `User` and the view directory are the
+/// application's, not this crate's.
+///
 /// `Welcome` renders `views/welcome/welcome.text.erb`; `WelcomeMailer`
 /// renders the same path, because the `Mailer` suffix is stripped the way
 /// Rails' class name maps to a directory.
 pub trait Mailer {
     /// The template's file name and the action: `welcome`.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    ///
+    /// struct Welcome;
+    /// impl Mailer for Welcome {
+    ///     fn action(&self) -> &'static str { "welcome" }
+    ///     fn from(&self) -> String { "hello@example.com".into() }
+    ///     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    ///     fn subject(&self) -> String { "Welcome".into() }
+    /// }
+    /// assert_eq!(Welcome.action(), "welcome");
+    /// ```
     fn action(&self) -> &'static str;
 
     /// The envelope sender, `mail(from:)`.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    ///
+    /// struct Welcome;
+    /// impl Mailer for Welcome {
+    ///     fn action(&self) -> &'static str { "welcome" }
+    ///     fn from(&self) -> String { "hello@example.com".into() }
+    ///     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    ///     fn subject(&self) -> String { "Welcome".into() }
+    /// }
+    /// assert_eq!(Welcome.from(), "hello@example.com");
+    /// ```
     fn from(&self) -> String;
 
     /// Every envelope recipient, `mail(to:)`. At least one is required.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    ///
+    /// struct Welcome;
+    /// impl Mailer for Welcome {
+    ///     fn action(&self) -> &'static str { "welcome" }
+    ///     fn from(&self) -> String { "hello@example.com".into() }
+    ///     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    ///     fn subject(&self) -> String { "Welcome".into() }
+    /// }
+    /// assert_eq!(Welcome.to(), vec!["you@example.com".to_string()]);
+    /// ```
     fn to(&self) -> Vec<String>;
 
     /// The subject, `mail(subject:)`.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    ///
+    /// struct Welcome;
+    /// impl Mailer for Welcome {
+    ///     fn action(&self) -> &'static str { "welcome" }
+    ///     fn from(&self) -> String { "hello@example.com".into() }
+    ///     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    ///     fn subject(&self) -> String { "Welcome".into() }
+    /// }
+    /// assert_eq!(Welcome.subject(), "Welcome");
+    /// ```
     fn subject(&self) -> String;
 
     /// The variables the template sees, as controller assigns are.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    /// # struct Welcome;
+    /// # impl Mailer for Welcome {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// # }
+    /// let assigns = Welcome.assigns();
+    /// assert!(assigns.is_empty());
+    /// ```
     fn assigns(&self) -> Assigns {
         Assigns::new()
     }
 
     /// A `text/plain` body that replaces the text template.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    /// # struct Welcome;
+    /// # impl Mailer for Welcome {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// #     fn text_body(&self) -> Option<String> { Some("Hello".into()) }
+    /// # }
+    /// assert_eq!(Welcome.text_body().as_deref(), Some("Hello"));
+    /// ```
     fn text_body(&self) -> Option<String> {
         None
     }
 
     /// A `text/html` body that replaces the html template.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    /// # struct Welcome;
+    /// # impl Mailer for Welcome {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// #     fn html_body(&self) -> Option<String> { Some("<p>Hello</p>".into()) }
+    /// # }
+    /// assert_eq!(Welcome.html_body().as_deref(), Some("<p>Hello</p>"));
+    /// ```
     fn html_body(&self) -> Option<String> {
         None
     }
@@ -68,6 +162,21 @@ pub trait Mailer {
     /// adding one is an error when the message is validated. Put every
     /// recipient in [`Mailer::to`]: a `Cc` or `Bcc` header would not add an
     /// SMTP recipient.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    /// # struct Welcome;
+    /// # impl Mailer for Welcome {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// #     fn headers(&self) -> Vec<(String, String)> {
+    /// #         vec![("X-Campaign".to_string(), "welcome".to_string())]
+    /// #     }
+    /// # }
+    /// assert_eq!(Welcome.headers()[0].0, "X-Campaign");
+    /// ```
     fn headers(&self) -> Vec<(String, String)> {
         Vec::new()
     }
@@ -77,6 +186,18 @@ pub trait Mailer {
     /// `Welcome` and `WelcomeMailer` both give `welcome`;
     /// `Admin::WelcomeMailer` gives `welcome`, as Rails' demodulisation
     /// does.
+    ///
+    /// ```
+    /// use iron_mail::Mailer;
+    /// # struct WelcomeMailer;
+    /// # impl Mailer for WelcomeMailer {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// # }
+    /// assert_eq!(WelcomeMailer::mailer_name(), "welcome");
+    /// ```
     fn mailer_name() -> String {
         let type_name = std::any::type_name::<Self>();
         let last = iron::inflect::demodulize(type_name);
@@ -93,6 +214,25 @@ pub trait Mailer {
     /// with both `welcome.text.erb` and `welcome.html.erb` produces a
     /// `multipart/alternative` message. A missing template is an error that
     /// names both expected files; it never sends an empty body.
+    ///
+    /// ```
+    /// use iron::view::ViewEngine;
+    /// use iron_mail::Mailer;
+    /// # struct Welcome;
+    /// # impl Mailer for Welcome {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// #     fn text_body(&self) -> Option<String> { Some("Hello".into()) }
+    /// # }
+    /// # fn main() -> iron::Result<()> {
+    /// let views = ViewEngine::new("views", false);
+    /// let mail = Welcome.mail(&views)?;
+    /// assert_eq!(mail.subject(), "Welcome");
+    /// # Ok(())
+    /// # }
+    /// ```
     fn mail(&self, views: &ViewEngine) -> Result<Mail> {
         let name = format!("{}/{}", Self::mailer_name(), self.action());
         let assigns = self.assigns();
@@ -136,6 +276,27 @@ pub trait Mailer {
     /// The call awaits the transport. The message keeps any attachments and
     /// encoded headers the mailer built, because this is [`Mailer::mail`]
     /// followed by [`Transport::deliver`].
+    ///
+    /// ```
+    /// use iron::view::ViewEngine;
+    /// use iron_mail::{Mailer, TestTransport};
+    /// # struct Welcome;
+    /// # impl Mailer for Welcome {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// #     fn text_body(&self) -> Option<String> { Some("Hello".into()) }
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let views = ViewEngine::new("views", false);
+    /// let transport = TestTransport::new();
+    /// Welcome.deliver(&views, &transport).await?;
+    /// assert_eq!(transport.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn deliver<T: Transport + ?Sized>(
         &self,
         views: &ViewEngine,
@@ -159,6 +320,27 @@ pub trait Mailer {
     /// holds it. The job is not serialisable, so it travels through an
     /// in-process queue; a persistent adapter reports that it cannot store
     /// it.
+    ///
+    /// ```
+    /// use iron::view::ViewEngine;
+    /// use iron_mail::{Mailer, SmtpTransport};
+    /// # struct Welcome;
+    /// # impl Mailer for Welcome {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// #     fn text_body(&self) -> Option<String> { Some("Hello".into()) }
+    /// # }
+    /// # fn main() -> iron::Result<()> {
+    /// let views = ViewEngine::new("views", false);
+    /// let queue = iron_jobs::Queue::new(iron_jobs::MemoryAdapter::new());
+    /// let transport = SmtpTransport::new("127.0.0.1:2525");
+    /// Welcome.deliver_later(&views, &queue, &transport)?;
+    /// assert_eq!(queue.len("mail"), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     fn deliver_later(
         &self,
         views: &ViewEngine,

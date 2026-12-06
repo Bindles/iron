@@ -12,6 +12,12 @@ use serde_json::{Map as JsonMap, Value as Json};
 use crate::error::{Error, Result};
 
 /// The type of a column, used for schema declarations and light coercion.
+///
+/// ```
+/// # use iron::prelude::*;
+/// let kind = ColumnType::Json;
+/// assert_eq!(kind.as_str(), "json");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColumnType {
     /// A 32-bit whole number.
@@ -32,6 +38,16 @@ pub enum ColumnType {
 
 impl ColumnType {
     /// Coerce a JSON value to this type, or explain why it cannot be.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # fn main() -> Result<()> {
+    /// let value = ColumnType::Integer.coerce(json!("42"))?;
+    /// assert_eq!(value, json!(42));
+    /// assert!(ColumnType::Integer.coerce(json!("nope")).is_err());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn coerce(self, value: Json) -> Result<Json> {
         match (self, &value) {
             // Null is null for every type, and it must come before the text
@@ -63,6 +79,11 @@ impl ColumnType {
     }
 
     /// The type's name in migrations and schema output.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// assert_eq!(ColumnType::Timestamp.as_str(), "timestamp");
+    /// ```
     pub fn as_str(self) -> &'static str {
         match self {
             ColumnType::Integer => "integer",
@@ -81,6 +102,21 @@ impl ColumnType {
 /// Adapters call this on write, so a `t.string "title", 140` fails at the
 /// boundary rather than at render time. SQLite does not enforce `VARCHAR(n)`
 /// itself, which is why the check lives here instead of in one adapter.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::adapter::enforce_limits;
+/// let mut schema = TableSchema::new("posts");
+/// schema.push(Column {
+///     name: "title".to_string(),
+///     kind: ColumnType::Text,
+///     nullable: false,
+///     primary_key: false,
+///     limit: Some(3),
+/// });
+/// let row = serde_json::Map::from_iter([("title".to_string(), json!("hello"))]);
+/// assert!(enforce_limits(&schema, &row).is_err());
+/// ```
 pub fn enforce_limits(schema: &TableSchema, row: &JsonMap<String, Json>) -> Result<()> {
     for column in &schema.columns {
         let Some(limit) = column.limit else { continue };
@@ -98,6 +134,18 @@ pub fn enforce_limits(schema: &TableSchema, row: &JsonMap<String, Json>) -> Resu
 }
 
 /// A declared column.
+///
+/// ```
+/// # use iron::prelude::*;
+/// let column = Column {
+///     name: "title".to_string(),
+///     kind: ColumnType::Text,
+///     nullable: false,
+///     primary_key: false,
+///     limit: Some(140),
+/// };
+/// assert_eq!(column.limit, Some(140));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Column {
     /// The column name as written in the schema.
@@ -115,6 +163,12 @@ pub struct Column {
 }
 
 /// A table's declared shape.
+///
+/// ```
+/// # use iron::prelude::*;
+/// let schema = TableSchema::new("posts");
+/// assert_eq!(schema.name, "posts");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableSchema {
     /// The table name.
@@ -125,6 +179,12 @@ pub struct TableSchema {
 
 impl TableSchema {
     /// An empty schema for `name`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let schema = TableSchema::new("posts");
+    /// assert!(schema.columns.is_empty());
+    /// ```
     pub fn new(name: impl Into<String>) -> TableSchema {
         TableSchema {
             name: name.into(),
@@ -133,21 +193,73 @@ impl TableSchema {
     }
 
     /// Declare one more column.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let mut schema = TableSchema::new("posts");
+    /// schema.push(Column {
+    ///     name: "id".to_string(),
+    ///     kind: ColumnType::BigInt,
+    ///     nullable: false,
+    ///     primary_key: true,
+    ///     limit: None,
+    /// });
+    /// assert!(schema.has_column("id"));
+    /// ```
     pub fn push(&mut self, column: Column) {
         self.columns.push(column);
     }
 
     /// The column named `name`, if it is declared.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # fn main() {
+    /// let mut schema = TableSchema::new("posts");
+    /// schema.push(Column {
+    ///     name: "title".to_string(),
+    ///     kind: ColumnType::Text,
+    ///     nullable: false,
+    ///     primary_key: false,
+    ///     limit: None,
+    /// });
+    /// assert_eq!(schema.column("title").map(|column| column.kind), Some(ColumnType::Text));
+    /// assert!(schema.column("nope").is_none());
+    /// # }
+    /// ```
     pub fn column(&self, name: &str) -> Option<&Column> {
         self.columns.iter().find(|column| column.name == name)
     }
 
     /// Whether `name` is declared.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let schema = TableSchema::new("posts");
+    /// assert!(!schema.has_column("title"));
+    /// ```
     pub fn has_column(&self, name: &str) -> bool {
         self.column(name).is_some()
     }
 
     /// Add any column that is missing, so `ensure_table` is idempotent.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # fn main() {
+    /// let mut schema = TableSchema::new("posts");
+    /// let mut other = TableSchema::new("posts");
+    /// other.push(Column {
+    ///     name: "title".to_string(),
+    ///     kind: ColumnType::Text,
+    ///     nullable: true,
+    ///     primary_key: false,
+    ///     limit: None,
+    /// });
+    /// schema.merge(&other);
+    /// assert!(schema.has_column("title"));
+    /// # }
+    /// ```
     pub fn merge(&mut self, other: &TableSchema) {
         for column in &other.columns {
             if !self.has_column(&column.name) {
@@ -161,6 +273,17 @@ impl TableSchema {
 ///
 /// The in-memory and file adapters have no query planner, so an index there
 /// is a uniqueness rule and a record; SQLite creates a real index.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::Index;
+/// let index = Index {
+///     name: "index_posts_on_title".to_string(),
+///     columns: vec!["title".to_string()],
+///     unique: true,
+/// };
+/// assert!(index.unique);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Index {
     /// The index name.
@@ -172,6 +295,12 @@ pub struct Index {
 }
 
 /// Comparison operators available to queries.
+///
+/// ```
+/// # use iron::prelude::*;
+/// let clause = Where::new("views", WhereOp::Gte, json!(10));
+/// assert_eq!(clause.op, WhereOp::Gte);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhereOp {
     /// Equal.
@@ -199,6 +328,16 @@ pub enum WhereOp {
 }
 
 /// One clause of a query.
+///
+/// ```
+/// # use iron::prelude::*;
+/// let clause = Where {
+///     column: "title".to_string(),
+///     op: WhereOp::Eq,
+///     value: json!("Hello"),
+/// };
+/// assert_eq!(clause.column, "title");
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Where {
     /// The column the clause compares.
@@ -211,6 +350,12 @@ pub struct Where {
 
 impl Where {
     /// A clause comparing `column` with `value` under `op`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let clause = Where::new("published", WhereOp::Eq, json!(true));
+    /// assert_eq!(clause.op, WhereOp::Eq);
+    /// ```
     pub fn new(column: impl Into<String>, op: WhereOp, value: Json) -> Where {
         Where {
             column: column.into(),
@@ -221,6 +366,16 @@ impl Where {
 }
 
 /// Sort direction.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::Order;
+/// let order = Order {
+///     column: "title".to_string(),
+///     direction: Direction::Asc,
+/// };
+/// assert_eq!(order.direction.as_str(), "ASC");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     /// Smallest first.
@@ -231,6 +386,11 @@ pub enum Direction {
 
 impl Direction {
     /// The SQL keyword, `ASC` or `DESC`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// assert_eq!(Direction::Desc.as_str(), "DESC");
+    /// ```
     pub fn as_str(self) -> &'static str {
         match self {
             Direction::Asc => "ASC",
@@ -240,6 +400,16 @@ impl Direction {
 }
 
 /// One `ORDER BY` term.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::Order;
+/// let order = Order {
+///     column: "views".to_string(),
+///     direction: Direction::Desc,
+/// };
+/// assert_eq!(order.column, "views");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {
     /// The column to sort by.
@@ -254,6 +424,13 @@ pub struct Order {
 /// `right == left` for it. The join is a predicate, not a duplicate source:
 /// two matching rows still return the parent once, as an `EXISTS` would,
 /// which keeps the in-memory and SQLite answers the same.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::Join;
+/// let join = Join::new("comments", "id", "post_id");
+/// assert_eq!(join.table, "comments");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Join {
     /// The joined table.
@@ -266,6 +443,14 @@ pub struct Join {
 
 impl Join {
     /// A join filter from `table.left` to the queried table's `right`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # use iron::orm::Join;
+    /// let join = Join::new("comments", "id", "post_id");
+    /// assert_eq!(join.left, "id");
+    /// assert_eq!(join.right, "post_id");
+    /// ```
     pub fn new(
         table: impl Into<String>,
         left: impl Into<String>,
@@ -280,6 +465,21 @@ impl Join {
 }
 
 /// A read/delete query.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::Order;
+/// let query = Query {
+///     wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
+///     orders: vec![Order {
+///         column: "id".to_string(),
+///         direction: Direction::Asc,
+///     }],
+///     limit: Some(10),
+///     ..Query::new()
+/// };
+/// assert_eq!(query.limit, Some(10));
+/// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Query {
     /// Clauses that are ANDed together.
@@ -299,11 +499,25 @@ pub struct Query {
 
 impl Query {
     /// An unrestricted query: every row, in storage order.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let query = Query::new();
+    /// assert!(query.wheres.is_empty());
+    /// ```
     pub fn new() -> Query {
         Query::default()
     }
 
     /// Whether the query has no conditions, joins, order or paging.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let mut query = Query::new();
+    /// assert!(query.is_unrestricted());
+    /// query.limit = Some(1);
+    /// assert!(!query.is_unrestricted());
+    /// ```
     pub fn is_unrestricted(&self) -> bool {
         self.wheres.is_empty()
             && self.or_groups.is_empty()
@@ -315,12 +529,62 @@ impl Query {
 }
 
 /// Storage operations.
+///
+/// The handle's own adapter can be used as a trait object, which is how a
+/// custom backend plugs into [`super::Database`].
+///
+/// ```
+/// # use iron::prelude::*;
+/// # fn main() {
+/// let db = Database::memory();
+/// let adapter: &dyn Adapter = db.adapter();
+/// assert!(!adapter.describe().is_empty());
+/// # }
+/// ```
 #[async_trait]
 pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// Create the table, or add any columns it is missing.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// assert_eq!(db.tables().await?, vec!["posts".to_string()]);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn ensure_table(&self, schema: &TableSchema) -> Result<()>;
 
     /// Insert a row, returning it with `id` (and any defaults) filled in.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"title": "Hello"}).as_object().unwrap().clone();
+    /// let stored = db.adapter().insert("posts", row).await?;
+    /// assert_eq!(stored["id"], json!(1));
+    /// assert_eq!(stored["title"], json!("Hello"));
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn insert(
         &self,
         table: &str,
@@ -328,6 +592,28 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     ) -> Result<JsonMap<String, Json>>;
 
     /// Update a row by primary key. Returns the stored row.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"title": "Hello"}).as_object().unwrap().clone();
+    /// db.adapter().insert("posts", row).await?;
+    /// let changes = json!({"title": "Edited"}).as_object().unwrap().clone();
+    /// let stored = db.adapter().update("posts", 1, changes).await?;
+    /// assert_eq!(stored["title"], json!("Edited"));
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn update(
         &self,
         table: &str,
@@ -336,18 +622,124 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     ) -> Result<JsonMap<String, Json>>;
 
     /// Delete one row. `false` when it did not exist.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"title": "Hello"}).as_object().unwrap().clone();
+    /// db.adapter().insert("posts", row).await?;
+    /// assert!(db.adapter().delete("posts", 1).await?);
+    /// assert!(!db.adapter().delete("posts", 1).await?);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn delete(&self, table: &str, id: i64) -> Result<bool>;
 
     /// One row by primary key, or `None`.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"title": "Hello"}).as_object().unwrap().clone();
+    /// db.adapter().insert("posts", row).await?;
+    /// assert_eq!(db.adapter().find("posts", 1).await?.unwrap()["title"], json!("Hello"));
+    /// assert!(db.adapter().find("posts", 99).await?.is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn find(&self, table: &str, id: i64) -> Result<Option<JsonMap<String, Json>>>;
 
     /// Every row matching `query`, after ordering and paging.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Query, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// for title in ["Hello", "World"] {
+    ///     let row = json!({"title": title}).as_object().unwrap().clone();
+    ///     db.adapter().insert("posts", row).await?;
+    /// }
+    /// let rows = db.adapter().select("posts", &Query::new()).await?;
+    /// assert_eq!(rows.len(), 2);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn select(&self, table: &str, query: &Query) -> Result<Vec<JsonMap<String, Json>>>;
 
     /// How many rows match `query`, ignoring its ordering and paging.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Query, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"title": "Hello"}).as_object().unwrap().clone();
+    /// db.adapter().insert("posts", row).await?;
+    /// assert_eq!(db.adapter().count("posts", &Query::new()).await?, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn count(&self, table: &str, query: &Query) -> Result<u64>;
 
     /// Delete every row matching `query`, returning how many were removed.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Query, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"title": "Hello"}).as_object().unwrap().clone();
+    /// db.adapter().insert("posts", row).await?;
+    /// assert_eq!(db.adapter().delete_where("posts", &Query::new()).await?, 1);
+    /// assert_eq!(db.adapter().count("posts", &Query::new()).await?, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn delete_where(&self, table: &str, query: &Query) -> Result<u64>;
 
     /// Replace a table's rows with exactly these, ids included.
@@ -358,6 +750,33 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// to write the ids it read. An adapter that cannot do that leaves this
     /// default, and [`super::Database::transaction`] reports the transaction
     /// as unsupported instead of restoring it halfway.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Query, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// for title in ["one", "two"] {
+    ///     let row = json!({"title": title}).as_object().unwrap().clone();
+    ///     db.adapter().insert("posts", row).await?;
+    /// }
+    /// let snapshot = db.adapter().select("posts", &Query::new()).await?;
+    /// db.adapter().delete_where("posts", &Query::new()).await?;
+    /// db.adapter().restore_rows("posts", snapshot).await?;
+    /// let restored = db.adapter().select("posts", &Query::new()).await?;
+    /// assert_eq!(restored.len(), 2);
+    /// assert_eq!(restored[1]["id"], json!(2));
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn restore_rows(&self, table: &str, rows: Vec<JsonMap<String, Json>>) -> Result<()> {
         let _ = (table, rows);
         Err(Error::database(
@@ -366,12 +785,66 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     }
 
     /// Remove a table entirely, schema included.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// db.adapter().drop_table("posts").await?;
+    /// assert!(db.tables().await?.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn drop_table(&self, table: &str) -> Result<()>;
 
     /// Every table the adapter knows, in a stable order.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// assert!(db.adapter().tables().await?.contains(&"posts".to_string()));
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn tables(&self) -> Result<Vec<String>>;
 
     /// The schema of a table, when the adapter tracks one.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let stored = db.adapter().schema("posts").await?.unwrap();
+    /// assert!(stored.has_column("title"));
+    /// assert!(db.adapter().schema("missing").await?.is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn schema(&self, table: &str) -> Result<Option<TableSchema>> {
         let _ = table;
         Ok(None)
@@ -382,18 +855,67 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// An adapter that scans rows instead of planning a query still records
     /// the index and enforces `unique`, so the behaviour is the same on every
     /// backend. The default is for an adapter that cannot do either.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Index, TableSchema};
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let index = Index {
+    ///     name: "index_posts_on_title".into(),
+    ///     columns: vec!["title".into()],
+    ///     unique: true,
+    /// };
+    /// db.adapter().create_index("posts", &index).await?;
+    /// assert_eq!(db.adapter().indexes("posts").await?, vec![index]);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
         let _ = (table, index);
         Err(Error::database("this adapter does not support indexes"))
     }
 
     /// The indexes declared on a table, in creation order.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Index, TableSchema};
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// assert!(db.adapter().indexes("posts").await?.is_empty());
+    /// let index = Index { name: "index_posts_on_title".into(), columns: vec!["title".into()], unique: false };
+    /// db.adapter().create_index("posts", &index).await?;
+    /// assert_eq!(db.adapter().indexes("posts").await?, vec![index]);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn indexes(&self, table: &str) -> Result<Vec<Index>> {
         let _ = table;
         Ok(Vec::new())
     }
 
     /// Short description for logs and `Debug`.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Database};
+    /// let db = Database::memory();
+    /// assert!(!db.adapter().describe().is_empty());
+    /// ```
     fn describe(&self) -> String;
 }
 
@@ -401,6 +923,13 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
 ///
 /// Numbers compare numerically across integer/float representations, strings
 /// lexicographically, and `null` sorts before everything else.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::adapter::compare_values;
+/// assert_eq!(compare_values(&json!(1), &json!(2)), std::cmp::Ordering::Less);
+/// assert_eq!(compare_values(&json!(null), &json!(0)), std::cmp::Ordering::Less);
+/// ```
 pub fn compare_values(left: &Json, right: &Json) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     match (left, right) {
@@ -432,6 +961,13 @@ fn type_rank(value: &Json) -> u8 {
 }
 
 /// Equality that treats `1` and `1.0` as equal, and `"1"` as distinct.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::adapter::values_equal;
+/// assert!(values_equal(&json!(1), &json!(1.0)));
+/// assert!(!values_equal(&json!(1), &json!("1")));
+/// ```
 pub fn values_equal(left: &Json, right: &Json) -> bool {
     compare_values(left, right) == std::cmp::Ordering::Equal
 }
@@ -440,6 +976,13 @@ pub fn values_equal(left: &Json, right: &Json) -> bool {
 ///
 /// Matching is case-insensitive, which is what users expect from a search box
 /// and what SQLite does for `LIKE`.
+///
+/// ```
+/// # use iron::orm::adapter::like_matches;
+/// assert!(like_matches("Hello world", "%WORLD%"));
+/// assert!(like_matches("abc", "a_c"));
+/// assert!(!like_matches("abc", "a_d"));
+/// ```
 pub fn like_matches(haystack: &str, pattern: &str) -> bool {
     let haystack: Vec<char> = haystack.to_lowercase().chars().collect();
     let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
@@ -474,6 +1017,17 @@ pub fn like_matches(haystack: &str, pattern: &str) -> bool {
 /// base `wheres` is the first group, every group is ANDed internally and the
 /// groups are ORed. An empty base with groups matches every row, which is
 /// what `.or(...)` on an unrestricted query means.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::adapter::query_matches;
+/// let row = serde_json::Map::from_iter([("published".to_string(), json!(true))]);
+/// let query = Query {
+///     wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
+///     ..Query::new()
+/// };
+/// assert!(query_matches(&row, &query));
+/// ```
 pub fn query_matches(row: &JsonMap<String, Json>, query: &Query) -> bool {
     if query.or_groups.is_empty() {
         return row_matches(row, &query.wheres);
@@ -482,6 +1036,14 @@ pub fn query_matches(row: &JsonMap<String, Json>, query: &Query) -> bool {
 }
 
 /// Test whether a row satisfies every clause.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::adapter::row_matches;
+/// let row = serde_json::Map::from_iter([("views".to_string(), json!(12))]);
+/// let clauses = [Where::new("views", WhereOp::Gt, json!(10))];
+/// assert!(row_matches(&row, &clauses));
+/// ```
 pub fn row_matches(row: &JsonMap<String, Json>, wheres: &[Where]) -> bool {
     wheres.iter().all(|clause| {
         let value = row.get(&clause.column).unwrap_or(&Json::Null);
@@ -513,6 +1075,27 @@ pub fn row_matches(row: &JsonMap<String, Json>, wheres: &[Where]) -> bool {
 }
 
 /// Apply ordering, offset and limit to a result set.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::orm::Order;
+/// # use iron::orm::adapter::apply_query;
+/// let mut rows = vec![
+///     serde_json::Map::from_iter([("n".to_string(), json!(2))]),
+///     serde_json::Map::from_iter([("n".to_string(), json!(1))]),
+/// ];
+/// let query = Query {
+///     orders: vec![Order {
+///         column: "n".to_string(),
+///         direction: Direction::Asc,
+///     }],
+///     limit: Some(1),
+///     ..Query::new()
+/// };
+/// apply_query(&mut rows, &query);
+/// assert_eq!(rows.len(), 1);
+/// assert_eq!(rows[0].get("n"), Some(&json!(1)));
+/// ```
 pub fn apply_query(rows: &mut Vec<JsonMap<String, Json>>, query: &Query) {
     for order in query.orders.iter().rev() {
         rows.sort_by(|a, b| {

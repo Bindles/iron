@@ -11,6 +11,16 @@ use std::sync::{Arc, Mutex};
 use crate::error::{Error, Result};
 
 /// An HTTP request method.
+///
+/// # Examples
+///
+/// ```
+/// use iron::http::Method;
+///
+/// let method = Method::Post;
+/// assert_eq!(method.as_str(), "POST");
+/// assert!(method.requires_csrf());
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Method {
     /// `GET`: read a representation.
@@ -35,6 +45,15 @@ pub enum Method {
 
 impl Method {
     /// Every method iron knows, in the order a route table lists them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Method;
+    ///
+    /// assert_eq!(Method::ALL.len(), 9);
+    /// assert_eq!(Method::ALL[0], Method::Get);
+    /// ```
     pub const ALL: [Method; 9] = [
         Method::Get,
         Method::Head,
@@ -48,6 +67,15 @@ impl Method {
     ];
 
     /// The uppercase wire token, such as `"GET"`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Method;
+    ///
+    /// assert_eq!(Method::Get.as_str(), "GET");
+    /// assert_eq!(Method::Patch.as_str(), "PATCH");
+    /// ```
     pub fn as_str(self) -> &'static str {
         match self {
             Method::Get => "GET",
@@ -63,6 +91,15 @@ impl Method {
     }
 
     /// Methods that must not change state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Method;
+    ///
+    /// assert!(Method::Get.is_safe());
+    /// assert!(!Method::Post.is_safe());
+    /// ```
     pub fn is_safe(self) -> bool {
         matches!(
             self,
@@ -71,16 +108,43 @@ impl Method {
     }
 
     /// Methods that are safe to retry.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Method;
+    ///
+    /// assert!(Method::Put.is_idempotent());
+    /// assert!(!Method::Post.is_idempotent());
+    /// ```
     pub fn is_idempotent(self) -> bool {
         self.is_safe() || matches!(self, Method::Put | Method::Delete)
     }
 
     /// Methods that require a CSRF token (Rails' `protect_from_forgery`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Method;
+    ///
+    /// assert!(Method::Delete.requires_csrf());
+    /// assert!(!Method::Get.requires_csrf());
+    /// ```
     pub fn requires_csrf(self) -> bool {
         !self.is_safe()
     }
 
     /// Parse from an uppercase method string.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Method;
+    ///
+    /// assert_eq!(Method::parse("patch").unwrap(), Method::Patch);
+    /// assert!(Method::parse("brew").is_err());
+    /// ```
     pub fn parse(value: &str) -> Result<Method> {
         Ok(match value.to_ascii_uppercase().as_str() {
             "GET" => Method::Get,
@@ -111,6 +175,15 @@ impl std::str::FromStr for Method {
 }
 
 /// An HTTP status code.
+///
+/// # Examples
+///
+/// ```
+/// use iron::http::Status;
+///
+/// let status = Status::from_u16(404).unwrap();
+/// assert_eq!(status.canonical_reason(), Some("Not Found"));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Status(u16);
 
@@ -118,11 +191,27 @@ macro_rules! statuses {
     ($($name:ident = $code:expr, $reason:literal;)*) => {
         impl Status {
             $(
-                #[doc = concat!("`", stringify!($name), "` (", stringify!($code), "): ", $reason, ".")]
+                #[doc = concat!(
+                    "`", stringify!($name), "` (", stringify!($code), "): ", $reason, ".\n\n",
+                    "# Examples\n\n```\n",
+                    "use iron::http::Status;\n",
+                    "assert_eq!(Status::", stringify!($name), ".code(), ", stringify!($code), ");\n",
+                    "assert_eq!(Status::", stringify!($name), ".canonical_reason(), Some(\"", $reason, "\"));\n",
+                    "```"
+                )]
                 pub const $name: Status = Status($code);
             )*
 
             /// The canonical reason phrase, if this is a known status.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            /// use iron::http::Status;
+            ///
+            /// assert_eq!(Status::OK.canonical_reason(), Some("OK"));
+            /// assert_eq!(Status::from_u16(599).unwrap().canonical_reason(), None);
+            /// ```
             pub fn canonical_reason(self) -> Option<&'static str> {
                 match self.0 {
                     $($code => Some($reason),)*
@@ -170,6 +259,15 @@ statuses! {
 
 impl Status {
     /// A status from its three-digit code, or `None` outside 100–599.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Status;
+    ///
+    /// assert_eq!(Status::from_u16(201), Some(Status::CREATED));
+    /// assert_eq!(Status::from_u16(42), None);
+    /// ```
     pub const fn from_u16(code: u16) -> Option<Status> {
         if code >= 100 && code <= 599 {
             Some(Status(code))
@@ -179,27 +277,80 @@ impl Status {
     }
 
     /// The numeric status code, such as `404`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Status;
+    ///
+    /// assert_eq!(Status::NOT_FOUND.code(), 404);
+    /// ```
     pub const fn code(self) -> u16 {
         self.0
     }
 
     /// True for `1xx`, where the request is still in progress.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Status;
+    ///
+    /// assert!(Status::CONTINUE.is_informational());
+    /// assert!(!Status::OK.is_informational());
+    /// ```
     pub fn is_informational(self) -> bool {
         (100..200).contains(&self.0)
     }
     /// True for `2xx`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Status;
+    ///
+    /// assert!(Status::OK.is_success());
+    /// assert!(!Status::NOT_FOUND.is_success());
+    /// ```
     pub fn is_success(self) -> bool {
         (200..300).contains(&self.0)
     }
     /// True for `3xx`, which the client follows to another location.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Status;
+    ///
+    /// assert!(Status::FOUND.is_redirection());
+    /// assert!(!Status::OK.is_redirection());
+    /// ```
     pub fn is_redirection(self) -> bool {
         (300..400).contains(&self.0)
     }
     /// True for `4xx`, caused by the request.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Status;
+    ///
+    /// assert!(Status::NOT_FOUND.is_client_error());
+    /// assert!(!Status::INTERNAL_SERVER_ERROR.is_client_error());
+    /// ```
     pub fn is_client_error(self) -> bool {
         (400..500).contains(&self.0)
     }
     /// True for `5xx`, caused by the server.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Status;
+    ///
+    /// assert!(Status::BAD_GATEWAY.is_server_error());
+    /// assert!(!Status::NOT_FOUND.is_server_error());
+    /// ```
     pub fn is_server_error(self) -> bool {
         (500..600).contains(&self.0)
     }
@@ -218,6 +369,16 @@ impl fmt::Display for Status {
 ///
 /// Header names are stored lowercased; values keep their original bytes as a
 /// `String` (iron only deals with text headers).
+///
+/// # Examples
+///
+/// ```
+/// use iron::http::HeaderMap;
+///
+/// let mut headers = HeaderMap::new();
+/// headers.insert("Content-Type", "text/html");
+/// assert_eq!(headers.get("content-type"), Some("text/html"));
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeaderMap {
     entries: Vec<(String, String)>,
@@ -225,11 +386,31 @@ pub struct HeaderMap {
 
 impl HeaderMap {
     /// An empty header map.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let headers = HeaderMap::new();
+    /// assert!(headers.is_empty());
+    /// ```
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Insert, replacing any existing values for this name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.insert("Content-Type", "text/html");
+    /// headers.insert("content-type", "application/json");
+    /// assert_eq!(headers.len(), 1);
+    /// ```
     pub fn insert(&mut self, name: impl AsRef<str>, value: impl Into<String>) {
         let name = name.as_ref().to_ascii_lowercase();
         self.entries.retain(|(k, _)| *k != name);
@@ -237,12 +418,34 @@ impl HeaderMap {
     }
 
     /// Append, keeping existing values (used for `Set-Cookie`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.append("set-cookie", "a=1");
+    /// headers.append("set-cookie", "b=2");
+    /// assert_eq!(headers.get_all("set-cookie"), vec!["a=1", "b=2"]);
+    /// ```
     pub fn append(&mut self, name: impl AsRef<str>, value: impl Into<String>) {
         self.entries
             .push((name.as_ref().to_ascii_lowercase(), value.into()));
     }
 
     /// The first value for a header.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.insert("content-type", "text/html");
+    /// assert_eq!(headers.get("Content-Type"), Some("text/html"));
+    /// assert_eq!(headers.get("accept"), None);
+    /// ```
     pub fn get(&self, name: &str) -> Option<&str> {
         let name = name.to_ascii_lowercase();
         self.entries
@@ -252,6 +455,17 @@ impl HeaderMap {
     }
 
     /// Every value for a header, in insertion order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.append("accept", "text/html");
+    /// headers.append("accept", "application/json");
+    /// assert_eq!(headers.get_all("Accept"), vec!["text/html", "application/json"]);
+    /// ```
     pub fn get_all(&self, name: &str) -> Vec<&str> {
         let name = name.to_ascii_lowercase();
         self.entries
@@ -262,11 +476,33 @@ impl HeaderMap {
     }
 
     /// Whether any value is stored under `name`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.insert("content-type", "text/html");
+    /// assert!(headers.contains("CONTENT-TYPE"));
+    /// assert!(!headers.contains("accept"));
+    /// ```
     pub fn contains(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
 
     /// Remove the first value for `name`, returning it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.insert("x-test", "1");
+    /// assert_eq!(headers.remove("X-Test"), Some("1".to_string()));
+    /// assert!(headers.remove("x-test").is_none());
+    /// ```
     pub fn remove(&mut self, name: &str) -> Option<String> {
         let name = name.to_ascii_lowercase();
         let index = self.entries.iter().position(|(k, _)| *k == name)?;
@@ -274,21 +510,68 @@ impl HeaderMap {
     }
 
     /// Every header, in insertion order, names lowercased.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.insert("B", "2");
+    /// headers.insert("a", "1");
+    /// let pairs: Vec<(&str, &str)> = headers.iter().collect();
+    /// assert_eq!(pairs, vec![("b", "2"), ("a", "1")]);
+    /// ```
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.entries.iter().map(|(k, v)| (k.as_str(), v.as_str()))
     }
 
     /// How many header values are stored, counting repeats.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.append("set-cookie", "a=1");
+    /// headers.append("set-cookie", "b=2");
+    /// assert_eq!(headers.len(), 2);
+    /// ```
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Whether no header is stored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// assert!(headers.is_empty());
+    /// headers.insert("accept", "*/*");
+    /// assert!(!headers.is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
     /// Parse a `Cookie` header into name/value pairs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::HeaderMap;
+    ///
+    /// let mut headers = HeaderMap::new();
+    /// headers.append("cookie", "session=abc; theme=dark");
+    /// headers.append("cookie", "other=1");
+    /// let cookies = headers.cookies();
+    /// assert_eq!(cookies[0], ("session".to_string(), "abc".to_string()));
+    /// assert_eq!(cookies[2], ("other".to_string(), "1".to_string()));
+    /// ```
     pub fn cookies(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for header in self.get_all("cookie") {
@@ -326,6 +609,16 @@ impl<'a> IntoIterator for &'a HeaderMap {
 }
 
 /// An inbound HTTP request.
+///
+/// # Examples
+///
+/// ```
+/// use iron::http::{Method, Request};
+///
+/// let request = Request::new(Method::Get, "/posts?page=2");
+/// assert_eq!(request.path, "/posts");
+/// assert_eq!(request.query_string, "page=2");
+/// ```
 #[derive(Debug, Clone)]
 pub struct Request {
     /// The request method.
@@ -348,6 +641,16 @@ pub struct Request {
 
 impl Request {
     /// A request for `path`, with the method and no body or headers.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// let request = Request::new(Method::Get, "posts//1/?page=2");
+    /// assert_eq!(request.path, "/posts/1");
+    /// assert_eq!(request.query_string, "page=2");
+    /// ```
     pub fn new(method: Method, path: impl Into<String>) -> Self {
         let path = path.into();
         let (path, query_string) = match path.split_once('?') {
@@ -366,41 +669,106 @@ impl Request {
     }
 
     /// Fluent constructor used by the in-process test client.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// let request = Request::with(Method::Post, "/posts");
+    /// assert_eq!(request.method, Method::Post);
+    /// ```
     pub fn with(method: Method, path: impl Into<String>) -> Self {
         Request::new(method, path)
     }
 
     /// A `GET` request, the fluent test-client form.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// assert_eq!(Request::get("/posts").method, Method::Get);
+    /// ```
     pub fn get(path: impl Into<String>) -> Self {
         Request::new(Method::Get, path)
     }
 
     /// A `POST` request.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// assert_eq!(Request::post("/posts").method, Method::Post);
+    /// ```
     pub fn post(path: impl Into<String>) -> Self {
         Request::new(Method::Post, path)
     }
 
     /// A `PUT` request.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// assert_eq!(Request::put("/posts/1").method, Method::Put);
+    /// ```
     pub fn put(path: impl Into<String>) -> Self {
         Request::new(Method::Put, path)
     }
 
     /// A `PATCH` request.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// assert_eq!(Request::patch("/posts/1").method, Method::Patch);
+    /// ```
     pub fn patch(path: impl Into<String>) -> Self {
         Request::new(Method::Patch, path)
     }
 
     /// A `DELETE` request.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// assert_eq!(Request::delete("/posts/1").method, Method::Delete);
+    /// ```
     pub fn delete(path: impl Into<String>) -> Self {
         Request::new(Method::Delete, path)
     }
 
     /// A `HEAD` request.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// assert_eq!(Request::head("/posts").method, Method::Head);
+    /// ```
     pub fn head(path: impl Into<String>) -> Self {
         Request::new(Method::Head, path)
     }
 
     /// An `OPTIONS` request.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Method, Request};
+    ///
+    /// assert_eq!(Request::options("/posts").method, Method::Options);
+    /// ```
     pub fn options(path: impl Into<String>) -> Self {
         Request::new(Method::Options, path)
     }
@@ -409,18 +777,48 @@ impl Request {
     ///
     /// Values are appended, not replaced, so repeated headers (notably
     /// `Cookie`) survive. `HeaderMap::get` still returns the first value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let request = Request::get("/")
+    ///     .header("cookie", "a=1")
+    ///     .header("cookie", "b=2");
+    /// assert_eq!(request.headers.get_all("cookie"), vec!["a=1", "b=2"]);
+    /// ```
     pub fn header(mut self, name: impl AsRef<str>, value: impl Into<String>) -> Self {
         self.headers.append(name, value);
         self
     }
 
     /// Set the raw request body.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let request = Request::post("/posts").body(b"raw bytes".to_vec());
+    /// assert_eq!(request.body_string(), "raw bytes");
+    /// ```
     pub fn body(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
         self
     }
 
     /// Set a URL-encoded form body and its content type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let request = Request::post("/posts").form("title=Hi&body=There");
+    /// assert_eq!(request.content_type(), Some("application/x-www-form-urlencoded"));
+    /// assert!(request.is_form());
+    /// ```
     pub fn form(mut self, body: impl Into<String>) -> Self {
         self.headers
             .insert("content-type", "application/x-www-form-urlencoded");
@@ -429,6 +827,16 @@ impl Request {
     }
 
     /// Set a JSON body and its content type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let request = Request::post("/posts").json(r#"{"title":"Hi"}"#);
+    /// assert_eq!(request.content_type(), Some("application/json"));
+    /// assert!(request.is_json());
+    /// ```
     pub fn json(mut self, body: impl Into<String>) -> Self {
         self.headers.insert("content-type", "application/json");
         self.body = body.into().into_bytes();
@@ -436,6 +844,17 @@ impl Request {
     }
 
     /// The captured path parameter `name`, if the route has one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let mut request = Request::get("/posts/7");
+    /// request.path_params.push(("id".to_string(), "7".to_string()));
+    /// assert_eq!(request.path_param("id"), Some("7"));
+    /// assert_eq!(request.path_param("missing"), None);
+    /// ```
     pub fn path_param(&self, name: &str) -> Option<&str> {
         self.path_params
             .iter()
@@ -444,6 +863,16 @@ impl Request {
     }
 
     /// The media type without its parameters, if the request names one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let request = Request::get("/")
+    ///     .header("content-type", "application/json; charset=utf-8");
+    /// assert_eq!(request.content_type(), Some("application/json"));
+    /// ```
     pub fn content_type(&self) -> Option<&str> {
         self.headers
             .get("content-type")
@@ -451,6 +880,17 @@ impl Request {
     }
 
     /// Whether the body is a form, including a request with no content type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// assert!(Request::post("/posts").form("title=Hi").is_form());
+    /// // A request with no content type is read as a form too.
+    /// assert!(Request::get("/").is_form());
+    /// assert!(!Request::get("/").json("{}").is_form());
+    /// ```
     pub fn is_form(&self) -> bool {
         matches!(
             self.content_type(),
@@ -459,6 +899,15 @@ impl Request {
     }
 
     /// Whether the content type is exactly `application/json`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// assert!(Request::post("/posts").json("{}").is_json());
+    /// assert!(!Request::post("/posts").form("title=Hi").is_json());
+    /// ```
     pub fn is_json(&self) -> bool {
         self.content_type() == Some("application/json")
     }
@@ -468,17 +917,47 @@ impl Request {
     /// This is the content type a form with a file input sends. Its parts are
     /// read with [`MultipartForm`](crate::multipart::MultipartForm); params see
     /// only the text parts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let request = Request::post("/posts")
+    ///     .header("content-type", "multipart/form-data; boundary=X");
+    /// assert!(request.is_multipart());
+    /// assert!(!Request::post("/posts").form("title=Hi").is_multipart());
+    /// ```
     pub fn is_multipart(&self) -> bool {
         self.content_type() == Some("multipart/form-data")
     }
 
     /// The body as UTF-8, replacing invalid sequences rather than failing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let request = Request::post("/").body(vec![b'h', b'i', 0xff]);
+    /// assert_eq!(request.body_string(), "hi\u{fffd}");
+    /// ```
     pub fn body_string(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
     /// Does the client accept `text/html`? Browsers do; `curl` with a JSON
     /// Accept header does not. Used for `respond_to`-style content negotiation.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// assert!(Request::get("/").wants_html());
+    /// let json = Request::get("/").header("accept", "application/json");
+    /// assert!(!json.wants_html());
+    /// ```
     pub fn wants_html(&self) -> bool {
         match self.headers.get("accept") {
             Some(accept) => {
@@ -489,12 +968,33 @@ impl Request {
     }
 
     /// Whether the client prefers JSON by `Accept` or sent a JSON body.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let accepts_json = Request::get("/").header("accept", "application/json");
+    /// assert!(accepts_json.wants_json());
+    /// assert!(Request::post("/posts").json("{}").wants_json());
+    /// assert!(!Request::get("/").wants_json());
+    /// ```
     pub fn wants_json(&self) -> bool {
         matches!(self.headers.get("accept"), Some(accept) if accept.contains("application/json"))
             || self.is_json()
     }
 
     /// The first cookie named `name`, if the request carries one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let request = Request::get("/").header("cookie", "session=abc; theme=dark");
+    /// assert_eq!(request.cookie("session"), Some("abc".to_string()));
+    /// assert_eq!(request.cookie("missing"), None);
+    /// ```
     pub fn cookie(&self, name: &str) -> Option<String> {
         self.headers
             .cookies()
@@ -504,6 +1004,16 @@ impl Request {
     }
 
     /// The `X-Forwarded-For` aware client address.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    ///
+    /// let proxied = Request::get("/").header("x-forwarded-for", "203.0.113.7, 10.0.0.1");
+    /// assert_eq!(proxied.client_ip(), Some("203.0.113.7".to_string()));
+    /// assert_eq!(Request::get("/").client_ip(), None);
+    /// ```
     pub fn client_ip(&self) -> Option<String> {
         self.headers
             .get("x-forwarded-for")
@@ -514,6 +1024,16 @@ impl Request {
 }
 
 /// Collapse `//`, keep a leading slash, strip a trailing slash (except root).
+///
+/// # Examples
+///
+/// ```
+/// use iron::http::normalize_path;
+///
+/// assert_eq!(normalize_path("posts"), "/posts");
+/// assert_eq!(normalize_path("//posts///1/"), "/posts/1");
+/// assert_eq!(normalize_path("/"), "/");
+/// ```
 pub fn normalize_path(path: &str) -> String {
     let trimmed = path.trim();
     let with_root = if trimmed.starts_with('/') {
@@ -542,6 +1062,18 @@ pub fn normalize_path(path: &str) -> String {
 
 /// A body produced as chunks, for a response that is streamed rather than
 /// buffered.
+///
+/// # Examples
+///
+/// ```
+/// use iron::http::BodyStream;
+///
+/// let chunks: BodyStream = Box::pin(futures_util::stream::iter(vec![
+///     Ok(b"first".to_vec()),
+///     Ok(b"second".to_vec()),
+/// ]));
+/// let _ = chunks;
+/// ```
 pub type BodyStream = Pin<Box<dyn futures_util::Stream<Item = Result<Vec<u8>>> + Send>>;
 
 /// The handle a streamed response clones: the stream itself can only be
@@ -582,6 +1114,16 @@ impl Eq for SharedStream {}
 /// buffered responses is unchanged; a streamed response is equal to another
 /// only when they share the same stream handle (a clone), because two
 /// streams cannot be compared without consuming them.
+///
+/// # Examples
+///
+/// ```
+/// use iron::http::{Response, Status};
+///
+/// let response = Response::ok();
+/// assert_eq!(response.status, Status::OK);
+/// assert!(response.body.is_empty());
+/// ```
 #[derive(Debug, Clone)]
 pub struct Response {
     /// The response status.
@@ -617,6 +1159,16 @@ impl Default for Response {
 
 impl Response {
     /// An empty response with `status`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Response, Status};
+    ///
+    /// let response = Response::new(Status::CREATED);
+    /// assert_eq!(response.status, Status::CREATED);
+    /// assert!(response.body.is_empty());
+    /// ```
     pub fn new(status: Status) -> Self {
         Response {
             status,
@@ -627,26 +1179,70 @@ impl Response {
     }
 
     /// A `200 OK` with no body.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Response, Status};
+    ///
+    /// assert_eq!(Response::ok().status, Status::OK);
+    /// ```
     pub fn ok() -> Self {
         Response::new(Status::OK)
     }
 
     /// A `201 Created` with no body.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Response, Status};
+    ///
+    /// assert_eq!(Response::created().status, Status::CREATED);
+    /// ```
     pub fn created() -> Self {
         Response::new(Status::CREATED)
     }
 
     /// A `204 No Content`, which must not carry a body.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Response, Status};
+    ///
+    /// let response = Response::no_content();
+    /// assert_eq!(response.status, Status::NO_CONTENT);
+    /// assert!(response.body.is_empty());
+    /// ```
     pub fn no_content() -> Self {
         Response::new(Status::NO_CONTENT)
     }
 
     /// A `404 Not Found` with no body.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Response, Status};
+    ///
+    /// assert_eq!(Response::not_found().status, Status::NOT_FOUND);
+    /// ```
     pub fn not_found() -> Self {
         Response::new(Status::NOT_FOUND)
     }
 
     /// 302 redirect, mirroring Rails' `redirect_to`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Response, Status};
+    ///
+    /// let response = Response::redirect("/posts/1");
+    /// assert_eq!(response.status, Status::FOUND);
+    /// assert_eq!(response.location(), Some("/posts/1"));
+    /// ```
     pub fn redirect(location: impl Into<String>) -> Self {
         let mut response = Response::new(Status::FOUND);
         response.headers.insert("location", location.into());
@@ -658,6 +1254,16 @@ impl Response {
     }
 
     /// A `200 OK` with an HTML body and content type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::html("<h1>Hello</h1>");
+    /// assert_eq!(response.content_type(), Some("text/html; charset=utf-8"));
+    /// assert_eq!(response.body_string(), "<h1>Hello</h1>");
+    /// ```
     pub fn html(body: impl Into<String>) -> Self {
         let mut response = Response::ok();
         response
@@ -668,6 +1274,16 @@ impl Response {
     }
 
     /// A `200 OK` with a plain-text body and content type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::text("hello");
+    /// assert_eq!(response.content_type(), Some("text/plain; charset=utf-8"));
+    /// assert_eq!(response.body_string(), "hello");
+    /// ```
     pub fn text(body: impl Into<String>) -> Self {
         let mut response = Response::ok();
         response
@@ -678,6 +1294,16 @@ impl Response {
     }
 
     /// A `200 OK` with `value` serialised as JSON.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::json(&serde_json::json!({"ok": true})).unwrap();
+    /// assert_eq!(response.content_type(), Some("application/json; charset=utf-8"));
+    /// assert_eq!(response.body_string(), r#"{"ok":true}"#);
+    /// ```
     pub fn json(value: &serde_json::Value) -> Result<Self> {
         let body = serde_json::to_vec(value)
             .map_err(|err| Error::Internal(format!("could not encode json: {err}")))?;
@@ -690,6 +1316,16 @@ impl Response {
     }
 
     /// A `200 OK` with raw bytes and `application/octet-stream`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::bytes(vec![0x89, b'P', b'N', b'G']);
+    /// assert_eq!(response.content_type(), Some("application/octet-stream"));
+    /// assert_eq!(response.body, vec![0x89, b'P', b'N', b'G']);
+    /// ```
     pub fn bytes(body: impl Into<Vec<u8>>) -> Self {
         let mut response = Response::ok();
         response
@@ -704,6 +1340,16 @@ impl Response {
     /// iron does not ship an XML serialiser, so the caller supplies the
     /// document text. That is the same seam as Rails' `render xml:`, whose
     /// serialisation comes from the application's model.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::xml("<post><title>Hi</title></post>");
+    /// assert_eq!(response.content_type(), Some("application/xml; charset=utf-8"));
+    /// assert!(response.body_string().contains("<title>Hi</title>"));
+    /// ```
     pub fn xml(body: impl Into<String>) -> Self {
         let mut response = Response::ok();
         response
@@ -721,6 +1367,19 @@ impl Response {
     /// streamed response's `body` stays empty: setting it with
     /// [`Response::with_body`] would make the response buffered instead,
     /// and `with_body` clears the stream to keep that meaning.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::stream(futures_util::stream::iter(vec![
+    ///     Ok(b"one".to_vec()),
+    ///     Ok(b"two".to_vec()),
+    /// ]));
+    /// assert!(response.is_streaming());
+    /// assert!(response.body.is_empty());
+    /// ```
     pub fn stream<S>(chunks: S) -> Self
     where
         S: futures_util::Stream<Item = Result<Vec<u8>>> + Send + 'static,
@@ -731,23 +1390,61 @@ impl Response {
     }
 
     /// Whether this response carries a stream rather than buffered bytes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// assert!(!Response::text("buffered").is_streaming());
+    /// let streamed = Response::stream(futures_util::stream::empty());
+    /// assert!(streamed.is_streaming());
+    /// ```
     pub fn is_streaming(&self) -> bool {
         self.stream.is_some()
     }
 
     /// Replace the status.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Response, Status};
+    ///
+    /// let response = Response::text("missing").with_status(Status::NOT_FOUND);
+    /// assert_eq!(response.status, Status::NOT_FOUND);
+    /// ```
     pub fn with_status(mut self, status: Status) -> Self {
         self.status = status;
         self
     }
 
     /// Insert a header, replacing an existing value with the same name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::ok().with_header("x-request-id", "abc");
+    /// assert_eq!(response.headers.get("X-Request-Id"), Some("abc"));
+    /// ```
     pub fn with_header(mut self, name: impl AsRef<str>, value: impl Into<String>) -> Self {
         self.headers.insert(name, value);
         self
     }
 
     /// Replace the body; a previously streamed response becomes buffered.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::text("old").with_body("new");
+    /// assert_eq!(response.body_string(), "new");
+    /// assert!(!response.is_streaming());
+    /// ```
     pub fn with_body(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
         self.stream = None;
@@ -755,6 +1452,18 @@ impl Response {
     }
 
     /// Set a `Set-Cookie` header. `max_age` is in seconds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::ok().with_cookie("session", "abc", "/", Some(3600), true);
+    /// let cookie = response.headers.get("set-cookie").unwrap();
+    /// assert!(cookie.contains("session=abc"));
+    /// assert!(cookie.contains("Max-Age=3600"));
+    /// assert!(cookie.contains("HttpOnly"));
+    /// ```
     pub fn with_cookie(
         mut self,
         name: &str,
@@ -775,6 +1484,17 @@ impl Response {
     }
 
     /// Remove a cookie by setting an expired `Set-Cookie`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::ok().without_cookie("session", "/");
+    /// let cookie = response.headers.get("set-cookie").unwrap();
+    /// assert!(cookie.contains("session=;"));
+    /// assert!(cookie.contains("Max-Age=0"));
+    /// ```
     pub fn without_cookie(mut self, name: &str, path: &str) -> Self {
         self.headers.append(
             "set-cookie",
@@ -784,31 +1504,87 @@ impl Response {
     }
 
     /// The response's content type, if it names one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// assert_eq!(Response::html("<p>Hi</p>").content_type(), Some("text/html; charset=utf-8"));
+    /// assert_eq!(Response::ok().content_type(), None);
+    /// ```
     pub fn content_type(&self) -> Option<&str> {
         self.headers.get("content-type")
     }
 
     /// The `Location` header of a redirect, if there is one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// assert_eq!(Response::redirect("/login").location(), Some("/login"));
+    /// assert_eq!(Response::ok().location(), None);
+    /// ```
     pub fn location(&self) -> Option<&str> {
         self.headers.get("location")
     }
 
     /// The body as UTF-8, replacing invalid sequences rather than failing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// assert_eq!(Response::text("hello").body_string(), "hello");
+    /// assert_eq!(Response::bytes(vec![b'h', 0xff]).body_string(), "h\u{fffd}");
+    /// ```
     pub fn body_string(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
     /// Whether the status is `2xx`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::{Response, Status};
+    ///
+    /// assert!(Response::ok().is_success());
+    /// assert!(!Response::not_found().is_success());
+    /// assert!(!Response::new(Status::CREATED).is_redirect());
+    /// ```
     pub fn is_success(&self) -> bool {
         self.status.is_success()
     }
 
     /// Whether the status is `3xx`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// assert!(Response::redirect("/posts").is_redirect());
+    /// assert!(!Response::ok().is_redirect());
+    /// ```
     pub fn is_redirect(&self) -> bool {
         self.status.is_redirection()
     }
 
     /// Read a `Set-Cookie` header by cookie name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Response;
+    ///
+    /// let response = Response::ok().with_cookie("session", "abc", "/", None, true);
+    /// assert_eq!(response.cookie("session"), Some("abc".to_string()));
+    /// assert_eq!(response.cookie("missing"), None);
+    /// ```
     pub fn cookie(&self, name: &str) -> Option<String> {
         self.headers
             .get_all("set-cookie")
@@ -826,6 +1602,14 @@ impl Response {
 
 /// Minimal HTML escaping, used whenever iron writes user data into a page.
 /// Escape the five HTML-significant characters (`& < > " '`) for text content.
+///
+/// # Examples
+///
+/// ```
+/// use iron::http::escape_html;
+///
+/// assert_eq!(escape_html("<b>Tom & Jerry's</b>"), "&lt;b&gt;Tom &amp; Jerry&#39;s&lt;/b&gt;");
+/// ```
 pub fn escape_html(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {

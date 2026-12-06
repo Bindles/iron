@@ -12,6 +12,24 @@ use crate::error::Result;
 
 impl Database {
     /// Children of a `has_many` association: `post_id` = `id`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64, body: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let id = post.id.unwrap();
+    /// Comment { id: None, post_id: id, body: "Nice".into() }.save(&db).await?;
+    /// let comments: Vec<Comment> = db.has_many("post_id", id).await?;
+    /// assert_eq!(comments.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn has_many<Child: Model>(
         &self,
         foreign_key: &str,
@@ -31,14 +49,28 @@ impl Database {
     /// key in one query, ordered by `id`. With no conditions this is
     /// [`Database::has_many`].
     ///
-    /// ```ignore
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64, body: String, published: bool }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let id = post.id.unwrap();
+    /// Comment { id: None, post_id: id, body: "Draft".into(), published: false }.save(&db).await?;
     /// let drafts = db
     ///     .has_many_where::<Comment>(
     ///         "post_id",
-    ///         post_id,
+    ///         id,
     ///         &[Where::new("published", WhereOp::Eq, json!(false))],
     ///     )
     ///     .await?;
+    /// assert_eq!(drafts.len(), 1);
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// A condition that matches no row is an empty result, not an error.
@@ -77,10 +109,24 @@ impl Database {
 
     /// One equality condition, the common case of [`Database::has_many_where`].
     ///
-    /// ```ignore
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64, published: bool }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let id = post.id.unwrap();
+    /// Comment { id: None, post_id: id, published: false }.save(&db).await?;
     /// let drafts = db
-    ///     .has_many_where_eq::<Comment>("post_id", post_id, "published", false)
+    ///     .has_many_where_eq::<Comment>("post_id", id, "published", false)
     ///     .await?;
+    /// assert_eq!(drafts.len(), 1);
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn has_many_where_eq<Child: Model>(
         &self,
@@ -99,8 +145,22 @@ impl Database {
 
     /// The other side of `has_many` with one result: Rails' `has_one`.
     ///
-    /// ```ignore
-    /// let profile: Option<Profile> = db.has_one::<Profile>("user_id", user_id).await?;
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct User { id: Option<i64>, name: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Profile { id: Option<i64>, user_id: i64, bio: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut user = User { id: None, name: "Ada".into() };
+    /// user.save(&db).await?;
+    /// let id = user.id.unwrap();
+    /// Profile { id: None, user_id: id, bio: "Engineer".into() }.save(&db).await?;
+    /// let profile: Option<Profile> = db.has_one("user_id", id).await?;
+    /// assert_eq!(profile.unwrap().bio, "Engineer");
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// It takes the first child by `id`, so it is `has_many` narrowed to one
@@ -119,6 +179,20 @@ impl Database {
     }
 
     /// The other side of `has_many`: `belongs_to`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let parent: Option<Post> = db.belongs_to(post.id).await?;
+    /// assert_eq!(parent.unwrap().title, "Hello");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn belongs_to<Parent: Model>(&self, id: Option<i64>) -> Result<Option<Parent>> {
         match id {
             Some(id) => Parent::find_optional(self, id).await,
@@ -127,6 +201,24 @@ impl Database {
     }
 
     /// The children's count without loading them: `post.comments.count`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let id = post.id.unwrap();
+    /// Comment { id: None, post_id: id }.save(&db).await?;
+    /// let count = db.has_many_count::<Comment>("post_id", id).await?;
+    /// assert_eq!(count, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn has_many_count<Child: Model>(
         &self,
         foreign_key: &str,
@@ -141,8 +233,22 @@ impl Database {
     /// Rails' `has_many :comments, dependent: :destroy`: delete this parent's
     /// children and return how many were removed.
     ///
-    /// ```ignore
-    /// db.has_many_dependent::<Comment>("post_id", post_id).await?;
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let id = post.id.unwrap();
+    /// Comment { id: None, post_id: id }.save(&db).await?;
+    /// let removed = db.has_many_dependent::<Comment>("post_id", id).await?;
+    /// assert_eq!(removed, 1);
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// This is an explicit call, not a hook on `destroy`: a delete that
@@ -163,10 +269,22 @@ impl Database {
 
     /// Children of several parents in two queries: Rails' `includes`.
     ///
-    /// ```ignore
-    /// let posts = Post::all(&db).await?;
-    /// let ids: Vec<i64> = posts.iter().filter_map(|post| post.id).collect();
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let ids = vec![post.id.unwrap()];
+    /// Comment { id: None, post_id: ids[0] }.save(&db).await?;
     /// let comments = db.preload::<Comment>("post_id", &ids).await?;
+    /// assert_eq!(comments[&ids[0]].len(), 1);
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// The point is what it avoids: one query finds every child whose foreign
@@ -213,13 +331,24 @@ impl Database {
     /// Parents of several children in one query: Rails' `includes` for
     /// `belongs_to`.
     ///
-    /// ```ignore
-    /// let comments = Comment::all(&db).await?;
-    /// let ids: Vec<i64> = comments.iter().map(|comment| comment.post_id).collect();
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let ids = vec![post.id.unwrap()];
+    /// Comment { id: None, post_id: ids[0] }.save(&db).await?;
     /// let posts = db.preload_belongs_to::<Post>(&ids).await?;
     /// if let Some(post) = posts.get(&ids[0]) {
-    ///     println!("{}", post.title);
+    ///     assert_eq!(post.title, "Hello");
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// The result is keyed by the parent's `id`. Every id that names a row
@@ -262,12 +391,28 @@ impl Database {
     /// Rails' `includes(:tags)` for `has_many :tags, through: :taggings`
     /// across many parents, in two queries.
     ///
-    /// ```ignore
-    /// let posts = Post::all(&db).await?;
-    /// let ids: Vec<i64> = posts.iter().filter_map(|post| post.id).collect();
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Tag { id: Option<i64>, name: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Tagging { id: Option<i64>, post_id: i64, tag_id: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let ids = vec![post.id.unwrap()];
+    /// let mut tag = Tag { id: None, name: "rust".into() };
+    /// tag.save(&db).await?;
+    /// Tagging { id: None, post_id: ids[0], tag_id: tag.id.unwrap() }.save(&db).await?;
     /// let tags = db
     ///     .preload_through::<Tagging, Tag>("post_id", &ids, "tag_id")
     ///     .await?;
+    /// assert_eq!(tags[&ids[0]].len(), 1);
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// This is what it avoids: one query reads every join row whose
@@ -312,7 +457,22 @@ impl Database {
     /// [`Database::preload_through`] with Rails' association scope on the
     /// target: `has_many :tags, -> { where(active: true) }, through: :taggings`.
     ///
-    /// ```ignore
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Tag { id: Option<i64>, name: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Tagging { id: Option<i64>, post_id: i64, tag_id: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let ids = vec![post.id.unwrap()];
+    /// let mut tag = Tag { id: None, name: "rust".into() };
+    /// tag.save(&db).await?;
+    /// Tagging { id: None, post_id: ids[0], tag_id: tag.id.unwrap() }.save(&db).await?;
     /// let tags = db
     ///     .preload_through_where::<Tagging, Tag>(
     ///         "post_id",
@@ -321,6 +481,9 @@ impl Database {
     ///         &[Where::new("name", WhereOp::Eq, json!("rust"))],
     ///     )
     ///     .await?;
+    /// assert_eq!(tags[&ids[0]].len(), 1);
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// The conditions are ANDed onto the target query, not the join table's:
@@ -428,13 +591,31 @@ impl Database {
     /// Nested eager loading: Rails' `includes(comments: :replies)` for plain
     /// `has_many` associations, two levels deep in two queries.
     ///
-    /// ```ignore
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64, body: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Reply { id: Option<i64>, comment_id: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let post_ids = vec![post.id.unwrap()];
+    /// let mut comment = Comment { id: None, post_id: post_ids[0], body: "Nice".into() };
+    /// comment.save(&db).await?;
+    /// Reply { id: None, comment_id: comment.id.unwrap() }.save(&db).await?;
     /// let nested = db
     ///     .preload_nested::<Comment, Reply>("post_id", &post_ids, "comment_id")
     ///     .await?;
-    /// for (comment, replies) in &nested[&post_id] {
-    ///     println!("{} has {} replies", comment.body, replies.len());
+    /// for (comment, replies) in &nested[&post_ids[0]] {
+    ///     assert_eq!(comment.body, "Nice");
+    ///     assert_eq!(replies.len(), 1);
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// `foreign_key` is the child's column that points at the parent
@@ -486,10 +667,28 @@ impl Database {
     /// (`post_id` on `Tagging`) and `target_key` is the column that points at
     /// the target (`tag_id`). Two queries: the join rows, then the targets.
     ///
-    /// ```ignore
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Tag { id: Option<i64>, name: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Tagging { id: Option<i64>, post_id: i64, tag_id: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let id = post.id.unwrap();
+    /// let mut tag = Tag { id: None, name: "rust".into() };
+    /// tag.save(&db).await?;
+    /// Tagging { id: None, post_id: id, tag_id: tag.id.unwrap() }.save(&db).await?;
     /// let tags: Vec<Tag> = db
-    ///     .has_many_through::<Tagging, Tag>("post_id", post_id, "tag_id")
+    ///     .has_many_through::<Tagging, Tag>("post_id", id, "tag_id")
     ///     .await?;
+    /// assert_eq!(tags.len(), 1);
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// It deduplicates, so the same tag reached twice appears once, and it
@@ -528,10 +727,25 @@ impl Database {
 
     /// Rails' `has_and_belongs_to_many`, whose join table has no model.
     ///
-    /// ```ignore
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Tag { id: Option<i64>, name: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut tag = Tag { id: None, name: "rust".into() };
+    /// tag.save(&db).await?;
+    /// let row = serde_json::Map::from_iter([
+    ///     ("post_id".to_string(), json!(1)),
+    ///     ("tag_id".to_string(), json!(tag.id.unwrap())),
+    /// ]);
+    /// db.adapter().insert("posts_tags", row).await?;
     /// let tags: Vec<Tag> = db
-    ///     .has_and_belongs_to_many::<Tag>("posts_tags", "post_id", post_id, "tag_id")
+    ///     .has_and_belongs_to_many::<Tag>("posts_tags", "post_id", 1, "tag_id")
     ///     .await?;
+    /// assert_eq!(tags.len(), 1);
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// This is [`Database::has_many_through`] without the join model: the

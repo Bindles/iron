@@ -25,6 +25,10 @@
 //!     }
 //! }
 //! ```
+//!
+//! The example is `ignore`d for a stated reason: a doctest here cannot link
+//! `iron`, because `iron` depends on this crate. The derive is compiled by
+//! `iron`'s own model tests.
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
@@ -43,6 +47,11 @@ use syn::{parse_macro_input, Data, DeriveInput, Fields, Lit, LitStr};
 ///     pub updated_at: String,
 /// }
 /// ```
+///
+/// This example is `ignore`d for a stated reason: it needs `iron`, which
+/// depends on this crate, so a doctest here would be a dependency cycle. The
+/// derive is compiled by every model in `iron`'s tests; `iron::orm::Model`
+/// carries the runnable contract.
 ///
 /// The struct must have an `id: Option<i64>` field. `created_at` and
 /// `updated_at` are optional; when present they are maintained by

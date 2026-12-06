@@ -23,6 +23,13 @@ use crate::run::Runner;
 /// together do not retry together. The jitter is derived from the attempt
 /// number with FNV-1a rather than a random source: it spreads retries and is
 /// reproducible, and it is not a security mechanism.
+///
+/// ```
+/// use iron_jobs::MemoryAdapter;
+///
+/// let adapter = MemoryAdapter::new();
+/// assert_eq!(adapter.retry_delay(), std::time::Duration::ZERO);
+/// ```
 #[derive(Default)]
 pub struct MemoryAdapter {
     /// One FIFO per queue name. A `BTreeMap` keeps queue names in a
@@ -38,6 +45,13 @@ pub struct MemoryAdapter {
 
 impl MemoryAdapter {
     /// An empty adapter that retries without waiting.
+    ///
+    /// ```
+    /// use iron_jobs::MemoryAdapter;
+    ///
+    /// let adapter = MemoryAdapter::new();
+    /// assert!(adapter.retry_delay().is_zero());
+    /// ```
     pub fn new() -> MemoryAdapter {
         MemoryAdapter::default()
     }
@@ -47,6 +61,15 @@ impl MemoryAdapter {
     /// Rails' `retry_on ... wait:` can differ per job and grows (or
     /// jitters); this is one fixed wait for every retry in the adapter.
     /// Zero, the default, retries immediately.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use iron_jobs::MemoryAdapter;
+    ///
+    /// let adapter = MemoryAdapter::new().with_retry_delay(Duration::from_millis(250));
+    /// assert_eq!(adapter.retry_delay(), Duration::from_millis(250));
+    /// ```
     pub fn with_retry_delay(mut self, delay: Duration) -> MemoryAdapter {
         self.retry_delay = delay;
         self
@@ -59,17 +82,44 @@ impl MemoryAdapter {
     /// across the window. It is added to
     /// [`retry_delay`](MemoryAdapter::retry_delay), so an adapter with a
     /// zero delay waits `0..=jitter` before a retry.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use iron_jobs::MemoryAdapter;
+    ///
+    /// let adapter = MemoryAdapter::new().with_jitter(Duration::from_millis(50));
+    /// assert_eq!(adapter.jitter(), Duration::from_millis(50));
+    /// ```
     pub fn with_jitter(mut self, jitter: Duration) -> MemoryAdapter {
         self.jitter = jitter;
         self
     }
 
     /// The wait between retries.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use iron_jobs::MemoryAdapter;
+    ///
+    /// let adapter = MemoryAdapter::new().with_retry_delay(Duration::from_secs(1));
+    /// assert_eq!(adapter.retry_delay(), Duration::from_secs(1));
+    /// ```
     pub fn retry_delay(&self) -> Duration {
         self.retry_delay
     }
 
     /// The largest extra wait added to a retry.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use iron_jobs::MemoryAdapter;
+    ///
+    /// let adapter = MemoryAdapter::new().with_jitter(Duration::from_secs(1));
+    /// assert_eq!(adapter.jitter(), Duration::from_secs(1));
+    /// ```
     pub fn jitter(&self) -> Duration {
         self.jitter
     }
@@ -79,6 +129,15 @@ impl MemoryAdapter {
     ///
     /// The first attempt is never delayed: this is the wait after a failed
     /// attempt, not before the first one.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use iron_jobs::MemoryAdapter;
+    ///
+    /// let adapter = MemoryAdapter::new().with_retry_delay(Duration::from_millis(10));
+    /// assert_eq!(adapter.retry_delay_for(2), Duration::from_millis(10));
+    /// ```
     pub fn retry_delay_for(&self, attempt: u32) -> Duration {
         if self.jitter.is_zero() {
             return self.retry_delay;

@@ -26,6 +26,13 @@ use crate::time;
 use crate::view::ViewEngine;
 
 /// A configured iron application.
+/// # Examples
+///
+/// ```
+/// # use iron::Application;
+/// let app = Application::new("blog");
+/// assert_eq!(app.name(), "blog");
+/// ```
 pub struct Application {
     config: Config,
     router: Router,
@@ -52,6 +59,13 @@ impl Application {
     ///
     /// Use [`Application::from_env`] or [`Application::with_config`] when the
     /// database should be a file.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert_eq!(app.database().adapter().describe(), "memory");
+    /// ```
     pub fn new(name: impl Into<String>) -> Application {
         let config = Config::new(name);
         let views = Arc::new(ViewEngine::new(
@@ -75,6 +89,13 @@ impl Application {
     ///
     /// SQLite wins when both are set, and memory is the default when neither
     /// is: the same order [`Config::with_sqlite_database`] documents.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::{Application, Config};
+    /// let app = Application::with_config(Config::new("blog")).unwrap();
+    /// assert_eq!(app.name(), "blog");
+    /// ```
     pub fn with_config(config: Config) -> Result<Application> {
         let db = match (&config.sqlite_path, &config.database_path) {
             (Some(path), _) => Database::sqlite(path)?,
@@ -100,6 +121,16 @@ impl Application {
 
     /// Build from environment variables (`IRON_ENV`, `PORT`,
     /// `IRON_DATABASE`, ...).
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::Application;
+    /// # fn main() -> iron::Result<()> {
+    /// let app = Application::from_env("blog")?;
+    /// assert_eq!(app.name(), "blog");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn from_env(name: impl Into<String>) -> Result<Application> {
         Application::with_config(Config::from_env(name))
     }
@@ -107,21 +138,49 @@ impl Application {
     // ----- configuration --------------------------------------------------
 
     /// The application configuration.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert_eq!(app.config().app_name, "blog");
+    /// ```
     pub fn config(&self) -> &Config {
         &self.config
     }
 
     /// The configuration, mutably, for a builder-style setup.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let mut app = Application::new("blog");
+    /// app.config_mut().app_name = "journal".to_string();
+    /// assert_eq!(app.name(), "journal");
+    /// ```
     pub fn config_mut(&mut self) -> &mut Config {
         &mut self.config
     }
 
     /// The application name.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// assert_eq!(Application::new("blog").name(), "blog");
+    /// ```
     pub fn name(&self) -> &str {
         &self.config.app_name
     }
 
     /// The environment this application runs in.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(!app.environment().as_str().is_empty());
+    /// ```
     pub fn environment(&self) -> crate::config::Environment {
         self.config.environment
     }
@@ -129,16 +188,39 @@ impl Application {
     // ----- routes ---------------------------------------------------------
 
     /// The routing DSL.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let mut app = Application::new("blog");
+    /// app.routes().redirect("/", "/posts");
+    /// assert_eq!(app.route_table().len(), 1);
+    /// ```
     pub fn routes(&mut self) -> &mut Router {
         &mut self.router
     }
 
     /// The compiled route table, for URL helpers and listings.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let mut app = Application::new("blog");
+    /// app.routes().redirect("/", "/posts");
+    /// assert_eq!(app.route_table().len(), 1);
+    /// ```
     pub fn route_table(&self) -> RouteTable {
         self.router.table()
     }
 
     /// `rails routes` output.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.routes_listing().contains("routes for blog"));
+    /// ```
     pub fn routes_listing(&self) -> String {
         let table = self.route_table();
         let mut out = String::new();
@@ -162,34 +244,105 @@ impl Application {
     // ----- database -------------------------------------------------------
 
     /// The database handle.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// assert_eq!(Application::new("blog").database().adapter().describe(), "memory");
+    /// ```
     pub fn database(&self) -> &Database {
         &self.db
     }
 
     /// Replace the database handle, for a test or a custom adapter.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::{orm::Database, Application};
+    /// let mut app = Application::new("blog");
+    /// app.set_database(Database::memory());
+    /// assert_eq!(app.database().adapter().describe(), "memory");
+    /// ```
     pub fn set_database(&mut self, db: Database) -> &mut Self {
         self.db = db;
         self
     }
 
     /// Register migrations, normally the list from `src/migrations.rs`.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::{orm::{Migration, Schema}, Application};
+    /// # fn create_posts(schema: &mut Schema) {
+    /// #     schema.create_table("posts", |table| {
+    /// #         table.text("title");
+    /// #     });
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let mut app = Application::new("blog");
+    /// app.add_migration(Migration::new("20261206000001", "create_posts", create_posts));
+    /// assert_eq!(app.migrate().await?, vec!["20261206000001".to_string()]);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn add_migration(&mut self, migration: Migration) -> &mut Self {
         self.migrations.push(migration);
         self
     }
 
     /// Add several migrations at once.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::{orm::{Migration, Schema}, Application};
+    /// # fn create_posts(schema: &mut Schema) {
+    /// #     schema.create_table("posts", |table| { table.text("title"); });
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let mut app = Application::new("blog");
+    /// app.add_migrations(vec![
+    ///     Migration::new("20261206000001", "create_posts", create_posts),
+    /// ]);
+    /// assert_eq!(app.migrate().await?.len(), 1);
+    /// assert_eq!(app.migration_status().await?.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn add_migrations(&mut self, migrations: impl IntoIterator<Item = Migration>) -> &mut Self {
         self.migrations.extend(migrations);
         self
     }
 
     /// Apply pending migrations.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let app = Application::new("blog");
+    /// assert!(app.migrate().await?.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn migrate(&self) -> Result<Vec<String>> {
         Migrator::new(self.migrations.clone()).run(&self.db).await
     }
 
     /// Applied migrations, newest first.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let app = Application::new("blog");
+    /// assert!(app.migration_status().await?.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn migration_status(&self) -> Result<Vec<(String, String)>> {
         Migrator::new(self.migrations.clone())
             .history(&self.db)
@@ -199,6 +352,13 @@ impl Application {
     // ----- views ----------------------------------------------------------
 
     /// The compiled view engine.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.views().root().ends_with("views"));
+    /// ```
     pub fn views(&self) -> &ViewEngine {
         &self.views
     }
@@ -212,6 +372,17 @@ impl Application {
     /// returned from [`Application::run`], not a 500 on a later request. An
     /// application with no `app/assets` directory compiles nothing and
     /// succeeds, which keeps generated projects working unchanged.
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::Application;
+    /// # fn main() -> iron::Result<()> {
+    /// let app = Application::new("blog");
+    /// let compiled = app.prepare_assets()?;
+    /// println!("compiled {compiled} assets");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn prepare_assets(&self) -> Result<usize> {
         if self.config.is_development() {
             return Ok(0);
@@ -226,6 +397,13 @@ impl Application {
     /// Every iron route becomes an axum route, so matching, 405s and
     /// static-vs-dynamic priority are axum's. The controller pipeline runs
     /// inside each handler.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// let _router = app.build_router();
+    /// ```
     pub fn build_router(&self) -> axum::Router {
         let table = Arc::new(self.route_table());
         let state: SharedState = Arc::new(AppState {
@@ -286,6 +464,18 @@ impl Application {
     ///
     /// This is the basis of controller tests: no socket, no port, real
     /// routing.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let app = Application::new("blog");
+    /// let response = app.call(Request::get("/missing")).await;
+    /// assert_eq!(response.status, Status::NOT_FOUND);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn call(&self, request: Request) -> Response {
         let method = request.method;
         let path = request.path.clone();
@@ -322,6 +512,16 @@ impl Application {
     }
 
     /// Start the HTTP server and serve until Ctrl-C.
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::Application;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let app = Application::new("blog");
+    /// app.run("127.0.0.1:3000").await
+    /// # }
+    /// ```
     pub async fn run(self, address: impl Into<String>) -> Result<()> {
         let address = address.into();
         if self.config.eager_load_views {
@@ -360,6 +560,16 @@ impl Application {
     }
 
     /// Serve on the configured host and port.
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::Application;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let app = Application::new("blog");
+    /// app.run_default().await
+    /// # }
+    /// ```
     pub async fn run_default(self) -> Result<()> {
         let address = self.config.bind_address();
         self.run(address).await

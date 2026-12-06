@@ -19,6 +19,18 @@ use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 /// One table's schema and rows.
+///
+/// ```
+/// # use iron::orm::memory::Table;
+/// # use iron::orm::TableSchema;
+/// let table = Table {
+///     schema: TableSchema::new("posts"),
+///     rows: Default::default(),
+///     next_id: 1,
+///     indexes: Vec::new(),
+/// };
+/// assert_eq!(table.next_id, 1);
+/// ```
 pub struct Table {
     /// The table's declared shape.
     pub schema: TableSchema,
@@ -44,9 +56,21 @@ impl Table {
 }
 
 /// Every table, guarded by one mutex so a multi-statement operation is atomic.
+///
+/// ```
+/// # use iron::orm::memory::Store;
+/// let store: Store = Store::new();
+/// assert!(store.is_empty());
+/// ```
 pub type Store = BTreeMap<String, Table>;
 
 /// An in-memory [`Adapter`].
+///
+/// ```
+/// # use iron::orm::memory::MemoryAdapter;
+/// let adapter = MemoryAdapter::new();
+/// assert_eq!(adapter.row_count("posts"), 0);
+/// ```
 #[derive(Debug)]
 pub struct MemoryAdapter {
     store: Mutex<Store>,
@@ -54,6 +78,12 @@ pub struct MemoryAdapter {
 
 impl MemoryAdapter {
     /// An adapter with no tables.
+    ///
+    /// ```
+    /// # use iron::orm::memory::MemoryAdapter;
+    /// let adapter = MemoryAdapter::new();
+    /// assert_eq!(adapter.row_count("posts"), 0);
+    /// ```
     pub fn new() -> MemoryAdapter {
         MemoryAdapter {
             store: Mutex::new(BTreeMap::new()),
@@ -79,6 +109,12 @@ impl MemoryAdapter {
     }
 
     /// Number of rows in a table (tests).
+    ///
+    /// ```
+    /// # use iron::orm::memory::MemoryAdapter;
+    /// let adapter = MemoryAdapter::new();
+    /// assert_eq!(adapter.row_count("posts"), 0);
+    /// ```
     pub fn row_count(&self, table: &str) -> usize {
         self.lock()
             .get(table)

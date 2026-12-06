@@ -10,6 +10,9 @@
 //! let db = Database::sqlite("db/development.sqlite3")?;
 //! ```
 //!
+//! This fragment is `ignore`d because `Database` is not imported and the path
+//! is the application's; [`SqliteAdapter::connect`] has the compiled form.
+//!
 //! Three things are worth knowing before relying on it:
 //!
 //! - **Declared schemas come from SQLite, not from a side table.** A column's
@@ -82,6 +85,12 @@ use sql::{quote_ident, register_like_function, sqlite_error};
 /// An [`Adapter`] backed by SQLite.
 ///
 /// Cheap to clone: clones share one connection, and therefore one database.
+///
+/// ```
+/// # use iron::orm::{Adapter, sqlite::SqliteAdapter};
+/// let adapter = SqliteAdapter::memory().unwrap();
+/// assert_eq!(adapter.describe(), "sqlite::memory:");
+/// ```
 #[derive(Debug, Clone)]
 pub struct SqliteAdapter {
     conn: Arc<Mutex<Connection>>,
@@ -90,6 +99,14 @@ pub struct SqliteAdapter {
 
 impl SqliteAdapter {
     /// Open (or create) a database file.
+    ///
+    /// ```no_run
+    /// # use iron::orm::sqlite::SqliteAdapter;
+    /// # fn main() -> iron::Result<()> {
+    /// let adapter = SqliteAdapter::open("db/development.sqlite3")?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn open(path: impl AsRef<Path>) -> Result<SqliteAdapter> {
         let path = path.as_ref().to_path_buf();
         if let Some(parent) = path.parent() {
@@ -107,6 +124,12 @@ impl SqliteAdapter {
     }
 
     /// An in-memory database, for tests.
+    ///
+    /// ```
+    /// # use iron::orm::sqlite::SqliteAdapter;
+    /// let adapter = SqliteAdapter::memory().unwrap();
+    /// assert_eq!(adapter.path(), Some(":memory:"));
+    /// ```
     pub fn memory() -> Result<SqliteAdapter> {
         SqliteAdapter::connect(Path::new(":memory:"), "sqlite::memory:".to_string())
     }
@@ -137,6 +160,11 @@ impl SqliteAdapter {
     }
 
     /// The file this adapter writes to, when it is a file.
+    ///
+    /// ```
+    /// # use iron::orm::sqlite::SqliteAdapter;
+    /// assert_eq!(SqliteAdapter::memory().unwrap().path(), Some(":memory:"));
+    /// ```
     pub fn path(&self) -> Option<&str> {
         self.description.strip_prefix("sqlite:")
     }

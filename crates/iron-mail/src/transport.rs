@@ -24,8 +24,34 @@ use crate::Mail;
 /// `deliver` is an `async fn` in the trait, like [`iron::Model`]'s class
 /// methods: a transport is used through a concrete type, never through
 /// `dyn Transport`, so the future does not need a `Send` bound here.
+///
+/// ```
+/// use iron_mail::{Mail, Transport};
+///
+/// struct Logging;
+///
+/// impl Transport for Logging {
+///     async fn deliver(&self, mail: &Mail) -> iron::Result<()> {
+///         println!("sending {}", mail.subject());
+///         Ok(())
+///     }
+/// }
+/// ```
 pub trait Transport: Send + Sync {
     /// Deliver one message, or return why the transport refused it.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, MemoryTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = MemoryTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// assert_eq!(transport.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn deliver(&self, mail: &Mail) -> Result<()>;
 }
 
@@ -81,6 +107,9 @@ impl Deliveries {
 /// Welcome { user }.deliver(&views, &transport).await?;
 /// assert_eq!(transport.deliveries().len(), 1);
 /// ```
+///
+/// That example is `ignore`d because `Welcome` and its views belong to the
+/// application.
 #[derive(Debug, Default)]
 pub struct TestTransport {
     deliveries: Deliveries,
@@ -88,31 +117,97 @@ pub struct TestTransport {
 
 impl TestTransport {
     /// A transport that has captured nothing yet.
+    ///
+    /// ```
+    /// use iron_mail::TestTransport;
+    ///
+    /// let transport = TestTransport::new();
+    /// assert!(transport.is_empty());
+    /// ```
     pub fn new() -> TestTransport {
         TestTransport::default()
     }
 
     /// Every delivered message, in order.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, TestTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = TestTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// assert_eq!(transport.deliveries().len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn deliveries(&self) -> Vec<Mail> {
         self.deliveries.all()
     }
 
     /// The most recently delivered message.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, TestTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = TestTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Latest").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// assert_eq!(transport.last().unwrap().subject(), "Latest");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn last(&self) -> Option<Mail> {
         self.deliveries.last()
     }
 
     /// Forget every captured message, as Rails' `ActionMailer::Base.deliveries.clear` does.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, TestTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = TestTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// transport.clear();
+    /// assert!(transport.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn clear(&self) {
         self.deliveries.clear();
     }
 
     /// How many messages it has captured.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, TestTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = TestTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// assert_eq!(transport.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn len(&self) -> usize {
         self.deliveries.len()
     }
 
     /// Whether it has captured nothing.
+    ///
+    /// ```
+    /// use iron_mail::TestTransport;
+    ///
+    /// assert!(TestTransport::new().is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -132,6 +227,19 @@ impl Transport for TestTransport {
 /// It is the same behaviour as [`TestTransport`]; the two names mark the two
 /// Rails settings (`:test` and a memory transport in a test suite) that a
 /// reader may look for.
+///
+/// ```
+/// use iron_mail::{Mail, MemoryTransport, Transport};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron::Result<()> {
+/// let transport = MemoryTransport::new();
+/// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+/// transport.deliver(&mail).await?;
+/// assert_eq!(transport.last().unwrap().subject(), "Hi");
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Default)]
 pub struct MemoryTransport {
     deliveries: Deliveries,
@@ -139,31 +247,96 @@ pub struct MemoryTransport {
 
 impl MemoryTransport {
     /// A transport that has captured nothing yet.
+    ///
+    /// ```
+    /// use iron_mail::MemoryTransport;
+    ///
+    /// assert!(MemoryTransport::new().is_empty());
+    /// ```
     pub fn new() -> MemoryTransport {
         MemoryTransport::default()
     }
 
     /// Every delivered message, in order.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, MemoryTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = MemoryTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// assert_eq!(transport.deliveries().len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn deliveries(&self) -> Vec<Mail> {
         self.deliveries.all()
     }
 
     /// The most recently delivered message.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, MemoryTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = MemoryTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Latest").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// assert_eq!(transport.last().unwrap().subject(), "Latest");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn last(&self) -> Option<Mail> {
         self.deliveries.last()
     }
 
     /// Forget every captured message.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, MemoryTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = MemoryTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// transport.clear();
+    /// assert!(transport.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn clear(&self) {
         self.deliveries.clear();
     }
 
     /// How many messages it has captured.
+    ///
+    /// ```
+    /// use iron_mail::{Mail, MemoryTransport, Transport};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let transport = MemoryTransport::new();
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+    /// transport.deliver(&mail).await?;
+    /// assert_eq!(transport.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn len(&self) -> usize {
         self.deliveries.len()
     }
 
     /// Whether it has captured nothing.
+    ///
+    /// ```
+    /// use iron_mail::MemoryTransport;
+    ///
+    /// assert!(MemoryTransport::new().is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -206,6 +379,13 @@ enum TlsMode {
 /// setting one clears the other. The default trust store is the public webpki
 /// root set; [`SmtpTransport::with_tls_config`] supplies a custom
 /// [`ClientConfig`] for a private CA or a test, in either TLS mode.
+///
+/// ```
+/// use iron_mail::SmtpTransport;
+///
+/// let transport = SmtpTransport::new("smtp.example.com:465").implicit_tls();
+/// assert_eq!(transport.address(), "smtp.example.com:465");
+/// ```
 #[derive(Clone)]
 pub struct SmtpTransport {
     address: String,
@@ -232,6 +412,13 @@ impl fmt::Debug for SmtpTransport {
 impl SmtpTransport {
     /// `address` is a `host:port` the client connects to. Plain SMTP is the
     /// default.
+    ///
+    /// ```
+    /// use iron_mail::SmtpTransport;
+    ///
+    /// let transport = SmtpTransport::new("smtp.example.com:25");
+    /// assert_eq!(transport.address(), "smtp.example.com:25");
+    /// ```
     pub fn new(address: impl Into<String>) -> SmtpTransport {
         SmtpTransport {
             address: address.into(),
@@ -247,6 +434,14 @@ impl SmtpTransport {
     /// base64 is encoding, not encryption. Use [`SmtpTransport::starttls`] on
     /// a submission port that upgrades, or [`SmtpTransport::implicit_tls`] on
     /// port 465, so the credentials do not cross the network in the clear.
+    ///
+    /// ```
+    /// use iron_mail::SmtpTransport;
+    ///
+    /// let transport = SmtpTransport::new("smtp.example.com:587")
+    ///     .with_credentials("user", "secret");
+    /// assert_eq!(transport.address(), "smtp.example.com:587");
+    /// ```
     pub fn with_credentials(
         mut self,
         username: impl Into<String>,
@@ -264,6 +459,13 @@ impl SmtpTransport {
     /// webpki roots unless [`SmtpTransport::with_tls_config`] supplies another
     /// configuration. Calling it clears [`SmtpTransport::implicit_tls`]: the
     /// two TLS modes are alternatives, never a sequence.
+    ///
+    /// ```
+    /// use iron_mail::SmtpTransport;
+    ///
+    /// let transport = SmtpTransport::new("smtp.example.com:587").starttls();
+    /// assert_eq!(transport.address(), "smtp.example.com:587");
+    /// ```
     pub fn starttls(mut self) -> SmtpTransport {
         self.tls = TlsMode::StartTls;
         self
@@ -276,6 +478,13 @@ impl SmtpTransport {
     /// never retries in plaintext. Calling it clears
     /// [`SmtpTransport::starttls`], because a connection is encrypted either
     /// from its first byte or after an upgrade, not both.
+    ///
+    /// ```
+    /// use iron_mail::SmtpTransport;
+    ///
+    /// let transport = SmtpTransport::new("smtp.example.com:465").implicit_tls();
+    /// assert_eq!(transport.address(), "smtp.example.com:465");
+    /// ```
     pub fn implicit_tls(mut self) -> SmtpTransport {
         self.tls = TlsMode::Implicit;
         self
@@ -288,12 +497,36 @@ impl SmtpTransport {
     /// [`SmtpTransport::implicit_tls`]. It does not enable TLS by itself; call
     /// one of those as well. The caller remains responsible for certificate
     /// verification: this crate ships no insecure verifier.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use iron_mail::SmtpTransport;
+    /// use rustls::{ClientConfig, RootCertStore};
+    ///
+    /// let config = Arc::new(
+    ///     ClientConfig::builder()
+    ///         .with_root_certificates(RootCertStore::empty())
+    ///         .with_no_client_auth(),
+    /// );
+    /// let transport = SmtpTransport::new("smtp.example.com:587")
+    ///     .starttls()
+    ///     .with_tls_config(config);
+    /// assert_eq!(transport.address(), "smtp.example.com:587");
+    /// ```
     pub fn with_tls_config(mut self, config: Arc<ClientConfig>) -> SmtpTransport {
         self.tls_config = Some(config);
         self
     }
 
     /// The `host:port` the client connects to.
+    ///
+    /// ```
+    /// use iron_mail::SmtpTransport;
+    ///
+    /// let transport = SmtpTransport::new("127.0.0.1:2525");
+    /// assert_eq!(transport.address(), "127.0.0.1:2525");
+    /// ```
     pub fn address(&self) -> &str {
         &self.address
     }

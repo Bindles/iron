@@ -14,6 +14,14 @@
 //! `image_processing` gem, and iron leaves the transformation to the
 //! application through [`Transformer`]. The framework only names and stores
 //! the derived file.
+//!
+//! ```
+//! use iron_storage::{Blob, Variant};
+//!
+//! let blob = Blob::new("photos/sunset.jpg", "image/jpeg", b"jpeg");
+//! let thumb = Variant::new("thumb");
+//! assert!(thumb.key_for(&blob).starts_with("variants/"));
+//! ```
 
 use crate::Result;
 
@@ -25,6 +33,14 @@ use crate::Result;
 /// needs, but it is not cryptographic and must not be used as a security
 /// token. Signed URLs and direct-upload tokens do not use it; they sign
 /// through [`crate::Signer`], which the application supplies.
+///
+/// # Examples
+///
+/// ```
+/// let digest = iron_storage::checksum(b"hello");
+/// assert_eq!(digest.len(), 16);
+/// assert_eq!(digest, iron_storage::checksum(b"hello"));
+/// ```
 pub fn checksum(bytes: &[u8]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bytes {
@@ -35,6 +51,15 @@ pub fn checksum(bytes: &[u8]) -> String {
 }
 
 /// An upload's key and metadata: Rails' `ActiveStorage::Blob`.
+///
+/// # Examples
+///
+/// ```
+/// use iron_storage::Blob;
+///
+/// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+/// assert_eq!(blob.byte_size, 5);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blob {
     /// The service key: a random token and the sanitised filename.
@@ -57,6 +82,15 @@ impl Blob {
     /// filename containing `..` or a separator cannot address another
     /// directory. The original filename is kept in [`Blob::filename`] for
     /// display, as Rails keeps it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::Blob;
+    ///
+    /// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+    /// assert_eq!(blob.byte_size, 5);
+    /// ```
     pub fn new(filename: impl Into<String>, content_type: impl Into<String>, bytes: &[u8]) -> Blob {
         let filename = filename.into();
         let key = Blob::key_for(&filename);
@@ -68,6 +102,15 @@ impl Blob {
     /// The key is not validated here; a service validates it before using
     /// it, so an invalid key is a [`Result`] from the service call rather
     /// than a panic when the blob is built.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::Blob;
+    ///
+    /// let blob = Blob::with_key("uploads/greeting.txt", "greeting.txt", "text/plain", b"hello");
+    /// assert_eq!(blob.key, "uploads/greeting.txt");
+    /// ```
     pub fn with_key(
         key: impl Into<String>,
         filename: impl Into<String>,
@@ -84,6 +127,14 @@ impl Blob {
     }
 
     /// Rails' generated key: a random token and the sanitised filename.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let key = iron_storage::Blob::key_for("../greeting.txt");
+    /// assert!(key.ends_with("/greeting.txt"));
+    /// assert!(!key.contains(".."));
+    /// ```
     pub fn key_for(filename: &str) -> String {
         format!(
             "{}/{}",
@@ -100,6 +151,18 @@ impl Blob {
     /// the same shape. The variant's name is a segment of its own and the
     /// filename comes last, so two variants of one blob do not collide
     /// and a variant cannot address another blob.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{Blob, Variant};
+    ///
+    /// let blob = Blob::with_key("abc/photo.png", "photo.png", "image/png", b"png");
+    /// assert_eq!(
+    ///     blob.variant_key(&Variant::new("thumb")),
+    ///     "variants/abc/photo.png/thumb/thumb_photo.png"
+    /// );
+    /// ```
     pub fn variant_key(&self, variant: &Variant) -> String {
         format!(
             "variants/{}/{}/{}",
@@ -114,6 +177,15 @@ impl Blob {
 ///
 /// The name is sanitised when it is built, so a variant called `../large`
 /// is stored as `large`; a variant's key is always below the original key.
+///
+/// # Examples
+///
+/// ```
+/// use iron_storage::Variant;
+///
+/// let variant = Variant::new("thumb");
+/// assert_eq!(variant.name(), "thumb");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variant {
     name: String,
@@ -124,6 +196,14 @@ impl Variant {
     ///
     /// An empty or separated name becomes `variant`; it still names a
     /// derived file, it just cannot address a different directory.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::Variant;
+    ///
+    /// assert_eq!(Variant::new("large").name(), "large");
+    /// ```
     pub fn new(name: impl Into<String>) -> Variant {
         let name = name.into();
         let name = safely(&name);
@@ -137,16 +217,45 @@ impl Variant {
     }
 
     /// The sanitised name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::Variant;
+    ///
+    /// assert_eq!(Variant::new("thumb").name(), "thumb");
+    /// ```
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// The key of `blob`'s variant.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{Blob, Variant};
+    ///
+    /// let blob = Blob::with_key("abc/photo.png", "photo.png", "image/png", b"png");
+    /// assert_eq!(
+    ///     Variant::new("thumb").key_for(&blob),
+    ///     "variants/abc/photo.png/thumb/thumb_photo.png"
+    /// );
+    /// ```
     pub fn key_for(&self, blob: &Blob) -> String {
         blob.variant_key(self)
     }
 
     /// The variant's filename: the variant name and the original filename.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{Blob, Variant};
+    ///
+    /// let blob = Blob::with_key("abc/photo.png", "photo.png", "image/png", b"png");
+    /// assert_eq!(Variant::new("thumb").filename_for(&blob), "thumb_photo.png");
+    /// ```
     pub fn filename_for(&self, blob: &Blob) -> String {
         format!("{}_{}", self.name, safely(&blob.filename))
     }
@@ -158,11 +267,38 @@ impl Variant {
 /// result under the variant's key. It is a trait rather than a closure so
 /// an application can name its image library once and pass it around, and a
 /// test can count how often a transformation ran.
+///
+/// # Examples
+///
+/// ```
+/// use iron_storage::Transformer;
+///
+/// struct Uppercase;
+///
+/// impl Transformer for Uppercase {
+///     fn transform(&self, bytes: &[u8]) -> iron_storage::Result<Vec<u8>> {
+///         Ok(bytes.to_ascii_uppercase())
+///     }
+/// }
+///
+/// assert_eq!(Uppercase.transform(b"hi").unwrap(), b"HI");
+/// ```
 pub trait Transformer: Send + Sync {
     /// Transform the original bytes into the variant's bytes.
     ///
     /// An error is returned to the caller unchanged; the variant is not
     /// stored, so a failed transformation leaves the original intact.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::Transformer;
+    ///
+    /// let upper = |bytes: &[u8]| {
+    ///     Ok::<Vec<u8>, iron_storage::Error>(bytes.to_ascii_uppercase())
+    /// };
+    /// assert_eq!(upper.transform(b"hi").unwrap(), b"HI");
+    /// ```
     fn transform(&self, bytes: &[u8]) -> Result<Vec<u8>>;
 }
 

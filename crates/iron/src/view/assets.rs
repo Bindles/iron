@@ -49,6 +49,15 @@
 //! [`crate::view::ViewEngine::with_assets_root`]. A helper called outside a
 //! render, or a render with no public directory, falls back to `/<name>`
 //! rather than guessing a directory.
+//!
+//! # Examples
+//!
+//! ```
+//! # use iron::view::assets::{asset_path, with_root};
+//! // With no compiled manifest, a development path is still a path.
+//! let path = with_root(std::env::temp_dir(), || asset_path("app.css"));
+//! assert_eq!(path.as_deref(), Some("/app.css"));
+//! ```
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -78,6 +87,16 @@ thread_local! {
 /// save and restore in order, which is what makes a partial rendered inside
 /// a page see the same root and a template test run in parallel with
 /// another test see only its own.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::assets::{asset_path, with_root};
+/// let path = with_root("public", || asset_path("app.css"));
+/// assert_eq!(path.as_deref(), Some("/app.css"));
+/// // The root is gone outside the closure.
+/// let _ = asset_path("app.css");
+/// ```
 pub fn with_root<R>(root: impl Into<PathBuf>, work: impl FnOnce() -> R) -> R {
     ROOTS.with(|roots| roots.borrow_mut().push(root.into()));
     struct Restore;
@@ -113,6 +132,20 @@ fn current_root() -> Option<PathBuf> {
 /// A source path that resolves outside `source`, a `source` that is not a
 /// directory, and a public root that cannot be created are errors. Nothing
 /// is written outside `public_root`.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use iron::view::assets::fingerprint;
+/// # fn main() -> iron::Result<()> {
+/// let copied = fingerprint(
+///     std::path::Path::new("public"),
+///     std::path::Path::new("app/assets"),
+/// )?;
+/// # let _ = copied;
+/// # Ok(())
+/// # }
+/// ```
 pub fn fingerprint(public_root: &Path, source: &Path) -> Result<usize> {
     if !source.is_dir() {
         return Err(Error::config(format!(
@@ -212,6 +245,17 @@ pub fn fingerprint(public_root: &Path, source: &Path) -> Result<usize> {
 /// The lookup is deliberately per call rather than cached: a compile while
 /// the server is running is visible on the next page, and a test does not
 /// need to clear anything.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::assets::{asset_path, with_root};
+/// let path = with_root(std::env::temp_dir(), || asset_path("app.css"));
+/// assert_eq!(path.as_deref(), Some("/app.css"));
+/// // A name that could leave `public/` is refused.
+/// assert_eq!(asset_path("../secret"), None);
+/// assert_eq!(asset_path("a:b.css"), None);
+/// ```
 pub fn asset_path(name: &str) -> Option<String> {
     if !valid_name(name) {
         return None;
@@ -445,6 +489,20 @@ const MAX_INCLUDE_DEPTH: usize = 64;
 /// This is the conservative pipeline: it concatenates directive entry points
 /// and copies every other file. It does not minify or rewrite source; use a
 /// language-aware tool in the application's build for that.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use iron::view::assets::compile;
+/// # fn main() -> iron::Result<()> {
+/// let compiled = compile(
+///     std::path::Path::new("public"),
+///     std::path::Path::new("app/assets"),
+/// )?;
+/// # let _ = compiled;
+/// # Ok(())
+/// # }
+/// ```
 pub fn compile(public_root: &Path, source: &Path) -> Result<usize> {
     if !source.is_dir() {
         return Err(Error::config(format!(
@@ -542,6 +600,18 @@ pub fn compile(public_root: &Path, source: &Path) -> Result<usize> {
 /// no-op there, and an application that adopts the pipeline gets it without
 /// configuration. The public root is the source's build destination, so a
 /// caller never has to name both.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use iron::view::assets::compile_default;
+/// # fn main() -> iron::Result<()> {
+/// // Compiles `<public_root>/../app/assets` when it exists, else zero.
+/// let compiled = compile_default(std::path::Path::new("public"))?;
+/// # let _ = compiled;
+/// # Ok(())
+/// # }
+/// ```
 pub fn compile_default(public_root: &Path) -> Result<usize> {
     let parent = public_root
         .parent()
@@ -559,6 +629,17 @@ pub fn compile_default(public_root: &Path) -> Result<usize> {
 /// Only the build output is removed: the sources live elsewhere (`app/assets`),
 /// so clobbering cannot delete them. The return value is the number of files
 /// that were removed. A missing directory is zero, not an error.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use iron::view::assets::clobber;
+/// # fn main() -> iron::Result<()> {
+/// let removed = clobber(std::path::Path::new("public"))?;
+/// # let _ = removed;
+/// # Ok(())
+/// # }
+/// ```
 pub fn clobber(public_root: &Path) -> Result<usize> {
     let assets = public_root.join(ASSETS);
     if !assets.exists() {

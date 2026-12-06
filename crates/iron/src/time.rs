@@ -67,6 +67,14 @@ pub(crate) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 ///
 /// `SystemTime` has no portable accessor for this, so the subtraction lives
 /// here for the HTTP date, the mail date and [`now_unix`] alike.
+///
+/// # Examples
+///
+/// ```rust
+/// # use std::time::{Duration, UNIX_EPOCH};
+/// # use iron::time::unix_seconds;
+/// assert_eq!(unix_seconds(UNIX_EPOCH + Duration::from_secs(7)), Some(7));
+/// ```
 pub fn unix_seconds(time: SystemTime) -> Option<i64> {
     time.duration_since(UNIX_EPOCH)
         .ok()
@@ -83,6 +91,14 @@ pub(crate) fn month_number(name: &str) -> Option<u32> {
 
 /// Broken-down UTC time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::UtcTime;
+/// let time = UtcTime::from_unix(0);
+/// assert_eq!((time.year, time.month, time.day), (1970, 1, 1));
+/// ```
 pub struct UtcTime {
     /// The calendar year.
     pub year: i64,
@@ -100,6 +116,15 @@ pub struct UtcTime {
 
 impl UtcTime {
     /// Decompose a Unix timestamp.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// let time = UtcTime::from_unix(1_767_225_526);
+    /// assert_eq!((time.year, time.month, time.day), (2025, 12, 31));
+    /// assert_eq!((time.hour, time.minute, time.second), (23, 58, 46));
+    /// ```
     pub fn from_unix(seconds: i64) -> UtcTime {
         let days = seconds.div_euclid(86_400);
         let rem = seconds.rem_euclid(86_400);
@@ -115,6 +140,14 @@ impl UtcTime {
     }
 
     /// This time as a Unix timestamp.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// let time = UtcTime::from_unix(1_700_000_000);
+    /// assert_eq!(time.to_unix(), 1_700_000_000);
+    /// ```
     pub fn to_unix(self) -> i64 {
         days_from_civil(self.year, self.month, self.day) * 86_400
             + self.hour as i64 * 3600
@@ -123,6 +156,13 @@ impl UtcTime {
     }
 
     /// `2026-12-03T02:38:46Z`
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// assert_eq!(UtcTime::from_unix(0).to_rfc3339(), "1970-01-01T00:00:00Z");
+    /// ```
     pub fn to_rfc3339(self) -> String {
         format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
@@ -131,6 +171,13 @@ impl UtcTime {
     }
 
     /// `2026-12-03 02:38:46 UTC`
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// assert_eq!(UtcTime::from_unix(0).to_iso8601(), "1970-01-01 00:00:00 UTC");
+    /// ```
     pub fn to_iso8601(self) -> String {
         format!(
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
@@ -139,6 +186,13 @@ impl UtcTime {
     }
 
     /// Rails' `to_s(:db)`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// assert_eq!(UtcTime::from_unix(0).to_db(), "1970-01-01 00:00:00");
+    /// ```
     pub fn to_db(self) -> String {
         format!(
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
@@ -147,16 +201,37 @@ impl UtcTime {
     }
 
     /// The full month name, `December`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// assert_eq!(UtcTime::from_unix(0).month_name(), "January");
+    /// ```
     pub fn month_name(self) -> &'static str {
         MONTH_NAMES[(self.month.clamp(1, 12) - 1) as usize].0
     }
 
     /// The abbreviated month name, `Dec`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// assert_eq!(UtcTime::from_unix(0).month_abbrev(), "Jan");
+    /// ```
     pub fn month_abbrev(self) -> &'static str {
         MONTH_NAMES[(self.month.clamp(1, 12) - 1) as usize].1
     }
 
     /// The full weekday name, `Thursday`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// assert_eq!(UtcTime::from_unix(0).weekday_name(), "Thursday");
+    /// ```
     pub fn weekday_name(self) -> &'static str {
         // 1970-01-01 was a Thursday.
         let days = days_from_civil(self.year, self.month, self.day);
@@ -164,6 +239,13 @@ impl UtcTime {
     }
 
     /// The abbreviated weekday name, `Thu`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::time::UtcTime;
+    /// assert_eq!(UtcTime::from_unix(0).weekday_abbrev(), "Thu");
+    /// ```
     pub fn weekday_abbrev(self) -> &'static str {
         let days = days_from_civil(self.year, self.month, self.day);
         WEEKDAY_NAMES[(days + 4).rem_euclid(7) as usize].1
@@ -171,16 +253,39 @@ impl UtcTime {
 }
 
 /// The current UTC time.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::now;
+/// assert!(now().year >= 2024);
+/// ```
 pub fn now() -> UtcTime {
     UtcTime::from_unix(now_unix())
 }
 
 /// Seconds since the Unix epoch.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::now_unix;
+/// assert!(now_unix() > 1_700_000_000);
+/// ```
 pub fn now_unix() -> i64 {
     unix_seconds(SystemTime::now()).unwrap_or(0)
 }
 
 /// The current time as RFC 3339, the format stored in model timestamps.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::now_rfc3339;
+/// let timestamp = now_rfc3339();
+/// assert!(timestamp.contains('T'));
+/// assert!(timestamp.ends_with('Z'));
+/// ```
 pub fn now_rfc3339() -> String {
     now().to_rfc3339()
 }
@@ -190,6 +295,15 @@ pub fn now_rfc3339() -> String {
 /// Accepts both `2026-12-03T02:38:46Z` and `2026-12-03 02:38:46`, and ignores
 /// fractional seconds and a `+00:00` offset, which keeps hand-written fixtures
 /// usable.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::parse;
+/// let time = parse("2026-03-07T05:04:03Z").unwrap();
+/// assert_eq!((time.year, time.month, time.day), (2026, 3, 7));
+/// assert!(parse("not a date").is_none());
+/// ```
 pub fn parse(timestamp: &str) -> Option<UtcTime> {
     let trimmed = timestamp.trim();
     if trimmed.is_empty() {
@@ -225,11 +339,27 @@ pub fn parse(timestamp: &str) -> Option<UtcTime> {
 
 /// A Unix timestamp for an RFC 3339 string, used for sorting when the stored
 /// timestamps are not uniform.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::unix_from;
+/// assert_eq!(unix_from("1970-01-01T00:00:00Z"), Some(0));
+/// ```
 pub fn unix_from(timestamp: &str) -> Option<i64> {
     parse(timestamp).map(|time| time.to_unix())
 }
 
 /// Format with a small `strftime` subset: `%Y %m %d %e %H %M %S %B %b %A %a`.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::strftime;
+/// let stamp = "2026-03-07T05:04:03Z";
+/// assert_eq!(strftime(stamp, "%Y-%m-%d"), "2026-03-07");
+/// assert_eq!(strftime(stamp, "%B %e, %Y"), "March  7, 2026");
+/// ```
 pub fn strftime(timestamp: &str, format: &str) -> String {
     let Some(time) = parse(timestamp) else {
         return timestamp.to_string();
@@ -265,12 +395,28 @@ pub fn strftime(timestamp: &str, format: &str) -> String {
 }
 
 /// Rails' `time_ago_in_words`, without the i18n.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::{now_unix, time_ago_in_words, UtcTime};
+/// let two_minutes_ago = UtcTime::from_unix(now_unix() - 120).to_rfc3339();
+/// assert_eq!(time_ago_in_words(&two_minutes_ago), "2 minutes ago");
+/// ```
 pub fn time_ago_in_words(timestamp: &str) -> String {
     time_ago_from(timestamp, now_unix())
 }
 
 /// `time_ago_in_words` with an explicit reference point, which makes it
 /// testable.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::time::{time_ago_from, UtcTime};
+/// let stamp = UtcTime::from_unix(1_800_000_000 - 7200).to_rfc3339();
+/// assert_eq!(time_ago_from(&stamp, 1_800_000_000), "2 hours ago");
+/// ```
 pub fn time_ago_from(timestamp: &str, reference_unix: i64) -> String {
     let Some(then) = unix_from(timestamp) else {
         return "unknown".to_string();

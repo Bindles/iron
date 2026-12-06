@@ -7,18 +7,21 @@
 //! same reason there is no association proxy in the ORM: a Rust struct has
 //! no `record.avatar` to hook.
 //!
-//! ```ignore
+//! ```no_run
+//! use iron::orm::Database;
+//! use iron_storage::{attachments, Blob, MemoryService};
+//!
+//! # #[tokio::main]
+//! # async fn main() -> iron_storage::Result<()> {
 //! let db = Database::memory();
-//! db.migrate(&[iron_storage::attachments::migration()]).await?;
-//!
-//! let blob = Blob::new("avatar.png", "image/png", bytes);
-//! iron_storage::attachments::attach_one(
-//!     &db, &service, "User", user_id, "avatar", &blob, bytes,
-//! )
-//! .await?;
-//!
-//! let avatar =
-//!     iron_storage::attachments::one(&db, "User", user_id, "avatar").await?;
+//! db.migrate(&[attachments::migration()]).await?;
+//! let service = MemoryService::new();
+//! let blob = Blob::new("avatar.png", "image/png", b"png");
+//! attachments::attach_one(&db, &service, "User", 7, "avatar", &blob, b"png").await?;
+//! let avatar = attachments::one(&db, "User", 7, "avatar").await?;
+//! assert!(avatar.is_some());
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! The record is named by its class name and id (`"User"`, `user.id`), not
@@ -49,6 +52,12 @@ use serde_json::Value as Json;
 use crate::{Blob, Result, Service};
 
 /// The table the attachment rows live in.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(iron_storage::attachments::TABLE, "attachments");
+/// ```
 pub const TABLE: &str = "attachments";
 
 /// One attachment of one record: Rails' `ActiveStorage::Attachment`.
@@ -57,6 +66,20 @@ pub const TABLE: &str = "attachments";
 /// (`name`), and carries the blob's metadata so a page can show the filename
 /// and size without loading the object. The key is the service key; the bytes
 /// live in the service, not in this row.
+///
+/// # Examples
+///
+/// ```
+/// use iron_storage::Attachment;
+///
+/// let attachment = Attachment {
+///     record_type: "User".to_string(),
+///     record_id: 7,
+///     name: "avatar".to_string(),
+///     ..Attachment::default()
+/// };
+/// assert_eq!(attachment.name, "avatar");
+/// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Attachment {
     /// The primary key, assigned on insert.
@@ -131,6 +154,20 @@ impl Model for Attachment {
 /// Add it to the application's migration list once, before the first
 /// attachment is stored. It is reversible, so a rollback drops the table and
 /// the rows with it.
+///
+/// # Examples
+///
+/// ```no_run
+/// use iron::orm::Database;
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
+/// let db = Database::memory();
+/// db.migrate(&[iron_storage::attachments::migration()]).await?;
+/// assert!(db.tables().await?.contains(&"attachments".to_string()));
+/// # Ok(())
+/// # }
+/// ```
 pub fn migration() -> Migration {
     Migration::reversible(
         "20261204000001",
@@ -180,6 +217,24 @@ async fn rows(
 ///
 /// This is [`replace`] with the name a `has_one_attached :avatar` caller
 /// expects; both keep exactly one row per record and name.
+///
+/// # Examples
+///
+/// ```no_run
+/// use iron::orm::Database;
+/// use iron_storage::{attachments, Blob, MemoryService};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
+/// let db = Database::memory();
+/// db.migrate(&[attachments::migration()]).await?;
+/// let service = MemoryService::new();
+/// let blob = Blob::new("avatar.png", "image/png", b"png");
+/// let row = attachments::attach_one(&db, &service, "User", 7, "avatar", &blob, b"png").await?;
+/// assert_eq!(row.filename, "avatar.png");
+/// # Ok(())
+/// # }
+/// ```
 pub async fn attach_one(
     db: &Database,
     service: &dyn Service,
@@ -198,6 +253,26 @@ pub async fn attach_one(
 /// is deleted and the old row is untouched. If it succeeds, the old object
 /// is deleted after the commit; a failure there leaves an orphan object but
 /// no row pointing at it. A record that had no attachment simply gets one.
+///
+/// # Examples
+///
+/// ```no_run
+/// use iron::orm::Database;
+/// use iron_storage::{attachments, Blob, MemoryService};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
+/// let db = Database::memory();
+/// db.migrate(&[attachments::migration()]).await?;
+/// let service = MemoryService::new();
+/// let first = Blob::new("old.png", "image/png", b"old");
+/// attachments::attach_one(&db, &service, "User", 7, "avatar", &first, b"old").await?;
+/// let second = Blob::new("new.png", "image/png", b"new");
+/// let row = attachments::replace(&db, &service, "User", 7, "avatar", &second, b"new").await?;
+/// assert_eq!(row.filename, "new.png");
+/// # Ok(())
+/// # }
+/// ```
 pub async fn replace(
     db: &Database,
     service: &dyn Service,
@@ -289,6 +364,31 @@ pub async fn replace(
 /// helper, as `attach` builds one from an uploaded file. The rows are
 /// inserted in one transaction, so a failure stores none of them and deletes
 /// the objects already uploaded.
+///
+/// # Examples
+///
+/// ```no_run
+/// use iron::orm::Database;
+/// use iron_storage::{attachments, MemoryService};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
+/// let db = Database::memory();
+/// db.migrate(&[attachments::migration()]).await?;
+/// let service = MemoryService::new();
+/// let rows = attachments::attach_many(
+///     &db,
+///     &service,
+///     "Post",
+///     9,
+///     "photos",
+///     &[("one.png", "image/png", b"1"), ("two.png", "image/png", b"2")],
+/// )
+/// .await?;
+/// assert_eq!(rows.len(), 2);
+/// # Ok(())
+/// # }
+/// ```
 pub async fn attach_many(
     db: &Database,
     service: &dyn Service,
@@ -353,6 +453,25 @@ pub async fn attach_many(
 /// This is what `has_one_attached` returns: `record.avatar` is `nil` when
 /// nothing is attached. With duplicate rows from an older write, the oldest
 /// row is returned, matching the id order of [`many`].
+///
+/// # Examples
+///
+/// ```no_run
+/// use iron::orm::Database;
+/// use iron_storage::{attachments, Blob, MemoryService};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
+/// let db = Database::memory();
+/// db.migrate(&[attachments::migration()]).await?;
+/// let service = MemoryService::new();
+/// let blob = Blob::new("avatar.png", "image/png", b"png");
+/// attachments::attach_one(&db, &service, "User", 7, "avatar", &blob, b"png").await?;
+/// let avatar = attachments::one(&db, "User", 7, "avatar").await?;
+/// assert_eq!(avatar.unwrap().filename, "avatar.png");
+/// # Ok(())
+/// # }
+/// ```
 pub async fn one(
     db: &Database,
     record_type: &str,
@@ -366,6 +485,28 @@ pub async fn one(
 }
 
 /// Every attachment of one record and name, ordered by id.
+///
+/// # Examples
+///
+/// ```no_run
+/// use iron::orm::Database;
+/// use iron_storage::{attachments, MemoryService};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
+/// let db = Database::memory();
+/// db.migrate(&[attachments::migration()]).await?;
+/// let service = MemoryService::new();
+/// attachments::attach_many(
+///     &db, &service, "Post", 9, "photos",
+///     &[("one.png", "image/png", b"1"), ("two.png", "image/png", b"2")],
+/// )
+/// .await?;
+/// let photos = attachments::many(&db, "Post", 9, "photos").await?;
+/// assert_eq!(photos.len(), 2);
+/// # Ok(())
+/// # }
+/// ```
 pub async fn many(
     db: &Database,
     record_type: &str,
@@ -380,6 +521,25 @@ pub async fn many(
 /// Returns how many rows were removed. The objects are deleted after their
 /// rows, best-effort: an object-store failure leaves an orphan object, not a
 /// row pointing at a missing one. Detaching nothing is not an error.
+///
+/// # Examples
+///
+/// ```no_run
+/// use iron::orm::Database;
+/// use iron_storage::{attachments, Blob, MemoryService};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
+/// let db = Database::memory();
+/// db.migrate(&[attachments::migration()]).await?;
+/// let service = MemoryService::new();
+/// let blob = Blob::new("avatar.png", "image/png", b"png");
+/// attachments::attach_one(&db, &service, "User", 7, "avatar", &blob, b"png").await?;
+/// let removed = attachments::detach(&db, &service, "User", 7, "avatar").await?;
+/// assert_eq!(removed, 1);
+/// # Ok(())
+/// # }
+/// ```
 pub async fn detach(
     db: &Database,
     service: &dyn Service,

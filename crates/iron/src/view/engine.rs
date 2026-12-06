@@ -57,6 +57,20 @@
 //! same thread, so the layout picks up the page's blocks, a partial's captures
 //! reach the layout too, and a page rendered without a layout leaves nothing
 //! behind for the next one.
+//!
+//! # Examples
+//!
+//! ```
+//! # use iron::view::{assigns, engine::Template, ViewEngine};
+//! let engine = ViewEngine::new("views", false);
+//! let mut vars = assigns();
+//! vars.insert("title".to_string(), serde_json::json!("Posts"));
+//! let template = Template::parse("<h1><%= @title %></h1>", "posts/index").unwrap();
+//! assert_eq!(
+//!     template.render(&vars, None, &engine).unwrap(),
+//!     "<h1>Posts</h1>"
+//! );
+//! ```
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -70,15 +84,60 @@ use crate::http::escape_html;
 use super::helpers;
 
 /// The variables visible to a template.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::engine::Assigns;
+/// # use serde_json::json;
+/// let mut assigns = Assigns::new();
+/// assigns.insert("title".to_string(), json!("Posts"));
+/// assert_eq!(assigns["title"], json!("Posts"));
+/// ```
 pub type Assigns = JsonMap<String, Json>;
 
 /// Loads a template by name, for partials and layouts.
+///
+/// # Examples
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use iron::view::engine::{Template, TemplateLoader};
+/// struct NoPartials;
+///
+/// impl TemplateLoader for NoPartials {
+///     fn load(&self, name: &str) -> iron::Result<Arc<Template>> {
+///         Err(iron::Error::template(format!("no partial `{name}`")))
+///     }
+/// }
+///
+/// assert!(NoPartials.load("posts/form").is_err());
+/// ```
 pub trait TemplateLoader {
     /// Load and compile the template named `name`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// # use iron::view::engine::TemplateLoader;
+    /// let engine = ViewEngine::new("views", false);
+    /// let loaded = TemplateLoader::load(&engine, "posts/index");
+    /// // The file does not exist here, so the failure names it.
+    /// assert!(loaded.is_err());
+    /// ```
     fn load(&self, name: &str) -> Result<Arc<Template>>;
 }
 
 /// A parsed template.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::engine::Template;
+/// let template = Template::parse("<p>Hello</p>", "pages/home").unwrap();
+/// assert_eq!(template.name(), "pages/home");
+/// ```
 #[derive(Debug, Clone)]
 pub struct Template {
     /// Template name without extension, e.g. `posts/index`.
@@ -138,6 +197,15 @@ enum Token {
 impl Template {
     /// Parse template source. `name` is used in error messages and to resolve
     /// partials relative to the current template.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::engine::Template;
+    /// let template = Template::parse("<%= @title %>", "posts/index").unwrap();
+    /// assert_eq!(template.name(), "posts/index");
+    /// assert!(Template::parse("<%= %>", "broken").is_err());
+    /// ```
     pub fn parse(source: &str, name: &str) -> Result<Template> {
         let tokens = tokenize(source, name)?;
         let mut parser = Parser {
@@ -158,12 +226,36 @@ impl Template {
     }
 
     /// The template's logical name, `posts/index`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::engine::Template;
+    /// let template = Template::parse("static", "pages/about").unwrap();
+    /// assert_eq!(template.name(), "pages/about");
+    /// ```
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// Render into a string. `content` is the `yield` value when this template
     /// is a layout.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::{assigns, engine::Template, ViewEngine};
+    /// let engine = ViewEngine::new("views", false);
+    /// let mut vars = assigns();
+    /// vars.insert("title".to_string(), serde_json::json!("Posts"));
+    /// let template = Template::parse("<h1><%= @title %></h1>", "posts/index").unwrap();
+    /// assert_eq!(template.render(&vars, None, &engine).unwrap(), "<h1>Posts</h1>");
+    /// // A layout receives the page as `content`.
+    /// assert_eq!(
+    ///     template.render(&vars, Some("<body></body>"), &engine).unwrap(),
+    ///     "<h1>Posts</h1>"
+    /// );
+    /// ```
     pub fn render(
         &self,
         assigns: &Assigns,
@@ -842,6 +934,15 @@ fn parse_render(expression: &str) -> Option<Result<Node>> {
 ///
 /// `render "form"` inside `posts/new` means `posts/form`; a name containing a
 /// slash is used as-is, and a leading slash means "from the views root".
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::engine::resolve_partial;
+/// assert_eq!(resolve_partial("posts/new", "form"), "posts/form");
+/// assert_eq!(resolve_partial("posts/new", "shared/form"), "shared/form");
+/// assert_eq!(resolve_partial("posts/new", "/shared/nav"), "shared/nav");
+/// ```
 pub fn resolve_partial(current: &str, requested: &str) -> String {
     if let Some(absolute) = requested.strip_prefix('/') {
         return absolute.to_string();
@@ -856,6 +957,17 @@ pub fn resolve_partial(current: &str, requested: &str) -> String {
 }
 
 /// Turn a JSON value into the text a template prints.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::engine::display;
+/// # use serde_json::json;
+/// assert_eq!(display(&json!("text")), "text");
+/// assert_eq!(display(&json!(null)), "");
+/// assert_eq!(display(&json!(true)), "true");
+/// assert_eq!(display(&json!({"a": 1})), "{\"a\":1}");
+/// ```
 pub fn display(value: &Json) -> String {
     match value {
         Json::Null => String::new(),
@@ -867,6 +979,17 @@ pub fn display(value: &Json) -> String {
 }
 
 /// Rails truthiness: only `nil` and `false` are falsy.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::engine::truthy;
+/// # use serde_json::json;
+/// assert!(truthy(&json!(0)));
+/// assert!(truthy(&json!("")));
+/// assert!(!truthy(&json!(null)));
+/// assert!(!truthy(&json!(false)));
+/// ```
 pub fn truthy(value: &Json) -> bool {
     !matches!(value, Json::Null | Json::Bool(false))
 }
@@ -877,6 +1000,17 @@ pub fn truthy(value: &Json) -> bool {
 /// a nested `render` can load a partial, which is exactly what makes clippy
 /// think the parameter is forwarded and unused. Removing it is not an option:
 /// the recursion would lose the only handle on the template tree.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::{assigns, engine::evaluate, ViewEngine};
+/// let engine = ViewEngine::new("views", false);
+/// let mut vars = assigns();
+/// vars.insert("name".to_string(), serde_json::json!("Grace"));
+/// let value = evaluate("@name | upcase", &vars, None, &engine, "inline").unwrap();
+/// assert_eq!(value, serde_json::json!("GRACE"));
+/// ```
 #[allow(clippy::only_used_in_recursion)]
 pub fn evaluate(
     expression: &str,
@@ -990,6 +1124,17 @@ pub fn evaluate(
 
 /// Evaluate an `if`/`unless` condition: comparisons, boolean operators and
 /// Rails truthiness.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::{assigns, engine::evaluate_condition, ViewEngine};
+/// let engine = ViewEngine::new("views", false);
+/// let mut vars = assigns();
+/// vars.insert("count".to_string(), serde_json::json!(3));
+/// assert!(evaluate_condition("@count > 2", &vars, None, &engine, "inline").unwrap());
+/// assert!(!evaluate_condition("@count == 1", &vars, None, &engine, "inline").unwrap());
+/// ```
 pub fn evaluate_condition(
     expression: &str,
     assigns: &Assigns,
@@ -1274,6 +1419,20 @@ fn split_operator<'a>(expression: &'a str, operator: &str) -> Option<(&'a str, &
 }
 
 /// Resolve `@post.title` / `post.title` against the assigns.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::{assigns, engine::resolve_path};
+/// let mut vars = assigns();
+/// vars.insert(
+///     "post".to_string(),
+///     serde_json::json!({"title": "Posts", "comments": [1, 2]}),
+/// );
+/// assert_eq!(resolve_path("@post.title", &vars), Some(serde_json::json!("Posts")));
+/// assert_eq!(resolve_path("post.comments.len", &vars), Some(serde_json::json!(2)));
+/// assert_eq!(resolve_path("post.missing", &vars), None);
+/// ```
 pub fn resolve_path(path: &str, assigns: &Assigns) -> Option<Json> {
     let cleaned = path.trim().trim_start_matches('@');
     let mut segments = cleaned.split('.');
@@ -1322,6 +1481,14 @@ pub fn resolve_path(path: &str, assigns: &Assigns) -> Option<Json> {
 }
 
 /// Split a helper argument list on top-level commas.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::engine::split_arguments;
+/// let parts = split_arguments("1, \"a,b\", @post.title");
+/// assert_eq!(parts, ["1", "\"a,b\"", "@post.title"]);
+/// ```
 pub fn split_arguments(arguments: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();

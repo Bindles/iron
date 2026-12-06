@@ -26,9 +26,32 @@ use crate::time::{days_from_civil, month_number, unix_seconds, UtcTime};
 /// This is the default for [`to_request`] and
 /// [`Config::max_body_bytes`](crate::config::Config::max_body_bytes), which
 /// can lower or raise it per application.
+/// # Examples
+///
+/// ```
+/// assert_eq!(iron::server::MAX_BODY_BYTES, 8 * 1024 * 1024);
+/// ```
 pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 
 /// Convert an axum request into an iron request, reading the body.
+/// # Examples
+///
+/// ```
+/// # use std::collections::HashMap;
+/// # use iron::server::to_request;
+/// # #[tokio::main]
+/// # async fn main() -> iron::Result<()> {
+/// let axum_request = axum::http::Request::builder()
+///     .method("GET")
+///     .uri("/posts?page=2")
+///     .body(axum::body::Body::empty())
+///     .unwrap();
+/// let request = to_request(axum_request, &HashMap::new()).await?;
+/// assert_eq!(request.path, "/posts");
+/// assert_eq!(request.query_string, "page=2");
+/// # Ok(())
+/// # }
+/// ```
 pub async fn to_request(
     request: AxumRequest,
     path_params: &HashMap<String, String>,
@@ -49,6 +72,23 @@ pub async fn to_request(
 /// limit is the last one pulled. The accepted chunks are still assembled in
 /// memory, because [`Request::body`] is a `Vec<u8>` and `Params` parses it as
 /// text; there is no disk-spooled body here.
+/// # Examples
+///
+/// ```
+/// # use std::collections::HashMap;
+/// # use iron::server::to_request_with_limit;
+/// # #[tokio::main]
+/// # async fn main() {
+/// let axum_request = axum::http::Request::builder()
+///     .method("POST")
+///     .body(axum::body::Body::from("123456"))
+///     .unwrap();
+/// // A cap of five bytes refuses the six-byte body.
+/// assert!(to_request_with_limit(axum_request, &HashMap::new(), 5)
+///     .await
+///     .is_err());
+/// # }
+/// ```
 pub async fn to_request_with_limit(
     request: AxumRequest,
     path_params: &HashMap<String, String>,
@@ -104,6 +144,15 @@ pub async fn to_request_with_limit(
 /// produced instead of being collected here first. A clone of a streamed
 /// response cannot be sent: the one stream is consumed by the first clone to
 /// reach this function, and the later clone has an empty body.
+/// # Examples
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::server::to_response;
+/// let axum_response = to_response(Response::text("ok"));
+/// assert_eq!(axum_response.status(), 200);
+/// assert_eq!(axum_response.headers()["content-length"], "2");
+/// ```
 pub fn to_response(response: Response) -> axum::response::Response {
     let Response {
         status,
@@ -153,6 +202,14 @@ pub fn to_response(response: Response) -> axum::response::Response {
 /// This is the unconditional `GET`: it answers with the file and its
 /// validators, which a cache can store. [`serve_public_with`] is the entry
 /// point that reads a request's conditional headers and handles `HEAD`.
+/// # Examples
+///
+/// ```no_run
+/// # use iron::server::serve_public;
+/// # use iron::Status;
+/// let response = serve_public(std::path::Path::new("public"), "/app.css");
+/// assert_eq!(response.unwrap().status, Status::OK);
+/// ```
 pub fn serve_public(public: &Path, path: &str) -> Option<Response> {
     serve_public_with(public, Method::Get, &HeaderMap::new(), path)
 }
@@ -198,6 +255,18 @@ pub fn serve_public(public: &Path, path: &str) -> Option<Response> {
 /// the uncompressed file *before* compression, so a compressed `206`
 /// decodes to exactly the requested bytes; a multipart answer is not
 /// compressed, because each part already names its own range.
+/// # Examples
+///
+/// ```no_run
+/// # use iron::{HeaderMap, Method, server::serve_public_with};
+/// let response = serve_public_with(
+///     std::path::Path::new("public"),
+///     Method::Get,
+///     &HeaderMap::new(),
+///     "/app.css",
+/// );
+/// assert!(response.is_some());
+/// ```
 pub fn serve_public_with(
     public: &Path,
     method: Method,
@@ -671,6 +740,14 @@ fn http_date_seconds(value: &str) -> Option<i64> {
 }
 
 /// A best-effort content type for a static file.
+/// # Examples
+///
+/// ```
+/// # use std::path::Path;
+/// # use iron::server::mime_for;
+/// assert_eq!(mime_for(Path::new("app.css")), "text/css; charset=utf-8");
+/// assert_eq!(mime_for(Path::new("app.unknown")), "application/octet-stream");
+/// ```
 pub fn mime_for(path: &Path) -> &'static str {
     match path
         .extension()
@@ -701,6 +778,15 @@ pub fn mime_for(path: &Path) -> &'static str {
 }
 
 /// The error page, in the format the client asked for.
+/// # Examples
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use iron::controller::Format;
+/// # use iron::server::error_response;
+/// let response = error_response(&Error::not_found("missing"), Format::Html, true);
+/// assert_eq!(response.status, Status::NOT_FOUND);
+/// ```
 pub fn error_response(error: &Error, format: Format, show_details: bool) -> Response {
     let status = error.status();
     match format {
@@ -819,11 +905,37 @@ fn error_page_html(error: &Error, status: Status, show_details: bool) -> String 
 ///
 /// This is the unconditional form; an application should call
 /// [`fallback_with`] so a browser can revalidate a cached file.
+/// # Examples
+///
+/// ```
+/// # use std::path::Path;
+/// # use iron::prelude::*;
+/// # use iron::controller::Format;
+/// # use iron::server::fallback;
+/// let response = fallback(Path::new("no-such-dir"), Method::Get, "/nope", Format::Html);
+/// assert_eq!(response.status, Status::NOT_FOUND);
+/// ```
 pub fn fallback(public: &Path, method: Method, path: &str, format: Format) -> Response {
     fallback_with(public, method, path, format, &HeaderMap::new())
 }
 
 /// [`fallback`], with the request's conditional headers.
+/// # Examples
+///
+/// ```
+/// # use std::path::Path;
+/// # use iron::prelude::*;
+/// # use iron::controller::Format;
+/// # use iron::server::fallback_with;
+/// let response = fallback_with(
+///     Path::new("no-such-dir"),
+///     Method::Get,
+///     "/nope",
+///     Format::Json,
+///     &HeaderMap::new(),
+/// );
+/// assert_eq!(response.content_type(), Some("application/json; charset=utf-8"));
+/// ```
 pub fn fallback_with(
     public: &Path,
     method: Method,
@@ -839,6 +951,25 @@ pub fn fallback_with(
 ///
 /// An application passes `Config::show_exceptions`, so a production 404 does
 /// not echo the path or the table a missing record named.
+/// # Examples
+///
+/// ```
+/// # use std::path::Path;
+/// # use iron::prelude::*;
+/// # use iron::controller::Format;
+/// # use iron::server::fallback_with_details;
+/// let response = fallback_with_details(
+///     Path::new("no-such-dir"),
+///     Method::Get,
+///     "/nope",
+///     Format::Html,
+///     &HeaderMap::new(),
+///     false,
+/// );
+/// assert_eq!(response.status, Status::NOT_FOUND);
+/// // A production 404 does not echo the path that missed.
+/// assert!(!response.body_string().contains("/nope"));
+/// ```
 pub fn fallback_with_details(
     public: &Path,
     method: Method,
@@ -867,6 +998,14 @@ pub fn fallback_with_details(
 }
 
 /// Wait for Ctrl-C so in-flight requests can finish.
+/// # Examples
+///
+/// ```no_run
+/// # #[tokio::main]
+/// # async fn main() {
+/// iron::server::shutdown_signal().await;
+/// # }
+/// ```
 pub async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }

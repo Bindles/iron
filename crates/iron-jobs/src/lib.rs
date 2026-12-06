@@ -30,6 +30,9 @@
 //! let outcome = queue.perform_one("default").await;
 //! ```
 //!
+//! That example is `ignore`d because `Greeter` is the application's and the
+//! `perform_one` call is shown outside an async context.
+//!
 //! ## Persistence and retries
 //!
 //! Rails serialises a job's class and arguments into the queue, so a worker

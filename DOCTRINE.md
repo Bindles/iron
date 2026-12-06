@@ -118,11 +118,10 @@ reinterpreted in a pull request description.
 - **More code in controllers.** A Rails controller gets `@post` from a
   `before_action` for free. Here a filter is a `match` arm and a validation is
   a line. That is not an accident; it is the readability we are buying.
-- **Fewer features.** No Postgres adapter, no database-level constraints, no
+- **Fewer features.** No MySQL adapter, no database-level constraints, no
   arbitrary query language. Mail, jobs, websockets and uploads live in their
   own crates: no broker persistence and no broker-backed cable; a `FileBus`
-  crosses OS processes on one host. Mail has STARTTLS and AUTH, but no implicit
-  TLS. The list is in
+  crosses OS processes on one host. Mail has STARTTLS, implicit TLS and AUTH. The list is in
   [the README's "Not implemented"](README.md#not-implemented), and it is
   accurate.
 - **No Ruby dynamism.** No `method_missing`, no open classes, no runtime
@@ -302,7 +301,7 @@ engine, one error type. A second way to do the same thing is a design failure,
 not a convenience.
 
 **In the code.** `resources` is the only RESTful route generator;
-`nested_resources` composes it. Storage is one `Adapter` trait with three
+`nested_resources` composes it. Storage is one `Adapter` trait with four
 implementations, and nothing above the trait knows which one is loaded.
 Sessions are server-side only. Templates have one syntax. Errors are
 `Result<T, Error>` everywhere; there is no exception path beside it.
@@ -336,7 +335,7 @@ embarrassment to hide.
 **In the code.** The README states that transactions are snapshots that
 serialise writers, not MVCC. It states that SQLite is stricter about `NOT NULL`
 than the JSON adapters. It states that a `has_one` reads the first row rather
-than enforcing uniqueness. It states that Postgres and database-level
+than enforcing uniqueness. It states that MySQL and database-level
 constraints do not exist, and that mail, jobs, websockets and uploads are
 separate crates with no broker and no built-in upload
 endpoint. Module
@@ -624,9 +623,9 @@ changes.
 | P3 | **A query executes when it is awaited.** | The query builder returns a builder; `all`, `first`, `count` are the execution points; no `Drop` or lazy execution path exists. | Every read has an `.await`; composition is more verbose than a lazy relation. | Constructing a query, or dropping it, executes SQL. |
 | P4 | **An action's error becomes an HTTP response at one dispatch edge.** | `dispatch` converts an action's, filter's or CSRF `Err` through `rescue_from` or the framework error page; request-build and parameter-parse errors are converted before dispatch; tests cover 404, 422 and a custom `rescue_from`. | Errors must be `Result`; a panic is not an error response and is not promised to be caught. | An action error bypasses dispatch and escapes as a panic or an unformatted body. |
 | P5 | **The listed defaults are the safe ones.** CSRF is on for state-changing requests; output is escaped unless `<%-`; SQL values are bound; session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production; static paths that escape `public/` are refused. | `verify_csrf` with a constant-time comparison; the template engine's escape path; the SQL `bind` path; `SessionStore::cookie_header`; `serve_public_with`'s canonical check. | `raw` is a visible opt-out; tests need `without_csrf`; some deployments need a relaxed cookie; the defaults constrain convenience. | A default in that list is unsafe, or an escape hatch silently disables one. |
-| P6 | **Storage is behind one `Adapter` contract.** The framework does not branch on which adapter is loaded. | `Adapter` is the only storage seam; the same contract test runs against memory and SQLite and compares answers; `Database` holds an adapter, not a concrete backend. | The contract is the intersection of the adapters' capabilities; there is no Postgres-only feature and no adapter-specific shortcut above the seam. | Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core. |
+| P6 | **Storage is behind one `Adapter` contract.** The framework does not branch on which adapter is loaded. | `Adapter` is the only storage seam; the same contract test runs against memory, the JSON file, SQLite and PostgreSQL and compares answers; `Database` holds an adapter, not a concrete backend. | The contract is the intersection of the adapters' capabilities; there is no backend-only feature and no adapter-specific shortcut above the seam. | Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core. |
 | P7 | **A limitation is named where it is caused.** | The README's "Not implemented"; module docs next to snapshot transactions, file writes, SQLite strictness, `has_one`, and the template subset; `PORTING.md` for the remaining work. | The project looks less finished; every new edge adds documentation work to the same change. | A user can discover a limitation only in production or by reading the source. |
-| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 766 tests across the workspace; the adapter contract test; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
+| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 766 tests and 1,062 doc examples across the workspace; the adapter contract test; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
 | P9 | **Transactions are snapshots, not MVCC.** They copy the database before the work, restore it on error, serialise writers, and nest as savepoints. | `Database::transaction`, `snapshot` and `restore`; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback. | O(database size) per transaction, an exclusive write lock, and a reader can observe a restore. | The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction. |
 | P10 | **No performance claim without a measurement.** A dependency-free suite measures five hot-path workloads and prints machine-dependent numbers; the README quotes them as measurements, not as a comparison, and the site makes no speed claim. | `crates/iron/benches/request.rs`; the README's measured numbers; the site's "Benchmarks" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure. |
 
@@ -648,7 +647,7 @@ sentence in the README that implies it exists.
 | **Row-level isolation / MVCC** | Transactions are snapshots. | A real transactional adapter contract; that is an adapter project. |
 | **Referential integrity and uniqueness at the database level** | Uniqueness and foreign keys are application-level; column types and lengths are enforced. | Database constraints in the adapter contract, with migration support. |
 | **Encrypted or signed session payloads** | The server-side store holds data; the cookie is an opaque random ID. The ID is a bearer token. | Encryption at rest, a key-management story and a threat model. |
-| **A security audit** | No external audit exists. | An audit, published findings and fixes. |
+| **A security audit** | No security audit exists. | An audit, published findings and fixes. |
 | **Stable 1.0 API** | The version is 0.1.0. | A compatibility policy and a 1.0 release. |
 | **Performance parity or superiority** | No benchmark exists. | A reproducible benchmark and a published result. |
 | **A maintained ecosystem** | One maintainer, one template engine, no plugin API. | A governance story and more than one implementer. |
@@ -665,7 +664,7 @@ promise is credible.
 | P3 eager execution | `.await` everywhere; no lazy composition. |
 | P4 one action-error edge | `Result` plumbing; no exceptions. |
 | P5 safe defaults | Escape hatches, test-only configuration, stricter output rules. |
-| P6 one adapter contract | The intersection of capabilities; no Postgres-only features above the seam. |
+| P6 one adapter contract | The intersection of capabilities; no backend-only features above the seam. |
 | P7 named edges | Documentation work in every change; a less finished-looking project. |
 | P8 evidence | A slower, integration-heavy suite. |
 | P9 snapshot transactions | A full copy per transaction and serialised writers. |
@@ -738,9 +737,9 @@ A "no" is a feature. It keeps the surface small enough to document.
   `Migration::reversible` or a forward-only migration.
 - **A lazy relation — no.** It moves the query away from the call site. The
   explicit builder is the shape.
-- **Postgres adapter — card, blocked.** It belongs behind the existing
-  `Adapter` contract and needs a live-server test; neither Docker nor Podman is
-  installed here, so it is not designed away.
+- **MySQL adapter — card, blocked.** PostgreSQL is landed behind the same
+  contract and proven against a live server; MySQL needs its own driver and
+  server, so it is not designed away.
 
 ## The performance model
 
@@ -1208,7 +1207,7 @@ job.
 - **No SQL injection guarantee for dynamic identifiers.** Values are bound;
   a table or column name built from user input is the application's mistake.
   `permit` is a whitelist, not a schema validator.
-- **No security audit.** There has been no external review. Do not describe
+- **No security audit.** There has been no security review. Do not describe
   the project as audited or hardened.
 - **No panic boundary.** A panic in an action or a template is not converted
   into a clean error page; it unwinds. A panic is a bug, not a supported

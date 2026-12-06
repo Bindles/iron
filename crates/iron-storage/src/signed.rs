@@ -25,6 +25,22 @@
 //! security token: it recognises identical bytes, and it is not used for
 //! signing. URL and upload signatures go through [`Signer`] instead, so the
 //! choice of digest and the choice of key are the application's.
+//!
+//! ```
+//! use iron_storage::{Blob, SignedUrl, Signer};
+//!
+//! struct TestSigner;
+//! impl Signer for TestSigner {
+//!     fn sign(&self, data: &[u8]) -> String {
+//!         data.iter().map(|byte| format!("{byte:02x}")).collect()
+//!     }
+//! }
+//!
+//! let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+//! let url = SignedUrl::for_get(blob.key.as_str(), 300, &TestSigner)?;
+//! assert!(url.url("/blobs").contains("expires=300"));
+//! # Ok::<(), iron_storage::Error>(())
+//! ```
 
 use std::fmt;
 
@@ -41,8 +57,38 @@ use crate::{Error, Result};
 /// time by default. A production implementation is an HMAC over the bytes;
 /// the trait is small so an application can supply one without this crate
 /// choosing a cryptographic dependency for it.
+///
+/// # Examples
+///
+/// ```
+/// use iron_storage::Signer;
+///
+/// struct TestSigner;
+///
+/// impl Signer for TestSigner {
+///     fn sign(&self, data: &[u8]) -> String {
+///         data.iter().map(|byte| format!("{byte:02x}")).collect()
+///     }
+/// }
+///
+/// let signer = TestSigner;
+/// assert!(signer.verify(b"abc", &signer.sign(b"abc")));
+/// ```
 pub trait Signer: Send + Sync {
     /// Sign `data`, returning the signature a URL carries.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron_storage::Signer;
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// fn signature(signer: &dyn Signer, data: &[u8]) -> String {
+    ///     signer.sign(data)
+    /// }
+    /// ```
     fn sign(&self, data: &[u8]) -> String;
 
     /// Whether `signature` is the signature of `data`.
@@ -50,6 +96,18 @@ pub trait Signer: Send + Sync {
     /// The default compares the supplied signature with [`Signer::sign`] in
     /// constant time. A signer whose signatures are not plain text (or that
     /// wants to verify without recomputing) overrides it.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron_storage::Signer;
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// fn trusted(signer: &dyn Signer, data: &[u8], signature: &str) -> bool {
+    ///     signer.verify(data, signature)
+    /// }
+    /// ```
     fn verify(&self, data: &[u8], signature: &str) -> bool {
         constant_time_eq(self.sign(data).as_bytes(), signature.as_bytes())
     }
@@ -111,6 +169,15 @@ pub mod testing {
 /// that forgot a parameter, a malformed one, an expired token, and a token
 /// whose bytes were changed. [`SignedUrlError::to_error`] maps them to the
 /// framework error a controller can return unchanged.
+///
+/// # Examples
+///
+/// ```
+/// use iron_storage::SignedUrlError;
+///
+/// let error = SignedUrlError::Missing("expires");
+/// assert_eq!(error.to_string(), "the signed request is missing `expires`");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignedUrlError {
     /// A required part (`key`, `method`, `expires`, `signature`,
@@ -157,6 +224,17 @@ impl SignedUrlError {
     /// A missing or malformed part and a content-type mismatch are `400`;
     /// an expired, tampered or wrong-method token is `403`; an oversized
     /// upload is `413`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::SignedUrlError;
+    ///
+    /// assert_eq!(SignedUrlError::Missing("key").to_error().status().code(), 400);
+    /// assert_eq!(SignedUrlError::InvalidSignature.to_error().status().code(), 403);
+    /// let too_large = SignedUrlError::TooLarge { declared: 1, actual: 2 };
+    /// assert_eq!(too_large.to_error().status().code(), 413);
+    /// ```
     pub fn to_error(&self) -> Error {
         match self {
             SignedUrlError::Missing(_)
@@ -212,10 +290,20 @@ impl std::error::Error for SignedUrlError {}
 /// from its route and the two values from the query, then calls
 /// [`SignedUrl::parse`] and [`SignedUrl::verify`].
 ///
-/// ```ignore
-/// let url = SignedUrl::for_get(&blob.key, now + 300, &signer)?;
-/// let parsed = SignedUrl::parse(&blob.key, "GET", &expires, &signature)?;
-/// parsed.verify(&signer, now)?;
+/// # Examples
+///
+/// ```
+/// use iron_storage::{SignedUrl, Signer};
+///
+/// # struct TestSigner;
+/// # impl Signer for TestSigner {
+/// #     fn sign(&self, data: &[u8]) -> String {
+/// #         data.iter().map(|byte| format!("{byte:02x}")).collect()
+/// #     }
+/// # }
+/// let url = SignedUrl::for_get("uploads/greeting.txt", 300, &TestSigner)?;
+/// assert_eq!(url.key(), "uploads/greeting.txt");
+/// # Ok::<(), iron_storage::Error>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedUrl {
@@ -230,6 +318,20 @@ impl SignedUrl {
     ///
     /// The key is checked before it is signed, so a URL is never built for
     /// a key the services would refuse.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{SignedUrl, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let url = SignedUrl::new("uploads/greeting.txt", "get", 300, &TestSigner)?;
+    /// assert_eq!(url.method(), "GET");
+    /// # Ok::<(), iron_storage::Error>(())
+    /// ```
     pub fn new(
         key: impl Into<String>,
         method: &str,
@@ -254,6 +356,20 @@ impl SignedUrl {
     }
 
     /// A signed `GET` URL, the common case.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{SignedUrl, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let url = SignedUrl::for_get("uploads/greeting.txt", 300, &TestSigner)?;
+    /// assert_eq!(url.method(), "GET");
+    /// # Ok::<(), iron_storage::Error>(())
+    /// ```
     pub fn for_get(key: impl Into<String>, expires: u64, signer: &dyn Signer) -> Result<SignedUrl> {
         SignedUrl::new(key, "GET", expires, signer)
     }
@@ -264,6 +380,17 @@ impl SignedUrl {
     /// or an invalid key is [`SignedUrlError::Malformed`]. The method is
     /// upper-cased, so a route that names `get` and a URL signed for `GET`
     /// agree. Call [`SignedUrl::verify`] before handing out bytes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::SignedUrl;
+    ///
+    /// let url = SignedUrl::parse("uploads/greeting.txt", "get", "300", "abc123")?;
+    /// assert_eq!(url.method(), "GET");
+    /// assert_eq!(url.expires(), 300);
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn parse(
         key: &str,
         method: &str,
@@ -295,26 +422,83 @@ impl SignedUrl {
     }
 
     /// The key this URL signs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::SignedUrl;
+    ///
+    /// let url = SignedUrl::parse("uploads/greeting.txt", "GET", "300", "abc123")?;
+    /// assert_eq!(url.key(), "uploads/greeting.txt");
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn key(&self) -> &str {
         &self.key
     }
 
     /// The method this URL signs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::SignedUrl;
+    ///
+    /// let url = SignedUrl::parse("uploads/greeting.txt", "GET", "300", "abc123")?;
+    /// assert_eq!(url.method(), "GET");
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn method(&self) -> &str {
         &self.method
     }
 
     /// The expiry, in Unix seconds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::SignedUrl;
+    ///
+    /// let url = SignedUrl::parse("uploads/greeting.txt", "GET", "300", "abc123")?;
+    /// assert_eq!(url.expires(), 300);
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn expires(&self) -> u64 {
         self.expires
     }
 
     /// The signature text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::SignedUrl;
+    ///
+    /// let url = SignedUrl::parse("uploads/greeting.txt", "GET", "300", "abc123")?;
+    /// assert_eq!(url.signature(), "abc123");
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn signature(&self) -> &str {
         &self.signature
     }
 
     /// Check this URL for the method it was signed for.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{SignedUrl, SignedUrlError, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let url = SignedUrl::for_get("uploads/greeting.txt", 300, &TestSigner).unwrap();
+    /// assert_eq!(url.verify(&TestSigner, 100), Ok(()));
+    /// assert!(matches!(
+    ///     url.verify(&TestSigner, 301),
+    ///     Err(SignedUrlError::Expired { .. })
+    /// ));
+    /// ```
     pub fn verify(&self, signer: &dyn Signer, now: u64) -> std::result::Result<(), SignedUrlError> {
         self.verify_for(&self.method, signer, now)
     }
@@ -325,6 +509,23 @@ impl SignedUrl {
     /// is [`SignedUrlError::WrongMethod`] rather than a signature failure.
     /// The expiry is inclusive: a URL whose expiry equals `now` still
     /// works.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{SignedUrl, SignedUrlError, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let url = SignedUrl::for_get("uploads/greeting.txt", 300, &TestSigner).unwrap();
+    /// assert_eq!(url.verify_for("GET", &TestSigner, 100), Ok(()));
+    /// assert!(matches!(
+    ///     url.verify_for("PUT", &TestSigner, 100),
+    ///     Err(SignedUrlError::WrongMethod { .. })
+    /// ));
+    /// ```
     pub fn verify_for(
         &self,
         method: &str,
@@ -356,6 +557,20 @@ impl SignedUrl {
     ///
     /// `base` is the application's route prefix (for example
     /// `/blobs`); a trailing `/` is not doubled.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{SignedUrl, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let url = SignedUrl::for_get("uploads/greeting.txt", 300, &TestSigner)?;
+    /// assert!(url.url("/blobs").starts_with("/blobs/uploads/greeting.txt?expires=300"));
+    /// # Ok::<(), iron_storage::Error>(())
+    /// ```
     pub fn url(&self, base: &str) -> String {
         format!(
             "{}/{}?expires={}&signature={}",
@@ -379,6 +594,20 @@ impl SignedUrl {
 /// There is no built-in upload endpoint: the application owns that route,
 /// exactly as Rails' direct uploads are a controller and a JavaScript
 /// client, not a storage-backend feature.
+///
+/// # Examples
+///
+/// ```
+/// use iron_storage::{DirectUpload, Signer};
+///
+/// # struct TestSigner;
+/// # impl Signer for TestSigner {
+/// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+/// # }
+/// let upload = DirectUpload::new("uploads/a.txt", "text/plain", 8, 300, &TestSigner)?;
+/// assert_eq!(upload.max_bytes(), 8);
+/// # Ok::<(), iron_storage::Error>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectUpload {
     key: String,
@@ -390,6 +619,20 @@ pub struct DirectUpload {
 
 impl DirectUpload {
     /// Sign a `PUT` for `key`, `content_type` and at most `max_bytes` bytes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{DirectUpload, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let upload = DirectUpload::new("uploads/a.txt", "text/plain", 8, 300, &TestSigner)?;
+    /// assert_eq!(upload.content_type(), "text/plain");
+    /// # Ok::<(), iron_storage::Error>(())
+    /// ```
     pub fn new(
         key: impl Into<String>,
         content_type: impl Into<String>,
@@ -420,6 +663,18 @@ impl DirectUpload {
     ///
     /// `max_bytes` and `expires` are strings, as a query carries them; a
     /// missing or non-numeric value is one of the typed errors.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::DirectUpload;
+    ///
+    /// let upload = DirectUpload::parse(
+    ///     "uploads/a.txt", "text/plain", "8", "300", "abc123",
+    /// )?;
+    /// assert_eq!(upload.max_bytes(), 8);
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn parse(
         key: &str,
         content_type: &str,
@@ -459,26 +714,76 @@ impl DirectUpload {
     }
 
     /// The key the uploaded bytes are stored under.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::DirectUpload;
+    ///
+    /// let upload = DirectUpload::parse("uploads/a.txt", "text/plain", "8", "300", "abc123")?;
+    /// assert_eq!(upload.key(), "uploads/a.txt");
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn key(&self) -> &str {
         &self.key
     }
 
     /// The exact `Content-Type` the upload must send.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::DirectUpload;
+    ///
+    /// let upload = DirectUpload::parse("uploads/a.txt", "text/plain", "8", "300", "abc123")?;
+    /// assert_eq!(upload.content_type(), "text/plain");
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn content_type(&self) -> &str {
         &self.content_type
     }
 
     /// The largest body the token accepts, in bytes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::DirectUpload;
+    ///
+    /// let upload = DirectUpload::parse("uploads/a.txt", "text/plain", "8", "300", "abc123")?;
+    /// assert_eq!(upload.max_bytes(), 8);
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn max_bytes(&self) -> u64 {
         self.max_bytes
     }
 
     /// The Unix second after which the token is refused (inclusive).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::DirectUpload;
+    ///
+    /// let upload = DirectUpload::parse("uploads/a.txt", "text/plain", "8", "300", "abc123")?;
+    /// assert_eq!(upload.expires(), 300);
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn expires(&self) -> u64 {
         self.expires
     }
 
     /// The signature over the key, expiry, method, content type and limit.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::DirectUpload;
+    ///
+    /// let upload = DirectUpload::parse("uploads/a.txt", "text/plain", "8", "300", "abc123")?;
+    /// assert_eq!(upload.signature(), "abc123");
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn signature(&self) -> &str {
         &self.signature
     }
@@ -487,6 +792,23 @@ impl DirectUpload {
     ///
     /// The signature covers `PUT`, so a token is never valid for another
     /// method. The expiry is inclusive, like a signed URL's.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{DirectUpload, SignedUrlError, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let upload = DirectUpload::new("uploads/a.txt", "text/plain", 8, 300, &TestSigner).unwrap();
+    /// assert_eq!(upload.verify(&TestSigner, 100), Ok(()));
+    /// assert!(matches!(
+    ///     upload.verify(&TestSigner, 301),
+    ///     Err(SignedUrlError::Expired { .. })
+    /// ));
+    /// ```
     pub fn verify(&self, signer: &dyn Signer, now: u64) -> std::result::Result<(), SignedUrlError> {
         if now > self.expires {
             return Err(SignedUrlError::Expired {
@@ -507,6 +829,21 @@ impl DirectUpload {
     /// case-insensitively, as a media type is), then the length. The
     /// filename is the key's last segment, because a direct upload has no
     /// separate filename field in the signed data.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{DirectUpload, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let upload = DirectUpload::new("uploads/a.txt", "text/plain", 8, 300, &TestSigner).unwrap();
+    /// let blob = upload.accept("text/plain", b"hello", &TestSigner, 100)?;
+    /// assert_eq!(blob.key, "uploads/a.txt");
+    /// # Ok::<(), iron_storage::SignedUrlError>(())
+    /// ```
     pub fn accept(
         &self,
         content_type: &str,
@@ -547,6 +884,20 @@ impl DirectUpload {
     /// The content type is percent-encoded so a parameter such as
     /// `text/plain; charset=utf-8` survives the query; the server's query
     /// parser decodes it before [`DirectUpload::parse`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{DirectUpload, Signer};
+    ///
+    /// # struct TestSigner;
+    /// # impl Signer for TestSigner {
+    /// #     fn sign(&self, data: &[u8]) -> String { format!("{}", data.len()) }
+    /// # }
+    /// let upload = DirectUpload::new("uploads/a.txt", "text/plain", 8, 300, &TestSigner)?;
+    /// assert!(upload.url("/direct").starts_with("/direct/uploads/a.txt?expires=300"));
+    /// # Ok::<(), iron_storage::Error>(())
+    /// ```
     pub fn url(&self, base: &str) -> String {
         format!(
             "{}/{}?expires={}&content_type={}&max_bytes={}&signature={}",

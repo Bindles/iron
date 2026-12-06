@@ -23,6 +23,19 @@ use serde_json::Value as Json;
 use crate::{Error, Result};
 
 /// One broadcast record: the stream and the message a serialiser produced.
+///
+/// # Examples
+///
+/// ```
+/// use iron_cable::BusMessage;
+/// use serde_json::json;
+///
+/// let record = BusMessage {
+///     stream: "chat:42".to_string(),
+///     message: json!({ "body": "hello" }),
+/// };
+/// assert_eq!(record.stream, "chat:42");
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct BusMessage {
     /// The stream a subscription listens on, such as `chat:42`.
@@ -39,13 +52,50 @@ pub struct BusMessage {
 /// `poll` returns every complete record after `cursor` and the cursor for
 /// the next call. A record delivered twice is acceptable (the contract is
 /// at-least-once); a record lost is not.
+///
+/// # Examples
+///
+/// An application takes the trait object, so a file bus and a broker are
+/// interchangeable:
+///
+/// ```
+/// use iron_cable::Bus;
+/// use serde_json::json;
+///
+/// fn announce(bus: &dyn Bus) -> iron_cable::Result<()> {
+///     bus.publish("chat:42", &json!({ "body": "hello" }))
+/// }
+/// ```
 pub trait Bus: Send + Sync {
     /// Publish one message on `stream`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Bus;
+    /// use serde_json::json;
+    ///
+    /// fn announce(bus: &dyn Bus) -> iron_cable::Result<()> {
+    ///     bus.publish("chat:42", &json!({ "body": "hello" }))
+    /// }
+    /// ```
     fn publish(&self, stream: &str, message: &Json) -> Result<()>;
 
     /// Every complete record after `cursor`, oldest first, and the cursor
     /// to pass next. A cursor past the end of the bus is treated as the
     /// start, so a truncated or rotated bus does not stall a poller.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Bus;
+    ///
+    /// fn streams(bus: &dyn Bus) -> iron_cable::Result<Vec<String>> {
+    ///     let (next, records) = bus.poll(0)?;
+    ///     let _ = next;
+    ///     Ok(records.into_iter().map(|record| record.stream).collect())
+    /// }
+    /// ```
     fn poll(&self, cursor: u64) -> Result<(u64, Vec<BusMessage>)>;
 
     /// The cursor at the current end of the bus.
@@ -53,6 +103,16 @@ pub trait Bus: Send + Sync {
     /// A server starts here, so a process that starts after a broadcast did
     /// not replay the history; that is what a pub/sub adapter does. The
     /// default is the start, for a bus that has no meaningful end.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Bus;
+    ///
+    /// fn resume_at(bus: &dyn Bus) -> iron_cable::Result<u64> {
+    ///     bus.end()
+    /// }
+    /// ```
     fn end(&self) -> Result<u64> {
         Ok(0)
     }
@@ -80,6 +140,15 @@ struct Wire {
 /// across processes. The file grows with every broadcast and is never
 /// compacted; a long-running deployment rotates it outside this crate (a
 /// rotation is safe: a cursor past the new end restarts from zero).
+///
+/// # Examples
+///
+/// ```
+/// use iron_cable::FileBus;
+///
+/// let bus = FileBus::new("tmp/cable.jsonl");
+/// assert_eq!(bus.path().to_string_lossy(), "tmp/cable.jsonl");
+/// ```
 #[derive(Debug)]
 pub struct FileBus {
     path: PathBuf,
@@ -93,6 +162,15 @@ pub struct FileBus {
 impl FileBus {
     /// A bus at `path`; the file and its directory are created on the first
     /// publish, so constructing the bus does not touch the filesystem.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::FileBus;
+    ///
+    /// let bus = FileBus::new("tmp/cable.jsonl");
+    /// assert!(!bus.path().exists(), "construction creates nothing");
+    /// ```
     pub fn new(path: impl Into<PathBuf>) -> FileBus {
         FileBus {
             path: path.into(),
@@ -101,6 +179,16 @@ impl FileBus {
     }
 
     /// The shared file's path.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::FileBus;
+    /// use std::path::Path;
+    ///
+    /// let bus = FileBus::new("tmp/cable.jsonl");
+    /// assert_eq!(bus.path(), Path::new("tmp/cable.jsonl"));
+    /// ```
     pub fn path(&self) -> &Path {
         &self.path
     }

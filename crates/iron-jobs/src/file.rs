@@ -100,6 +100,8 @@ struct State {
 /// queue.enqueue_serialized(Welcome { user_id: 7 })?;
 /// ```
 ///
+/// That example is `ignore`d because `Welcome` is the application's job type.
+///
 /// Only [`JobCodec`] jobs can be enqueued here: a plain [`Job`] is behaviour
 /// with no written form. Use [`Queue::enqueue_serialized`](crate::Queue::enqueue_serialized)
 /// rather than `enqueue`. A kind with no registered decoder is removed from
@@ -122,6 +124,16 @@ impl fmt::Debug for FileAdapter {
 impl FileAdapter {
     /// Open `path`, creating its parent directory and an empty queue if the
     /// file does not exist.
+    ///
+    /// ```no_run
+    /// use iron_jobs::FileAdapter;
+    ///
+    /// # fn main() -> iron::Result<()> {
+    /// let adapter = FileAdapter::open("tmp/queue.json")?;
+    /// assert_eq!(adapter.path(), std::path::Path::new("tmp/queue.json"));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn open(path: impl Into<PathBuf>) -> Result<FileAdapter> {
         let path = path.into();
         if let Some(parent) = path.parent() {
@@ -163,6 +175,16 @@ impl FileAdapter {
     }
 
     /// The file this adapter reads and writes.
+    ///
+    /// ```no_run
+    /// use iron_jobs::FileAdapter;
+    ///
+    /// # fn main() -> iron::Result<()> {
+    /// let adapter = FileAdapter::open("tmp/queue.json")?;
+    /// assert_eq!(adapter.path(), std::path::Path::new("tmp/queue.json"));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -172,6 +194,32 @@ impl FileAdapter {
     /// Registration is per adapter instance. A worker registers every job
     /// kind it may meet before it starts, as a Rails worker loads the job
     /// classes; a record with no decoder is reported and removed.
+    ///
+    /// ```no_run
+    /// use iron_jobs::{FileAdapter, Job, JobCodec};
+    ///
+    /// struct Welcome { user_id: i64 }
+    ///
+    /// impl Job for Welcome {
+    ///     fn perform(&mut self) -> iron::Result<()> { Ok(()) }
+    /// }
+    ///
+    /// impl JobCodec for Welcome {
+    ///     fn kind() -> &'static str { "welcome" }
+    ///     fn encode(&self) -> serde_json::Value {
+    ///         serde_json::json!({ "user_id": self.user_id })
+    ///     }
+    ///     fn decode(payload: &serde_json::Value) -> iron::Result<Self> {
+    ///         Ok(Welcome { user_id: payload["user_id"].as_i64().unwrap_or(0) })
+    ///     }
+    /// }
+    ///
+    /// # fn main() -> iron::Result<()> {
+    /// let adapter = FileAdapter::open("tmp/queue.json")?;
+    /// adapter.register::<Welcome>();
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn register<J: JobCodec + 'static>(&self) {
         let decoder: Decoder = Arc::new(|payload: &Value| -> Result<Box<dyn Job>> {
             Ok(Box::new(J::decode(payload)?))

@@ -5,15 +5,21 @@
 
 use std::sync::Arc;
 
-use super::{file, memory, sqlite, Adapter, Migration, Migrator, Model, Query};
+use super::{file, memory, postgres, sqlite, Adapter, Migration, Migrator, Model, Query};
 use crate::error::Result;
 
 /// A database handle. Cheap to clone; the adapter is shared.
 ///
-/// Three adapters ship: [`Database::memory`], [`Database::file`] and
-/// [`Database::sqlite`]. They are interchangeable because every operation is
-/// expressed through [`Adapter`], including [`Database::transaction`] and
-/// [`Database::preload`].
+/// Four adapters ship: [`Database::memory`], [`Database::file`],
+/// [`Database::sqlite`] and [`Database::postgres`]. They are interchangeable
+/// because every operation is expressed through [`Adapter`], including
+/// [`Database::transaction`] and [`Database::preload`].
+///
+/// ```
+/// # use iron::orm::{Adapter, Database};
+/// let db = Database::memory();
+/// assert!(db.adapter().describe().starts_with("memory"));
+/// ```
 #[derive(Clone)]
 pub struct Database {
     adapter: Arc<dyn Adapter>,
@@ -70,12 +76,25 @@ impl Database {
     }
 
     /// An in-memory database. Ideal for tests and for getting started.
+    ///
+    /// ```
+    /// # use iron::orm::Database;
+    /// let db = Database::memory();
+    /// ```
     pub fn memory() -> Database {
         Database::from_adapter(Arc::new(memory::MemoryAdapter::new()))
     }
 
     /// A JSON-file database that reloads its contents on boot and writes
     /// atomically after every mutation.
+    ///
+    /// ```no_run
+    /// # use iron::orm::Database;
+    /// # fn main() -> iron::Result<()> {
+    /// let db = Database::file("db/development.json")?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn file(path: impl AsRef<std::path::Path>) -> Result<Database> {
         Ok(Database::from_adapter(Arc::new(file::FileAdapter::open(
             path,
@@ -85,8 +104,12 @@ impl Database {
     /// A SQLite database. Real SQL, parameterised queries and a schema read
     /// back from the database itself; see [`sqlite`].
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use iron::orm::Database;
+    /// # fn main() -> iron::Result<()> {
     /// let db = Database::sqlite("db/development.sqlite3")?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn sqlite(path: impl AsRef<std::path::Path>) -> Result<Database> {
         Ok(Database::from_adapter(Arc::new(
@@ -96,40 +119,121 @@ impl Database {
 
     /// A SQLite database held entirely in memory, which is useful in tests
     /// that want SQL rather than a JSON file.
+    ///
+    /// ```
+    /// # use iron::orm::Database;
+    /// # fn main() -> iron::Result<()> {
+    /// let db = Database::sqlite_memory()?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn sqlite_memory() -> Result<Database> {
         Ok(Database::from_adapter(Arc::new(
             sqlite::SqliteAdapter::memory()?,
         )))
     }
 
+    /// A PostgreSQL database, from a libpq-style connection string.
+    ///
+    /// The connection is opened once and shared by every clone of this
+    /// handle. TLS is not negotiated by this adapter; put the server behind a
+    /// tunnel, or a proxy that terminates TLS, when the network is not
+    /// trusted.
+    ///
+    /// ```no_run
+    /// # use iron::orm::Database;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::postgres("postgresql://postgres@127.0.0.1:5432/blog").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn postgres(url: impl AsRef<str>) -> Result<Database> {
+        Ok(Database::from_adapter(Arc::new(
+            postgres::PostgresAdapter::connect(url.as_ref()).await?,
+        )))
+    }
+
     /// An in-memory database for a specific environment, keeping the same
     /// shape as [`Database::file`].
+    ///
+    /// ```
+    /// # use iron::orm::Database;
+    /// let db = Database::in_memory();
+    /// ```
     pub fn in_memory() -> Database {
         Database::memory()
     }
 
     /// A handle over an application-supplied adapter.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use iron::orm::{Database, memory::MemoryAdapter};
+    /// let db = Database::with_adapter(Arc::new(MemoryAdapter::new()));
+    /// ```
     pub fn with_adapter(adapter: Arc<dyn Adapter>) -> Database {
         Database::from_adapter(adapter)
     }
 
     /// The adapter this handle writes through.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Database};
+    /// let db = Database::memory();
+    /// assert!(db.adapter().describe().starts_with("memory"));
+    /// ```
     pub fn adapter(&self) -> &dyn Adapter {
         self.adapter.as_ref()
     }
 
     /// Run pending migrations, returning the versions that were applied.
+    ///
+    /// ```
+    /// # use iron::orm::Database;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let applied = db.migrate(&[]).await?;
+    /// assert!(applied.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn migrate(&self, migrations: &[Migration]) -> Result<Vec<String>> {
         Migrator::new(migrations.to_vec()).run(self).await
     }
 
     /// Every table that exists.
+    ///
+    /// ```
+    /// # use iron::orm::Database;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let tables = Database::memory().tables().await?;
+    /// assert!(tables.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn tables(&self) -> Result<Vec<String>> {
         self.adapter.tables().await
     }
 
     /// Delete every row in a model's table (Rails' `delete_all`, and the basis
     /// of test fixtures).
+    ///
+    /// ```no_run
+    /// # use iron::orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let deleted = db.truncate::<Post>().await?;
+    /// assert_eq!(deleted, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn truncate<M: Model>(&self) -> Result<u64> {
         let _writing = self.writing().await;
         self.adapter()

@@ -41,6 +41,14 @@ use crate::params::Params;
 /// A form is a handful of fields; a body claiming thousands of parts is
 /// either broken or hostile, and the cap is what keeps a small body from
 /// turning into a large allocation of empty `Vec`s.
+///
+/// # Examples
+///
+/// ```
+/// use iron::multipart::MAX_PARTS;
+///
+/// assert_eq!(MAX_PARTS, 1024);
+/// ```
 pub const MAX_PARTS: usize = 1024;
 
 /// The longest boundary parameter RFC 2046 allows, in bytes.
@@ -50,6 +58,17 @@ pub const MAX_PARTS: usize = 1024;
 const MAX_BOUNDARY: usize = 70;
 
 /// One part of a multipart form: a text field or a file upload.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::multipart::MultipartForm;
+/// # let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+/// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+/// let part = &form.parts()[0];
+/// assert_eq!(part.name(), "title");
+/// assert_eq!(part.text(), "Hello");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
     name: String,
@@ -60,6 +79,15 @@ pub struct Part {
 
 impl Part {
     /// The field name, as the form wrote it (`post[title]`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"post[title]\"\r\n\r\nHello\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.parts()[0].name(), "post[title]");
+    /// ```
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -69,21 +97,60 @@ impl Part {
     /// An empty filename (`filename=""`), which a browser sends for a file
     /// input left alone, is reported as `Some("")`; [`is_file`](Part::is_file)
     /// is what decides whether this part is an upload.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"cover.png\"\r\n\r\nbytes\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.parts()[0].filename(), Some("cover.png"));
+    /// ```
     pub fn filename(&self) -> Option<&str> {
         self.filename.as_deref()
     }
 
     /// The part's own `Content-Type`, if it sent one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"cover.png\"\r\nContent-Type: image/png\r\n\r\nbytes\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.parts()[0].content_type(), Some("image/png"));
+    /// ```
     pub fn content_type(&self) -> Option<&str> {
         self.content_type.as_deref()
     }
 
     /// The raw bytes of the part.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"cover.png\"\r\n\r\nbytes\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.parts()[0].data(), b"bytes");
+    /// ```
     pub fn data(&self) -> &[u8] {
         &self.data
     }
 
     /// Whether this part is an upload: a filename was sent and is not empty.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let text = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+    /// # let file = b"--X\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"cover.png\"\r\n\r\nbytes\r\n--X--\r\n";
+    /// # let text = MultipartForm::parse("multipart/form-data; boundary=X", text).unwrap();
+    /// # let file = MultipartForm::parse("multipart/form-data; boundary=X", file).unwrap();
+    /// assert!(!text.parts()[0].is_file());
+    /// assert!(file.parts()[0].is_file());
+    /// ```
     pub fn is_file(&self) -> bool {
         self.filename
             .as_deref()
@@ -91,12 +158,31 @@ impl Part {
     }
 
     /// The part's bytes as text, replacing invalid UTF-8 rather than failing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.parts()[0].text(), "Hello");
+    /// ```
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.data).into_owned()
     }
 }
 
 /// A parsed `multipart/form-data` body.
+///
+/// # Examples
+///
+/// ```
+/// use iron::multipart::MultipartForm;
+///
+/// let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+/// let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+/// assert_eq!(form.text("title"), Some("Hello"));
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MultipartForm {
     parts: Vec<Part>,
@@ -108,6 +194,20 @@ impl MultipartForm {
     /// A request that is not multipart is a 400 rather than an empty form, so
     /// a controller that expects an upload cannot silently accept a
     /// url-encoded body.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    /// use iron::multipart::MultipartForm;
+    ///
+    /// let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+    /// let request = Request::post("/posts")
+    ///     .header("content-type", "multipart/form-data; boundary=X")
+    ///     .body(body.to_vec());
+    /// let form = MultipartForm::from_request(&request).unwrap();
+    /// assert_eq!(form.text("title"), Some("Hello"));
+    /// ```
     pub fn from_request(request: &Request) -> Result<MultipartForm> {
         let content_type = request.headers.get("content-type").ok_or_else(|| {
             Error::bad_request("expected a multipart/form-data request with a content type")
@@ -116,6 +216,16 @@ impl MultipartForm {
     }
 
     /// Parse a raw body given its `Content-Type` header value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::multipart::MultipartForm;
+    ///
+    /// let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+    /// let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.text("title"), Some("Hello"));
+    /// ```
     pub fn parse(content_type: &str, body: &[u8]) -> Result<MultipartForm> {
         let media_type = content_type
             .split(';')
@@ -189,16 +299,47 @@ impl MultipartForm {
     }
 
     /// Every part, in the order the form sent them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.parts().len(), 1);
+    /// assert_eq!(form.parts()[0].name(), "title");
+    /// ```
     pub fn parts(&self) -> &[Part] {
         &self.parts
     }
 
     /// Whether the form had no parts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::multipart::MultipartForm;
+    ///
+    /// assert!(MultipartForm::default().is_empty());
+    /// let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+    /// let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert!(!form.is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
     }
 
     /// The first non-file part named `name`, as text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.text("title"), Some("Hello"));
+    /// assert_eq!(form.text("missing"), None);
+    /// ```
     pub fn text(&self, name: &str) -> Option<&str> {
         self.parts
             .iter()
@@ -211,6 +352,17 @@ impl MultipartForm {
     /// A part with `filename=""` is not an upload, so an empty file input
     /// reads as `None` here — the same thing a browser sends when the user
     /// picked nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"cover.png\"\r\n\r\nbytes\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// let file = form.file("cover").unwrap();
+    /// assert_eq!(file.filename(), Some("cover.png"));
+    /// assert!(form.file("missing").is_none());
+    /// ```
     pub fn file(&self, name: &str) -> Option<&Part> {
         self.parts
             .iter()
@@ -218,6 +370,15 @@ impl MultipartForm {
     }
 
     /// Every upload, in form order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"cover.png\"\r\n\r\nbytes\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.files().count(), 1);
+    /// ```
     pub fn files(&self) -> impl Iterator<Item = &Part> {
         self.parts.iter().filter(|part| part.is_file())
     }
@@ -228,6 +389,15 @@ impl MultipartForm {
     /// File parts are left out: [`Params`] holds strings, and putting a
     /// filename where the field's text belongs would make an upload look like
     /// a value the controller could store.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::multipart::MultipartForm;
+    /// # let body = b"--X\r\nContent-Disposition: form-data; name=\"post[title]\"\r\n\r\nHello\r\n--X--\r\n";
+    /// # let form = MultipartForm::parse("multipart/form-data; boundary=X", body).unwrap();
+    /// assert_eq!(form.params().dig(&["post", "title"]), Some("Hello"));
+    /// ```
     pub fn params(&self) -> Params {
         Params::from_pairs(
             self.parts

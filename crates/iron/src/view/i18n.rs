@@ -53,6 +53,24 @@
 //!   value rather than an error; [`Translations::translate`] itself
 //!   returns an error that names the key and the locale. A template that
 //!   wants the error can call the module function from a controller.
+//!
+//! # Examples
+//!
+//! ```
+//! # use iron::view::i18n::Translations;
+//! let mut translations = Translations::new("en");
+//! translations
+//!     .load_str("en", r#"{"greeting": "Hello, %{name}"}"#)
+//!     .unwrap();
+//! let mut variables = serde_json::Map::new();
+//! variables.insert("name".to_string(), serde_json::json!("Grace"));
+//! assert_eq!(
+//!     translations
+//!         .translate(Some("en"), "greeting", None, &variables)
+//!         .unwrap(),
+//!     "Hello, Grace"
+//! );
+//! ```
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -73,6 +91,14 @@ use crate::error::{Error, Result};
 /// The enum is exhaustive: a new locale is a new variant, so a downstream
 /// `match` that lists every rule must add it. That is deliberate at 0.1 —
 /// the implemented set is part of the API, not an open-ended list.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::i18n::PluralRule;
+/// let rule = PluralRule::Russian;
+/// assert_eq!(rule, PluralRule::for_locale("ru"));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PluralRule {
     /// `one` for 1, `other` otherwise.
@@ -104,6 +130,15 @@ impl PluralRule {
     /// `en-US`, `en_US` and `en` all select [`PluralRule::English`].
     /// An unsupported language selects English, because there is no rule
     /// to apply and guessing one would be worse; that is documented.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::PluralRule;
+    /// assert_eq!(PluralRule::for_locale("en-US"), PluralRule::English);
+    /// // An unsupported language falls back to English rather than guessing.
+    /// assert_eq!(PluralRule::for_locale("de"), PluralRule::English);
+    /// ```
     pub fn for_locale(locale: &str) -> PluralRule {
         let language = locale
             .split(['-', '_'])
@@ -124,6 +159,16 @@ impl PluralRule {
     }
 
     /// The form key this rule selects for `count`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::PluralRule;
+    /// assert_eq!(PluralRule::English.form(1), "one");
+    /// assert_eq!(PluralRule::English.form(0), "other");
+    /// assert_eq!(PluralRule::Russian.form(21), "one");
+    /// assert_eq!(PluralRule::Arabic.form(2), "two");
+    /// ```
     pub fn form(self, count: i64) -> &'static str {
         let count = count.unsigned_abs();
         match self {
@@ -188,6 +233,14 @@ impl PluralRule {
 /// The messages are kept as the JSON tree the locale file declared, so a
 /// pluralised message stays an object of forms rather than a flattened
 /// set of keys.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::i18n::Translations;
+/// let translations = Translations::new("en");
+/// assert_eq!(translations.default_locale(), "en");
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Translations {
     default_locale: String,
@@ -202,6 +255,15 @@ impl Default for Translations {
 
 impl Translations {
     /// An empty set of translations whose fallback locale is `default`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// assert_eq!(Translations::new("fr").default_locale(), "fr");
+    /// // An empty locale is not a fallback anyone can use.
+    /// assert_eq!(Translations::new("").default_locale(), "en");
+    /// ```
     pub fn new(default_locale: impl Into<String>) -> Translations {
         let default_locale = default_locale.into();
         Translations {
@@ -215,16 +277,43 @@ impl Translations {
     }
 
     /// The locale a missing message falls back to.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// assert_eq!(Translations::new("fr").default_locale(), "fr");
+    /// ```
     pub fn default_locale(&self) -> &str {
         &self.default_locale
     }
 
     /// The locale tree, when the locale has been loaded.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// let mut translations = Translations::new("en");
+    /// translations.insert("en", "greeting", "Hello");
+    /// assert!(translations.locale("en").is_some());
+    /// assert!(translations.locale("fr").is_none());
+    /// ```
     pub fn locale(&self, locale: &str) -> Option<&Json> {
         self.locales.get(locale)
     }
 
     /// Every loaded locale, in sorted order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// let mut translations = Translations::new("en");
+    /// translations.insert("en", "greeting", "Hello");
+    /// translations.insert("fr", "greeting", "Bonjour");
+    /// assert_eq!(translations.locales().collect::<Vec<_>>(), ["en", "fr"]);
+    /// ```
     pub fn locales(&self) -> impl Iterator<Item = &str> {
         self.locales.keys().map(String::as_str)
     }
@@ -235,6 +324,17 @@ impl Translations {
     /// locale: `{"greeting": "Hello"}` for `en`, loaded as
     /// `load_file("en", "config/locales/en.json")`. A file that is not
     /// an object, or is not valid JSON, is a template error.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::i18n::Translations;
+    /// # fn main() -> iron::Result<()> {
+    /// let mut translations = Translations::new("en");
+    /// translations.load_file("fr", "config/locales/fr.json")?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn load_file(&mut self, locale: &str, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref();
         let source = std::fs::read_to_string(path).map_err(|error| {
@@ -258,6 +358,20 @@ impl Translations {
     /// can keep one file per area the way Rails keeps several locale
     /// files; a later file replaces a message it names and leaves the
     /// others alone.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// let mut translations = Translations::new("en");
+    /// translations.load_str("en", r#"{"greeting": "Hello"}"#).unwrap();
+    /// assert_eq!(
+    ///     translations
+    ///         .translate(Some("en"), "greeting", None, &serde_json::Map::new())
+    ///         .unwrap(),
+    ///     "Hello"
+    /// );
+    /// ```
     pub fn load_str(&mut self, locale: &str, source: &str) -> Result<()> {
         let tree: Json = serde_json::from_str(source)
             .map_err(|error| Error::template(format!("invalid locale JSON: {error}")))?;
@@ -284,6 +398,15 @@ impl Translations {
     /// This is the programmatic form of a locale file, used by tests and
     /// by an application that builds its own translations. A key whose
     /// parent is a string replaces that string with an object.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// let mut translations = Translations::new("en");
+    /// translations.insert("en", "posts.title", "Posts");
+    /// assert!(translations.locale("en").unwrap().get("posts").is_some());
+    /// ```
     pub fn insert(&mut self, locale: &str, key: &str, message: impl Into<Json>) {
         let tree = self
             .locales
@@ -303,6 +426,28 @@ impl Translations {
     /// `locale` is the default locale when `None`. A locale without the
     /// key falls back to the default locale; a key in neither is an
     /// error that names the key and the requested locale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// let mut translations = Translations::new("en");
+    /// translations
+    ///     .load_str(
+    ///         "en",
+    ///         r#"{"posts": {"count": {"one": "1 post", "other": "%{count} posts"}}}"#,
+    ///     )
+    ///     .unwrap();
+    /// assert_eq!(
+    ///     translations
+    ///         .translate(Some("en"), "posts.count", Some(3), &serde_json::Map::new())
+    ///         .unwrap(),
+    ///     "3 posts"
+    /// );
+    /// assert!(translations
+    ///     .translate(Some("en"), "posts.missing", None, &serde_json::Map::new())
+    ///     .is_err());
+    /// ```
     pub fn translate(
         &self,
         locale: Option<&str>,
@@ -319,6 +464,21 @@ impl Translations {
     /// then `default`; only when all three miss is the missing-translation
     /// error returned. `default` is a translation in its own right, so it
     /// interpolates `%{count}` and the variables like a locale message.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// let translations = Translations::new("en");
+    /// let empty = serde_json::Map::new();
+    /// // Both locales miss, so the per-call default is the message.
+    /// assert_eq!(
+    ///     translations
+    ///         .translate_in(Some("fr"), "missing", Some(0), &empty, Some("Rien"))
+    ///         .unwrap(),
+    ///     "Rien"
+    /// );
+    /// ```
     pub fn translate_in(
         &self,
         locale: Option<&str>,
@@ -375,6 +535,28 @@ impl Translations {
 /// template; a template calls the `t` helper, which has the same current
 /// locale. Calling it outside a render is an error rather than silently
 /// using a locale no render asked for.
+///
+/// # Examples
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use iron::view::i18n::{translate, with_context, Translations};
+/// let mut translations = Translations::new("en");
+/// translations.insert("en", "greeting", "Hello");
+/// let translations = Arc::new(translations);
+/// let greeting = with_context(translations, "en", || {
+///     translate("greeting", None, &serde_json::Map::new())
+/// })
+/// .unwrap();
+/// assert_eq!(greeting, "Hello");
+/// ```
+///
+/// Outside a render there is no locale, so the call is an error:
+///
+/// ```
+/// # use iron::view::i18n::translate;
+/// assert!(translate("greeting", None, &serde_json::Map::new()).is_err());
+/// ```
 pub fn translate(
     key: &str,
     count: Option<i64>,
@@ -388,6 +570,25 @@ pub fn translate(
 /// The `t` helper reaches this when a template passes a fourth or fifth
 /// argument. A locale that is `None` or empty uses the render's locale;
 /// `default` is tried after the render's default locale, as in Rails.
+///
+/// # Examples
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use iron::view::i18n::{translate_in, with_context, Translations};
+/// let translations = Arc::new(Translations::new("en"));
+/// let word = with_context(translations, "en", || {
+///     translate_in(
+///         "missing",
+///         None,
+///         &serde_json::Map::new(),
+///         Some("fr"),
+///         Some("Rien"),
+///     )
+/// })
+/// .unwrap();
+/// assert_eq!(word, "Rien");
+/// ```
 pub fn translate_in(
     key: &str,
     count: Option<i64>,
@@ -412,6 +613,17 @@ pub fn translate_in(
 /// failing a page; the helper keeps that behaviour so a typo is visible
 /// without turning every page into a 500. [`Translations::translate`]
 /// still returns the error, so a test can assert it.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::i18n::missing_marker;
+/// // Outside a render there is no locale to name.
+/// assert_eq!(
+///     missing_marker("posts.title"),
+///     "translation missing: posts.title"
+/// );
+/// ```
 pub fn missing_marker(key: &str) -> String {
     match current() {
         Some((_, locale)) => missing_marker_in(&locale, key),
@@ -421,6 +633,16 @@ pub fn missing_marker(key: &str) -> String {
 
 /// [`missing_marker`] for a locale named by the call rather than the
 /// render.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::i18n::missing_marker_in;
+/// assert_eq!(
+///     missing_marker_in("fr", "posts.title"),
+///     "translation missing: fr.posts.title"
+/// );
+/// ```
 pub fn missing_marker_in(locale: &str, key: &str) -> String {
     format!("translation missing: {locale}.{key}")
 }
@@ -441,6 +663,20 @@ fn current() -> Option<(Arc<Translations>, String)> {
 /// calls restore in order, so a partial rendered inside a page sees the
 /// page's locale and a failed render cannot leak its locale into the next
 /// one.
+///
+/// # Examples
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use iron::view::i18n::{translate, with_context, Translations};
+/// let translations = Arc::new(Translations::new("en"));
+/// let missing = with_context(translations, "en", || {
+///     translate("missing", None, &serde_json::Map::new()).is_err()
+/// });
+/// assert!(missing);
+/// // The context is gone after the call.
+/// assert!(translate("missing", None, &serde_json::Map::new()).is_err());
+/// ```
 pub fn with_context<R>(
     translations: Arc<Translations>,
     locale: impl Into<String>,

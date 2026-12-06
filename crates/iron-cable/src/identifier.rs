@@ -14,8 +14,12 @@ use crate::Error;
 
 /// A parsed subscription identifier.
 ///
-/// ```ignore
-/// let identifier = Identifier::parse(r#"{"channel":"ChatChannel","room":"42"}"#)?;
+/// # Examples
+///
+/// ```
+/// use iron_cable::Identifier;
+///
+/// let identifier = Identifier::parse(r#"{"channel":"ChatChannel","room":"42"}"#).unwrap();
 /// assert_eq!(identifier.channel, "ChatChannel");
 /// assert_eq!(identifier.params["room"], "42");
 /// ```
@@ -33,6 +37,15 @@ impl Identifier {
     /// A missing or non-string `channel`, or a value that is not a JSON
     /// object, is a bad request rather than a panic: a malformed frame from
     /// one client must not take the server down.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Identifier;
+    ///
+    /// let identifier = Identifier::parse(r#"{"channel":"ChatChannel","room":"42"}"#).unwrap();
+    /// assert_eq!(identifier.channel, "ChatChannel");
+    /// ```
     pub fn parse(raw: &str) -> Result<Identifier, Error> {
         let value: Json = serde_json::from_str(raw)
             .map_err(|error| Error::bad_request(format!("invalid identifier: {error}")))?;
@@ -58,6 +71,15 @@ impl Identifier {
     /// Keys are sorted by `BTreeMap`, so a client that spells the same
     /// object with its keys in another order still names the same
     /// subscription.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Identifier;
+    ///
+    /// let identifier = Identifier::parse(r#"{"room":"42","channel":"Chat"}"#).unwrap();
+    /// assert_eq!(identifier.to_json(), r#"{"channel":"Chat","room":"42"}"#);
+    /// ```
     pub fn to_json(&self) -> String {
         let mut object = JsonMap::new();
         object.insert("channel".to_string(), Json::String(self.channel.clone()));

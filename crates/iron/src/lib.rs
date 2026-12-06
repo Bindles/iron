@@ -50,22 +50,140 @@
 // through `dyn Model`, so the missing auto-trait bound is not a limitation here.
 #![allow(async_fn_in_trait)]
 
+/// The application container: configuration, database, views and routes.
+///
+/// ```
+/// # use iron::Application;
+/// let app = Application::new("blog");
+/// assert_eq!(app.name(), "blog");
+/// ```
 pub mod application;
+/// Configuration: environment, paths, cookies and request limits.
+///
+/// ```
+/// # use iron::Config;
+/// let config = Config::new("blog");
+/// assert_eq!(config.app_name, "blog");
+/// ```
 pub mod config;
+/// Controllers, actions, filters and response formats.
+///
+/// ```
+/// assert_eq!(iron::controller::Format::Html.as_str(), "HTML");
+/// ```
 pub mod controller;
+/// The error type every layer returns.
+///
+/// ```
+/// # use iron::{Error, Status};
+/// let error = Error::not_found("missing post");
+/// assert_eq!(error.status(), Status::NOT_FOUND);
+/// ```
 pub mod error;
+/// The flash: one request's message, carried to the next.
+///
+/// ```
+/// # use iron::flash::Flash;
+/// let mut flash = Flash::new();
+/// flash.notice("Saved");
+/// assert_eq!(flash.get("notice"), Some("Saved"));
+/// ```
 pub mod flash;
+/// The HTTP vocabulary: methods, statuses, headers, requests and responses.
+///
+/// ```
+/// # use iron::http::{Method, Request};
+/// let request = Request::get("/posts");
+/// assert_eq!(request.method, Method::Get);
+/// ```
 pub mod http;
+/// Rails-style inflection: plurals, underscores, camel case and table names.
+///
+/// ```
+/// assert_eq!(iron::inflect::pluralize("post"), "posts");
+/// ```
 pub mod inflect;
+/// Request logging in Rails' development format.
+///
+/// ```
+/// # use iron::{Config, logging::Logger};
+/// let logger = Logger::new(&Config::new("blog"));
+/// let _ = logger;
+/// ```
 pub mod logging;
+/// `multipart/form-data` parsing, including file parts.
+///
+/// ```
+/// # use iron::multipart::MultipartForm;
+/// let body = b"--x\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nHello\r\n--x--\r\n";
+/// let form = MultipartForm::parse("multipart/form-data; boundary=x", body).unwrap();
+/// assert_eq!(form.parts()[0].text(), "Hello");
+/// ```
 pub mod multipart;
+/// Models, queries, associations, migrations and the database adapters.
+///
+/// ```
+/// # #[tokio::main]
+/// # async fn main() -> iron::Result<()> {
+/// let db = iron::orm::Database::memory();
+/// assert!(db.tables().await?.is_empty());
+/// # Ok(())
+/// # }
+/// ```
 pub mod orm;
+/// Request parameters from a query string or a form body.
+///
+/// ```
+/// # use iron::Params;
+/// let mut params = Params::new();
+/// params.set("title", "Hello");
+/// assert_eq!(params.str("title"), Some("Hello"));
+/// ```
 pub mod params;
+/// The names an application normally imports.
+///
+/// ```
+/// use iron::prelude::*;
+/// let _app = Application::new("blog");
+/// ```
 pub mod prelude;
+/// The Rails-style routing DSL and its compiled route table.
+///
+/// ```
+/// # use iron::router::Router;
+/// let mut router = Router::new();
+/// router.redirect("/", "/posts");
+/// assert_eq!(router.routes().len(), 1);
+/// ```
 pub mod router;
+/// The HTTP edge: request/response translation, static files and error pages.
+///
+/// ```
+/// assert_eq!(iron::server::MAX_BODY_BYTES, 8 * 1024 * 1024);
+/// ```
 pub mod server;
+/// Signed session cookies and the store behind them.
+///
+/// ```
+/// # use iron::session::SessionStore;
+/// let store = SessionStore::new("_iron_blog_session", 86_400);
+/// let _ = store;
+/// ```
 pub mod session;
+/// UTC time, RFC 3339 formatting and HTTP dates.
+///
+/// ```
+/// let now = iron::time::now();
+/// assert!(now.to_unix() > 0);
+/// ```
 pub mod time;
+/// The ERB-style template engine, helpers, forms, assets and i18n.
+///
+/// ```
+/// # use iron::view::ViewEngine;
+/// let engine = ViewEngine::new("views", false);
+/// assert!(engine.root().ends_with("views"));
+/// ```
 pub mod view;
 
 pub use application::Application;

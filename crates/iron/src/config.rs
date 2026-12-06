@@ -10,6 +10,14 @@ use crate::server::MAX_BODY_BYTES;
 
 /// Which environment the application is running in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::config::Environment;
+/// let environment = Environment::parse("production");
+/// assert!(environment.is_production());
+/// ```
 pub enum Environment {
     /// The default: loud, forgiving, and with exceptions shown.
     #[default]
@@ -22,6 +30,14 @@ pub enum Environment {
 
 impl Environment {
     /// Read `IRON_ENV`/`RAILS_ENV`; anything unrecognised is development.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Environment;
+    /// assert_eq!(Environment::parse("prod"), Environment::Production);
+    /// assert_eq!(Environment::parse("anything else"), Environment::Development);
+    /// ```
     pub fn parse(value: &str) -> Environment {
         match value.trim().to_ascii_lowercase().as_str() {
             "production" | "prod" => Environment::Production,
@@ -31,6 +47,13 @@ impl Environment {
     }
 
     /// The lowercase name used in logs and `IRON_ENV`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Environment;
+    /// assert_eq!(Environment::Test.as_str(), "test");
+    /// ```
     pub fn as_str(self) -> &'static str {
         match self {
             Environment::Development => "development",
@@ -40,14 +63,36 @@ impl Environment {
     }
 
     /// Whether this is the development environment.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Environment;
+    /// assert!(Environment::Development.is_development());
+    /// assert!(!Environment::Production.is_development());
+    /// ```
     pub fn is_development(self) -> bool {
         self == Environment::Development
     }
     /// Whether this is the test environment.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Environment;
+    /// assert!(Environment::Test.is_test());
+    /// ```
     pub fn is_test(self) -> bool {
         self == Environment::Test
     }
     /// Whether this is the production environment.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Environment;
+    /// assert!(Environment::Production.is_production());
+    /// ```
     pub fn is_production(self) -> bool {
         self == Environment::Production
     }
@@ -61,6 +106,15 @@ impl std::fmt::Display for Environment {
 
 /// Everything the framework needs to know about how this app is configured.
 #[derive(Debug, Clone)]
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::config::Config;
+/// let config = Config::new("blog");
+/// assert_eq!(config.app_name, "blog");
+/// assert_eq!(config.server_port, 3000);
+/// ```
 pub struct Config {
     /// Application name, used in log lines, the session cookie and page titles.
     pub app_name: String,
@@ -121,6 +175,15 @@ pub struct Config {
 
 impl Config {
     /// Defaults for `app_name`, with the environment read from the process.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog");
+    /// assert_eq!(config.app_name, "blog");
+    /// assert!(config.max_body_bytes > 0);
+    /// ```
     pub fn new(app_name: impl Into<String>) -> Config {
         let app_name = app_name.into();
         let environment = Environment::parse(
@@ -159,6 +222,14 @@ impl Config {
     }
 
     /// Override the environment explicitly (used by tests and the CLI).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::{Config, Environment};
+    /// let config = Config::new("blog").with_environment(Environment::Test);
+    /// assert!(config.is_test());
+    /// ```
     pub fn with_environment(mut self, environment: Environment) -> Config {
         self.environment = environment;
         self.show_exceptions = !environment.is_production();
@@ -169,42 +240,100 @@ impl Config {
     }
 
     /// Force the `Secure` cookie flag on or off (useful behind a TLS proxy).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_secure_cookies(true);
+    /// assert!(config.secure_session_cookie);
+    /// ```
     pub fn with_secure_cookies(mut self, secure: bool) -> Config {
         self.secure_session_cookie = secure;
         self
     }
 
     /// Set the largest request body accepted, in bytes.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_max_body_bytes(1024);
+    /// assert_eq!(config.max_body_bytes, 1024);
+    /// ```
     pub fn with_max_body_bytes(mut self, bytes: usize) -> Config {
         self.max_body_bytes = bytes;
         self
     }
 
     /// Set the deadline for one request.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// # use std::time::Duration;
+    /// let config = Config::new("blog").with_request_timeout(Duration::from_millis(250));
+    /// assert_eq!(config.request_timeout, Duration::from_millis(250));
+    /// ```
     pub fn with_request_timeout(mut self, timeout: Duration) -> Config {
         self.request_timeout = timeout;
         self
     }
 
     /// Use `path` as the template root.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_views("app/views");
+    /// assert_eq!(config.views(), std::path::Path::new("app/views"));
+    /// ```
     pub fn with_views(mut self, path: impl Into<PathBuf>) -> Config {
         self.views_path = path.into();
         self
     }
 
     /// Use `path` as the static-file root.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_public("assets");
+    /// assert_eq!(config.public(), std::path::Path::new("assets"));
+    /// ```
     pub fn with_public(mut self, path: impl Into<PathBuf>) -> Config {
         self.public_path = path.into();
         self
     }
 
     /// Use `path` as the root for uploaded files.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_storage_path("var/storage");
+    /// assert_eq!(config.storage_path, std::path::Path::new("var/storage"));
+    /// ```
     pub fn with_storage_path(mut self, path: impl Into<PathBuf>) -> Config {
         self.storage_path = path.into();
         self
     }
 
     /// Use a JSON-file database.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_database("db/development.json");
+    /// assert!(config.database_path.is_some());
+    /// assert!(config.sqlite_path.is_none());
+    /// ```
     pub fn with_database(mut self, path: impl Into<PathBuf>) -> Config {
         self.database_path = Some(path.into());
         self.sqlite_path = None;
@@ -213,8 +342,13 @@ impl Config {
 
     /// Use a SQLite database; see [`crate::orm::sqlite`].
     ///
-    /// ```ignore
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::config::Config;
     /// let config = Config::new("blog").with_sqlite_database("db/development.sqlite3");
+    /// assert!(config.sqlite_path.is_some());
+    /// assert!(config.database_path.is_none());
     /// ```
     pub fn with_sqlite_database(mut self, path: impl Into<PathBuf>) -> Config {
         self.sqlite_path = Some(path.into());
@@ -223,6 +357,16 @@ impl Config {
     }
 
     /// Keep every row in memory; nothing is written to disk.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog")
+    ///     .with_database("db/development.json")
+    ///     .with_in_memory_database();
+    /// assert!(config.database_path.is_none());
+    /// ```
     pub fn with_in_memory_database(mut self) -> Config {
         self.database_path = None;
         self.sqlite_path = None;
@@ -230,12 +374,28 @@ impl Config {
     }
 
     /// Bind to `port` on the current host.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_port(4000);
+    /// assert_eq!(config.bind_address(), "127.0.0.1:4000");
+    /// ```
     pub fn with_port(mut self, port: u16) -> Config {
         self.server_port = port;
         self
     }
 
     /// Bind to `host:port`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_bind("0.0.0.0", 8080);
+    /// assert_eq!(config.bind_address(), "0.0.0.0:8080");
+    /// ```
     pub fn with_bind(mut self, host: impl Into<String>, port: u16) -> Config {
         self.server_host = host.into();
         self.server_port = port;
@@ -243,18 +403,42 @@ impl Config {
     }
 
     /// Disable CSRF protection (API-only apps, and tests that post raw JSON).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// assert!(!Config::new("blog").without_csrf().protect_from_forgery);
+    /// ```
     pub fn without_csrf(mut self) -> Config {
         self.protect_from_forgery = false;
         self
     }
 
     /// Use `layout` for controllers that do not choose one; `None` renders bare.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_layout(Some("admin"));
+    /// assert_eq!(config.default_layout.as_deref(), Some("admin"));
+    /// assert!(Config::new("blog").with_layout(None).default_layout.is_none());
+    /// ```
     pub fn with_layout(mut self, layout: Option<&str>) -> Config {
         self.default_layout = layout.map(|name| name.to_string());
         self
     }
 
     /// Read configuration from the environment, with `Config::new` defaults.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::from_env("blog");
+    /// println!("{}", config.bind_address());
+    /// ```
     pub fn from_env(app_name: impl Into<String>) -> Config {
         let mut config = Config::new(app_name);
         if let Ok(port) = std::env::var("PORT") {
@@ -291,36 +475,92 @@ impl Config {
     }
 
     /// Whether this configuration is production.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::{Config, Environment};
+    /// let config = Config::new("blog").with_environment(Environment::Production);
+    /// assert!(config.is_production());
+    /// ```
     pub fn is_production(&self) -> bool {
         self.environment.is_production()
     }
 
     /// Whether this configuration is development.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::{Config, Environment};
+    /// let config = Config::new("blog").with_environment(Environment::Development);
+    /// assert!(config.is_development());
+    /// ```
     pub fn is_development(&self) -> bool {
         self.environment.is_development()
     }
 
     /// Whether this configuration is test.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::{Config, Environment};
+    /// let config = Config::new("blog").with_environment(Environment::Test);
+    /// assert!(config.is_test());
+    /// ```
     pub fn is_test(&self) -> bool {
         self.environment.is_test()
     }
 
     /// The template root.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_views("views");
+    /// assert_eq!(config.views(), std::path::Path::new("views"));
+    /// ```
     pub fn views(&self) -> &Path {
         &self.views_path
     }
 
     /// The static-file root.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_public("public");
+    /// assert_eq!(config.public(), std::path::Path::new("public"));
+    /// ```
     pub fn public(&self) -> &Path {
         &self.public_path
     }
 
     /// The address the server binds to.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_bind("127.0.0.1", 3000);
+    /// assert_eq!(config.bind_address(), "127.0.0.1:3000");
+    /// ```
     pub fn bind_address(&self) -> String {
         format!("{}:{}", self.server_host, self.server_port)
     }
 
     /// `http://127.0.0.1:3000`, for log lines and tests.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_bind("0.0.0.0", 4000);
+    /// assert_eq!(config.default_url(), "http://127.0.0.1:4000");
+    /// ```
     pub fn default_url(&self) -> String {
         let host = if self.server_host == "0.0.0.0" {
             "127.0.0.1"
@@ -331,6 +571,15 @@ impl Config {
     }
 
     /// Should this parameter value be hidden in logs?
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog");
+    /// assert!(config.should_filter("password"));
+    /// assert!(!config.should_filter("title"));
+    /// ```
     pub fn should_filter(&self, key: &str) -> bool {
         self.filter_parameters.iter().any(|filter| {
             key.eq_ignore_ascii_case(filter)

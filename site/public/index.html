@@ -53,8 +53,8 @@
           <a class="btn btn-ghost" href="#doctrine">Read the doctrine</a>
         </div>
         <p class="hero-note">
-          766 tests across the framework, CLI, demo app and prover.
-          On tokio and axum. No hidden magic.
+          1,828 tests and doc examples across the framework, CLI, demo app
+          and prover. On tokio and axum. No hidden magic.
         </p>
       </div>
 
@@ -80,8 +80,8 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>766</strong><span>tests passing</span></div>
-      <div><strong>3</strong><span>database adapters</span></div>
+      <div><strong>1,828</strong><span>tests and doc examples</span></div>
+      <div><strong>4</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
     </section>
@@ -280,16 +280,17 @@
             </tbody>
           </table>
 
-          <h3 class="mt">One seam, three adapters</h3>
+          <h3 class="mt">One seam, four adapters</h3>
           <table class="layers">
             <thead><tr><th>Adapter</th><th>Backing</th><th>Use</th></tr></thead>
             <tbody>
               <tr><td><code>memory()</code></td><td>BTreeMaps</td><td>tests, getting started</td></tr>
               <tr><td><code>file(path)</code></td><td>one JSON document</td><td>development, atomic writes</td></tr>
               <tr><td><code>sqlite(path)</code></td><td>SQLite</td><td>real SQL; WAL when supported</td></tr>
+              <tr><td><code>postgres(url)</code></td><td>PostgreSQL</td><td>real SQL over the network; live contract test</td></tr>
             </tbody>
           </table>
-          <p class="arch-note">The same adapter-contract test runs against memory and SQLite and compares answers. Postgres is a task card, not a claim.</p>
+          <p class="arch-note">The same adapter-contract test runs against memory, the JSON file, SQLite and PostgreSQL and compares answers. The PostgreSQL run needs a live server and <code>IRON_POSTGRES_URL</code>.</p>
         </div>
       </div>
     </section>
@@ -347,7 +348,7 @@
         <p>A limitation discovered in production is a bug report. A limitation read in the README is a decision. This project prefers decisions.</p>
       </div>
       <div class="edges">
-        <div class="edge"><h3>Postgres and MySQL</h3><p>SQLite, JSON file and memory ship. <code>Adapter</code> is the seam and its contract is tested between two adapters; a Postgres adapter is not written.</p></div>
+        <div class="edge"><h3>MySQL</h3><p>PostgreSQL, SQLite, JSON file and memory ship. <code>Adapter</code> is the seam and its contract is tested on all four; MySQL is the remaining card.</p></div>
         <div class="edge"><h3>Layer 5, single host</h3><p>Mail, jobs, websockets and uploads are separate crates: no broker-backed cable and no built-in upload endpoint. STARTTLS and implicit TLS ship, signed URLs, direct uploads and attachments exist, and FileBus crosses OS processes on one host.</p></div>
         <div class="edge"><h3>Streaming uploads and brokers</h3><p>The request body is buffered with an 8 MiB cap. A streaming body and a broker-backed queue are different contracts, not a flag.</p></div>
         <div class="edge"><h3>MVCC and constraints</h3><p>Transactions are snapshots that serialise writers. Uniqueness and foreign keys are application-level. Column types and lengths are enforced.</p></div>
@@ -359,11 +360,11 @@
     <section class="section roadmap">
       <p class="kicker">09 — Roadmap</p>
       <div class="section-head">
-        <h2>One card left, and it is blocked.</h2>
+        <h2>One card left, and it needs a server.</h2>
         <p>A card has an owner, a file scope and acceptance tests. Nothing else is promised by version 0.1.0; the version is what the tests prove.</p>
       </div>
       <ol class="timeline">
-        <li><span>A6</span><div><h3>Postgres adapter</h3><p>Behind the existing <code>Adapter</code> contract, but it needs a live server to verify, and neither Docker nor Podman is installed here. Blocked by the environment, not designed away.</p></div></li>
+        <li><span>A6</span><div><h3>MySQL adapter</h3><p>PostgreSQL landed behind the existing <code>Adapter</code> contract and is proven against a live server. MySQL is the other half of the card: it needs its own driver and a server to verify.</p></div></li>
         <li><span>D1</span><div><h3>MVCC and database constraints</h3><p>A documented limit of the one-writer snapshot adapter, not a card: lifting it is a different storage engine.</p></div></li>
       </ol>
     </section>
@@ -371,7 +372,7 @@
     <section class="cta">
       <div>
         <h2>Read the code.<br>Argue with the doctrine.</h2>
-        <p>MIT licensed. 766 tests. A demo blog that runs on JSON, memory or SQLite. The list of what is missing is accurate, and it is in the README.</p>
+        <p>MIT licensed. 1,828 tests and doc examples. A demo blog that runs on JSON, memory, SQLite or PostgreSQL. The list of what is missing is accurate, and it is in the README.</p>
       </div>
       <div class="cta-actions">
         <a class="btn" href="/docs/readme">Read the README</a>

@@ -12,11 +12,61 @@
 //! A controller action renders `posts/index` by convention. [`ViewEngine`]
 //! resolves the name, parses the template once (in production) and hands it to
 //! the template engine, which fills in expressions, blocks and partials.
+//!
+//! # Examples
+//!
+//! ```
+//! # use iron::view::{assigns, ViewEngine};
+//! let engine = ViewEngine::new("views", false);
+//! let mut assigns = assigns();
+//! assigns.insert("title".to_string(), serde_json::json!("Posts"));
+//! assert_eq!(
+//!     engine.render_source("<h1><%= @title %></h1>", &assigns).unwrap(),
+//!     "<h1>Posts</h1>"
+//! );
+//! ```
 
+/// # Examples
+///
+/// ```
+/// # use iron::view::assets::{asset_path, with_root};
+/// let path = with_root(std::env::temp_dir(), || asset_path("app.css"));
+/// assert_eq!(path.as_deref(), Some("/app.css"));
+/// ```
 pub mod assets;
+/// # Examples
+///
+/// ```
+/// # use iron::view::engine::Template;
+/// let template = Template::parse("<p>Hello</p>", "inline").unwrap();
+/// assert_eq!(template.name(), "inline");
+/// ```
 pub mod engine;
+/// # Examples
+///
+/// ```
+/// # use iron::view::form::call_method;
+/// # use serde_json::json;
+/// // An ordinary value is not a form builder.
+/// assert!(call_method(&json!({}), "text_field", &[json!("title")])
+///     .unwrap()
+///     .is_none());
+/// ```
 pub mod form;
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::call;
+/// # use serde_json::json;
+/// assert_eq!(call("upcase", &[json!("rust")]).unwrap(), json!("RUST"));
+/// ```
 pub mod helpers;
+/// # Examples
+///
+/// ```
+/// # use iron::view::i18n::Translations;
+/// assert_eq!(Translations::new("en").default_locale(), "en");
+/// ```
 pub mod i18n;
 
 use std::collections::HashMap;
@@ -30,9 +80,27 @@ use engine::{Template, TemplateLoader};
 use i18n::Translations;
 
 /// The variables a template can see: `@post.title` reads `assigns["post"]["title"]`.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::Assigns;
+/// # use serde_json::json;
+/// let mut assigns = Assigns::new();
+/// assigns.insert("title".to_string(), json!("Posts"));
+/// assert_eq!(assigns["title"], json!("Posts"));
+/// ```
 pub type Assigns = JsonMap<String, Json>;
 
 /// Loads, caches and renders templates from a directory.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::ViewEngine;
+/// let engine = ViewEngine::new("app/views", false);
+/// assert_eq!(engine.root(), std::path::Path::new("app/views"));
+/// ```
 #[derive(Debug)]
 pub struct ViewEngine {
     root: PathBuf,
@@ -49,6 +117,14 @@ impl ViewEngine {
     /// When `eager` is true every rendered template is cached; in development
     /// templates are re-read from disk on each request so edits appear without
     /// a restart.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// let cached = ViewEngine::new("app/views", true);
+    /// assert_eq!(cached.cached_count(), 0);
+    /// ```
     pub fn new(root: impl Into<PathBuf>, eager: bool) -> ViewEngine {
         let root = root.into();
         // The conventional layout is a sibling: `views/` and `public/` sit
@@ -72,6 +148,16 @@ impl ViewEngine {
     }
 
     /// The template root this engine reads from.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// assert_eq!(
+    ///     ViewEngine::new("app/views", false).root(),
+    ///     std::path::Path::new("app/views")
+    /// );
+    /// ```
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -82,11 +168,28 @@ impl ViewEngine {
     /// `app/views` and `public` are laid out in Rails. A render sets it
     /// for [`crate::view::assets::asset_path`], so a helper sees the
     /// same directory in a page, a partial and a layout.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// // `app/views` and `app/public` sit side by side.
+    /// let engine = ViewEngine::new("app/views", false);
+    /// assert_eq!(engine.assets_root(), std::path::Path::new("app/public"));
+    /// ```
     pub fn assets_root(&self) -> &Path {
         &self.assets_root
     }
 
     /// Use `root` as the public directory for `asset_path`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// let engine = ViewEngine::new("app/views", false).with_assets_root("static");
+    /// assert_eq!(engine.assets_root(), std::path::Path::new("static"));
+    /// ```
     pub fn with_assets_root(mut self, root: impl Into<PathBuf>) -> ViewEngine {
         self.assets_root = root.into();
         self
@@ -97,11 +200,26 @@ impl ViewEngine {
     /// A fresh engine has an empty set whose default locale is `en`, so
     /// `t` reports the visible missing-translation marker until an
     /// application supplies its locale files.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// let engine = ViewEngine::new("views", false);
+    /// assert_eq!(engine.i18n().default_locale(), "en");
+    /// ```
     pub fn i18n(&self) -> &Translations {
         &self.i18n
     }
 
     /// The locale `t` uses during a render; `en` by default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// assert_eq!(ViewEngine::new("views", false).locale(), "en");
+    /// ```
     pub fn locale(&self) -> &str {
         &self.locale
     }
@@ -110,6 +228,17 @@ impl ViewEngine {
     ///
     /// Set a different current locale afterwards with
     /// [`with_locale`](ViewEngine::with_locale).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::i18n::Translations;
+    /// # use iron::view::ViewEngine;
+    /// let mut translations = Translations::new("fr");
+    /// translations.insert("fr", "greeting", "Bonjour");
+    /// let engine = ViewEngine::new("views", false).with_i18n(translations);
+    /// assert_eq!(engine.locale(), "fr");
+    /// ```
     pub fn with_i18n(mut self, translations: Translations) -> ViewEngine {
         self.locale = translations.default_locale().to_string();
         self.i18n = Arc::new(translations);
@@ -117,12 +246,32 @@ impl ViewEngine {
     }
 
     /// Use `locale` for `t` during this engine's renders.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// let engine = ViewEngine::new("views", false).with_locale("fr");
+    /// assert_eq!(engine.locale(), "fr");
+    /// ```
     pub fn with_locale(mut self, locale: impl Into<String>) -> ViewEngine {
         self.locale = locale.into();
         self
     }
 
     /// Render a template without a layout.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::{assigns, ViewEngine};
+    /// # fn main() -> iron::Result<()> {
+    /// let engine = ViewEngine::new("views", true);
+    /// let html = engine.render("posts/index", &assigns())?;
+    /// # let _ = html;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn render(&self, name: &str, assigns: &Assigns) -> Result<String> {
         self.with_render_context(|| {
             let template = self.load(name)?;
@@ -131,6 +280,18 @@ impl ViewEngine {
     }
 
     /// Render a template inside a layout, which receives the body as `yield`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::{assigns, ViewEngine};
+    /// # fn main() -> iron::Result<()> {
+    /// let engine = ViewEngine::new("views", true);
+    /// let html = engine.render_layout("posts/index", Some("application"), &assigns())?;
+    /// # let _ = html;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn render_layout(
         &self,
         name: &str,
@@ -159,6 +320,19 @@ impl ViewEngine {
     }
 
     /// Render an in-memory template. Used by tests and by error pages.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::{assigns, ViewEngine};
+    /// let mut assigns = assigns();
+    /// assigns.insert("title".to_string(), serde_json::json!("Posts"));
+    /// let engine = ViewEngine::new("views", false);
+    /// assert_eq!(
+    ///     engine.render_source("<h1><%= @title %></h1>", &assigns).unwrap(),
+    ///     "<h1>Posts</h1>"
+    /// );
+    /// ```
     pub fn render_source(&self, source: &str, assigns: &Assigns) -> Result<String> {
         self.with_render_context(|| {
             let template = Template::parse(source, "<inline>")?;
@@ -178,11 +352,31 @@ impl ViewEngine {
     }
 
     /// Does a template exist?
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::ViewEngine;
+    /// let engine = ViewEngine::new("views", false);
+    /// assert!(engine.exists("posts/index"));
+    /// assert!(!engine.exists("posts/missing"));
+    /// ```
     pub fn exists(&self, name: &str) -> bool {
         self.find_template(name).is_some()
     }
 
     /// The on-disk path iron would use for a template name.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::ViewEngine;
+    /// let engine = ViewEngine::new("views", false);
+    /// assert_eq!(
+    ///     engine.template_path("posts/index"),
+    ///     Some(std::path::PathBuf::from("views/posts/index.html.erb"))
+    /// );
+    /// ```
     pub fn template_path(&self, name: &str) -> Option<PathBuf> {
         self.find_template(name).map(|name| self.root.join(name))
     }
@@ -191,6 +385,17 @@ impl ViewEngine {
     ///
     /// Tries `name.html.erb`, `name.erb`, `name.html`, and the `_name` partial
     /// form when `name` is not already a partial.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::ViewEngine;
+    /// let engine = ViewEngine::new("views", false);
+    /// assert_eq!(
+    ///     engine.find_template("posts/index").as_deref(),
+    ///     Some("posts/index.html.erb")
+    /// );
+    /// ```
     pub fn find_template(&self, name: &str) -> Option<String> {
         candidates(name)
             .into_iter()
@@ -201,6 +406,18 @@ impl ViewEngine {
     ///
     /// This is what makes a typo in a template a boot error in production
     /// rather than a 500 on the page a user happens to visit.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::ViewEngine;
+    /// # fn main() -> iron::Result<()> {
+    /// let engine = ViewEngine::new("views", true);
+    /// let count = engine.preload()?;
+    /// # let _ = count;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn preload(&self) -> Result<usize> {
         assets::with_root(self.assets_root.clone(), || {
             let mut loaded = 0;
@@ -213,6 +430,18 @@ impl ViewEngine {
     }
 
     /// Every template file, named relative to the root without its extension.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::ViewEngine;
+    /// # fn main() -> iron::Result<()> {
+    /// let engine = ViewEngine::new("views", false);
+    /// let names = engine.list_templates()?;
+    /// assert!(names.contains(&"posts/index".to_string()));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn list_templates(&self) -> Result<Vec<String>> {
         let mut found = Vec::new();
         collect_templates(&self.root, &self.root, &mut found)?;
@@ -262,6 +491,15 @@ impl ViewEngine {
     }
 
     /// Drop cached templates (development reload, and tests).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// let engine = ViewEngine::new("views", true);
+    /// engine.clear_cache();
+    /// assert_eq!(engine.cached_count(), 0);
+    /// ```
     pub fn clear_cache(&self) {
         self.cache
             .lock()
@@ -270,6 +508,14 @@ impl ViewEngine {
     }
 
     /// How many compiled templates are cached.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// // Nothing has been rendered yet, so the cache is empty.
+    /// assert_eq!(ViewEngine::new("views", true).cached_count(), 0);
+    /// ```
     pub fn cached_count(&self) -> usize {
         self.cache
             .lock()
@@ -336,6 +582,13 @@ fn collect_templates(root: &Path, directory: &Path, found: &mut Vec<String>) -> 
 }
 
 /// Build an empty assign set.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::assigns;
+/// assert!(assigns().is_empty());
+/// ```
 pub fn assigns() -> Assigns {
     JsonMap::new()
 }

@@ -7,6 +7,19 @@
 //! The keys are the same keys a disk service would use, and they are
 //! checked the same way, so a test cannot pass with a key that would be a
 //! path traversal on disk.
+//!
+//! ```no_run
+//! use iron_storage::{Blob, MemoryService, Service};
+//!
+//! # #[tokio::main]
+//! # async fn main() -> iron_storage::Result<()> {
+//! let service = MemoryService::new();
+//! let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+//! service.upload(&blob, b"hello").await?;
+//! assert_eq!(service.download(&blob.key).await?, b"hello");
+//! # Ok(())
+//! # }
+//! ```
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -16,6 +29,21 @@ use crate::service::{not_found, validate_key};
 use crate::{Error, Result, Service};
 
 /// A service that keeps blobs in a map in this process.
+///
+/// # Examples
+///
+/// ```no_run
+/// use iron_storage::{Blob, MemoryService, Service};
+///
+/// # #[tokio::main]
+/// # async fn main() -> iron_storage::Result<()> {
+/// let service = MemoryService::new();
+/// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+/// service.upload(&blob, b"hello").await?;
+/// assert!(service.exists(&blob.key).await?);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct MemoryService {
     objects: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
@@ -23,6 +51,21 @@ pub struct MemoryService {
 
 impl MemoryService {
     /// An empty memory service.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use iron_storage::{Blob, MemoryService, Service};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_storage::Result<()> {
+    /// let service = MemoryService::new();
+    /// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+    /// service.upload(&blob, b"hello").await?;
+    /// assert_eq!(service.download(&blob.key).await?, b"hello");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn new() -> MemoryService {
         MemoryService::default()
     }

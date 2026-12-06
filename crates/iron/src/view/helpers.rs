@@ -65,6 +65,15 @@ use crate::time;
 /// form that writes needs the token; every other helper is reached through
 /// [`call`], so the engine has one path into the table and a helper added
 /// later works from both.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::call_with;
+/// # use serde_json::json;
+/// let opening = call_with("form_tag", &[json!("/posts")], Some("token")).unwrap();
+/// assert!(opening.as_str().unwrap().contains("authenticity_token"));
+/// ```
 pub fn call_with(name: &str, arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
     match name {
         "button_to" => button_to(arguments, csrf_token),
@@ -74,6 +83,15 @@ pub fn call_with(name: &str, arguments: &[Json], csrf_token: Option<&str>) -> Op
 }
 
 /// Call the blockless helper `name`, or `None` when no helper has that name.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::call;
+/// # use serde_json::json;
+/// assert_eq!(call("upcase", &[json!("rust")]).unwrap(), json!("RUST"));
+/// assert!(call("no_such_helper", &[]).is_none());
+/// ```
 pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
     let first = arguments.first();
     let text = |value: &Json| display(value);
@@ -219,6 +237,17 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
 ///
 /// The argument is coerced the way a template author would expect: `truncate: 6`
 /// passes the number 6, `truncate: "6"` passes the string.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::filter;
+/// # use serde_json::json;
+/// assert_eq!(
+///     filter("truncate", json!("abcdefghij"), Some("6")).unwrap(),
+///     json!("abc...")
+/// );
+/// ```
 pub fn filter(name: &str, value: Json, argument: Option<&str>) -> Option<Json> {
     let mut arguments = vec![value];
     if let Some(argument) = argument {
@@ -265,6 +294,22 @@ pub fn filter(name: &str, value: Json, argument: Option<&str>) -> Option<Json> {
 /// anyway.
 ///
 /// Returns `None` when there is no action to submit to.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::button_to;
+/// # use serde_json::json;
+/// let html = button_to(
+///     &[json!("Delete"), json!("/posts/1"), json!("delete")],
+///     Some("token"),
+/// )
+/// .unwrap();
+/// assert!(html
+///     .as_str()
+///     .unwrap()
+///     .contains("name=\"_method\" value=\"delete\""));
+/// ```
 pub fn button_to(arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
     let label = arguments.first().map(display).unwrap_or_default();
     let action = arguments.get(1).map(display).unwrap_or_default();
@@ -324,6 +369,22 @@ pub fn button_to(arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
 /// the engine reports against the expression that made the call, and also
 /// without a method it understands: an unknown method would be tunnelled
 /// into `update`, so a typo is reported rather than silently writing.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::form_tag;
+/// # use serde_json::json;
+/// let html = form_tag(
+///     &[json!("/posts"), json!("patch"), json!("stack")],
+///     Some("token"),
+/// )
+/// .unwrap();
+/// assert!(html
+///     .as_str()
+///     .unwrap()
+///     .starts_with("<form method=\"post\" action=\"/posts\""));
+/// ```
 pub fn form_tag(arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
     let action = arguments.first().map(display).unwrap_or_default();
     if action.trim().is_empty() {
@@ -370,6 +431,14 @@ pub fn form_tag(arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
 }
 
 /// `</form>`, closing a form that [`form_tag`] opened.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::form_end;
+/// # use serde_json::json;
+/// assert_eq!(form_end(), json!("</form>"));
+/// ```
 pub fn form_end() -> Json {
     Json::String("</form>".to_string())
 }
@@ -379,6 +448,17 @@ pub fn form_end() -> Json {
 /// The name is Rails' bracket form, `post[title]`, which `Params` nests into
 /// `params[:post][:title]`, and the id is `post_title`, which
 /// [`label`] points at. The fourth argument is a placeholder.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::text_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     text_field(&[json!("post"), json!("title"), json!("Hello")]).unwrap(),
+///     json!("<input type=\"text\" name=\"post[title]\" id=\"post_title\" value=\"Hello\">")
+/// );
+/// ```
 pub fn text_field(arguments: &[Json]) -> Option<Json> {
     let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
     let value = arguments.get(2).map(display).unwrap_or_default();
@@ -403,6 +483,18 @@ pub fn text_field(arguments: &[Json]) -> Option<Json> {
 /// text: a body containing `</textarea>` must not end the element early. The
 /// fourth argument is a placeholder and the fifth the number of rows, ten by
 /// default.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::text_area;
+/// # use serde_json::json;
+/// assert_eq!(
+///     text_area(&[json!("post"), json!("body"), json!("Hello"), json!("Write"), json!(4)])
+///         .unwrap(),
+///     json!("<textarea name=\"post[body]\" id=\"post_body\" rows=\"4\" placeholder=\"Write\">Hello</textarea>")
+/// );
+/// ```
 pub fn text_area(arguments: &[Json]) -> Option<Json> {
     let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
     let value = arguments.get(2).map(display).unwrap_or_default();
@@ -428,6 +520,17 @@ pub fn text_area(arguments: &[Json]) -> Option<Json> {
 }
 
 /// `<%- hidden_field("post", "id", @post.id) %>` — a hidden input.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::hidden_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     hidden_field(&[json!("post"), json!("id"), json!(7)]).unwrap(),
+///     json!("<input type=\"hidden\" name=\"post[id]\" id=\"post_id\" value=\"7\">")
+/// );
+/// ```
 pub fn hidden_field(arguments: &[Json]) -> Option<Json> {
     let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
     let value = arguments.get(2).map(display).unwrap_or_default();
@@ -442,6 +545,17 @@ pub fn hidden_field(arguments: &[Json]) -> Option<Json> {
 
 /// `<%- label("post", "title", "Title") %>` — a field's label, whose `for`
 /// points at the input's id.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::label;
+/// # use serde_json::json;
+/// assert_eq!(
+///     label(&[json!("post"), json!("title"), json!("Title")]).unwrap(),
+///     json!("<label for=\"post_title\">Title</label>")
+/// );
+/// ```
 pub fn label(arguments: &[Json]) -> Option<Json> {
     let (_, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
     let text = arguments.get(2).map(display).unwrap_or_default();
@@ -460,6 +574,15 @@ pub fn label(arguments: &[Json]) -> Option<Json> {
 /// would say *false* with the box checked. Without the companion an unchecked
 /// box is simply absent, which `bool` already reads as false — the same
 /// answer Rails reaches by another route.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::check_box;
+/// # use serde_json::json;
+/// let checked = check_box(&[json!("post"), json!("published"), json!(true)]).unwrap();
+/// assert!(checked.as_str().unwrap().ends_with("value=\"1\" checked>"));
+/// ```
 pub fn check_box(arguments: &[Json]) -> Option<Json> {
     let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
     let checked = arguments.get(2).map(truthy).unwrap_or(false);
@@ -480,6 +603,18 @@ pub fn check_box(arguments: &[Json]) -> Option<Json> {
 /// object with `value` and `label` keys. The fourth argument is the selected
 /// value, compared as the text the option would submit; without it nothing is
 /// selected.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::select;
+/// # use serde_json::json;
+/// let options = json!([["draft", "Draft"], ["published", "Published"]]);
+/// let html = select(&[json!("post"), json!("status"), options, json!("published")]).unwrap();
+/// assert!(html.as_str().unwrap().contains(
+///     "<option value=\"published\" selected>Published</option>"
+/// ));
+/// ```
 pub fn select(arguments: &[Json]) -> Option<Json> {
     let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
     let options = arguments.get(2)?.as_array()?;
@@ -534,6 +669,17 @@ pub(crate) fn render_options(options: &[Json], selected: &str) -> String {
 /// The second argument is a class, so a template can reuse the stylesheet's
 /// button style without writing the element by hand. Returns `None` without a
 /// label.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::submit;
+/// # use serde_json::json;
+/// assert_eq!(
+///     submit(&[json!("Save post"), json!("button")]).unwrap(),
+///     json!("<button type=\"submit\" class=\"button\">Save post</button>")
+/// );
+/// ```
 pub fn submit(arguments: &[Json]) -> Option<Json> {
     let label = arguments.first().map(display).unwrap_or_default();
     if label.trim().is_empty() {
@@ -559,6 +705,21 @@ pub fn submit(arguments: &[Json]) -> Option<Json> {
 /// of the unit the way Rails prints it. A value that is not a number is
 /// returned unchanged rather than raising: a page must not fail over a
 /// formatting detail.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::number_to_currency;
+/// # use serde_json::json;
+/// assert_eq!(
+///     number_to_currency(&[json!(1234.5)]),
+///     "$1,234.50"
+/// );
+/// assert_eq!(
+///     number_to_currency(&[json!(1234.5), json!("€")]),
+///     "€1,234.50"
+/// );
+/// ```
 pub fn number_to_currency(arguments: &[Json]) -> String {
     let raw = arguments.first().map(display).unwrap_or_default();
     let unit = arguments
@@ -590,12 +751,35 @@ enum IncludeTag {
 /// `/<name>` in development. An invalid name is `None`, so the template
 /// reports an unknown helper rather than an `<img src="../">` that names the
 /// wrong thing.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::assets::with_root;
+/// # use iron::view::helpers::asset_path;
+/// # use serde_json::json;
+/// // With nothing compiled, the development path is used.
+/// let path = with_root(std::env::temp_dir(), || asset_path(&[json!("app.css")]));
+/// assert_eq!(path.unwrap(), json!("/app.css"));
+/// ```
 pub fn asset_path(arguments: &[Json]) -> Option<Json> {
     let name = arguments.first().map(display)?;
     super::assets::asset_path(&name).map(Json::String)
 }
 
 /// `<%= javascript_include_tag("app.js") %>` — a script tag for an asset.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::assets::with_root;
+/// # use iron::view::helpers::javascript_include_tag;
+/// # use serde_json::json;
+/// let tag = with_root(std::env::temp_dir(), || {
+///     javascript_include_tag(&[json!("app.js")])
+/// });
+/// assert_eq!(tag.unwrap(), json!("<script src=\"/app.js\"></script>"));
+/// ```
 pub fn javascript_include_tag(arguments: &[Json]) -> Option<Json> {
     include_tag(arguments, IncludeTag::Script)
 }
@@ -605,6 +789,21 @@ pub fn javascript_include_tag(arguments: &[Json]) -> Option<Json> {
 /// Rails' name is `stylesheet_link_tag`; `stylesheet_include_tag` reaches
 /// the same helper, because the card that asked for this helper used that
 /// spelling.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::assets::with_root;
+/// # use iron::view::helpers::stylesheet_link_tag;
+/// # use serde_json::json;
+/// let tag = with_root(std::env::temp_dir(), || {
+///     stylesheet_link_tag(&[json!("app.css")])
+/// });
+/// assert_eq!(
+///     tag.unwrap(),
+///     json!("<link rel=\"stylesheet\" href=\"/app.css\">")
+/// );
+/// ```
 pub fn stylesheet_link_tag(arguments: &[Json]) -> Option<Json> {
     include_tag(arguments, IncludeTag::Stylesheet)
 }
@@ -682,6 +881,14 @@ fn escaped(value: &str) -> String {
 }
 
 /// Append a path segment: `join_path(urls.posts, @post.id)` → `/posts/1`.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::join_path;
+/// assert_eq!(join_path("/posts/", "/1"), "/posts/1");
+/// assert_eq!(join_path("/posts", ""), "/posts");
+/// ```
 pub fn join_path(base: &str, segment: &str) -> String {
     let base = base.trim_end_matches('/');
     let segment = segment.trim_start_matches('/');
@@ -693,6 +900,14 @@ pub fn join_path(base: &str, segment: &str) -> String {
 }
 
 /// Group digits: `1234567` → `1,234,567`.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::with_delimiter;
+/// assert_eq!(with_delimiter("1234567", ','), "1,234,567");
+/// assert_eq!(with_delimiter("-1000.50", ','), "-1,000.50");
+/// ```
 pub fn with_delimiter(value: &str, delimiter: char) -> String {
     let (integer, fraction) = match value.split_once('.') {
         Some((integer, fraction)) => (integer, Some(fraction)),
@@ -702,7 +917,7 @@ pub fn with_delimiter(value: &str, delimiter: char) -> String {
     let digits: Vec<char> = integer.trim_start_matches('-').chars().collect();
     let mut grouped = String::new();
     for (index, digit) in digits.iter().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
             grouped.push(delimiter);
         }
         grouped.push(*digit);

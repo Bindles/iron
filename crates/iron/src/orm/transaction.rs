@@ -7,7 +7,7 @@
 use futures_util::FutureExt;
 use serde_json::{Map as JsonMap, Value as Json};
 
-use super::adapter::{Query, TableSchema};
+use super::adapter::{Index, Query, TableSchema};
 use super::Database;
 use crate::error::{Error, Result};
 
@@ -15,13 +15,22 @@ impl Database {
     /// Run `work` as one transaction: either every write in it survives, or
     /// none of them do.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use iron::orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// # let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
     /// db.transaction(|db| async move {
     ///     post.save(&db).await?;
-    ///     comment.save(&db).await?;
     ///     Ok(())
     /// })
     /// .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// This is a snapshot transaction, and the limitation is worth stating
@@ -93,19 +102,25 @@ impl Database {
         }
     }
 
-    /// Every table, schema and row. The snapshot [`Database::transaction`]
-    /// restores.
+    /// Every table, schema, row and index. The snapshot
+    /// [`Database::transaction`] restores.
+    ///
+    /// Indexes are part of the snapshot because rebuilding a table drops
+    /// them: a rollback that forgot them would leave a `UNIQUE` constraint
+    /// unenforced after a failed transaction.
     async fn snapshot(&self) -> Result<Json> {
         let adapter = self.adapter();
         let mut tables = JsonMap::new();
         for table in adapter.tables().await? {
             let schema = adapter.schema(&table).await?;
             let rows = adapter.select(&table, &Query::new()).await?;
+            let indexes = adapter.indexes(&table).await?;
             tables.insert(
                 table,
                 serde_json::json!({
                     "schema": schema,
                     "rows": rows,
+                    "indexes": indexes,
                 }),
             );
         }
@@ -142,14 +157,24 @@ impl Database {
 
             // Rebuild the table from its schema, so a migration that ran
             // inside the transaction is undone as well as its rows.
-            if let Some(schema) = entry
+            let schema = entry
                 .get("schema")
                 .and_then(|value| serde_json::from_value::<TableSchema>(value.clone()).ok())
-            {
-                adapter.drop_table(table).await?;
-                adapter.ensure_table(&schema).await?;
-            }
+                .ok_or_else(|| Error::database(format!("snapshot for `{table}` has no schema")))?;
+            adapter.drop_table(table).await?;
+            adapter.ensure_table(&schema).await?;
             adapter.restore_rows(table, rows).await?;
+
+            // Rebuilding the table dropped its indexes; put them back after
+            // the rows so a unique index sees the complete, valid table.
+            if let Some(indexes) = entry
+                .get("indexes")
+                .and_then(|value| serde_json::from_value::<Vec<Index>>(value.clone()).ok())
+            {
+                for index in indexes {
+                    adapter.create_index(table, &index).await?;
+                }
+            }
         }
         Ok(())
     }

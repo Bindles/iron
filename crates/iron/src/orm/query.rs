@@ -10,6 +10,10 @@
 //!     .await?;
 //! ```
 //!
+//! This module example is `ignore`d because it is a fragment: `Post` and `db`
+//! are the application's. [`QueryBuilder`]'s methods carry the compiled
+//! examples.
+//!
 //! Every method takes `self` and returns `Self`, so a query is built up in one
 //! expression and executed by `all`/`first`/`count`/`exists`/`delete_all`.
 
@@ -23,6 +27,17 @@ use super::Model;
 use crate::error::{Error, Result};
 
 /// A lazily-built query for one model.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+/// # struct Post { id: Option<i64>, title: String }
+/// # fn main() {
+/// let db = Database::memory();
+/// let builder: QueryBuilder<Post> = Post::query(&db);
+/// # assert!(builder.query().is_unrestricted());
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct QueryBuilder<M: Model> {
     db: super::Database,
@@ -50,6 +65,17 @@ impl<M: Model> Clone for QueryBuilder<M> {
 
 impl<M: Model> QueryBuilder<M> {
     /// An unrestricted query for `M` against `db`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = QueryBuilder::<Post>::new(db).where_eq("title", "Hello");
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn new(db: super::Database) -> QueryBuilder<M> {
         QueryBuilder {
             db,
@@ -61,6 +87,17 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// The underlying query, for inspection in tests.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let builder = Post::query(&db).where_eq("title", "Hello");
+    /// assert_eq!(builder.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn query(&self) -> &Query {
         &self.query
     }
@@ -71,41 +108,129 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// `where(column = value)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, published: bool }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_eq("published", true);
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_eq(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Eq, value.into())
     }
 
     /// `where(column != value)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_not("title", "Draft");
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_not(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::NotEq, value.into())
     }
 
     /// `where(column > value)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_gt("views", 10);
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_gt(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Gt, value.into())
     }
 
     /// `where(column >= value)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_gte("views", 10);
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_gte(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Gte, value.into())
     }
 
     /// `where(column < value)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_lt("views", 10);
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_lt(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Lt, value.into())
     }
 
     /// `where(column <= value)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_lte("views", 10);
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_lte(self, column: &str, value: impl Into<Json>) -> Self {
         self.push(column, WhereOp::Lte, value.into())
     }
 
     /// `%` is a wildcard: `where_like("title", "%rust%")`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_like("title", "%rust%");
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_like(self, column: &str, pattern: &str) -> Self {
         self.push(column, WhereOp::Like, Json::String(pattern.to_string()))
     }
 
     /// `where(column IN values)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_in("id", [1, 2, 3]);
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_in<I>(self, column: &str, values: I) -> Self
     where
         I: IntoIterator,
@@ -116,6 +241,17 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// `where(column NOT IN values)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_not_in("id", [1, 2]);
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_not_in<I>(self, column: &str, values: I) -> Self
     where
         I: IntoIterator,
@@ -126,11 +262,33 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// `where(column IS NULL)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, body: Option<String> }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_null("body");
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_null(self, column: &str) -> Self {
         self.push(column, WhereOp::IsNull, Json::Null)
     }
 
     /// `where(column IS NOT NULL)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, body: Option<String> }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).where_not_null("body");
+    /// # assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
     pub fn where_not_null(self, column: &str) -> Self {
         self.push(column, WhereOp::IsNotNull, Json::Null)
     }
@@ -145,6 +303,20 @@ impl<M: Model> QueryBuilder<M> {
     ///
     /// An empty side matches everything, so `.or(...)` on an unrestricted
     /// query is that query — the OR has a group with no conditions.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .where_eq("title", "Hello")
+    ///     .or(Post::query(&db).where_gt("views", 10))?;
+    /// # assert_eq!(query.query().or_groups.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn or(mut self, other: QueryBuilder<M>) -> Result<Self> {
         // Both sides have to stand on the same joins: `(a OR b) AND join` is
         // only the union when the join holds for both sides, so a query with
@@ -172,6 +344,19 @@ impl<M: Model> QueryBuilder<M> {
     /// A joined query can be read (`all`, `first`, `count`, aggregates) but
     /// not bulk-written: `delete_all` and `update_all` report that a join is
     /// not a target.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Comment { id: Option<i64>, post_id: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).joins::<Comment>("id", "post_id");
+    /// # assert_eq!(query.query().joins.len(), 1);
+    /// # }
+    /// ```
     pub fn joins<Other: Model>(mut self, left: &str, right: &str) -> Self {
         self.query
             .joins
@@ -180,6 +365,17 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// Append an `ORDER BY` term.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).order("views", Direction::Desc);
+    /// # assert_eq!(query.query().orders.len(), 1);
+    /// # }
+    /// ```
     pub fn order(self, column: &str, direction: Direction) -> Self {
         let mut builder = self;
         builder.query.orders.push(Order {
@@ -190,11 +386,33 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// Append an ascending `ORDER BY` term.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).order_asc("title").order_asc("id");
+    /// assert_eq!(query.query().orders.len(), 2);
+    /// # }
+    /// ```
     pub fn order_asc(self, column: &str) -> Self {
         self.order(column, Direction::Asc)
     }
 
     /// Append a descending `ORDER BY` term.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).order_desc("views");
+    /// # assert_eq!(query.query().orders.len(), 1);
+    /// # }
+    /// ```
     pub fn order_desc(self, column: &str) -> Self {
         self.order(column, Direction::Desc)
     }
@@ -203,6 +421,19 @@ impl<M: Model> QueryBuilder<M> {
     ///
     /// `order_*` appends, as Rails does; `reorder` is how the order a caller
     /// already set — or the `id` order `all` falls back to — is thrown away.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .order_asc("id")
+    ///     .reorder("views", Direction::Desc);
+    /// assert_eq!(query.query().orders.len(), 1);
+    /// # }
+    /// ```
     pub fn reorder(mut self, column: &str, direction: Direction) -> Self {
         self.query.orders.clear();
         self.query.orders.push(Order {
@@ -213,28 +444,83 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// Replace the order with one ascending column.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).order_desc("id").reorder_asc("title");
+    /// assert_eq!(query.query().orders.len(), 1);
+    /// # }
+    /// ```
     pub fn reorder_asc(self, column: &str) -> Self {
         self.reorder(column, Direction::Asc)
     }
 
     /// Replace the order with one descending column.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).reorder_desc("views");
+    /// # assert_eq!(query.query().orders.len(), 1);
+    /// # }
+    /// ```
     pub fn reorder_desc(self, column: &str) -> Self {
         self.reorder(column, Direction::Desc)
     }
 
     /// Return at most `limit` rows.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).limit(20);
+    /// assert_eq!(query.query().limit, Some(20));
+    /// # }
+    /// ```
     pub fn limit(mut self, limit: u32) -> Self {
         self.query.limit = Some(limit);
         self
     }
 
     /// Skip `offset` rows before returning any.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).limit(20).offset(40);
+    /// assert_eq!(query.query().offset, Some(40));
+    /// # }
+    /// ```
     pub fn offset(mut self, offset: u32) -> Self {
         self.query.offset = Some(offset);
         self
     }
 
     /// Page `page` (1-based) of `per_page` rows.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let second = Post::query(&db).page(2, 25);
+    /// assert_eq!(second.query().offset, Some(25));
+    /// # }
+    /// ```
     pub fn page(mut self, page: u32, per_page: u32) -> Self {
         let page = page.max(1);
         self.query.limit = Some(per_page);
@@ -245,6 +531,18 @@ impl<M: Model> QueryBuilder<M> {
     // ----- execution ------------------------------------------------------
 
     /// Run the query.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let posts = Post::query(&db).order_desc("views").all().await?;
+    /// # assert!(posts.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn all(mut self) -> Result<Vec<M>> {
         if self.query.orders.is_empty() {
             // Rails orders by primary key when no order is given, which makes
@@ -265,6 +563,18 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// The first row, or `None`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let first = Post::query(&db).first().await?;
+    /// # assert!(first.is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn first(mut self) -> Result<Option<M>> {
         if self.query.orders.is_empty() {
             self.query.orders.push(Order {
@@ -285,6 +595,18 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// The last row, or `None`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let last = Post::query(&db).last().await?;
+    /// # assert!(last.is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn last(mut self) -> Result<Option<M>> {
         if self.query.orders.is_empty() {
             self.query.orders.push(Order {
@@ -305,6 +627,20 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// The single matching row, erroring when there is none.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let found = Post::query(&db).where_eq("title", "Hello").one().await?;
+    /// assert_eq!(found.title, "Hello");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn one(self) -> Result<M> {
         self.first()
             .await?
@@ -316,6 +652,18 @@ impl<M: Model> QueryBuilder<M> {
     /// This is Rails' `find_by`, which is `where(...).take`: an order already
     /// on the builder decides which match is first, and `id` decides when
     /// there is none.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let found = Post::query(&db).find_by("title", "Hello").await?;
+    /// # assert!(found.is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn find_by(self, column: &str, value: impl Into<Json>) -> Result<Option<M>> {
         self.where_eq(column, value).first().await
     }
@@ -331,6 +679,24 @@ impl<M: Model> QueryBuilder<M> {
     /// Two concurrent callers can both miss and both insert: there is no
     /// unique constraint here, so the race is named rather than hidden. Add an
     /// index (or a database-level uniqueness rule) when the row must be unique.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let post = Post::query(&db)
+    ///     .find_or_create_by("title", "Hello", || Post {
+    ///         id: None,
+    ///         title: String::new(),
+    ///         views: 0,
+    ///     })
+    ///     .await?;
+    /// assert_eq!(post.title, "Hello");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn find_or_create_by(
         self,
         column: &str,
@@ -361,16 +727,53 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// How many rows match, without loading them.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, published: bool }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let published = Post::query(&db).where_eq("published", true).count().await?;
+    /// # assert_eq!(published, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn count(self) -> Result<u64> {
         self.db.adapter().count(&M::table_name(), &self.query).await
     }
 
     /// Whether at least one row matches.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let any = Post::query(&db).where_eq("title", "Hello").exists().await?;
+    /// # assert!(!any);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn exists(self) -> Result<bool> {
         Ok(self.count().await? > 0)
     }
 
     /// `SELECT COUNT(*)` for a page of results, in one call.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let (total, page) = Post::query(&db).page(1, 20).count_and_all().await?;
+    /// # assert_eq!(total, 0);
+    /// # assert!(page.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn count_and_all(self) -> Result<(u64, Vec<M>)> {
         let total = self.clone().count().await?;
         let rows = self.all().await?;
@@ -399,6 +802,18 @@ impl<M: Model> QueryBuilder<M> {
     /// The adapter has no projection, so this reads whole rows and keeps one
     /// value from each: O(rows) values, and O(rows) full rows over the
     /// adapter boundary.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let titles = Post::query(&db).order_asc("title").pluck("title").await?;
+    /// # assert!(titles.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn pluck(self, column: &str) -> Result<Vec<Json>> {
         require_column::<M>(column)?;
         let rows = self.rows().await?;
@@ -415,6 +830,18 @@ impl<M: Model> QueryBuilder<M> {
     /// `SUM` skips it, integer values stay integers unless they overflow,
     /// and a non-numeric value is an error rather than a quietly wrong
     /// total.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let total = Post::query(&db).sum("views").await?;
+    /// assert_eq!(total, json!(0));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn sum(self, column: &str) -> Result<Json> {
         require_column::<M>(column)?;
         let rows = self.rows().await?;
@@ -426,6 +853,18 @@ impl<M: Model> QueryBuilder<M> {
     /// O(rows), and computed in `f64` for the same reason `sum` is computed
     /// here: there is no `AVG` to defer to. A sum beyond 2^53 loses
     /// precision, which a decimal type or SQL's `AVG` would not.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mean = Post::query(&db).average("views").await?;
+    /// # assert!(mean.is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn average(self, column: &str) -> Result<Option<f64>> {
         require_column::<M>(column)?;
         let rows = self.rows().await?;
@@ -437,6 +876,18 @@ impl<M: Model> QueryBuilder<M> {
     ///
     /// `NULL` is skipped, and the value comes back as it was stored rather
     /// than re-derived from an `f64`, so an integer stays an integer.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let smallest = Post::query(&db).minimum("views").await?;
+    /// # assert!(smallest.is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn minimum(self, column: &str) -> Result<Option<Json>> {
         require_column::<M>(column)?;
         let rows = self.rows().await?;
@@ -455,6 +906,18 @@ impl<M: Model> QueryBuilder<M> {
     /// execution point that reads the grouping; `all`, `count` and the
     /// aggregates are row operations and ignore it, so use `counts` when a
     /// result is per group.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, published: bool }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let counts = Post::query(&db).group_by("published").counts().await?;
+    /// # assert!(counts.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn counts(self) -> Result<BTreeMap<String, u64>> {
         let group = self
             .group
@@ -491,6 +954,17 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// Group matching rows by `column` before [`QueryBuilder::counts`].
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, published: bool }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).group_by("published");
+    /// # assert_eq!(query.query().wheres.len(), 0);
+    /// # }
+    /// ```
     pub fn group_by(mut self, column: &str) -> Self {
         self.group = Some(column.to_string());
         self
@@ -500,6 +974,19 @@ impl<M: Model> QueryBuilder<M> {
     ///
     /// `having(WhereOp::Gt, 1)` keeps groups with more than one row, which is
     /// Rails' `having("count(*) > 1")` without the SQL string.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, published: bool }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let busy = Post::query(&db)
+    ///     .group_by("published")
+    ///     .having(WhereOp::Gt, 1);
+    /// # assert_eq!(busy.query().wheres.len(), 0);
+    /// # }
+    /// ```
     pub fn having(mut self, op: WhereOp, threshold: u64) -> Self {
         self.having = Some((op, threshold));
         self
@@ -507,6 +994,18 @@ impl<M: Model> QueryBuilder<M> {
 
     /// The largest value of one numeric column, or `None` when nothing
     /// matches. The same `NULL` and storage rules as `minimum`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let largest = Post::query(&db).maximum("views").await?;
+    /// # assert!(largest.is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn maximum(self, column: &str) -> Result<Option<Json>> {
         require_column::<M>(column)?;
         let rows = self.rows().await?;
@@ -514,6 +1013,18 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// Delete every matching row, returning how many were removed.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, published: bool }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let removed = Post::query(&db).where_eq("published", false).delete_all().await?;
+    /// # assert_eq!(removed, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn delete_all(self) -> Result<u64> {
         let _writing = self.db.writing().await;
         self.db
@@ -523,6 +1034,20 @@ impl<M: Model> QueryBuilder<M> {
     }
 
     /// Update every matching row with the same changes.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, published: bool, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut changes = serde_json::Map::new();
+    /// changes.insert("views".to_string(), json!(0));
+    /// let updated = Post::query(&db).where_eq("published", false).update_all(changes).await?;
+    /// # assert_eq!(updated, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn update_all(self, changes: JsonMap<String, Json>) -> Result<u64> {
         if !self.query.joins.is_empty() {
             return Err(Error::database(

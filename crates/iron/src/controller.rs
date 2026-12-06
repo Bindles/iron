@@ -19,6 +19,10 @@
 //! }
 //! ```
 //!
+//! The three code fragments in this module are `ignore`d because each is a
+//! piece of an application's controller, not a standalone program: `Post`, its
+//! views and the named filters live in the application crate, not in this one.
+//!
 //! Filters run before the action:
 //!
 //! ```ignore
@@ -63,6 +67,25 @@ use crate::session::{Session, SessionStore};
 use crate::view::{Assigns, ViewEngine};
 
 /// Immutable services shared by every request.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// use std::sync::Arc;
+/// use iron::controller::AppState;
+/// use iron::logging::Logger;
+/// use iron::prelude::*;
+///
+/// let state = AppState {
+///     config: Config::new("blog"),
+///     db: Database::memory(),
+///     views: Arc::new(ViewEngine::new("views", false)),
+///     sessions: Arc::new(SessionStore::new("_blog", 3600)),
+///     logger: Logger::disabled(),
+/// };
+/// assert_eq!(state.config.app_name, "blog");
+/// ```
 #[derive(Debug)]
 pub struct AppState {
     /// The application configuration, including the layouts and limits.
@@ -78,9 +101,37 @@ pub struct AppState {
 }
 
 /// Shared handle to [`AppState`].
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// use std::sync::Arc;
+/// use iron::controller::{AppState, SharedState};
+/// use iron::logging::Logger;
+/// use iron::prelude::*;
+///
+/// fn shared(config: Config) -> SharedState {
+///     Arc::new(AppState {
+///         config,
+///         db: Database::memory(),
+///         views: Arc::new(ViewEngine::new("views", false)),
+///         sessions: Arc::new(SessionStore::new("_blog", 3600)),
+///         logger: Logger::disabled(),
+///     })
+/// }
+/// ```
 pub type SharedState = Arc<AppState>;
 
 /// What the client asked for.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// assert_eq!(Format::detect(&Request::get("/")), Format::Html);
+/// assert_eq!(Format::Json.as_str(), "JSON");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     /// An HTML page.
@@ -102,6 +153,14 @@ impl Format {
     /// sent to the action (`is_json`) is JSON before the header is read.
     /// Quality factors are not interpreted: this is the same simple
     /// substring negotiation the HTML/JSON check always used.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let request = Request::get("/api/posts").header("accept", "application/json");
+    /// assert_eq!(Format::detect(&request), Format::Json);
+    /// ```
     pub fn detect(request: &Request) -> Format {
         if request.is_json() {
             return Format::Json;
@@ -124,6 +183,14 @@ impl Format {
     }
 
     /// The uppercase name used in logs and tests: `HTML`, `JSON`, ...
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// assert_eq!(Format::Xml.as_str(), "XML");
+    /// assert_eq!(Format::Text.as_str(), "TEXT");
+    /// ```
     pub fn as_str(self) -> &'static str {
         match self {
             Format::Html => "HTML",
@@ -139,6 +206,17 @@ impl Format {
 ///
 /// The two travel together — `posts`, `show` — so they are one argument
 /// rather than two that could be passed in the wrong order.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// use iron::controller::Action;
+///
+/// let action = Action::new("posts", "show");
+/// assert_eq!(action.controller, "posts");
+/// assert_eq!(action.action, "show");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
     /// Resource/controller name, also the view directory: `posts`.
@@ -149,6 +227,16 @@ pub struct Action {
 
 impl Action {
     /// The action `controller#action`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// use iron::controller::Action;
+    ///
+    /// let action = Action::new("admin/posts", "index");
+    /// assert_eq!(action.controller, "admin/posts");
+    /// ```
     pub fn new(controller: impl Into<String>, action: impl Into<String>) -> Action {
         Action {
             controller: controller.into(),
@@ -158,6 +246,15 @@ impl Action {
 }
 
 /// Everything an action can see about the current request.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// fn route_label(context: &Context) -> String {
+///     format!("{}#{}", context.target.controller, context.target.action)
+/// }
+/// ```
 #[derive(Debug)]
 pub struct Context {
     /// The inbound request, including its headers and body.
@@ -184,6 +281,31 @@ pub struct Context {
 
 impl Context {
     /// Build a context from a routed request and the shared services.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// use std::sync::Arc;
+    /// use iron::controller::{Action, SharedState};
+    /// use iron::router::RouteTable;
+    ///
+    /// fn build(
+    ///     request: Request,
+    ///     params: Params,
+    ///     session: Session,
+    ///     state: SharedState,
+    /// ) -> Context {
+    ///     Context::new(
+    ///         request,
+    ///         params,
+    ///         session,
+    ///         state,
+    ///         Arc::new(RouteTable::new()),
+    ///         Action::new("posts", "show"),
+    ///     )
+    /// }
+    /// ```
     pub fn new(
         request: Request,
         params: Params,
@@ -212,26 +334,73 @@ impl Context {
     // ----- services -------------------------------------------------------
 
     /// The shared services behind this context.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// use iron::controller::SharedState;
+    ///
+    /// fn shared(context: &Context) -> &SharedState {
+    ///     context.state()
+    /// }
+    /// ```
     pub fn state(&self) -> &SharedState {
         &self.state
     }
 
     /// The application configuration.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn layout(context: &Context) -> Option<String> {
+    ///     context.config().default_layout.clone()
+    /// }
+    /// ```
     pub fn config(&self) -> &Config {
         &self.state.config
     }
 
     /// The database handle.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn database(context: &Context) -> &Database {
+    ///     context.db()
+    /// }
+    /// ```
     pub fn db(&self) -> &Database {
         &self.state.db
     }
 
     /// The request logger.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn log(context: &Context) {
+    ///     context.logger().info("rendered posts#index");
+    /// }
+    /// ```
     pub fn logger(&self) -> &Logger {
         &self.state.logger
     }
 
     /// The compiled route table, for URL helpers.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn posts_path(context: &Context) -> Option<&str> {
+    ///     context.routes().pattern("posts")
+    /// }
+    /// ```
     pub fn routes(&self) -> &RouteTable {
         &self.routes
     }
@@ -239,31 +408,85 @@ impl Context {
     // ----- params ---------------------------------------------------------
 
     /// A scalar parameter as a string slice, if it is present.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn slug(context: &Context) -> Option<&str> {
+    ///     context.param("slug")
+    /// }
+    /// ```
     pub fn param(&self, key: &str) -> Option<&str> {
         self.params.str(key)
     }
 
     /// A scalar parameter as an owned string, empty when missing.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn page(context: &Context) -> String {
+    ///     context.string("page")
+    /// }
+    /// ```
     pub fn string(&self, key: &str) -> String {
         self.params.string(key)
     }
 
     /// A required scalar parameter, 400 when missing.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn title(context: &Context) -> Result<&str> {
+    ///     context.require("post[title]")
+    /// }
+    /// ```
     pub fn require(&self, key: &str) -> Result<&str> {
         self.params.require_str(key)
     }
 
     /// The `:id` path parameter, 400 when missing or not an integer.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn post_id(context: &Context) -> Result<i64> {
+    ///     context.id()
+    /// }
+    /// ```
     pub fn id(&self) -> Result<i64> {
         self.params.i64("id")
     }
 
     /// A nested parameter object, e.g. `params["post"]`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn post(context: &Context) -> Option<&Params> {
+    ///     context.nested("post")
+    /// }
+    /// ```
     pub fn nested(&self, key: &str) -> Option<&Params> {
         self.params.nested(key)
     }
 
     /// Strong parameters: `self.permit("post", &["title", "body"])`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn attributes(context: &Context) -> Result<Params> {
+    ///     context.permit("post", &["title", "body"])
+    /// }
+    /// ```
     pub fn permit(&self, key: &str, allowed: &[&str]) -> Result<Params> {
         Ok(self.params.require(key)?.permit(allowed))
     }
@@ -271,32 +494,86 @@ impl Context {
     // ----- session and flash ---------------------------------------------
 
     /// The session for this request.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn signed_in(context: &Context) -> bool {
+    ///     context.session().get("user_id").is_some()
+    /// }
+    /// ```
     pub fn session(&self) -> &Session {
         &self.session
     }
 
     /// The session, mutably, for a filter or action that writes to it.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn sign_in(context: &mut Context, user_id: &str) {
+    ///     context.session_mut().set("user_id", user_id);
+    /// }
+    /// ```
     pub fn session_mut(&mut self) -> &mut Session {
         &mut self.session
     }
 
     /// The flash messages carried by the session.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn notice(context: &Context) -> Option<&str> {
+    ///     context.flash().get("notice")
+    /// }
+    /// ```
     pub fn flash(&self) -> &Flash {
         self.session.flash()
     }
 
     /// The flash messages, mutably.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn saved(context: &mut Context) {
+    ///     context.flash_mut().notice("Post was saved.");
+    /// }
+    /// ```
     pub fn flash_mut(&mut self) -> &mut Flash {
         self.session.flash_mut()
     }
 
     /// This session's CSRF token, for a form's hidden field.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn token(context: &Context) -> &str {
+    ///     context.csrf_token()
+    /// }
+    /// ```
     pub fn csrf_token(&self) -> &str {
         self.session.csrf_token()
     }
 
     /// Reject a state-changing request whose authenticity token does not match
     /// the one bound to this session.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn check(context: &Context) -> Result<()> {
+    ///     context.verify_csrf()
+    /// }
+    /// ```
     pub fn verify_csrf(&self) -> Result<()> {
         if !self.state.config.protect_from_forgery {
             return Ok(());
@@ -324,11 +601,29 @@ impl Context {
     // ----- view assigns ---------------------------------------------------
 
     /// Assign a JSON value to a template variable.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn assign_title(context: &mut Context) {
+    ///     context.assign("title", json!("Hello"));
+    /// }
+    /// ```
     pub fn assign(&mut self, name: impl Into<String>, value: Json) {
         self.assigns.insert(name.into(), value);
     }
 
     /// Assign any serialisable value, which is the usual case for models.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn assign_titles(context: &mut Context) -> Result<()> {
+    ///     context.assign_json("titles", &vec!["Hello".to_string()])
+    /// }
+    /// ```
     pub fn assign_json<T: Serialize>(&mut self, name: impl Into<String>, value: &T) -> Result<()> {
         let json = serde_json::to_value(value)
             .map_err(|err| Error::internal(format!("could not serialise view variable: {err}")))?;
@@ -337,12 +632,30 @@ impl Context {
     }
 
     /// The template variables assigned so far.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn has_title(context: &Context) -> bool {
+    ///     context.assigns().get("title").is_some()
+    /// }
+    /// ```
     pub fn assigns(&self) -> &Assigns {
         &self.assigns
     }
 
     /// Read a view variable back, useful in filter chains.
     /// Read a template variable back, for a filter that inspects one.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn title(context: &Context) -> Option<&Value> {
+    ///     context.assigned("title")
+    /// }
+    /// ```
     pub fn assigned(&self, name: &str) -> Option<&Json> {
         self.assigns.get(name)
     }
@@ -350,6 +663,15 @@ impl Context {
     // ----- responses ------------------------------------------------------
 
     /// The negotiated format, for an explicit `respond_to` branch.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn negotiated(context: &Context) -> Format {
+    ///     context.format()
+    /// }
+    /// ```
     pub fn format(&self) -> Format {
         self.format
     }
@@ -366,8 +688,24 @@ impl Context {
     /// })
     /// ```
     ///
+    /// The fragment is `ignore`d because it is a method body: `self`, `posts`
+    /// and `posts_xml` are the action's bindings, not a program. The compiled
+    /// example below is the runnable form.
+    ///
     /// The closure must answer every format it declares, because Rust has no
     /// method-missing fallback: a branch that returns `None` is not possible.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn show(context: &Context) -> Result<Response> {
+    ///     context.respond_to(|format| match format {
+    ///         Format::Json => Response::json(&json!({"ok": true})),
+    ///         _ => Ok(Response::text("ok")),
+    ///     })
+    /// }
+    /// ```
     pub fn respond_to<F>(&self, answer: F) -> Result<Response>
     where
         F: FnOnce(Format) -> Result<Response>,
@@ -376,45 +714,117 @@ impl Context {
     }
 
     /// Set the status used by the next `render`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn created(context: &mut Context) {
+    ///     context.set_status(Status::CREATED);
+    /// }
+    /// ```
     pub fn set_status(&mut self, status: Status) {
         self.status = status;
     }
 
     /// The status the next render uses.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn current(context: &Context) -> Status {
+    ///     context.status()
+    /// }
+    /// ```
     pub fn status(&self) -> Status {
         self.status
     }
 
     /// Use a specific layout for this render.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn wide(context: &mut Context) {
+    ///     context.set_layout("wide");
+    /// }
+    /// ```
     pub fn set_layout(&mut self, layout: impl Into<String>) {
         self.layout = Some(layout.into());
         self.layout_explicit = true;
     }
 
     /// Render without any layout.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn bare(context: &mut Context) {
+    ///     context.without_layout();
+    /// }
+    /// ```
     pub fn without_layout(&mut self) {
         self.layout = None;
         self.layout_explicit = true;
     }
 
     /// The template this action renders by convention: `posts/index`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn template(context: &Context) -> String {
+    ///     context.default_template()
+    /// }
+    /// ```
     pub fn default_template(&self) -> String {
         format!("{}/{}", self.target.controller, self.target.action)
     }
 
     /// Render `controller/action`, inside the default layout.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn index(context: &mut Context) -> Result<Response> {
+    ///     context.render()
+    /// }
+    /// ```
     pub fn render(&mut self) -> Result<Response> {
         let template = self.default_template();
         self.render_template(&template)
     }
 
     /// Render a named template.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn show(context: &mut Context) -> Result<Response> {
+    ///     context.render_template("posts/show")
+    /// }
+    /// ```
     pub fn render_template(&mut self, template: &str) -> Result<Response> {
         let status = self.status;
         self.render_template_with_status(template, status)
     }
 
     /// Render a named template with `status` instead of the context's status.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn missing(context: &mut Context) -> Result<Response> {
+    ///     context.render_template_with_status("errors/not_found", Status::NOT_FOUND)
+    /// }
+    /// ```
     pub fn render_template_with_status(
         &mut self,
         template: &str,
@@ -429,6 +839,19 @@ impl Context {
     /// The layout still applies, so this is a rendered page rather than a
     /// hand-built body: `render_template_with("posts/show", Status::CREATED,
     /// "application/xhtml+xml")`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn atom(context: &mut Context) -> Result<Response> {
+    ///     context.render_template_with_content_type(
+    ///         "posts/index",
+    ///         Status::OK,
+    ///         "application/xhtml+xml",
+    ///     )
+    /// }
+    /// ```
     pub fn render_template_with_content_type(
         &mut self,
         template: &str,
@@ -442,6 +865,15 @@ impl Context {
     }
 
     /// Render to a string, which is what layouts and partials ultimately need.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn body(context: &mut Context) -> Result<String> {
+    ///     context.render_to_string("posts/index")
+    /// }
+    /// ```
     pub fn render_to_string(&mut self, template: &str) -> Result<String> {
         let assigns = self.view_assigns();
         let layout = if self.layout_explicit {
@@ -455,6 +887,15 @@ impl Context {
     }
 
     /// Every variable a template can see, including the framework's own.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn variables(context: &Context) -> Assigns {
+    ///     context.view_assigns()
+    /// }
+    /// ```
     pub fn view_assigns(&self) -> Assigns {
         let mut assigns = self.assigns.clone();
         assigns.insert("flash".to_string(), self.session.flash().to_json());
@@ -479,11 +920,29 @@ impl Context {
     }
 
     /// Render JSON with a 200.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn show(context: &mut Context) -> Result<Response> {
+    ///     context.render_json(&json!({"id": 1, "title": "Hello"}))
+    /// }
+    /// ```
     pub fn render_json(&mut self, value: &Json) -> Result<Response> {
         Response::json(value)
     }
 
     /// Render JSON with an explicit status.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn created(context: &mut Context) -> Result<Response> {
+    ///     context.render_json_status(&json!({"id": 1}), Status::CREATED)
+    /// }
+    /// ```
     pub fn render_json_status(&mut self, value: &Json, status: Status) -> Result<Response> {
         Response::json(value).map(|response| response.with_status(status))
     }
@@ -502,6 +961,15 @@ impl Context {
     /// type="array">` with `<record>` children; Rails would use the
     /// element's own plural, which needs a singular/plural pair at the
     /// call site rather than only a type name.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn show(context: &mut Context) -> Result<Response> {
+    ///     context.render_xml(&json!({"id": 1, "title": "Hello"}))
+    /// }
+    /// ```
     pub fn render_xml<T: Serialize>(&mut self, value: &T) -> Result<Response> {
         let json = serde_json::to_value(value)
             .map_err(|err| Error::internal(format!("could not serialise XML: {err}")))?;
@@ -512,6 +980,15 @@ impl Context {
     }
 
     /// Render plain text with the response's status (`render plain:`).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn plain(context: &mut Context) -> Result<Response> {
+    ///     context.render_text("Hello")
+    /// }
+    /// ```
     pub fn render_text(&mut self, body: impl Into<String>) -> Result<Response> {
         Ok(Response::text(body).with_status(self.status))
     }
@@ -523,6 +1000,20 @@ impl Context {
     /// produced. Set the content type on the returned response with
     /// [`Response::with_header`] when it is not the default
     /// `application/octet-stream`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// use futures_util::Stream;
+    ///
+    /// fn stream<S>(context: &mut Context, chunks: S) -> Response
+    /// where
+    ///     S: Stream<Item = Result<Vec<u8>>> + Send + 'static,
+    /// {
+    ///     context.stream(chunks)
+    /// }
+    /// ```
     pub fn stream<S>(&mut self, chunks: S) -> Response
     where
         S: futures_util::Stream<Item = Result<Vec<u8>>> + Send + 'static,
@@ -531,11 +1022,29 @@ impl Context {
     }
 
     /// 302 to another path, the usual end of a `create`/`update`/`destroy`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn back_to_list(context: &mut Context) -> Response {
+    ///     context.redirect_to("/posts")
+    /// }
+    /// ```
     pub fn redirect_to(&mut self, location: impl Into<String>) -> Response {
         Response::redirect(location)
     }
 
     /// 303 to another path, for after a successful form submission.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn after_create(context: &mut Context) -> Response {
+    ///     context.redirect_to_see_other("/posts/1")
+    /// }
+    /// ```
     pub fn redirect_to_see_other(&mut self, location: impl Into<String>) -> Response {
         let mut response = Response::redirect(location);
         response.status = Status::SEE_OTHER;
@@ -543,6 +1052,15 @@ impl Context {
     }
 
     /// Redirect to the referring page, or a fallback.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn back(context: &mut Context) -> Response {
+    ///     context.redirect_back("/posts")
+    /// }
+    /// ```
     pub fn redirect_back(&mut self, fallback: &str) -> Response {
         let target = self
             .request
@@ -555,6 +1073,15 @@ impl Context {
     }
 
     /// A `204 No Content` response.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn destroyed(context: &mut Context) -> Response {
+    ///     context.no_content()
+    /// }
+    /// ```
     pub fn no_content(&mut self) -> Response {
         Response::no_content()
     }
@@ -563,11 +1090,29 @@ impl Context {
     ///
     /// This is what a `HEAD` request, a 204 and a 304 need: a body is either
     /// forbidden or pointless, and a content type would claim one exists.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn head_ok(context: &mut Context) -> Response {
+    ///     context.head(Status::OK)
+    /// }
+    /// ```
     pub fn head(&mut self, status: Status) -> Response {
         Response::new(status)
     }
 
     /// The response the exception handler produces for an error.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn page(context: &Context, error: &Error) -> Response {
+    ///     context.error_page(error)
+    /// }
+    /// ```
     pub fn error_page(&self, error: &Error) -> Response {
         self.state.logger.error(
             &self.target.controller,
@@ -578,11 +1123,29 @@ impl Context {
     }
 
     /// 404 for a record that does not exist.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn missing(context: &Context) -> Error {
+    ///     context.not_found("Post not found")
+    /// }
+    /// ```
     pub fn not_found(&self, message: impl Into<String>) -> Error {
         Error::not_found(message)
     }
 
     /// The request being handled.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn method(context: &Context) -> Method {
+    ///     context.request().method
+    /// }
+    /// ```
     pub fn request(&self) -> &Request {
         &self.request
     }
@@ -593,6 +1156,15 @@ impl Context {
     /// same form, and a file is bytes rather than a string. The dispatcher has
     /// already parsed the body, so this reads the form rather than scanning it
     /// again.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn cover(context: &Context) -> Result<&MultipartForm> {
+    ///     context.multipart()
+    /// }
+    /// ```
     pub fn multipart(&self) -> Result<&MultipartForm> {
         self.multipart
             .as_ref()
@@ -601,21 +1173,57 @@ impl Context {
 
     /// Attach a parsed multipart body. The dispatcher does this before the
     /// action runs; a test that builds a context by hand can do the same.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn attach(context: &mut Context, form: MultipartForm) {
+    ///     context.attach_multipart(form);
+    /// }
+    /// ```
     pub fn attach_multipart(&mut self, form: MultipartForm) {
         self.multipart = Some(form);
     }
 
     /// One request header, if present.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn accept(context: &Context) -> Option<&str> {
+    ///     context.header("accept")
+    /// }
+    /// ```
     pub fn header(&self, name: &str) -> Option<&str> {
         self.request.headers.get(name)
     }
 
     /// Every request header.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn headers(context: &Context) -> &HeaderMap {
+    ///     context.headers()
+    /// }
+    /// ```
     pub fn headers(&self) -> &HeaderMap {
         &self.request.headers
     }
 
     /// The (possibly rewritten) request method.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn verb(context: &Context) -> Method {
+    ///     context.method()
+    /// }
+    /// ```
     pub fn method(&self) -> Method {
         self.request.method
     }
@@ -623,6 +1231,15 @@ impl Context {
     // ----- internals ------------------------------------------------------
 
     /// Persist the session and its flash into the response.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn finish(context: &mut Context, response: &mut Response) {
+    ///     context.commit_session(response);
+    /// }
+    /// ```
     pub fn commit_session(&mut self, response: &mut Response) {
         let sessions = self.state.sessions.clone();
         sessions.commit(&mut self.session, response);
@@ -745,6 +1362,15 @@ fn in_scope(only: &[&'static str], except: &[&'static str], action: &str) -> boo
 }
 
 /// A `before_action`.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// let filter = Filter::new("require_login").except(&["index", "show"]);
+/// assert_eq!(filter.name, "require_login");
+/// assert!(!filter.applies_to("index"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Filter {
     /// The hook name, matched to [`Controller::run_filter`].
@@ -757,6 +1383,14 @@ pub struct Filter {
 
 impl Filter {
     /// A filter that runs for every action until `only`/`except` narrows it.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let filter = Filter::new("require_login");
+    /// assert!(filter.applies_to("index"));
+    /// ```
     pub fn new(name: &'static str) -> Filter {
         Filter {
             name,
@@ -766,18 +1400,41 @@ impl Filter {
     }
 
     /// Run only for these actions.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let filter = Filter::new("require_login").only(&["create", "update"]);
+    /// assert!(filter.applies_to("create"));
+    /// ```
     pub fn only(mut self, actions: &[&'static str]) -> Filter {
         self.only = actions.to_vec();
         self
     }
 
     /// Run for every action except these.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let filter = Filter::new("require_login").except(&["index"]);
+    /// assert!(!filter.applies_to("index"));
+    /// ```
     pub fn except(mut self, actions: &[&'static str]) -> Filter {
         self.except = actions.to_vec();
         self
     }
 
     /// Whether the filter applies to `action` under `only`/`except`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// assert!(Filter::new("auth").only(&["show"]).applies_to("show"));
+    /// ```
     pub fn applies_to(&self, action: &str) -> bool {
         in_scope(&self.only, &self.except, action)
     }
@@ -790,6 +1447,15 @@ impl Filter {
 /// removes an around filter, which is what `skip_before_action` means in
 /// Rails too. A skip for a filter a controller does not declare is
 /// harmless, like an unknown filter name.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// let skip = FilterSkip::new("require_login").only(&["index"]);
+/// assert_eq!(skip.name, "require_login");
+/// assert!(skip.applies_to("index"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FilterSkip {
     /// The name of the filter to skip.
@@ -802,6 +1468,14 @@ pub struct FilterSkip {
 
 impl FilterSkip {
     /// A skip for the named filter.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let skip = FilterSkip::new("require_login");
+    /// assert!(skip.applies_to("show"));
+    /// ```
     pub fn new(name: &'static str) -> FilterSkip {
         FilterSkip {
             name,
@@ -811,18 +1485,42 @@ impl FilterSkip {
     }
 
     /// Skip only for these actions.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let skip = FilterSkip::new("require_login").only(&["index"]);
+    /// assert!(!skip.applies_to("show"));
+    /// ```
     pub fn only(mut self, actions: &[&'static str]) -> FilterSkip {
         self.only = actions.to_vec();
         self
     }
 
     /// Skip for every action except these.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let skip = FilterSkip::new("require_login").except(&["index"]);
+    /// assert!(!skip.applies_to("index"));
+    /// assert!(skip.applies_to("show"));
+    /// ```
     pub fn except(mut self, actions: &[&'static str]) -> FilterSkip {
         self.except = actions.to_vec();
         self
     }
 
     /// Whether the skip applies to `action` under `only`/`except`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// assert!(FilterSkip::new("auth").only(&["show"]).applies_to("show"));
+    /// ```
     pub fn applies_to(&self, action: &str) -> bool {
         in_scope(&self.only, &self.except, action)
     }
@@ -834,6 +1532,15 @@ impl FilterSkip {
 /// [`Controller::after_around_filter`], not a value here: the action runs
 /// between the two calls, so the value only has to name the filter and
 /// scope it to actions.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// let filter = AroundFilter::new("in_transaction").except(&["index"]);
+/// assert_eq!(filter.name, "in_transaction");
+/// assert!(!filter.applies_to("index"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AroundFilter {
     /// The hook name, matched to the controller's around hooks.
@@ -846,6 +1553,14 @@ pub struct AroundFilter {
 
 impl AroundFilter {
     /// An around filter that wraps every action until narrowed.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let filter = AroundFilter::new("in_transaction");
+    /// assert!(filter.applies_to("create"));
+    /// ```
     pub fn new(name: &'static str) -> AroundFilter {
         AroundFilter {
             name,
@@ -855,24 +1570,60 @@ impl AroundFilter {
     }
 
     /// Wrap only these actions.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let filter = AroundFilter::new("in_transaction").only(&["create"]);
+    /// assert!(filter.applies_to("create"));
+    /// ```
     pub fn only(mut self, actions: &[&'static str]) -> AroundFilter {
         self.only = actions.to_vec();
         self
     }
 
     /// Wrap every action except these.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let filter = AroundFilter::new("in_transaction").except(&["index"]);
+    /// assert!(!filter.applies_to("index"));
+    /// ```
     pub fn except(mut self, actions: &[&'static str]) -> AroundFilter {
         self.except = actions.to_vec();
         self
     }
 
     /// Whether the filter wraps `action` under `only`/`except`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// assert!(AroundFilter::new("auth").only(&["show"]).applies_to("show"));
+    /// ```
     pub fn applies_to(&self, action: &str) -> bool {
         in_scope(&self.only, &self.except, action)
     }
 }
 
 /// What an around filter does before the action.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// fn decide(authenticated: bool) -> AroundDecision {
+///     if authenticated {
+///         AroundDecision::Continue
+///     } else {
+///         AroundDecision::Respond(Response::redirect("/login"))
+///     }
+/// }
+/// ```
 #[derive(Debug)]
 pub enum AroundDecision {
     /// Run the action, then this filter's after hook.
@@ -883,29 +1634,101 @@ pub enum AroundDecision {
 }
 
 /// Implemented by every controller.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// struct PostsController {
+///     ctx: Context,
+/// }
+///
+/// #[iron::async_trait]
+/// impl Controller for PostsController {
+///     iron::controller_context!();
+///
+///     async fn index(&mut self) -> Result<Response> {
+///         Ok(Response::text("posts"))
+///     }
+/// }
+/// ```
 #[async_trait]
 pub trait Controller: Sized + Send + 'static {
     /// Build the controller around the request context.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn build<C: Controller>(context: Context) -> C {
+    ///     C::new(context)
+    /// }
+    /// ```
     fn new(context: Context) -> Self;
 
     /// The context, for the framework's pipeline.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn context_of<C: Controller>(controller: &C) -> &Context {
+    ///     controller.context()
+    /// }
+    /// ```
     fn context(&self) -> &Context;
 
     /// The context, mutably, for actions and filters.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn context_mut_of<C: Controller>(controller: &mut C) -> &mut Context {
+    ///     controller.context_mut()
+    /// }
+    /// ```
     fn context_mut(&mut self) -> &mut Context;
 
     /// The resource name; defaults to the type name minus `Controller`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn resource<C: Controller>() -> String {
+    ///     C::controller_name()
+    /// }
+    /// ```
     fn controller_name() -> String {
         crate::inflect::controller_name_for_type(std::any::type_name::<Self>())
     }
 
     /// Filters to run before actions.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn filters<C: Controller>(controller: &C) -> Vec<Filter> {
+    ///     controller.filters()
+    /// }
+    /// ```
     fn filters(&self) -> Vec<Filter> {
         Vec::new()
     }
 
     /// Execute one named filter. Unknown names are a no-op so a filter that
     /// exists only on some controllers is harmless.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn run<C: Controller>(controller: &mut C) -> Result<()> {
+    ///     controller.run_filter("require_login").await
+    /// }
+    /// ```
     async fn run_filter(&mut self, name: &str) -> Result<()> {
         let _ = name;
         Ok(())
@@ -913,6 +1736,15 @@ pub trait Controller: Sized + Send + 'static {
 
     /// Rails' `skip_before_action`: named [`filters`](Controller::filters)
     /// that do not run for the actions each skip names.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn skips<C: Controller>(controller: &C) -> Vec<FilterSkip> {
+    ///     controller.skipped_filters()
+    /// }
+    /// ```
     fn skipped_filters(&self) -> Vec<FilterSkip> {
         Vec::new()
     }
@@ -938,12 +1770,30 @@ pub trait Controller: Sized + Send + 'static {
     /// hook, so an after hook can replace it with a response (Rails'
     /// `rescue` inside `around_action`); a result left as an error still
     /// goes through `rescue_from` and the error page.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn arounds<C: Controller>(controller: &C) -> Vec<AroundFilter> {
+    ///     controller.around_filters()
+    /// }
+    /// ```
     fn around_filters(&self) -> Vec<AroundFilter> {
         Vec::new()
     }
 
     /// The before half of an around filter. The default is a no-op that
     /// lets the action run.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn before<C: Controller>(controller: &mut C) -> Result<AroundDecision> {
+    ///     controller.around_filter("in_transaction").await
+    /// }
+    /// ```
     async fn around_filter(&mut self, name: &'static str) -> Result<AroundDecision> {
         let _ = name;
         Ok(AroundDecision::Continue)
@@ -952,6 +1802,15 @@ pub trait Controller: Sized + Send + 'static {
     /// The after half of an around filter. It may replace the action's
     /// result, including turning an error into a response; the default
     /// leaves it untouched.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn after<C: Controller>(controller: &mut C, result: &mut Result<Response>) {
+    ///     controller.after_around_filter("in_transaction", result).await;
+    /// }
+    /// ```
     async fn after_around_filter(&mut self, name: &'static str, result: &mut Result<Response>) {
         let _ = (name, result);
     }
@@ -974,7 +1833,20 @@ pub trait Controller: Sized + Send + 'static {
     /// }
     /// ```
     ///
+    /// The snippet is `ignore`d because it is an override's body, not a
+    /// standalone program; the compiled example below puts the same override
+    /// on a controller.
+    ///
     /// The error is logged either way, so a rescue cannot hide a failure.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn rescue<C: Controller>(controller: &mut C, error: &Error) -> Option<Response> {
+    ///     controller.rescue_from(error)
+    /// }
+    /// ```
     fn rescue_from(&mut self, error: &Error) -> Option<Response> {
         let _ = error;
         None
@@ -983,11 +1855,29 @@ pub trait Controller: Sized + Send + 'static {
     // ----- the seven RESTful actions --------------------------------------
 
     /// `GET /posts`: list the collection.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn index<C: Controller>(controller: &mut C) -> Result<Response> {
+    ///     controller.index().await
+    /// }
+    /// ```
     async fn index(&mut self) -> Result<Response> {
         Err(self.unimplemented("index"))
     }
 
     /// `GET /posts/:id`: show one member.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn show<C: Controller>(controller: &mut C) -> Result<Response> {
+    ///     controller.show().await
+    /// }
+    /// ```
     async fn show(&mut self) -> Result<Response> {
         Err(self.unimplemented("show"))
     }
@@ -995,37 +1885,100 @@ pub trait Controller: Sized + Send + 'static {
     /// `GET /posts/new`: render the create form.
     ///
     /// `new` is taken by the constructor, so the action is `new_form`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn new_form<C: Controller>(controller: &mut C) -> Result<Response> {
+    ///     controller.new_form().await
+    /// }
+    /// ```
     async fn new_form(&mut self) -> Result<Response> {
         Err(self.unimplemented("new"))
     }
 
     /// `POST /posts`: create a member from the form.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn create<C: Controller>(controller: &mut C) -> Result<Response> {
+    ///     controller.create().await
+    /// }
+    /// ```
     async fn create(&mut self) -> Result<Response> {
         Err(self.unimplemented("create"))
     }
 
     /// `GET /posts/:id/edit`: render the update form.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn edit<C: Controller>(controller: &mut C) -> Result<Response> {
+    ///     controller.edit().await
+    /// }
+    /// ```
     async fn edit(&mut self) -> Result<Response> {
         Err(self.unimplemented("edit"))
     }
 
     /// `PATCH /posts/:id`: update a member from the form.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn update<C: Controller>(controller: &mut C) -> Result<Response> {
+    ///     controller.update().await
+    /// }
+    /// ```
     async fn update(&mut self) -> Result<Response> {
         Err(self.unimplemented("update"))
     }
 
     /// `DELETE /posts/:id`: destroy a member.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn destroy<C: Controller>(controller: &mut C) -> Result<Response> {
+    ///     controller.destroy().await
+    /// }
+    /// ```
     async fn destroy(&mut self) -> Result<Response> {
         Err(self.unimplemented("destroy"))
     }
 
     /// Any action that is not one of the seven, for custom routes.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// async fn custom<C: Controller>(controller: &mut C) -> Result<Response> {
+    ///     controller.action("preview").await
+    /// }
+    /// ```
     async fn action(&mut self, name: &str) -> Result<Response> {
         Err(self.unimplemented(name))
     }
 
     /// The 404 an unimplemented action returns, naming the controller and
     /// action so a missing route handler is obvious.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn missing<C: Controller>(controller: &C) -> Error {
+    ///     controller.unimplemented("preview")
+    /// }
+    /// ```
     fn unimplemented(&self, action: &str) -> Error {
         Error::not_found(format!(
             "{}#{} is not implemented",
@@ -1043,6 +1996,10 @@ pub trait Controller: Sized + Send + 'static {
 ///     ...
 /// }
 /// ```
+///
+/// The block is `ignore`d because it is a macro invocation inside an
+/// application's controller impl, not a standalone program.
+///
 /// It expands to:
 ///
 /// ```ignore
@@ -1050,6 +2007,9 @@ pub trait Controller: Sized + Send + 'static {
 /// fn context(&self) -> &Context { &self.ctx }
 /// fn context_mut(&mut self) -> &mut Context { &mut self.ctx }
 /// ```
+///
+/// The expansion is shown as the lines the macro emits, which is why it is
+/// `ignore`d: it is not a complete program on its own.
 #[macro_export]
 macro_rules! controller_context {
     () => {
@@ -1070,6 +2030,17 @@ macro_rules! controller_context {
 /// Errors are converted into rendered error responses here, which is the
 /// framework-level equivalent of Rails' `rescue_from`, so actions can use `?`
 /// freely.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// use iron::controller::dispatch;
+///
+/// async fn handle<C: Controller>(context: Context) -> Result<Response> {
+///     dispatch::<C>(context).await
+/// }
+/// ```
 pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
     let mut controller = C::new(context);
     let mut action = controller.context().target.action.clone();

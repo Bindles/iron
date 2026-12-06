@@ -21,6 +21,10 @@
 //! assert!(post.saved_changes().contains("title"));
 //! ```
 //!
+//! This module example is `ignore`d because it is a fragment: it names
+//! `Tracked`, `Post`, `Database` and `json!` without defining or importing
+//! them. The compiled examples are on [`Tracked`]'s methods.
+//!
 //! The names map Rails' `ActiveModel::Dirty` like this:
 //!
 //! | Rails | iron |
@@ -52,6 +56,17 @@ use super::{Database, Model};
 use crate::error::{Error, Result};
 
 /// One changed column: its value before the change and its value now.
+///
+/// ```
+/// # use iron::orm::Change;
+/// # use serde_json::json;
+/// let change = Change {
+///     column: "title".to_string(),
+///     old: json!("Hello"),
+///     new: json!("Edited"),
+/// };
+/// assert_eq!(change.new, json!("Edited"));
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Change {
     /// The column this change belongs to.
@@ -63,6 +78,12 @@ pub struct Change {
 }
 
 /// The columns that changed, in the model's column order.
+///
+/// ```
+/// # use iron::orm::Changes;
+/// let changes = Changes::default();
+/// assert!(changes.is_empty());
+/// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Changes {
     entries: Vec<Change>,
@@ -70,31 +91,94 @@ pub struct Changes {
 
 impl Changes {
     /// The number of changed columns.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut post = Tracked::new(Post { id: None, title: "a".into() }).unwrap();
+    /// # post.model_mut().title = "b".into();
+    /// assert_eq!(post.changes().unwrap().len(), 1);
+    /// ```
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// `true` when no column changed.
+    ///
+    /// ```
+    /// # use iron::orm::Changes;
+    /// assert!(Changes::default().is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
     /// One column's change, when it changed.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut post = Tracked::new(Post { id: None, title: "a".into() }).unwrap();
+    /// # post.model_mut().title = "b".into();
+    /// let changes = post.changes().unwrap();
+    /// assert_eq!(changes.get("title").unwrap().new, serde_json::json!("b"));
+    /// assert!(changes.get("body").is_none());
+    /// ```
     pub fn get(&self, column: &str) -> Option<&Change> {
         self.entries.iter().find(|change| change.column == column)
     }
 
     /// `true` when the column changed.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut post = Tracked::new(Post { id: None, title: "a".into() }).unwrap();
+    /// # post.model_mut().title = "b".into();
+    /// let changes = post.changes().unwrap();
+    /// assert!(changes.contains("title"));
+    /// assert!(!changes.contains("body"));
+    /// ```
     pub fn contains(&self, column: &str) -> bool {
         self.get(column).is_some()
     }
 
     /// Every change, in the model's column order.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut post = Tracked::new(Post { id: None, title: "a".into() }).unwrap();
+    /// # post.model_mut().title = "b".into();
+    /// for change in post.changes().unwrap().iter() {
+    ///     assert_eq!(change.column, "title");
+    /// }
+    /// ```
     pub fn iter(&self) -> impl Iterator<Item = &Change> {
         self.entries.iter()
     }
 
     /// The changed column names, in the model's column order.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut post = Tracked::new(Post { id: None, title: "a".into() }).unwrap();
+    /// # post.model_mut().title = "b".into();
+    /// let changes = post.changes().unwrap();
+    /// let names: Vec<&str> = changes.columns().collect();
+    /// assert_eq!(names, vec!["title"]);
+    /// ```
     pub fn columns(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|change| change.column.as_str())
     }
@@ -106,6 +190,12 @@ impl Changes {
 }
 
 /// What [`Tracked::reload`] does with changes that have not been saved.
+///
+/// ```
+/// # use iron::orm::Reload;
+/// let policy = Reload::KeepChanges;
+/// assert!(matches!(policy, Reload::KeepChanges));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reload {
     /// Replace every local value with the stored row, like Rails' `reload`.
@@ -118,6 +208,18 @@ pub enum Reload {
 ///
 /// `Tracked::new` treats the model's current values as clean.
 /// `Tracked::load` loads a record from the database and does the same.
+///
+/// ```
+/// # use iron::orm::{Model, Tracked};
+/// # use serde::{Deserialize, Serialize};
+/// # #[derive(Serialize, Deserialize, iron::Model)]
+/// # struct Post { id: Option<i64>, title: String }
+/// # fn main() -> iron::Result<()> {
+/// let tracked = Tracked::new(Post { id: None, title: "Hello".into() })?;
+/// assert!(!tracked.is_changed()?);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Tracked<M: Model> {
     model: M,
@@ -132,6 +234,18 @@ impl<M: Model> Tracked<M> {
     /// [`model_mut`](Tracked::model_mut) after this call are tracked. It is
     /// how a new record starts from its defaults, and how an existing model
     /// is wrapped without marking every field changed.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() -> iron::Result<()> {
+    /// let tracked = Tracked::new(Post { id: None, title: "Hello".into() })?;
+    /// assert_eq!(tracked.model().title, "Hello");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn new(model: M) -> Result<Tracked<M>> {
         let baseline = object(model.to_row()?)?;
         Ok(Tracked {
@@ -142,11 +256,35 @@ impl<M: Model> Tracked<M> {
     }
 
     /// Load a record by primary key and track changes from that row.
+    ///
+    /// ```no_run
+    /// # use iron::orm::{Database, Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Tracked::<Post>::load(&db, 1).await?;
+    /// post.model_mut().title = "Edited".into();
+    /// assert!(post.is_changed()?);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn load(db: &Database, id: i64) -> Result<Tracked<M>> {
         Tracked::new(M::find(db, id).await?)
     }
 
     /// The wrapped model.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let tracked = Tracked::new(Post { id: None, title: "Hello".into() }).unwrap();
+    /// assert_eq!(tracked.model().title, "Hello");
+    /// ```
     pub fn model(&self) -> &M {
         &self.model
     }
@@ -155,27 +293,79 @@ impl<M: Model> Tracked<M> {
     ///
     /// A write through this reference is visible to [`changes`](Tracked::changes)
     /// because the model is diffed against the baseline, not intercepted.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut tracked = Tracked::new(Post { id: None, title: "Hello".into() }).unwrap();
+    /// tracked.model_mut().title = "Edited".into();
+    /// assert_eq!(tracked.changed().unwrap(), vec!["title".to_string()]);
+    /// ```
     pub fn model_mut(&mut self) -> &mut M {
         &mut self.model
     }
 
     /// Unwrap the model, dropping the baseline.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let tracked = Tracked::new(Post { id: None, title: "Hello".into() }).unwrap();
+    /// assert_eq!(tracked.into_inner().title, "Hello");
+    /// ```
     pub fn into_inner(self) -> M {
         self.model
     }
 
     /// The columns that differ from the baseline, in column order.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut tracked = Tracked::new(Post { id: None, title: "Hello".into() }).unwrap();
+    /// # tracked.model_mut().title = "Edited".into();
+    /// let changes = tracked.changes().unwrap();
+    /// assert_eq!(changes.get("title").unwrap().old, serde_json::json!("Hello"));
+    /// assert_eq!(changes.get("title").unwrap().new, serde_json::json!("Edited"));
+    /// ```
     pub fn changes(&self) -> Result<Changes> {
         let current = object(self.model.to_row()?)?;
         Ok(diff::<M>(&self.baseline, &current))
     }
 
     /// The names of the columns that differ from the baseline.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut tracked = Tracked::new(Post { id: None, title: "Hello".into() }).unwrap();
+    /// # tracked.model_mut().title = "Edited".into();
+    /// assert_eq!(tracked.changed().unwrap(), vec!["title".to_string()]);
+    /// ```
     pub fn changed(&self) -> Result<Vec<String>> {
         Ok(self.changes()?.columns().map(str::to_string).collect())
     }
 
     /// `true` when the model differs from the baseline.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut tracked = Tracked::new(Post { id: None, title: "Hello".into() }).unwrap();
+    /// assert!(!tracked.is_changed().unwrap());
+    /// tracked.model_mut().title = "Edited".into();
+    /// assert!(tracked.is_changed().unwrap());
+    /// ```
     pub fn is_changed(&self) -> Result<bool> {
         Ok(!self.changes()?.is_empty())
     }
@@ -185,6 +375,22 @@ impl<M: Model> Tracked<M> {
     ///
     /// It is empty for a model that has not been written since it was
     /// tracked, and survives later local changes until the next write.
+    ///
+    /// ```no_run
+    /// # use iron::orm::{Database, Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Tracked::<Post>::load(&db, 1).await?;
+    /// post.model_mut().title = "Edited".into();
+    /// post.save(&db).await?;
+    /// assert!(post.saved_changes().contains("title"));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn saved_changes(&self) -> &Changes {
         &self.saved
     }
@@ -217,6 +423,21 @@ impl<M: Model> Tracked<M> {
     /// The callbacks and timestamps are [`Model::save`]'s, unchanged. The
     /// saved changes are computed after the callbacks, so they describe what
     /// was actually written.
+    ///
+    /// ```no_run
+    /// # use iron::orm::{Database, Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Tracked::<Post>::load(&db, 1).await?;
+    /// post.model_mut().title = "Edited".into();
+    /// post.save(&db).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn save(&mut self, db: &Database) -> Result<()> {
         self.identity()?;
         self.model.save(db).await?;
@@ -232,6 +453,22 @@ impl<M: Model> Tracked<M> {
     /// adapter. Local changes to other columns stay local and stay changed.
     /// The primary key cannot be changed this way; assigning it locally is
     /// then reported by [`changed`](Tracked::changed).
+    ///
+    /// ```no_run
+    /// # use iron::orm::{Database, Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Tracked::<Post>::load(&db, 1).await?;
+    /// let mut columns = serde_json::Map::new();
+    /// columns.insert("title".to_string(), serde_json::json!("Edited"));
+    /// post.update_columns(&db, columns).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn update_columns(
         &mut self,
         db: &Database,
@@ -284,6 +521,20 @@ impl<M: Model> Tracked<M> {
     /// row. `KeepChanges` refreshes the unchanged columns and keeps local
     /// values for changed ones, so nothing is silently lost. Both make the
     /// stored row the new baseline and clear `saved_changes`.
+    ///
+    /// ```no_run
+    /// # use iron::orm::{Database, Model, Reload, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Tracked::<Post>::load(&db, 1).await?;
+    /// post.reload(&db, Reload::DiscardChanges).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn reload(&mut self, db: &Database, policy: Reload) -> Result<()> {
         let id = self.identity()?.ok_or_else(|| {
             Error::not_found(format!(

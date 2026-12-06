@@ -30,6 +30,10 @@ flate2 = "1"
 brotli = "7"
 tower = { version = "0.5", features = ["util"] }
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+# The network database the adapter contract was missing: see PORTING.md's
+# A6 card. This is the driver, not a second ORM; every query is built by
+# `orm::postgres` and bound as a `$n` parameter.
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }

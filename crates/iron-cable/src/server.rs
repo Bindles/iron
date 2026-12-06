@@ -37,6 +37,19 @@ type Authenticator = Arc<dyn Fn(&Handshake) -> bool + Send + Sync>;
 /// WebSocket library's request type leaking into a caller's closure.
 /// Header names are case-insensitive; the query string is kept raw and also
 /// parsed by [`Handshake::query_param`].
+///
+/// # Examples
+///
+/// A handshake is handed to [`Server::authenticate`], which reads the
+/// upgrade request:
+///
+/// ```
+/// use iron_cable::Server;
+///
+/// let server = Server::new().authenticate(|handshake| {
+///     handshake.header("origin").is_some()
+/// });
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct Handshake {
     headers: HashMap<String, String>,
@@ -62,6 +75,16 @@ impl Handshake {
     }
 
     /// One request header, with a case-insensitive name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    ///
+    /// let server = Server::new().authenticate(|handshake| {
+    ///     handshake.header("ORIGIN") == Some("https://example.com")
+    /// });
+    /// ```
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .get(&name.to_ascii_lowercase())
@@ -69,6 +92,16 @@ impl Handshake {
     }
 
     /// The raw query string, without the leading `?`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    ///
+    /// let server = Server::new().authenticate(|handshake| {
+    ///     handshake.query().contains("token=")
+    /// });
+    /// ```
     pub fn query(&self) -> &str {
         &self.query
     }
@@ -78,6 +111,16 @@ impl Handshake {
     /// A repeated parameter returns the first value; Rails' `params` keeps
     /// the last. An authentication token is normally sent once, so the
     /// difference is visible only in a hand-written request.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    ///
+    /// let server = Server::new().authenticate(|handshake| {
+    ///     handshake.query_param("token").as_deref() == Some("open sesame")
+    /// });
+    /// ```
     pub fn query_param(&self, name: &str) -> Option<String> {
         for pair in self.query.split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
@@ -89,6 +132,16 @@ impl Handshake {
     }
 
     /// One cookie from the `Cookie` header, undecoded.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    ///
+    /// let server = Server::new().authenticate(|handshake| {
+    ///     handshake.cookie("session").is_some()
+    /// });
+    /// ```
     pub fn cookie(&self, name: &str) -> Option<String> {
         let header = self.header("cookie")?;
         header.split(';').find_map(|pair| {
@@ -98,6 +151,16 @@ impl Handshake {
     }
 
     /// The `Origin` header, when the client sent one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    ///
+    /// let server = Server::new().authenticate(|handshake| {
+    ///     handshake.origin() == Some("https://example.com")
+    /// });
+    /// ```
     pub fn origin(&self) -> Option<&str> {
         self.header("origin")
     }
@@ -155,15 +218,14 @@ type Subscribers = Mutex<HashMap<String, Vec<Subscription>>>;
 
 /// The ActionCable server.
 ///
-/// ```ignore
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use iron_cable::Server;
+///
 /// let server = Arc::new(Server::new());
-/// server.channel("ChatChannel", |identifier| some_channel(identifier));
-/// let listener = TcpListener::bind("127.0.0.1:3000").await?;
-/// loop {
-///     let (socket, _) = listener.accept().await?;
-///     let server = server.clone();
-///     tokio::spawn(async move { server.accept(socket).await });
-/// }
+/// assert_eq!(server.subscriber_count("chat:42"), 0);
 /// ```
 ///
 /// With [`Server::with_bus`], a broadcast also reaches the subscribers of
@@ -186,6 +248,15 @@ impl Server {
     /// Channels are registered before the first connection is accepted, as
     /// the classes under `app/channels` are loaded before the Rails server
     /// starts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    ///
+    /// let server = Server::new();
+    /// assert_eq!(server.subscriber_count("chat:42"), 0);
+    /// ```
     pub fn new() -> Server {
         static NEXT_SERVER_ID: AtomicU64 = AtomicU64::new(1);
         Server {
@@ -210,7 +281,11 @@ impl Server {
     /// connection, which is what an application with no connection class
     /// does.
     ///
-    /// ```ignore
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    ///
     /// let server = Server::new().authenticate(|handshake| {
     ///     handshake.cookie("session").is_some()
     /// });
@@ -230,6 +305,15 @@ impl Server {
     /// starts when the connection is accepted and ends when it closes. The
     /// default is off, because a ping is a liveness check for a client that
     /// may not answer one: only enable it when the client does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use iron_cable::Server;
+    ///
+    /// let server = Server::new().with_ping_interval(Duration::from_secs(3));
+    /// ```
     pub fn with_ping_interval(mut self, interval: Duration) -> Server {
         self.ping_interval = Some(interval);
         self
@@ -248,11 +332,31 @@ impl Server {
     /// reading a record and advancing its cursor reads it again. The
     /// default poll interval is 50 ms; [`Server::with_bus_interval`] changes
     /// it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use iron_cable::{FileBus, Server};
+    ///
+    /// let server = Server::new().with_bus(Arc::new(FileBus::new("tmp/cable.jsonl")));
+    /// ```
     pub fn with_bus(self, bus: Arc<dyn Bus>) -> Server {
         self.with_bus_interval(bus, Duration::from_millis(50))
     }
 
     /// [`Server::with_bus`] with an explicit poll interval.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use std::time::Duration;
+    /// use iron_cable::{FileBus, Server};
+    ///
+    /// let server = Server::new()
+    ///     .with_bus_interval(Arc::new(FileBus::new("tmp/cable.jsonl")), Duration::from_millis(10));
+    /// ```
     pub fn with_bus_interval(mut self, bus: Arc<dyn Bus>, interval: Duration) -> Server {
         self.bus = Some(bus);
         self.bus_interval = interval;
@@ -298,6 +402,27 @@ impl Server {
     /// per room the way `params[:room]` does in Rails. Returning `None`
     /// rejects the subscription, which is what a `reject` in `subscribed`
     /// does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::{Channel, Server};
+    ///
+    /// struct ChatChannel { room: String }
+    ///
+    /// #[iron::async_trait]
+    /// impl Channel for ChatChannel {
+    ///     fn stream(&self) -> &str {
+    ///         &self.room
+    ///     }
+    /// }
+    ///
+    /// let server = Server::new();
+    /// server.channel("ChatChannel", |identifier| {
+    ///     let room = identifier.params.get("room")?.as_str()?.to_string();
+    ///     Some(ChatChannel { room })
+    /// });
+    /// ```
     pub fn channel<C, F>(&self, name: &str, factory: F)
     where
         C: Channel + 'static,
@@ -321,6 +446,16 @@ impl Server {
     /// skipped rather than an error. The envelope is
     /// `{"identifier":..., "message":...}`, exactly the frame the Rails
     /// client expects.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    /// use serde_json::json;
+    ///
+    /// let server = Server::new();
+    /// server.broadcast("chat:42", &json!({ "body": "hello" }));
+    /// ```
     pub fn broadcast<D: Serialize>(&self, stream: &str, data: &D) {
         let message = serde_json::to_value(data).unwrap_or(Json::Null);
         self.ensure_poller();
@@ -343,6 +478,15 @@ impl Server {
     ///
     /// Rails exposes this through Redis (`pubsub nunumsub`), which this
     /// crate does not have; the count is the same number for one process.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_cable::Server;
+    ///
+    /// let server = Server::new();
+    /// assert_eq!(server.subscriber_count("chat:42"), 0);
+    /// ```
     pub fn subscriber_count(&self, stream: &str) -> usize {
         self.subscribers
             .lock()
@@ -358,6 +502,22 @@ impl Server {
     /// A handshake failure is an error for that connection only: the caller
     /// decides whether to log it, exactly as a failed connection in a
     /// Rails server does not stop the listener.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    /// use iron_cable::Server;
+    /// use tokio::net::TcpListener;
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_cable::Result<()> {
+    /// let server = Arc::new(Server::new());
+    /// let listener = TcpListener::bind("127.0.0.1:3000").await?;
+    /// let (socket, _) = listener.accept().await?;
+    /// server.accept(socket).await
+    /// # }
+    /// ```
     pub async fn accept(self: &Arc<Self>, socket: TcpStream) -> Result<()> {
         self.ensure_poller();
         let authenticator = self.authenticator.clone();
@@ -366,7 +526,7 @@ impl Server {
             move |request: &Request, response: Response| {
                 let accepted = authenticator
                     .as_ref()
-                    .map_or(true, |check| check(&Handshake::from_request(request)));
+                    .is_none_or(|check| check(&Handshake::from_request(request)));
                 if accepted {
                     return Ok(response);
                 }
@@ -392,6 +552,17 @@ impl Server {
     /// This is public so a test (or an adapter for another server) can hand
     /// in a socket without a TCP listener; [`Server::accept`] is the usual
     /// entry point.
+    ///
+    /// # Examples
+    ///
+    /// `handle` starts from a socket a runtime has already upgraded, which a
+    /// doc test does not have; [`Server::accept`] performs that upgrade, so
+    /// this sketch is `ignore`d rather than duplicated.
+    ///
+    /// ```ignore
+    /// let server = Arc::new(Server::new());
+    /// server.handle(websocket).await?;
+    /// ```
     pub async fn handle<S>(self: &Arc<Self>, stream: S) -> Result<()>
     where
         S: futures_util::Stream<

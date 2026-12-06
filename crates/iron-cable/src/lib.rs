@@ -14,7 +14,20 @@
 //! frame is answered with an `error` frame and the connection continues,
 //! rather than the whole server stopping.
 //!
-//! ```ignore
+//! ```
+//! use std::sync::Arc;
+//! use iron_cable::{Channel, Server};
+//! use serde_json::json;
+//!
+//! struct ChatChannel { stream: String }
+//!
+//! #[iron::async_trait]
+//! impl Channel for ChatChannel {
+//!     fn stream(&self) -> &str {
+//!         &self.stream
+//!     }
+//! }
+//!
 //! let server = Arc::new(Server::new());
 //! server.channel("ChatChannel", |identifier| {
 //!     let room = identifier.params.get("room")?.as_str()?.to_string();

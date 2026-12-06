@@ -118,6 +118,27 @@
 //! `"1"` and no hidden `"0"`, the divergence `helpers::check_box` records:
 //! a repeated key becomes a list here, so the companion would turn a
 //! checked box into `false`.
+//!
+//! # Examples
+//!
+//! ```
+//! # use iron::view::form::call_block;
+//! # use serde_json::json;
+//! let markup = call_block(
+//!     "form_with",
+//!     &[json!(null), json!("/posts")],
+//!     Some("token"),
+//!     &mut |_form, out| {
+//!         out.push_str("<input name=\"post[title]\">");
+//!         Ok(())
+//!     },
+//! )
+//! .unwrap()
+//! .unwrap();
+//! assert!(markup.starts_with("<form method=\"post\" action=\"/posts\""));
+//! assert!(markup.contains("<input name=\"post[title]\">"));
+//! assert!(markup.ends_with("</form>"));
+//! ```
 
 use serde_json::{Map as JsonMap, Value as Json};
 
@@ -145,6 +166,30 @@ const FORM_MARKER: &str = "__iron_form__";
 /// `render` receives the builder as a JSON value and writes the fields into
 /// its `String`. The engine binds that value to the block parameter, so the
 /// block's `<%- form.text_field(...) %>` calls reach [`call_method`].
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::form::call_block;
+/// # use serde_json::json;
+/// let markup = call_block(
+///     "form_with",
+///     &[json!(null), json!("/posts")],
+///     Some("token"),
+///     &mut |_form, out| {
+///         out.push_str("<p>fields</p>");
+///         Ok(())
+///     },
+/// )
+/// .unwrap()
+/// .unwrap();
+/// assert!(markup.starts_with("<form method=\"post\" action=\"/posts\""));
+/// assert!(markup.contains("<p>fields</p>"));
+/// // A helper that does not take a block is not one of ours.
+/// assert!(call_block("upcase", &[json!("x")], None, &mut |_, _| Ok(()))
+///     .unwrap()
+///     .is_none());
+/// ```
 pub fn call_block(
     name: &str,
     arguments: &[Json],
@@ -456,6 +501,33 @@ fn builder_of(receiver: &Json) -> Option<Builder> {
 /// ordinary value with methods of its own), and an error when it is a
 /// builder and the field arguments cannot make a field. An unknown method
 /// is also `None`, so the engine reports the expression it could not call.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::form::{call_block, call_method};
+/// # use serde_json::json;
+/// let mut builder = json!(null);
+/// call_block(
+///     "form_with",
+///     &[json!(null), json!("/posts")],
+///     None,
+///     &mut |form, _out| {
+///         builder = form.clone();
+///         Ok(())
+///     },
+/// )
+/// .unwrap();
+/// let field = call_method(&builder, "text_field", &[json!("title"), json!("Hello")])
+///     .unwrap()
+///     .unwrap();
+/// assert!(field.contains("name=\"post[title]\""));
+/// assert!(field.contains("value=\"Hello\""));
+/// // An ordinary value is not a builder.
+/// assert!(call_method(&json!({}), "text_field", &[json!("title")])
+///     .unwrap()
+///     .is_none());
+/// ```
 pub fn call_method(receiver: &Json, method: &str, arguments: &[Json]) -> Result<Option<String>> {
     let Some(builder) = builder_of(receiver) else {
         return Ok(None);

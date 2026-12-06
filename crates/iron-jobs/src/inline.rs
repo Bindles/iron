@@ -19,6 +19,13 @@ use crate::run::Runner;
 /// raises the job's exception.
 ///
 /// It is cloneable and cheap to share: clones record into the same list.
+///
+/// ```
+/// use iron_jobs::InlineAdapter;
+///
+/// let adapter = InlineAdapter::new();
+/// assert!(adapter.outcomes().is_empty());
+/// ```
 #[derive(Clone, Default)]
 pub struct InlineAdapter {
     outcomes: Arc<Mutex<Vec<Outcome>>>,
@@ -26,21 +33,68 @@ pub struct InlineAdapter {
 
 impl InlineAdapter {
     /// An adapter with no recorded outcomes.
+    ///
+    /// ```
+    /// use iron_jobs::InlineAdapter;
+    ///
+    /// let adapter = InlineAdapter::new();
+    /// assert!(adapter.outcomes().is_empty());
+    /// ```
     pub fn new() -> InlineAdapter {
         InlineAdapter::default()
     }
 
     /// Every job that has run through this adapter, in the order it ran.
+    ///
+    /// ```
+    /// use iron_jobs::{Adapter, InlineAdapter, Job};
+    ///
+    /// struct Count;
+    /// impl Job for Count {
+    ///     fn perform(&mut self) -> iron::Result<()> { Ok(()) }
+    /// }
+    ///
+    /// let adapter = InlineAdapter::new();
+    /// adapter.enqueue(Box::new(Count)).unwrap();
+    /// assert_eq!(adapter.outcomes().len(), 1);
+    /// ```
     pub fn outcomes(&self) -> Vec<Outcome> {
         self.lock().clone()
     }
 
     /// The most recent outcome, if any job has run.
+    ///
+    /// ```
+    /// use iron_jobs::{Adapter, InlineAdapter, Job};
+    ///
+    /// struct Count;
+    /// impl Job for Count {
+    ///     fn perform(&mut self) -> iron::Result<()> { Ok(()) }
+    /// }
+    ///
+    /// let adapter = InlineAdapter::new();
+    /// adapter.enqueue(Box::new(Count)).unwrap();
+    /// assert!(adapter.last().unwrap().is_success());
+    /// ```
     pub fn last(&self) -> Option<Outcome> {
         self.lock().last().cloned()
     }
 
     /// Forget the recorded outcomes, so the next test starts clean.
+    ///
+    /// ```
+    /// use iron_jobs::{Adapter, InlineAdapter, Job};
+    ///
+    /// struct Count;
+    /// impl Job for Count {
+    ///     fn perform(&mut self) -> iron::Result<()> { Ok(()) }
+    /// }
+    ///
+    /// let adapter = InlineAdapter::new();
+    /// adapter.enqueue(Box::new(Count)).unwrap();
+    /// adapter.clear();
+    /// assert!(adapter.outcomes().is_empty());
+    /// ```
     pub fn clear(&self) {
         self.lock().clear();
     }

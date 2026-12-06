@@ -15,10 +15,13 @@ use iron::{Error, Result};
 
 /// One email message: Rails' `Mail::Message`.
 ///
-/// ```ignore
+/// ```
+/// use iron_mail::Mail;
+///
 /// let mail = Mail::new("hello@example.com", ["you@example.com"], "Hi")
 ///     .with_text("Hello from iron")
 ///     .with_header("X-Application", "blog");
+/// assert_eq!(mail.headers()[0].0, "X-Application");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mail {
@@ -45,6 +48,13 @@ struct Attachment {
 
 impl Mail {
     /// Start a message with its envelope. `to` may be one address or many.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("hello@example.com", ["you@example.com"], "Hi");
+    /// assert_eq!(mail.subject(), "Hi");
+    /// ```
     pub fn new(
         from: impl Into<String>,
         to: impl IntoIterator<Item = impl Into<String>>,
@@ -68,6 +78,16 @@ impl Mail {
     /// content type and a `Content-Disposition: attachment` filename. A
     /// non-ASCII filename is written as an RFC 2231 `filename*=UTF-8''...`
     /// parameter rather than a raw UTF-8 header.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Files")
+    ///     .with_text("See attached")
+    ///     .attach("notes.txt", "text/plain", b"hello".to_vec());
+    /// let message = mail.to_message().unwrap();
+    /// assert!(message.contains("filename=\"notes.txt\""));
+    /// ```
     pub fn attach(
         mut self,
         filename: impl Into<String>,
@@ -83,6 +103,13 @@ impl Mail {
     }
 
     /// Set the `text/plain` body.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("Hello");
+    /// assert_eq!(mail.text(), Some("Hello"));
+    /// ```
     pub fn with_text(mut self, body: impl Into<String>) -> Mail {
         self.text = Some(body.into());
         self
@@ -90,6 +117,14 @@ impl Mail {
 
     /// Set the `text/html` body. Both bodies make a multipart message, as
     /// Rails' `mail` with both templates does.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi")
+    ///     .with_html("<p>Hello</p>");
+    /// assert_eq!(mail.html(), Some("<p>Hello</p>"));
+    /// ```
     pub fn with_html(mut self, body: impl Into<String>) -> Mail {
         self.html = Some(body.into());
         self
@@ -105,37 +140,91 @@ impl Mail {
     /// `RCPT TO`, so a `Cc` header without a matching recipient would look
     /// copied in the message and never arrive. Put every recipient in
     /// [`Mail::to`]; there is no hidden-recipient form here.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi")
+    ///     .with_text("body")
+    ///     .with_header("Reply-To", "support@example.com");
+    /// assert_eq!(mail.headers()[0].0, "Reply-To");
+    /// ```
     pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Mail {
         self.headers.push((name.into(), value.into()));
         self
     }
 
     /// The envelope sender, exactly as the mailer set it.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("hello@example.com", ["you@example.com"], "Hi");
+    /// assert_eq!(mail.from(), "hello@example.com");
+    /// ```
     pub fn from(&self) -> &str {
         &self.from
     }
 
     /// Every recipient, in the order the mailer gave them.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["one@example.com", "two@example.com"], "Hi");
+    /// assert_eq!(mail.to().len(), 2);
+    /// assert_eq!(mail.to()[1], "two@example.com");
+    /// ```
     pub fn to(&self) -> &[String] {
         &self.to
     }
 
     /// The subject line, before any encoded-word encoding.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Welcome");
+    /// assert_eq!(mail.subject(), "Welcome");
+    /// ```
     pub fn subject(&self) -> &str {
         &self.subject
     }
 
     /// The `text/plain` body, if the mailer set one.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi");
+    /// assert_eq!(mail.text(), None);
+    /// ```
     pub fn text(&self) -> Option<&str> {
         self.text.as_deref()
     }
 
     /// The `text/html` body, if the mailer set one.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi")
+    ///     .with_html("<p>Hello</p>");
+    /// assert_eq!(mail.html(), Some("<p>Hello</p>"));
+    /// ```
     pub fn html(&self) -> Option<&str> {
         self.html.as_deref()
     }
 
     /// The extra headers, in the order they were added.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi")
+    ///     .with_header("X-Application", "blog");
+    /// assert_eq!(mail.headers()[0].0, "X-Application");
+    /// ```
     pub fn headers(&self) -> &[(String, String)] {
         &self.headers
     }
@@ -144,6 +233,18 @@ impl Mail {
     ///
     /// A carriage return or line feed in a header value would let a caller
     /// inject a header, so both are rejected rather than silently stripped.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi").with_text("body");
+    /// mail.validate().unwrap();
+    ///
+    /// let injected = Mail::new("a@example.com", ["b@example.com"], "Hi")
+    ///     .with_text("body")
+    ///     .with_header("X-Test", "one\r\nBcc: evil@example.com");
+    /// assert!(injected.validate().is_err());
+    /// ```
     pub fn validate(&self) -> Result<()> {
         validate_address("From", &self.from)?;
         if self.to.is_empty() {
@@ -190,6 +291,17 @@ impl Mail {
     ///
     /// Line endings are CRLF, a `Date` and a `Message-ID` are added, and the
     /// bodies are chosen by what the mailer set: text, html or both.
+    ///
+    /// ```
+    /// use iron_mail::Mail;
+    ///
+    /// let message = Mail::new("a@example.com", ["b@example.com"], "Hi")
+    ///     .with_text("Hello")
+    ///     .to_message()
+    ///     .unwrap();
+    /// assert!(message.contains("Content-Type: text/plain"));
+    /// assert!(message.contains("\r\n\r\nHello"));
+    /// ```
     pub fn to_message(&self) -> Result<String> {
         self.validate()?;
 

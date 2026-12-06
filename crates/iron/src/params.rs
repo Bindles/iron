@@ -28,6 +28,15 @@ use crate::http::Request;
 use crate::multipart::MultipartForm;
 
 /// One value in the parameter tree.
+///
+/// # Examples
+///
+/// ```
+/// use iron::params::ParamValue;
+///
+/// let value = ParamValue::Single("42".to_string());
+/// assert_eq!(value.as_str(), Some("42"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParamValue {
     /// A single scalar, `page=2`.
@@ -40,6 +49,15 @@ pub enum ParamValue {
 
 impl ParamValue {
     /// The scalar value, if this is a `Single`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::ParamValue;
+    ///
+    /// assert_eq!(ParamValue::Single("42".into()).as_str(), Some("42"));
+    /// assert_eq!(ParamValue::Many(vec!["a".into()]).as_str(), None);
+    /// ```
     pub fn as_str(&self) -> Option<&str> {
         match self {
             ParamValue::Single(value) => Some(value),
@@ -48,6 +66,16 @@ impl ParamValue {
     }
 
     /// The list, if this is `Many`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::ParamValue;
+    ///
+    /// let value = ParamValue::Many(vec!["rust".into(), "web".into()]);
+    /// assert_eq!(value.as_slice(), Some(&["rust".to_string(), "web".to_string()][..]));
+    /// assert_eq!(ParamValue::Single("x".into()).as_slice(), None);
+    /// ```
     pub fn as_slice(&self) -> Option<&[String]> {
         match self {
             ParamValue::Many(values) => Some(values),
@@ -56,6 +84,16 @@ impl ParamValue {
     }
 
     /// The nested params, if this is `Nested`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::{ParamValue, Params};
+    ///
+    /// let value = ParamValue::Nested(Params::parse_query("page=2"));
+    /// assert_eq!(value.as_params().unwrap().str("page"), Some("2"));
+    /// assert_eq!(ParamValue::Single("x".into()).as_params(), None);
+    /// ```
     pub fn as_params(&self) -> Option<&Params> {
         match self {
             ParamValue::Nested(params) => Some(params),
@@ -64,6 +102,16 @@ impl ParamValue {
     }
 
     /// Whether this value is a nested object with no entries.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::{ParamValue, Params};
+    ///
+    /// assert!(ParamValue::Single(String::new()).is_nil());
+    /// assert!(ParamValue::Nested(Params::new()).is_nil());
+    /// assert!(!ParamValue::Single("x".into()).is_nil());
+    /// ```
     pub fn is_nil(&self) -> bool {
         match self {
             ParamValue::Single(value) => value.is_empty(),
@@ -74,6 +122,16 @@ impl ParamValue {
 }
 
 /// A parameter tree.
+///
+/// # Examples
+///
+/// ```
+/// use iron::params::Params;
+///
+/// let params = Params::parse_query("post[title]=Hi&page=2");
+/// assert_eq!(params.str("page"), Some("2"));
+/// assert_eq!(params.dig(&["post", "title"]), Some("Hi"));
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Params {
     map: BTreeMap<String, ParamValue>,
@@ -81,11 +139,31 @@ pub struct Params {
 
 impl Params {
     /// An empty parameter tree.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::new();
+    /// assert!(params.is_empty());
+    /// assert_eq!(params.len(), 0);
+    /// ```
     pub fn new() -> Self {
         Params::default()
     }
 
     /// Build from flat key/value pairs, honouring `key[nested][]` syntax.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::from_pairs([("post[title]", "Hi"), ("page", "2")]);
+    /// assert_eq!(params.dig(&["post", "title"]), Some("Hi"));
+    /// assert_eq!(params.str("page"), Some("2"));
+    /// ```
     pub fn from_pairs<I, K, V>(pairs: I) -> Params
     where
         I: IntoIterator<Item = (K, V)>,
@@ -100,6 +178,16 @@ impl Params {
     }
 
     /// Parse a query string (`a=1&b[c]=2`). The leading `?` is optional.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("?q=rust%20web&post[tags][]=a");
+    /// assert_eq!(params.str("q"), Some("rust web"));
+    /// assert_eq!(params.require("post").unwrap().strings("tags"), vec!["a"]);
+    /// ```
     pub fn parse_query(query: &str) -> Params {
         let query = query.trim_start_matches('?');
         let mut params = Params::new();
@@ -120,6 +208,16 @@ impl Params {
 
     /// Parse a JSON object into the same tree shape, so `params["post"]["title"]`
     /// works identically for forms and JSON APIs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::from_json(&serde_json::json!({"post": {"title": "Hi"}, "draft": true}));
+    /// assert_eq!(params.dig(&["post", "title"]), Some("Hi"));
+    /// assert!(params.bool("draft"));
+    /// ```
     pub fn from_json(value: &Json) -> Params {
         match value {
             Json::Object(object) => Params {
@@ -139,6 +237,18 @@ impl Params {
     /// bytes, not a string, so it is read through
     /// [`MultipartForm`](crate::multipart::MultipartForm) instead of landing
     /// here as a filename.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    /// use iron::params::Params;
+    ///
+    /// let request = Request::post("/posts?page=2").form("title=Hi");
+    /// let params = Params::from_request(&request).unwrap();
+    /// assert_eq!(params.str("page"), Some("2"));
+    /// assert_eq!(params.str("title"), Some("Hi"));
+    /// ```
     pub fn from_request(request: &Request) -> Result<Params> {
         Ok(Params::from_request_parts(request)?.0)
     }
@@ -151,6 +261,18 @@ impl Params {
     /// the [`Context`](crate::Context) is the one this call already built.
     /// [`from_request`](Params::from_request) is the same parse with the form
     /// dropped.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::http::Request;
+    /// use iron::params::Params;
+    ///
+    /// let request = Request::post("/posts").form("title=Hi");
+    /// let (params, form) = Params::from_request_parts(&request).unwrap();
+    /// assert_eq!(params.str("title"), Some("Hi"));
+    /// assert!(form.is_none());
+    /// ```
     pub fn from_request_parts(request: &Request) -> Result<(Params, Option<MultipartForm>)> {
         let mut params = Params::parse_query(&request.query_string);
         if request.body.is_empty() {
@@ -181,37 +303,108 @@ impl Params {
     }
 
     /// Replace a top-level value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::{ParamValue, Params};
+    ///
+    /// let mut params = Params::new();
+    /// params.insert("post", ParamValue::Nested(Params::new()));
+    /// assert!(params.nested("post").is_some());
+    /// ```
     pub fn insert(&mut self, key: impl Into<String>, value: ParamValue) {
         self.map.insert(key.into(), value);
     }
 
     /// Set a scalar value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let mut params = Params::new();
+    /// params.set("title", "Hi");
+    /// assert_eq!(params.str("title"), Some("Hi"));
+    /// ```
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
         self.map
             .insert(key.into(), ParamValue::Single(value.into()));
     }
 
     /// The raw value under `key`, if present.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::{ParamValue, Params};
+    ///
+    /// let params = Params::parse_query("page=2");
+    /// assert_eq!(params.get("page"), Some(&ParamValue::Single("2".into())));
+    /// assert_eq!(params.get("missing"), None);
+    /// ```
     pub fn get(&self, key: &str) -> Option<&ParamValue> {
         self.map.get(key)
     }
 
     /// Whether `key` is present, even with an empty value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("q=&page=2");
+    /// assert!(params.contains("q"));
+    /// assert!(!params.contains("missing"));
+    /// ```
     pub fn contains(&self, key: &str) -> bool {
         self.map.contains_key(key)
     }
 
     /// A scalar value as `&str`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("title=Hi&tags[]=a");
+    /// assert_eq!(params.str("title"), Some("Hi"));
+    /// assert_eq!(params.str("tags"), None);
+    /// ```
     pub fn str(&self, key: &str) -> Option<&str> {
         self.map.get(key).and_then(|value| value.as_str())
     }
 
     /// A scalar value, or `""` when present but empty / missing-as-empty.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("title=Hi&q=");
+    /// assert_eq!(params.string("title"), "Hi");
+    /// assert_eq!(params.string("q"), "");
+    /// assert_eq!(params.string("missing"), "");
+    /// ```
     pub fn string(&self, key: &str) -> String {
         self.str(key).unwrap_or_default().to_string()
     }
 
     /// A required scalar, erroring with 400 when missing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("title=Hi");
+    /// assert_eq!(params.require_str("title").unwrap(), "Hi");
+    /// assert!(params.require_str("missing").is_err());
+    /// ```
     pub fn require_str(&self, key: &str) -> Result<&str> {
         self.str(key)
             .filter(|value| !value.is_empty())
@@ -219,6 +412,17 @@ impl Params {
     }
 
     /// Parse a scalar as an integer. Missing values are an error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("page=2&count=nope");
+    /// assert_eq!(params.i64("page").unwrap(), 2);
+    /// assert!(params.i64("count").is_err());
+    /// assert!(params.i64("missing").is_err());
+    /// ```
     pub fn i64(&self, key: &str) -> Result<i64> {
         let raw = self.require_str(key)?;
         raw.trim().parse::<i64>().map_err(|_| {
@@ -227,6 +431,17 @@ impl Params {
     }
 
     /// Parse a scalar as an integer, falling back to a default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("page=2&count=nope");
+    /// assert_eq!(params.i64_or("page", 1), 2);
+    /// assert_eq!(params.i64_or("count", 1), 1);
+    /// assert_eq!(params.i64_or("missing", 10), 10);
+    /// ```
     pub fn i64_or(&self, key: &str, default: i64) -> i64 {
         self.str(key)
             .and_then(|raw| raw.trim().parse().ok())
@@ -234,6 +449,17 @@ impl Params {
     }
 
     /// Rails-style truthiness for checkboxes: `"1"`, `"true"`, `"on"`, `"yes"`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("published=1&draft=0");
+    /// assert!(params.bool("published"));
+    /// assert!(!params.bool("draft"));
+    /// assert!(!params.bool("missing"));
+    /// ```
     pub fn bool(&self, key: &str) -> bool {
         matches!(
             self.str(key).map(|value| value.trim().to_ascii_lowercase()),
@@ -243,11 +469,31 @@ impl Params {
 
     /// An explicitly present boolean, distinguishing "unchecked" (absent) from
     /// "checked" (present).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("published=1");
+    /// assert!(params.bool_field("published"));
+    /// assert!(!params.bool_field("missing"));
+    /// ```
     pub fn bool_field(&self, key: &str) -> bool {
         self.contains(key) && self.bool(key)
     }
 
     /// A repeated key: `tags[]=a&tags[]=b`, or a single value promoted to a list.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("tags[]=rust&tags[]=web&single=one");
+    /// assert_eq!(params.strings("tags"), vec!["rust", "web"]);
+    /// assert_eq!(params.strings("single"), vec!["one"]);
+    /// ```
     pub fn strings(&self, key: &str) -> Vec<String> {
         match self.map.get(key) {
             Some(ParamValue::Many(values)) => values.clone(),
@@ -257,17 +503,47 @@ impl Params {
     }
 
     /// A nested object, as in `params["post"]`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("post[title]=Hi");
+    /// assert_eq!(params.nested("post").unwrap().str("title"), Some("Hi"));
+    /// assert!(params.nested("missing").is_none());
+    /// ```
     pub fn nested(&self, key: &str) -> Option<&Params> {
         self.map.get(key).and_then(|value| value.as_params())
     }
 
     /// A required nested object, erroring with 400 when missing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("post[title]=Hi");
+    /// assert_eq!(params.require("post").unwrap().str("title"), Some("Hi"));
+    /// assert!(params.require("missing").is_err());
+    /// ```
     pub fn require(&self, key: &str) -> Result<&Params> {
         self.nested(key)
             .ok_or_else(|| Error::bad_request(format!("missing parameter `{key}`")))
     }
 
     /// Dig into a path: `dig(&["post", "author", "name"])`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("post[author][name]=Ada");
+    /// assert_eq!(params.dig(&["post", "author", "name"]), Some("Ada"));
+    /// assert_eq!(params.dig(&["post", "missing"]), None);
+    /// ```
     pub fn dig(&self, path: &[&str]) -> Option<&str> {
         let (first, rest) = path.split_first()?;
         if rest.is_empty() {
@@ -280,6 +556,17 @@ impl Params {
     ///
     /// This is the Rust counterpart of Rails' `params.require(:post).permit(:title, :body)`.
     /// Anything not named is dropped, which is what stops mass assignment.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("title=Hi&admin=true&body=Text");
+    /// let permitted = params.permit(&["title", "body"]);
+    /// assert_eq!(permitted.len(), 2);
+    /// assert!(!permitted.contains("admin"));
+    /// ```
     pub fn permit(&self, allowed: &[&str]) -> Params {
         let mut out = Params::new();
         for key in allowed {
@@ -298,6 +585,21 @@ impl Params {
     /// result holds only `key` — the caller already has the parent's other
     /// fields. A value under `key` that is not an object is dropped rather
     /// than passed through, so a scalar cannot reach nested assignment.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query(
+    ///     "post[comments_attributes][0][body]=Hi&post[comments_attributes][0][admin]=1",
+    /// );
+    /// let post = params.require("post").unwrap();
+    /// let filtered = post.permit_nested("comments_attributes", &["id", "body"]);
+    /// let rows = filtered.require("comments_attributes").unwrap();
+    /// assert_eq!(rows.nested("0").unwrap().str("body"), Some("Hi"));
+    /// assert!(!rows.nested("0").unwrap().contains("admin"));
+    /// ```
     pub fn permit_nested(&self, key: &str, allowed: &[&str]) -> Params {
         let mut out = Params::new();
         let Some(children) = self.nested(key) else {
@@ -321,6 +623,22 @@ impl Params {
     /// order the form sent (`0, 1, …, 10`) rather than the map's
     /// lexicographic order (`0, 10, 2`). The result is ready for
     /// [`Database::save_with_nested`](crate::orm::Database::save_with_nested).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query(
+    ///     "post[comments_attributes][10][body]=ten&post[comments_attributes][2][body]=two",
+    /// );
+    /// let rows = params
+    ///     .require("post")
+    ///     .unwrap()
+    ///     .nested_rows("comments_attributes", &["id", "body"]);
+    /// assert_eq!(rows.len(), 2);
+    /// assert_eq!(rows[0].get("body").and_then(|value| value.as_str()), Some("two"));
+    /// ```
     pub fn nested_rows(&self, key: &str, allowed: &[&str]) -> Vec<Json> {
         let filtered = self.permit_nested(key, allowed);
         let Some(children) = filtered.nested(key) else {
@@ -335,6 +653,17 @@ impl Params {
     }
 
     /// Keep everything except the named keys.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::from_pairs([("a", "1"), ("b", "2"), ("c", "3")]);
+    /// let filtered = params.except(&["b"]);
+    /// assert_eq!(filtered.len(), 2);
+    /// assert!(!filtered.contains("b"));
+    /// ```
     pub fn except(&self, rejected: &[&str]) -> Params {
         let mut out = Params::new();
         for (key, value) in &self.map {
@@ -347,6 +676,18 @@ impl Params {
 
     /// Merge, with `other` taking precedence. Nested objects merge deeply;
     /// lists are concatenated, matching Rack's behaviour.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let mut params = Params::parse_query("post[title]=old&post[tags][]=a");
+    /// params.deep_merge(Params::parse_query("post[title]=new&post[tags][]=b"));
+    /// let post = params.require("post").unwrap();
+    /// assert_eq!(post.str("title"), Some("new"));
+    /// assert_eq!(post.strings("tags"), vec!["a", "b"]);
+    /// ```
     pub fn deep_merge(&mut self, other: Params) {
         for (key, value) in other.map {
             match (self.map.get_mut(&key), value) {
@@ -364,32 +705,95 @@ impl Params {
     }
 
     /// Deep-merge `other` into this tree, with `other`'s values winning.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let mut params = Params::parse_query("a=1");
+    /// params.merge(&Params::parse_query("b=2"));
+    /// assert_eq!(params.len(), 2);
+    /// ```
     pub fn merge(&mut self, other: &Params) {
         self.deep_merge(other.clone());
     }
 
     /// Whether the tree has no keys.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let mut params = Params::new();
+    /// assert!(params.is_empty());
+    /// params.set("page", "2");
+    /// assert!(!params.is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
 
     /// How many keys the tree has at this level.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::from_pairs([("a", "1"), ("b", "2")]);
+    /// assert_eq!(params.len(), 2);
+    /// ```
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
     /// The keys at this level, in sorted order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::from_pairs([("b", "2"), ("a", "1")]);
+    /// let keys: Vec<&str> = params.keys().collect();
+    /// assert_eq!(keys, vec!["a", "b"]);
+    /// ```
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.map.keys().map(|key| key.as_str())
     }
 
     /// Every key and raw value at this level.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::from_pairs([("page", "2")]);
+    /// for (key, value) in params.iter() {
+    ///     assert_eq!(key, "page");
+    ///     assert_eq!(value.as_str(), Some("2"));
+    /// }
+    /// ```
     pub fn iter(&self) -> impl Iterator<Item = (&str, &ParamValue)> {
         self.map.iter().map(|(key, value)| (key.as_str(), value))
     }
 
     /// Render back into a `serde_json` value, which is what views and
     /// `render json:` consume.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("post[title]=Hi&tags[]=a");
+    /// let json = params.to_json();
+    /// assert_eq!(json["post"]["title"], "Hi");
+    /// assert_eq!(json["tags"][0], "a");
+    /// ```
     pub fn to_json(&self) -> Json {
         let mut object = JsonMap::new();
         for (key, value) in &self.map {

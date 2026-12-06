@@ -19,6 +19,14 @@ use super::memory::{MemoryAdapter, Store, Table};
 use crate::error::{Error, Result};
 
 /// An [`Adapter`] that persists to a JSON file.
+///
+/// ```no_run
+/// # use iron::orm::file::FileAdapter;
+/// # fn main() -> iron::Result<()> {
+/// let adapter = FileAdapter::open("db/development.json")?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct FileAdapter {
     path: PathBuf,
@@ -29,6 +37,15 @@ pub struct FileAdapter {
 
 impl FileAdapter {
     /// Open (or create) a database file, loading whatever is already there.
+    ///
+    /// ```no_run
+    /// # use iron::orm::file::FileAdapter;
+    /// # fn main() -> iron::Result<()> {
+    /// let adapter = FileAdapter::open("db/development.json")?;
+    /// assert!(adapter.path().ends_with("development.json"));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn open(path: impl AsRef<Path>) -> Result<FileAdapter> {
         let path = path.as_ref().to_path_buf();
         if let Some(parent) = path.parent() {
@@ -66,6 +83,15 @@ impl FileAdapter {
     }
 
     /// The JSON file this adapter persists to.
+    ///
+    /// ```no_run
+    /// # use iron::orm::file::FileAdapter;
+    /// # fn main() -> iron::Result<()> {
+    /// let adapter = FileAdapter::open("db/development.json")?;
+    /// assert_eq!(adapter.path(), std::path::Path::new("db/development.json"));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -206,6 +232,16 @@ impl Adapter for FileAdapter {
 }
 
 /// Build a `Table` value for a fixture file. Used by tests.
+///
+/// ```
+/// # use iron::orm::file::table_from_rows;
+/// # use iron::orm::TableSchema;
+/// # use serde_json::json;
+/// let schema = TableSchema::new("posts");
+/// let rows = vec![json!({ "title": "Hello" }).as_object().unwrap().clone()];
+/// let table = table_from_rows(schema, rows);
+/// assert_eq!(table.rows.len(), 1);
+/// ```
 pub fn table_from_rows(schema: TableSchema, rows: Vec<JsonMap<String, Json>>) -> Table {
     let mut table = Table {
         schema,

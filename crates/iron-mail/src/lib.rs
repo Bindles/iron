@@ -24,6 +24,9 @@
 //! assert_eq!(transport.deliveries().len(), 1);
 //! ```
 //!
+//! That example is `ignore`d because `User` and the view directory are the
+//! application's, not this crate's.
+//!
 //! ## What is Rails-shaped
 //!
 //! | Rails | iron-mail |
@@ -49,10 +52,10 @@
 //!   falling back to plaintext. The certificate is checked against the public
 //!   webpki roots, or a caller-supplied `rustls::ClientConfig` through
 //!   [`SmtpTransport::with_tls_config`] for a private CA. `AUTH PLAIN`
-//!   credentials are base64, not encryption, so use `starttls()` over a
-//!   network. Implicit TLS (SMTP over TLS from the first byte, usually port
-//!   465) is not implemented; the transport speaks plaintext first so it can
-//!   negotiate STARTTLS.
+//!   credentials are base64, not encryption, so use `starttls()` or
+//!   `implicit_tls()` over a network. Implicit TLS (SMTP over TLS from the
+//!   first byte, usually port 465) is [`SmtpTransport::implicit_tls`]: it
+//!   handshakes before the greeting and never falls back to plaintext.
 //! * **`deliver_later` is only as durable as its queue.**
 //!   [`Mailer::deliver_later`] renders the message now and enqueues it on the
 //!   `"mail"` queue; the job is not serialisable, so it runs from an

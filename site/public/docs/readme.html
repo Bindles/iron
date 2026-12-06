@@ -136,7 +136,7 @@ impl Controller for PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 766 passing — framework, derive, CLI, demo app and prover.</li>
+<li><strong>Tests:</strong> 1,828 passing — 766 tests and 1,062 doc examples, across the framework, derive, CLI, demo app, prover and every public library item.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -184,7 +184,7 @@ with filters, strong parameters, sessions, flash, CSRF and error rendering
 handled by one pipeline.</li>
 <li><strong>An ActiveRecord-shaped ORM</strong>: <code>#[derive(Model)]</code>, chainable queries, <code>save</code>
 with timestamps, associations, eager loading, callbacks and validations, on
-three interchangeable adapters.</li>
+four interchangeable adapters: memory, JSON file, SQLite and PostgreSQL.</li>
 <li><strong>Migrations</strong> with schema building, reversible migrations, rollback and
 status.</li>
 <li><strong>An ERB subset</strong> with layouts, partials, <code>content_for</code>, form helpers and a
@@ -317,13 +317,13 @@ not-promised list and the full falsifiers, are in
 <tr>
 <td>P6</td>
 <td>Storage is behind one <code>Adapter</code> contract.</td>
-<td>The same contract test runs against memory and SQLite and compares answers.</td>
+<td>The same contract test runs against memory, the JSON file, SQLite and PostgreSQL and compares answers.</td>
 <td>Framework code branches on a concrete backend.</td>
 </tr>
 </tbody></table></div>
 <p>The full ledger has ten promises, each with its cost and falsifier, and a
 separate list of what is <strong>not</strong> promised: production readiness, MVCC, durable
-file writes, streaming uploads, an audit, 1.0 and performance. See
+file writes, streaming uploads, a security audit, 1.0 and performance. See
 <a href="/docs/doctrine#the-promise-ledger">the promise ledger</a> and
 <a href="/docs/doctrine#what-is-not-promised">what is not promised</a>.</p>
 <hr>
@@ -343,7 +343,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 766 tests
+cargo test  --workspace                       # 1,828 passing (766 tests + 1,062 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -663,6 +663,10 @@ drive form submissions, flash and redirects.</p>
         schema.rs        `PRAGMA table_info`, `CREATE TABLE`, inference
         rows.rs          insert/find/update/select/count/delete/restore
         tests.rs          CRUD, schema round-trips, adapter agreement
+      postgres/          PostgreSQL adapter: network SQL, catalogue schema
+        sql.rs           quoting, declared types, bound values, clauses
+        schema.rs        `information_schema`, CREATE/ALTER TABLE, indexes
+        rows.rs          insert/find/update/select/count/delete/restore
       testing.rs         models, counting adapter and seed data for the tests
       tests.rs           the ORM&#39;s own tests, one file per subject
     src/inflect.rs       pluralize/singularize/camelize/underscore
@@ -678,7 +682,7 @@ examples/
   blog/                 the demo application and its end-to-end tests
 </code></pre>
 <p>Dependencies are deliberately few: axum, tokio, serde/serde_json, rusqlite,
-async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
+tokio-postgres, async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
 brotli) static compression names. <code>iron-cable</code> adds tokio-tungstenite because
 ActionCable is WebSockets; <code>iron-mail</code> adds rustls, tokio-rustls and
 webpki-roots because STARTTLS and implicit TLS need a TLS stack. There is no
@@ -1424,20 +1428,25 @@ a write applied.</p>
 <td>SQLite</td>
 <td>real SQL; WAL when supported</td>
 </tr>
+<tr>
+<td><code>Database::postgres(url)</code></td>
+<td>PostgreSQL</td>
+<td>real SQL over the network; live contract test</td>
+</tr>
 </tbody></table></div>
 <p>Nothing above the trait knows which one is in use: <code>Model</code>, the query builder,
 migrations, tokens and the adapter&#39;s own tests are shared. One test runs the
-same operation script against the in-memory and SQLite adapters and asserts
-they answer identically, and one end-to-end test runs the whole blog on
-SQLite.</p>
+same operation script against the in-memory, JSON-file, SQLite and PostgreSQL
+adapters and asserts they answer identically, and one end-to-end test runs the
+whole blog on SQLite.</p>
 <p>That equality has limits, named in <code>sqlite/mod.rs</code>&#39;s module docs: a comparison
 is SQL&#39;s comparison, so <code>views = &#39;1&#39;</code> is true against an integer column on
 SQLite and false in memory (column affinity against JSON types); <code>LIKE</code> does
 agree, because the adapter registers its own <code>like_matches</code> as an SQL function
 so a pattern folds all of Unicode like every other adapter (which costs the
-<code>LIKE</code> index); and SQLite enforces <code>NOT NULL</code> where the other two accept a
-missing value, so a swap can turn a passing suite into a failing one —
-stricter, not wrong.</p>
+<code>LIKE</code> index); and SQLite enforces <code>NOT NULL</code> where the memory and JSON-file
+adapters accept a missing value, so a swap can turn a passing suite into a
+failing one — stricter, not wrong.</p>
 <p>The SQLite adapter binds every value as a parameter and quotes identifiers, so
 a title of <code>&#39;; DROP TABLE posts; --</code> is stored as a title; it reads schemas back
 from <code>PRAGMA table_info</code>, so <code>t.string &quot;title&quot;, 140</code> is created as
@@ -1448,9 +1457,15 @@ checked: if SQLite refuses it, the adapter continues in its default journal
 mode. The five-second busy timeout is best-effort too: if SQLite refuses it,
 the adapter continues with the default timeout. Those are edges, not durability
 guarantees.</p>
-<p>Postgres and MySQL are not implemented. The <code>Adapter</code> trait is the seam, and
-its contract is tested between two adapters; a Postgres adapter is a task card,
-not a claim.</p>
+<p>PostgreSQL is the network adapter: <code>Database::postgres(url)</code> connects through
+<code>tokio-postgres</code>, reads its schema from <code>information_schema</code>, and binds every
+value as a <code>$n</code> parameter. Its contract test is ignored by default because it
+needs a live server; point <code>IRON_POSTGRES_URL</code> at a disposable database and run
+<code>cargo test -p iron --test postgres -- --ignored</code> to compare the operations on
+memory, JSON file, SQLite and PostgreSQL line for line. The adapter negotiates
+no TLS (<code>NoTls</code>); terminate TLS in front of the server when the network is not
+trusted. MySQL is not implemented; the seam and the four-way test are the shape
+to copy.</p>
 <hr>
 <h2 id="views">Views</h2>
 <p>Templates live under <code>views/</code> and are named by controller and action:</p>
@@ -1840,12 +1855,12 @@ cargo test -p iron-jobs
 cargo test -p iron-cable
 cargo test -p iron-storage
 </code></pre>
-<p>766 tests, including:</p>
+<p>766 tests, plus 1,062 doc examples: 1,828 passing in the default gate. The tests include:</p>
 <ul>
-<li><strong>490 unit tests</strong> across params, routing (including shallow nesting,
+<li><strong>491 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
 formats and streaming), the ORM (associations and conditions, nested
-attributes, callbacks, dirty tracking), all three adapters, transactions,
+attributes, callbacks, dirty tracking), all four adapters, transactions,
 eager loading, migrations, the template engine and its helper blocks, the
 form builder, assets, i18n, sessions, flash, static files (compression,
 ranges, caps and deadlines), inflections and time formatting;</li>
@@ -1861,7 +1876,7 @@ SMTP server in another OS process), 21 jobs (a queue file performed by
 another process), 26 cable (WebSockets and a file bus crossing an OS-process
 boundary) and 26 storage (signed URLs, direct uploads, and a blob written
 and read across a process boundary);</li>
-<li><strong>58 tests</strong> for the prover described below, and <strong>one doc test</strong>.</li>
+<li><strong>58 tests</strong> for the prover described below.</li>
 </ul>
 <p>The 1.0 criteria are tracked by <a href="FALSIFIERS.md">FALSIFIERS.md</a> (one
 falsifier per promise), <a href="AUDIT.md"><code>AUDIT.md</code></a> (the review record and the
@@ -1875,7 +1890,7 @@ launch documents, not a source of truth.</p>
 <ul>
 <li>Tests live next to their subject; the ORM&#39;s bigger suites are under
 <code>orm/tests/</code>.</li>
-<li>A test that claims adapter parity runs on both adapters, not one.</li>
+<li>A test that claims adapter parity runs on every adapter, not one.</li>
 <li>A test that claims a generated project works generates one.</li>
 <li>Tests do not mock the router or the controller pipeline; they call the real
 <code>Application</code>.</li>
@@ -1945,7 +1960,7 @@ from the tool itself.</p>
 <td>one contract for all adapters; the cost is a copy and serialised writers</td>
 </tr>
 <tr>
-<td>three adapters behind one trait</td>
+<td>four adapters behind one trait</td>
 <td>SQL everywhere</td>
 <td>tests can be fast, and a new adapter is a real seam</td>
 </tr>
@@ -2327,11 +2342,10 @@ it did not run.</p>
 <h2 id="not-implemented">Not implemented</h2>
 <p>Honest omissions, roughly in order of how much you would miss them:</p>
 <ul>
-<li><strong>Postgres and MySQL adapters.</strong> SQLite, JSON file and in memory ship; the
-two network databases do not. <code>Adapter</code> is the seam, and its contract is
-tested between two adapters, but a Postgres adapter is not written and cannot
-be verified here: there is no live server and no Docker or Podman. This card
-is blocked by the environment, not by the design.</li>
+<li><strong>A MySQL adapter.</strong> PostgreSQL, SQLite, JSON file and memory ship; MySQL
+does not. <code>Adapter</code> is the seam, and the contract test runs on the other
+four, but a MySQL adapter is not written: it is the same card with another
+driver and another server.</li>
 <li><strong>Database-level constraints, and MVCC.</strong> Foreign keys are application-level
 only, and there is no <code>CHECK</code> constraint. Uniqueness is enforced by a declared
 unique index on every adapter, but it is an index rule, not a replacement for
@@ -2379,30 +2393,29 @@ another locale falls back to English. Locale files are JSON, not YAML, there
 is no <code>scope:</code>, and <code>default:</code> is one string rather than a chain of keys.</li>
 <li><strong>A <code>rails console</code> that evaluates application code.</strong> <code>iron console</code> is a
 typed command language (<code>routes</code>, <code>migrate</code>, <code>db</code>, <code>help</code>), not a Rust REPL.</li>
-<li><strong>Per-item doc examples.</strong> Every public item is documented and the core
-crates deny <code>missing_docs</code>; not every item has its own compiled example.
-Module- and type-level examples are <code>ignore</code>d where they need a database or
-server, with the reason stated.</li>
 <li><strong>A benchmark comparison.</strong> The suite measures five workloads on one
 machine and the README quotes them; there is no comparative claim and no CI
 threshold.</li>
 </ul>
 <hr>
 <h2 id="roadmap">Roadmap</h2>
-<p>One card is blocked: <strong>A6, the Postgres adapter</strong>. Verifying it needs a live
-server, and neither Docker nor Podman is installed here; it sits behind the
-adapter contract tests that already run on the memory and SQLite adapters.
-<strong>D1</strong> is not a card: it is the documented limit of the one-writer adapter
-above, and lifting it would be a different storage engine.</p>
+<p>One card is still blocked: <strong>A6&#39;s MySQL half</strong>. PostgreSQL landed and is proven
+against a live server — the same operation script produces the same answers on
+memory, JSON file, SQLite and PostgreSQL — while MySQL needs its own driver and
+server. <strong>D1</strong> is not a card: it is the documented limit of the one-writer
+adapter above, and lifting it would be a different storage engine.</p>
 <p>The plan in <a href="/docs/porting#a-plan-to-a-finished-port"><code>PORTING.md</code></a> is landed
-through Stage 6, and five of Stage 7&#39;s seven criteria are met. Criterion 2,
-&quot;three adapters including a network database&quot;, is blocked by the environment:
-verifying a Postgres adapter needs a live server. Criterion 1 is partial:
-every public item is documented, but per-item doc examples are not written,
-and that is the one remaining card — unstarted, not implied away. Criteria 3–7
-are checked by the cross-process tests, <a href="FALSIFIERS.md"><code>FALSIFIERS.md</code></a>,
-<a href="AUDIT.md"><code>AUDIT.md</code></a>, the benchmark suite and <a href="UPGRADING.md"><code>UPGRADING.md</code></a>.
-The remaining feature gaps are the list above, not undecided cards.</p>
+through Stage 6, and all seven Stage 7 criteria are met. Criterion 1 is the
+per-item doc examples: 921 public declarations and 110 trait methods across
+the library crates, and 1,062 doc tests, 27 <code>ignore</code>d with a stated reason;
+the only exceptions are
+macro-generated status constants, module re-exports documented in their module
+files, and <code>#[doc(hidden)]</code> test helpers. Criterion 2 is the PostgreSQL
+adapter&#39;s four-way contract test, which needs <code>IRON_POSTGRES_URL</code> and is
+ignored by default. Criterion 3 is the cross-process tests; criteria 4–7 are
+checked by <a href="FALSIFIERS.md"><code>FALSIFIERS.md</code></a>, <a href="AUDIT.md"><code>AUDIT.md</code></a>, the
+benchmark suite and <a href="UPGRADING.md"><code>UPGRADING.md</code></a>. The remaining feature gaps
+are the list above, not undecided cards.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
 assets, formats and streaming, compression, ranges, caps and deadlines,

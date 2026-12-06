@@ -17,6 +17,14 @@
 //! Keys are one or more `/`-separated segments. A segment may not be empty,
 //! `.` or `..`, and may not contain `\`, `:` or NUL: that is what keeps a
 //! key from addressing another directory on Windows as well as on Unix.
+//!
+//! ```
+//! use iron_storage::{Blob, Service};
+//!
+//! async fn store(service: &dyn Service, blob: &Blob, bytes: &[u8]) -> iron_storage::Result<()> {
+//!     service.upload(blob, bytes).await
+//! }
+//! ```
 
 use crate::blob::{Blob, Transformer, Variant};
 use crate::signed::{now_seconds, DirectUpload, Signer};
@@ -26,6 +34,21 @@ use crate::{Error, Result};
 ///
 /// Implemented by [`crate::DiskService`] and [`crate::MemoryService`]; the
 /// same tests run against both, which is the point of the trait.
+///
+/// # Examples
+///
+/// A service is used through the trait, so disk and memory are
+/// interchangeable:
+///
+/// ```
+/// use iron_storage::{Blob, Service};
+///
+/// async fn store(service: &dyn Service, blob: &Blob, bytes: &[u8]) -> iron_storage::Result<()> {
+///     service.upload(blob, bytes).await?;
+///     assert!(service.exists(&blob.key).await?);
+///     Ok(())
+/// }
+/// ```
 #[iron::async_trait]
 pub trait Service: Send + Sync + std::fmt::Debug {
     /// Store `bytes` under `blob.key`.
@@ -33,16 +56,81 @@ pub trait Service: Send + Sync + std::fmt::Debug {
     /// An existing key is replaced, as ActiveStorage's `upload` does; the
     /// key comes from the blob, so a caller cannot overwrite another
     /// application's blob by choosing a key.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{Blob, MemoryService, Service};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_storage::Result<()> {
+    /// let service = MemoryService::new();
+    /// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+    /// service.upload(&blob, b"hello").await?;
+    /// assert_eq!(service.download(&blob.key).await?, b"hello");
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn upload(&self, blob: &Blob, bytes: &[u8]) -> Result<()>;
 
     /// Read the bytes stored under `key`, or report a missing key.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{Blob, MemoryService, Service};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_storage::Result<()> {
+    /// let service = MemoryService::new();
+    /// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+    /// service.upload(&blob, b"hello").await?;
+    ///
+    /// assert_eq!(service.download(&blob.key).await?, b"hello");
+    /// assert!(service.download("missing.txt").await.is_err());
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn download(&self, key: &str) -> Result<Vec<u8>>;
 
     /// Remove `key`, or report that it does not exist.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{Blob, MemoryService, Service};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_storage::Result<()> {
+    /// let service = MemoryService::new();
+    /// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+    /// service.upload(&blob, b"hello").await?;
+    /// service.delete(&blob.key).await?;
+    /// assert!(!service.exists(&blob.key).await?);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn delete(&self, key: &str) -> Result<()>;
 
     /// Whether `key` is stored. An invalid key is an error, not `false`:
     /// it names something this service cannot have stored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{Blob, MemoryService, Service};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_storage::Result<()> {
+    /// let service = MemoryService::new();
+    /// let blob = Blob::new("greeting.txt", "text/plain", b"hello");
+    /// assert!(!service.exists(&blob.key).await?);
+    ///
+    /// service.upload(&blob, b"hello").await?;
+    /// assert!(service.exists(&blob.key).await?);
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn exists(&self, key: &str) -> Result<bool>;
 
     /// Store a variant of `blob`, or return the one already stored.
@@ -57,6 +145,34 @@ pub trait Service: Send + Sync + std::fmt::Debug {
     ///
     /// A variant of a missing blob is `404`; the original is downloaded
     /// first, and that is where the error comes from.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{Blob, MemoryService, Service, Transformer, Variant};
+    ///
+    /// struct Uppercase;
+    ///
+    /// impl Transformer for Uppercase {
+    ///     fn transform(&self, bytes: &[u8]) -> iron_storage::Result<Vec<u8>> {
+    ///         Ok(bytes.to_ascii_uppercase())
+    ///     }
+    /// }
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_storage::Result<()> {
+    /// let service = MemoryService::new();
+    /// let blob = Blob::with_key("photos/a.png", "a.png", "image/png", b"png");
+    /// service.upload(&blob, b"png").await?;
+    ///
+    /// let thumb = service
+    ///     .variant(&blob, &Variant::new("thumb"), &Uppercase)
+    ///     .await?;
+    /// assert_eq!(thumb.key, "variants/photos/a.png/thumb/thumb_a.png");
+    /// assert_eq!(service.download(&thumb.key).await?, b"PNG");
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn variant(
         &self,
         blob: &Blob,
@@ -94,6 +210,39 @@ pub trait Service: Send + Sync + std::fmt::Debug {
     ///
     /// There is no built-in upload endpoint: the route, the authentication
     /// and the browser client belong to the application.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_storage::{DirectUpload, MemoryService, Service, Signer};
+    ///
+    /// struct TestSigner;
+    ///
+    /// impl Signer for TestSigner {
+    ///     fn sign(&self, data: &[u8]) -> String {
+    ///         format!("{}", data.len())
+    ///     }
+    /// }
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_storage::Result<()> {
+    /// let service = MemoryService::new();
+    /// let expires = (iron::time::now_unix() + 300) as u64;
+    /// let upload = DirectUpload::new(
+    ///     "uploads/a.txt",
+    ///     "text/plain",
+    ///     8,
+    ///     expires,
+    ///     &TestSigner,
+    /// )?;
+    /// let blob = service
+    ///     .accept_direct_upload(&upload, "text/plain", b"hello", &TestSigner)
+    ///     .await?;
+    /// assert_eq!(blob.key, "uploads/a.txt");
+    /// assert_eq!(service.download("uploads/a.txt").await?, b"hello");
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn accept_direct_upload(
         &self,
         upload: &DirectUpload,

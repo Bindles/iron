@@ -6,10 +6,10 @@ read the changed code and tests, ran the gate and reported findings without
 editing files. It is a code review, **not a security audit** — the
 not-promised list's "A security audit" entry still stands.
 
-Nine rounds have been run: three on the Stage 1/Stage 3 tree, three on the
-Stage 4–7 wave, and three on the final pass that closed stage 5's implicit TLS
-gap and criterion 3. This file records the rounds that have reported, not a
-review that has not happened.
+Twelve rounds have been run: three on the Stage 1/Stage 3 tree, three on the
+Stage 4–7 wave, three on the final pass that closed stage 5's implicit TLS
+gap and criterion 3, and three on the finished 1.0 tree. This file records the
+rounds that have reported, not a review that has not happened.
 
 ## Round 1 — Stage 3, first pass
 
@@ -137,6 +137,53 @@ sentence — `with_credentials` pointed a port-465 reader at `starttls()`, which
 clears implicit mode — and it now names both modes. The third found no product
 bug and confirmed the tree at five of seven: criterion 1 (per-item doc
 examples) unstarted and named, criterion 2 blocked by the machine.
+
+## Rounds 10–11 — the 1.0 close
+
+Round 10 read the tree that added the PostgreSQL adapter and the per-item doc
+examples. It confirmed the gate, the live four-way contract and the counts,
+then found three things worth fixing: criterion 1 counted 921 top-level
+declarations but 83 of 110 trait methods had no example of their own; nine
+`ignore` blocks gave no reason; and a failed `Database::transaction`
+rebuilt tables without their indexes, so a `UNIQUE` constraint silently
+stopped being enforced. It also found that the PostgreSQL test did not
+exercise `ALTER TABLE` or a `Migrator`, and asked for the adapter's
+cross-type comparison and one-connection limits to be written down.
+
+Those were fixed rather than argued with. `transaction.rs` now snapshots and
+restores indexes, with a memory-and-SQLite regression test that fails without
+it; every one of the 110 trait methods has its own example (the doc tests rose
+from 979 to 1,062); every `ignore` states its missing state; the live
+PostgreSQL test inserts a row before `ALTER TABLE`, proves it survives with a
+null new column, runs and rolls back a real migration, and proves a unique
+index still rejects duplicates after a failed transaction. The adapter's docs
+state the type-coercion and single-connection limits, and the counts moved to
+1,828 passing (766 tests + 1,062 doc examples), 33 ignored at that point.
+
+Round 11 read the fixed tree. It found the generated site pages still said
+490 unit tests where the README said 491, ten more `ignore` blocks without a
+reason (router, `orm/mod`, `query`, `sqlite`, `migrations`), an ALTER
+assertion a drop-and-recreate would pass, and audit-marketing wording that
+called the code review an audit. All were fixed: the site is regenerated, the
+ten reasons are written (the router fragments were deleted where a compiled
+example already followed), the ALTER test now proves the row survives, a
+PostgreSQL unique index is proven across a rollback, and the not-promised
+list says "security audit" everywhere. Round 11 also found the PostgreSQL
+`restore` path would silently keep a table if its schema were missing; that
+is now an error.
+
+## Round 12 — the final pass
+
+Round 12 read the tree after the fixes above and ran the whole gate: fmt,
+clippy, 1,828 tests, the prover's four stages, the live PostgreSQL contract
+and the site check. It found no product bug. It found one count that the
+round-11 fix itself had made stale: deleting five redundant router fragments
+reduced the ignored doc examples from 32 to 27 (iron 21 to 16), while README
+and PORTING still said 32 and 21. Both were corrected, the site was
+regenerated, and this round was appended. The tree it leaves is the one the
+gate reports: seven of seven criteria, 1,828 passing, 27 ignored doc examples
+plus the ignored live PostgreSQL test, 1,062 passing doc examples, and
+134/134 site links.
 
 ## What the review did not find
 

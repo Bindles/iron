@@ -4,12 +4,12 @@ use serde_json::{Map as JsonMap, Value as Json};
 
 /// Collected validation failures.
 ///
-/// ```ignore
-/// fn validate(&self) -> Validation {
-///     Validation::new()
-///         .presence("title", &self.title)
-///         .length_max("title", &self.title, 200)
-/// }
+/// ```
+/// # use iron::orm::Validation;
+/// let errors = Validation::new()
+///     .presence("title", "Hello")
+///     .length_max("title", "Hello", 200);
+/// assert!(errors.is_empty());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Validation {
@@ -18,11 +18,23 @@ pub struct Validation {
 
 impl Validation {
     /// No errors yet.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new();
+    /// assert!(errors.is_empty());
+    /// ```
     pub fn new() -> Validation {
         Validation::default()
     }
 
     /// The value must not be empty.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().presence("title", "  ");
+    /// assert_eq!(errors.on("title"), Some("can't be blank"));
+    /// ```
     pub fn presence(mut self, field: &str, value: &str) -> Validation {
         if value.trim().is_empty() {
             self.errors
@@ -32,6 +44,12 @@ impl Validation {
     }
 
     /// The value must not exceed `max` characters.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().length_max("title", "abcdef", 3);
+    /// assert_eq!(errors.on("title"), Some("is too long (maximum is 3 characters)"));
+    /// ```
     pub fn length_max(mut self, field: &str, value: &str, max: usize) -> Validation {
         if value.chars().count() > max {
             self.errors.push((
@@ -43,6 +61,12 @@ impl Validation {
     }
 
     /// The value must be at least `min` characters.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().length_min("title", "ab", 3);
+    /// assert_eq!(errors.on("title"), Some("is too short (minimum is 3 characters)"));
+    /// ```
     pub fn length_min(mut self, field: &str, value: &str, min: usize) -> Validation {
         if !value.is_empty() && value.chars().count() < min {
             self.errors.push((
@@ -54,6 +78,12 @@ impl Validation {
     }
 
     /// The value must parse as an integer.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().numeric("seats", "many");
+    /// assert_eq!(errors.on("seats"), Some("is not a number"));
+    /// ```
     pub fn numeric(mut self, field: &str, value: &str) -> Validation {
         if !value.trim().is_empty() && value.trim().parse::<f64>().is_err() {
             self.errors
@@ -63,6 +93,15 @@ impl Validation {
     }
 
     /// The value must be one of `allowed`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().inclusion("status", "weird", &["draft", "published"]);
+    /// assert_eq!(
+    ///     errors.on("status"),
+    ///     Some("is not included in the list (draft, published)")
+    /// );
+    /// ```
     pub fn inclusion(mut self, field: &str, value: &str, allowed: &[&str]) -> Validation {
         if !value.is_empty() && !allowed.contains(&value) {
             self.errors.push((
@@ -79,8 +118,11 @@ impl Validation {
     /// crate has no regex dependency, and a closure keeps the rule at the
     /// call site.
     ///
-    /// ```ignore
-    /// errors.format("email", &self.email, |email| email.contains('@'))
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new()
+    ///     .format("email", "not-an-address", |email| email.contains('@'));
+    /// assert_eq!(errors.on("email"), Some("is invalid"));
     /// ```
     pub fn format(mut self, field: &str, value: &str, valid: impl Fn(&str) -> bool) -> Validation {
         if !value.is_empty() && !valid(value) {
@@ -95,6 +137,12 @@ impl Validation {
     /// Rails' `length: { in: 6..=20 }`: the same two messages as
     /// [`Validation::length_min`] and [`Validation::length_max`], including
     /// their rule that an empty value has no length to check.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().length_in("code", "abc", 2, 6);
+    /// assert!(errors.is_empty());
+    /// ```
     pub fn length_in(self, field: &str, value: &str, min: usize, max: usize) -> Validation {
         self.length_min(field, value, min)
             .length_max(field, value, max)
@@ -104,6 +152,12 @@ impl Validation {
     ///
     /// The message goes on the confirmation key, `password_confirmation`,
     /// which is the input a form renders it next to.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().confirmation("password", "secret", "secre");
+    /// assert_eq!(errors.on("password_confirmation"), Some("doesn't match Password"));
+    /// ```
     pub fn confirmation(mut self, field: &str, value: &str, confirmation: &str) -> Validation {
         if value != confirmation {
             self.errors.push((
@@ -115,6 +169,12 @@ impl Validation {
     }
 
     /// The value must not be one of `reserved`, Rails' `exclusion`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().exclusion("username", "admin", &["admin", "root"]);
+    /// assert_eq!(errors.on("username"), Some("is reserved"));
+    /// ```
     pub fn exclusion(mut self, field: &str, value: &str, reserved: &[&str]) -> Validation {
         if reserved.contains(&value) {
             self.errors
@@ -124,6 +184,12 @@ impl Validation {
     }
 
     /// The value must parse as an integer.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().only_integer("seats", "4.5");
+    /// assert_eq!(errors.on("seats"), Some("must be an integer"));
+    /// ```
     pub fn only_integer(mut self, field: &str, value: &str) -> Validation {
         if !value.trim().is_empty() && value.trim().parse::<i64>().is_err() {
             self.errors
@@ -133,6 +199,12 @@ impl Validation {
     }
 
     /// The value must be greater than `limit`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().greater_than("seats", "3", 3.0);
+    /// assert_eq!(errors.on("seats"), Some("must be greater than 3"));
+    /// ```
     pub fn greater_than(self, field: &str, value: &str, limit: f64) -> Validation {
         self.numeric_bound(
             field,
@@ -144,6 +216,12 @@ impl Validation {
     }
 
     /// The value must be greater than or equal to `limit`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().greater_than_or_equal_to("seats", "3", 4.0);
+    /// assert_eq!(errors.on("seats"), Some("must be greater than or equal to 4"));
+    /// ```
     pub fn greater_than_or_equal_to(self, field: &str, value: &str, limit: f64) -> Validation {
         self.numeric_bound(
             field,
@@ -155,6 +233,12 @@ impl Validation {
     }
 
     /// The value must be less than `limit`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().less_than("seats", "5", 5.0);
+    /// assert_eq!(errors.on("seats"), Some("must be less than 5"));
+    /// ```
     pub fn less_than(self, field: &str, value: &str, limit: f64) -> Validation {
         self.numeric_bound(
             field,
@@ -166,6 +250,12 @@ impl Validation {
     }
 
     /// The value must be less than or equal to `limit`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().less_than_or_equal_to("seats", "5", 4.0);
+    /// assert_eq!(errors.on("seats"), Some("must be less than or equal to 4"));
+    /// ```
     pub fn less_than_or_equal_to(self, field: &str, value: &str, limit: f64) -> Validation {
         self.numeric_bound(
             field,
@@ -204,27 +294,58 @@ impl Validation {
     }
 
     /// Attach a custom message.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().add("title", "is already taken");
+    /// assert_eq!(errors.on("title"), Some("is already taken"));
+    /// ```
     pub fn add(mut self, field: &str, message: impl Into<String>) -> Validation {
         self.errors.push((field.to_string(), message.into()));
         self
     }
 
     /// Whether no rule failed.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// assert!(Validation::new().presence("title", "Hello").is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
     }
 
     /// How many messages were collected.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().presence("title", "").presence("body", "");
+    /// assert_eq!(errors.len(), 2);
+    /// ```
     pub fn len(&self) -> usize {
         self.errors.len()
     }
 
     /// Every `(field, message)` pair, in the order the rules ran.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().presence("title", "");
+    /// assert_eq!(errors.errors()[0].0, "title");
+    /// assert_eq!(errors.errors()[0].1, "can't be blank");
+    /// ```
     pub fn errors(&self) -> &[(String, String)] {
         &self.errors
     }
 
     /// The first message for a field, for inline display in a form.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().presence("title", "");
+    /// assert_eq!(errors.on("title"), Some("can't be blank"));
+    /// assert_eq!(errors.on("body"), None);
+    /// ```
     pub fn on(&self, field: &str) -> Option<&str> {
         self.errors
             .iter()
@@ -233,6 +354,12 @@ impl Validation {
     }
 
     /// Messages as `{"title": ["can't be blank"]}` — what views render.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().presence("title", "");
+    /// assert_eq!(errors.to_json()["title"][0], "can't be blank");
+    /// ```
     pub fn to_json(&self) -> Json {
         let mut object: JsonMap<String, Json> = JsonMap::new();
         for (field, message) in &self.errors {
@@ -247,6 +374,12 @@ impl Validation {
     }
 
     /// Rails' `full_messages`: `["Title can't be blank"]`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().presence("title", "");
+    /// assert_eq!(errors.full_messages(), vec!["Title can't be blank"]);
+    /// ```
     pub fn full_messages(&self) -> Vec<String> {
         self.errors
             .iter()

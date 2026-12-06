@@ -5,6 +5,9 @@
 //! app.routes().resources::<PostsController>("posts");
 //! ```
 //!
+//! This fragment is `ignore`d because `Application` and `PostsController` are
+//! the application's; [`Routes::resources`] has the compiled example.
+//!
 //! `resources` expands to the seven RESTful routes Rails generates:
 //!
 //! | Helper | Method | Path | Action |
@@ -40,13 +43,56 @@ const RESTFUL_ACTIONS: [&str; 7] = [
 ];
 
 /// A boxed future returned by a controller factory.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// use iron::router::HandlerFuture;
+///
+/// fn later<C: Controller>(context: Context) -> HandlerFuture {
+///     Box::pin(async move {
+///         let mut controller = C::new(context);
+///         controller.index().await
+///     })
+/// }
+/// ```
 pub type HandlerFuture =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response>> + Send>>;
 
 /// Dispatches a request to one controller.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// use std::sync::Arc;
+/// use iron::router::{Handler, HandlerFuture};
+///
+/// fn handler<C: Controller>() -> Handler {
+///     Arc::new(|context: Context| -> HandlerFuture {
+///         Box::pin(async move {
+///             let mut controller = C::new(context);
+///             controller.index().await
+///         })
+///     })
+/// }
+/// ```
 pub type Handler = Arc<dyn Fn(Context) -> HandlerFuture + Send + Sync>;
 
 /// One entry in the route table.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// fn summary(route: &Route) -> String {
+///     format!(
+///         "{} {} -> {}#{}",
+///         route.method, route.pattern, route.controller, route.action
+///     )
+/// }
+/// ```
 #[derive(Clone)]
 pub struct Route {
     /// The HTTP method the route answers.
@@ -93,6 +139,15 @@ impl std::fmt::Debug for Route {
 
 impl Route {
     /// The controller class name, for logs and error pages.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn class(route: &Route) -> String {
+    ///     route.controller_class()
+    /// }
+    /// ```
     pub fn controller_class(&self) -> String {
         inflect::controller_struct_name(&self.controller)
     }
@@ -105,6 +160,20 @@ impl Route {
     /// explicitly sent empty. A parameter is "supplied" when
     /// [`Params::contains`] says so, which is what makes an empty query
     /// value win here.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn defaults<C: Controller>() {
+    ///     let mut router = Router::new();
+    ///     router.get_with_defaults::<C>("/posts/:id", "show", &[("format", "json")]);
+    ///     let route = &router.routes()[0];
+    ///     let mut params = Params::new();
+    ///     route.apply_defaults(&mut params);
+    ///     assert_eq!(params.str("format"), Some("json"));
+    /// }
+    /// ```
     pub fn apply_defaults(&self, params: &mut Params) {
         for (key, value) in &self.defaults {
             if !params.contains(key) {
@@ -119,6 +188,23 @@ impl Route {
     /// written against the route's segments (`:id`), not against a query
     /// parameter that happens to share a name. A missing path parameter
     /// cannot satisfy a constraint either, so it is reported as failing.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// use std::collections::HashMap;
+    ///
+    /// fn check<C: Controller>() -> bool {
+    ///     let mut router = Router::new();
+    ///     router.constrain(&[("id", Constraint::Integer)], |routes| {
+    ///         routes.get::<C>("/posts/:id", "show");
+    ///     });
+    ///     let mut path = HashMap::new();
+    ///     path.insert("id".to_string(), "abc".to_string());
+    ///     router.routes()[0].failed_constraint(&path).is_some()
+    /// }
+    /// ```
     pub fn failed_constraint(&self, path_params: &HashMap<String, String>) -> Option<&str> {
         self.constraints
             .iter()
@@ -139,6 +225,14 @@ impl Route {
 /// `Uuid` is the canonical 8-4-4-4-12 hex form, and `Slug` is lowercase
 /// letters/digits separated by single hyphens. None of them is a
 /// security check; they decide whether a route matches, no more.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// assert!(Constraint::Integer.matches("42"));
+/// assert!(!Constraint::Integer.matches("4a"));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Constraint {
     /// `\d+`: one or more ASCII digits.
@@ -151,6 +245,14 @@ pub enum Constraint {
 
 impl Constraint {
     /// Whether `value` satisfies this constraint.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// assert!(Constraint::Uuid.matches("123e4567-e89b-12d3-a456-426614174000"));
+    /// assert!(Constraint::Slug.matches("some-thing"));
+    /// ```
     pub fn matches(self, value: &str) -> bool {
         match self {
             Constraint::Integer => {
@@ -185,6 +287,16 @@ impl Constraint {
 /// A catch-all (`*name`, Rails' wildcard) has to be the last segment, as it
 /// is in axum; [`Router::register`](Router) refuses a pattern where it is
 /// not, rather than letting axum panic when the server is built.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// use iron::router::to_axum_pattern;
+///
+/// assert_eq!(to_axum_pattern("/posts/:id"), "/posts/{id}");
+/// assert_eq!(to_axum_pattern("/files/*path"), "/files/{*path}");
+/// ```
 pub fn to_axum_pattern(pattern: &str) -> String {
     pattern
         .split('/')
@@ -208,6 +320,17 @@ pub fn to_axum_pattern(pattern: &str) -> String {
 /// and may contain `/` (that is what a wildcard is for). A missing or
 /// empty value is `None` rather than a partially filled path, so a helper
 /// never emits a URL that cannot match.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// use iron::router::fill_pattern;
+///
+/// let mut params = Params::new();
+/// params.set("id", "7");
+/// assert_eq!(fill_pattern("/posts/:id", &params), Some("/posts/7".to_string()));
+/// ```
 pub fn fill_pattern(pattern: &str, params: &Params) -> Option<String> {
     let mut parts = Vec::new();
     for segment in pattern.split('/') {
@@ -229,6 +352,15 @@ pub fn fill_pattern(pattern: &str, params: &Params) -> Option<String> {
 }
 
 /// The route table after the DSL has run: what the server and views read.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// let table = RouteTable::new();
+/// assert_eq!(table.len(), 0);
+/// assert!(table.is_empty());
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct RouteTable {
     routes: Vec<Route>,
@@ -237,36 +369,104 @@ pub struct RouteTable {
 
 impl RouteTable {
     /// An empty route table.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let table = RouteTable::new();
+    /// assert!(table.routes().is_empty());
+    /// ```
     pub fn new() -> RouteTable {
         RouteTable::default()
     }
 
     /// Every route, in registration order.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn paths(table: &RouteTable) -> Vec<String> {
+    ///     table.routes().iter().map(|route| route.pattern.clone()).collect()
+    /// }
+    /// ```
     pub fn routes(&self) -> &[Route] {
         &self.routes
     }
 
     /// Whether no route is registered.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// assert!(RouteTable::new().is_empty());
+    /// ```
     pub fn is_empty(&self) -> bool {
         self.routes.is_empty()
     }
 
     /// How many routes are registered.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// assert_eq!(RouteTable::new().len(), 0);
+    /// ```
     pub fn len(&self) -> usize {
         self.routes.len()
     }
 
     /// The pattern registered for a helper name.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn posts_pattern<C: Controller>() -> Option<String> {
+    ///     let mut router = Router::new();
+    ///     router.resources::<C>("posts");
+    ///     router.table().pattern("posts").map(str::to_string)
+    /// }
+    /// ```
     pub fn pattern(&self, helper: &str) -> Option<&str> {
         self.helpers.get(helper).map(|pattern| pattern.as_str())
     }
 
     /// Every named URL helper, in sorted order.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn helpers<C: Controller>() -> Vec<String> {
+    ///     let mut router = Router::new();
+    ///     router.resources::<C>("posts");
+    ///     router
+    ///         .table()
+    ///         .helper_names()
+    ///         .map(str::to_string)
+    ///         .collect()
+    /// }
+    /// ```
     pub fn helper_names(&self) -> impl Iterator<Item = &str> {
         self.helpers.keys().map(|name| name.as_str())
     }
 
     /// A helper's path. Errors when the route needs parameters.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn posts_path<C: Controller>() -> Result<String> {
+    ///     let mut router = Router::new();
+    ///     router.resources::<C>("posts");
+    ///     router.table().path("posts")
+    /// }
+    /// ```
     pub fn path(&self, helper: &str) -> Result<String> {
         let pattern = self
             .pattern(helper)
@@ -280,6 +480,17 @@ impl RouteTable {
     }
 
     /// A helper's path with its parameters filled in.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn post_path<C: Controller>() -> Result<String> {
+    ///     let mut router = Router::new();
+    ///     router.resources::<C>("posts");
+    ///     router.table().path_with("post", &[("id", "7")])
+    /// }
+    /// ```
     pub fn path_with(&self, helper: &str, parameters: &[(&str, &str)]) -> Result<String> {
         let pattern = self
             .pattern(helper)
@@ -294,6 +505,17 @@ impl RouteTable {
     }
 
     /// `post_path(3)` — the single-parameter helper shortcut.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn post_path<C: Controller>() -> Result<String> {
+    ///     let mut router = Router::new();
+    ///     router.resources::<C>("posts");
+    ///     router.table().path_for("post", 7)
+    /// }
+    /// ```
     pub fn path_for(&self, helper: &str, id: i64) -> Result<String> {
         self.path_with(helper, &[("id", &id.to_string())])
     }
@@ -302,6 +524,19 @@ impl RouteTable {
     ///
     /// Controllers expose this to templates as `urls`, which is how
     /// `<%= urls.posts %>` and `<%= urls.post %>` work.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn urls<C: Controller>() -> Value {
+    ///     let mut router = Router::new();
+    ///     router.resources::<C>("posts");
+    ///     let mut params = Params::new();
+    ///     params.set("id", "7");
+    ///     router.table().url_map(&params)
+    /// }
+    /// ```
     pub fn url_map(&self, params: &Params) -> Json {
         let mut object = serde_json::Map::new();
         for (helper, pattern) in &self.helpers {
@@ -313,6 +548,17 @@ impl RouteTable {
     }
 
     /// `(helper, method, pattern)` for `rails routes`-style output.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn listing<C: Controller>() -> Vec<(String, String, String)> {
+    ///     let mut router = Router::new();
+    ///     router.resources::<C>("posts");
+    ///     router.table().listing()
+    /// }
+    /// ```
     pub fn listing(&self) -> Vec<(String, String, String)> {
         self.routes
             .iter()
@@ -328,6 +574,14 @@ impl RouteTable {
 }
 
 /// The routing DSL.
+///
+/// # Examples
+///
+/// ```rust
+/// # use iron::prelude::*;
+/// let router = Router::new();
+/// assert!(router.routes().is_empty());
+/// ```
 #[derive(Default)]
 pub struct Router {
     table: RouteTable,
@@ -358,21 +612,58 @@ impl std::fmt::Debug for Router {
 
 impl Router {
     /// An empty router with no routes and no controller handlers.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let router = Router::new();
+    /// assert_eq!(router.table().len(), 0);
+    /// ```
     pub fn new() -> Router {
         Router::default()
     }
 
     /// A snapshot of the compiled routes.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn table(router: &Router) -> RouteTable {
+    ///     router.table()
+    /// }
+    /// ```
     pub fn table(&self) -> RouteTable {
         self.table.clone()
     }
 
     /// The dispatch handler registered for `controller`, if any.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// use iron::router::Handler;
+    ///
+    /// fn handler(router: &Router) -> Option<Handler> {
+    ///     router.handler("posts")
+    /// }
+    /// ```
     pub fn handler(&self, controller: &str) -> Option<Handler> {
         self.handlers.get(controller).cloned()
     }
 
     /// Every route registered so far.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn paths(router: &Router) -> Vec<String> {
+    ///     router.routes().iter().map(|route| route.pattern.clone()).collect()
+    /// }
+    /// ```
     pub fn routes(&self) -> &[Route] {
         self.table.routes()
     }
@@ -384,10 +675,15 @@ impl Router {
     /// change: `/api/posts` still renders `views/posts/*`, exactly as Rails'
     /// `scope` does.
     ///
-    /// ```ignore
-    /// app.routes().scope("/api", |routes| {
-    ///     routes.resources::<PostsController>("posts");
-    /// });
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn api<C: Controller>(router: &mut Router) {
+    ///     router.scope("/api", |routes| {
+    ///         routes.resources::<C>("posts");
+    ///     });
+    /// }
     /// ```
     pub fn scope<F>(&mut self, path: &str, body: F) -> &mut Self
     where
@@ -409,10 +705,15 @@ impl Router {
     /// `admin/posts`, and the helpers are `admin_posts`, `new_admin_post`
     /// and `admin_post`.
     ///
-    /// ```ignore
-    /// app.routes().namespace("admin", |routes| {
-    ///     routes.resources::<PostsController>("posts");
-    /// });
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn admin<C: Controller>(router: &mut Router) {
+    ///     router.namespace("admin", |routes| {
+    ///         routes.resources::<C>("posts");
+    ///     });
+    /// }
     /// ```
     pub fn namespace<F>(&mut self, name: &str, body: F) -> &mut Self
     where
@@ -446,11 +747,16 @@ impl Router {
     /// API. Nesting `shallow` inside `shallow` has no additional effect,
     /// because a route is either shallow or not.
     ///
-    /// ```ignore
-    /// app.routes().shallow(|routes| {
-    ///     routes.resources::<PostsController>("posts");
-    ///     routes.nested_resources::<CommentsController>("posts", "comments");
-    /// });
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn shallow<C: Controller, D: Controller>(router: &mut Router) {
+    ///     router.shallow(|routes| {
+    ///         routes.resources::<C>("posts");
+    ///         routes.nested_resources::<D>("posts", "comments");
+    ///     });
+    /// }
     /// ```
     pub fn shallow<F>(&mut self, body: F) -> &mut Self
     where
@@ -471,10 +777,15 @@ impl Router {
     /// segment the pattern does not have panics at registration — a typo
     /// must not quietly produce a route that never matches.
     ///
-    /// ```ignore
-    /// app.routes().constrain(&[("id", Constraint::Integer)], |routes| {
-    ///     routes.resources::<PostsController>("posts");
-    /// });
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn constrained<C: Controller>(router: &mut Router) {
+    ///     router.constrain(&[("id", Constraint::Integer)], |routes| {
+    ///         routes.resources::<C>("posts");
+    ///     });
+    /// }
     /// ```
     pub fn constrain<F>(&mut self, constraints: &[(&str, Constraint)], body: F) -> &mut Self
     where
@@ -516,12 +827,17 @@ impl Router {
     /// read and the action; a body cap is a maximum, so exactly `bytes` is
     /// accepted and one more is `413`.
     ///
-    /// ```ignore
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
     /// use std::time::Duration;
     ///
-    /// app.routes().limits(Duration::from_secs(5), 64 * 1024, |routes| {
-    ///     routes.post::<UploadsController>("/uploads", "create");
-    /// });
+    /// fn upload<C: Controller>(router: &mut Router) {
+    ///     router.limits(Duration::from_secs(5), 64 * 1024, |routes| {
+    ///         routes.post::<C>("/uploads", "create");
+    ///     });
+    /// }
     /// ```
     pub fn limits<F>(&mut self, timeout: Duration, max_body_bytes: usize, body: F) -> &mut Self
     where
@@ -534,12 +850,30 @@ impl Router {
     }
 
     /// `root to: "home#index"`
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn home<C: Controller>(router: &mut Router) {
+    ///     router.root::<C>("index");
+    /// }
+    /// ```
     pub fn root<C: Controller>(&mut self, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Get, "/", action, None, &name)
     }
 
     /// `get "/about", to: "pages#about"` as a typed route.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn about<C: Controller>(router: &mut Router) {
+    ///     router.get::<C>("/about", "about");
+    /// }
+    /// ```
     pub fn get<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Get, path, action, None, &name)
@@ -552,6 +886,15 @@ impl Router {
     /// name wins, exactly as Rails' route defaults do. They affect the
     /// request only, not helper generation (`path_for` still emits
     /// `/posts/3`).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn json<C: Controller>(router: &mut Router) {
+    ///     router.get_with_defaults::<C>("/posts/:id", "show", &[("format", "json")]);
+    /// }
+    /// ```
     pub fn get_with_defaults<C: Controller>(
         &mut self,
         path: &str,
@@ -563,30 +906,75 @@ impl Router {
     }
 
     /// Register a `POST` route for one controller action.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn create<C: Controller>(router: &mut Router) {
+    ///     router.post::<C>("/posts", "create");
+    /// }
+    /// ```
     pub fn post<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Post, path, action, None, &name)
     }
 
     /// Register a `PUT` route for one controller action.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn replace<C: Controller>(router: &mut Router) {
+    ///     router.put::<C>("/posts/:id", "update");
+    /// }
+    /// ```
     pub fn put<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Put, path, action, None, &name)
     }
 
     /// Register a `PATCH` route for one controller action.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn update<C: Controller>(router: &mut Router) {
+    ///     router.patch::<C>("/posts/:id", "update");
+    /// }
+    /// ```
     pub fn patch<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Patch, path, action, None, &name)
     }
 
     /// Register a `DELETE` route for one controller action.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn destroy<C: Controller>(router: &mut Router) {
+    ///     router.delete::<C>("/posts/:id", "destroy");
+    /// }
+    /// ```
     pub fn delete<C: Controller>(&mut self, path: &str, action: &str) -> &mut Self {
         let name = C::controller_name();
         self.register::<C>(Method::Delete, path, action, None, &name)
     }
 
     /// A route with a named helper, e.g. `get_named("/health", "status", "health")`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn health<C: Controller>(router: &mut Router) {
+    ///     router.get_named::<C>("/health", "status", "health");
+    /// }
+    /// ```
     pub fn get_named<C: Controller>(
         &mut self,
         path: &str,
@@ -604,6 +992,15 @@ impl Router {
     /// and `post`, with any enclosing namespace in front of the resource part
     /// (`new_admin_post`). The controller carries the namespace too
     /// (`admin/posts`), which is what decides the view directory.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn posts<C: Controller>(router: &mut Router) {
+    ///     router.resources::<C>("posts");
+    /// }
+    /// ```
     pub fn resources<C: Controller>(&mut self, name: &str) -> &mut Self {
         self.resources_actions::<C>(name, &RESTFUL_ACTIONS)
     }
@@ -613,6 +1010,15 @@ impl Router {
     /// Rails writes this as `resources :posts, defaults: { format: "json" }`.
     /// The defaults are merged only for a request that did not supply the
     /// key, and are unrelated to the helpers.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn json<C: Controller>(router: &mut Router) {
+    ///     router.resources_with_defaults::<C>("posts", &[("format", "json")]);
+    /// }
+    /// ```
     pub fn resources_with_defaults<C: Controller>(
         &mut self,
         name: &str,
@@ -626,6 +1032,15 @@ impl Router {
     /// Panics, like Rails' `ArgumentError`, when a name is not one of
     /// `index`, `new`, `create`, `show`, `edit`, `update` or `destroy` — a
     /// typo must not quietly produce a route that never matches.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn read_only<C: Controller>(router: &mut Router) {
+    ///     router.resources_only::<C>("posts", &["index", "show"]);
+    /// }
+    /// ```
     pub fn resources_only<C: Controller>(&mut self, name: &str, only: &[&str]) -> &mut Self {
         check_actions(name, only);
         let actions: Vec<&str> = RESTFUL_ACTIONS
@@ -640,6 +1055,15 @@ impl Router {
     ///
     /// The `destroy` route and its `_method` override go together, exactly as
     /// they do in `resources`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn no_destroy<C: Controller>(router: &mut Router) {
+    ///     router.resources_except::<C>("posts", &["destroy"]);
+    /// }
+    /// ```
     pub fn resources_except<C: Controller>(&mut self, name: &str, except: &[&str]) -> &mut Self {
         check_actions(name, except);
         let actions: Vec<&str> = RESTFUL_ACTIONS
@@ -739,6 +1163,15 @@ impl Router {
     /// The helper is `{path}_{singular}` (`preview_post`), and inside a
     /// namespace the namespace goes in front of the resource part
     /// (`preview_admin_post`), as Rails' guides describe.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn preview<C: Controller>(router: &mut Router) {
+    ///     router.member_route::<C>("posts", "preview", "preview");
+    /// }
+    /// ```
     pub fn member_route<C: Controller>(
         &mut self,
         resource: &str,
@@ -760,6 +1193,15 @@ impl Router {
     /// `get :search, on: :collection` — GET `/{resource}/{path}`.
     ///
     /// The helper is `{path}_{resource}` (`search_posts`).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn search<C: Controller>(router: &mut Router) {
+    ///     router.collection_route::<C>("posts", "search", "search");
+    /// }
+    /// ```
     pub fn collection_route<C: Controller>(
         &mut self,
         resource: &str,
@@ -781,6 +1223,15 @@ impl Router {
     ///
     /// Produces `/posts/:post_id/comments` and friends, with helpers such as
     /// `post_comments` and `post_comment`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn comments<C: Controller>(router: &mut Router) {
+    ///     router.nested_resources::<C>("posts", "comments");
+    /// }
+    /// ```
     pub fn nested_resources<C: Controller>(&mut self, parent: &str, name: &str) -> &mut Self {
         let parent_singular = inflect::singularize_last(parent);
         let foreign_key = format!("{parent_singular}_id");
@@ -840,6 +1291,15 @@ impl Router {
     /// Like every other registration it lives inside the enclosing `scope` or
     /// `namespace`: `redirect("/old", "/new")` inside `namespace("admin")`
     /// answers at `/admin/old`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// let mut router = Router::new();
+    /// router.redirect("/old", "/new");
+    /// assert_eq!(router.routes().len(), 1);
+    /// ```
     pub fn redirect(&mut self, from: &str, to: &str) -> &mut Self {
         let target = to.to_string();
         let pattern = normalize_pattern(from);

@@ -15,6 +15,10 @@
 //! db.migrate(&migrations).await?;
 //! ```
 //!
+//! This module example is `ignore`d because it is a fragment: `db`, `?` and
+//! the imports belong to the caller. [`Migration`] and [`Migrator`] have the
+//! compiled forms.
+//!
 //! Applied versions are recorded in `_iron_migrations`, so a second run
 //! reports "already up to date" rather than trying to create the table again.
 //!
@@ -37,9 +41,33 @@ use crate::error::{Error, Result};
 use crate::time;
 
 /// The table that records applied migrations.
+///
+/// # Examples
+///
+/// ```rust
+/// use iron::orm::migrations::MIGRATIONS_TABLE;
+///
+/// assert_eq!(MIGRATIONS_TABLE, "_iron_migrations");
+/// ```
 pub const MIGRATIONS_TABLE: &str = "_iron_migrations";
 
 /// One schema change.
+///
+/// # Examples
+///
+/// ```rust
+/// use iron::orm::{Migration, Schema};
+///
+/// fn create_posts(schema: &mut Schema) {
+///     schema.create_table("posts", |table| {
+///         table.string("title", 140);
+///     });
+/// }
+///
+/// let migration = Migration::new("20261206000000", "create_posts", create_posts);
+/// assert_eq!(migration.name, "create_posts");
+/// assert!(migration.revert.is_none());
+/// ```
 #[derive(Debug, Clone)]
 pub struct Migration {
     /// Sortable identifier, `YYYYMMDDHHMMSS` by convention.
@@ -58,6 +86,22 @@ pub struct Migration {
 
 impl Migration {
     /// A forward-only migration. [`Migrator::rollback`] will not undo it.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{Migration, Schema};
+    ///
+    /// fn create_posts(schema: &mut Schema) {
+    ///     schema.create_table("posts", |table| {
+    ///         table.text("body");
+    ///     });
+    /// }
+    ///
+    /// let migration = Migration::new("20261206000001", "create_posts", create_posts);
+    /// assert_eq!(migration.version, "20261206000001");
+    /// assert!(migration.revert.is_none());
+    /// ```
     pub fn new(
         version: impl Into<String>,
         name: impl Into<String>,
@@ -73,7 +117,11 @@ impl Migration {
 
     /// A migration with a reverse, so [`Migrator::rollback`] can undo it.
     ///
-    /// ```ignore
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{ColumnType, Migration, Schema};
+    ///
     /// fn add_slug(schema: &mut Schema) {
     ///     schema.add_column("posts", "slug", ColumnType::Text);
     /// }
@@ -98,6 +146,21 @@ impl Migration {
     }
 
     /// A migration stamped with the current time.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{Migration, Schema};
+    ///
+    /// fn create_posts(schema: &mut Schema) {
+    ///     schema.create_table("posts", |table| {
+    ///         table.text("body");
+    ///     });
+    /// }
+    ///
+    /// let migration = Migration::now("create_posts", create_posts);
+    /// assert!(!migration.version.is_empty());
+    /// ```
     pub fn now(name: impl Into<String>, run: fn(&mut Schema)) -> Migration {
         let stamp = time::now().to_db().replace(['-', ' ', ':'], "");
         Migration::new(stamp, name, run)
@@ -105,6 +168,15 @@ impl Migration {
 }
 
 /// What a migration asks the database to do.
+///
+/// # Examples
+///
+/// ```rust
+/// use iron::orm::migrations::SchemaOp;
+///
+/// let operation = SchemaOp::DropTable("posts".to_string());
+/// assert!(matches!(operation, SchemaOp::DropTable(ref table) if table == "posts"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaOp {
     /// Create a table, or add any missing columns to an existing one.
@@ -155,6 +227,16 @@ pub enum SchemaOp {
 }
 
 /// Collects the operations a migration wants.
+///
+/// # Examples
+///
+/// ```rust
+/// use iron::orm::Schema;
+///
+/// let mut schema = Schema::new();
+/// schema.drop_table("posts");
+/// assert_eq!(schema.operations().len(), 1);
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct Schema {
     operations: Vec<SchemaOp>,
@@ -162,11 +244,35 @@ pub struct Schema {
 
 impl Schema {
     /// An empty set of operations.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// assert!(Schema::new().operations().is_empty());
+    /// ```
     pub fn new() -> Schema {
         Schema::default()
     }
 
     /// `create_table "posts" do |t| ... end`
+    ///
+    /// The table gets an `id` primary key automatically, exactly as Rails'
+    /// `create_table` does.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.string("title", 140);
+    ///     table.timestamps();
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn create_table(
         &mut self,
         name: &str,
@@ -190,12 +296,32 @@ impl Schema {
     }
 
     /// `drop_table "posts"`
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.drop_table("posts");
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn drop_table(&mut self, name: &str) -> &mut Schema {
         self.operations.push(SchemaOp::DropTable(name.to_string()));
         self
     }
 
     /// `add_column :posts, :slug, :text` — a nullable column.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{ColumnType, Schema};
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.add_column("posts", "slug", ColumnType::Text);
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn add_column(&mut self, table: &str, name: &str, kind: ColumnType) -> &mut Schema {
         self.operations.push(SchemaOp::AddColumn {
             table: table.to_string(),
@@ -219,6 +345,16 @@ impl Schema {
     /// other index is recreated. The `id` column itself cannot be removed,
     /// and removing a column that does not exist is an error, not a silent
     /// no-op that hides a typo.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.remove_column("posts", "slug");
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn remove_column(&mut self, table: &str, column: &str) -> &mut Schema {
         self.operations.push(SchemaOp::RemoveColumn {
             table: table.to_string(),
@@ -232,6 +368,16 @@ impl Schema {
     /// Same rebuild as [`Schema::remove_column`]. The column's definition
     /// (`text`, its length limit, its nullability) moves with its values, and
     /// every other column keeps its name and its values.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.rename_column("posts", "title", "headline");
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn rename_column(&mut self, table: &str, from: &str, to: &str) -> &mut Schema {
         self.operations.push(SchemaOp::RenameColumn {
             table: table.to_string(),
@@ -252,6 +398,16 @@ impl Schema {
     /// value outside those rules — a word where an integer is wanted, or a
     /// number where a boolean is wanted — fails the migration before the
     /// table is dropped, and the table is left as it was.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{ColumnType, Schema};
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.change_column("posts", "views", ColumnType::BigInt);
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn change_column(&mut self, table: &str, column: &str, kind: ColumnType) -> &mut Schema {
         self.operations.push(SchemaOp::ChangeColumn {
             table: table.to_string(),
@@ -263,6 +419,16 @@ impl Schema {
     }
 
     /// [`Schema::change_column`] with a text length limit.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{ColumnType, Schema};
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.change_column_with_limit("posts", "title", ColumnType::Text, 140);
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn change_column_with_limit(
         &mut self,
         table: &str,
@@ -284,16 +450,46 @@ impl Schema {
     /// The name is Rails': `index_posts_on_title`. Every adapter records the
     /// index; the two scanning adapters also enforce `unique`, and SQLite
     /// creates a real SQL index.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.add_index("posts", &["title", "body"]);
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn add_index(&mut self, table: &str, columns: &[&str]) -> &mut Schema {
         self.push_index(table, index_name(table, columns), columns, false)
     }
 
     /// [`Schema::add_index`] with `UNIQUE`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.add_unique_index("posts", &["slug"]);
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn add_unique_index(&mut self, table: &str, columns: &[&str]) -> &mut Schema {
         self.push_index(table, index_name(table, columns), columns, true)
     }
 
     /// An index with a caller-chosen name, as Rails' `name:` option does.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.add_named_index("posts", "index_posts_on_title", &["title"], true);
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn add_named_index(
         &mut self,
         table: &str,
@@ -323,6 +519,20 @@ impl Schema {
     }
 
     /// The operations this migration asks for, in call order.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::migrations::SchemaOp;
+    /// use iron::orm::{ColumnType, Schema};
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.add_column("posts", "slug", ColumnType::Text);
+    /// assert!(matches!(
+    ///     schema.operations(),
+    ///     [SchemaOp::AddColumn { table, .. }] if table == "posts"
+    /// ));
+    /// ```
     pub fn operations(&self) -> &[SchemaOp] {
         &self.operations
     }
@@ -336,6 +546,19 @@ fn index_name(table: &str, columns: &[&str]) -> String {
 }
 
 /// The `t.` receiver inside `create_table`.
+///
+/// # Examples
+///
+/// ```rust
+/// use iron::orm::{Schema, TableBuilder};
+///
+/// let mut schema = Schema::new();
+/// schema.create_table("posts", |table: &mut TableBuilder| {
+///     table.string("title", 140);
+///     table.text("body");
+/// });
+/// assert_eq!(schema.operations().len(), 1);
+/// ```
 pub struct TableBuilder<'a> {
     schema: &'a mut TableSchema,
 }
@@ -352,6 +575,18 @@ impl TableBuilder<'_> {
     }
 
     /// `t.string "title", 140` — text with a length limit the adapter enforces.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.string("title", 140);
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn string(&mut self, name: &str, max_length: usize) -> &mut Self {
         self.schema.push(Column {
             name: name.to_string(),
@@ -364,54 +599,171 @@ impl TableBuilder<'_> {
     }
 
     /// `t.text "body"` — unbounded text, nullable.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.text("body");
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn text(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Text, true);
         self
     }
 
     /// `t.integer "views"`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.integer("views");
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn integer(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Integer, true);
         self
     }
 
     /// `t.bigint "views"`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.bigint("views");
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn bigint(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::BigInt, true);
         self
     }
 
     /// `t.float "rating"`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.float("rating");
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn float(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Float, true);
         self
     }
 
     /// `t.boolean "published"`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.boolean("published");
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn boolean(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Boolean, true);
         self
     }
 
     /// `t.json "metadata"`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.json("metadata");
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn json(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Json, true);
         self
     }
 
     /// A `NOT NULL` text column.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.required_string("title");
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn required_string(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Text, false);
         self
     }
 
     /// `t.references "post"` → a `post_id` integer column.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::migrations::SchemaOp;
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("comments", |table| {
+    ///     table.references("post");
+    /// });
+    /// let [SchemaOp::CreateTable(table)] = schema.operations() else {
+    ///     unreachable!()
+    /// };
+    /// assert!(table.has_column("post_id"));
+    /// ```
     pub fn references(&mut self, name: &str) -> &mut Self {
         self.add(&format!("{name}_id"), ColumnType::BigInt, true);
         self
     }
 
     /// `t.timestamps` → `created_at` and `updated_at`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::migrations::SchemaOp;
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.timestamps();
+    /// });
+    /// let [SchemaOp::CreateTable(table)] = schema.operations() else {
+    ///     unreachable!()
+    /// };
+    /// assert!(table.has_column("created_at"));
+    /// assert!(table.has_column("updated_at"));
+    /// ```
     pub fn timestamps(&mut self) -> &mut Self {
         self.add("created_at", ColumnType::Timestamp, false);
         self.add("updated_at", ColumnType::Timestamp, false);
@@ -419,6 +771,18 @@ impl TableBuilder<'_> {
     }
 
     /// A nullable timestamp such as `deleted_at`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.create_table("posts", |table| {
+    ///     table.timestamp("deleted_at");
+    /// });
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
     pub fn timestamp(&mut self, name: &str) -> &mut Self {
         self.add(name, ColumnType::Timestamp, true);
         self
@@ -426,12 +790,34 @@ impl TableBuilder<'_> {
 }
 
 /// Runs migrations in version order and records what it applied.
+///
+/// # Examples
+///
+/// ```rust
+/// use iron::orm::Migrator;
+///
+/// let migrator = Migrator::new(Vec::new());
+/// assert!(migrator.migrations().is_empty());
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct Migrator {
     migrations: Vec<Migration>,
 }
 
 /// The result of a migration run.
+///
+/// # Examples
+///
+/// ```rust
+/// use iron::orm::migrations::MigrationReport;
+///
+/// let report = MigrationReport {
+///     applied: vec!["20261206000000".to_string()],
+///     skipped: vec!["20261205000000".to_string()],
+/// };
+/// assert_eq!(report.applied.len(), 1);
+/// assert_eq!(report.skipped.len(), 1);
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MigrationReport {
     /// Versions applied by this run, in order.
@@ -442,6 +828,14 @@ pub struct MigrationReport {
 
 impl MigrationReport {
     /// Whether this run applied nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::migrations::MigrationReport;
+    ///
+    /// assert!(MigrationReport::default().is_up_to_date());
+    /// ```
     pub fn is_up_to_date(&self) -> bool {
         self.applied.is_empty()
     }
@@ -449,6 +843,20 @@ impl MigrationReport {
 
 impl Migrator {
     /// A migrator over `migrations`, sorted by version.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{Migration, Migrator, Schema};
+    ///
+    /// fn noop(_: &mut Schema) {}
+    ///
+    /// let migrator = Migrator::new(vec![
+    ///     Migration::new("20261206000002", "second", noop),
+    ///     Migration::new("20261206000001", "first", noop),
+    /// ]);
+    /// assert_eq!(migrator.migrations()[0].version, "20261206000001");
+    /// ```
     pub fn new(mut migrations: Vec<Migration>) -> Migrator {
         migrations.sort_by(|a, b| a.version.cmp(&b.version));
         Migrator { migrations }
@@ -458,6 +866,18 @@ impl Migrator {
     ///
     /// This is a builder method on a collection, so it is named `push`
     /// rather than `add`: `add` would look like `std::ops::Add`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{Migration, Migrator, Schema};
+    ///
+    /// fn noop(_: &mut Schema) {}
+    ///
+    /// let migrator = Migrator::new(Vec::new())
+    ///     .push(Migration::new("20261206000001", "create_posts", noop));
+    /// assert_eq!(migrator.migrations().len(), 1);
+    /// ```
     pub fn push(mut self, migration: Migration) -> Migrator {
         self.migrations.push(migration);
         self.migrations.sort_by(|a, b| a.version.cmp(&b.version));
@@ -465,6 +885,14 @@ impl Migrator {
     }
 
     /// The migrations in version order.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::Migrator;
+    ///
+    /// assert!(Migrator::default().migrations().is_empty());
+    /// ```
     pub fn migrations(&self) -> &[Migration] {
         &self.migrations
     }
@@ -497,6 +925,19 @@ impl Migrator {
     }
 
     /// Which versions have already run.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::orm::{Database, Migrator};
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let migrator = Migrator::new(Vec::new());
+    /// assert!(migrator.applied_versions(&db).await?.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn applied_versions(&self, db: &Database) -> Result<Vec<String>> {
         self.ensure_bookkeeping(db).await?;
         let rows = db.adapter().select(MIGRATIONS_TABLE, &Query::new()).await?;
@@ -514,11 +955,51 @@ impl Migrator {
     /// leaves the earlier ones applied. The version is recorded only after
     /// every operation succeeds, so a failed migration is retried from the
     /// start; keep a migration to one change, or write it so a retry is safe.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::orm::{Database, Migration, Migrator, Schema};
+    /// # fn create_posts(schema: &mut Schema) {
+    /// #     schema.create_table("posts", |table| { table.string("title", 140); });
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let migrator = Migrator::new(vec![Migration::new(
+    ///     "20261206000000",
+    ///     "create_posts",
+    ///     create_posts,
+    /// )]);
+    /// assert_eq!(migrator.run(&db).await?, vec!["20261206000000".to_string()]);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn run(&self, db: &Database) -> Result<Vec<String>> {
         Ok(self.migrate(db).await?.applied)
     }
 
     /// Apply migrations and report what was skipped.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::orm::{Database, Migration, Migrator, Schema};
+    /// # fn create_posts(schema: &mut Schema) { schema.create_table("posts", |_| {}); }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let migrator = Migrator::new(vec![Migration::new(
+    ///     "20261206000000",
+    ///     "create_posts",
+    ///     create_posts,
+    /// )]);
+    /// let report = migrator.migrate(&db).await?;
+    /// assert_eq!(report.applied.len(), 1);
+    /// assert!(report.skipped.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn migrate(&self, db: &Database) -> Result<MigrationReport> {
         let _writing = db.writing().await;
         self.ensure_bookkeeping(db).await?;
@@ -552,6 +1033,28 @@ impl Migrator {
     }
 
     /// Applied migrations, with their names, newest first.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::orm::{Database, Migration, Migrator, Schema};
+    /// # fn create_posts(schema: &mut Schema) { schema.create_table("posts", |_| {}); }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let migrator = Migrator::new(vec![Migration::new(
+    ///     "20261206000000",
+    ///     "create_posts",
+    ///     create_posts,
+    /// )]);
+    /// migrator.run(&db).await?;
+    /// assert_eq!(
+    ///     migrator.history(&db).await?,
+    ///     vec![("20261206000000".to_string(), "create_posts".to_string())]
+    /// );
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn history(&self, db: &Database) -> Result<Vec<(String, String)>> {
         self.ensure_bookkeeping(db).await?;
         let rows = db
@@ -585,6 +1088,25 @@ impl Migrator {
     }
 
     /// Has this migration version run?
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::orm::{Database, Migration, Migrator, Schema};
+    /// # fn create_posts(schema: &mut Schema) { schema.create_table("posts", |_| {}); }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let migrator = Migrator::new(vec![Migration::new(
+    ///     "20261206000000",
+    ///     "create_posts",
+    ///     create_posts,
+    /// )]);
+    /// migrator.run(&db).await?;
+    /// assert!(migrator.is_applied(&db, "20261206000000").await?);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn is_applied(&self, db: &Database, version: &str) -> Result<bool> {
         Ok(self
             .applied_versions(db)
@@ -594,6 +1116,35 @@ impl Migrator {
     }
 
     /// Count rows matching one column, used by tests and seeds.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::orm::{Adapter, Database, Migration, Migrator, Schema};
+    /// # fn create_posts(schema: &mut Schema) {
+    /// #     schema.create_table("posts", |table| { table.string("title", 140); });
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let migrator = Migrator::new(vec![Migration::new(
+    ///     "20261206000000",
+    ///     "create_posts",
+    ///     create_posts,
+    /// )]);
+    /// migrator.run(&db).await?;
+    /// db.adapter()
+    ///     .insert(
+    ///         "posts",
+    ///         [("title".to_string(), serde_json::json!("Hello"))]
+    ///             .into_iter()
+    ///             .collect(),
+    ///     )
+    ///     .await?;
+    /// assert_eq!(migrator.count_where(&db, "posts", "title", "Hello").await?, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn count_where(
         &self,
         db: &Database,
@@ -629,8 +1180,37 @@ impl Migrator {
     /// and the error is returned. Holding the write lock for the whole call
     /// is what keeps another writer from interleaving with it.
     ///
-    /// ```ignore
-    /// let undone = migrator.rollback(&db, 1).await?;   // the newest only
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron::orm::{Database, Migration, Migrator, Schema};
+    ///
+    /// fn create_posts(schema: &mut Schema) {
+    ///     schema.create_table("posts", |table| {
+    ///         table.string("title", 140);
+    ///     });
+    /// }
+    /// fn drop_posts(schema: &mut Schema) {
+    ///     schema.drop_table("posts");
+    /// }
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let migrator = Migrator::new(vec![Migration::reversible(
+    ///     "20261206000000",
+    ///     "create_posts",
+    ///     create_posts,
+    ///     drop_posts,
+    /// )]);
+    /// migrator.run(&db).await?;
+    /// assert_eq!(
+    ///     migrator.rollback(&db, 1).await?,
+    ///     vec!["20261206000000".to_string()]
+    /// );
+    /// assert!(migrator.applied_versions(&db).await?.is_empty());
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn rollback(&self, db: &Database, steps: usize) -> Result<Vec<String>> {
         if steps == 0 {
