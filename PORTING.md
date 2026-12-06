@@ -302,8 +302,13 @@ for the file (`post[cover]`).
   that scripts the origin. `COVER_TYPES` allows PNG, JPEG, GIF and WebP (not
   SVG, which is a document), the check runs before the post row is written so
   a refused upload leaves nothing behind, and the route also sends
-  `x-content-type-options: nosniff`. That refusal is its own test. Gate: 760
-  tests, 4 of 4 stages.
+  `x-content-type-options: nosniff`. That refusal is its own test.
+
+  The picker offers exactly those four types, and a refusal re-renders the
+  form with the message and the typed title: `accept="image/*"` would invite
+  SVG and AVIF, which the controller refuses, and a bare 422 page would then
+  throw the post away — the demo's own bug, not the user's. Gate: 760 tests,
+  4 of 4 stages.
 
 ### Still open
 

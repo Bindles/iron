@@ -10,7 +10,8 @@
   <% if @errors.body %><p class="field-error"><%= @errors.body.first %></p><% end %>
 
   <%- form.label("cover", "Cover image") %>
-  <%- form.file_field("cover", "image/*") %>
+  <%- form.file_field("cover", "image/png,image/jpeg,image/gif,image/webp") %>
+  <% if @errors.cover %><p class="field-error"><%= @errors.cover.first %></p><% end %>
   <p class="hint">Optional. Leaving this empty on an edit keeps the current cover.</p>
 
   <label class="checkbox">

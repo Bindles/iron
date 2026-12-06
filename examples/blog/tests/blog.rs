@@ -228,6 +228,11 @@ async fn the_form_builder_renders_the_field_names_and_the_visible_checkbox() {
     ));
     assert!(page.html.contains("name=\"post[cover]\""));
     assert!(page.html.contains("type=\"file\""));
+    // The picker offers exactly what the controller accepts; `image/*` would
+    // offer SVG and AVIF, which the allowlist refuses.
+    assert!(page
+        .html
+        .contains("accept=\"image/png,image/jpeg,image/gif,image/webp\""));
     assert!(page.html.contains("name=\"post[body]\""));
     assert!(page.html.contains("id=\"post_body\""));
     assert!(page.html.contains("<textarea"));
@@ -839,6 +844,17 @@ async fn a_cover_that_is_not_an_image_is_refused_before_the_post_is_saved() {
         Status::UNPROCESSABLE_ENTITY,
         "a non-image cover is refused: {}",
         response.body_string()
+    );
+    // The refusal re-renders the form with what was typed, rather than a bare
+    // 422 page that loses the post.
+    let page = response.body_string();
+    assert!(
+        page.contains("Scripted"),
+        "the typed title comes back: {page}"
+    );
+    assert!(
+        page.contains("must be a PNG"),
+        "the refusal is shown on the form: {page}"
     );
     assert!(
         blog::models::Post::query(app.database())

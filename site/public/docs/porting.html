@@ -381,8 +381,12 @@ object. The form-builder test now pins the multipart encoding.</p>
 that scripts the origin. <code>COVER_TYPES</code> allows PNG, JPEG, GIF and WebP (not
 SVG, which is a document), the check runs before the post row is written so
 a refused upload leaves nothing behind, and the route also sends
-<code>x-content-type-options: nosniff</code>. That refusal is its own test. Gate: 760
-tests, 4 of 4 stages.</p>
+<code>x-content-type-options: nosniff</code>. That refusal is its own test.</p>
+<p>The picker offers exactly those four types, and a refusal re-renders the
+form with the message and the typed title: <code>accept=&quot;image/*&quot;</code> would invite
+SVG and AVIF, which the controller refuses, and a bare 422 page would then
+throw the post away — the demo&#39;s own bug, not the user&#39;s. Gate: 760 tests,
+4 of 4 stages.</p>
 </li>
 </ul>
 <h3 id="still-open">Still open</h3>

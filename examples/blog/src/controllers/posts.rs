@@ -95,9 +95,6 @@ impl Controller for PostsController {
     }
 
     async fn create(&mut self) -> Result<Response> {
-        // Read the upload before the row is written: a cover the demo refuses
-        // must not leave a saved post behind it.
-        let cover = self.cover_upload()?;
         let fields = self.ctx.permit(
             "post",
             &["title", "body", "published", "comments_attributes"],
@@ -112,6 +109,21 @@ impl Controller for PostsController {
             body: fields.string("body").trim().to_string(),
             published: fields.bool("published"),
             ..Post::default()
+        };
+
+        // The upload is read before the row is written, and a refused cover
+        // re-renders the form rather than answering with a bare 422 page: the
+        // title and body the user typed are still in the request, so throwing
+        // them away would be the demo's own bug.
+        let cover = match self.cover_upload() {
+            Ok(cover) => cover,
+            Err(error) => {
+                self.assign_form(post, children.into_iter().next());
+                self.ctx
+                    .assign("errors", json!({ "cover": [error.message()] }));
+                self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+                return self.ctx.render_template("posts/new");
+            }
         };
 
         let errors = post.validate();
@@ -158,7 +170,6 @@ impl Controller for PostsController {
 
     async fn update(&mut self) -> Result<Response> {
         let id = self.ctx.id()?;
-        let cover = self.cover_upload()?;
         let fields = self.ctx.permit(
             "post",
             &["title", "body", "published", "comments_attributes"],
@@ -169,6 +180,19 @@ impl Controller for PostsController {
         post.title = fields.string("title").trim().to_string();
         post.body = fields.string("body").trim().to_string();
         post.published = fields.bool("published");
+
+        // A refused cover keeps the edit form and its typed values, as the
+        // create path does.
+        let cover = match self.cover_upload() {
+            Ok(cover) => cover,
+            Err(error) => {
+                self.assign_form(post, None);
+                self.ctx
+                    .assign("errors", json!({ "cover": [error.message()] }));
+                self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+                return self.ctx.render_template("posts/edit");
+            }
+        };
 
         let errors = post.validate();
         if !errors.is_empty() {

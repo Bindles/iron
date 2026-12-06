@@ -1640,7 +1640,9 @@ test:
   page links the stored object — so the demo proves the upload path rather
   than a filename. The accepted types are PNG, JPEG, GIF and WebP; the stored
   type is served back as a `content-type` with `nosniff`, because a type the
-  client chose freely would let one upload be a document that scripts another:
+  client chose freely would let one upload be a document that scripts another.
+  The file field offers exactly those four, and a refused upload re-renders the
+  form with the message rather than losing the typed post:
 - a layout with `content_for`, flash and path helpers;
 - migrations for posts, comments and iron-storage's `attachments` table;
 - a JSON-file database by default, and one end-to-end test that runs the
