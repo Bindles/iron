@@ -1,0 +1,31 @@
+[package]
+name = "hotreload-cabi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Framework-neutral hot reload for Rust servers, with a stable C ABI"
+repository.workspace = true
+keywords = ["hot-reload", "dynamic-loading", "axum"]
+categories = ["development-tools", "web-programming"]
+
+# The package name is available on crates.io; the library name stays the
+# ecosystem-facing `hotreload`, so a dependency can alias it without changing
+# `use hotreload` in application code.
+[lib]
+name = "hotreload"
+
+[features]
+default = ["loader", "builder"]
+# The dynamic-library host. Workers compile with `default-features = false`,
+# because they only need the protocol and guest exports.
+loader = ["dep:libloading"]
+# `cargo build` orchestration for a development host.
+builder = []
+
+[dependencies]
+base64 = "0.22"
+serde.workspace = true
+serde_json.workspace = true
+libloading = { version = "0.8", optional = true }

@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/abi-fingerprint",
+    "crates/hotreload",
+    "crates/hotreload-cli",
+    "crates/hotreload-axum",
     "crates/iron",
     "crates/iron-derive",
     "crates/iron-cli",
@@ -10,6 +14,8 @@ members = [
     "crates/iron-storage",
     "crates/rust-anything",
     "examples/blog",
+    "examples/hot-reload/guest",
+    "examples/hot-reload/host",
 ]
 
 [workspace.package]
@@ -19,6 +25,7 @@ rust-version = "1.89"
 license = "MIT"
 authors = ["iron contributors"]
 description = "A Rails-shaped web framework for Rust, built on tokio."
+repository = "https://github.com/Bindles/iron"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

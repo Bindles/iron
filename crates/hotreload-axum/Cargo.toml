@@ -1,0 +1,24 @@
+[package]
+name = "hotreload-axum"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Hot reload an Axum router through the framework-neutral hotreload ABI"
+repository.workspace = true
+keywords = ["hot-reload", "axum", "dynamic-loading"]
+categories = ["development-tools", "web-programming"]
+
+[features]
+# The host-side reloader. A worker compiles with default-features = false and
+# only needs the guest module and macro.
+default = ["host"]
+host = ["hotreload/loader", "dep:http-body-util"]
+
+[dependencies]
+hotreload = { package = "hotreload-cabi", version = "0.1.0", path = "../hotreload", default-features = false }
+axum = { version = "0.8", features = ["http1", "tokio"] }
+tokio.workspace = true
+tower = { version = "0.5", features = ["util"] }
+http-body-util = { version = "0.1", optional = true }

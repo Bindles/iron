@@ -53,6 +53,18 @@ const docs = [
       "The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.",
   },
   {
+    key: "hot-reload",
+    source: "HOT_RELOAD.md",
+    out: "hot-reload.html",
+    url: "/docs/hot-reload",
+    label: "Hot reload",
+    small: "The extraction",
+    kicker: "Documentation · Hot reload",
+    title: "Hot reload for the Rust ecosystem — iron",
+    description:
+      "The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.",
+  },
+  {
     key: "doctrine",
     source: "DOCTRINE.md",
     out: "doctrine.html",
@@ -140,10 +152,13 @@ const docs = [
 
 const rewriteLinks = (markdown) =>
   markdown
+    .replace(/\[`hotreload`\]\(HOT_RELOAD\.md\)/g, "[`hotreload`](/docs/hot-reload)")
+    .replace(/\[`HOT_RELOAD\.md`\]\(HOT_RELOAD\.md\)/g, "`HOT_RELOAD.md`")
     .replace(
       /\(examples\/blog\/README\.md\)/g,
       "(/docs/blog)",
     )
+    .replace(/\[([^\]]+)\]\((?:crates|examples)\/[^)]+\)/g, "`$1`")
     .replace(/\(\.\.\/\.\.\/README\.md\)/g, "(/docs/readme)")
     .replace(/\(\.\.\/\.\.\/PORTING\.md\)/g, "(/docs/porting)")
     .replace(/\[`Config::from_env`\]\(\.\.\/\.\.\/crates\/iron\/src\/config\.rs\)/g, "`Config::from_env`")

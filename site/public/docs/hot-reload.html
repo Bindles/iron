@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hot reload for the Rust ecosystem — iron</title>
+  <meta name="description" content="The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/hot-reload">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Hot reload for the Rust ecosystem — iron">
+  <meta property="og:description" content="The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/hot-reload">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/hot-reload" aria-current="page" class="is-active">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#the-crates">The crates</a></li>
+              <li><a href="#axum-quick-start">Axum quick start</a></li>
+              <li><a href="#iron">iron</a></li>
+              <li><a href="#other-frameworks-including-laravel-rust">Other frameworks, including Laravel-Rust</a></li>
+              <li><a href="#limits-that-are-not-hidden">Limits that are not hidden</a></li>
+              <li><a href="#what-was-extracted-and-what-was-not">What was extracted, and what was not</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Hot reload</p>
+<h1 id="hot-reload-without-restarting-the-process">Hot reload without restarting the process</h1>
+<p><code>hotreload</code> is the framework-neutral part of iron&#39;s generation seam, extracted
+so an Axum service, iron itself, a Laravel-Rust application or another Rust
+server can share one reloading host. The package is <code>hotreload-cabi</code>; its
+library is imported as <code>hotreload</code>.</p>
+<p>It is not a template watcher and not a process supervisor. A running host keeps
+its listener, Tokio runtime and sockets; a worker <code>cdylib</code> is rebuilt and
+loaded as a new <em>generation</em>. Requests started on the old generation finish
+there, and the old library unloads only after its last request is done.</p>
+<pre><code class="language-text">          host process                              worker cdylib
+  ┌──────────────────────────┐              ┌──────────────────────────┐
+  │ listener / async runtime │              │ Axum Router or handler   │
+  │ Reloader (Arc&lt;Generation&gt;)│  JSON bytes  │ protocol::Request        │
+  │  ├─ current generation   │ ───────────► │      │                   │
+  │  └─ old generation       │ ◄─────────── │ protocol::Response       │
+  │ CargoBuilder + Watcher   │              │ own allocator + free()   │
+  └──────────────────────────┘              └──────────────────────────┘
+</code></pre>
+<p>The boundary is four C symbols plus a versioned JSON envelope. No <code>Router</code>,
+<code>String</code>, <code>Vec</code>, <code>AppState</code> or Rust trait object crosses the dynamic-library
+edge. A wrong C-ABI magic or wire version is a refused load rather than
+undefined behaviour; a different Rust compiler is not a mismatch, because no
+Rust ABI crosses that edge.</p>
+<h2 id="the-crates">The crates</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Crate</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>abi-fingerprint</code></td>
+<td>compiler provenance and feature-set hashing for iron&#39;s in-process dynamic adapter</td>
+</tr>
+<tr>
+<td><code>hotreload-cabi</code></td>
+<td>protocol, guest exports, loader, atomic <code>Reloader</code>, cargo builder, content watcher (imported as <code>hotreload</code>)</td>
+</tr>
+<tr>
+<td><code>hotreload-axum</code></td>
+<td>Axum fallback service and <code>export!</code> macro for a worker <code>Router</code></td>
+</tr>
+<tr>
+<td><code>hotreload-cli</code></td>
+<td>the <code>hotreload</code> server: build, watch and serve any worker without a bespoke host</td>
+</tr>
+</tbody></table></div>
+<p>The flagship demo is <code>examples/hot-reload</code>: a host
+package and a guest package. Run it with:</p>
+<pre><code class="language-bash">cargo run -p hotreload-demo-host
+</code></pre>
+<p>Then edit <code>examples/hot-reload/guest/src/lib.rs</code> and refresh. A failed build
+keeps the previous generation serving; the listener is never rebound.</p>
+<p>The generic command needs only a worker manifest and package:</p>
+<pre><code class="language-bash">cargo run -p hotreload-cli -- \
+  --manifest examples/hot-reload/guest/Cargo.toml \
+  --package hotreload-demo-guest
+</code></pre>
+<p>It watches the worker&#39;s <code>src/</code> and manifest by default, builds the first
+generation before binding <code>127.0.0.1:3000</code>, and swaps later builds. <code>--bind</code>,
+<code>--release</code> and repeatable <code>--watch</code> paths cover the usual development cases.
+It does not know which framework produced the worker: Axum, iron and any
+handler compiled against the protocol are the same four symbols.</p>
+<p>For an externally built worker, including a C library, use <code>--library</code> and
+watch the artifact (or the source tree an external build writes from):</p>
+<pre><code class="language-bash">cargo run -p hotreload-cli -- \
+  --library target/debug/libguest.so \
+  --watch target/debug/libguest.so
+</code></pre>
+<p><code>--library</code> loads the first copy before binding; each content change reloads
+the new bytes. It does not require Cargo, <code>--manifest</code> or <code>--package</code>. Point
+<code>--watch</code> at the artifact, not only at the source: an external build may write
+the source before it writes the library, and the artifact is the thing the
+host can actually load.</p>
+<h2 id="axum-quick-start">Axum quick start</h2>
+<h3 id="1-worker-crate">1. Worker crate</h3>
+<pre><code class="language-toml">[lib]
+crate-type = [&quot;cdylib&quot;]
+
+[dependencies]
+axum = &quot;0.8&quot;
+hotreload-axum = { version = &quot;0.1&quot;, default-features = false }
+</code></pre>
+<p>The worker must keep Rust&#39;s default <code>panic = &quot;unwind&quot;</code> (the crate refuses to
+compile with <code>panic = &quot;abort&quot;</code>). That is what lets a failing handler return
+status 2 instead of taking the host down.</p>
+<pre><code class="language-rust">use axum::{routing::get, Router};
+
+fn app() -&gt; Router {
+    Router::new().route(&quot;/&quot;, get(|| async { &quot;hello&quot; }))
+}
+
+hotreload_axum::export!(app());
+</code></pre>
+<p><code>export!</code> emits <code>hot_reload_abi</code>, <code>hot_reload_protocol</code>,
+<code>hot_reload_dispatch</code> and <code>hot_reload_free</code>. The guest builds its own Tokio
+runtime for async handlers; the host calls it from a blocking thread.</p>
+<h3 id="2-host-crate">2. Host crate</h3>
+<pre><code class="language-toml">[dependencies]
+axum = &quot;0.8&quot;
+hotreload = { package = &quot;hotreload-cabi&quot;, version = &quot;0.1&quot; }
+hotreload-axum = &quot;0.1&quot;
+</code></pre>
+<pre><code class="language-rust">use std::sync::Arc;
+use hotreload::{CargoBuilder, Reloader};
+use hotreload_axum::HotReload;
+
+let builder = CargoBuilder::new(&quot;guest/Cargo.toml&quot;, &quot;guest&quot;);
+let dylib = builder.build()?;
+let reloader = Arc::new(Reloader::open(dylib)?);
+let app = HotReload::new(reloader).into_router();
+</code></pre>
+<p>Host-owned routes can sit beside the generation:</p>
+<pre><code class="language-rust">let app = axum::Router::new()
+    .route(&quot;/health&quot;, axum::routing::get(|| async { &quot;ok&quot; }))
+    .merge(hotreload_axum::HotReload::new(reloader).into_router());
+</code></pre>
+<h2 id="iron">iron</h2>
+<p>iron is Axum underneath, so the Axum adapter serves it without a special
+iron-only dependency:</p>
+<pre><code class="language-rust">// guest/src/lib.rs
+fn app() -&gt; axum::Router {
+    let mut app = iron::Application::new(&quot;blog&quot;);
+    routes::draw(&amp;mut app);
+    app.build_router()
+}
+
+hotreload_axum::export!(app());
+</code></pre>
+<p>The host is the same <code>HotReload</code> service. This replaces the <em>router and
+controllers</em> between generations. A caller that needs the database, view
+engine and session store to survive should use iron&#39;s in-process
+<code>AppServices</code>/<code>Application::from_services</code> seam instead; a dynamic library
+cannot borrow those Rust values across the C boundary. The two seams are
+complementary:</p>
+<ul>
+<li><code>AppServices</code> keeps infrastructure alive <strong>inside one process</strong>.</li>
+<li><code>hotreload</code> keeps a <strong>listener and worker boundary</strong> alive across a
+rebuilt library, with no Rust ABI crossing it.</li>
+</ul>
+<h2 id="other-frameworks-including-laravel-rust">Other frameworks, including Laravel-Rust</h2>
+<p>The protocol is deliberately not Rust-specific: JSON with base64 bodies and a
+<code>repr(C)</code> four-word buffer. A framework integration only has to:</p>
+<ol>
+<li>Export <code>hot_reload_abi() -&gt; u64</code> with the magic in
+<code>crates/hotreload/include/hotreload.h</code> (<code>hotreload::ABI_FINGERPRINT</code> in
+Rust).</li>
+<li>Export <code>hot_reload_protocol() -&gt; u32</code> with the protocol version.</li>
+<li>Export <code>hot_reload_dispatch(ptr, len) -&gt; Buffer</code>.</li>
+<li>Export <code>hot_reload_free(Buffer)</code> that releases memory allocated by that
+worker.</li>
+</ol>
+<p>For a synchronous framework, <code>hotreload::export_handler!</code> writes all four.
+For an async framework, wrap its runtime in the handler as <code>hotreload-axum</code>
+does. The C header gives the exact struct layout and status values; the test
+suite compiles and loads a C worker when a C compiler is available, and fails
+if a present compiler cannot build the fixture. Any language
+that can produce a shared library and allocate a byte buffer can do the same;
+the host only calls C symbols.</p>
+<p>The buffer is <code>{ ptr, len, cap, status }</code>, four fields in that order; <code>status</code>
+is 0 for a response, 1 for a bad request, 2 for a panic and 3 for an invalid
+response. The worker owns the allocation and exports <code>hot_reload_free</code>.
+The C worker conformance test is conditional on a C compiler being present; it
+reports a skip rather than pretending the fixture ran when no compiler exists.</p>
+<p>Laravel-Rust is therefore a candidate for an adapter, not a rewrite: if its
+HTTP stack can build an Axum <code>Router</code>, use <code>hotreload-axum</code>; otherwise map its
+request/response into <code>hotreload::protocol</code> and export the four functions.</p>
+<h2 id="limits-that-are-not-hidden">Limits that are not hidden</h2>
+<ul>
+<li><strong>Development only.</strong> The loader trusts the worker. The ABI guard prevents
+mistakes between compatible builds; it is not a sandbox and does not stop a
+malicious library.</li>
+<li><strong>State is per generation.</strong> A new library constructs fresh state. Host-owned
+infrastructure belongs in the host or an external service. Do not put a
+connection pool or session cache in the reloadable library and expect it to
+survive.</li>
+<li><strong>In-flight requests are safe, futures are not transferable.</strong> The host holds
+an <code>Arc</code> for the duration of a synchronous dispatch. A worker future that
+outlives that call would still point into the old library; the Axum bridge
+completes its <code>oneshot</code> before returning, so this cannot happen through the
+adapter.</li>
+<li><strong>Request/response only.</strong> The envelope carries a method, URI, headers and a
+complete body. WebSocket upgrades, server-sent events, streaming request
+bodies and streaming responses need an ABI extension; the Axum adapter is
+not a replacement for a streaming proxy. This is also why ActionCable-style
+channels are not reloadable through it yet.</li>
+<li><strong>Axum request extensions are host-only.</strong> <code>ConnectInfo</code>, axum&#39;s
+<code>Extension</code> state and other values stored in request extensions do not cross
+the envelope. Put peer/authentication facts in headers, or serve those routes
+from the host outside the reloadable fallback.</li>
+<li><strong>Polling watcher.</strong> <code>Watcher</code> hashes content; it does not use OS events, so
+it has no extra dependency and no platform event semantics. It is intended
+for source trees, not huge repositories.</li>
+<li><strong>Platform coverage.</strong> The loader is tested on Windows in this tree, and the
+ABI test compiles and loads a real <code>cdylib</code> there. Linux and macOS runtime
+loading is not executed by the current workspace gate.</li>
+</ul>
+<h2 id="what-was-extracted-and-what-was-not">What was extracted, and what was not</h2>
+<p>Extracted from iron&#39;s work:</p>
+<ul>
+<li>the compiler/feature ABI rule (<code>abi-fingerprint</code>), used by iron&#39;s dynamic
+adapter and left available to other Rust-only dynamic hosts;</li>
+<li>the stable C ABI, header and C conformance worker (<code>hotreload</code>), which do
+not depend on a Rust compiler matching the host;</li>
+<li>the generation lifetime and <code>Arc</code> swap discipline (<code>hotreload</code>);</li>
+<li>the ownership rule that a worker&#39;s function pointers must not escape into
+host-owned state, made explicit in the stable byte boundary;</li>
+<li>the development loop pieces (<code>CargoBuilder</code>, content <code>Watcher</code>).</li>
+<li>a generic <code>hotreload</code> server that builds, watches and serves a worker, so a
+framework integration does not have to ship its own host binary.</li>
+</ul>
+<p>Not extracted:</p>
+<ul>
+<li>iron&#39;s <code>AppServices</code>, database, ORM, view engine and controllers. Those are
+framework behavior, not a generic reload mechanism; the dynamic adapter keeps
+them on the worker side or in the host by a deliberate design decision.</li>
+<li>a language-specific SDK for every ecosystem. The CLI and the byte protocol
+are generic; a framework adapter still maps that framework&#39;s request and
+response types to <code>hotreload::protocol</code>.</li>
+<li>live migration of arbitrary state. That needs a serialization contract per
+application, not a generic ABI.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/readme"><span>Previous</span>README</a>
+<a class="doc-pager-next" href="/docs/doctrine"><span>Next</span>Doctrine →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

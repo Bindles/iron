@@ -1,0 +1,92 @@
+//! Hot reload for Axum through the framework-neutral [`hotreload`] ABI.
+//!
+//! The host keeps its listener and Tokio runtime. A worker `cdylib` exports an
+//! Axum [`Router`](axum::Router) through four C symbols; the host serves it as
+//! a fallback service. Rebuilding the worker and calling
+//! [`HotReload::open`]`/`Reloader::reload` swaps the router without rebinding
+//! the socket.
+//!
+//! Unlike a typed `extern "Rust"` router export, this boundary does not pass
+//! `Router`, `AppState`, `String` or `Vec` across the dynamic-library edge. A
+//! request is converted to the JSON envelope in [`hotreload::protocol`], sent
+//! as bytes, and converted back on the other side. A wrong C-ABI magic or wire
+//! mismatch is therefore a refused load, not undefined behaviour; a different
+//! Rust compiler is not a mismatch because no Rust ABI crosses the edge.
+//!
+//! # Worker
+//!
+//! ```toml
+//! [lib]
+//! crate-type = ["cdylib"]
+//!
+//! [dependencies]
+//! axum = "0.8"
+//! hotreload-axum = { version = "0.1", default-features = false }
+//! ```
+//!
+//! ```ignore
+//! use axum::{routing::get, Router};
+//!
+//! fn app() -> Router {
+//!     Router::new().route("/", get(|| async { "hello" }))
+//! }
+//!
+//! hotreload_axum::export!(app());
+//! ```
+//!
+//! # Host
+//!
+//! ```ignore
+//! use std::sync::Arc;
+//! use hotreload::Reloader;
+//! # use hotreload_axum::HotReload;
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let reloader = Arc::new(Reloader::open("target/debug/libguest.so")?);
+//! let app = HotReload::new(reloader).into_router();
+//! # let _ = app;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The host build needs this crate's default `host` feature. The worker needs
+//! `default-features = false`; it does not link `libloading`.
+//!
+//! # State
+//!
+//! A worker owns its state. A new generation constructs it again. If a
+//! database pool, configuration or telemetry handle must survive a reload, the
+//! host should own it and expose it through the request/response envelope or
+//! an external service; it cannot borrow a Rust value from the host across
+//! this boundary. That is the price of a stable ABI, and it is deliberate.
+
+#![deny(unsafe_op_in_unsafe_fn)]
+
+pub mod guest;
+pub use hotreload;
+
+#[cfg(feature = "host")]
+mod host;
+#[cfg(feature = "host")]
+pub use host::{HotReload, HotReloadService};
+
+/// Export an Axum router from a worker `cdylib`.
+///
+/// The expression is evaluated once, on the first request. It must produce an
+/// `axum::Router` with no state type parameter (`Router<()>`), i.e. one whose
+/// state has been applied with `.with_state(...)`.
+///
+/// This macro emits the same four symbols as
+/// [`hotreload::export_handler!`], with a runtime bridge for async handlers.
+/// It delegates the symbol surface to `hotreload::export_symbols!`.
+#[macro_export]
+macro_rules! export {
+    ($router:expr) => {
+        fn __hotreload_handler() -> &'static $crate::hotreload::guest::Handler {
+            static HANDLER: ::std::sync::OnceLock<$crate::hotreload::guest::Handler> =
+                ::std::sync::OnceLock::new();
+            HANDLER.get_or_init(|| ::std::boxed::Box::new($crate::guest::handler($router)))
+        }
+
+        $crate::hotreload::export_symbols!(__hotreload_handler);
+    };
+}

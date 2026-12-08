@@ -14,6 +14,7 @@ const extraStarts =
     ? process.argv.slice(3)
     : [
         "/docs/readme",
+        "/docs/hot-reload",
         "/docs/doctrine",
         "/docs/porting",
         "/docs/falsifiers",

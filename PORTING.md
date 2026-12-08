@@ -449,6 +449,11 @@ reported rather than estimated. Examples that need a server or an
 open file are `no_run` where they only need to compile, and `ignore` where they
 cannot.
 
+The extracted `hotreload` crates are outside this five-crate criterion. Their
+public API is documented in `HOT_RELOAD.md`; their one runnable example and
+seven `ignore`d examples are part of the workspace's current 1,074 doc
+examples, not retroactively part of the original 926-declaration count.
+
 ### Card — embedding across generations and optional SQL drivers (done)
 
 A host that reloads application code needs its infrastructure to outlive a
@@ -479,6 +484,39 @@ Exit tests: the default workspace gate; `cargo test -p iron
 `cargo test -p iron --no-default-features --features sqlite`. The ABI constant
 is exercised by the external host rather than by iron itself; this tree does
 not ship that host.
+
+### Card — extract the generation boundary for other frameworks (done)
+
+The reload boundary is now usable outside iron. `abi-fingerprint` owns the
+compiler and feature rule for iron's in-process dynamic adapter; `hotreload-cabi`
+owns a stable C-ABI magic, a published C header, a versioned JSON HTTP
+envelope, a `repr(C)` buffer, the loader, an atomic `Reloader`, cargo builds
+and a deterministic content watcher; `hotreload-axum` supplies the Axum
+fallback service and the worker `export!` macro; `hotreload-cli` serves a
+worker without a bespoke host. The worker and host exchange bytes and four C
+symbols, not `Router`, `String`, `Vec` or application state, so a wrong magic
+or wire version is a refused load rather than undefined behaviour. The test
+suite compiles and loads a C worker whenever a C compiler is available, which
+keeps the cross-language claim honest.
+
+The in-process `AppServices` seam is unchanged and remains the way to keep
+iron's database, views and sessions across a generation **inside** the host.
+The dynamic seam is deliberately request-level: a new library constructs new
+state, and host-owned infrastructure stays in the host. `HOT_RELOAD.md`
+documents both and the Laravel-Rust path.
+
+Files: `crates/abi-fingerprint/`, `crates/hotreload/`, `crates/hotreload-axum/`,
+`crates/hotreload-cli/`, `examples/hot-reload/`, `HOT_RELOAD.md`, and the site
+page/seed entry.
+
+Exit tests: `cargo test -p abi-fingerprint -p hotreload-cabi -p hotreload-axum`
+(including a real `rustc` cdylib load, a C worker built from the public header,
+a wrong-ABI refusal, staged loading and an old-generation/in-flight swap);
+`cargo test -p hotreload-cli` (argument parsing and prebuilt-library mode);
+`cargo test -p hotreload-cabi --no-default-features` (worker-side tests);
+`cargo test -p hotreload-axum --no-default-features` (guest bridge); and the
+end-to-end demo: serve, edit, observe the new generation, break the build and
+observe the old generation still serving, then recover.
 
 ### Still open
 

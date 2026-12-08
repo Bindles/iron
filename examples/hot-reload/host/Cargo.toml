@@ -1,0 +1,13 @@
+[package]
+name = "hotreload-demo-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum = { version = "0.8", features = ["http1", "tokio"] }
+hotreload = { package = "hotreload-cabi", path = "../../../crates/hotreload" }
+hotreload-axum = { path = "../../../crates/hotreload-axum" }
+tokio.workspace = true

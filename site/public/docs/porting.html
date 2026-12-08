@@ -47,6 +47,10 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
             <small>The argument</small>
@@ -519,6 +523,10 @@ is how the 926 declarations, 110 trait methods and 1,073 doc tests are
 reported rather than estimated. Examples that need a server or an
 open file are <code>no_run</code> where they only need to compile, and <code>ignore</code> where they
 cannot.</p>
+<p>The extracted <code>hotreload</code> crates are outside this five-crate criterion. Their
+public API is documented in <code>HOT_RELOAD.md</code>; their one runnable example and
+seven <code>ignore</code>d examples are part of the workspace&#39;s current 1,074 doc
+examples, not retroactively part of the original 926-declaration count.</p>
 <h3 id="card--embedding-across-generations-and-optional-sql-drivers-done">Card — embedding across generations and optional SQL drivers (done)</h3>
 <p>A host that reloads application code needs its infrastructure to outlive a
 generation, and a build that does not use a SQL driver should not link one.
@@ -544,6 +552,34 @@ network adapter tests&#39; feature gates.</p>
 <code>cargo test -p iron --no-default-features --features sqlite</code>. The ABI constant
 is exercised by the external host rather than by iron itself; this tree does
 not ship that host.</p>
+<h3 id="card--extract-the-generation-boundary-for-other-frameworks-done">Card — extract the generation boundary for other frameworks (done)</h3>
+<p>The reload boundary is now usable outside iron. <code>abi-fingerprint</code> owns the
+compiler and feature rule for iron&#39;s in-process dynamic adapter; <code>hotreload-cabi</code>
+owns a stable C-ABI magic, a published C header, a versioned JSON HTTP
+envelope, a <code>repr(C)</code> buffer, the loader, an atomic <code>Reloader</code>, cargo builds
+and a deterministic content watcher; <code>hotreload-axum</code> supplies the Axum
+fallback service and the worker <code>export!</code> macro; <code>hotreload-cli</code> serves a
+worker without a bespoke host. The worker and host exchange bytes and four C
+symbols, not <code>Router</code>, <code>String</code>, <code>Vec</code> or application state, so a wrong magic
+or wire version is a refused load rather than undefined behaviour. The test
+suite compiles and loads a C worker whenever a C compiler is available, which
+keeps the cross-language claim honest.</p>
+<p>The in-process <code>AppServices</code> seam is unchanged and remains the way to keep
+iron&#39;s database, views and sessions across a generation <strong>inside</strong> the host.
+The dynamic seam is deliberately request-level: a new library constructs new
+state, and host-owned infrastructure stays in the host. <code>HOT_RELOAD.md</code>
+documents both and the Laravel-Rust path.</p>
+<p>Files: <code>crates/abi-fingerprint/</code>, <code>crates/hotreload/</code>, <code>crates/hotreload-axum/</code>,
+<code>crates/hotreload-cli/</code>, <code>examples/hot-reload/</code>, <code>HOT_RELOAD.md</code>, and the site
+page/seed entry.</p>
+<p>Exit tests: <code>cargo test -p abi-fingerprint -p hotreload-cabi -p hotreload-axum</code>
+(including a real <code>rustc</code> cdylib load, a C worker built from the public header,
+a wrong-ABI refusal, staged loading and an old-generation/in-flight swap);
+<code>cargo test -p hotreload-cli</code> (argument parsing and prebuilt-library mode);
+<code>cargo test -p hotreload-cabi --no-default-features</code> (worker-side tests);
+<code>cargo test -p hotreload-axum --no-default-features</code> (guest bridge); and the
+end-to-end demo: serve, edit, observe the new generation, break the build and
+observe the old generation still serving, then recover.</p>
 <h3 id="still-open">Still open</h3>
 <ul>
 <li><strong>D1 · Database-level constraints and MVCC</strong> — documented as a limit of the

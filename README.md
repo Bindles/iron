@@ -44,7 +44,7 @@ impl Controller for PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 1,841 passing — 768 tests and 1,073 doc examples, across the framework, derive, CLI, demo app, prover and every public library item.
+- **Tests:** 1,884 passing — 810 tests and 1,074 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.
 - **License:** MIT.
 
 ---
@@ -219,7 +219,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 1,841 passing (768 tests + 1,073 doc examples)
+cargo test  --workspace                       # 1,884 passing (810 tests + 1,074 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -619,8 +619,13 @@ crates/
   iron-cable/      channels over WebSockets and broadcasting
   iron-storage/    uploads, disk/memory services and variants
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
+  abi-fingerprint/      compiler/feature ABI identity for iron's dynamic adapter
+  hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
+  hotreload-axum/        Axum fallback service and worker `export!` macro
+  hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
 examples/
   blog/                 the demo application and its end-to-end tests
+  hot-reload/           host + reloadable Axum guest, verified without a restart
 ```
 
 Dependencies are deliberately few: axum, tokio, serde/serde_json, async-trait,
@@ -676,13 +681,43 @@ migrations survive; routes, controllers and generation migrations are replaced.
 registered by a generation holds function pointers into that generation's code,
 so it must not outlive it.
 
-This is the library seam for an external dev host, not a built-in hot-reloader.
+This is the in-process library seam for a host that owns iron's infrastructure.
 A host that loads a new copy of iron's dynamic library should compare
 `ABI_FINGERPRINT` first — it covers the crate version, the enabled SQL drivers
 and the compiler that built each copy. A mismatch means the two copies disagree
 about layout or behaviour and the worker must not be called. Changing iron's
 source or manifest still requires a host restart; the fingerprint is the last
 check before a load, not a substitute for rebuilding the host.
+
+### Hot reload across frameworks
+
+The generation boundary is also extracted as `hotreload-cabi` (imported as
+[`hotreload`](HOT_RELOAD.md)), a framework-neutral crate with a stable C ABI and
+a versioned HTTP envelope. It
+does not pass `Router`, `String`, `Vec` or application state across the
+dynamic-library edge; a host keeps its listener and runtime while a rebuilt
+`cdylib` serves the next generation. `hotreload-axum` supplies the Axum host
+service and the worker macro, so iron (which builds on Axum) can use it without
+an iron-only adapter:
+
+```rust
+// worker
+fn app() -> axum::Router {
+    let mut app = iron::Application::new("blog");
+    routes::draw(&mut app);
+    app.build_router()
+}
+hotreload_axum::export!(app());
+```
+
+The host is `hotreload_axum::HotReload`; `hotreload::CargoBuilder` and
+`hotreload::Watcher` provide the rebuild loop, and the `hotreload` CLI serves
+any worker without a bespoke host. The same byte protocol lets other
+frameworks — including a Laravel-Rust HTTP stack — implement four C functions
+from [`include/hotreload.h`](crates/hotreload/include/hotreload.h) and reuse
+the host; the test suite builds and loads a real C worker. See
+[`HOT_RELOAD.md`](HOT_RELOAD.md) for the protocol, the Axum quick start, the
+iron seam comparison and the limits.
 
 ---
 
@@ -1755,7 +1790,7 @@ cargo test -p iron-cable
 cargo test -p iron-storage
 ```
 
-768 tests, plus 1,073 doc examples: 1,841 passing in the default gate. The tests include:
+810 tests, plus 1,074 doc examples: 1,884 passing in the default gate. The tests include:
 
 - **493 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2099,7 +2134,7 @@ lifting it would be a different storage engine.
 The plan in [`PORTING.md`](PORTING.md#a-plan-to-a-finished-port) is landed
 through Stage 6, and all seven Stage 7 criteria are met. Criterion 1 is the
 per-item doc examples: 926 public declarations and 110 trait methods across
-the library crates, and 1,073 doc tests, 27 `ignore`d with a stated reason;
+the five original library crates, and 1,073 doc tests, 27 `ignore`d with a stated reason;
 the only exceptions are
 macro-generated status constants, module re-exports documented in their module
 files, and `#[doc(hidden)]` test helpers. Criterion 2 is the PostgreSQL and
@@ -2107,7 +2142,9 @@ MySQL adapters' four-way contract tests, which need `IRON_POSTGRES_URL` or
 `IRON_MYSQL_URL` and are ignored by default. Criterion 3 is the cross-process tests; criteria 4–7 are
 checked by [`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md), the
 benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
-are the list above, not undecided cards.
+are the list above, not undecided cards. The extracted `hotreload` crates are
+outside this five-crate criterion; their one runnable example and seven
+`ignore`d examples bring the workspace to 1,074 doc examples.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

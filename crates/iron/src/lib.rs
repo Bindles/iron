@@ -74,23 +74,12 @@
 /// assert!(!loads(iron::ABI_FINGERPRINT ^ 1, iron::ABI_FINGERPRINT));
 /// ```
 pub const ABI_FINGERPRINT: u64 = {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    hash = fnv(hash, env!("CARGO_PKG_VERSION").as_bytes());
-    hash = fnv(hash, env!("IRON_RUSTC_PROVENANCE").as_bytes());
-    hash = fnv(hash, env!("IRON_FEATURE_SET").as_bytes());
-    hash
+    abi_fingerprint::hash(
+        env!("CARGO_PKG_VERSION"),
+        env!("IRON_RUSTC_PROVENANCE"),
+        env!("IRON_FEATURE_SET"),
+    )
 };
-
-/// FNV-1a, usable in the constant fingerprint above.
-const fn fnv(mut hash: u64, bytes: &[u8]) -> u64 {
-    let mut index = 0;
-    while index < bytes.len() {
-        hash ^= bytes[index] as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        index += 1;
-    }
-    hash
-}
 
 mod app_services;
 /// The application container: configuration, database, views and routes.

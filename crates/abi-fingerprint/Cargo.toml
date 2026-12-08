@@ -1,0 +1,13 @@
+[package]
+name = "abi-fingerprint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Compile-time compiler and feature identities for dynamically loaded Rust code"
+repository.workspace = true
+keywords = ["abi", "dynamic-loading", "build-script"]
+categories = ["development-tools::build-utils"]
+
+[dependencies]

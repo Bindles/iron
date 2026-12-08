@@ -294,9 +294,47 @@ generator now renders the Falsifiers, Audit, Upgrading and demo pages instead
 of leaving the README's links to them as 404s, rewrites the demo's relative
 links, and does not treat a loopback example URL as an external dependency.
 
-Current gate: fmt and clippy clean; 1,841 passing (768 tests and 1,073 doc
-examples), 29 ignored; no-default 377; sqlite-only 493 lib tests and 862 doc
+Current gate: fmt and clippy clean; 1,884 passing (810 tests and 1,074 doc
+examples), 36 ignored; no-default 377; sqlite-only 493 lib tests and 862 doc
 examples. The ABI mismatch path is exercised by the host harness with its
 comparator; building two differently-featured workers remains an external
 host test, not something this crate can run alone. The site is published with
 the new pages and the production link check is the verification.
+
+## Round 17 — extracting the reload boundary
+
+The generation seam was extracted into four crates. `abi-fingerprint` owns the
+compiler/feature hash for iron's in-process dynamic adapter. `hotreload-cabi` owns
+a stable C-ABI magic, a published C header, a versioned JSON HTTP envelope, a
+`repr(C)` response buffer, the dynamic loader, an atomic `Reloader`, cargo
+builds and a content watcher. `hotreload-axum` owns the Axum fallback service
+and the worker `export!` macro; `hotreload-cli` is the generic server. The
+boundary carries bytes and four C symbols, not a Router, String, Vec or
+application state, so a wrong magic or protocol is a refused load rather than
+an unstable-Rust-ABI call. A C worker compiled from the header is loaded by
+the test suite when a C compiler is present.
+
+The review found the important failure mode before it shipped: a host would
+have freed a worker allocation with the host allocator. `Buffer` now carries a
+pointer, length and capacity, and the worker exports `hot_reload_free`; the
+host copies the JSON and calls that function. The loader also stages a copy of
+each artifact before loading it, so rebuilding does not fail on Windows while
+the previous generation is still mapped.
+
+The evidence is real rather than synthetic. A test compiles a bare `rustc`
+`cdylib` with the four symbols, loads it through `libloading`, calls it and
+checks the response; a second fixture with a changed ABI is refused before a
+call; a C worker built from `include/hotreload.h` is compiled and loaded the
+same way on this Windows gate. A swap test holds an old generation while reloading and proves it
+still answers. The Axum demo was run on Windows: the first request served, a
+source edit swapped in a generation without rebinding the listener, a
+deliberately broken build kept the old generation serving, and a fixed build
+recovered. The generic `hotreload` CLI was run separately against the same
+worker and swapped it too. Both used the shipped `CargoBuilder` and `Watcher`,
+not a test-only shortcut.
+
+Current gate: 1,884 passing (810 tests and 1,074 doc examples), 36 ignored;
+`cargo test -p iron --no-default-features --lib` remains 377. The Linux and
+macOS dynamic loader paths are not executed by this gate, and arbitrary live
+state is still not transferred across a reload; both are stated in
+`HOT_RELOAD.md` rather than hidden.

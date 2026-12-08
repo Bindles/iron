@@ -1,0 +1,21 @@
+[package]
+name = "hotreload-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "A development HTTP server that builds and hot-swaps a cdylib worker"
+repository.workspace = true
+keywords = ["hot-reload", "development-server"]
+categories = ["development-tools", "web-programming"]
+
+[[bin]]
+name = "hotreload"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", features = ["http1", "tokio"] }
+hotreload = { package = "hotreload-cabi", version = "0.1.0", path = "../hotreload" }
+hotreload-axum = { version = "0.1.0", path = "../hotreload-axum" }
+tokio.workspace = true
