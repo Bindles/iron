@@ -146,10 +146,7 @@ const rewriteLinks = (markdown) =>
     )
     .replace(/\(\.\.\/\.\.\/README\.md\)/g, "(/docs/readme)")
     .replace(/\(\.\.\/\.\.\/PORTING\.md\)/g, "(/docs/porting)")
-    .replace(
-      /\(\.\.\/\.\.\/crates\/iron\/src\/config\.rs\)/g,
-      "(https://github.com/Bindles/iron/blob/main/crates/iron/src/config.rs)",
-    )
+    .replace(/\[`Config::from_env`\]\(\.\.\/\.\.\/crates\/iron\/src\/config\.rs\)/g, "`Config::from_env`")
     .replace(
       /\((DOCTRINE|README|PORTING|FALSIFIERS|AUDIT|UPGRADING)\.md(#[^)\s]+)?\)/g,
       (_match, file, anchor = "") =>

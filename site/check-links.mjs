@@ -31,7 +31,7 @@ const isHtmlPage = (url) =>
     url.pathname.endsWith("/") ||
     url.pathname.endsWith(".html"));
 
-const fetchWithTimeout = async (url, options = {}) => {
+const fetchOnce = async (url, options = {}) => {
   try {
     return await fetch(url, {
       redirect: "follow",
@@ -46,6 +46,16 @@ const fetchWithTimeout = async (url, options = {}) => {
   } catch (error) {
     return { error };
   }
+};
+
+const fetchWithTimeout = async (url, options = {}) => {
+  let response = await fetchOnce(url, options);
+  if (!response.error && response.status === 429) {
+    await response.body?.cancel().catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    response = await fetchOnce(url, options);
+  }
+  return response;
 };
 
 const getPage = async (url) => {
