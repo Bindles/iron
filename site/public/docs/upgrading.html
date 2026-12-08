@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upgrading iron — iron</title>
+  <meta name="description" content="Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/upgrading">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Upgrading iron — iron">
+  <meta property="og:description" content="Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/upgrading">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading" aria-current="page" class="is-active">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#toolchain">Toolchain</a></li>
+              <li><a href="#storage">Storage</a></li>
+              <li><a href="#nested-attributes">Nested attributes</a></li>
+              <li><a href="#jobs">Jobs</a></li>
+              <li><a href="#request-handling">Request handling</a></li>
+              <li><a href="#mail">Mail</a></li>
+              <li><a href="#cable">Cable</a></li>
+              <li><a href="#storage-1">Storage</a></li>
+              <li><a href="#assets">Assets</a></li>
+              <li><a href="#cli">CLI</a></li>
+              <li><a href="#stage-3-form-and-i18n-additions-for-completeness">Stage 3 form and i18n additions (for completeness)</a></li>
+              <li><a href="#the-subtraction-wave">The subtraction wave</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Upgrading</p>
+<h1 id="upgrading">Upgrading</h1>
+<p>This guide covers source-compatibility changes in the unreleased tree after
+0.1.0. There is no newer release yet and no dates are implied: the sections
+are the actions a 0.1 application must take when it moves to this tree.</p>
+<p>Adding a defaulted trait method or a new item is marked <strong>additive</strong>. A change
+that stops existing code compiling, or changes an observable default, is
+marked <strong>breaking</strong> or <strong>behaviour</strong>. Every entry names the action.</p>
+<h2 id="toolchain">Toolchain</h2>
+<h3 id="rust-version-is-now-189--breaking"><code>rust-version</code> is now 1.89 — breaking</h3>
+<p>The workspace claimed 1.75, but the resolved dependency tree already required
+newer: the PostgreSQL driver needs 1.85 and <code>uuid</code> needs 1.89. The claim now
+matches what the tree actually builds with.</p>
+<p><strong>Action:</strong> build with Rust 1.89 or newer.</p>
+<h2 id="storage">Storage</h2>
+<h3 id="databasepostgres--additive"><code>Database::postgres</code> — additive</h3>
+<p><code>Database::postgres(url).await</code> opens a <code>PostgresAdapter</code> behind the existing
+<code>Adapter</code> contract. The memory, JSON-file and SQLite constructors and every
+<code>Adapter</code> method are unchanged. The adapter uses <code>NoTls</code>; a deployment that
+needs transport security terminates it in front of the server.</p>
+<p><strong>Action:</strong> none for existing applications.</p>
+<h3 id="databasemysql--additive"><code>Database::mysql</code> — additive</h3>
+<p><code>Database::mysql(url).await</code> opens a <code>MysqlAdapter</code> behind the existing
+<code>Adapter</code> contract; MySQL and MariaDB are both supported. The memory, JSON-file,
+SQLite and PostgreSQL constructors and every <code>Adapter</code> method are unchanged.
+The driver is compiled without TLS, one connection serves the adapter behind a
+mutex, and JSON is read back from MariaDB&#39;s checked <code>LONGTEXT</code> representation.
+The contract test is ignored by default; <code>IRON_MYSQL_URL</code> enables it.</p>
+<p><strong>Action:</strong> none for existing applications.</p>
+<h2 id="nested-attributes">Nested attributes</h2>
+<h3 id="nestedattributeschild-now-requires-default--breaking"><code>NestedAttributes::Child</code> now requires <code>Default</code> — breaking</h3>
+<p>Posted nested rows may name only the fields a form shows, so a new child is
+built from <code>Child::default()</code> and the posted attributes are written over it.
+An existing <code>impl NestedAttributes</code> whose child has no <code>Default</code> no longer
+compiles.</p>
+<p><strong>Action:</strong> derive or implement <code>Default</code> for the child and make the default
+the values a new form would start with. In the blog, <code>Comment</code> derives
+<code>Default</code> and no longer uses <code>#[serde(default)]</code> as a workaround.</p>
+<h3 id="nestedattributesvalidate_child--additive-defaulted"><code>NestedAttributes::validate_child</code> — additive, defaulted</h3>
+<p><code>Database::save_with_nested</code> now calls <code>validate_child</code> before each child
+write. The default returns an empty <code>Validation</code>, so an existing impl behaves
+as before.</p>
+<p><strong>Action:</strong> override it when the nested path must enforce what the child&#39;s own
+route enforces; return the child&#39;s <code>validate()</code> result. A non-empty result is a
+422 that rolls the parent and earlier children back. The blog&#39;s
+<code>impl NestedAttributes for Post</code> does this, and
+<code>an_invalid_nested_comment_rolls_the_post_back</code> covers it.</p>
+<h3 id="paramsnested_rows--additive"><code>Params::nested_rows</code> — additive</h3>
+<p><code>params.nested_rows(&quot;comments_attributes&quot;, &amp;[&quot;id&quot;, &quot;body&quot;])</code> filters each row,
+drops non-object rows and returns numeric index order, ready for
+<code>save_with_nested</code>. <code>permit_nested</code> remains the tree-shaped filter.</p>
+<p><strong>Action:</strong> replace hand-written row extraction and sorting with it if you
+were copying the blog&#39;s old helper.</p>
+<h2 id="jobs">Jobs</h2>
+<h3 id="jobdiscard_on--additive-defaulted"><code>Job::discard_on</code> — additive, defaulted</h3>
+<p>Called after a failed attempt; returning <code>true</code> removes the job instead of
+retrying. The default is <code>false</code>.</p>
+<h3 id="outcomediscarded--breaking-for-exhaustive-matches"><code>Outcome::Discarded</code> — breaking for exhaustive matches</h3>
+<p>A discarded job reports <code>Outcome::Discarded { queue, attempts, error }</code>.
+<code>is_failure()</code> includes it; <code>is_discarded()</code> identifies it.</p>
+<p><strong>Action:</strong> add the variant to every exhaustive <code>match</code> on <code>Outcome</code>.</p>
+<h3 id="jobcodec-queueenqueue_serialized-adapterenqueue_serialized--additive"><code>JobCodec</code>, <code>Queue::enqueue_serialized</code>, <code>Adapter::enqueue_serialized</code> — additive</h3>
+<p>A persisted job implements <code>JobCodec</code> (<code>kind</code>, <code>encode</code>, <code>decode</code>) and is
+enqueued with <code>enqueue_serialized</code>. <code>Adapter::enqueue_serialized</code> has a default
+that returns a clear error on the in-process adapters, so existing adapters
+still compile.</p>
+<h3 id="fileadapter--additive"><code>FileAdapter</code> — additive</h3>
+<p><code>FileAdapter::open(path)</code>, <code>register::&lt;J&gt;()</code> and <code>path()</code>. The adapter writes
+the queue to an atomically renamed JSON file and reloads it after a restart.
+It is single-host and at-least-once: a crash after <code>perform</code> and before the
+record is removed can run the job again. Attempt counts are persisted.</p>
+<h3 id="memoryadapterwith_jitter--additive"><code>MemoryAdapter::with_jitter</code> — additive</h3>
+<p>Jitter applies to the retry delay, not the first attempt, and is deterministic
+for a fixed input so tests do not sleep. <code>retry_delay_for(attempt)</code> is the
+pure function.</p>
+<h2 id="request-handling">Request handling</h2>
+<h3 id="route-has-new-public-fields--breaking-for-struct-literals"><code>Route</code> has new public fields — breaking for struct literals</h3>
+<p><code>Route</code> gained <code>request_timeout: Option&lt;Duration&gt;</code> and
+<code>max_body_bytes: Option&lt;usize&gt;</code>. Code that constructs a <code>Route</code> by listing
+every field no longer compiles.</p>
+<p><strong>Action:</strong> add the two fields (<code>None</code> keeps the config defaults), or build
+routes through <code>Router</code>.</p>
+<h3 id="routerlimits--additive"><code>Router::limits</code> — additive</h3>
+<pre><code class="language-rust">app.routes().limits(Duration::from_secs(2), 64 * 1024, |routes| {
+    routes.resources::&lt;UploadsController&gt;(&quot;uploads&quot;);
+});
+</code></pre>
+<p>The block applies to every route registered inside it, nests and restores like
+<code>scope</code>/<code>constrain</code>, and overrides <code>Config::request_timeout</code> and
+<code>Config::max_body_bytes</code> for matched routes. The static/404 fallback still uses
+the application-wide cap; it has no route to name.</p>
+<h3 id="strong-etag-and-content-length--behaviour">Strong ETag and <code>content-length</code> — behaviour</h3>
+<p>Static files now carry a strong ETag (<code>&quot;len-hash&quot;</code>) instead of a weak
+<code>W/&quot;...&quot;</code> tag, because a weak validator can never satisfy <code>If-Range</code>.
+<code>If-Range</code> is now honoured: a matching ETag or <code>Last-Modified</code> serves the
+range, a stale one serves the whole file. Buffered responses (including
+<code>HEAD</code>) now set <code>content-length</code>.</p>
+<p><strong>Action:</strong> if a client compared the exact ETag string, update it. Cache
+revalidation and <code>If-None-Match</code> keep working.</p>
+<h3 id="multiple-ranges--behaviour">Multiple ranges — behaviour</h3>
+<p>A <code>Range</code> with two to eight satisfiable ranges now answers
+<code>206 multipart/byteranges</code>; more than eight ranges fall back to the whole
+file. Previously every multi-range request was ignored. Single-range behaviour
+is unchanged.</p>
+<h3 id="body-reading--behaviour">Body reading — behaviour</h3>
+<p>The request body is read chunk by chunk and the cap is checked before a chunk
+is kept, so an oversized body stops at the first chunk over the limit. The body
+is still assembled in memory; there is no disk spool. See the not-promised
+list.</p>
+<h3 id="multipart-bodies-and-contextmultipart--additive-one-signature-change">Multipart bodies and <code>Context::multipart</code> — additive, one signature change</h3>
+<p><code>MultipartForm</code> parses <code>multipart/form-data</code>; <code>Params</code> takes its text parts and
+an upload is read as bytes (<code>MultipartForm::file</code>), never as a filename param.
+<code>Request::is_multipart</code>, <code>Context::attach_multipart</code> and
+<code>Params::from_request_parts</code> are additive.</p>
+<p><strong>Source change:</strong> <code>Context::multipart()</code> returns <code>Result&lt;&amp;MultipartForm&gt;</code>
+rather than <code>Result&lt;MultipartForm&gt;</code>. The dispatcher parses the body once and
+attaches the form, so an action reads it instead of causing a second scan of
+the same bytes. Callers that need an owned value clone it; a context built by
+hand (mostly tests) supplies one with <code>attach_multipart</code>.</p>
+<h2 id="mail">Mail</h2>
+<h3 id="smtptransportwith_credentials--additive"><code>SmtpTransport::with_credentials</code> — additive</h3>
+<p>Enables <code>AUTH PLAIN</code>. The server must advertise it in the <code>EHLO</code> reply; the
+transport sends <code>AUTH PLAIN base64(\0user\0pass)</code> and requires <code>235</code>. Plain SMTP
+remains the default, so credentials cross the connection in cleartext unless
+<code>starttls()</code> is called or TLS is terminated in front of it.
+<code>SmtpTransport::new</code> is unchanged.</p>
+<h3 id="mailattach--additive"><code>Mail::attach</code> — additive</h3>
+<p><code>attach(filename, content_type, bytes)</code> builds a <code>multipart/mixed</code> message with
+base64 parts (76-column lines) and RFC 2231 filenames for non-ASCII names. A
+message without attachments is byte-identical to before.</p>
+<h3 id="non-ascii-headers--behaviour">Non-ASCII headers — behaviour</h3>
+<p>Non-ASCII subjects and display names are encoded as RFC 2047 encoded words.
+ASCII headers are unchanged. <code>validate()</code> still rejects CR/LF.</p>
+<h3 id="mailerdeliver_later--additive"><code>Mailer::deliver_later</code> — additive</h3>
+<pre><code class="language-rust">fn deliver_later(
+    &amp;self,
+    views: &amp;ViewEngine,
+    queue: &amp;iron_jobs::Queue,
+    transport: &amp;SmtpTransport,
+) -&gt; Result&lt;()&gt;;
+</code></pre>
+<p>The message is rendered at the call site, then enqueued on the <code>&quot;mail&quot;</code> queue
+with one attempt (no retry: an SMTP failure is ambiguous). <code>iron-mail</code> now
+depends on <code>iron-jobs</code>; the job is <strong>not</strong> <code>JobCodec</code>-serialisable, so a
+<code>FileAdapter</code> cannot store it, and each delivery uses a dedicated OS thread to
+await the async transport. Both limits are documented in the crate.</p>
+<h2 id="cable">Cable</h2>
+<h3 id="serverauthenticate-and-handshake--additive"><code>Server::authenticate</code> and <code>Handshake</code> — additive</h3>
+<p>The builder consumes the server and takes a closure over the upgrade request&#39;s
+headers, query and cookies; returning <code>false</code> answers 401 before the WebSocket
+upgrades. The default accepts everything.</p>
+<h3 id="serverwith_ping_interval--additive"><code>Server::with_ping_interval</code> — additive</h3>
+<p>Sends ActionCable&#39;s <code>{&quot;type&quot;:&quot;ping&quot;,&quot;message&quot;:&lt;unix seconds&gt;}</code> per connection
+while it has subscriptions. Off by default.</p>
+<h3 id="serverwith_bus--with_bus_interval--filebus--additive"><code>Server::with_bus</code> / <code>with_bus_interval</code> / <code>FileBus</code> — additive</h3>
+<p>A <code>Bus</code> publishes broadcasts across server instances. <code>FileBus</code> is a shared
+JSON-lines file that is polled; it is single-host, at-least-once, never
+compacted, and not a broker. A publisher&#39;s own subscribers are served locally
+once, and the poller skips its own records.</p>
+<h2 id="storage-1">Storage</h2>
+<h3 id="signedurl-directupload-signer--additive"><code>SignedUrl</code>, <code>DirectUpload</code>, <code>Signer</code> — additive</h3>
+<p><code>SignedUrl</code> signs <code>key\nexpires\nmethod</code>; <code>DirectUpload</code> adds <code>PUT</code>, content
+type and maximum length. Both are strings the application routes; no upload
+endpoint ships. <code>Signer</code> is application-supplied (an HMAC in production).
+<code>KeyedFnvSigner</code> is a hidden test double (<code>iron_storage::signed::testing</code>), not
+a crate-root export, and is <strong>not</strong> cryptographic — do not use it to protect
+anything.</p>
+<h3 id="attachment-and-has_one_attachedhas_many_attached--additive"><code>Attachment</code> and <code>has_one_attached</code>/<code>has_many_attached</code> — additive</h3>
+<p><code>Attachment</code> is a hand-written <code>Model</code> over the <code>attachments</code> table;
+<code>Attachment::migration()</code> creates it. <code>attach_one</code>, <code>replace</code>, <code>attach_many</code>,
+<code>one</code>, <code>many</code> and <code>detach</code> take the database and service explicitly. There is
+no association proxy, as before. An object is uploaded before its row; a failed
+row write removes the object. Replace deletes the old object only after the row
+transaction commits.</p>
+<p><strong>Action:</strong> add <code>attachments::migration()</code> to the application&#39;s migrations
+before calling the helpers. There is no cross-store transaction.</p>
+<h3 id="configstorage_path--additive"><code>Config::storage_path</code> — additive</h3>
+<p><code>Config</code> gained <code>storage_path</code> (default <code>storage</code>) and
+<code>Config::with_storage_path</code>. The framework only <em>names</em> the directory: the
+application builds the service (<code>DiskService::new(&amp;config.storage_path)</code>), so
+no storage type enters <code>iron</code> and the choice between disk, memory and a
+service the application writes stays where Rails keeps
+<code>config.active_storage.service</code>. A <code>Config</code> struct literal built by hand would
+need the new field; <code>Config::new</code>/<code>from_env</code> and every builder set it.</p>
+<h3 id="checksum--unchanged-decision">Checksum — unchanged decision</h3>
+<p>FNV-1a remains the cache fingerprint; it is not a signature and is not used for
+signed URLs. The signer is the application&#39;s.</p>
+<h2 id="assets">Assets</h2>
+<h3 id="viewassetscompile--compile_default--clobber--additive"><code>view::assets::compile</code> / <code>compile_default</code> / <code>clobber</code> — additive</h3>
+<p><code>compile</code> expands <code>//= require</code> / <code>*= require</code> directives recursively and
+writes the expanded bytes unchanged, plus fingerprinted files and
+<code>public/assets/manifest.json</code>; it does not minify. <code>compile_default</code> does the same for a sibling
+<code>app/assets</code> directory. <code>clobber</code> removes only the compiled output.</p>
+<p><strong>Behaviour:</strong> in a non-development environment, <code>Application</code> now compiles
+<code>app/assets</code> at startup when that directory exists. A broken directive is a
+startup error rather than a later 500. An application without <code>app/assets</code> is
+unchanged; development keeps on-demand fingerprinting.</p>
+<h3 id="iron-assetsclobber--additive"><code>iron assets:clobber</code> — additive</h3>
+<p>Removes <code>public/assets</code> (never the sources). <code>iron assets clobber</code> is the same
+command.</p>
+<h2 id="cli">CLI</h2>
+<h3 id="iron-dev--additive"><code>iron dev</code> — additive</h3>
+<p><code>iron dev</code> builds the application, runs the binary, and watches <code>src/</code>,
+<code>views/</code>, <code>config/</code> and <code>Cargo.toml</code>. A <code>.rs</code>, config or manifest change stops
+the child, waits and rebuilds; a view change is reported and does not restart
+(the view engine hot-reloads templates). It is additive: no existing command
+changes. Limits: no signal handler (the child shares the console&#39;s process
+group; Ctrl+C reaches it), a custom <code>[[bin]]</code> name is refused, and a target
+directory configured only in <code>.cargo/config.toml</code> is not honoured.</p>
+<h2 id="stage-3-form-and-i18n-additions-for-completeness">Stage 3 form and i18n additions (for completeness)</h2>
+<p>These are additive and have no action for an application that does not use
+them: <code>form_with_resource</code>, <code>fields_for</code>, <code>form.select</code>, <code>form.file_field</code>,
+<code>form.rich_text_area</code>, the fifth options object (<code>{&quot;remote&quot;: true}</code>), the
+fourth locale argument and fifth default argument to <code>t</code>, and <code>translate_in</code>.
+Remote is a <code>data-remote=&quot;true&quot;</code> marker with no client script; rich text is a
+<code>&lt;textarea data-rich-text=&quot;true&quot;&gt;</code> with no editor. Both are documented
+divergences, not silent fallbacks.</p>
+<h2 id="the-subtraction-wave">The subtraction wave</h2>
+<h3 id="generate-model-no-longer-diffs-an-existing-model--behaviour"><code>generate model</code> no longer diffs an existing model — behaviour</h3>
+<p>A second <code>iron generate model</code> used to parse the existing struct and write an
+<code>update_&lt;table&gt;</code> migration while leaving the struct untouched. Removing or
+retyping a field then produced a migration the model could not read. It now
+refuses, writes nothing, and names <code>generate migration</code>.</p>
+<p><strong>Action:</strong> edit the model by hand and use <code>iron generate migration add_body_to_posts body:text</code> (or <code>remove_body_from_posts</code>). A typed migration is
+reversible; a name with fields that is neither <code>add_…_to_…</code> nor
+<code>remove_…_from_…</code> is refused.</p>
+<h3 id="asset-compilation-no-longer-minifies--behaviour">Asset compilation no longer minifies — behaviour</h3>
+<p><code>view::assets::compile</code> expands directives and copies the expanded bytes
+unchanged. The old JavaScript/CSS minifier was a lexer, not a parser, and could
+change semantics (<code>return\n42</code> became <code>return 42</code>).</p>
+<p><strong>Action:</strong> minify in the application&#39;s build tool (esbuild, lightningcss or
+similar), not in the framework. The manifest, fingerprint, boot compile and
+<code>assets:clobber</code> are unchanged.</p>
+<h3 id="keyedfnvsigner-moved-behind-signedtesting--breaking"><code>KeyedFnvSigner</code> moved behind <code>signed::testing</code> — breaking</h3>
+<p>It is no longer a crate-root export, so <code>use iron_storage::KeyedFnvSigner</code>
+stops compiling. The hidden path is <code>iron_storage::signed::testing::KeyedFnvSigner</code>.
+It remains a test double, not a MAC.</p>
+<p><strong>Action:</strong> supply a real <code>Signer</code> (an HMAC) in production; update tests to the
+hidden path.</p>
+<h3 id="smtptransportstarttls--additive"><code>SmtpTransport::starttls</code> — additive</h3>
+<p><code>starttls()</code> upgrades the SMTP connection before credentials or the message,
+fails if the server does not advertise STARTTLS, and verifies the certificate
+against the public webpki roots by default. <code>with_tls_config(Arc&lt;ClientConfig&gt;)</code>
+supplies a private CA or a test configuration. Plain SMTP stays the default.</p>
+<h3 id="smtptransportimplicit_tls--additive"><code>SmtpTransport::implicit_tls</code> — additive</h3>
+<p><code>implicit_tls()</code> speaks TLS from the first byte (SMTPS, usually port 465),
+handshaking before any SMTP command and failing rather than falling back to
+plaintext. It uses the same <code>server_name</code> and <code>with_tls_config</code> path as
+STARTTLS, and the two modes clear each other, so a transport cannot be both.
+No existing call site changes: plain SMTP remains the default.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/audit"><span>Previous</span>Audit</a>
+<a class="doc-pager-next" href="/docs/blog"><span>Next</span>Demo →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

@@ -5,14 +5,22 @@
 
 use std::sync::Arc;
 
-use super::{file, memory, mysql, postgres, sqlite, Adapter, Migration, Migrator, Model, Query};
+#[cfg(feature = "mysql")]
+use super::mysql;
+#[cfg(feature = "postgres")]
+use super::postgres;
+#[cfg(feature = "sqlite")]
+use super::sqlite;
+use super::{file, memory, Adapter, Migration, Migrator, Model, Query};
 use crate::error::Result;
 
 /// A database handle. Cheap to clone; the adapter is shared.
 ///
-/// Five adapters ship: [`Database::memory`], [`Database::file`],
-/// [`Database::sqlite`], [`Database::postgres`] and [`Database::mysql`]. They
-/// are interchangeable because every operation is expressed through
+/// Up to five adapters ship: [`Database::memory`], [`Database::file`],
+/// `Database::sqlite`, `Database::postgres` and `Database::mysql`. The three SQL
+/// ones are behind the default-on `sqlite`, `postgres` and `mysql` features; a
+/// build with none of them has the memory and file adapters only. They are
+/// interchangeable because every operation is expressed through
 /// [`Adapter`], including [`Database::transaction`] and
 /// [`Database::preload`].
 ///
@@ -112,6 +120,7 @@ impl Database {
     /// # Ok(())
     /// # }
     /// ```
+    #[cfg(feature = "sqlite")]
     pub fn sqlite(path: impl AsRef<std::path::Path>) -> Result<Database> {
         Ok(Database::from_adapter(Arc::new(
             sqlite::SqliteAdapter::open(path)?,
@@ -128,6 +137,7 @@ impl Database {
     /// # Ok(())
     /// # }
     /// ```
+    #[cfg(feature = "sqlite")]
     pub fn sqlite_memory() -> Result<Database> {
         Ok(Database::from_adapter(Arc::new(
             sqlite::SqliteAdapter::memory()?,
@@ -149,6 +159,7 @@ impl Database {
     /// # Ok(())
     /// # }
     /// ```
+    #[cfg(feature = "postgres")]
     pub async fn postgres(url: impl AsRef<str>) -> Result<Database> {
         Ok(Database::from_adapter(Arc::new(
             postgres::PostgresAdapter::connect(url.as_ref()).await?,
@@ -170,6 +181,7 @@ impl Database {
     /// # Ok(())
     /// # }
     /// ```
+    #[cfg(feature = "mysql")]
     pub async fn mysql(url: impl AsRef<str>) -> Result<Database> {
         Ok(Database::from_adapter(Arc::new(
             mysql::MysqlAdapter::connect(url.as_ref()).await?,

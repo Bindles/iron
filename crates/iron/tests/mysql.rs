@@ -1,3 +1,5 @@
+#![cfg(all(feature = "mysql", feature = "sqlite"))]
+
 //! The adapter contract against a real MySQL or MariaDB server.
 //!
 //! This test is ignored by default because it needs a live database. It runs

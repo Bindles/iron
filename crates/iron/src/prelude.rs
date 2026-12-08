@@ -4,7 +4,7 @@
 //! use iron::prelude::*;
 //! ```
 
-pub use crate::application::Application;
+pub use crate::application::{AppServices, Application};
 pub use crate::config::{Config, Environment};
 pub use crate::controller::{
     AroundDecision, AroundFilter, Context, Controller, Filter, FilterSkip, Format,

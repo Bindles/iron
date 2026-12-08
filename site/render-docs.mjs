@@ -77,6 +77,54 @@ const docs = [
       "The task system for the rest of the Rails port: rules, layers, landed cards, the backlog and what done means for a wave.",
   },
   {
+    key: "falsifiers",
+    source: "FALSIFIERS.md",
+    out: "falsifiers.html",
+    url: "/docs/falsifiers",
+    label: "Falsifiers",
+    small: "The tests",
+    kicker: "Documentation · Falsifiers",
+    title: "What would prove iron wrong — iron",
+    description:
+      "One falsifier for each promise in the ledger, with the code that keeps it and the observation that would prove it false.",
+  },
+  {
+    key: "audit",
+    source: "AUDIT.md",
+    out: "audit.html",
+    url: "/docs/audit",
+    label: "Audit",
+    small: "The review",
+    kicker: "Documentation · Audit record",
+    title: "The external review record — iron",
+    description:
+      "The external review rounds, their findings and the answers in the tree, including the gaps the review did not close.",
+  },
+  {
+    key: "upgrading",
+    source: "UPGRADING.md",
+    out: "upgrading.html",
+    url: "/docs/upgrading",
+    label: "Upgrading",
+    small: "API breaks",
+    kicker: "Documentation · Upgrading",
+    title: "Upgrading iron — iron",
+    description:
+      "Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.",
+  },
+  {
+    key: "blog",
+    source: "examples/blog/README.md",
+    out: "blog.html",
+    url: "/docs/blog",
+    label: "Demo",
+    small: "The blog",
+    kicker: "Documentation · Demo application",
+    title: "The demo blog — iron",
+    description:
+      "The complete demo application: routes, controllers, models, migrations, views and the end-to-end tests that drive the real pipeline.",
+  },
+  {
     key: "license",
     source: "LICENSE",
     out: "license.html",
@@ -93,7 +141,17 @@ const docs = [
 const rewriteLinks = (markdown) =>
   markdown
     .replace(
-      /\((DOCTRINE|README|PORTING)\.md(#[^)\s]+)?\)/g,
+      /\(examples\/blog\/README\.md\)/g,
+      "(/docs/blog)",
+    )
+    .replace(/\(\.\.\/\.\.\/README\.md\)/g, "(/docs/readme)")
+    .replace(/\(\.\.\/\.\.\/PORTING\.md\)/g, "(/docs/porting)")
+    .replace(
+      /\(\.\.\/\.\.\/crates\/iron\/src\/config\.rs\)/g,
+      "(https://github.com/Bindles/iron/blob/main/crates/iron/src/config.rs)",
+    )
+    .replace(
+      /\((DOCTRINE|README|PORTING|FALSIFIERS|AUDIT|UPGRADING)\.md(#[^)\s]+)?\)/g,
       (_match, file, anchor = "") =>
         `(/docs/${file.toLowerCase()}${anchor})`,
     )

@@ -1205,7 +1205,7 @@ fn non_numeric<M: Model>(column: &str, value: &Json) -> Error {
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
     use crate::orm::{Database, Model};

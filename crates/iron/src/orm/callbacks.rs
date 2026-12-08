@@ -101,7 +101,7 @@ fn into_object(value: Json) -> Result<JsonMap<String, Json>> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
     use crate::orm::testing::Post;

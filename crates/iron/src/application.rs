@@ -25,6 +25,81 @@ use crate::session::SessionStore;
 use crate::time;
 use crate::view::ViewEngine;
 
+/// The services a host owns across application generations.
+///
+/// A hot-reloading host builds a fresh [`Application`] around the same
+/// `AppServices` for every generation, so the database, template engine,
+/// session store and host-owned migrations survive while controllers and
+/// routes are replaced.
+///
+/// ```
+/// # use iron::prelude::*;
+/// let services = AppServices::new(Config::new("blog")).unwrap();
+/// let first = Application::from_services(services.clone());
+/// let second = Application::from_services(services);
+/// assert_eq!(first.name(), second.name());
+/// ```
+#[derive(Clone)]
+pub struct AppServices {
+    /// Application configuration; the host owns it.
+    pub config: Config,
+    /// The shared database handle.
+    pub db: Database,
+    /// The shared template engine.
+    pub views: Arc<ViewEngine>,
+    /// The shared session store.
+    pub sessions: Arc<SessionStore>,
+    /// Migrations owned by the host, not by a reloadable generation.
+    ///
+    /// A host adds framework or infrastructure migrations here once; each
+    /// [`Application::from_services`] carries them into [`Application::migrate`].
+    /// A reloadable worker registers its own migrations alongside its routes.
+    pub migrations: Vec<Migration>,
+}
+
+impl AppServices {
+    /// Open the services described by `config`.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let services = AppServices::new(Config::new("blog")).unwrap();
+    /// assert_eq!(services.config.app_name, "blog");
+    /// ```
+    pub fn new(config: Config) -> Result<AppServices> {
+        let db = match (&config.sqlite_path, &config.database_path) {
+            #[cfg(feature = "sqlite")]
+            (Some(path), _) => Database::sqlite(path)?,
+            #[cfg(not(feature = "sqlite"))]
+            (Some(_), _) => {
+                return Err(Error::internal(
+                    "this build of iron omits the `sqlite` feature; \
+                     configure `database_path` or use the in-memory database",
+                ))
+            }
+            (None, Some(path)) => Database::file(path)?,
+            (None, None) => Database::memory(),
+        };
+        let views = Arc::new(ViewEngine::new(
+            config.views_path.clone(),
+            config.eager_load_views,
+        ));
+        let sessions = Arc::new(SessionStore::from_config(&config));
+        Ok(AppServices {
+            config,
+            db,
+            views,
+            sessions,
+            migrations: Vec::new(),
+        })
+    }
+
+    /// The application configuration.
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+}
+
 /// A configured iron application.
 /// # Examples
 ///
@@ -41,6 +116,11 @@ pub struct Application {
     sessions: Arc<SessionStore>,
     logger: Logger,
     migrations: Vec<Migration>,
+    /// The subset that came from the host-owned services. Kept separately from
+    /// `migrations`, because a generation's migrations may point into its
+    /// library and must never be handed back to the host by
+    /// [`Application::services`].
+    host_migrations: Vec<Migration>,
 }
 
 impl std::fmt::Debug for Application {
@@ -67,28 +147,18 @@ impl Application {
     /// assert_eq!(app.database().adapter().describe(), "memory");
     /// ```
     pub fn new(name: impl Into<String>) -> Application {
-        let config = Config::new(name);
-        let views = Arc::new(ViewEngine::new(
-            config.views_path.clone(),
-            config.eager_load_views,
-        ));
-        let sessions = Arc::new(SessionStore::from_config(&config));
-        let logger = Logger::new(&config);
-        Application {
-            router: Router::new(),
-            db: Database::memory(),
-            views,
-            sessions,
-            logger,
-            migrations: Vec::new(),
-            config,
-        }
+        Application::from_services(
+            AppServices::new(Config::new(name))
+                .expect("in-memory application services are infallible"),
+        )
     }
 
     /// Build from configuration, honouring `sqlite_path` and `database_path`.
     ///
     /// SQLite wins when both are set, and memory is the default when neither
-    /// is: the same order [`Config::with_sqlite_database`] documents.
+    /// is: the same order [`Config::with_sqlite_database`] documents. A
+    /// `sqlite_path` in a build without the `sqlite` feature is an error, not
+    /// a silent fallback.
     /// # Examples
     ///
     /// ```
@@ -97,26 +167,62 @@ impl Application {
     /// assert_eq!(app.name(), "blog");
     /// ```
     pub fn with_config(config: Config) -> Result<Application> {
-        let db = match (&config.sqlite_path, &config.database_path) {
-            (Some(path), _) => Database::sqlite(path)?,
-            (None, Some(path)) => Database::file(path)?,
-            (None, None) => Database::memory(),
-        };
-        let views = Arc::new(ViewEngine::new(
-            config.views_path.clone(),
-            config.eager_load_views,
-        ));
-        let sessions = Arc::new(SessionStore::from_config(&config));
-        let logger = Logger::new(&config);
-        Ok(Application {
-            config,
+        Ok(Application::from_services(AppServices::new(config)?))
+    }
+
+    /// Build an application around host-owned services.
+    ///
+    /// A hot-reloading host calls this for each generation, before the
+    /// reloadable library registers its routes. The database, view engine,
+    /// session store, configuration and host-owned migrations are the same
+    /// values the host held before the reload. The worker can add its own
+    /// migrations with [`Application::add_migrations`] inside its route hook;
+    /// the host then calls [`Application::migrate`] before building the router.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let services = AppServices::new(Config::new("blog")).unwrap();
+    /// let mut app = Application::from_services(services.clone());
+    /// assert_eq!(app.name(), "blog");
+    /// ```
+    pub fn from_services(services: AppServices) -> Application {
+        let logger = Logger::new(&services.config);
+        let host_migrations = services.migrations;
+        let migrations = host_migrations.clone();
+        Application {
+            config: services.config,
             router: Router::new(),
-            db,
-            views,
-            sessions,
+            db: services.db,
+            views: services.views,
+            sessions: services.sessions,
             logger,
-            migrations: Vec::new(),
-        })
+            migrations,
+            host_migrations,
+        }
+    }
+
+    /// The host-owned services this application was built over.
+    ///
+    /// Migrations added later by a generation are deliberately excluded: their
+    /// function pointers live in that generation's library and must not escape
+    /// into host-owned services that outlive it.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let services = AppServices::new(Config::new("blog")).unwrap();
+    /// let app = Application::from_services(services.clone());
+    /// assert_eq!(app.services().config.app_name, "blog");
+    /// ```
+    pub fn services(&self) -> AppServices {
+        AppServices {
+            config: self.config.clone(),
+            db: self.db.clone(),
+            views: self.views.clone(),
+            sessions: self.sessions.clone(),
+            migrations: self.host_migrations.clone(),
+        }
     }
 
     /// Build from environment variables (`IRON_ENV`, `PORT`,
@@ -313,6 +419,15 @@ impl Application {
     pub fn add_migrations(&mut self, migrations: impl IntoIterator<Item = Migration>) -> &mut Self {
         self.migrations.extend(migrations);
         self
+    }
+
+    /// The migrations registered so far, in registration order.
+    ///
+    /// A hot host inspects the pending entries before applying them; the
+    /// database migrator still sorts by version. Host-owned migrations and the
+    /// worker's migrations are both included.
+    pub fn migrations(&self) -> &[Migration] {
+        &self.migrations
     }
 
     /// Apply pending migrations.
@@ -864,6 +979,19 @@ mod tests {
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    /// The no-driver build must refuse a SQLite configuration at startup, not
+    /// silently fall back to another adapter.
+    #[cfg(not(feature = "sqlite"))]
+    #[test]
+    fn sqlite_config_without_the_feature_is_an_error() {
+        let config = Config::new("test").with_sqlite_database("db/development.sqlite3");
+        let error = match AppServices::new(config) {
+            Ok(_) => panic!("a sqlite configuration must fail without the sqlite feature"),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("sqlite"), "unexpected error: {error}");
+    }
+
     struct Home {
         ctx: Context,
     }
@@ -1075,6 +1203,67 @@ mod tests {
         app.routes().get_named::<Home>("/pages/:id", "show", "page");
         app.routes().post::<Home>("/pages", "create");
         app
+    }
+
+    #[tokio::test]
+    async fn services_returns_only_host_owned_migrations() {
+        fn host_migration(schema: &mut crate::orm::Schema) {
+            schema.create_table("host_owned", |table| {
+                table.text("name");
+            });
+        }
+        fn worker_migration(schema: &mut crate::orm::Schema) {
+            schema.create_table("worker_owned", |table| {
+                table.text("name");
+            });
+        }
+
+        let mut services = AppServices::new(Config::new("test")).unwrap();
+        services.migrations.push(Migration::new(
+            "20261207000001",
+            "host_migration",
+            host_migration,
+        ));
+        let mut app = Application::from_services(services);
+        app.add_migrations([Migration::new(
+            "20261207000002",
+            "worker_migration",
+            worker_migration,
+        )]);
+
+        assert_eq!(app.migrations().len(), 2);
+        let host_services = app.services();
+        assert_eq!(host_services.migrations.len(), 1);
+        assert_eq!(host_services.migrations[0].name, "host_migration");
+    }
+
+    #[tokio::test]
+    async fn from_services_keeps_host_owned_migrations() {
+        fn create_widgets(schema: &mut crate::orm::Schema) {
+            schema.create_table("widgets", |table| {
+                table.text("name");
+            });
+        }
+
+        let mut services = AppServices::new(Config::new("test")).unwrap();
+        services.migrations.push(Migration::new(
+            "20261207000000",
+            "create_widgets",
+            create_widgets,
+        ));
+        let app = Application::from_services(services);
+
+        assert_eq!(app.services().migrations.len(), 1);
+        assert_eq!(
+            app.migrate().await.unwrap(),
+            vec!["20261207000000".to_string()]
+        );
+        assert!(app
+            .database()
+            .tables()
+            .await
+            .unwrap()
+            .contains(&"widgets".to_string()));
     }
 
     #[tokio::test]

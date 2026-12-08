@@ -55,6 +55,22 @@
             <span>Porting</span>
             <small>The backlog</small>
           </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
           <a href="/docs/license">
             <span>License</span>
             <small>MIT</small>
@@ -140,6 +156,9 @@ or from the same wave&#39;s cards it does not share files with.</p>
 <h2 id="task-cards">Task cards</h2>
 <p>Status: <code>todo</code>, <code>doing</code>, <code>done</code>. A card names its layer, its files, and its
 acceptance tests.</p>
+<p>Counts in a landed card are the gate at the moment that card landed; they are
+historical, not current totals. The current counts are the README&#39;s test line
+and the stage 7 status below, which the gate measures on the tree as it stands.</p>
 <h3 id="wave-a--the-core-stack-done-418-tests-green">Wave A — the core stack (done, 418 tests green)</h3>
 <p>All six cards below are landed, tested and verified together: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code> and
 <code>cargo test --workspace</code> (290 unit tests, 418 in total) were run on the
@@ -476,11 +495,11 @@ the case is back in both four-way scripts.</p>
 <p><code>mysql_async</code> is the one new dependency; the card&#39;s dependency rule allows a
 network driver and the module states why. <code>Database::mysql(url).await</code> is
 additive.</p>
-<h3 id="card--criterion-1-an-example-on-every-public-item-done-1068-doc-tests">Card — criterion 1, an example on every public item (done, 1,068 doc tests)</h3>
+<h3 id="card--criterion-1-an-example-on-every-public-item-done-1073-doc-tests">Card — criterion 1, an example on every public item (done, 1,073 doc tests)</h3>
 <p>The last 1.0 criterion was the mechanical one: every public item in a library
 crate gets a doc example that compiles or is <code>ignore</code>d for a stated reason.
 Across <code>iron</code>, <code>iron-mail</code>, <code>iron-jobs</code>, <code>iron-cable</code> and <code>iron-storage</code> that
-is 926 public declarations and 110 trait methods, and 1,068 doc tests: 869
+is 926 public declarations and 110 trait methods, and 1,073 doc tests: 874
 pass in <code>iron</code> (16 ignored), the four layer-5 crates contribute 49/6, 47/2,
 34/1 and 69/0, and <code>iron-derive</code> contributes two <code>ignore</code>d examples. The 27
 ignored examples state the missing state (a live socket, a database, a request
@@ -496,10 +515,35 @@ about <code>rust-anything</code>.</p>
 <p>The check is the gate itself: <code>cargo test --workspace</code> compiles and runs every
 non-ignored example. A source walk over the five crates&#39; <code>src</code> directories
 counts declarations and trait methods and finds the exceptions above, which
-is how the 926 declarations, 110 trait methods and 1,068 doc tests are
+is how the 926 declarations, 110 trait methods and 1,073 doc tests are
 reported rather than estimated. Examples that need a server or an
 open file are <code>no_run</code> where they only need to compile, and <code>ignore</code> where they
 cannot.</p>
+<h3 id="card--embedding-across-generations-and-optional-sql-drivers-done">Card — embedding across generations and optional SQL drivers (done)</h3>
+<p>A host that reloads application code needs its infrastructure to outlive a
+generation, and a build that does not use a SQL driver should not link one.
+<code>AppServices</code> owns the configuration, database, views, sessions and host-owned
+migrations; <code>Application::from_services</code> builds a generation over them; and
+<code>Application::services</code> returns only the host-owned migrations, so a
+generation&#39;s migration function pointers cannot escape into the host. The
+<code>sqlite</code>, <code>postgres</code> and <code>mysql</code> features are default-on. A no-default build
+keeps <code>Database::memory</code>, <code>Database::file</code> and the JSON-file adapter; the SQL
+constructors and modules are absent, and configuring a disabled driver is an
+error that names the feature rather than a silent fallback.</p>
+<p><code>ABI_FINGERPRINT</code> hashes the crate version, the compiler provenance recorded by
+<code>build.rs</code>, and the sorted set of enabled Cargo features. A dynamic host
+compares it before calling a worker, because two copies of iron with different
+layouts must never meet. The host also fingerprints iron&#39;s source and manifest
+and restarts itself when those change; the ABI value is the last check before
+a load, not a substitute for rebuilding the host.</p>
+<p>Files: <code>crates/iron/Cargo.toml</code>, <code>crates/iron/build.rs</code>,
+<code>crates/iron/src/application.rs</code>, <code>crates/iron/src/lib.rs</code>,
+<code>crates/iron/src/orm/{database,mod}.rs</code>, <code>crates/iron/src/prelude.rs</code>, and the
+network adapter tests&#39; feature gates.</p>
+<p>Exit tests: the default workspace gate; <code>cargo test -p iron --no-default-features</code> (the no-driver test asserts the startup refusal); and
+<code>cargo test -p iron --no-default-features --features sqlite</code>. The ABI constant
+is exercised by the external host rather than by iron itself; this tree does
+not ship that host.</p>
 <h3 id="still-open">Still open</h3>
 <ul>
 <li><strong>D1 · Database-level constraints and MVCC</strong> — documented as a limit of the
@@ -748,7 +792,7 @@ not-promised list is still accurate.</li>
 </ol>
 <p><strong>Exit test:</strong> the list itself; each criterion is checked by a named test or
 document, not by a date.</p>
-<p><strong>Status:</strong> seven of seven criteria are met. Criterion 1 is the 1,068 doc
+<p><strong>Status:</strong> seven of seven criteria are met. Criterion 1 is the 1,073 doc
 tests: every public declaration and trait method in the library crates has an
 example. Macro-generated <code>Status</code> constants get theirs from the <code>statuses!</code> macro&#39;s
 generated doc, module re-exports are documented by their module files,
@@ -761,8 +805,8 @@ needs <code>IRON_POSTGRES_URL</code> or <code>IRON_MYSQL_URL</code>. Criterion 3
 layer-5 crates has a test that re-runs its own binary as a child process and
 asserts what that other process saw — a <code>FileBus</code> record, an SMTP delivery, a
 performed job, and a downloaded and stored blob. Criterion 4 is met by
-<a href="FALSIFIERS.md"><code>FALSIFIERS.md</code></a>, criterion 5 by <a href="AUDIT.md"><code>AUDIT.md</code></a>,
-criterion 6 by the benchmark, and criterion 7 by <a href="UPGRADING.md"><code>UPGRADING.md</code></a>.</p>
+<a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>, criterion 5 by <a href="/docs/audit"><code>AUDIT.md</code></a>,
+criterion 6 by the benchmark, and criterion 7 by <a href="/docs/upgrading"><code>UPGRADING.md</code></a>.</p>
 <h3 id="what-is-not-in-the-plan">What is not in the plan</h3>
 <p>These are decisions, not deferred cards; the doctrine already records why.</p>
 <ul>
@@ -785,7 +829,7 @@ until stage 7&#39;s benchmark exists.</li>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/doctrine"><span>Previous</span>Doctrine</a>
-<a class="doc-pager-next" href="/docs/license"><span>Next</span>License →</a>
+<a class="doc-pager-next" href="/docs/falsifiers"><span>Next</span>Falsifiers →</a>
         </nav>
       </article>
     </div>

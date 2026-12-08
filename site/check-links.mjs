@@ -133,6 +133,12 @@ while (queue.length > 0) {
       continue;
     }
 
+    // A documentation example may print a loopback URL; it is not a live
+    // external dependency of the published site.
+    if (target.hostname === "127.0.0.1" || target.hostname === "localhost") {
+      continue;
+    }
+
     if (target.origin !== baseOrigin) {
       const key = target.href;
       if (!externalLinks.has(key)) {

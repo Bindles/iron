@@ -48,6 +48,10 @@ or from the same wave's cards it does not share files with.
 Status: `todo`, `doing`, `done`. A card names its layer, its files, and its
 acceptance tests.
 
+Counts in a landed card are the gate at the moment that card landed; they are
+historical, not current totals. The current counts are the README's test line
+and the stage 7 status below, which the gate measures on the tree as it stands.
+
 ### Wave A — the core stack (done, 418 tests green)
 
 All six cards below are landed, tested and verified together: `cargo fmt
@@ -417,12 +421,12 @@ the case is back in both four-way scripts.
 network driver and the module states why. `Database::mysql(url).await` is
 additive.
 
-### Card — criterion 1, an example on every public item (done, 1,068 doc tests)
+### Card — criterion 1, an example on every public item (done, 1,073 doc tests)
 
 The last 1.0 criterion was the mechanical one: every public item in a library
 crate gets a doc example that compiles or is `ignore`d for a stated reason.
 Across `iron`, `iron-mail`, `iron-jobs`, `iron-cable` and `iron-storage` that
-is 926 public declarations and 110 trait methods, and 1,068 doc tests: 869
+is 926 public declarations and 110 trait methods, and 1,073 doc tests: 874
 pass in `iron` (16 ignored), the four layer-5 crates contribute 49/6, 47/2,
 34/1 and 69/0, and `iron-derive` contributes two `ignore`d examples. The 27
 ignored examples state the missing state (a live socket, a database, a request
@@ -440,10 +444,41 @@ about `rust-anything`.
 The check is the gate itself: `cargo test --workspace` compiles and runs every
 non-ignored example. A source walk over the five crates' `src` directories
 counts declarations and trait methods and finds the exceptions above, which
-is how the 926 declarations, 110 trait methods and 1,068 doc tests are
+is how the 926 declarations, 110 trait methods and 1,073 doc tests are
 reported rather than estimated. Examples that need a server or an
 open file are `no_run` where they only need to compile, and `ignore` where they
 cannot.
+
+### Card — embedding across generations and optional SQL drivers (done)
+
+A host that reloads application code needs its infrastructure to outlive a
+generation, and a build that does not use a SQL driver should not link one.
+`AppServices` owns the configuration, database, views, sessions and host-owned
+migrations; `Application::from_services` builds a generation over them; and
+`Application::services` returns only the host-owned migrations, so a
+generation's migration function pointers cannot escape into the host. The
+`sqlite`, `postgres` and `mysql` features are default-on. A no-default build
+keeps `Database::memory`, `Database::file` and the JSON-file adapter; the SQL
+constructors and modules are absent, and configuring a disabled driver is an
+error that names the feature rather than a silent fallback.
+
+`ABI_FINGERPRINT` hashes the crate version, the compiler provenance recorded by
+`build.rs`, and the sorted set of enabled Cargo features. A dynamic host
+compares it before calling a worker, because two copies of iron with different
+layouts must never meet. The host also fingerprints iron's source and manifest
+and restarts itself when those change; the ABI value is the last check before
+a load, not a substitute for rebuilding the host.
+
+Files: `crates/iron/Cargo.toml`, `crates/iron/build.rs`,
+`crates/iron/src/application.rs`, `crates/iron/src/lib.rs`,
+`crates/iron/src/orm/{database,mod}.rs`, `crates/iron/src/prelude.rs`, and the
+network adapter tests' feature gates.
+
+Exit tests: the default workspace gate; `cargo test -p iron
+--no-default-features` (the no-driver test asserts the startup refusal); and
+`cargo test -p iron --no-default-features --features sqlite`. The ABI constant
+is exercised by the external host rather than by iron itself; this tree does
+not ship that host.
 
 ### Still open
 
@@ -676,7 +711,7 @@ written limit: a typed command language, not a Rust REPL.
 **Exit test:** the list itself; each criterion is checked by a named test or
 document, not by a date.
 
-**Status:** seven of seven criteria are met. Criterion 1 is the 1,068 doc
+**Status:** seven of seven criteria are met. Criterion 1 is the 1,073 doc
 tests: every public declaration and trait method in the library crates has an
 example. Macro-generated `Status` constants get theirs from the `statuses!` macro's
 generated doc, module re-exports are documented by their module files,

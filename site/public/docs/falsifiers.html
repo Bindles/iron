@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What would prove iron wrong — iron</title>
+  <meta name="description" content="One falsifier for each promise in the ledger, with the code that keeps it and the observation that would prove it false.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/falsifiers">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="What would prove iron wrong — iron">
+  <meta property="og:description" content="One falsifier for each promise in the ledger, with the code that keeps it and the observation that would prove it false.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/falsifiers">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers" aria-current="page" class="is-active">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#p1--a-resource-route-dispatches-to-the-controller-it-names">P1 — A resource route dispatches to the controller it names</a></li>
+              <li><a href="#p2--save-writes-it-does-not-validate">P2 — save writes; it does not validate</a></li>
+              <li><a href="#p3--a-query-executes-when-it-is-awaited">P3 — A query executes when it is awaited</a></li>
+              <li><a href="#p4--an-actions-error-becomes-an-http-response-at-one-dispatch-edge">P4 — An action&#39;s error becomes an HTTP response at one dispatch edge</a></li>
+              <li><a href="#p5--the-listed-defaults-are-the-safe-ones">P5 — The listed defaults are the safe ones</a></li>
+              <li><a href="#p6--storage-is-behind-one-adapter-contract">P6 — Storage is behind one Adapter contract</a></li>
+              <li><a href="#p7--a-limitation-is-named-where-it-is-caused">P7 — A limitation is named where it is caused</a></li>
+              <li><a href="#p8--tests-and-the-prover-are-evidence-not-decoration">P8 — Tests and the prover are evidence, not decoration</a></li>
+              <li><a href="#p9--transactions-are-snapshots-not-mvcc">P9 — Transactions are snapshots, not MVCC</a></li>
+              <li><a href="#p10--no-performance-claim-without-a-measurement">P10 — No performance claim without a measurement</a></li>
+              <li><a href="#what-is-not-promised">What is not promised</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Falsifiers</p>
+<h1 id="falsifiers">Falsifiers</h1>
+<p>The ten promises live in <a href="/docs/doctrine#the-promise-ledger"><code>DOCTRINE.md</code></a>. A
+promise without a falsifier is marketing, so each one below names the
+observation that would disprove it and the code or test that currently keeps
+it. Test names drift; these were checked in the tree at the time of writing
+and can be found with <code>cargo test --workspace</code> and a search for the name.</p>
+<p>Some promises are properties of the source rather than of one test. Those say
+so plainly instead of borrowing a test that does not check them.</p>
+<h2 id="p1--a-resource-route-dispatches-to-the-controller-it-names">P1 — A resource route dispatches to the controller it names</h2>
+<p><strong>Promise.</strong> <code>resources::&lt;C&gt;</code> builds the handler and the controller name from
+the same <code>C</code>.</p>
+<p><strong>Falsifier.</strong> A route built through <code>resources</code> dispatches to a controller
+other than the one it names.</p>
+<p><strong>Evidence.</strong> <code>Router::resources</code> registers <code>dispatch::&lt;C&gt;</code> and derives the
+controller key from the same type (<code>crates/iron/src/router.rs</code>).
+<code>application::tests::a_namespaced_resource_dispatches_through_its_prefixed_route</code>
+exercises the namespaced path end to end; <code>router::tests:: nested_resources_use_the_foreign_key</code>, <code>namespace_prefixes_paths_helpers_and_controllers</code>
+and <code>shallow_nesting_flattens_member_routes_only</code> check the generated table.</p>
+<p><strong>Status.</strong> Covered indirectly: the dispatch test proves the named controller
+ran, not that a second controller could not be substituted. The type system
+makes the substitution impossible without editing <code>resources</code>.</p>
+<h2 id="p2--save-writes-it-does-not-validate">P2 — <code>save</code> writes; it does not validate</h2>
+<p><strong>Promise.</strong> <code>Model::save</code> writes the row and never invokes validation.</p>
+<p><strong>Falsifier.</strong> <code>save</code> invokes a validation.</p>
+<p><strong>Evidence.</strong> <code>Model::save</code> in <code>crates/iron/src/orm/model.rs</code> calls only
+<code>before_save</code>, the adapter write and the after hooks; validation is a separate
+<code>validate</code> call made by the controller. The blog&#39;s
+<code>invalid_posts_re_render_the_form_with_errors</code> shows the controller taking the
+validation branch before <code>save</code>.</p>
+<p><strong>Status.</strong> A source-level property, not a test assertion. There is no
+<code>save</code>-does-not-validate test; the falsifier is a grep of <code>save</code>.</p>
+<h2 id="p3--a-query-executes-when-it-is-awaited">P3 — A query executes when it is awaited</h2>
+<p><strong>Promise.</strong> The builder is inert; <code>all</code>, <code>first</code> and <code>count</code> are the execution
+points, and dropping a builder runs nothing.</p>
+<p><strong>Falsifier.</strong> Constructing or dropping a query executes SQL.</p>
+<p><strong>Evidence.</strong> <code>QueryBuilder::{all, first, count}</code> in
+<code>crates/iron/src/orm/query.rs</code> are the only places that reach the adapter;
+there is no <code>Drop</code> impl. Tests <code>query::tests::first_last_and_exists</code> and
+<code>query::tests::count_and_all_returns_both</code> exercise the builder&#39;s execution
+points; <code>sqlite::tests::selects_with_filters_ordering_and_paging</code> runs the
+same kind of query on the SQLite adapter.</p>
+<p><strong>Status.</strong> The absence of execution on drop is a source-level property. No
+test observes the adapter while holding an unawaited builder.</p>
+<h2 id="p4--an-actions-error-becomes-an-http-response-at-one-dispatch-edge">P4 — An action&#39;s error becomes an HTTP response at one dispatch edge</h2>
+<p><strong>Promise.</strong> An action, filter or CSRF error becomes an HTTP response through
+<code>rescue_from</code> or the framework error page at dispatch.</p>
+<p><strong>Falsifier.</strong> An action error bypasses dispatch and escapes as a panic or an
+unformatted body.</p>
+<p><strong>Evidence.</strong> <code>dispatch</code> and <code>Dispatch::call</code> in
+<code>crates/iron/src/controller.rs</code>; <code>rescue_from_answers_the_errors_it_handles</code>,
+<code>rescue_from_can_answer_a_csrf_failure</code>,
+<code>an_around_filter_can_rescue_the_actions_error</code>;
+<code>application::tests::unmatched_paths_are_404s</code> and
+<code>production_404s_do_not_name_the_missing_path</code>; the blog&#39;s
+<code>invalid_posts_re_render_the_form_with_errors</code> for 422.</p>
+<p><strong>Status.</strong> Directly tested for handled errors, 404 and 422. A panic is
+explicitly outside the promise (see the not-promised list).</p>
+<h2 id="p5--the-listed-defaults-are-the-safe-ones">P5 — The listed defaults are the safe ones</h2>
+<p><strong>Promise.</strong> CSRF on for state-changing requests; output escaped unless <code>&lt;%-</code>;
+SQL values bound; session cookies <code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Secure</code> in
+production; static paths that escape <code>public/</code> refused.</p>
+<p><strong>Falsifier.</strong> A default in that list is unsafe, or an escape hatch silently
+disables one.</p>
+<p><strong>Evidence.</strong></p>
+<ul>
+<li>CSRF: <code>controller::tests::csrf_is_enforced_on_mutations</code>,
+<code>csrf_accepts_the_header_as_well_as_the_body</code>.</li>
+<li>Escaping: <code>view::engine::tests::interpolates_and_escapes</code>,
+<code>view::helpers::tests::link_to_escapes_its_parts</code>,
+<code>text_fields_escape_a_hostile_value</code>, <code>select_escapes_options_and_falls_back_to_the_value</code>.</li>
+<li>Cookies: <code>session::tests::the_cookie_carries_the_attributes_rails_sets</code>,
+<code>secure_mode_marks_every_cookie</code>, <code>destroying_clears_the_cookie_and_the_entry</code>.</li>
+<li>Static traversal: <code>server::tests::static_files_are_served_and_traversal_is_refused</code>,
+<code>view::helpers::tests::include_tags_escape_paths_and_refuse_traversal</code>.</li>
+<li>SQL binding: the bind path is <code>crates/iron/src/orm/sqlite/sql.rs</code>; no
+dedicated injection test was found. The adapter contract test
+<code>both_adapters_agree_on_the_query_script</code> exercises values through the same
+builder but is not an injection test.</li>
+</ul>
+<p><strong>Status.</strong> Directly tested except SQL binding, which is a source-level claim
+with no named injection test. That gap should be closed with a test that posts
+a quote-bearing value through a route and reads it back.</p>
+<h2 id="p6--storage-is-behind-one-adapter-contract">P6 — Storage is behind one <code>Adapter</code> contract</h2>
+<p><strong>Promise.</strong> The framework does not branch on which adapter is loaded.</p>
+<p><strong>Falsifier.</strong> Framework code outside an adapter matches on a concrete
+backend, or an adapter-only behaviour leaks into the core.</p>
+<p><strong>Evidence.</strong> <code>orm::Adapter</code> is the only storage seam; <code>Database</code> holds an
+<code>Arc&lt;dyn Adapter&gt;</code>; <code>sqlite::tests::both_adapters_agree_on_the_query_script</code>
+runs the same script on memory and SQLite and compares the answers,
+<code>tests/postgres.rs</code> and <code>tests/mysql.rs</code> each compare their server with
+memory, the JSON file and SQLite, and
+<code>like_folds_all_of_unicode_like_the_other_adapters</code> does the same for <code>LIKE</code>.</p>
+<p><strong>Status.</strong> Tested on five adapters: memory, JSON file, SQLite, PostgreSQL and
+MySQL/MariaDB. The PostgreSQL and MySQL tests are <code>#[ignore]</code>d by default
+because they need live servers; set <code>IRON_POSTGRES_URL</code> or <code>IRON_MYSQL_URL</code>
+and run them with <code>--ignored</code>. Both network databases run; no adapter card is
+open.</p>
+<h2 id="p7--a-limitation-is-named-where-it-is-caused">P7 — A limitation is named where it is caused</h2>
+<p><strong>Promise.</strong> A limitation is documented next to the code that causes it (or
+in the named edge list), not discovered in production.</p>
+<p><strong>Falsifier.</strong> A user can discover a limitation only in production or by
+reading the source.</p>
+<p><strong>Evidence.</strong> Module docs beside the snapshot transaction
+(<code>crates/iron/src/orm/</code>), the file adapter, SQLite strictness, <code>has_one</code>, the
+template subset, the layer-5 crates&#39; divergence sections; the README&#39;s &quot;Not
+implemented&quot;; <code>PORTING.md</code> for the remaining work.</p>
+<p><strong>Status.</strong> A documentation property with no mechanical test. The new
+layer-5 limits (single-host <code>FileBus</code>, no broker, no spooled uploads) are
+recorded in the module docs and in <a href="/docs/audit"><code>AUDIT.md</code></a>.</p>
+<h2 id="p8--tests-and-the-prover-are-evidence-not-decoration">P8 — Tests and the prover are evidence, not decoration</h2>
+<p><strong>Promise.</strong> A test can fail, and the prover reports a skipped stage as
+skipped rather than proved.</p>
+<p><strong>Falsifier.</strong> A test still passes when its behaviour is deleted, or a skipped
+prover stage is reported as proved.</p>
+<p><strong>Evidence.</strong> The workspace suite; <code>crates/rust-anything</code> runs the four
+stages (<code>parse</code>, <code>build</code>, <code>lint</code>, <code>test</code>) and prints <code>proved</code> per stage, with
+the test count in the <code>test</code> line. <code>cargo run -p rust-anything -- prove .</code>
+is the gate command.</p>
+<p><strong>Status.</strong> The prover reports stage verdicts, not mutation coverage: a test
+that survives deletion of its behaviour would still be counted. No mutation
+harness exists. The claim is evidence-in-good-faith, not a proof.</p>
+<h2 id="p9--transactions-are-snapshots-not-mvcc">P9 — Transactions are snapshots, not MVCC</h2>
+<p><strong>Promise.</strong> A transaction copies the database, restores it on error,
+serialises writers and nests as savepoints; it is not row-level isolation.</p>
+<p><strong>Falsifier.</strong> The docs claim row-level isolation or MVCC, or the code calls
+the snapshot a real SQL transaction.</p>
+<p><strong>Evidence.</strong> <code>Database::transaction</code>/<code>snapshot</code>/<code>restore</code> and the module docs;
+<code>orm::tests::transactions::a_transaction_undoes_every_write_when_it_fails</code>,
+<code>nested_transactions_are_savepoints</code>,
+<code>a_panic_rolls_back_before_it_unwinds</code>, <code>two_transactions_serialise</code>,
+<code>a_write_on_another_handle_waits_for_a_rollback</code>.</p>
+<p><strong>Status.</strong> Directly tested. The cost (a full copy and an exclusive write
+lock) is documented in the same module.</p>
+<h2 id="p10--no-performance-claim-without-a-measurement">P10 — No performance claim without a measurement</h2>
+<p><strong>Promise.</strong> The project does not quote a speed, throughput or latency claim
+it did not measure.</p>
+<p><strong>Falsifier.</strong> A README, site page, post or issue quotes a speed, throughput
+or latency claim the project did not measure.</p>
+<p><strong>Evidence.</strong> <code>crates/iron/benches/request.rs</code> now measures route lookup,
+nested-params parsing, view rendering, JSON serialisation and in-process
+dispatch with a dependency-free harness (<code>cargo bench -p iron --bench request</code>).
+The README quotes the five measurements as machine-dependent, not as a
+comparison.</p>
+<p><strong>Status.</strong> The falsifier is the absence of an unmeasured claim, and it holds:
+the README publishes the five measured numbers as machine-dependent
+measurements, explicitly not a comparison, and no marketing page turns them
+into a speed claim. <code>DOCTRINE.md</code>&#39;s P10 row now says the same.</p>
+<h2 id="what-is-not-promised">What is not promised</h2>
+<p>The ledger&#39;s boundary list, checked against the tree:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Not promised</th>
+<th>Still accurate?</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Production readiness</strong></td>
+<td>Yes. 0.1.0, no deployment story, no security audit, no load test.</td>
+</tr>
+<tr>
+<td><strong>Drop-in Rails compatibility</strong></td>
+<td>Yes. Shape, not API; no compatibility suite.</td>
+</tr>
+<tr>
+<td><strong>No panics</strong></td>
+<td>Yes. A panic is a bug; <code>dispatch</code> does not catch it.</td>
+</tr>
+<tr>
+<td><strong>Durable file writes across power loss</strong></td>
+<td>Yes. The ORM file adapter renames but does not <code>fsync</code>; the new jobs <code>FileAdapter</code> has the same boundary and says so.</td>
+</tr>
+<tr>
+<td><strong>SQLite WAL mode and busy timeout</strong></td>
+<td>Yes. The adapter requests both and ignores the results.</td>
+</tr>
+<tr>
+<td><strong>Multi-process access to the file adapter</strong></td>
+<td>Yes for the ORM file adapter (in-memory lock). The jobs <code>FileAdapter</code> is also documented single-host; the cable <code>FileBus</code> is multi-process but single-host and at-least-once.</td>
+</tr>
+<tr>
+<td><strong>Streaming uploads</strong></td>
+<td>Yes. Stage 4 reads the body in chunks so the cap is checked before buffering beyond it, but the body is still assembled in memory; there is no disk spool.</td>
+</tr>
+<tr>
+<td><strong>Row-level isolation / MVCC</strong></td>
+<td>Yes. Transactions are snapshots.</td>
+</tr>
+<tr>
+<td><strong>Referential integrity and uniqueness at the database level</strong></td>
+<td>Yes. Application-level only.</td>
+</tr>
+<tr>
+<td><strong>Encrypted or signed session payloads</strong></td>
+<td>Yes. The cookie is an opaque bearer ID.</td>
+</tr>
+<tr>
+<td><strong>A security audit</strong></td>
+<td>Yes. The rounds in <a href="/docs/audit"><code>AUDIT.md</code></a> are code reviews by an independent agent, not a security audit.</td>
+</tr>
+<tr>
+<td><strong>Stable 1.0 API</strong></td>
+<td>Yes. 0.1.0; the recent stages added breaking changes (see <a href="/docs/upgrading"><code>UPGRADING.md</code></a>).</td>
+</tr>
+<tr>
+<td><strong>Performance parity or superiority</strong></td>
+<td>The boundary still holds, but its stated reason (&quot;No benchmark exists&quot;) is stale: a benchmark suite now exists and has measured numbers, while no parity/superiority claim is made.</td>
+</tr>
+<tr>
+<td><strong>A maintained ecosystem</strong></td>
+<td>Yes. One maintainer, one template engine, no plugin API.</td>
+</tr>
+</tbody></table></div>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/porting"><span>Previous</span>Porting</a>
+<a class="doc-pager-next" href="/docs/audit"><span>Next</span>Audit →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

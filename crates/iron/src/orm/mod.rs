@@ -75,6 +75,7 @@ mod model;
 /// # Ok(())
 /// # }
 /// ```
+#[cfg(feature = "mysql")]
 pub mod mysql;
 mod nested;
 /// A PostgreSQL database.
@@ -87,6 +88,7 @@ mod nested;
 /// # Ok(())
 /// # }
 /// ```
+#[cfg(feature = "postgres")]
 pub mod postgres;
 /// The model-scoped query builder.
 ///
@@ -104,6 +106,7 @@ pub mod query;
 /// # use iron::orm::sqlite::SqliteAdapter;
 /// assert_eq!(SqliteAdapter::memory().unwrap().path(), Some(":memory:"));
 /// ```
+#[cfg(feature = "sqlite")]
 pub mod sqlite;
 mod transaction;
 mod validation;
@@ -119,7 +122,7 @@ pub use nested::{reject_all_blank, NestedAttributes};
 pub use query::QueryBuilder;
 pub use validation::Validation;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 mod testing;
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 mod tests;

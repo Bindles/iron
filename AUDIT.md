@@ -6,10 +6,11 @@ read the changed code and tests, ran the gate and reported findings without
 editing files. It is a code review, **not a security audit** — the
 not-promised list's "A security audit" entry still stands.
 
-Twelve rounds have been run: three on the Stage 1/Stage 3 tree, three on the
+Sixteen rounds have been run: three on the Stage 1/Stage 3 tree, three on the
 Stage 4–7 wave, three on the final pass that closed stage 5's implicit TLS
-gap and criterion 3, and three on the finished 1.0 tree. This file records the
-rounds that have reported, not a review that has not happened.
+gap and criterion 3, three on the finished 1.0 tree, and four around the
+network adapters and the embedding/feature work. This file records the rounds
+that have reported, not a review that has not happened.
 
 ## Round 1 — Stage 3, first pass
 
@@ -274,3 +275,26 @@ regenerates with 134/134 internal links. Round 15 found nothing else worth
 another pass; the duplicated network-database harness and the per-operation
 `information_schema` read remain stated simplicity costs, not correctness
 gaps.
+
+## Round 16 — embedding across generations, optional drivers, and the site
+
+The review of the embedding work found three real ownership and evidence
+gaps, all closed. `Application::services` no longer infers host ownership from
+a leading count: host migrations are a separate vector, so a generation's
+function pointers cannot escape. `build.rs` refuses an unverifiable compiler
+instead of falling back to an unknown value. The ABI fingerprint now hashes a
+sorted feature set emitted automatically from Cargo, rather than a second
+hand-maintained driver-bit list.
+
+The same pass caught a stale `766` in MARKETING, a historical-count ambiguity
+in PORTING, and a stale build-script explanation; all are corrected. The site
+generator now renders the Falsifiers, Audit, Upgrading and demo pages instead
+of leaving the README's links to them as 404s, rewrites the demo's relative
+links, and does not treat a loopback example URL as an external dependency.
+
+Current gate: fmt and clippy clean; 1,841 passing (768 tests and 1,073 doc
+examples), 29 ignored; no-default 377; sqlite-only 493 lib tests and 862 doc
+examples. The ABI mismatch path is exercised by the host harness with its
+comparator; building two differently-featured workers remains an external
+host test, not something this crate can run alone. The site is published with
+the new pages and the production link check is the verification.

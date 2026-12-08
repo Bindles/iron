@@ -53,7 +53,7 @@
           <a class="btn btn-ghost" href="#doctrine">Read the doctrine</a>
         </div>
         <p class="hero-note">
-          1,834 tests and doc examples across the framework, CLI, demo app
+          1,841 tests and doc examples across the framework, CLI, demo app
           and prover. On tokio and axum. No hidden magic.
         </p>
       </div>
@@ -80,7 +80,7 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>1,834</strong><span>tests and doc examples</span></div>
+      <div><strong>1,841</strong><span>tests and doc examples</span></div>
       <div><strong>5</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
@@ -291,7 +291,7 @@
               <tr><td><code>mysql(url)</code></td><td>MySQL / MariaDB</td><td>real SQL over the network; live contract test</td></tr>
             </tbody>
           </table>
-          <p class="arch-note">The same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL and compares answers. The PostgreSQL and MySQL runs need live servers and <code>IRON_POSTGRES_URL</code> / <code>IRON_MYSQL_URL</code>.</p>
+          <p class="arch-note">The same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL and compares answers. The PostgreSQL and MySQL runs need live servers and <code>IRON_POSTGRES_URL</code> / <code>IRON_MYSQL_URL</code>. The SQL drivers are default-on Cargo features; <code>default-features = false</code> builds the memory and file adapters without linking them.</p>
         </div>
       </div>
     </section>
@@ -373,7 +373,7 @@
     <section class="cta">
       <div>
         <h2>Read the code.<br>Argue with the doctrine.</h2>
-        <p>MIT licensed. 1,834 tests and doc examples. A demo blog that runs on JSON, memory or SQLite, on the same pipeline a real app uses. The list of what is missing is accurate, and it is in the README.</p>
+        <p>MIT licensed. 1,841 tests and doc examples. A demo blog that runs on JSON, memory or SQLite, on the same pipeline a real app uses. The list of what is missing is accurate, and it is in the README.</p>
       </div>
       <div class="cta-actions">
         <a class="btn" href="/docs/readme">Read the README</a>

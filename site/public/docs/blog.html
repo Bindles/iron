@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The demo blog — iron</title>
+  <meta name="description" content="The complete demo application: routes, controllers, models, migrations, views and the end-to-end tests that drive the real pipeline.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/blog">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="The demo blog — iron">
+  <meta property="og:description" content="The complete demo application: routes, controllers, models, migrations, views and the end-to-end tests that drive the real pipeline.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/blog">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog" aria-current="page" class="is-active">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#run-it">Run it</a></li>
+              <li><a href="#what-it-exercises">What it exercises</a></li>
+              <li><a href="#tests">Tests</a></li>
+              <li><a href="#layout">Layout</a></li>
+              <li><a href="#configuration">Configuration</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Demo application</p>
+<h1 id="the-demo-blog">The demo blog</h1>
+<p><code>examples/blog</code> is both the framework&#39;s demonstration application and its
+end-to-end integration suite. It is a small blog — posts, nested comments,
+flash messages, CSRF-protected forms, a cover upload and migrations — driven
+through the same pipeline a real application uses: routing → parameters →
+CSRF → filters → controller → ORM → template → session. Nothing is mocked.</p>
+<h2 id="run-it">Run it</h2>
+<p>From the workspace root:</p>
+<pre><code class="language-bash">cargo run -p blog
+</code></pre>
+<p>Open <a href="http://127.0.0.1:3000" target="_blank" rel="noreferrer">http://127.0.0.1:3000</a>. Startup runs the migrations and seeds two
+published posts and a comment; the seed is idempotent.</p>
+<p>The default database is the checked-in JSON file,
+<code>examples/blog/db/development.json</code>. Migrate it explicitly, as a deployment
+task would, with:</p>
+<pre><code class="language-bash">cargo run -p blog migrate
+</code></pre>
+<h3 id="databases">Databases</h3>
+<p><code>IRON_DATABASE</code> selects the store without a code change:</p>
+<pre><code class="language-bash"># the default: one JSON document, written through an atomic rename
+cargo run -p blog
+
+# SQLite: real SQL, WAL when the platform supports it
+IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog migrate
+IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog
+</code></pre>
+<p>The integration tests also build the same application on the in-memory
+adapter (<code>build_in_memory</code>) and on SQLite (<code>build_sqlite_in_memory</code>), so the
+demo is exercised on two of the framework&#39;s adapters. The checked-in JSON file
+is what <code>cargo run -p blog</code> uses, but the suite does not build a separate JSON
+variant. PostgreSQL and MySQL are framework adapters with their own contract
+tests; this demo&#39;s <code>Config</code> does not select them, and its README does not
+pretend otherwise.</p>
+<h2 id="what-it-exercises">What it exercises</h2>
+<ul>
+<li><code>home#index</code> with counts and recent posts.</li>
+<li>Post CRUD with a <code>before_action</code>-style filter, strong parameters, validation
+errors re-rendered with a 422, flash messages and redirects.</li>
+<li>Nested comments under posts, rendered through a partial.</li>
+<li>CSRF-protected forms, including a raw <code>button_to</code> delete.</li>
+<li>A <code>form_with ... do |form|</code> builder, so a block helper is covered by the
+end-to-end suite rather than only by a unit test.</li>
+<li>A cover image uploaded as <code>multipart/form-data</code>, stored through
+<code>iron-storage</code>&#39;s <code>DiskService</code> and served back by the <code>cover</code> member route.
+PNG, JPEG, GIF and WebP are accepted; the stored type is served with
+<code>nosniff</code>, and a refused upload re-renders the form without losing the typed
+post.</li>
+<li>A layout with <code>content_for</code>, flash and path helpers.</li>
+<li>Migrations for posts, comments and iron-storage&#39;s <code>attachments</code> table.</li>
+</ul>
+<h2 id="tests">Tests</h2>
+<pre><code class="language-bash">cargo test -p blog
+</code></pre>
+<p>The 28 integration tests drive <code>Application::call</code>; the SQLite variant runs the whole
+application on a real SQL engine. To run only the end-to-end file:</p>
+<pre><code class="language-bash">cargo test -p blog --test blog
+</code></pre>
+<h2 id="layout">Layout</h2>
+<pre><code class="language-text">examples/blog/
+  src/            models, controllers, routes, migrations, seed
+  views/          layouts, posts, comments, home
+  db/             the checked-in JSON database
+  public/         the stylesheet and static assets
+  tests/blog.rs   the end-to-end suite
+</code></pre>
+<h2 id="configuration">Configuration</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>IRON_DATABASE</code></td>
+<td><code>sqlite:path</code> or a JSON path; unset uses the app&#39;s checked-in <code>examples/blog/db/development.json</code></td>
+</tr>
+<tr>
+<td><code>PORT</code> / <code>HOST</code></td>
+<td>the listen address, <code>3000</code> on <code>127.0.0.1</code> by default</td>
+</tr>
+<tr>
+<td><code>IRON_ENV</code></td>
+<td><code>development</code>, <code>test</code> or <code>production</code></td>
+</tr>
+<tr>
+<td><code>IRON_MAX_BODY_BYTES</code></td>
+<td>the request-body cap (8 MiB by default)</td>
+</tr>
+</tbody></table></div>
+<p>The framework-level variables and their defaults are in
+<a href="https://github.com/Bindles/iron/blob/main/crates/iron/src/config.rs" target="_blank" rel="noreferrer"><code>Config::from_env</code></a>.</p>
+<p>See the root <a href="/docs/readme"><code>README.md</code></a> for the framework, and
+<a href="/docs/porting"><code>PORTING.md</code></a> for the backlog.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/upgrading"><span>Previous</span>Upgrading</a>
+<a class="doc-pager-next" href="/docs/license"><span>Next</span>License →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

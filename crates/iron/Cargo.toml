@@ -11,6 +11,17 @@ description.workspace = true
 name = "iron"
 path = "src/lib.rs"
 
+[features]
+default = ["sqlite", "postgres", "mysql"]
+# The three SQL drivers. An application that uses only the in-memory or
+# JSON-file adapter can build iron without them, keeping rusqlite's bundled
+# SQLite, tokio-postgres and mysql_async out of the dependency graph and the
+# linked binary. The constructors are gated with the feature; configuring a
+# disabled driver is a startup error, not a silent fallback.
+sqlite = ["dep:rusqlite"]
+postgres = ["dep:tokio-postgres"]
+mysql = ["dep:mysql_async"]
+
 [dependencies]
 iron-derive = { path = "../iron-derive" }
 serde.workspace = true
@@ -29,15 +40,15 @@ axum = { version = "0.8", features = ["http1", "tokio", "query"] }
 flate2 = "1"
 brotli = "7"
 tower = { version = "0.5", features = ["util"] }
-rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+rusqlite = { version = "0.32", features = ["bundled", "functions"], optional = true }
 # The network database the adapter contract was missing: see PORTING.md's
 # A6 card. This is the driver, not a second ORM; every query is built by
 # `orm::postgres` and bound as a `$n` parameter.
-tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"], optional = true }
 # The MySQL driver the A6 card requires: a network database behind the same
 # Adapter seam, with every value bound as a `?` parameter. TLS features are
 # deliberately off; the adapter documents that limit.
-mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
+mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"], optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }

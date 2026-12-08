@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The external review record — iron</title>
+  <meta name="description" content="The external review rounds, their findings and the answers in the tree, including the gaps the review did not close.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/audit">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="The external review record — iron">
+  <meta property="og:description" content="The external review rounds, their findings and the answers in the tree, including the gaps the review did not close.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/audit">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit" aria-current="page" class="is-active">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#round-1--stage-3-first-pass">Round 1 — Stage 3, first pass</a></li>
+              <li><a href="#round-2--stage-3-second-pass">Round 2 — Stage 3, second pass</a></li>
+              <li><a href="#round-3--stage-3-final-pass">Round 3 — Stage 3, final pass</a></li>
+              <li><a href="#round-4--stage-47-first-pass">Round 4 — Stage 4–7, first pass</a></li>
+              <li><a href="#round-5--stage-47-second-pass">Round 5 — Stage 4–7, second pass</a></li>
+              <li><a href="#round-6--stage-47-final-pass">Round 6 — Stage 4–7, final pass</a></li>
+              <li><a href="#rounds-79--the-final-pass">Rounds 7–9 — the final pass</a></li>
+              <li><a href="#rounds-1011--the-10-close">Rounds 10–11 — the 1.0 close</a></li>
+              <li><a href="#round-12--the-final-pass">Round 12 — the final pass</a></li>
+              <li><a href="#what-the-review-did-not-find">What the review did not find</a></li>
+              <li><a href="#round-13--mysql-the-fifth-adapter">Round 13 — MySQL, the fifth adapter</a></li>
+              <li><a href="#round-14--the-evidence-behind-the-claims">Round 14 — the evidence behind the claims</a></li>
+              <li><a href="#round-15--the-last-unexercised-claim">Round 15 — the last unexercised claim</a></li>
+              <li><a href="#round-16--embedding-across-generations-optional-drivers-and-the-site">Round 16 — embedding across generations, optional drivers, and the site</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Audit record</p>
+<h1 id="audit-record">Audit record</h1>
+<p>This is the external-review record for the port. The reviewer was an
+independent auditing agent given the tree, the conversation and the gate; it
+read the changed code and tests, ran the gate and reported findings without
+editing files. It is a code review, <strong>not a security audit</strong> — the
+not-promised list&#39;s &quot;A security audit&quot; entry still stands.</p>
+<p>Sixteen rounds have been run: three on the Stage 1/Stage 3 tree, three on the
+Stage 4–7 wave, three on the final pass that closed stage 5&#39;s implicit TLS
+gap and criterion 3, three on the finished 1.0 tree, and four around the
+network adapters and the embedding/feature work. This file records the rounds
+that have reported, not a review that has not happened.</p>
+<h2 id="round-1--stage-3-first-pass">Round 1 — Stage 3, first pass</h2>
+<p>Scores: SPEC 7, DESIGN 7, CORRECTNESS 8, QUALITY 7.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Answer in the tree</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Nested rows were extracted from raw params, so a posted <code>created_at</code> or an unknown column could reach the child write.</td>
+<td><code>Params::permit_nested</code> filters each row; the blog uses it (later replaced by <code>Params::nested_rows</code>, which filters and orders in one call). <code>updating_a_post_filters_nested_comment_attributes</code> posts a <code>created_at</code> on an existing child and asserts the stored timestamp survives.</td>
+</tr>
+<tr>
+<td>A 422 re-render dropped the comment the user had typed.</td>
+<td><code>Post::create</code> carries the first filtered row into <code>@nested_comment</code>; <code>an_invalid_post_keeps_the_typed_nested_comment</code> asserts it is rendered back.</td>
+</tr>
+<tr>
+<td>Nested indices were visited lexicographically (<code>0, 10, 2</code>), not in form order.</td>
+<td><code>Params::nested_rows</code> sorts numeric keys; <code>nested_rows_are_filtered_ordered_and_drop_non_objects</code> covers <code>10</code> before <code>2</code>.</td>
+</tr>
+<tr>
+<td>A child row was merged without a <code>Default</code> starting point, so a partial row could not work.</td>
+<td><code>NestedAttributes::Child: Default</code>; new children start from <code>default()</code> and the blog&#39;s broad <code>#[serde(default)]</code> workaround was removed.</td>
+</tr>
+<tr>
+<td>Stale module docs and <code>&lt;%- end %&gt;</code> examples that the engine rejects.</td>
+<td>Rewritten; the engine&#39;s block terminator is <code>&lt;% end %&gt;</code>.</td>
+</tr>
+<tr>
+<td>A duplicated locale arm (Russian/Ukrainian) and duplicated form assembly.</td>
+<td>A shared locale arm and <code>finish_form</code>; behaviour unchanged and the 9-locale table still passes.</td>
+</tr>
+</tbody></table></div>
+<h2 id="round-2--stage-3-second-pass">Round 2 — Stage 3, second pass</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Answer in the tree</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Must-fix:</strong> the nested path bypassed <code>Comment::validate</code>, so the post form could store a comment the comment route rejects.</td>
+<td><code>NestedAttributes::validate_child</code> (defaulted), called before each child write; a non-empty <code>Validation</code> is a 422 that rolls back. The blog forwards to <code>Comment::validate</code>. <code>an_invalid_nested_comment_rolls_the_post_back</code> posts a 2,001-character body and asserts 422, form re-render and rollback; <code>an_invalid_nested_comment_on_update_keeps_the_edit_form</code> covers the update branch.</td>
+</tr>
+<tr>
+<td>Should-fix: row extraction/order lived in the demo controller.</td>
+<td>Moved to <code>Params::nested_rows</code> with its unit test; the controller&#39;s local helper was deleted.</td>
+</tr>
+<tr>
+<td>Should-fix: the update-path timestamp test was vacuous on insert.</td>
+<td>The insert assertion was removed; the update test is the meaningful one.</td>
+</tr>
+<tr>
+<td>Should-fix: numeric-sort/non-object tests and field-argument docs.</td>
+<td>The <code>nested_rows</code> test covers both; <code>form.rs</code> has the field-argument table.</td>
+</tr>
+</tbody></table></div>
+<h2 id="round-3--stage-3-final-pass">Round 3 — Stage 3, final pass</h2>
+<ul>
+<li><strong>No must-fix remained.</strong> The reviewer re-ran the gate and confirmed the
+nested-validation must-fix was closed.</li>
+<li>Recommended polish: surface a child error on the nested field instead of a
+form-level <code>@errors.base</code> message, and add the update-path 422 test. The
+update-path test was added (<code>an_invalid_nested_comment_on_update_keeps_the_edit_form</code>);
+the per-field error placement was <strong>not</strong> changed — the base message is
+shown at the top of the builder form. That remains a known rough edge.</li>
+<li>Also noted, not changed: <code>view/form.rs</code> and <code>view/stage_three.rs</code> are long;
+the blog repeats the 422 catch block in <code>create</code> and <code>update</code>; <code>nested_rows</code>
+filters through a tree then serialises. These are quality observations, not
+correctness findings.</li>
+</ul>
+<h2 id="round-4--stage-47-first-pass">Round 4 — Stage 4–7, first pass</h2>
+<p>Scores: SPEC 7, DESIGN 6, CORRECTNESS 7, QUALITY 6.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Answer in the tree</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Must-fix:</strong> <code>HEAD /missing</code> advertised <code>content-length: 0</code> while <code>GET /missing</code> sent the error page.</td>
+<td>The fallback records the error page&#39;s length before clearing the body; <code>the_in_process_and_socket_paths_agree</code> now compares <code>HEAD /missing</code> with the socket and the GET path.</td>
+</tr>
+<tr>
+<td><code>FileBus</code> started its cursor at the file&#39;s byte length, inside a record another process was appending, then skipped the torn line and lost the record.</td>
+<td><code>FileBus::end</code> now returns the position after the last newline (0 when no complete record exists); <code>the_end_cursor_is_the_last_complete_record</code> covers torn then completed lines.</td>
+</tr>
+<tr>
+<td>Multipart boundaries were predictable and unchecked, so a body containing the delimiter could break framing.</td>
+<td>The range boundary is salted until the delimiter is absent from the payload; mail&#39;s alternative and mixed boundaries are chosen the same way. <code>the_alternative_boundary_is_absent_from_both_bodies</code> covers mail; the range path is the same loop.</td>
+</tr>
+<tr>
+<td>A long ASCII <code>Subject</code> was never folded, so a line could exceed RFC 5322&#39;s comfort limit.</td>
+<td><code>encode_header_value</code> folds ASCII at spaces with <code>\r\n </code> (a single over-long token is left alone); <code>a_long_ascii_subject_is_folded_without_changing_it</code> asserts the unfolded text and the line limit.</td>
+</tr>
+<tr>
+<td>Stale 1.0 text: <code>FALSIFIERS.md</code> said the README did not quote the measured numbers, and <code>PORTING.md</code> claimed every public item was documented including the prover binary.</td>
+<td>The README now quotes the five measurements as machine-dependent; the claim is narrowed to the library crates (<code>iron</code>, <code>iron-mail</code>, <code>iron-storage</code> deny <code>missing_docs</code>); <code>FALSIFIERS.md</code> P10 is updated.</td>
+</tr>
+</tbody></table></div>
+<h2 id="round-5--stage-47-second-pass">Round 5 — Stage 4–7, second pass</h2>
+<p>No new product bug was found in range parsing, <code>If-Range</code>, per-route limits,
+<code>FileAdapter</code>, <code>FileBus</code>, signed tokens, attachment ordering or mail MIME/AUTH.
+The findings were evidence and 1.0-honesty problems:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Answer in the tree</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>The HEAD/404 regression test compared HEAD with HEAD, so it would pass with the bug still present.</td>
+<td><code>the_in_process_and_socket_paths_agree</code> now also asserts the in-process HEAD length is non-zero and equals GET&#39;s page length adjusted by the method name; the type matches GET.</td>
+</tr>
+<tr>
+<td>The mail-boundary test would pass with the salt helper deleted.</td>
+<td><code>choose_boundary</code> is a free function tested with a chosen digest and bodies containing the unsalted and first salted delimiters; <code>a_boundary_is_salted_until_no_body_contains_it</code> requires two salts.</td>
+</tr>
+<tr>
+<td>The range-boundary collision had no test.</td>
+<td><code>range_boundary</code> is a free function; <code>a_range_boundary_is_salted_when_the_file_contains_it</code> requires two salts.</td>
+</tr>
+<tr>
+<td><code>PORTING.md</code> claimed six of seven criteria; criterion 1 also asks for a per-item example.</td>
+<td>The status was four of seven at that round: criterion 1 partial, criterion 3 partial after re-checking which tests use a separate process, and criterion 2 blocked. Criterion 3 is met as of the final pass.</td>
+</tr>
+<tr>
+<td><code>AUDIT.md</code> said six rounds had run when four were recorded.</td>
+<td>The intro records the rounds that have reported; this section is round 5.</td>
+</tr>
+</tbody></table></div>
+<p>The quality observation was closed too: an unbroken ASCII token longer than
+the limit is split into adjacent encoded words, and tabs are treated as
+whitespace (<code>a_single_long_ascii_token_is_split_as_encoded_words</code>).</p>
+<h2 id="round-6--stage-47-final-pass">Round 6 — Stage 4–7, final pass</h2>
+<p>Scores: SPEC 7, DESIGN 4, CORRECTNESS 8, QUALITY 5. No must-fix and no new
+product bug; the reviewer confirmed the round-5 fixes fail without their
+behaviour. Two cheap correctness notes were closed:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Answer in the tree</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>fold_ascii</code> could still exceed 78 columns when a short word preceded a long token, because the encoded-word block started at the current column.</td>
+<td>The block always starts on a folded line; the long-token test now puts a short word before it.</td>
+</tr>
+<tr>
+<td><code>If-Range</code> was tested with a single range only.</td>
+<td><code>if_range_applies_to_multiple_ranges</code> covers a matching ETag (206) and a stale one (200, whole file).</td>
+</tr>
+</tbody></table></div>
+<p>The remaining findings are the documented gaps and quality observations below.
+<strong>STARTTLS is now implemented</strong> and tested against a self-signed local server;
+plain SMTP remains the default, so a network deployment must call <code>starttls()</code>
+or <code>implicit_tls()</code>, or terminate TLS in front of the transport. Implicit TLS
+landed after this round, with the other layer-5 out-of-process tests; see
+PORTING.md&#39;s stage-5 card.</p>
+<p>Not changed, recorded as quality observations: <code>server.rs</code> is long and could
+extract its range/multipart code; <code>signed.rs</code> repeats token parsing/verifying;
+<code>attachments.rs</code> repeats row construction; <code>deliver_later</code> uses one thread per
+delivery; per-item doc examples are absent. The known gaps at the time of
+writing are:</p>
+<ul>
+<li><strong>Implicit mail TLS is absent.</strong> STARTTLS and AUTH PLAIN exist and are
+tested against a fake server, but the default transport is plain, and
+<code>with_credentials</code> still permits a plaintext connection for local/test use.</li>
+<li><strong>Cable has a single-host bus, not a broker.</strong> <code>FileBus</code> is a shared JSON-lines
+file: single-host, at-least-once, never compacted, and it cannot see a
+same-length truncation/rotation. Redis or another broker is not implemented.</li>
+<li><strong>Uploads are bounded, not spooled.</strong> The reader checks the cap per chunk,
+but the body is still assembled in memory. The not-promised &quot;Streaming
+uploads&quot; entry is accurate.</li>
+<li><strong>Postgres/MySQL are blocked.</strong> Stage 2&#39;s network-database adapters need a
+live server (none on this host, no Docker/Podman), so the Stage 7
+&quot;three adapters including a network database&quot; criterion is not met. Memory +
+SQLite are the two adapters that run.</li>
+<li><strong>Per-item doc examples are not added.</strong> Missing-docs cleanup was in
+progress; this record does not claim every public item has a compiling
+example. The crates&#39; module-level examples are <code>ignore</code>d where they need a
+database or a server, with the reason stated.</li>
+<li><strong>Static fallback has no per-route limit.</strong> <code>Router::limits</code> applies to
+matched routes; the static/404 fallback uses the application-wide body cap.</li>
+<li><strong>The benchmark is machine-dependent.</strong> <code>crates/iron/benches/request.rs</code>
+measures five workloads and the README quotes them as measurements; there is
+no comparative claim and no CI threshold. <code>iron dev</code> now exists and is
+documented in <a href="/docs/upgrading"><code>UPGRADING.md</code></a>.</li>
+</ul>
+<h2 id="rounds-79--the-final-pass">Rounds 7–9 — the final pass</h2>
+<p>The last three rounds read the tree that closed stage 5&#39;s implicit TLS gap and
+criterion 3. The first found three false public claims: the layer-5 count was
+stated as 112 where the four crates add to 113, the hand-written landing page
+still listed implicit TLS as missing, and the README roadmap said the plan was
+landed through Stage 7 where PORTING said five of seven. All three were fixed
+and the generated pages regenerated. The second found one stale public doc
+sentence — <code>with_credentials</code> pointed a port-465 reader at <code>starttls()</code>, which
+clears implicit mode — and it now names both modes. The third found no product
+bug and confirmed the tree at five of seven: criterion 1 (per-item doc
+examples) unstarted and named, criterion 2 blocked by the machine.</p>
+<h2 id="rounds-1011--the-10-close">Rounds 10–11 — the 1.0 close</h2>
+<p>Round 10 read the tree that added the PostgreSQL adapter and the per-item doc
+examples. It confirmed the gate, the live four-way contract and the counts,
+then found three things worth fixing: criterion 1 counted 921 top-level
+declarations but 83 of 110 trait methods had no example of their own; nine
+<code>ignore</code> blocks gave no reason; and a failed <code>Database::transaction</code>
+rebuilt tables without their indexes, so a <code>UNIQUE</code> constraint silently
+stopped being enforced. It also found that the PostgreSQL test did not
+exercise <code>ALTER TABLE</code> or a <code>Migrator</code>, and asked for the adapter&#39;s
+cross-type comparison and one-connection limits to be written down.</p>
+<p>Those were fixed rather than argued with. <code>transaction.rs</code> now snapshots and
+restores indexes, with a memory-and-SQLite regression test that fails without
+it; every one of the 110 trait methods has its own example (the doc tests rose
+from 979 to 1,062); every <code>ignore</code> states its missing state; the live
+PostgreSQL test inserts a row before <code>ALTER TABLE</code>, proves it survives with a
+null new column, runs and rolls back a real migration, and proves a unique
+index still rejects duplicates after a failed transaction. The adapter&#39;s docs
+state the type-coercion and single-connection limits, and the counts moved to
+1,828 passing (766 tests + 1,062 doc examples), 33 ignored at that point.</p>
+<p>Round 11 read the fixed tree. It found the generated site pages still said
+490 unit tests where the README said 491, ten more <code>ignore</code> blocks without a
+reason (router, <code>orm/mod</code>, <code>query</code>, <code>sqlite</code>, <code>migrations</code>), an ALTER
+assertion a drop-and-recreate would pass, and audit-marketing wording that
+called the code review an audit. All were fixed: the site is regenerated, the
+ten reasons are written (the router fragments were deleted where a compiled
+example already followed), the ALTER test now proves the row survives, a
+PostgreSQL unique index is proven across a rollback, and the not-promised
+list says &quot;security audit&quot; everywhere. Round 11 also found the PostgreSQL
+<code>restore</code> path would silently keep a table if its schema were missing; that
+is now an error.</p>
+<h2 id="round-12--the-final-pass">Round 12 — the final pass</h2>
+<p>Round 12 read the tree after the fixes above and ran the whole gate: fmt,
+clippy, 1,828 tests, the prover&#39;s four stages, the live PostgreSQL contract
+and the site check. It found no product bug. It found one count that the
+round-11 fix itself had made stale: deleting five redundant router fragments
+reduced the ignored doc examples from 32 to 27 (iron 21 to 16), while README
+and PORTING still said 32 and 21. Both were corrected, the site was
+regenerated, and this round was appended. The tree it leaves is the one the
+gate reports: seven of seven criteria, 1,828 passing, 27 ignored doc examples
+plus the ignored live PostgreSQL test, 1,062 passing doc examples, and
+134/134 site links.</p>
+<h2 id="what-the-review-did-not-find">What the review did not find</h2>
+<p>The rounds did not find a route dispatching to the wrong controller, a
+validation hidden inside <code>save</code>, a lazy query executing on drop, an action
+error escaping dispatch, an unsafe default in the P5 list, or a concrete
+adapter matched in framework code. Absence of a finding is not proof; the
+falsifiers in <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a> say what would disprove each
+promise.</p>
+<h2 id="round-13--mysql-the-fifth-adapter">Round 13 — MySQL, the fifth adapter</h2>
+<p>Round 13 read the tree after A6 landed both network adapters. It found no
+adapter correctness bug: it independently ran the live MySQL and PostgreSQL
+contracts and both passed, including the four-way operation script, <code>ALTER TABLE</code>, <code>Migrator</code> run and rollback, unique-index rollback, paging, null
+ordering and restore. The SQLite <code>IN</code>/<code>NOT IN</code> NULL regression was exercised on
+all three adapters.</p>
+<p>The remaining gaps were documentation and missing evidence, and all were
+fixed rather than argued with. The README&#39;s crate map did not show <code>mysql/</code> and
+its dependency list did not name <code>mysql_async</code>; both now do. The new blog
+README said migrations ran on the first request when <code>prepare</code> runs them at
+startup, claimed three tested adapters when the suite builds only memory and
+SQLite, and used a SQLite path that resolved under the repository root; the
+wording and path are corrected in the blog README, the root README and the
+<code>blog::build</code> docs. The MySQL contract now inserts a hostile title and proves
+it round-trips with the table still present, and filters a string stored in a
+JSON column with <code>LIKE</code>, and proves an object containing the same text does not
+match, so removing value binding or the <code>JSON_TYPE</code> branch would fail the
+suite. The module docs now say the MySQL 8 native-JSON path is
+documented but not exercised, because the live server is MariaDB. A misplaced
+rustdoc comment moved to <code>check_alter_and_migrations</code>, and the verification
+log was removed from the tree.</p>
+<p>After the fixes: fmt and clippy clean, the live MySQL contract passes, the blog
+suite passes all 28 tests, and the site regenerates with 134/134 internal
+links. The measured tree is 1,834 passing (766 tests and 1,068 doc examples),
+926 public declarations, 27 ignored doc examples and the two ignored live
+contracts.</p>
+<h2 id="round-14--the-evidence-behind-the-claims">Round 14 — the evidence behind the claims</h2>
+<p>Round 14 independently re-ran both live contracts, the SQLite unit tests and
+the blog suite, and checked the counts and the site. It found no adapter
+correctness bug. It did find that the new JSON-<code>LIKE</code> test proved only the
+positive case: a plain <code>LIKE</code> would also match a serialized object containing
+<code>needle</code>, so removing the <code>JSON_TYPE</code> guard would still have passed. It also
+caught a remaining blog config-table path that named <code>db/development.json</code>
+instead of the app-anchored file, README&#39;s “interchangeable” overstatement for
+adapters that <code>Config</code> cannot select, and the PORTING card&#39;s uncaveated
+“MySQL 8 handled as well.”</p>
+<p>Those were fixed: the MySQL contract now inserts <code>{&quot;needle&quot;: true}</code> and
+asserts the same filter returns only the string row, so the guard is
+necessary; the blog table names the checked-in path; README says five adapters
+behind one contract; PORTING states that the MySQL 8 path is documented but
+not exercised because the live server is MariaDB; and the untracked gate log
+was moved outside the repository. The duplicated MySQL/PostgreSQL harness and
+the per-operation <code>information_schema</code> read remain acknowledged costs, not
+correctness gaps.</p>
+<p>After the fixes: fmt and clippy clean, live MySQL contract 1/1, blog suite
+28/28, site 134/134 internal links. The measured tree is unchanged at 1,834
+passing (766 tests + 1,068 doc examples) and 27 ignored doc examples plus the
+two live contracts.</p>
+<h2 id="round-15--the-last-unexercised-claim">Round 15 — the last unexercised claim</h2>
+<p>Round 15 re-ran the focused surface and found no adapter logic bug, but two
+reader-facing gaps were worth closing. The README&#39;s adapter-equality paragraph
+named only SQLite&#39;s limits, so it now names MySQL&#39;s as well: <code>LIKE</code> folds
+through <code>utf8mb4_unicode_ci</code>, an <code>int</code> column is 32-bit, comparisons coerce to
+the column type, one connection is shared behind a mutex, and TLS is not
+compiled in. The module docs already said the same next to the code.</p>
+<p>The documented <code>DATETIME</code> path was asserted but unexercised. The live contract
+now creates an existing <code>legacy_times</code> table with a real <code>DATETIME</code>, inserts a
+timestamp through SQL, and asserts <code>find</code> returns its text form through the
+adapter&#39;s <code>CAST(... AS CHAR)</code> select list. The table is in the test&#39;s cleanup
+list, so a failed run cannot poison the next one. That test passes against
+MariaDB, and it would fail if the timestamp column stopped being cast.</p>
+<p>With those two changes the final gate is green on the committed tree: fmt,
+clippy, 1,834 passing (766 tests and 1,068 doc examples), the prover&#39;s four
+stages, the live PostgreSQL contract and the live MySQL contract. The site
+regenerates with 134/134 internal links. Round 15 found nothing else worth
+another pass; the duplicated network-database harness and the per-operation
+<code>information_schema</code> read remain stated simplicity costs, not correctness
+gaps.</p>
+<h2 id="round-16--embedding-across-generations-optional-drivers-and-the-site">Round 16 — embedding across generations, optional drivers, and the site</h2>
+<p>The review of the embedding work found three real ownership and evidence
+gaps, all closed. <code>Application::services</code> no longer infers host ownership from
+a leading count: host migrations are a separate vector, so a generation&#39;s
+function pointers cannot escape. <code>build.rs</code> refuses an unverifiable compiler
+instead of falling back to an unknown value. The ABI fingerprint now hashes a
+sorted feature set emitted automatically from Cargo, rather than a second
+hand-maintained driver-bit list.</p>
+<p>The same pass caught a stale <code>766</code> in MARKETING, a historical-count ambiguity
+in PORTING, and a stale build-script explanation; all are corrected. The site
+generator now renders the Falsifiers, Audit, Upgrading and demo pages instead
+of leaving the README&#39;s links to them as 404s, rewrites the demo&#39;s relative
+links, and does not treat a loopback example URL as an external dependency.</p>
+<p>Current gate: fmt and clippy clean; 1,841 passing (768 tests and 1,073 doc
+examples), 29 ignored; no-default 377; sqlite-only 493 lib tests and 862 doc
+examples. The ABI mismatch path is exercised by the host harness with its
+comparator; building two differently-featured workers remains an external
+host test, not something this crate can run alone. The site is published with
+the new pages and the production link check is the verification.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/falsifiers"><span>Previous</span>Falsifiers</a>
+<a class="doc-pager-next" href="/docs/upgrading"><span>Next</span>Upgrading →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

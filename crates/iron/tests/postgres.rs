@@ -1,3 +1,5 @@
+#![cfg(all(feature = "postgres", feature = "sqlite"))]
+
 //! The adapter contract against a real PostgreSQL server.
 //!
 //! This test is ignored by default because it needs a live database. It runs

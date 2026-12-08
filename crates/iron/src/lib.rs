@@ -50,6 +50,48 @@
 // through `dyn Model`, so the missing auto-trait bound is not a limitation here.
 #![allow(async_fn_in_trait)]
 
+/// The iron ABI a dynamically loaded worker was compiled against.
+///
+/// A hot-reloading host compares the value exported by a worker entry point
+/// with its own before calling into it. A mismatch means the two copies of
+/// iron have different layouts or behaviour, and loading the worker would be
+/// undefined behaviour; the host must refuse it and restart instead.
+///
+/// This covers the crate version, every enabled Cargo feature and the compiler
+/// that built the crate. Enabling a feature changes which code is compiled into
+/// each copy of iron; switching toolchains can change Rust's ABI even when the
+/// source and version are identical. Source, manifest, dependency-lock and host
+/// changes are covered by the host's framework fingerprint, which must force a
+/// host restart before any worker compiled against a different iron is loaded.
+/// A `--features` selection that changes none of those manifests is still
+/// caught here, and a worker built by another compiler is refused at load.
+///
+/// ```
+/// fn loads(worker: u64, host: u64) -> bool {
+///     worker == host
+/// }
+/// assert!(loads(iron::ABI_FINGERPRINT, iron::ABI_FINGERPRINT));
+/// assert!(!loads(iron::ABI_FINGERPRINT ^ 1, iron::ABI_FINGERPRINT));
+/// ```
+pub const ABI_FINGERPRINT: u64 = {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    hash = fnv(hash, env!("CARGO_PKG_VERSION").as_bytes());
+    hash = fnv(hash, env!("IRON_RUSTC_PROVENANCE").as_bytes());
+    hash = fnv(hash, env!("IRON_FEATURE_SET").as_bytes());
+    hash
+};
+
+/// FNV-1a, usable in the constant fingerprint above.
+const fn fnv(mut hash: u64, bytes: &[u8]) -> u64 {
+    let mut index = 0;
+    while index < bytes.len() {
+        hash ^= bytes[index] as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        index += 1;
+    }
+    hash
+}
+
 /// The application container: configuration, database, views and routes.
 ///
 /// ```

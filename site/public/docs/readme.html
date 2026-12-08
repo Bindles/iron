@@ -55,6 +55,22 @@
             <span>Porting</span>
             <small>The backlog</small>
           </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
           <a href="/docs/license">
             <span>License</span>
             <small>MIT</small>
@@ -136,7 +152,7 @@ impl Controller for PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 1,834 passing — 766 tests and 1,068 doc examples, across the framework, derive, CLI, demo app, prover and every public library item.</li>
+<li><strong>Tests:</strong> 1,841 passing — 768 tests and 1,073 doc examples, across the framework, derive, CLI, demo app, prover and every public library item.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -344,7 +360,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 1,834 passing (766 tests + 1,068 doc examples)
+cargo test  --workspace                       # 1,841 passing (768 tests + 1,073 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -355,6 +371,18 @@ and a layout, migrations, and a JSON-file database.</p>
 <pre><code class="language-bash">IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog migrate
 IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog
 </code></pre>
+<h3 id="sql-drivers-are-optional-features">SQL drivers are optional features</h3>
+<p>The three SQL adapters are default-on Cargo features on the <code>iron</code> crate:
+<code>sqlite</code>, <code>postgres</code> and <code>mysql</code>. A build that uses only the in-memory or
+JSON-file adapter can leave all three out:</p>
+<pre><code class="language-toml">[dependencies]
+iron = { path = &quot;../iron&quot;, default-features = false }
+</code></pre>
+<p><code>Database::sqlite</code>, <code>Database::postgres</code>, <code>Database::mysql</code> and their modules
+exist only when the matching feature is on. A build without <code>sqlite</code> that is
+configured with <code>IRON_DATABASE=sqlite:...</code> (or <code>Config::with_sqlite_database</code>)
+fails at startup with an error naming the feature; it never falls back to a
+different adapter. The demo app uses <code>sqlite</code> for its end-to-end test.</p>
 <h3 id="generate-an-application">Generate an application</h3>
 <p>From the workspace root, install the CLI once, then generate an application:</p>
 <pre><code class="language-bash">cargo install --path crates/iron-cli   # puts `iron` on PATH
@@ -686,9 +714,11 @@ drive form submissions, flash and redirects.</p>
 examples/
   blog/                 the demo application and its end-to-end tests
 </code></pre>
-<p>Dependencies are deliberately few: axum, tokio, serde/serde_json, rusqlite,
-tokio-postgres, mysql_async, async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
-brotli) static compression names. <code>iron-cable</code> adds tokio-tungstenite because
+<p>Dependencies are deliberately few: axum, tokio, serde/serde_json, async-trait,
+percent-encoding, uuid, futures-util, and the two codecs (flate2, brotli)
+static compression names. The SQL drivers — rusqlite, tokio-postgres and
+mysql_async — are default-on optional features, so a memory/file build does not
+link them. <code>iron-cable</code> adds tokio-tungstenite because
 ActionCable is WebSockets; <code>iron-mail</code> adds rustls, tokio-rustls and
 webpki-roots because STARTTLS and implicit TLS need a TLS stack. There is no
 date library, no template parser dependency and no ORM crate.</p>
@@ -708,6 +738,32 @@ async fn main() -&gt; Result&lt;()&gt; {
 <code>build_router</code> translates the route table into axum routes; <code>run</code> serves until
 Ctrl-C. In production, templates are parsed eagerly at boot so a typo fails
 before the first request.</p>
+<h3 id="embedding-across-generations">Embedding across generations</h3>
+<p><code>Application::with_config</code> is the one-shot path. A host that rebuilds
+application code in the same process can own the infrastructure once and make a
+fresh <code>Application</code> for each generation:</p>
+<pre><code class="language-rust">let mut services = AppServices::new(Config::from_env(&quot;blog&quot;))?;
+services.migrations.extend(host_migrations());
+
+// Once per rebuild, against code compiled into the generation.
+let mut app = Application::from_services(services.clone());
+routes::draw(&amp;mut app);
+app.add_migrations(generation_migrations());
+app.migrate().await?;
+let router = app.build_router();
+</code></pre>
+<p>The database, view engine, session store, configuration and host-owned
+migrations survive; routes, controllers and generation migrations are replaced.
+<code>Application::services</code> returns only the host-owned migrations: a migration
+registered by a generation holds function pointers into that generation&#39;s code,
+so it must not outlive it.</p>
+<p>This is the library seam for an external dev host, not a built-in hot-reloader.
+A host that loads a new copy of iron&#39;s dynamic library should compare
+<code>ABI_FINGERPRINT</code> first — it covers the crate version, the enabled SQL drivers
+and the compiler that built each copy. A mismatch means the two copies disagree
+about layout or behaviour and the worker must not be called. Changing iron&#39;s
+source or manifest still requires a host restart; the fingerprint is the last
+check before a load, not a substitute for rebuilding the host.</p>
 <hr>
 <h2 id="routing">Routing</h2>
 <p><code>src/routes.rs</code> is a function that receives the router. Every route registers a
@@ -1860,7 +1916,7 @@ whole app on SQLite.</li>
 <p>Its 28 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 <code>cargo run -p blog</code>, or its tests with <code>cargo test -p blog</code>. The demo has its
-own guide: <a href="examples/blog/README.md"><code>examples/blog/README.md</code></a>.</p>
+own guide: <a href="/docs/blog"><code>examples/blog/README.md</code></a>.</p>
 <hr>
 <h2 id="testing">Testing</h2>
 <pre><code class="language-bash">cargo test --workspace
@@ -1877,9 +1933,9 @@ cargo test -p iron-jobs
 cargo test -p iron-cable
 cargo test -p iron-storage
 </code></pre>
-<p>766 tests, plus 1,068 doc examples: 1,834 passing in the default gate. The tests include:</p>
+<p>768 tests, plus 1,073 doc examples: 1,841 passing in the default gate. The tests include:</p>
 <ul>
-<li><strong>491 unit tests</strong> across params, routing (including shallow nesting,
+<li><strong>493 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
 formats and streaming), the ORM (associations and conditions, nested
 attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -1900,9 +1956,9 @@ boundary) and 26 storage (signed URLs, direct uploads, and a blob written
 and read across a process boundary);</li>
 <li><strong>58 tests</strong> for the prover described below.</li>
 </ul>
-<p>The 1.0 criteria are tracked by <a href="FALSIFIERS.md">FALSIFIERS.md</a> (one
-falsifier per promise), <a href="AUDIT.md"><code>AUDIT.md</code></a> (the review record and the
-remaining gaps) and <a href="UPGRADING.md"><code>UPGRADING.md</code></a> (every
+<p>The 1.0 criteria are tracked by <a href="/docs/falsifiers">FALSIFIERS.md</a> (one
+falsifier per promise), <a href="/docs/audit"><code>AUDIT.md</code></a> (the review record and the
+remaining gaps) and <a href="/docs/upgrading"><code>UPGRADING.md</code></a> (every
 source-compatibility change since 0.1).</p>
 <p>These counts, the route set and the storage table also appear in
 <a href="/docs/doctrine"><code>DOCTRINE.md</code></a>, <code>MARKETING.md</code> and the site.
@@ -2032,7 +2088,7 @@ from the tool itself.</p>
 </ul>
 <h3 id="api-breaks-in-this-version">API breaks in this version</h3>
 <p>Version 0.1.0 makes no compatibility promise, but the breaks below are
-deliberate and named rather than buried. <a href="UPGRADING.md"><code>UPGRADING.md</code></a> is the
+deliberate and named rather than buried. <a href="/docs/upgrading"><code>UPGRADING.md</code></a> is the
 complete list, including the additive/defaulted changes:</p>
 <ul>
 <li><strong><code>Response</code> no longer accepts an external struct literal.</strong> It gained a
@@ -2056,7 +2112,7 @@ may name only the fields the form shows), and <code>Outcome</code> gained a <cod
 variant (so an exhaustive match needs an arm). <code>Route</code> gained
 <code>request_timeout</code>/<code>max_body_bytes</code>, and the static file <code>ETag</code> is now strong
 so <code>If-Range</code> can match it. All are listed with their migration action in
-<a href="UPGRADING.md"><code>UPGRADING.md</code></a>. The breaks are pre-1.0 and argued here rather
+<a href="/docs/upgrading"><code>UPGRADING.md</code></a>. The breaks are pre-1.0 and argued here rather
 than left for a user to discover from a compiler error.</p>
 <hr>
 <h2 id="rails--iron">Rails → iron</h2>
@@ -2425,14 +2481,14 @@ lifting it would be a different storage engine.</p>
 <p>The plan in <a href="/docs/porting#a-plan-to-a-finished-port"><code>PORTING.md</code></a> is landed
 through Stage 6, and all seven Stage 7 criteria are met. Criterion 1 is the
 per-item doc examples: 926 public declarations and 110 trait methods across
-the library crates, and 1,068 doc tests, 27 <code>ignore</code>d with a stated reason;
+the library crates, and 1,073 doc tests, 27 <code>ignore</code>d with a stated reason;
 the only exceptions are
 macro-generated status constants, module re-exports documented in their module
 files, and <code>#[doc(hidden)]</code> test helpers. Criterion 2 is the PostgreSQL and
 MySQL adapters&#39; four-way contract tests, which need <code>IRON_POSTGRES_URL</code> or
 <code>IRON_MYSQL_URL</code> and are ignored by default. Criterion 3 is the cross-process tests; criteria 4–7 are
-checked by <a href="FALSIFIERS.md"><code>FALSIFIERS.md</code></a>, <a href="AUDIT.md"><code>AUDIT.md</code></a>, the
-benchmark suite and <a href="UPGRADING.md"><code>UPGRADING.md</code></a>. The remaining feature gaps
+checked by <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>, <a href="/docs/audit"><code>AUDIT.md</code></a>, the
+benchmark suite and <a href="/docs/upgrading"><code>UPGRADING.md</code></a>. The remaining feature gaps
 are the list above, not undecided cards.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

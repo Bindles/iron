@@ -44,7 +44,7 @@ impl Controller for PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 1,834 passing — 766 tests and 1,068 doc examples, across the framework, derive, CLI, demo app, prover and every public library item.
+- **Tests:** 1,841 passing — 768 tests and 1,073 doc examples, across the framework, derive, CLI, demo app, prover and every public library item.
 - **License:** MIT.
 
 ---
@@ -219,7 +219,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 1,834 passing (766 tests + 1,068 doc examples)
+cargo test  --workspace                       # 1,841 passing (768 tests + 1,073 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -234,6 +234,23 @@ It runs unchanged on SQLite, because storage is behind the `Adapter` trait:
 IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog migrate
 IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog
 ```
+
+### SQL drivers are optional features
+
+The three SQL adapters are default-on Cargo features on the `iron` crate:
+`sqlite`, `postgres` and `mysql`. A build that uses only the in-memory or
+JSON-file adapter can leave all three out:
+
+```toml
+[dependencies]
+iron = { path = "../iron", default-features = false }
+```
+
+`Database::sqlite`, `Database::postgres`, `Database::mysql` and their modules
+exist only when the matching feature is on. A build without `sqlite` that is
+configured with `IRON_DATABASE=sqlite:...` (or `Config::with_sqlite_database`)
+fails at startup with an error naming the feature; it never falls back to a
+different adapter. The demo app uses `sqlite` for its end-to-end test.
 
 ### Generate an application
 
@@ -606,9 +623,11 @@ examples/
   blog/                 the demo application and its end-to-end tests
 ```
 
-Dependencies are deliberately few: axum, tokio, serde/serde_json, rusqlite,
-tokio-postgres, mysql_async, async-trait, percent-encoding, uuid, futures-util, and the two codecs (flate2,
-brotli) static compression names. `iron-cable` adds tokio-tungstenite because
+Dependencies are deliberately few: axum, tokio, serde/serde_json, async-trait,
+percent-encoding, uuid, futures-util, and the two codecs (flate2, brotli)
+static compression names. The SQL drivers — rusqlite, tokio-postgres and
+mysql_async — are default-on optional features, so a memory/file build does not
+link them. `iron-cable` adds tokio-tungstenite because
 ActionCable is WebSockets; `iron-mail` adds rustls, tokio-rustls and
 webpki-roots because STARTTLS and implicit TLS need a TLS stack. There is no
 date library, no template parser dependency and no ORM crate.
@@ -632,6 +651,38 @@ async fn main() -> Result<()> {
 `build_router` translates the route table into axum routes; `run` serves until
 Ctrl-C. In production, templates are parsed eagerly at boot so a typo fails
 before the first request.
+
+### Embedding across generations
+
+`Application::with_config` is the one-shot path. A host that rebuilds
+application code in the same process can own the infrastructure once and make a
+fresh `Application` for each generation:
+
+```rust
+let mut services = AppServices::new(Config::from_env("blog"))?;
+services.migrations.extend(host_migrations());
+
+// Once per rebuild, against code compiled into the generation.
+let mut app = Application::from_services(services.clone());
+routes::draw(&mut app);
+app.add_migrations(generation_migrations());
+app.migrate().await?;
+let router = app.build_router();
+```
+
+The database, view engine, session store, configuration and host-owned
+migrations survive; routes, controllers and generation migrations are replaced.
+`Application::services` returns only the host-owned migrations: a migration
+registered by a generation holds function pointers into that generation's code,
+so it must not outlive it.
+
+This is the library seam for an external dev host, not a built-in hot-reloader.
+A host that loads a new copy of iron's dynamic library should compare
+`ABI_FINGERPRINT` first — it covers the crate version, the enabled SQL drivers
+and the compiler that built each copy. A mismatch means the two copies disagree
+about layout or behaviour and the worker must not be called. Changing iron's
+source or manifest still requires a host restart; the fingerprint is the last
+check before a load, not a substitute for rebuilding the host.
 
 ---
 
@@ -1704,9 +1755,9 @@ cargo test -p iron-cable
 cargo test -p iron-storage
 ```
 
-766 tests, plus 1,068 doc examples: 1,834 passing in the default gate. The tests include:
+768 tests, plus 1,073 doc examples: 1,841 passing in the default gate. The tests include:
 
-- **491 unit tests** across params, routing (including shallow nesting,
+- **493 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -2048,7 +2099,7 @@ lifting it would be a different storage engine.
 The plan in [`PORTING.md`](PORTING.md#a-plan-to-a-finished-port) is landed
 through Stage 6, and all seven Stage 7 criteria are met. Criterion 1 is the
 per-item doc examples: 926 public declarations and 110 trait methods across
-the library crates, and 1,068 doc tests, 27 `ignore`d with a stated reason;
+the library crates, and 1,073 doc tests, 27 `ignore`d with a stated reason;
 the only exceptions are
 macro-generated status constants, module re-exports documented in their module
 files, and `#[doc(hidden)]` test helpers. Criterion 2 is the PostgreSQL and

@@ -340,7 +340,8 @@ impl Config {
         self
     }
 
-    /// Use a SQLite database; see [`crate::orm::sqlite`].
+    /// Use a SQLite database; this requires the `sqlite` feature (default on),
+    /// and a build without it rejects the configuration at startup.
     ///
     /// # Examples
     ///
