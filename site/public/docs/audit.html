@@ -435,7 +435,9 @@ gaps.</p>
 <p>The review of the embedding work found three real ownership and evidence
 gaps, all closed. <code>Application::services</code> no longer infers host ownership from
 a leading count: host migrations are a separate vector, so a generation&#39;s
-function pointers cannot escape. <code>build.rs</code> refuses an unverifiable compiler
+function pointers cannot escape; <code>AppServices</code> now lives in its own
+<code>app_services.rs</code> module instead of growing the application container.
+<code>build.rs</code> refuses an unverifiable compiler
 instead of falling back to an unknown value. The ABI fingerprint now hashes a
 sorted feature set emitted automatically from Cargo, rather than a second
 hand-maintained driver-bit list.</p>

@@ -92,6 +92,7 @@ const fn fnv(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
+mod app_services;
 /// The application container: configuration, database, views and routes.
 ///
 /// ```

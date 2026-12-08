@@ -470,7 +470,7 @@ and restarts itself when those change; the ABI value is the last check before
 a load, not a substitute for rebuilding the host.
 
 Files: `crates/iron/Cargo.toml`, `crates/iron/build.rs`,
-`crates/iron/src/application.rs`, `crates/iron/src/lib.rs`,
+`crates/iron/src/app_services.rs`, `crates/iron/src/application.rs`, `crates/iron/src/lib.rs`,
 `crates/iron/src/orm/{database,mod}.rs`, `crates/iron/src/prelude.rs`, and the
 network adapter tests' feature gates.
 
