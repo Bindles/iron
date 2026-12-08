@@ -12,7 +12,16 @@ const baseOrigin = base.origin;
 const extraStarts =
   process.argv.length > 2
     ? process.argv.slice(3)
-    : ["/docs/readme", "/docs/doctrine", "/docs/porting", "/docs/license"];
+    : [
+        "/docs/readme",
+        "/docs/doctrine",
+        "/docs/porting",
+        "/docs/falsifiers",
+        "/docs/audit",
+        "/docs/upgrading",
+        "/docs/blog",
+        "/docs/license",
+      ];
 
 const pages = new Set();
 const queue = [new URL("/", base).href];
@@ -28,6 +37,7 @@ const clean = (value) => value.replaceAll("&amp;", "&");
 const isHtmlPage = (url) =>
   url.origin === baseOrigin &&
   (url.pathname === "/" ||
+    url.pathname.startsWith("/docs/") ||
     url.pathname.endsWith("/") ||
     url.pathname.endsWith(".html"));
 
