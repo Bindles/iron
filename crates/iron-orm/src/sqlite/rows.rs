@@ -177,6 +177,9 @@ pub(super) fn update_where_sync(
     query: &Query,
     changes: JsonMap<String, Json>,
 ) -> Result<u64> {
+    if changes.is_empty() {
+        return Ok(0);
+    }
     let schema = schema_sync(conn, table)?
         .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
 

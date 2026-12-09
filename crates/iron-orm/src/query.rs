@@ -643,7 +643,7 @@ impl<M: Model> QueryBuilder<M> {
     /// # }
     /// ```
     pub async fn find_each(
-        mut self,
+        self,
         batch: u32,
         mut visit: impl FnMut(&M) -> Result<()>,
     ) -> Result<()> {
@@ -653,25 +653,23 @@ impl<M: Model> QueryBuilder<M> {
             ));
         }
         let batch_size = batch as usize;
-        self.query.orders = vec![Order {
-            column: "id".to_string(),
-            direction: Direction::Asc,
-        }];
-        self.query.offset = None;
-
+        let base = self.query;
         let mut last = 0i64;
         loop {
-            self.query
-                .wheres
-                .push(Where::new("id", WhereOp::Gt, Json::from(last)));
+            let mut page = base.clone();
+            page.orders = vec![Order {
+                column: "id".to_string(),
+                direction: Direction::Asc,
+            }];
+            // A cursor that is ANDed with the rest, not a `wheres` entry: an
+            // `or()` group would bypass a base clause and return old ids again.
+            page.and_or_groups
+                .push(vec![Where::new("id", WhereOp::Gt, Json::from(last))]);
             // One extra row says whether another page exists without a second
             // count query, so an exact multiple costs no empty round trip.
-            self.query.limit = Some(batch.saturating_add(1));
-            let rows = self
-                .db
-                .adapter()
-                .select(&M::table_name(), &self.query)
-                .await?;
+            page.limit = Some(batch.saturating_add(1));
+            page.offset = None;
+            let rows = self.db.adapter().select(&M::table_name(), &page).await?;
             let has_more = rows.len() > batch_size;
             for row in rows.into_iter().take(batch_size) {
                 let model = M::from_row(Json::Object(row))?;
@@ -1196,6 +1194,20 @@ impl<M: Model> QueryBuilder<M> {
             return Err(Error::database(
                 "update_all does not accept a joined query: update the rows a read selects",
             ));
+        }
+        if changes.is_empty() {
+            return Ok(0);
+        }
+        // The model knows its columns; the adapters do not agree on what an
+        // unknown one does, and SQLite would reject it only after the write
+        // has started. Check once, before the backend sees the change set.
+        for column in changes.keys() {
+            if column != "id" && !M::COLUMNS.contains(&column.as_str()) {
+                return Err(Error::database(format!(
+                    "unknown column `{column}` on `{}`",
+                    M::table_name()
+                )));
+            }
         }
         // `all` consumes the builder, so keep the handle before taking
         // anything from the builder that is being moved.

@@ -632,6 +632,24 @@ async fn exercise(adapter: &dyn Adapter) -> Vec<String> {
     lines
 }
 
+#[test]
+fn an_and_or_group_renders_as_or_inside_parentheses() {
+    let query = Query {
+        wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
+        and_or_groups: vec![vec![
+            Where::new("title", WhereOp::Like, json!("%rust%")),
+            Where::new("body", WhereOp::Like, json!("%rust%")),
+        ]],
+        ..Query::new()
+    };
+    let (sql, values) = super::sql::query_where_clause(&query, None).unwrap();
+    assert_eq!(
+        sql,
+        " WHERE (\"published\" = ?) AND (iron_like(\"title\", ?) OR iron_like(\"body\", ?))"
+    );
+    assert_eq!(values.len(), 3);
+}
+
 #[tokio::test]
 async fn and_or_groups_are_anded_with_the_base_filter() {
     async fn titles(adapter: &dyn Adapter, query: &Query) -> Vec<String> {
@@ -648,11 +666,19 @@ async fn and_or_groups_are_anded_with_the_base_filter() {
     let memory = MemoryAdapter::new();
     for adapter in [&sqlite as &dyn Adapter, &memory] {
         adapter.ensure_table(&schema()).await.unwrap();
-        for (title, published) in [("Rust", true), ("Rails", false), ("Both", true)] {
+        for (title, body, published) in [
+            ("Rust", "systems", true),
+            ("Rails", "rust", true),
+            ("Draft", "rust", false),
+        ] {
             adapter
                 .insert(
                     "posts",
-                    row(&[("title", json!(title)), ("published", json!(published))]),
+                    row(&[
+                        ("title", json!(title)),
+                        ("body", json!(body)),
+                        ("published", json!(published)),
+                    ]),
                 )
                 .await
                 .unwrap();
@@ -661,19 +687,23 @@ async fn and_or_groups_are_anded_with_the_base_filter() {
 
     let search = Query {
         wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
-        and_or_groups: vec![vec![Where::new("title", WhereOp::Like, json!("%s%"))]],
+        and_or_groups: vec![vec![
+            Where::new("title", WhereOp::Like, json!("%rust%")),
+            Where::new("body", WhereOp::Like, json!("%rust%")),
+        ]],
         orders: vec![Order {
             column: "id".to_string(),
             direction: Direction::Asc,
         }],
         ..Query::new()
     };
-    // Rails matches the search but is unpublished. A `base OR search`
-    // implementation would return it here.
+    // Rust matches by title, Rails by body, Draft by body but is unpublished.
+    // An AND inside the group would lose Rust and Rails; a base OR would keep
+    // Draft.
     assert_eq!(
         titles(&sqlite, &search).await,
-        vec!["Rust".to_string()],
-        "the base filter must exclude an unpublished match"
+        vec!["Rust".to_string(), "Rails".to_string()],
+        "columns are ORed, and the group is still ANDed with the base filter"
     );
     assert_eq!(
         titles(&memory, &search).await,
@@ -692,6 +722,10 @@ async fn and_or_groups_are_anded_with_the_base_filter() {
         ..Query::new()
     };
     assert_eq!(titles(&sqlite, &two_groups).await, vec!["Rust".to_string()]);
+    assert_eq!(
+        titles(&memory, &two_groups).await,
+        titles(&sqlite, &two_groups).await
+    );
     assert_eq!(
         titles(&memory, &two_groups).await,
         titles(&sqlite, &two_groups).await

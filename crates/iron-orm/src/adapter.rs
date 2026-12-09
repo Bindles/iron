@@ -659,14 +659,21 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// The default reads the matching ids and updates each row, which is
     /// correct on every adapter. A SQL adapter overrides it with one
     /// statement; `QueryBuilder::update_all` uses the bulk path only when the
-    /// query has no limit and no offset.
+    /// query has no limit and no offset. The adapter method itself is defined
+    /// as "every match", so it ignores paging on every backend.
     async fn update_where(
         &self,
         table: &str,
         query: &Query,
         changes: JsonMap<String, Json>,
     ) -> Result<u64> {
-        let rows = self.select(table, query).await?;
+        if changes.is_empty() {
+            return Ok(0);
+        }
+        let mut query = query.clone();
+        query.limit = None;
+        query.offset = None;
+        let rows = self.select(table, &query).await?;
         let mut updated = 0;
         for row in rows {
             if let Some(id) = row.get("id").and_then(Json::as_i64) {
@@ -1095,7 +1102,14 @@ pub fn query_matches(row: &JsonMap<String, Json>, query: &Query) -> bool {
     base && query
         .and_or_groups
         .iter()
-        .all(|group| row_matches(row, group))
+        .all(|group| row_matches_any(row, group))
+}
+
+/// Test whether a row satisfies at least one clause.
+fn row_matches_any(row: &JsonMap<String, Json>, wheres: &[Where]) -> bool {
+    wheres
+        .iter()
+        .any(|clause| row_matches(row, std::slice::from_ref(clause)))
 }
 
 /// Test whether a row satisfies every clause.

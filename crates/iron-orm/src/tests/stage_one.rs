@@ -302,6 +302,60 @@ async fn exercise(db: &Database) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn find_each_makes_progress_through_an_or_query() {
+    let db = Database::memory();
+    for i in 0..5 {
+        StagePost {
+            id: None,
+            title: format!("post {i}"),
+            views: i,
+            published: false,
+        }
+        .save(&db)
+        .await
+        .unwrap();
+    }
+
+    let mut seen = Vec::new();
+    let walked = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        StagePost::query(&db)
+            .where_eq("views", 0)
+            .or(StagePost::query(&db).where_eq("published", false))
+            .unwrap()
+            .find_each(2, |post| {
+                seen.push(post.id.unwrap());
+                Ok(())
+            })
+            .await
+    })
+    .await
+    .expect("a query with or() must still make progress");
+    walked.unwrap();
+    assert_eq!(seen.len(), 5);
+}
+
+#[tokio::test]
+async fn update_all_rejects_an_unknown_column_and_an_empty_change_set() {
+    let db = Database::memory();
+    StagePost {
+        id: None,
+        title: "one".to_string(),
+        views: 0,
+        published: false,
+    }
+    .save(&db)
+    .await
+    .unwrap();
+
+    let unknown = json!({"nope": 1}).as_object().unwrap().clone();
+    let error = StagePost::query(&db).update_all(unknown).await.unwrap_err();
+    assert!(error.message().contains("nope"), "{}", error.message());
+
+    let empty = serde_json::Map::new();
+    assert_eq!(StagePost::query(&db).update_all(empty).await.unwrap(), 0);
+}
+
+#[tokio::test]
 async fn find_each_pages_by_id_and_ignores_the_query_order() {
     let db = Database::memory();
     for i in 0..1_001 {

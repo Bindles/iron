@@ -278,6 +278,22 @@ pub(super) fn where_clause(
     Ok(sql)
 }
 
+/// One AND-of-OR group: its clauses are ORed with each other.
+pub(super) fn where_group_clause(
+    group: &[Where],
+    table: Option<&str>,
+    schema: &TableSchema,
+    params: &mut Params,
+) -> Result<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for clause in group {
+        let sql = where_clause(std::slice::from_ref(clause), table, schema, params)?;
+        let clause = sql.strip_prefix(" WHERE ").unwrap_or(&sql);
+        parts.push(clause.to_string());
+    }
+    Ok(parts.join(" OR "))
+}
+
 /// ` WHERE …` for a whole query, including its OR groups.
 ///
 /// The base `wheres` is the first group, so `where(a).or(where(b))` becomes
@@ -311,8 +327,7 @@ pub(super) fn query_where_clause(
     }
 
     for group in &query.and_or_groups {
-        let sql = where_clause(group, table, schema, params)?;
-        let clauses = sql.strip_prefix(" WHERE ").unwrap_or(&sql);
+        let clauses = where_group_clause(group, table, schema, params)?;
         parts.push(if clauses.is_empty() {
             "1 = 1".to_string()
         } else {

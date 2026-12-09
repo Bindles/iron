@@ -237,6 +237,26 @@ pub(super) fn where_clause(
     Ok((sql, values))
 }
 
+/// One AND-of-OR group: its clauses are ORed with each other.
+///
+/// `where_clause` ANDs its input, which is right for `wheres` and wrong for a
+/// search group. Rendering each clause alone and joining with `OR` keeps the
+/// bind order the same as the text.
+pub(super) fn where_group_clause(
+    group: &[Where],
+    table: Option<&str>,
+) -> Result<(String, Vec<SqlValue>)> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut values: Vec<SqlValue> = Vec::new();
+    for clause in group {
+        let (sql, mut clause_values) = where_clause(std::slice::from_ref(clause), table)?;
+        let clause = sql.strip_prefix(" WHERE ").unwrap_or(&sql);
+        parts.push(clause.to_string());
+        values.append(&mut clause_values);
+    }
+    Ok((parts.join(" OR "), values))
+}
+
 /// ` WHERE …` for a whole query, including its OR groups.
 ///
 /// The base `wheres` is the first group, so `where(a).or(where(b))` becomes
@@ -271,8 +291,7 @@ pub(super) fn query_where_clause(
     }
 
     for group in &query.and_or_groups {
-        let (sql, mut group_values) = where_clause(group, table)?;
-        let clauses = sql.strip_prefix(" WHERE ").unwrap_or(&sql);
+        let (clauses, mut group_values) = where_group_clause(group, table)?;
         parts.push(if clauses.is_empty() {
             "1 = 1".to_string()
         } else {

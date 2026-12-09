@@ -13,7 +13,9 @@ iron-derive = { path = "../iron-derive" }
 serde.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
-tokio.workspace = true
+# The transaction mutex needs `sync`; the SQLite worker needs `spawn_blocking`,
+# which is `rt`. The crate is not a server, so it does not pull in the rest.
+tokio = { workspace = true, features = ["rt", "sync"] }
 # `Transaction::rollback_on_panic` catches an unwind through a future. The
 # trait must be in scope, and the standard library has no equivalent.
 futures-util = "0.3"

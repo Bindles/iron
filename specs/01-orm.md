@@ -340,8 +340,8 @@ table calls nothing; the query count is `ceil(rows / batch)`.
 `crates/iron-orm/src/tests/associations.rs`.
 
 **API:** `Database::preload_has_one::<Child>(foreign_key, &parent_ids) ->
-Result<HashMap<i64, Child>>`, keyed by the parent id. One query. A parent with
-no child is absent.
+Result<BTreeMap<i64, Child>>`, keyed by the parent id and ordered like
+`preload`'s map. One query. A parent with no child is absent.
 
 **Tests:** a counting adapter proves one query for three parents; duplicate
 foreign keys keep the first, as `has_one` does; a stale id is absent; no ids
