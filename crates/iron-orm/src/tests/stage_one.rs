@@ -10,7 +10,7 @@ use serde_json::json;
 
 use crate::adapter::ColumnType;
 use crate::migrations::{Migration, Migrator, Schema};
-use crate::testing::{Comment, Reply, Tag, Tagging};
+use crate::testing::{Comment, CountingAdapter, Reply, Tag, Tagging};
 use crate::{Database, Model, Where, WhereOp};
 use iron_foundation::error::{Error, Result};
 
@@ -299,6 +299,49 @@ async fn exercise(db: &Database) -> Vec<String> {
     lines.push(format!("nested {paired:?} {}", nested[&rails_id].len()));
 
     lines
+}
+
+#[tokio::test]
+async fn update_all_uses_one_bulk_call_until_the_query_is_paged() {
+    let counting = std::sync::Arc::new(CountingAdapter::new());
+    let db = Database::with_adapter(counting.clone());
+    for title in ["a", "b"] {
+        StagePost {
+            id: None,
+            title: title.to_string(),
+            views: 0,
+            published: false,
+        }
+        .save(&db)
+        .await
+        .unwrap();
+    }
+
+    let mut changes = serde_json::Map::new();
+    changes.insert("published".to_string(), json!(true));
+    assert_eq!(
+        StagePost::query(&db)
+            .where_eq("published", false)
+            .update_all(changes.clone())
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(counting.update_wheres(), 1, "one bulk call");
+    assert_eq!(counting.updates(), 0, "no per-row update");
+
+    // A limited update still touches only the rows it selects, so it must use
+    // the row loop even though a bulk statement would be faster.
+    assert_eq!(
+        StagePost::query(&db)
+            .limit(1)
+            .update_all(changes)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(counting.update_wheres(), 1, "no bulk call with a limit");
+    assert_eq!(counting.updates(), 1, "one row update");
 }
 
 #[tokio::test]

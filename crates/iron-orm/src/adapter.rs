@@ -649,6 +649,29 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>>;
 
+    /// Update every row a query matches, returning how many changed.
+    ///
+    /// The default reads the matching ids and updates each row, which is
+    /// correct on every adapter. A SQL adapter overrides it with one
+    /// statement; `QueryBuilder::update_all` uses the bulk path only when the
+    /// query has no limit and no offset.
+    async fn update_where(
+        &self,
+        table: &str,
+        query: &Query,
+        changes: JsonMap<String, Json>,
+    ) -> Result<u64> {
+        let rows = self.select(table, query).await?;
+        let mut updated = 0;
+        for row in rows {
+            if let Some(id) = row.get("id").and_then(Json::as_i64) {
+                self.update(table, id, changes.clone()).await?;
+                updated += 1;
+            }
+        }
+        Ok(updated)
+    }
+
     /// Delete one row. `false` when it did not exist.
     ///
     /// ```

@@ -1103,6 +1103,15 @@ impl<M: Model> QueryBuilder<M> {
         // anything from the builder that is being moved.
         let db = self.db.clone();
         let _writing = db.writing().await;
+        // One statement when the query has no paging. With a limit or an
+        // offset the matched set is still correct only in the row loop, so
+        // the bulk path must not run.
+        if self.query.limit.is_none() && self.query.offset.is_none() {
+            return db
+                .adapter()
+                .update_where(&M::table_name(), &self.query, changes)
+                .await;
+        }
         let rows = self.all().await?;
         let mut updated = 0;
         for row in rows {

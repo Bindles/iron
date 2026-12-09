@@ -171,6 +171,49 @@ pub(super) fn update_sync(
         .ok_or_else(|| Error::database(format!("row {id} disappeared during the update")))
 }
 
+pub(super) fn update_where_sync(
+    conn: &Connection,
+    table: &str,
+    query: &Query,
+    changes: JsonMap<String, Json>,
+) -> Result<u64> {
+    let schema = schema_sync(conn, table)?
+        .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
+
+    let mut assignments: Vec<String> = Vec::new();
+    let mut values: Vec<SqlValue> = Vec::new();
+    let mut stored = JsonMap::new();
+    for (name, value) in &changes {
+        if name == "id" {
+            continue;
+        }
+        let column = schema
+            .column(name)
+            .ok_or_else(|| Error::database(format!("unknown column `{name}` on `{table}`")))?;
+        let coerced = column.kind.coerce(value.clone())?;
+        stored.insert(name.clone(), coerced.clone());
+        assignments.push(format!("{} = ?", quote_ident(name)));
+        values.push(bind(&coerced));
+    }
+    enforce_limits(&schema, &stored)?;
+    if assignments.is_empty() {
+        return Ok(0);
+    }
+
+    let (wheres, mut where_values) = query_where_clause(query, None)?;
+    values.append(&mut where_values);
+    let sql = format!(
+        "UPDATE {} SET {}{}",
+        quote_ident(table),
+        assignments.join(", "),
+        wheres
+    );
+    let updated = conn
+        .execute(&sql, params_from_iter(values))
+        .map_err(sqlite_error)?;
+    Ok(updated as u64)
+}
+
 pub(super) fn select_sync(
     conn: &Connection,
     table: &str,

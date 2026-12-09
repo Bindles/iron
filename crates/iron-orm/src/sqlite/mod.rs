@@ -77,7 +77,7 @@ mod sql;
 
 use rows::{
     count_sync, delete_where_sync, find_sync, insert_sync, restore_rows_sync, select_sync,
-    update_sync,
+    update_sync, update_where_sync,
 };
 use schema::{create_index_sync, ensure_table_sync, indexes_sync, schema_sync};
 use sql::{quote_ident, register_like_function, sqlite_error};
@@ -213,6 +213,18 @@ impl Adapter for SqliteAdapter {
     ) -> Result<JsonMap<String, Json>> {
         let table = table.to_string();
         self.with(move |conn| update_sync(conn, &table, id, changes))
+            .await
+    }
+
+    async fn update_where(
+        &self,
+        table: &str,
+        query: &Query,
+        changes: JsonMap<String, Json>,
+    ) -> Result<u64> {
+        let table = table.to_string();
+        let query = query.clone();
+        self.with(move |conn| update_where_sync(conn, &table, &query, changes))
             .await
     }
 
