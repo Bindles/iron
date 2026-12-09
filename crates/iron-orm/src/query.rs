@@ -618,6 +618,75 @@ impl<M: Model> QueryBuilder<M> {
             .collect()
     }
 
+    /// Walk every matching row in id order, one batch at a time.
+    ///
+    /// The query's own order, limit and offset are ignored: the walk needs a
+    /// stable key, so it orders by `id` and pages with `id > last`. A batch of
+    /// zero is an error. The callback can stop the walk by returning an error.
+    ///
+    /// ```
+    /// # use iron_orm::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron_orm::Model)]
+    /// # #[model(crate = "iron_orm")]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut seen = 0;
+    /// Post::query(&db)
+    ///     .find_each(500, |_post| {
+    ///         seen += 1;
+    ///         Ok(())
+    ///     })
+    ///     .await?;
+    /// # assert_eq!(seen, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn find_each(
+        mut self,
+        batch: u32,
+        mut visit: impl FnMut(&M) -> Result<()>,
+    ) -> Result<()> {
+        if batch == 0 {
+            return Err(Error::database(
+                "find_each needs a batch size of at least 1",
+            ));
+        }
+        let batch_size = batch as usize;
+        self.query.orders = vec![Order {
+            column: "id".to_string(),
+            direction: Direction::Asc,
+        }];
+        self.query.offset = None;
+
+        let mut last = 0i64;
+        loop {
+            self.query
+                .wheres
+                .push(Where::new("id", WhereOp::Gt, Json::from(last)));
+            // One extra row says whether another page exists without a second
+            // count query, so an exact multiple costs no empty round trip.
+            self.query.limit = Some(batch.saturating_add(1));
+            let rows = self
+                .db
+                .adapter()
+                .select(&M::table_name(), &self.query)
+                .await?;
+            let has_more = rows.len() > batch_size;
+            for row in rows.into_iter().take(batch_size) {
+                let model = M::from_row(Json::Object(row))?;
+                last = model
+                    .id()
+                    .ok_or_else(|| Error::database("find_each got a row without a primary key"))?;
+                visit(&model)?;
+            }
+            if !has_more {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// The first row, or `None`.
     ///
     /// ```

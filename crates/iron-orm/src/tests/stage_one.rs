@@ -302,6 +302,53 @@ async fn exercise(db: &Database) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn find_each_pages_by_id_and_ignores_the_query_order() {
+    let db = Database::memory();
+    for i in 0..1_001 {
+        StagePost {
+            id: None,
+            title: format!("post {i}"),
+            views: i,
+            published: i % 2 == 0,
+        }
+        .save(&db)
+        .await
+        .unwrap();
+    }
+
+    let mut seen = Vec::new();
+    StagePost::query(&db)
+        .order_desc("views")
+        .find_each(500, |post| {
+            seen.push(post.id.unwrap());
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(seen.len(), 1_001);
+    assert!(
+        seen.windows(2).all(|pair| pair[0] < pair[1]),
+        "the walk is in id order whatever order the query asked for"
+    );
+
+    // A filter is honoured, and a zero batch is refused before any query.
+    let mut published = 0;
+    StagePost::query(&db)
+        .where_eq("published", true)
+        .find_each(100, |_post| {
+            published += 1;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(published, 501);
+    assert!(StagePost::query(&db)
+        .find_each(0, |_post| Ok(()))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
 async fn where_any_ands_with_the_existing_filter() {
     let db = Database::memory();
     for (title, views) in [("rust", 1), ("rust", 2), ("rails", 3)] {
