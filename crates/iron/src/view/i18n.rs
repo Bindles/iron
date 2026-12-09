@@ -352,6 +352,49 @@ impl Translations {
         })
     }
 
+    /// Load every `<locale>.json` file in a directory.
+    ///
+    /// Files are read in name order, so two runs load the same way, and the
+    /// file stem is the locale (`pl.json` is `pl`). A missing directory or a
+    /// bad file is an error. The count is the number of files read.
+    ///
+    /// ```no_run
+    /// # use iron::view::i18n::Translations;
+    /// let mut translations = Translations::new("en");
+    /// let loaded = translations.load_dir("config/locales")?;
+    /// println!("loaded {loaded} locale files");
+    /// # Ok::<(), iron::Error>(())
+    /// ```
+    pub fn load_dir(&mut self, directory: impl AsRef<Path>) -> Result<usize> {
+        let directory = directory.as_ref();
+        let entries = std::fs::read_dir(directory).map_err(|error| {
+            Error::template(format!(
+                "could not read locale directory {}: {error}",
+                directory.display()
+            ))
+        })?;
+        let mut paths: Vec<std::path::PathBuf> = entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .collect();
+        paths.sort();
+        let count = paths.len();
+        for path in paths {
+            let locale = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .ok_or_else(|| {
+                    Error::template(format!("locale file {} has no name", path.display()))
+                })?;
+            self.load_file(locale, &path)?;
+        }
+        Ok(count)
+    }
+
     /// Load a locale's JSON tree from a string.
     ///
     /// Loading the same locale twice merges the trees, so an application

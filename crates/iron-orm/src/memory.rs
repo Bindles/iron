@@ -512,6 +512,28 @@ impl Adapter for MemoryAdapter {
         Ok(())
     }
 
+    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
+        let mut store = self.lock();
+        let stored = store.get_mut(table).ok_or_else(|| {
+            Error::database(format!(
+                "cannot drop index `{name}`: `{table}` does not exist"
+            ))
+        })?;
+        match stored
+            .indexes
+            .iter()
+            .position(|existing| existing.name == name)
+        {
+            Some(position) => {
+                stored.indexes.remove(position);
+                Ok(())
+            }
+            None => Err(Error::database(format!(
+                "cannot drop index `{name}`: it does not exist on `{table}`"
+            ))),
+        }
+    }
+
     async fn indexes(&self, table: &str) -> Result<Vec<Index>> {
         Ok(self
             .lock()

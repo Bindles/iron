@@ -222,6 +222,11 @@ impl Adapter for FileAdapter {
         self.flush()
     }
 
+    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
+        self.inner.drop_index(table, name).await?;
+        self.flush()
+    }
+
     async fn indexes(&self, table: &str) -> Result<Vec<Index>> {
         self.inner.indexes(table).await
     }

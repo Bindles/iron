@@ -80,7 +80,7 @@ mod rows;
 mod schema;
 mod sql;
 
-use schema::{create_index, ensure_table, indexes, schema_of, tables};
+use schema::{create_index, drop_index, ensure_table, indexes, schema_of, tables};
 
 /// An [`Adapter`] backed by MySQL or MariaDB.
 ///
@@ -252,6 +252,11 @@ impl Adapter for MysqlAdapter {
     async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
         let mut conn = self.conn.lock().await;
         create_index(&mut conn, table, index).await
+    }
+
+    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
+        let mut conn = self.conn.lock().await;
+        drop_index(&mut conn, table, name).await
     }
 
     async fn indexes(&self, table: &str) -> Result<Vec<Index>> {

@@ -224,6 +224,13 @@ pub enum SchemaOp {
         /// The index to create.
         index: Index,
     },
+    /// Remove an index by name.
+    RemoveIndex {
+        /// The table the index belongs to.
+        table: String,
+        /// The index to drop.
+        name: String,
+    },
 }
 
 /// Collects the operations a migration wants.
@@ -498,6 +505,48 @@ impl Schema {
         unique: bool,
     ) -> &mut Schema {
         self.push_index(table, name.to_string(), columns, unique)
+    }
+
+    /// `remove_index :posts, [:title]`
+    ///
+    /// The inverse of [`Schema::add_index`]: it drops the index that call
+    /// created, by the same generated name. A missing index is an error that
+    /// names it.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron_orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.remove_index("posts", &["title", "body"]);
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
+    pub fn remove_index(&mut self, table: &str, columns: &[&str]) -> &mut Schema {
+        let name = index_name(table, columns);
+        self.remove_named_index(table, &name)
+    }
+
+    /// Remove an index with a caller-chosen name.
+    ///
+    /// Use this for an index that [`Schema::add_named_index`] created: its
+    /// name is not the generated one that [`Schema::remove_index`] derives.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use iron_orm::Schema;
+    ///
+    /// let mut schema = Schema::new();
+    /// schema.remove_named_index("posts", "index_posts_on_title");
+    /// assert_eq!(schema.operations().len(), 1);
+    /// ```
+    pub fn remove_named_index(&mut self, table: &str, name: &str) -> &mut Schema {
+        self.operations.push(SchemaOp::RemoveIndex {
+            table: table.to_string(),
+            name: name.to_string(),
+        });
+        self
     }
 
     fn push_index(
@@ -1296,6 +1345,7 @@ async fn apply(db: &Database, operation: &SchemaOp) -> Result<()> {
             limit,
         } => change_column(db, table, column, *kind, *limit).await,
         SchemaOp::AddIndex { table, index } => db.adapter().create_index(table, index).await,
+        SchemaOp::RemoveIndex { table, name } => db.adapter().drop_index(table, name).await,
     }
 }
 
@@ -2076,6 +2126,119 @@ mod tests {
         assert_eq!(schema.column("title").unwrap().kind, ColumnType::Text);
         let rows = db.adapter().select("posts", &Query::new()).await.unwrap();
         assert_eq!(rows[0].get("title"), Some(&Json::from("first")));
+    }
+
+    #[tokio::test]
+    async fn remove_index_drops_it_on_memory_and_sqlite() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000101",
+                "create_posts",
+                create_posts_and_comments,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000102",
+                "add_title_index",
+                |schema| {
+                    schema.add_index("posts", &["title"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            assert_eq!(db.adapter().indexes("posts").await.unwrap().len(), 1);
+
+            Migrator::new(vec![Migration::new(
+                "20261203000103",
+                "remove_title_index",
+                |schema| {
+                    schema.remove_index("posts", &["title"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn removing_a_missing_index_names_it() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000111",
+                "create_posts",
+                create_posts_and_comments,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+
+            let error = Migrator::new(vec![Migration::new(
+                "20261203000112",
+                "remove_missing_index",
+                |schema| {
+                    schema.remove_index("posts", &["body"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap_err();
+            assert!(
+                error.message().contains("index_posts_on_body"),
+                "{}",
+                error.message()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_removed_unique_index_stops_rejecting_duplicates() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000121",
+                "create_posts",
+                create_posts_and_comments,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000122",
+                "unique_title",
+                |schema| {
+                    schema.add_unique_index("posts", &["title"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+
+            let row = || {
+                let mut row = JsonMap::new();
+                row.insert("title".to_string(), Json::from("same"));
+                row.insert("created_at".to_string(), Json::from("2026-12-09"));
+                row.insert("updated_at".to_string(), Json::from("2026-12-09"));
+                row
+            };
+            db.adapter().insert("posts", row()).await.unwrap();
+            assert!(db.adapter().insert("posts", row()).await.is_err());
+
+            Migrator::new(vec![Migration::new(
+                "20261203000123",
+                "remove_unique_title",
+                |schema| {
+                    schema.remove_index("posts", &["title"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            db.adapter().insert("posts", row()).await.unwrap();
+        }
     }
 
     #[tokio::test]

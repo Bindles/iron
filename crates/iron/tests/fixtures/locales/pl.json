@@ -1,0 +1,13 @@
+{
+  "posts": {
+    "count": {
+      "one": "%{count} post",
+      "few": "%{count} posty",
+      "many": "%{count} postów"
+    }
+  },
+  "nav": {
+    "posts": "Wpisy",
+    "new_post": "Nowy wpis"
+  }
+}

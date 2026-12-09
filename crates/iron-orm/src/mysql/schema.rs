@@ -265,6 +265,32 @@ pub(super) async fn create_index(conn: &mut Conn, table: &str, index: &Index) ->
     .map_err(mysql_error)
 }
 
+/// Drop an index, checking first so the error names the problem rather than
+/// MySQL's message.
+pub(super) async fn drop_index(conn: &mut Conn, table: &str, name: &str) -> Result<()> {
+    if !table_exists(conn, table).await? {
+        return Err(Error::database(format!(
+            "cannot drop index `{name}`: `{table}` does not exist"
+        )));
+    }
+    if !indexes(conn, table)
+        .await?
+        .iter()
+        .any(|index| index.name == name)
+    {
+        return Err(Error::database(format!(
+            "cannot drop index `{name}`: it does not exist on `{table}`"
+        )));
+    }
+    conn.query_drop(format!(
+        "ALTER TABLE {} DROP INDEX {}",
+        quote_ident(table),
+        quote_ident(name)
+    ))
+    .await
+    .map_err(mysql_error)
+}
+
 /// The indexes created with `CREATE INDEX` on a table.
 ///
 /// A primary-key index is left out: it was not declared through `add_index`,

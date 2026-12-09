@@ -76,7 +76,7 @@ mod rows;
 mod schema;
 mod sql;
 
-use schema::{create_index, ensure_table, indexes, schema_of, tables};
+use schema::{create_index, drop_index, ensure_table, indexes, schema_of, tables};
 
 /// An [`Adapter`] backed by PostgreSQL.
 ///
@@ -239,6 +239,10 @@ impl Adapter for PostgresAdapter {
 
     async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
         create_index(&self.client, table, index).await
+    }
+
+    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
+        drop_index(&self.client, table, name).await
     }
 
     async fn indexes(&self, table: &str) -> Result<Vec<Index>> {

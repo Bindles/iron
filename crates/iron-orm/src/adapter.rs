@@ -946,6 +946,16 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
         Err(Error::database("this adapter does not support indexes"))
     }
 
+    /// Drop an index by the name it was created with.
+    ///
+    /// A missing index is an error that names it, so a migration that asks
+    /// for the wrong table does not pass silently. The default is for an
+    /// adapter that cannot drop an index.
+    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
+        let _ = (table, name);
+        Err(Error::database("this adapter does not support indexes"))
+    }
+
     /// The indexes declared on a table, in creation order.
     ///
     /// ```
