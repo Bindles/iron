@@ -198,6 +198,8 @@ impl Application {
     /// assert_eq!(app.name(), "journal");
     /// ```
     pub fn config_mut(&mut self) -> &mut Config {
+        // The router captures a config clone; a change needs a new build.
+        self.compiled_router.take();
         &mut self.config
     }
 
@@ -307,6 +309,8 @@ impl Application {
     /// ```
     pub fn set_database(&mut self, db: Database) -> &mut Self {
         self.db = db;
+        // The router captures a database clone; a change needs a new build.
+        self.compiled_router.take();
         self
     }
 
@@ -1431,6 +1435,17 @@ mod tests {
         let found = app.call(Request::get("/late")).await;
         assert_eq!(found.status, Status::OK);
         assert!(found.body_string().contains("Home"));
+    }
+
+    #[tokio::test]
+    async fn a_config_change_after_a_call_is_seen_by_the_next_call() {
+        // The cached router holds a config clone; `config_mut` must drop it.
+        let mut app = app();
+        assert_eq!(app.call(Request::get("/")).await.status, Status::OK);
+
+        app.config_mut().max_body_bytes = 1;
+        let over = app.call(Request::post("/pages").form("xx")).await;
+        assert_eq!(over.status, Status::PAYLOAD_TOO_LARGE);
     }
 
     #[tokio::test]
