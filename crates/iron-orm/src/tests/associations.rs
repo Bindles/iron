@@ -9,6 +9,35 @@ use crate::testing::{row, seed, Comment, CountingAdapter, Post, Reply, Tag, Tagg
 use crate::{Database, Model, Where, WhereOp};
 
 #[tokio::test]
+async fn preload_has_one_costs_one_query_and_keeps_the_first_child() {
+    let counting = Arc::new(CountingAdapter::new());
+    let db = Database::with_adapter(counting.clone());
+    seed(&db).await;
+
+    let posts = Post::all(&db).await.unwrap();
+    let ids: Vec<i64> = posts.iter().filter_map(|post| post.id).collect();
+    let before = counting.selects();
+    let profiles = db
+        .preload_has_one::<Comment>("post_id", &ids)
+        .await
+        .unwrap();
+    assert_eq!(counting.selects() - before, 1, "one query for every parent");
+    assert_eq!(profiles.len(), 2, "the third post has no child");
+    assert_eq!(profiles[&ids[0]].body, "comment 0");
+    assert_eq!(profiles[&ids[1]].body, "comment 0");
+    assert!(!profiles.contains_key(&ids[2]));
+
+    // No parents means no query, not an empty `IN ()` statement.
+    let before = counting.selects();
+    assert!(db
+        .preload_has_one::<Comment>("post_id", &[])
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(counting.selects(), before);
+}
+
+#[tokio::test]
 async fn preload_groups_children_and_costs_one_query() {
     let counting = Arc::new(CountingAdapter::new());
     let db = Database::with_adapter(counting.clone());
