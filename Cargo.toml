@@ -6,6 +6,7 @@ members = [
     "crates/hotreload-cli",
     "crates/hotreload-axum",
     "crates/iron",
+    "crates/iron-foundation",
     "crates/iron-derive",
     "crates/iron-cli",
     "crates/iron-mail",

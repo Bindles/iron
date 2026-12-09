@@ -154,11 +154,13 @@ pub async fn to_request_with_limit(
 /// assert_eq!(axum_response.headers()["content-length"], "2");
 /// ```
 pub fn to_response(response: Response) -> axum::response::Response {
+    let mut response = response;
+    let stream = response.take_stream();
     let Response {
         status,
         headers,
         body,
-        stream,
+        ..
     } = response;
     let mut builder = axum::http::Response::builder().status(status.code());
     for (name, value) in headers.iter() {
@@ -181,7 +183,7 @@ pub fn to_response(response: Response) -> axum::response::Response {
     {
         builder = builder.header("content-length", body.len().to_string());
     }
-    let body = match stream.and_then(|stream| stream.take()) {
+    let body = match stream {
         Some(stream) => Body::from_stream(futures_util::StreamExt::map(stream, |chunk| {
             chunk
                 .map(axum::body::Bytes::from)

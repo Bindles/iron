@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 /// # Examples
 ///
 /// ```
-/// use iron::http::Method;
+/// use iron_foundation::http::Method;
 ///
 /// let method = Method::Post;
 /// assert_eq!(method.as_str(), "POST");
@@ -49,7 +49,7 @@ impl Method {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Method;
+    /// use iron_foundation::http::Method;
     ///
     /// assert_eq!(Method::ALL.len(), 9);
     /// assert_eq!(Method::ALL[0], Method::Get);
@@ -71,7 +71,7 @@ impl Method {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Method;
+    /// use iron_foundation::http::Method;
     ///
     /// assert_eq!(Method::Get.as_str(), "GET");
     /// assert_eq!(Method::Patch.as_str(), "PATCH");
@@ -95,7 +95,7 @@ impl Method {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Method;
+    /// use iron_foundation::http::Method;
     ///
     /// assert!(Method::Get.is_safe());
     /// assert!(!Method::Post.is_safe());
@@ -112,7 +112,7 @@ impl Method {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Method;
+    /// use iron_foundation::http::Method;
     ///
     /// assert!(Method::Put.is_idempotent());
     /// assert!(!Method::Post.is_idempotent());
@@ -126,7 +126,7 @@ impl Method {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Method;
+    /// use iron_foundation::http::Method;
     ///
     /// assert!(Method::Delete.requires_csrf());
     /// assert!(!Method::Get.requires_csrf());
@@ -140,7 +140,7 @@ impl Method {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Method;
+    /// use iron_foundation::http::Method;
     ///
     /// assert_eq!(Method::parse("patch").unwrap(), Method::Patch);
     /// assert!(Method::parse("brew").is_err());
@@ -179,7 +179,7 @@ impl std::str::FromStr for Method {
 /// # Examples
 ///
 /// ```
-/// use iron::http::Status;
+/// use iron_foundation::http::Status;
 ///
 /// let status = Status::from_u16(404).unwrap();
 /// assert_eq!(status.canonical_reason(), Some("Not Found"));
@@ -194,7 +194,7 @@ macro_rules! statuses {
                 #[doc = concat!(
                     "`", stringify!($name), "` (", stringify!($code), "): ", $reason, ".\n\n",
                     "# Examples\n\n```\n",
-                    "use iron::http::Status;\n",
+                    "use iron_foundation::http::Status;\n",
                     "assert_eq!(Status::", stringify!($name), ".code(), ", stringify!($code), ");\n",
                     "assert_eq!(Status::", stringify!($name), ".canonical_reason(), Some(\"", $reason, "\"));\n",
                     "```"
@@ -207,7 +207,7 @@ macro_rules! statuses {
             /// # Examples
             ///
             /// ```
-            /// use iron::http::Status;
+            /// use iron_foundation::http::Status;
             ///
             /// assert_eq!(Status::OK.canonical_reason(), Some("OK"));
             /// assert_eq!(Status::from_u16(599).unwrap().canonical_reason(), None);
@@ -263,7 +263,7 @@ impl Status {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Status;
+    /// use iron_foundation::http::Status;
     ///
     /// assert_eq!(Status::from_u16(201), Some(Status::CREATED));
     /// assert_eq!(Status::from_u16(42), None);
@@ -281,7 +281,7 @@ impl Status {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Status;
+    /// use iron_foundation::http::Status;
     ///
     /// assert_eq!(Status::NOT_FOUND.code(), 404);
     /// ```
@@ -294,7 +294,7 @@ impl Status {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Status;
+    /// use iron_foundation::http::Status;
     ///
     /// assert!(Status::CONTINUE.is_informational());
     /// assert!(!Status::OK.is_informational());
@@ -307,7 +307,7 @@ impl Status {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Status;
+    /// use iron_foundation::http::Status;
     ///
     /// assert!(Status::OK.is_success());
     /// assert!(!Status::NOT_FOUND.is_success());
@@ -320,7 +320,7 @@ impl Status {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Status;
+    /// use iron_foundation::http::Status;
     ///
     /// assert!(Status::FOUND.is_redirection());
     /// assert!(!Status::OK.is_redirection());
@@ -333,7 +333,7 @@ impl Status {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Status;
+    /// use iron_foundation::http::Status;
     ///
     /// assert!(Status::NOT_FOUND.is_client_error());
     /// assert!(!Status::INTERNAL_SERVER_ERROR.is_client_error());
@@ -346,7 +346,7 @@ impl Status {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Status;
+    /// use iron_foundation::http::Status;
     ///
     /// assert!(Status::BAD_GATEWAY.is_server_error());
     /// assert!(!Status::NOT_FOUND.is_server_error());
@@ -373,7 +373,7 @@ impl fmt::Display for Status {
 /// # Examples
 ///
 /// ```
-/// use iron::http::HeaderMap;
+/// use iron_foundation::http::HeaderMap;
 ///
 /// let mut headers = HeaderMap::new();
 /// headers.insert("Content-Type", "text/html");
@@ -390,7 +390,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let headers = HeaderMap::new();
     /// assert!(headers.is_empty());
@@ -404,7 +404,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.insert("Content-Type", "text/html");
@@ -422,7 +422,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.append("set-cookie", "a=1");
@@ -439,7 +439,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.insert("content-type", "text/html");
@@ -459,7 +459,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.append("accept", "text/html");
@@ -480,7 +480,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.insert("content-type", "text/html");
@@ -496,7 +496,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.insert("x-test", "1");
@@ -514,7 +514,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.insert("B", "2");
@@ -531,7 +531,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.append("set-cookie", "a=1");
@@ -547,7 +547,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// assert!(headers.is_empty());
@@ -563,7 +563,7 @@ impl HeaderMap {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::HeaderMap;
+    /// use iron_foundation::http::HeaderMap;
     ///
     /// let mut headers = HeaderMap::new();
     /// headers.append("cookie", "session=abc; theme=dark");
@@ -613,7 +613,7 @@ impl<'a> IntoIterator for &'a HeaderMap {
 /// # Examples
 ///
 /// ```
-/// use iron::http::{Method, Request};
+/// use iron_foundation::http::{Method, Request};
 ///
 /// let request = Request::new(Method::Get, "/posts?page=2");
 /// assert_eq!(request.path, "/posts");
@@ -645,7 +645,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// let request = Request::new(Method::Get, "posts//1/?page=2");
     /// assert_eq!(request.path, "/posts/1");
@@ -673,7 +673,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// let request = Request::with(Method::Post, "/posts");
     /// assert_eq!(request.method, Method::Post);
@@ -687,7 +687,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// assert_eq!(Request::get("/posts").method, Method::Get);
     /// ```
@@ -700,7 +700,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// assert_eq!(Request::post("/posts").method, Method::Post);
     /// ```
@@ -713,7 +713,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// assert_eq!(Request::put("/posts/1").method, Method::Put);
     /// ```
@@ -726,7 +726,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// assert_eq!(Request::patch("/posts/1").method, Method::Patch);
     /// ```
@@ -739,7 +739,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// assert_eq!(Request::delete("/posts/1").method, Method::Delete);
     /// ```
@@ -752,7 +752,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// assert_eq!(Request::head("/posts").method, Method::Head);
     /// ```
@@ -765,7 +765,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Method, Request};
+    /// use iron_foundation::http::{Method, Request};
     ///
     /// assert_eq!(Request::options("/posts").method, Method::Options);
     /// ```
@@ -781,7 +781,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let request = Request::get("/")
     ///     .header("cookie", "a=1")
@@ -798,7 +798,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let request = Request::post("/posts").body(b"raw bytes".to_vec());
     /// assert_eq!(request.body_string(), "raw bytes");
@@ -813,7 +813,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let request = Request::post("/posts").form("title=Hi&body=There");
     /// assert_eq!(request.content_type(), Some("application/x-www-form-urlencoded"));
@@ -831,7 +831,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let request = Request::post("/posts").json(r#"{"title":"Hi"}"#);
     /// assert_eq!(request.content_type(), Some("application/json"));
@@ -848,7 +848,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let mut request = Request::get("/posts/7");
     /// request.path_params.push(("id".to_string(), "7".to_string()));
@@ -867,7 +867,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let request = Request::get("/")
     ///     .header("content-type", "application/json; charset=utf-8");
@@ -884,7 +884,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// assert!(Request::post("/posts").form("title=Hi").is_form());
     /// // A request with no content type is read as a form too.
@@ -903,7 +903,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// assert!(Request::post("/posts").json("{}").is_json());
     /// assert!(!Request::post("/posts").form("title=Hi").is_json());
@@ -915,13 +915,13 @@ impl Request {
     /// Whether the body is a `multipart/form-data` submission.
     ///
     /// This is the content type a form with a file input sends. Its parts are
-    /// read with [`MultipartForm`](crate::multipart::MultipartForm); params see
+    /// read with `MultipartForm` in the `iron` crate; params see
     /// only the text parts.
     ///
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let request = Request::post("/posts")
     ///     .header("content-type", "multipart/form-data; boundary=X");
@@ -937,7 +937,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let request = Request::post("/").body(vec![b'h', b'i', 0xff]);
     /// assert_eq!(request.body_string(), "hi\u{fffd}");
@@ -952,7 +952,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// assert!(Request::get("/").wants_html());
     /// let json = Request::get("/").header("accept", "application/json");
@@ -972,7 +972,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let accepts_json = Request::get("/").header("accept", "application/json");
     /// assert!(accepts_json.wants_json());
@@ -989,7 +989,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let request = Request::get("/").header("cookie", "session=abc; theme=dark");
     /// assert_eq!(request.cookie("session"), Some("abc".to_string()));
@@ -1008,7 +1008,7 @@ impl Request {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Request;
+    /// use iron_foundation::http::Request;
     ///
     /// let proxied = Request::get("/").header("x-forwarded-for", "203.0.113.7, 10.0.0.1");
     /// assert_eq!(proxied.client_ip(), Some("203.0.113.7".to_string()));
@@ -1028,7 +1028,7 @@ impl Request {
 /// # Examples
 ///
 /// ```
-/// use iron::http::normalize_path;
+/// use iron_foundation::http::normalize_path;
 ///
 /// assert_eq!(normalize_path("posts"), "/posts");
 /// assert_eq!(normalize_path("//posts///1/"), "/posts/1");
@@ -1066,7 +1066,7 @@ pub fn normalize_path(path: &str) -> String {
 /// # Examples
 ///
 /// ```
-/// use iron::http::BodyStream;
+/// use iron_foundation::http::BodyStream;
 ///
 /// let chunks: BodyStream = Box::pin(futures_util::stream::iter(vec![
 ///     Ok(b"first".to_vec()),
@@ -1118,7 +1118,7 @@ impl Eq for SharedStream {}
 /// # Examples
 ///
 /// ```
-/// use iron::http::{Response, Status};
+/// use iron_foundation::http::{Response, Status};
 ///
 /// let response = Response::ok();
 /// assert_eq!(response.status, Status::OK);
@@ -1163,7 +1163,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Response, Status};
+    /// use iron_foundation::http::{Response, Status};
     ///
     /// let response = Response::new(Status::CREATED);
     /// assert_eq!(response.status, Status::CREATED);
@@ -1178,12 +1178,30 @@ impl Response {
         }
     }
 
+    /// Take the stream out of this response, if it has one.
+    ///
+    /// A stream can be consumed once. Clones share the handle, so the first
+    /// response to take it leaves `None` for the others. The server calls this
+    /// at the edge; application code does not need it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_foundation::http::Response;
+    ///
+    /// let mut response = Response::ok();
+    /// assert!(response.take_stream().is_none());
+    /// ```
+    pub fn take_stream(&mut self) -> Option<BodyStream> {
+        self.stream.as_ref().and_then(|stream| stream.take())
+    }
+
     /// A `200 OK` with no body.
     ///
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Response, Status};
+    /// use iron_foundation::http::{Response, Status};
     ///
     /// assert_eq!(Response::ok().status, Status::OK);
     /// ```
@@ -1196,7 +1214,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Response, Status};
+    /// use iron_foundation::http::{Response, Status};
     ///
     /// assert_eq!(Response::created().status, Status::CREATED);
     /// ```
@@ -1209,7 +1227,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Response, Status};
+    /// use iron_foundation::http::{Response, Status};
     ///
     /// let response = Response::no_content();
     /// assert_eq!(response.status, Status::NO_CONTENT);
@@ -1224,7 +1242,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Response, Status};
+    /// use iron_foundation::http::{Response, Status};
     ///
     /// assert_eq!(Response::not_found().status, Status::NOT_FOUND);
     /// ```
@@ -1237,7 +1255,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Response, Status};
+    /// use iron_foundation::http::{Response, Status};
     ///
     /// let response = Response::redirect("/posts/1");
     /// assert_eq!(response.status, Status::FOUND);
@@ -1258,7 +1276,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::html("<h1>Hello</h1>");
     /// assert_eq!(response.content_type(), Some("text/html; charset=utf-8"));
@@ -1278,7 +1296,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::text("hello");
     /// assert_eq!(response.content_type(), Some("text/plain; charset=utf-8"));
@@ -1298,7 +1316,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::json(&serde_json::json!({"ok": true})).unwrap();
     /// assert_eq!(response.content_type(), Some("application/json; charset=utf-8"));
@@ -1320,7 +1338,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::bytes(vec![0x89, b'P', b'N', b'G']);
     /// assert_eq!(response.content_type(), Some("application/octet-stream"));
@@ -1344,7 +1362,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::xml("<post><title>Hi</title></post>");
     /// assert_eq!(response.content_type(), Some("application/xml; charset=utf-8"));
@@ -1371,7 +1389,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::stream(futures_util::stream::iter(vec![
     ///     Ok(b"one".to_vec()),
@@ -1394,7 +1412,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// assert!(!Response::text("buffered").is_streaming());
     /// let streamed = Response::stream(futures_util::stream::empty());
@@ -1409,7 +1427,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Response, Status};
+    /// use iron_foundation::http::{Response, Status};
     ///
     /// let response = Response::text("missing").with_status(Status::NOT_FOUND);
     /// assert_eq!(response.status, Status::NOT_FOUND);
@@ -1424,7 +1442,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::ok().with_header("x-request-id", "abc");
     /// assert_eq!(response.headers.get("X-Request-Id"), Some("abc"));
@@ -1439,7 +1457,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::text("old").with_body("new");
     /// assert_eq!(response.body_string(), "new");
@@ -1456,7 +1474,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::ok().with_cookie("session", "abc", "/", Some(3600), true);
     /// let cookie = response.headers.get("set-cookie").unwrap();
@@ -1488,7 +1506,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::ok().without_cookie("session", "/");
     /// let cookie = response.headers.get("set-cookie").unwrap();
@@ -1508,7 +1526,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// assert_eq!(Response::html("<p>Hi</p>").content_type(), Some("text/html; charset=utf-8"));
     /// assert_eq!(Response::ok().content_type(), None);
@@ -1522,7 +1540,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// assert_eq!(Response::redirect("/login").location(), Some("/login"));
     /// assert_eq!(Response::ok().location(), None);
@@ -1536,7 +1554,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// assert_eq!(Response::text("hello").body_string(), "hello");
     /// assert_eq!(Response::bytes(vec![b'h', 0xff]).body_string(), "h\u{fffd}");
@@ -1550,7 +1568,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::{Response, Status};
+    /// use iron_foundation::http::{Response, Status};
     ///
     /// assert!(Response::ok().is_success());
     /// assert!(!Response::not_found().is_success());
@@ -1565,7 +1583,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// assert!(Response::redirect("/posts").is_redirect());
     /// assert!(!Response::ok().is_redirect());
@@ -1579,7 +1597,7 @@ impl Response {
     /// # Examples
     ///
     /// ```
-    /// use iron::http::Response;
+    /// use iron_foundation::http::Response;
     ///
     /// let response = Response::ok().with_cookie("session", "abc", "/", None, true);
     /// assert_eq!(response.cookie("session"), Some("abc".to_string()));
@@ -1606,7 +1624,7 @@ impl Response {
 /// # Examples
 ///
 /// ```
-/// use iron::http::escape_html;
+/// use iron_foundation::http::escape_html;
 ///
 /// assert_eq!(escape_html("<b>Tom & Jerry's</b>"), "&lt;b&gt;Tom &amp; Jerry&#39;s&lt;/b&gt;");
 /// ```

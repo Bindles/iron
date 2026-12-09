@@ -111,7 +111,7 @@ pub mod controller;
 /// let error = Error::not_found("missing post");
 /// assert_eq!(error.status(), Status::NOT_FOUND);
 /// ```
-pub mod error;
+pub use iron_foundation::error;
 /// The flash: one request's message, carried to the next.
 ///
 /// ```
@@ -128,13 +128,13 @@ pub mod flash;
 /// let request = Request::get("/posts");
 /// assert_eq!(request.method, Method::Get);
 /// ```
-pub mod http;
+pub use iron_foundation::http;
 /// Rails-style inflection: plurals, underscores, camel case and table names.
 ///
 /// ```
 /// assert_eq!(iron::inflect::pluralize("post"), "posts");
 /// ```
-pub mod inflect;
+pub use iron_foundation::inflect;
 /// Request logging in Rails' development format.
 ///
 /// ```
@@ -208,7 +208,7 @@ pub mod session;
 /// let now = iron::time::now();
 /// assert!(now.to_unix() > 0);
 /// ```
-pub mod time;
+pub use iron_foundation::time;
 /// The ERB-style template engine, helpers, forms, assets and i18n.
 ///
 /// ```
@@ -221,9 +221,9 @@ pub mod view;
 pub use application::Application;
 pub use config::Config;
 pub use controller::{Context, Controller};
-pub use error::{Error, Result};
-pub use http::{escape_html, HeaderMap, Method, Request, Response, Status};
-pub use orm::Validation;
+pub use iron_foundation::error::{Error, Result};
+pub use iron_foundation::http::{escape_html, HeaderMap, Method, Request, Response, Status};
+pub use orm::{ColumnType, FieldMeta, Model, Validation};
 pub use params::{ParamValue, Params};
 
 /// Re-exported so applications do not need to depend on `async-trait`.

@@ -59,7 +59,7 @@ fn is_vowel(ch: char) -> bool {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::pluralize;
+/// # use iron_foundation::inflect::pluralize;
 /// assert_eq!(pluralize("post"), "posts");
 /// assert_eq!(pluralize("person"), "people");
 /// assert_eq!(pluralize("category"), "categories");
@@ -141,7 +141,7 @@ fn match_plural_case(original: &str, replacement: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::singularize;
+/// # use iron_foundation::inflect::singularize;
 /// assert_eq!(singularize("posts"), "post");
 /// assert_eq!(singularize("people"), "person");
 /// assert_eq!(singularize("categories"), "category");
@@ -191,7 +191,7 @@ pub fn singularize(word: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::pluralize_last;
+/// # use iron_foundation::inflect::pluralize_last;
 /// assert_eq!(pluralize_last("post_comment"), "post_comments");
 /// ```
 pub fn pluralize_last(word: &str) -> String {
@@ -209,7 +209,7 @@ pub fn pluralize_last(word: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::singularize_last;
+/// # use iron_foundation::inflect::singularize_last;
 /// assert_eq!(singularize_last("post_comments"), "post_comment");
 /// ```
 pub fn singularize_last(word: &str) -> String {
@@ -227,7 +227,7 @@ pub fn singularize_last(word: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::underscore;
+/// # use iron_foundation::inflect::underscore;
 /// assert_eq!(underscore("PostsController"), "posts_controller");
 /// assert_eq!(underscore("HTMLRenderer"), "html_renderer");
 /// ```
@@ -259,7 +259,7 @@ pub fn underscore(input: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::camelize;
+/// # use iron_foundation::inflect::camelize;
 /// assert_eq!(camelize("posts_controller"), "PostsController");
 /// assert_eq!(camelize("post"), "Post");
 /// ```
@@ -284,7 +284,7 @@ pub fn camelize(input: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::humanize;
+/// # use iron_foundation::inflect::humanize;
 /// assert_eq!(humanize("post_comment"), "Post comment");
 /// assert_eq!(humanize("user_id"), "User");
 /// ```
@@ -303,7 +303,7 @@ pub fn humanize(input: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::titleize;
+/// # use iron_foundation::inflect::titleize;
 /// assert_eq!(titleize("post_comment"), "Post Comment");
 /// ```
 pub fn titleize(input: &str) -> String {
@@ -326,7 +326,7 @@ pub fn titleize(input: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::demodulize;
+/// # use iron_foundation::inflect::demodulize;
 /// assert_eq!(demodulize("blog::models::Post"), "Post");
 /// assert_eq!(demodulize("Post"), "Post");
 /// ```
@@ -343,7 +343,7 @@ pub fn demodulize(path: &str) -> &str {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::table_name_for_type;
+/// # use iron_foundation::inflect::table_name_for_type;
 /// assert_eq!(table_name_for_type("blog::models::post::Post"), "posts");
 /// assert_eq!(
 ///     table_name_for_type("blog::models::post_comment::PostComment"),
@@ -363,7 +363,7 @@ pub fn table_name_for_type(type_name: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::controller_name_for_type;
+/// # use iron_foundation::inflect::controller_name_for_type;
 /// assert_eq!(
 ///     controller_name_for_type("blog::controllers::PostsController"),
 ///     "posts"
@@ -383,7 +383,7 @@ pub fn controller_name_for_type(type_name: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::controller_struct_name;
+/// # use iron_foundation::inflect::controller_struct_name;
 /// assert_eq!(controller_struct_name("posts"), "PostsController");
 /// ```
 pub fn controller_struct_name(route_name: &str) -> String {
@@ -395,7 +395,7 @@ pub fn controller_struct_name(route_name: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::model_struct_name;
+/// # use iron_foundation::inflect::model_struct_name;
 /// assert_eq!(model_struct_name("posts"), "Post");
 /// ```
 pub fn model_struct_name(table: &str) -> String {
@@ -407,7 +407,7 @@ pub fn model_struct_name(table: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::inflect::slugify;
+/// # use iron_foundation::inflect::slugify;
 /// assert_eq!(slugify("Hello, World!"), "hello-world");
 /// assert_eq!(slugify("  ---  "), "");
 /// ```

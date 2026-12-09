@@ -16,7 +16,7 @@ use crate::http::Status;
 /// # Examples
 ///
 /// ```rust
-/// # use iron::error::Error;
+/// # use iron_foundation::error::Error;
 /// let error = Error::not_found("missing post");
 /// assert_eq!(error.status().code(), 404);
 /// ```
@@ -53,7 +53,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert_eq!(Error::not_found("missing").status().code(), 404);
     /// ```
     pub fn not_found(message: impl Into<String>) -> Self {
@@ -64,7 +64,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert_eq!(Error::bad_request("malformed").status().code(), 400);
     /// ```
     pub fn bad_request(message: impl Into<String>) -> Self {
@@ -75,7 +75,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert_eq!(Error::unauthorized("sign in").status().code(), 401);
     /// ```
     pub fn unauthorized(message: impl Into<String>) -> Self {
@@ -86,7 +86,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert_eq!(Error::forbidden("not yours").status().code(), 403);
     /// ```
     pub fn forbidden(message: impl Into<String>) -> Self {
@@ -97,7 +97,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert_eq!(Error::conflict("already exists").status().code(), 409);
     /// ```
     pub fn conflict(message: impl Into<String>) -> Self {
@@ -108,7 +108,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert_eq!(Error::request_timeout("too slow").status().code(), 408);
     /// ```
     pub fn request_timeout(message: impl Into<String>) -> Self {
@@ -119,7 +119,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert_eq!(Error::payload_too_large("too big").status().code(), 413);
     /// ```
     pub fn payload_too_large(message: impl Into<String>) -> Self {
@@ -130,7 +130,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// let error = Error::unprocessable("title is required");
     /// assert_eq!(error.status().code(), 422);
     /// ```
@@ -142,7 +142,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// let error = Error::database("connection lost");
     /// assert_eq!(error.status().code(), 500);
     /// assert_eq!(error.kind(), "database");
@@ -155,7 +155,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// let error = Error::template("posts/index.html.erb:3");
     /// assert_eq!(error.status().code(), 500);
     /// assert_eq!(error.kind(), "template");
@@ -168,7 +168,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// let error = Error::config("missing session secret");
     /// assert_eq!(error.status().code(), 500);
     /// assert_eq!(error.kind(), "config");
@@ -181,7 +181,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// let error = Error::internal("unexpected");
     /// assert_eq!(error.status().code(), 500);
     /// assert!(error.is_server_error());
@@ -195,8 +195,8 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
-    /// # use iron::http::Status;
+    /// # use iron_foundation::error::Error;
+    /// # use iron_foundation::http::Status;
     /// assert_eq!(Error::conflict("exists").status(), Status::CONFLICT);
     /// ```
     pub fn status(&self) -> Status {
@@ -218,7 +218,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// let error = Error::forbidden("not allowed");
     /// assert_eq!(error.message(), "not allowed");
     /// assert_eq!(error.to_string(), "not allowed");
@@ -246,7 +246,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert_eq!(Error::not_found("x").kind(), "not_found");
     /// assert_eq!(Error::internal("x").kind(), "internal");
     /// ```
@@ -273,7 +273,7 @@ impl Error {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::error::Error;
+    /// # use iron_foundation::error::Error;
     /// assert!(Error::database("down").is_server_error());
     /// assert!(!Error::not_found("missing").is_server_error());
     /// ```
@@ -313,7 +313,7 @@ impl From<std::num::ParseIntError> for Error {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::error::{Error, Result};
+/// # use iron_foundation::error::{Error, Result};
 /// fn parse_port(value: &str) -> Result<u16> {
 ///     value.parse().map_err(|_| Error::bad_request("port must be a number"))
 /// }

@@ -52,8 +52,9 @@ pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// (year, month, day) → days since 1970-01-01, the inverse above.
-pub(crate) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+/// (year, month, day) → days since 1970-01-01, the inverse of
+/// [`civil_from_days`].
+pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -72,7 +73,7 @@ pub(crate) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 ///
 /// ```rust
 /// # use std::time::{Duration, UNIX_EPOCH};
-/// # use iron::time::unix_seconds;
+/// # use iron_foundation::time::unix_seconds;
 /// assert_eq!(unix_seconds(UNIX_EPOCH + Duration::from_secs(7)), Some(7));
 /// ```
 pub fn unix_seconds(time: SystemTime) -> Option<i64> {
@@ -82,7 +83,7 @@ pub fn unix_seconds(time: SystemTime) -> Option<i64> {
 }
 
 /// The month number for an abbreviated name (`Jan` → 1).
-pub(crate) fn month_number(name: &str) -> Option<u32> {
+pub fn month_number(name: &str) -> Option<u32> {
     MONTH_NAMES
         .iter()
         .position(|(_, abbreviation)| *abbreviation == name)
@@ -95,7 +96,7 @@ pub(crate) fn month_number(name: &str) -> Option<u32> {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::UtcTime;
+/// # use iron_foundation::time::UtcTime;
 /// let time = UtcTime::from_unix(0);
 /// assert_eq!((time.year, time.month, time.day), (1970, 1, 1));
 /// ```
@@ -120,7 +121,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// let time = UtcTime::from_unix(1_767_225_526);
     /// assert_eq!((time.year, time.month, time.day), (2025, 12, 31));
     /// assert_eq!((time.hour, time.minute, time.second), (23, 58, 46));
@@ -144,7 +145,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// let time = UtcTime::from_unix(1_700_000_000);
     /// assert_eq!(time.to_unix(), 1_700_000_000);
     /// ```
@@ -160,7 +161,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// assert_eq!(UtcTime::from_unix(0).to_rfc3339(), "1970-01-01T00:00:00Z");
     /// ```
     pub fn to_rfc3339(self) -> String {
@@ -175,7 +176,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// assert_eq!(UtcTime::from_unix(0).to_iso8601(), "1970-01-01 00:00:00 UTC");
     /// ```
     pub fn to_iso8601(self) -> String {
@@ -190,7 +191,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// assert_eq!(UtcTime::from_unix(0).to_db(), "1970-01-01 00:00:00");
     /// ```
     pub fn to_db(self) -> String {
@@ -205,7 +206,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// assert_eq!(UtcTime::from_unix(0).month_name(), "January");
     /// ```
     pub fn month_name(self) -> &'static str {
@@ -217,7 +218,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// assert_eq!(UtcTime::from_unix(0).month_abbrev(), "Jan");
     /// ```
     pub fn month_abbrev(self) -> &'static str {
@@ -229,7 +230,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// assert_eq!(UtcTime::from_unix(0).weekday_name(), "Thursday");
     /// ```
     pub fn weekday_name(self) -> &'static str {
@@ -243,7 +244,7 @@ impl UtcTime {
     /// # Examples
     ///
     /// ```rust
-    /// # use iron::time::UtcTime;
+    /// # use iron_foundation::time::UtcTime;
     /// assert_eq!(UtcTime::from_unix(0).weekday_abbrev(), "Thu");
     /// ```
     pub fn weekday_abbrev(self) -> &'static str {
@@ -257,7 +258,7 @@ impl UtcTime {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::now;
+/// # use iron_foundation::time::now;
 /// assert!(now().year >= 2024);
 /// ```
 pub fn now() -> UtcTime {
@@ -269,7 +270,7 @@ pub fn now() -> UtcTime {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::now_unix;
+/// # use iron_foundation::time::now_unix;
 /// assert!(now_unix() > 1_700_000_000);
 /// ```
 pub fn now_unix() -> i64 {
@@ -281,7 +282,7 @@ pub fn now_unix() -> i64 {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::now_rfc3339;
+/// # use iron_foundation::time::now_rfc3339;
 /// let timestamp = now_rfc3339();
 /// assert!(timestamp.contains('T'));
 /// assert!(timestamp.ends_with('Z'));
@@ -299,7 +300,7 @@ pub fn now_rfc3339() -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::parse;
+/// # use iron_foundation::time::parse;
 /// let time = parse("2026-03-07T05:04:03Z").unwrap();
 /// assert_eq!((time.year, time.month, time.day), (2026, 3, 7));
 /// assert!(parse("not a date").is_none());
@@ -343,7 +344,7 @@ pub fn parse(timestamp: &str) -> Option<UtcTime> {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::unix_from;
+/// # use iron_foundation::time::unix_from;
 /// assert_eq!(unix_from("1970-01-01T00:00:00Z"), Some(0));
 /// ```
 pub fn unix_from(timestamp: &str) -> Option<i64> {
@@ -355,7 +356,7 @@ pub fn unix_from(timestamp: &str) -> Option<i64> {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::strftime;
+/// # use iron_foundation::time::strftime;
 /// let stamp = "2026-03-07T05:04:03Z";
 /// assert_eq!(strftime(stamp, "%Y-%m-%d"), "2026-03-07");
 /// assert_eq!(strftime(stamp, "%B %e, %Y"), "March  7, 2026");
@@ -399,7 +400,7 @@ pub fn strftime(timestamp: &str, format: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::{now_unix, time_ago_in_words, UtcTime};
+/// # use iron_foundation::time::{now_unix, time_ago_in_words, UtcTime};
 /// let two_minutes_ago = UtcTime::from_unix(now_unix() - 120).to_rfc3339();
 /// assert_eq!(time_ago_in_words(&two_minutes_ago), "2 minutes ago");
 /// ```
@@ -413,7 +414,7 @@ pub fn time_ago_in_words(timestamp: &str) -> String {
 /// # Examples
 ///
 /// ```rust
-/// # use iron::time::{time_ago_from, UtcTime};
+/// # use iron_foundation::time::{time_ago_from, UtcTime};
 /// let stamp = UtcTime::from_unix(1_800_000_000 - 7200).to_rfc3339();
 /// assert_eq!(time_ago_from(&stamp, 1_800_000_000), "2 hours ago");
 /// ```

@@ -24,6 +24,7 @@ mysql = ["dep:mysql_async"]
 
 [dependencies]
 abi-fingerprint = { path = "../abi-fingerprint" }
+iron-foundation = { path = "../iron-foundation" }
 iron-derive = { path = "../iron-derive" }
 serde.workspace = true
 serde_json.workspace = true

@@ -1,0 +1,14 @@
+[package]
+name = "iron-foundation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The framework-neutral vocabulary beneath iron: errors, HTTP types, inflection and time."
+
+[dependencies]
+serde_json.workspace = true
+# `http::BodyStream` is a stream of chunks. The type must name `Stream`, so this
+# is a type-only dependency; it pulls in no runtime.
+futures-util = "0.3"
