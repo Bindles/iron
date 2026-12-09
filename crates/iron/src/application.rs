@@ -5,7 +5,7 @@
 //! This is the piece that plays the role of `Rails.application`.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use axum::body::Body;
@@ -42,6 +42,11 @@ pub struct Application {
     views: Arc<ViewEngine>,
     sessions: Arc<SessionStore>,
     logger: Logger,
+    /// The compiled axum router, built on the first [`Application::call`] and
+    /// dropped when [`Application::routes`] can change the table. Building it
+    /// walks every route and registers every handler, which is wanton on each
+    /// in-process request; `call` is the controller-test path.
+    compiled_router: OnceLock<axum::Router>,
     migrations: Vec<Migration>,
     /// The subset that came from the host-owned services. Kept separately from
     /// `migrations`, because a generation's migrations may point into its
@@ -124,6 +129,7 @@ impl Application {
             views: services.views,
             sessions: services.sessions,
             logger,
+            compiled_router: OnceLock::new(),
             migrations,
             host_migrations,
         }
@@ -230,6 +236,9 @@ impl Application {
     /// assert_eq!(app.route_table().len(), 1);
     /// ```
     pub fn routes(&mut self) -> &mut Router {
+        // A route may change; the next call rebuilds. The lock is empty for
+        // the usual build-then-serve path.
+        self.compiled_router.take();
         &mut self.router
     }
 
@@ -546,7 +555,12 @@ impl Application {
             }
         };
 
-        let router = self.build_router();
+        // The router captures the route table and the shared services, not the
+        // request, so one build serves every call until `routes()` changes it.
+        let router = self
+            .compiled_router
+            .get_or_init(|| self.build_router())
+            .clone();
         match router.oneshot(axum_request).await {
             Ok(response) => into_iron_response(response).await,
             Err(never) => match never {},
@@ -1401,6 +1415,22 @@ mod tests {
         let static_route = app.call(Request::get("/files/new")).await;
         assert_eq!(static_route.status, Status::OK);
         assert_eq!(static_route.body_string(), "static");
+    }
+
+    #[tokio::test]
+    async fn a_route_added_after_a_call_is_seen_by_the_next_call() {
+        // `call` keeps its compiled router; a later `routes()` must invalidate
+        // it or the new endpoint would answer 404 forever.
+        let mut app = app();
+        assert_eq!(
+            app.call(Request::get("/late")).await.status,
+            Status::NOT_FOUND
+        );
+
+        app.routes().get::<Home>("/late", "index");
+        let found = app.call(Request::get("/late")).await;
+        assert_eq!(found.status, Status::OK);
+        assert!(found.body_string().contains("Home"));
     }
 
     #[tokio::test]

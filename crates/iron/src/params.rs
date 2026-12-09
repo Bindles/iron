@@ -295,6 +295,12 @@ impl Params {
     }
 
     fn insert_key(&mut self, key: &str, value: String) {
+        // Most keys are flat (`title=Hi`); skip the split and its per-segment
+        // strings for them.
+        if !key.contains('[') {
+            insert_scalar(&mut self.map, key, value);
+            return;
+        }
         let path = key_path(key);
         if path.is_empty() {
             return;
@@ -851,10 +857,18 @@ fn value_to_param(value: &Json) -> ParamValue {
 }
 
 fn decode(raw: &str) -> String {
+    // A value with neither escape needs one allocation, not three.
+    if !raw
+        .as_bytes()
+        .iter()
+        .any(|byte| matches!(byte, b'%' | b'+'))
+    {
+        return raw.to_string();
+    }
     let plus_decoded = if raw.contains('+') {
-        raw.replace('+', " ")
+        std::borrow::Cow::Owned(raw.replace('+', " "))
     } else {
-        raw.to_string()
+        std::borrow::Cow::Borrowed(raw)
     };
     percent_decode_str(&plus_decoded)
         .decode_utf8_lossy()
@@ -889,25 +903,29 @@ fn key_path(key: &str) -> Vec<String> {
     parts
 }
 
+/// Insert one value under a flat key, collecting repeats into a list the way
+/// Rack does.
+fn insert_scalar(map: &mut BTreeMap<String, ParamValue>, key: &str, value: String) {
+    match map.remove(key) {
+        Some(ParamValue::Many(mut values)) => {
+            values.push(value);
+            map.insert(key.to_string(), ParamValue::Many(values));
+        }
+        Some(ParamValue::Single(first)) => {
+            map.insert(key.to_string(), ParamValue::Many(vec![first, value]));
+        }
+        _ => {
+            map.insert(key.to_string(), ParamValue::Single(value));
+        }
+    }
+}
+
 fn insert_path(map: &mut BTreeMap<String, ParamValue>, path: &[String], value: String) {
     let Some(head) = path.first() else {
         return;
     };
     if path.len() == 1 {
-        // A repeated top-level key (`tag=a&tag=b`) becomes a list, the way
-        // Rack collects them.
-        match map.remove(head) {
-            Some(ParamValue::Many(mut values)) => {
-                values.push(value);
-                map.insert(head.clone(), ParamValue::Many(values));
-            }
-            Some(ParamValue::Single(first)) => {
-                map.insert(head.clone(), ParamValue::Many(vec![first, value]));
-            }
-            _ => {
-                map.insert(head.clone(), ParamValue::Single(value));
-            }
-        }
+        insert_scalar(map, head, value);
         return;
     }
 
