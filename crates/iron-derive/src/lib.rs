@@ -58,6 +58,10 @@ use syn::{parse_macro_input, Data, DeriveInput, Fields, Lit, LitStr};
 /// `Model::save`. The table name is inferred from the type (`Post` → `posts`)
 /// unless `#[model(table = "...")]` overrides it.
 ///
+/// Use `#[model(crate = "iron_orm")]` when the generated code must name a
+/// crate other than `iron`. That crate must export `Model`, `Error`, `Result`,
+/// `FieldMeta` and `ColumnType` at its root.
+///
 /// Callbacks are declared the same way, as in `#[model(before_save =
 /// "trim_title")]`. The named method must be an inherent method on the
 /// struct taking `&mut self` and returning `Result<()>`; it runs around the
@@ -130,6 +134,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
 
     let options = model_options(&input)?;
     let table = options.table;
+    let krate = options.krate;
 
     let mut methods: Vec<TokenStream2> = Vec::new();
 
@@ -142,20 +147,20 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
             self.id = ::std::option::Option::Some(id);
         }
 
-        fn from_row(row: ::serde_json::Value) -> ::iron::Result<Self> {
+        fn from_row(row: ::serde_json::Value) -> #krate::Result<Self> {
             ::serde_json::from_value(row).map_err(|error| {
-                ::iron::Error::database(::std::format!(
+                #krate::Error::database(::std::format!(
                     "could not load a {} row: {error}",
-                    <Self as ::iron::orm::Model>::table_name()
+                    <Self as #krate::Model>::table_name()
                 ))
             })
         }
 
-        fn to_row(&self) -> ::iron::Result<::serde_json::Value> {
+        fn to_row(&self) -> #krate::Result<::serde_json::Value> {
             ::serde_json::to_value(self).map_err(|error| {
-                ::iron::Error::database(::std::format!(
+                #krate::Error::database(::std::format!(
                     "could not store a {} row: {error}",
-                    <Self as ::iron::orm::Model>::table_name()
+                    <Self as #krate::Model>::table_name()
                 ))
             })
         }
@@ -207,7 +212,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         let callback = syn::Ident::new(hook.callback, hook.method.span());
         let method = &hook.method;
         methods.push(quote! {
-            fn #callback(&mut self) -> ::iron::Result<()> {
+            fn #callback(&mut self) -> #krate::Result<()> {
                 self.#method()
             }
         });
@@ -224,9 +229,28 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         None => quote! {},
     };
 
+    let fields = fields.iter().map(|field| {
+        let Some(ident) = field.ident.as_ref() else {
+            return quote! {};
+        };
+        let name = ident.to_string();
+        let (kind, nullable) = column_kind(&name, &field.ty);
+        let kind = syn::Ident::new(kind, ident.span());
+        let primary_key = name == "id";
+        quote! {
+            #krate::FieldMeta {
+                name: #name,
+                kind: #krate::ColumnType::#kind,
+                nullable: #nullable,
+                primary_key: #primary_key,
+            }
+        }
+    });
+
     Ok(quote! {
-        impl #impl_generics ::iron::orm::Model for #struct_name #type_generics #where_clause {
+        impl #impl_generics #krate::Model for #struct_name #type_generics #where_clause {
             const COLUMNS: &'static [&'static str] = &[#(#columns),*];
+            const FIELDS: &'static [#krate::FieldMeta] = &[#(#fields),*];
 
             #table_method
 
@@ -238,6 +262,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
 /// The `#[model(...)]` options: a table override and callback methods.
 struct ModelOptions {
     table: Option<LitStr>,
+    krate: syn::Path,
     hooks: Vec<Hook>,
 }
 
@@ -263,6 +288,7 @@ const CALLBACKS: [&str; 8] = [
 fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
     let mut options = ModelOptions {
         table: None,
+        krate: syn::parse_quote!(::iron),
         hooks: Vec::new(),
     };
     for attribute in &input.attrs {
@@ -281,6 +307,26 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
                     other => Err(syn::Error::new_spanned(
                         other,
                         "`table` must be a string literal, as in `#[model(table = \"people\")]`",
+                    )),
+                }
+            } else if meta.path.is_ident("crate") {
+                let value = meta.value()?;
+                let literal: Lit = value.parse()?;
+                match literal {
+                    Lit::Str(text) => {
+                        options.krate = syn::parse_str::<syn::Path>(&text.value()).map_err(
+                            |_| {
+                                syn::Error::new_spanned(
+                                    &text,
+                                    "`crate` must name a crate, as in `#[model(crate = \"iron_orm\")]`",
+                                )
+                            },
+                        )?;
+                        Ok(())
+                    }
+                    other => Err(syn::Error::new_spanned(
+                        other,
+                        "`crate` must be a string literal, as in `#[model(crate = \"iron_orm\")]`",
                     )),
                 }
             } else if let Some(callback) = CALLBACKS.iter().find(|name| meta.path.is_ident(*name))
@@ -309,8 +355,9 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
                 }
             } else {
                 Err(meta.error(
-                    "unsupported `#[model]` option; understood: `table = \"...\"` and the eight \
-                     callbacks, as in `before_save = \"trim_title\"`",
+                    "unsupported `#[model]` option; understood: `table = \"...\"`, \
+                     `crate = \"...\"` and the eight callbacks, as in \
+                     `before_save = \"trim_title\"`",
                 ))
             }
         })?;
@@ -332,4 +379,29 @@ fn is_option_i64(ty: &syn::Type) -> bool {
 fn is_string(ty: &syn::Type) -> bool {
     let rendered = plain_type(ty);
     rendered == "String" || rendered.ends_with("::String")
+}
+
+/// The column kind and nullability for a Rust field type, matching the table in
+/// `specs/01-orm.md`. An unknown type is `Json`: serde still stores and loads
+/// it, so a wrong widget is a display bug, not a data bug.
+fn column_kind(name: &str, ty: &syn::Type) -> (&'static str, bool) {
+    let rendered = plain_type(ty);
+    let (inner, nullable) = match rendered
+        .strip_prefix("Option<")
+        .or_else(|| rendered.split_once("::Option<").map(|(_, rest)| rest))
+    {
+        Some(rest) => (rest.trim_end_matches('>').to_string(), true),
+        None => (rendered, false),
+    };
+    let leaf = inner.rsplit("::").next().unwrap_or(&inner);
+    let kind = match leaf {
+        "String" if name == "created_at" || name == "updated_at" => "Timestamp",
+        "String" => "Text",
+        "bool" => "Boolean",
+        "i16" | "i32" | "u16" | "u32" | "i8" | "u8" => "Integer",
+        "i64" | "u64" | "isize" | "usize" => "BigInt",
+        "f32" | "f64" => "Float",
+        _ => "Json",
+    };
+    (kind, nullable)
 }

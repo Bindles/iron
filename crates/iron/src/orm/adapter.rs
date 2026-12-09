@@ -97,6 +97,33 @@ impl ColumnType {
     }
 }
 
+/// One model field, with the column type and nullability the derive inferred.
+///
+/// This is compile-time metadata. The admin renders a form from it without
+/// reading the live table schema, so the model stays the one declaration.
+///
+/// ```
+/// # use iron::prelude::*;
+/// # use serde::{Deserialize, Serialize};
+/// # #[derive(Serialize, Deserialize, iron::Model)]
+/// # struct Post { id: Option<i64>, title: String }
+/// let title = Post::FIELDS.iter().find(|field| field.name == "title").unwrap();
+/// assert_eq!(title.kind, ColumnType::Text);
+/// assert!(!title.nullable);
+/// assert!(!title.primary_key);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldMeta {
+    /// The Rust field name, which is also the column name.
+    pub name: &'static str,
+    /// The column type the field maps to.
+    pub kind: ColumnType,
+    /// True when the field is an `Option<...>`.
+    pub nullable: bool,
+    /// True for the `id` field.
+    pub primary_key: bool,
+}
+
 /// Reject text longer than a column's declared limit.
 ///
 /// Adapters call this on write, so a `t.string "title", 140` fails at the

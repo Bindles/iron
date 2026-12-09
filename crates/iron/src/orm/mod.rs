@@ -112,7 +112,8 @@ mod transaction;
 mod validation;
 
 pub use adapter::{
-    Adapter, Column, ColumnType, Direction, Index, Join, Order, Query, TableSchema, Where, WhereOp,
+    Adapter, Column, ColumnType, Direction, FieldMeta, Index, Join, Order, Query, TableSchema,
+    Where, WhereOp,
 };
 pub use database::Database;
 pub use dirty::{Change, Changes, Reload, Tracked};
