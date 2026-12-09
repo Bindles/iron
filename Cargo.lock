@@ -849,13 +849,12 @@ dependencies = [
  "flate2",
  "futures-util",
  "iron-derive",
- "mysql_async",
+ "iron-foundation",
+ "iron-orm",
  "percent-encoding",
- "rusqlite",
  "serde",
  "serde_json",
  "tokio",
- "tokio-postgres",
  "tower",
  "uuid",
 ]
@@ -889,6 +888,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-foundation"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde_json",
+]
+
+[[package]]
 name = "iron-jobs"
 version = "0.1.0"
 dependencies = [
@@ -910,6 +917,23 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "webpki-roots 0.26.11",
+]
+
+[[package]]
+name = "iron-orm"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "iron-derive",
+ "iron-foundation",
+ "mysql_async",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "uuid",
 ]
 
 [[package]]

@@ -1,0 +1,34 @@
+[package]
+name = "iron-orm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "An ActiveRecord-shaped ORM with five adapters, usable without the web framework."
+
+[dependencies]
+iron-foundation = { path = "../iron-foundation" }
+iron-derive = { path = "../iron-derive" }
+serde.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+# `Transaction::rollback_on_panic` catches an unwind through a future. The
+# trait must be in scope, and the standard library has no equivalent.
+futures-util = "0.3"
+rusqlite = { version = "0.32", features = ["bundled", "functions"], optional = true }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"], optional = true }
+mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"], optional = true }
+
+[features]
+# No default driver: an app that uses memory or the JSON file must not link a
+# SQL client. `iron` turns the three on for its own default feature set.
+default = []
+sqlite = ["dep:rusqlite"]
+postgres = ["dep:tokio-postgres"]
+mysql = ["dep:mysql_async"]
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }
+uuid.workspace = true

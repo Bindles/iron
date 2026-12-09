@@ -26,8 +26,8 @@ pub use crate::time;
 pub use crate::view::i18n::{PluralRule, Translations};
 pub use crate::view::{Assigns, ViewEngine};
 
-/// `#[derive(Model)]`, plus the ORM traits it needs in scope.
-pub use iron_derive::Model;
+// `orm::Model` is both the trait and the derive macro, so `#[derive(Model)]`
+// and `post.save(&db)` work from this one import.
 
 /// Async trait support for controller implementations.
 pub use crate::async_trait;

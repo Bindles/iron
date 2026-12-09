@@ -154,6 +154,9 @@ pub mod logging;
 pub mod multipart;
 /// Models, queries, associations, migrations and the database adapters.
 ///
+/// This is the [`iron_orm`] crate, re-exported under the path Iron
+/// applications already use.
+///
 /// ```
 /// # #[tokio::main]
 /// # async fn main() -> iron::Result<()> {
@@ -162,7 +165,7 @@ pub mod multipart;
 /// # Ok(())
 /// # }
 /// ```
-pub mod orm;
+pub use iron_orm as orm;
 /// Request parameters from a query string or a form body.
 ///
 /// ```
@@ -228,6 +231,3 @@ pub use params::{ParamValue, Params};
 
 /// Re-exported so applications do not need to depend on `async-trait`.
 pub use async_trait::async_trait;
-
-/// Derive macro that implements [`orm::Model`].
-pub use iron_derive::Model;

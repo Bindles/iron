@@ -1,0 +1,342 @@
+//! Rails' callback order around a write.
+//!
+//! The hooks themselves are defaulted methods on [`Model`]: a hand-written
+//! model declares one by implementing it, a derived model names it in
+//! `#[model(before_save = "method")]`, and this module is what runs them in
+//! the order Rails runs them.
+//!
+//! | Around | Order |
+//! |---|---|
+//! | `save` (insert) | `before_save`, `before_create`, write, `after_create`, `after_save` |
+//! | `save` (update) | `before_save`, `before_update`, write, `after_update`, `after_save` |
+//! | `destroy` | `before_destroy`, delete, `after_destroy` |
+//!
+//! A `before_*` error stops the save or the destroy before it happens; an
+//! `after_*` error returns the error with the write already done, and only
+//! [`Database::transaction`] rolls that write back. That last part is the
+//! one place this differs from Rails, which wraps every save in a
+//! transaction of its own: a snapshot is the cost, and `save` does not pay
+//! it unless it is asked to.
+//!
+//! A hook is a synchronous method and receives no database handle, so it
+//! edits its own record rather than writing another one: Rails'
+//! `after_create :create_profile` is done after `save` returns here. Because
+//! a hook cannot write, `save` holds the write lock while the hooks run, so
+//! no second writer can commit between a `before_*` hook and the write it
+//! guards.
+
+use serde_json::{Map as JsonMap, Value as Json};
+
+use super::Database;
+use super::Model;
+use iron_foundation::error::{Error, Result};
+
+/// Save with the callbacks: `before_save`, then `before_create` or
+/// `before_update`, the write, then `after_create` or `after_update`, then
+/// `after_save`.
+pub(super) async fn save<M: Model>(model: &mut M, db: &Database) -> Result<()> {
+    // A write outside a transaction takes the write lock, so it cannot be
+    // committed halfway through someone else's rollback.
+    let _writing = db.writing().await;
+
+    model.before_save()?;
+    let inserting = model.id().is_none();
+    if inserting {
+        model.before_create()?;
+    } else {
+        model.before_update()?;
+    }
+
+    let now = iron_foundation::time::now_rfc3339();
+    let table = M::table_name();
+    match model.id() {
+        Some(id) => {
+            model.set_timestamps("", &now);
+            let row = model.to_row()?;
+            let changes = into_object(row)?;
+            db.adapter().update(&table, id, changes).await?;
+            model.after_update()?;
+        }
+        None => {
+            model.set_timestamps(&now, &now);
+            let row = model.to_row()?;
+            let mut object = into_object(row)?;
+            object.remove("id");
+            let created = db.adapter().insert(&table, object).await?;
+            if let Some(id) = created.get("id").and_then(|value| value.as_i64()) {
+                model.set_id(id);
+            }
+            // `after_create` sees the primary key the insert assigned.
+            model.after_create()?;
+        }
+    }
+
+    model.after_save()?;
+    Ok(())
+}
+
+/// Destroy with the callbacks: `before_destroy`, the delete,
+/// `after_destroy`.
+///
+/// The hooks run even for a record that was never persisted, which is what
+/// Rails does: `destroy` on a new record still fires them.
+pub(super) async fn destroy<M: Model>(model: &mut M, db: &Database) -> Result<bool> {
+    let _writing = db.writing().await;
+
+    model.before_destroy()?;
+    let destroyed = match model.id() {
+        Some(id) => db.adapter().delete(&M::table_name(), id).await?,
+        None => false,
+    };
+    model.after_destroy()?;
+    Ok(destroyed)
+}
+
+fn into_object(value: Json) -> Result<JsonMap<String, Json>> {
+    match value {
+        Json::Object(object) => Ok(object),
+        other => Err(Error::database(format!(
+            "a model row must serialise to an object, got {other}"
+        ))),
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod tests {
+    use super::*;
+    use crate::testing::Post;
+    use crate::{Column, ColumnType, TableSchema};
+    use serde::{Deserialize, Serialize};
+
+    /// A model that records every callback it receives, and fails the one
+    /// named in `fail`.
+    ///
+    /// The log and the failure live on the model itself rather than in a
+    /// shared static, so the tests that use them stay independent and can
+    /// run in parallel.
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Callback {
+        id: Option<i64>,
+        title: String,
+        #[serde(skip)]
+        log: Vec<&'static str>,
+        #[serde(skip)]
+        fail: Option<&'static str>,
+    }
+
+    impl Callback {
+        fn new(title: &str) -> Callback {
+            Callback {
+                id: None,
+                title: title.to_string(),
+                log: Vec::new(),
+                fail: None,
+            }
+        }
+
+        fn record(&mut self, name: &'static str) -> Result<()> {
+            self.log.push(name);
+            if self.fail == Some(name) {
+                return Err(Error::database(format!("callback `{name}` aborted")));
+            }
+            Ok(())
+        }
+    }
+
+    impl Model for Callback {
+        const COLUMNS: &'static [&'static str] = &["id", "title"];
+
+        fn table_name() -> String {
+            "callbacks".to_string()
+        }
+
+        fn id(&self) -> Option<i64> {
+            self.id
+        }
+
+        fn set_id(&mut self, id: i64) {
+            self.id = Some(id);
+        }
+
+        fn from_row(row: Json) -> Result<Self> {
+            serde_json::from_value(row).map_err(|error| Error::database(error.to_string()))
+        }
+
+        fn to_row(&self) -> Result<Json> {
+            serde_json::to_value(self).map_err(|error| Error::database(error.to_string()))
+        }
+
+        fn before_save(&mut self) -> Result<()> {
+            self.record("before_save")
+        }
+
+        fn before_create(&mut self) -> Result<()> {
+            self.record("before_create")
+        }
+
+        fn before_update(&mut self) -> Result<()> {
+            self.record("before_update")
+        }
+
+        fn after_create(&mut self) -> Result<()> {
+            // The insert assigned the id before this hook ran.
+            assert!(self.id.is_some(), "after_create without a primary key");
+            self.record("after_create")
+        }
+
+        fn after_update(&mut self) -> Result<()> {
+            self.record("after_update")
+        }
+
+        fn before_destroy(&mut self) -> Result<()> {
+            self.record("before_destroy")
+        }
+
+        fn after_destroy(&mut self) -> Result<()> {
+            self.record("after_destroy")
+        }
+
+        fn after_save(&mut self) -> Result<()> {
+            self.record("after_save")
+        }
+    }
+
+    fn schema() -> TableSchema {
+        let mut schema = TableSchema::new("callbacks");
+        schema.push(Column {
+            name: "id".into(),
+            kind: ColumnType::BigInt,
+            nullable: false,
+            primary_key: true,
+            limit: None,
+        });
+        schema.push(Column {
+            name: "title".into(),
+            kind: ColumnType::Text,
+            nullable: false,
+            primary_key: false,
+            limit: Some(140),
+        });
+        schema
+    }
+
+    async fn databases() -> Vec<Database> {
+        let databases = vec![Database::memory(), Database::sqlite_memory().unwrap()];
+        for db in &databases {
+            db.adapter().ensure_table(&schema()).await.unwrap();
+        }
+        databases
+    }
+
+    #[tokio::test]
+    async fn callbacks_run_in_rails_order_around_an_insert() {
+        for db in databases().await {
+            let mut model = Callback::new("first");
+            model.save(&db).await.unwrap();
+
+            assert_eq!(
+                model.log,
+                ["before_save", "before_create", "after_create", "after_save"]
+            );
+            // Every hook ran on the same, inserted record: `after_create`
+            // saw the id, and the row is stored once.
+            assert!(model.id.is_some());
+            assert_eq!(Callback::count(&db).await.unwrap(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn callbacks_run_in_rails_order_around_an_update() {
+        for db in databases().await {
+            let mut model = Callback::new("first");
+            model.save(&db).await.unwrap();
+
+            model.log.clear();
+            model.title = "edited".to_string();
+            model.save(&db).await.unwrap();
+
+            assert_eq!(
+                model.log,
+                ["before_save", "before_update", "after_update", "after_save"]
+            );
+            // An update keeps the id and does not insert a second row.
+            assert_eq!(Callback::count(&db).await.unwrap(), 1);
+            assert_eq!(
+                Callback::find(&db, model.id.unwrap()).await.unwrap().title,
+                "edited"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_before_hook_error_stops_the_write_before_it_happens() {
+        for db in databases().await {
+            let mut model = Callback::new("first");
+            model.fail = Some("before_create");
+            let error = model.save(&db).await.unwrap_err();
+            assert!(
+                error.message().contains("before_create"),
+                "{}",
+                error.message()
+            );
+
+            assert_eq!(model.log, ["before_save", "before_create"]);
+            assert_eq!(Callback::count(&db).await.unwrap(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_before_destroy_error_keeps_the_row() {
+        let db = Database::memory();
+        let mut model = Callback::new("first");
+        model.save(&db).await.unwrap();
+
+        model.fail = Some("before_destroy");
+        assert!(model.destroy(&db).await.is_err());
+        assert_eq!(Callback::count(&db).await.unwrap(), 1);
+
+        model.fail = None;
+        assert!(model.destroy(&db).await.unwrap());
+        assert_eq!(Callback::count(&db).await.unwrap(), 0);
+        assert_eq!(
+            model.log,
+            [
+                "before_save",
+                "before_create",
+                "after_create",
+                "after_save",
+                "before_destroy",
+                "before_destroy",
+                "after_destroy"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_after_hook_error_inside_a_transaction_rolls_the_write_back() {
+        // The insert happened before `after_save` failed; the transaction
+        // reaches back over both, which is what Rails' own save transaction
+        // does for it.
+        let db = Database::memory();
+        let result = db
+            .transaction(|db| async move {
+                let mut model = Callback::new("first");
+                model.fail = Some("after_save");
+                model.save(&db).await
+            })
+            .await;
+
+        assert!(result.is_err());
+        assert!(Callback::all(&db).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_model_without_callbacks_saves_normally() {
+        // `Post` implements `Model` without any hook, so its save is the
+        // plain write it always was.
+        let db = Database::memory();
+        let mut post = Post::new("plain");
+        post.save(&db).await.unwrap();
+        assert_eq!(Post::count(&db).await.unwrap(), 1);
+    }
+}
