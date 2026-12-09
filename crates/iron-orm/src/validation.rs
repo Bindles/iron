@@ -393,6 +393,42 @@ impl Validation {
     }
 }
 
+/// A model whose validation can be called through a trait bound.
+///
+/// The derive cannot write this impl, because it does not know the model's
+/// rules. `iron generate model` writes it, and a hand-written model adds the
+/// same three lines beside its inherent `validate` method.
+///
+/// ```
+/// # use iron_orm::{Validate, Validation};
+/// struct Post {
+///     title: String,
+/// }
+///
+/// impl Post {
+///     fn validate(&self) -> Validation {
+///         Validation::new().presence("title", &self.title)
+///     }
+/// }
+///
+/// impl Validate for Post {
+///     fn validate(&self) -> Validation {
+///         Post::validate(self)
+///     }
+/// }
+///
+/// fn check<M: Validate>(model: &M) -> Validation {
+///     model.validate()
+/// }
+///
+/// let errors = check(&Post { title: String::new() });
+/// assert_eq!(errors.on("title"), Some("can't be blank"));
+/// ```
+pub trait Validate {
+    /// The model's validation result.
+    fn validate(&self) -> Validation;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

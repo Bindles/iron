@@ -226,7 +226,7 @@ pub use config::Config;
 pub use controller::{Context, Controller};
 pub use iron_foundation::error::{Error, Result};
 pub use iron_foundation::http::{escape_html, HeaderMap, Method, Request, Response, Status};
-pub use orm::{ColumnType, FieldMeta, Model, Validation};
+pub use orm::{ColumnType, FieldMeta, Model, Validate, Validation};
 pub use params::{ParamValue, Params};
 
 /// Re-exported so applications do not need to depend on `async-trait`.

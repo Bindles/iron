@@ -16,8 +16,8 @@ pub use crate::inflect;
 pub use crate::multipart::MultipartForm;
 pub use crate::orm::{
     Adapter, Change, Changes, Column, ColumnType, Database, Direction, Migration, Migrator, Model,
-    NestedAttributes, Query, QueryBuilder, Reload, Schema, TableSchema, Tracked, Validation, Where,
-    WhereOp,
+    NestedAttributes, Query, QueryBuilder, Reload, Schema, TableSchema, Tracked, Validate,
+    Validation, Where, WhereOp,
 };
 pub use crate::params::{ParamValue, Params};
 pub use crate::router::{Constraint, Route, RouteTable, Router};

@@ -22,5 +22,5 @@ pub use crate::adapter::{
     Where, WhereOp,
 };
 pub use crate::database::Database;
-pub use crate::{Error, Model, QueryBuilder, Result};
+pub use crate::{Error, Model, QueryBuilder, Result, Validate};
 pub use serde_json::{json, Value};

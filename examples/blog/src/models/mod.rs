@@ -70,6 +70,12 @@ impl Post {
     }
 }
 
+impl Validate for Post {
+    fn validate(&self) -> Validation {
+        Post::validate(self)
+    }
+}
+
 /// A comment on a post.
 ///
 /// `Default` is what a nested-attributes row starts from, so a form can post
@@ -102,6 +108,12 @@ impl Comment {
     }
 }
 
+impl Validate for Comment {
+    fn validate(&self) -> Validation {
+        Comment::validate(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +132,19 @@ mod tests {
                 "created_at",
                 "updated_at"
             ]
+        );
+    }
+
+    #[test]
+    fn models_answer_the_validate_trait() {
+        fn check<M: Validate>(model: &M) -> Validation {
+            model.validate()
+        }
+
+        assert_eq!(check(&Post::default()).on("title"), Some("can't be blank"));
+        assert_eq!(
+            check(&Comment::default()).on("body"),
+            Some("can't be blank")
         );
     }
 

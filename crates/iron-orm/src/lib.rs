@@ -134,7 +134,7 @@ pub use migrations::{Migration, Migrator, Schema, TableBuilder};
 pub use model::Model;
 pub use nested::{reject_all_blank, NestedAttributes};
 pub use query::QueryBuilder;
-pub use validation::Validation;
+pub use validation::{Validate, Validation};
 
 #[cfg(all(test, feature = "sqlite"))]
 mod testing;

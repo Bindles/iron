@@ -765,6 +765,12 @@ impl %%MODEL%% {
     pub fn apply_params(&mut self, params: &iron::Params) {
 %%ASSIGNMENTS%%    }
 }
+
+impl iron::orm::Validate for %%MODEL%% {
+    fn validate(&self) -> iron::Validation {
+        %%MODEL%%::validate(self)
+    }
+}
 "#,
         &[
             ("%%TITLE%%", &names.title),
@@ -1421,6 +1427,7 @@ mod tests {
         ];
         let source = model_rs(&names, &fields);
         assert!(source.contains("pub fn validate(&self) -> iron::Validation"));
+        assert!(source.contains("impl iron::orm::Validate for Post"));
         assert!(source.contains(".presence(\"title\", &self.title)"));
         assert!(!source.contains(".presence(\"views\""));
     }
