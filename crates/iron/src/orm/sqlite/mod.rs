@@ -25,12 +25,15 @@
 //!   title containing `'; DROP TABLE posts; --` is stored as a title.
 //!   Identifiers (table and column names) are quoted instead, because SQLite
 //!   has no placeholder for them.
-//! - **Reading and writing block.** `rusqlite` is synchronous, so every
+//! - **Reading and writing block.** `rusqlite` is synchronous. A file-backed
 //!   operation runs on `tokio`'s blocking pool rather than stalling the
-//!   reactor. The connection itself is behind a mutex, which serialises
-//!   statements the way a single-connection pool would. The five-second
-//!   busy timeout is requested, not guaranteed: if SQLite refuses it, the
-//!   connection continues with SQLite's default timeout.
+//!   reactor; an in-memory operation runs inline, because that database is
+//!   private to its adapter and its statements are short. A large in-memory
+//!   query can block one runtime worker. The connection itself is behind a
+//!   mutex, which serialises statements the way a single-connection pool
+//!   would. The five-second busy timeout is requested, not guaranteed: if
+//!   SQLite refuses it, the connection continues with SQLite's default
+//!   timeout.
 //!
 //! JSON values move to SQLite and back through the declared column type:
 //! `boolean` is stored as `0`/`1` and read back as `true`/`false`, `json`
@@ -79,7 +82,7 @@ use rows::{
     count_sync, delete_where_sync, find_sync, insert_sync, restore_rows_sync, select_sync,
     update_sync,
 };
-use schema::{create_index_sync, ensure_table_sync, indexes_sync, schema_sync};
+use schema::{create_index_sync, ensure_table_sync, indexes_sync, SchemaCache};
 use sql::{quote_ident, register_like_function, sqlite_error};
 
 /// An [`Adapter`] backed by SQLite.
@@ -94,7 +97,12 @@ use sql::{quote_ident, register_like_function, sqlite_error};
 #[derive(Debug, Clone)]
 pub struct SqliteAdapter {
     conn: Arc<Mutex<Connection>>,
+    schema_cache: Arc<Mutex<SchemaCache>>,
     description: String,
+    /// A memory database cannot be opened by another connection, and its
+    /// statements take microseconds. Running them inline avoids the blocking
+    /// pool's scheduling cost; file databases still always leave the reactor.
+    in_memory: bool,
 }
 
 impl SqliteAdapter {
@@ -150,12 +158,17 @@ impl SqliteAdapter {
             let _ = conn.set_db_config(setting, false);
         }
         register_like_function(&conn)?;
-        if path != Path::new(":memory:") {
+        let in_memory = path == Path::new(":memory:");
+        if !in_memory {
             let _ = conn.pragma_update(None, "journal_mode", "WAL");
         }
+        let mut schema_cache = SchemaCache::default();
+        schema_cache.set_verify_version(!in_memory);
         Ok(SqliteAdapter {
             conn: Arc::new(Mutex::new(conn)),
+            schema_cache: Arc::new(Mutex::new(schema_cache)),
             description,
+            in_memory,
         })
     }
 
@@ -169,19 +182,59 @@ impl SqliteAdapter {
         self.description.strip_prefix("sqlite:")
     }
 
-    /// Run `work` on the blocking pool, holding the connection.
+    /// Run `work` holding the connection.
     ///
-    /// This is the whole of the async story for this adapter: `rusqlite` is
-    /// synchronous, and a statement must not run on a reactor thread.
+    /// A file database goes to the blocking pool. A private in-memory database
+    /// runs inline: its statements are short, and the handoff costs more than
+    /// the statement. A large in-memory query can block a runtime worker.
     async fn with<T, F>(&self, work: F) -> Result<T>
     where
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T> + Send + 'static,
     {
+        if self.in_memory {
+            let guard = self
+                .conn
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            return work(&guard);
+        }
         let conn = self.conn.clone();
         tokio::task::spawn_blocking(move || {
             let guard = conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             work(&guard)
+        })
+        .await
+        .map_err(|err| Error::database(format!("sqlite worker failed: {err}")))?
+    }
+
+    /// Run `work` with the connection and its schema memo. A file database
+    /// goes to the blocking pool; a private memory database runs inline. The
+    /// lock order is always connection, then cache.
+    async fn with_schema<T, F>(&self, work: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection, &mut SchemaCache) -> Result<T> + Send + 'static,
+    {
+        if self.in_memory {
+            let guard = self
+                .conn
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut cache = self
+                .schema_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            return work(&guard, &mut cache);
+        }
+        let conn = self.conn.clone();
+        let cache = self.schema_cache.clone();
+        tokio::task::spawn_blocking(move || {
+            let guard = conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut cache = cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            work(&guard, &mut cache)
         })
         .await
         .map_err(|err| Error::database(format!("sqlite worker failed: {err}")))?
@@ -192,8 +245,16 @@ impl SqliteAdapter {
 impl Adapter for SqliteAdapter {
     async fn ensure_table(&self, schema: &TableSchema) -> Result<()> {
         let schema = schema.clone();
-        self.with(move |conn| ensure_table_sync(conn, &schema))
-            .await
+        self.with_schema(move |conn, cache| {
+            let result = ensure_table_sync(conn, &schema);
+            // The migration may have added a column, so no row operation may
+            // keep using an older shape or a cached statement's old column
+            // list.
+            cache.clear();
+            conn.flush_prepared_statement_cache();
+            result
+        })
+        .await
     }
 
     async fn insert(
@@ -202,7 +263,8 @@ impl Adapter for SqliteAdapter {
         row: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>> {
         let table = table.to_string();
-        self.with(move |conn| insert_sync(conn, &table, row)).await
+        self.with_schema(move |conn, cache| insert_sync(conn, &table, row, cache))
+            .await
     }
 
     async fn update(
@@ -212,7 +274,7 @@ impl Adapter for SqliteAdapter {
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>> {
         let table = table.to_string();
-        self.with(move |conn| update_sync(conn, &table, id, changes))
+        self.with_schema(move |conn, cache| update_sync(conn, &table, id, changes, cache))
             .await
     }
 
@@ -232,13 +294,14 @@ impl Adapter for SqliteAdapter {
 
     async fn find(&self, table: &str, id: i64) -> Result<Option<JsonMap<String, Json>>> {
         let table = table.to_string();
-        self.with(move |conn| find_sync(conn, &table, id)).await
+        self.with_schema(move |conn, cache| find_sync(conn, &table, id, cache))
+            .await
     }
 
     async fn select(&self, table: &str, query: &Query) -> Result<Vec<JsonMap<String, Json>>> {
         let table = table.to_string();
         let query = query.clone();
-        self.with(move |conn| select_sync(conn, &table, &query))
+        self.with_schema(move |conn, cache| select_sync(conn, &table, &query, cache))
             .await
     }
 
@@ -258,7 +321,9 @@ impl Adapter for SqliteAdapter {
 
     async fn drop_table(&self, table: &str) -> Result<()> {
         let table = table.to_string();
-        self.with(move |conn| {
+        self.with_schema(move |conn, cache| {
+            cache.clear();
+            conn.flush_prepared_statement_cache();
             conn.execute_batch(&format!("DROP TABLE IF EXISTS {}", quote_ident(&table)))
                 .map_err(sqlite_error)
         })
@@ -268,7 +333,7 @@ impl Adapter for SqliteAdapter {
     async fn tables(&self) -> Result<Vec<String>> {
         self.with(|conn| {
             let mut statement = conn
-                .prepare(
+                .prepare_cached(
                     "SELECT name FROM sqlite_master WHERE type = 'table' \
                      AND name NOT LIKE 'sqlite_%' ORDER BY name",
                 )
@@ -287,7 +352,12 @@ impl Adapter for SqliteAdapter {
 
     async fn schema(&self, table: &str) -> Result<Option<TableSchema>> {
         let table = table.to_string();
-        self.with(move |conn| schema_sync(conn, &table)).await
+        self.with_schema(move |conn, cache| {
+            cache
+                .schema(conn, &table)
+                .map(|schema| schema.map(|schema| (*schema).clone()))
+        })
+        .await
     }
 
     async fn create_index(&self, table: &str, index: &Index) -> Result<()> {

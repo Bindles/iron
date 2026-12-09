@@ -1,0 +1,295 @@
+# Authentication
+
+Rails without Devise means writing registration, password hashing, sessions,
+password recovery, confirmation, lockout and remember-me yourself. iron ships
+those as `iron::auth`, a Devise-shaped layer that works in an iron application
+and in a standalone axum service.
+
+It is a Rust implementation, not a Ruby compatibility layer. Passwords use
+Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
+digests, and every mutation is CSRF-protected.
+
+## Install it
+
+The `auth` feature is on by default.
+
+```rust
+use iron::prelude::*;
+
+let mut app = Application::new("blog");
+app.install_auth(AuthConfig::default())?;
+```
+
+`install_auth` adds the `create_auth` migration and mounts the router under
+`/auth`. `app.migrate().await?` creates the tables. The plain method uses a
+discarding mailer, so recovery, confirmation and magic-link messages are not
+delivered; for a real deployment use the mailer form:
+
+```rust
+use std::sync::Arc;
+use iron::auth::MemoryMailer;
+
+let mailer = Arc::new(MemoryMailer::new());
+app.install_auth_with_mailer(AuthConfig::default(), mailer.clone())?;
+```
+
+Any `Arc<dyn Mailer>` works. `Email` contains `to`, `subject`, a plain-text
+`body` with the action link, and a `purpose` (`reset_password`, `confirmation`,
+`unlock`, `magic_link`). Delivery failures are not account-existence signals,
+so the service answers the same way when a message cannot be sent.
+
+### Standalone axum
+
+The same router works without iron's `Application`:
+
+```rust
+use std::sync::Arc;
+use iron::auth::{Auth, AuthConfig};
+use iron::orm::Database;
+use iron::session::SessionStore;
+
+let auth = Auth::new(
+    Database::memory(),
+    Arc::new(SessionStore::new("_app_session", 36_000)),
+    AuthConfig::default(),
+)?;
+let router = auth.router(); // already nested under /auth
+```
+
+The service owns no socket and starts no task: mount `auth.router()` in an
+axum `Router` with its own state, or merge it into another application.
+
+## Routes
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/auth` | Redirect to sign-in or the post-sign-in path |
+| `GET`, `POST` | `/auth/login` | Sign-in page and action |
+| `GET`, `POST` | `/auth/register` | Registration page and action |
+| `POST` | `/auth/logout` | Destroy the session and revoke remember-me |
+| `GET`, `POST` | `/auth/password/forgot` | Request a reset link |
+| `GET`, `POST` | `/auth/password/reset?token=…` | Choose a new password |
+| `GET`, `POST` | `/auth/confirmation?token=…` | Confirm an address; POST resends |
+| `GET`, `POST` | `/auth/unlock?token=…` | Unlock an account; POST requests a link |
+| `GET`, `POST` | `/auth/magic?token=…` | Passwordless sign-in; POST requests a link |
+| `GET` | `/auth/session` | Current user and CSRF token (JSON or HTML) |
+| `GET` | `/auth/oauth/google/start` | Optional Google consent redirect (`oauth` feature) |
+| `GET` | `/auth/oauth/google/callback` | Optional Google callback (`oauth` feature) |
+
+Every page is self-contained HTML with no JavaScript or asset pipeline. Send
+`Accept: application/json` to use the same routes as a JSON API. Successful
+JSON sign-ins return `{ "user": …, "remember": true|false }`; the session is in
+the `Set-Cookie` header. Errors use one shape:
+
+```json
+{ "error": { "message": "Invalid email or password.", "fields": {} } }
+```
+
+Validation failures add a field map, for example
+`{"email":"has already been taken"}`.
+
+## Configuration
+
+`AuthConfig` has safe defaults; every field is public.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `app_name` | `"iron"` | Name in pages and mail |
+| `base_url` | `http://localhost:3000` | Absolute origin for mail links; set this to the public origin in production |
+| `path_prefix` | `/auth` | Router mount point |
+| `confirmable` | `false` | Require email confirmation before sign-in |
+| `allow_unconfirmed_access_for` | zero | Grace period for unconfirmed accounts |
+| `reset_within` | 15 minutes | Reset-link lifetime |
+| `confirmation_within` | 3 days | Confirmation-link lifetime |
+| `unlock_in` | 1 hour | Unlock-link lifetime and lockout duration |
+| `magic_within` | 15 minutes | Magic-link lifetime |
+| `remember_for` | 30 days | Remember-cookie lifetime |
+| `timeout` | 30 minutes | Absolute server-side session lifetime; zero disables |
+| `maximum_attempts` | 5 | Bad passwords before lockout |
+| `minimum_password_length` | 12 | Minimum, in characters |
+| `maximum_password_length` | 128 | Maximum, in characters |
+| `secure_cookies` | `false` | `Secure` on the remember cookie |
+| `protect_from_forgery` | `true` | Verify the session authenticity token |
+| `sign_in_after_reset` | `false` | Start a session after a reset |
+| `after_sign_in_path` | `/` | HTML redirect after sign-in |
+| `after_sign_out_path` | `/auth/login` | HTML redirect after sign-out |
+| `throttle_attempts` | 10 | Attempts allowed per key in the window |
+| `throttle_window` | 5 minutes | Per-email cool-down window |
+| `google` | `None` | Optional Google OAuth client; only with the `oauth` feature |
+
+Set `base_url` to the public origin before deploying. The default is the local
+development origin, so reset, confirmation, unlock and magic links would
+otherwise point at `localhost`. The session cookie's flags belong to the shared
+`SessionStore`; set `SessionStore::secure(true)` there so auth and controllers
+agree. The auth `secure_cookies` field controls only the separate remember
+cookie.
+
+## Service API
+
+The HTTP routes are a thin adapter over `Auth`. Controllers and tests can call
+the service directly:
+
+```rust
+let user = auth.register("ada@example.com", password, password).await?;
+let sign_in = auth.sign_in("ada@example.com", password, true, Some(ip), &mut session).await?;
+let current = auth.current_user(&session).await?;
+auth.sign_out(current.as_ref(), &mut session).await?;
+```
+
+Recovery and confirmation:
+
+```rust
+auth.request_password_reset("ada@example.com").await?;
+let user = auth.reset_password(&token, new_password, new_password, &mut session).await?;
+auth.resend_confirmation("ada@example.com").await?;
+let user = auth.confirm(&token).await?;
+```
+
+Lockout and passwordless:
+
+```rust
+auth.request_unlock("ada@example.com").await?;
+let user = auth.unlock(&token).await?;
+auth.request_magic_link("ada@example.com").await?;
+let sign_in = auth.magic_sign_in(&token, false, None, &mut session).await?;
+```
+
+The in-process HTTP test client and the service share the same session:
+
+```rust
+let response = app.call(Request::get("/auth/session").header("accept", "application/json")).await;
+assert_eq!(response.status, Status::OK);
+```
+
+For a signed-in controller, `Context::current_user()` loads the account and
+`Context::auth()` returns the installed service. A filter can reject `None`
+in the usual way.
+
+## Optional Google one-click
+
+The default build is email/password only. Add the `oauth` feature and a
+`GoogleOAuth` client to turn on the two `/oauth/google/*` routes and the
+**Continue with Google** link on the sign-in page:
+
+```rust
+use iron::auth::GoogleOAuth;
+let config = AuthConfig {
+    base_url: "https://app.example".to_string(),
+    google: Some(GoogleOAuth::new(
+        std::env::var("GOOGLE_CLIENT_ID")?,
+        std::env::var("GOOGLE_CLIENT_SECRET")?,
+    )),
+    ..AuthConfig::default()
+};
+```
+
+Set the redirect URI in Google Cloud to
+`<base_url><path_prefix>/oauth/google/callback`; override it with
+`GoogleOAuth::redirect` if the public origin differs from the server bind.
+The flow uses PKCE S256, binds state to the server-side session, requires
+`email_verified: true`, and looks up the stable Google subject first. It never
+silently adopts an existing password account from a matching Google address:
+an unsigned-in callback whose verified email already belongs to a local account
+is refused, with instructions to sign in by password and connect Google from
+that account. A signed-in user may connect Google only when the Google address
+matches their current account; otherwise the callback is refused. A new Google
+account creates a confirmed local account. When the subject matches but Google
+has changed the address, the local email is updated if no other account owns
+the new address; reset, confirmation, unlock and magic links issued for the old
+address are revoked. If another account owns the new address, the callback is
+refused. A locked account stays locked and never receives a session.
+
+To connect Google explicitly, a signed-in user opens
+`<path_prefix>/oauth/google/start`; the account page links it when Google is
+configured and the account is not connected, and shows when it is connected. A
+refused anonymous callback links to the forgot-password page as well as back to
+sign in.
+
+`AUTH_GOOGLE_SETUP.md` is a copy-paste brief for a free agent plus the exact
+free Google Cloud console steps. No paid Google API is involved.
+
+## Security model
+
+- **Passwords:** Argon2id with a fresh random salt; a 12-character minimum and
+  no composition rules. Unknown emails still verify a dummy hash, so the
+  unknown-email and wrong-password paths cost roughly the same.
+- **Sessions:** opaque, server-side, `HttpOnly`, `SameSite=Lax`. The session id
+  regenerates on sign-in, so a fixated id never becomes authenticated. A
+  password reset increments `session_version`, making every older session fail
+  `current_user`. Sign-in and OAuth link writes re-check the password hash
+  and session version before saving, and account mutations update only the
+  columns they own, so a reset that lands mid-request is not overwritten.
+- **Google linking:** the provider subject is the identity, not the address. An
+  anonymous Google callback never adopts an existing password account, and a
+  signed-in user can connect Google only to their own account with a matching
+  address. A changed Google address rehomes the account only when the new
+  address is unused.
+- **CSRF:** state-changing POSTs require the session's `authenticity_token`
+  in the body or `X-CSRF-Token`. HTML forms embed it; JSON clients read it from
+  `GET /auth/session`. Comparison is constant-time. One-time confirmation,
+  unlock and magic GET links rely on their unguessable hashed token rather than
+  a CSRF field, because mail clients open them directly.
+- **One-time tokens:** reset, confirmation, unlock and magic links are random,
+  expiring, single-use and stored only as SHA-256 digests. Remember-me tokens
+  are also hashed and are revoked by sign-out or a password reset.
+- **Lockout and throttling:** consecutive failures lock the account and make
+  its existing sessions fail `current_user`; a per-email cool-down sits in
+  front of password, magic-link, confirmation-resend and unlock requests.
+- **One-click Google (optional):** authorization code + PKCE S256, with the
+  state and verifier in the server-side session. The callback requires a
+  verified Google email, looks up the provider subject before the normalized
+  address, stores the subject under a unique index, refuses a mismatched
+  linked subject, and never bypasses lockout.
+- **Enumeration:** credential errors (including a locked account), reset
+  requests, confirmation resends and magic-link requests answer the same way
+  whether or not the account exists. Signing in revokes the remember cookie
+  the browser presented, so a stale cookie cannot resume an earlier account.
+- **Headers:** auth responses send `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a restrictive
+  `Content-Security-Policy` (inline styles only; no scripts).
+
+## Devise mapping
+
+| Devise | iron |
+|---|---|
+| `database_authenticatable` | `Auth::sign_in`, Argon2id |
+| `registerable` | `Auth::register` |
+| `recoverable` | `request_password_reset`, `reset_password` |
+| `rememberable` | remember cookie, `Auth::resume` |
+| `trackable` | `sign_in_count`, current/last time and IP; the IP comes from the socket peer, `X-Forwarded-For` or `X-Real-IP`, so only trust those headers behind a proxy that overwrites them |
+| `validatable` | unique normalized email, password length |
+| `confirmable` | `confirm`, `resend_confirmation` |
+| `lockable` | failed attempts, lockout, `unlock` |
+| `timeoutable` | `AuthConfig::timeout` |
+| `omniauthable` | optional Google one-click (`oauth` feature); other providers implement the `GoogleApi` seam |
+| magic links | `request_magic_link`, `magic_sign_in` (modern addition) |
+
+## What is not included
+
+No WebAuthn/passkeys, TOTP, a multi-provider OAuth table, administrator UI,
+account update/email-change flow, or background mail queue. Those are products
+or application policy, not defaults. Google one-click auth is an optional
+first-class provider (`oauth` feature, off by default); the `GoogleApi` trait is
+the seam for another provider. The `Mailer` trait and the service API are the
+seams for the rest. `registerable` in the Devise mapping means account
+creation; editing an existing account is not shipped.
+
+The shared `auth_tokens` table deliberately replaces Devise's per-purpose
+columns (`reset_password_token`, `confirmation_token`, `unlock_token`,
+`remember_created_at`): one table hashes every token, records its purpose and
+expiry, and deletes it on use.
+
+## Prove it
+
+```bash
+cargo test -p iron auth
+cargo clippy -p iron --all-targets -- -D warnings
+cargo run -p rust-anything -- prove crates/iron
+```
+
+The auth tests cover registration, duplicate emails, sign-in tracking,
+credential enumeration, CSRF rejection, lockout and unlock, reset replay and
+expiry, session revocation, confirmation, remember-me, magic links, throttling,
+timeouts, the migration, the standalone router and `Application::install_auth`.
+With `--features oauth` they also cover the Google start URL, PKCE/state replay
+rejection, verified-email account creation and the conditional login button.

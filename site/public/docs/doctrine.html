@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The iron doctrine — iron</title>
-  <meta name="description" content="The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the theoretical performance model, the security contract, the non-goals and what done means.">
+  <meta name="description" content="The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/doctrine">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="The iron doctrine — iron">
-  <meta property="og:description" content="The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the theoretical performance model, the security contract, the non-goals and what done means.">
+  <meta property="og:description" content="The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.">
   <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/doctrine">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -403,7 +403,7 @@ generics and derives. We use them instead of emulating Ruby.</p>
 </thead>
 <tbody><tr>
 <td><code>class PostsController &lt; ApplicationController</code></td>
-<td><code>impl Controller for PostsController</code></td>
+<td><code>#[iron::controller] impl PostsController</code></td>
 <td>one trait, checked methods</td>
 </tr>
 <tr>
@@ -412,9 +412,9 @@ generics and derives. We use them instead of emulating Ruby.</p>
 <td>the route knows its handler type</td>
 </tr>
 <tr>
-<td><code>has_many :comments</code></td>
-<td><code>db.has_many::&lt;Comment&gt;(&quot;post_id&quot;, id)</code></td>
-<td>the target type is an argument</td>
+<td><code>has_many :comments</code> / <code>post.comments</code></td>
+<td><code>#[model(has_many = &quot;comments:Comment:post_id&quot;)]</code>; <code>ar!(post.comments)</code></td>
+<td>the target type is in the declaration</td>
 </tr>
 <tr>
 <td><code>validates :title, presence: true</code></td>
@@ -425,6 +425,11 @@ generics and derives. We use them instead of emulating Ruby.</p>
 <td><code>before_action :set_post</code></td>
 <td><code>fn filters()</code> + <code>run_filter</code></td>
 <td>no implicit method lookup</td>
+</tr>
+<tr>
+<td><code>Post.find_by(id: 1)</code></td>
+<td><code>ar!(Post.find_by(id: 1))</code> or <code>find_by!(Post, id: 1)</code></td>
+<td>Ruby-looking tokens expand to the same query builder</td>
 </tr>
 </tbody></table></div>
 <p><strong>Why a generic argument and not a string.</strong> A string can be renamed in one
@@ -439,12 +444,19 @@ real loss, and pretending otherwise produces worse code, not more compatible
 code. It also means the route table is built through generic functions, which
 adds monomorphised code and compile time; the alternative is runtime lookup,
 which is the thing the project exists to avoid.</p>
+<p>The Rails-style call surface is the one exception, and it is a syntax layer,
+not a second ORM. <code>ar!</code> accepts the token stream <code>Post.find_by(id: 1)</code> and
+<code>find_by!</code> accepts Rust&#39;s named-attribute spelling; both reach the same
+<code>QueryBuilder</code>. A controller gets its database from the dispatch scope. Models
+still use the explicit <code>Model</code> and <code>QueryBuilder</code> methods underneath.</p>
 <p><strong>The rule.</strong> When Ruby&#39;s dynamism is the feature, port the <em>shape</em> (a filter
 list, a callback order) and not the mechanism. If the type system cannot
 express the shape, the shape must be one a reader can see: a list, a <code>match</code>,
 an explicit call.</p>
 <p><strong>Falsifier.</strong> A feature that claims to use the type system but resolves its
-important decision from a string, a filename or a registry at runtime.</p>
+important decision from a string, a filename or a registry at runtime. The one
+named exception is the Rails-style call surface: its field names are tokens
+checked against <code>COLUMNS</code> before the query runs, not a runtime method lookup.</p>
 <hr>
 <h2 id="4-one-obvious-way">4. One obvious way</h2>
 <p>There is one router, one <code>Adapter</code> trait, one session store, one template
@@ -464,6 +476,10 @@ there is always an alternative, the obvious thing is no longer obvious.</p>
 through <code>resources_only</code>; a custom storage engine means implementing the
 <code>Adapter</code> contract rather than monkey-patching the ORM; a session store with a
 different backend is not a configuration option. Those are deliberate.</p>
+<p><strong>The Rails-style layer is sugar, not a mechanism.</strong> <code>ar!</code>, <code>find_by!</code> and
+<code>where_!</code> expand to the same <code>Model</code> and <code>QueryBuilder</code> calls; there is no
+second query engine and no second database path. The seam is those methods,
+and both spellings run the same code and tests.</p>
 <p><strong>The rule.</strong> A new mechanism must replace an existing one, not sit beside it.
 If both must exist, the seam between them is the deliverable, and the seam
 needs the same tests and documentation as the mechanism.</p>
@@ -499,7 +515,7 @@ source or by hitting it in production.</p>
 <hr>
 <h2 id="6-prove-dont-assert">6. Prove, don&#39;t assert</h2>
 <p>Tests are evidence, not decoration. A test that cannot fail is not a test.</p>
-<p><strong>In the code.</strong> 810 tests across the framework, the derive, the CLI, the demo
+<p><strong>In the code.</strong> 883 tests across the framework, the derive, the CLI, the demo
 and the prover. The adapter contract is tested by running the <em>same</em> operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog&#39;s end-to-end tests drive the real pipeline — routing, params, CSRF,
@@ -530,9 +546,9 @@ refused.</p>
 <p><strong>Why default and not opt-in.</strong> A secure default protects the application that
 does not read the documentation. An insecure default protects only the
 developer who remembered to turn it on. The framework cannot make an
-application secure — authentication, authorisation, TLS, rate limiting and a
-threat model are the application&#39;s job — but it can avoid handing out an
-insecure baseline.</p>
+application secure — authorisation, TLS, edge rate limiting and a threat model
+are the application&#39;s job — but it can avoid handing out an insecure baseline,
+and <code>iron::auth</code> now supplies the authentication half.</p>
 <p><strong>What it costs.</strong> Some templates need <code>raw</code>, and the syntax makes that
 visible. Some development setups need <code>wipe_csrf</code> or a relaxed cookie, and the
 API names the risk. The security defaults also constrain convenience: a form
@@ -833,7 +849,7 @@ changes.</p>
 <tr>
 <td>P8</td>
 <td><strong>Tests and the prover are evidence, not decoration.</strong> A test can fail; a skipped prover stage is reported as skipped.</td>
-<td>810 tests and 1,074 doc examples across the workspace; the five-adapter contract tests; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
+<td>883 tests and 1,170 doc examples across the workspace; the five-adapter contract tests; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
 <td>The suite is slower and integration-heavy; a feature without a failing test is conspicuous.</td>
 <td>A test still passes when its behaviour is deleted, or a skipped stage is reported as proved.</td>
 </tr>
@@ -846,10 +862,10 @@ changes.</p>
 </tr>
 <tr>
 <td>P10</td>
-<td><strong>No performance claim without a measurement.</strong> A dependency-free suite measures five hot-path workloads and prints machine-dependent numbers; the README quotes them as measurements, not as a comparison, and the site makes no speed claim.</td>
-<td><code>crates/iron/benches/request.rs</code>; the README&#39;s measured numbers; the site&#39;s &quot;Benchmarks&quot; edge; this document&#39;s <a href="#the-performance-model">performance model</a>.</td>
+<td><strong>No performance claim without a measurement.</strong> A dependency-free suite measures more than twenty hot-path workloads and prints machine-dependent numbers; a socket target measures the same routes in process and over a real keep-alive loopback socket; both include a bare-axum baseline on the same runtime, and the README quotes the results as measurements, not as a ranking.</td>
+<td><code>crates/iron/benches/request.rs</code>, <code>crates/iron/benches/socket.rs</code>; the README&#39;s measured numbers; the site&#39;s &quot;Performance ranking&quot; edge; this document&#39;s <a href="#the-performance-model">performance model</a>.</td>
 <td>The project cannot market speed and cannot justify an optimisation by intuition alone.</td>
-<td>A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure.</td>
+<td>A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure, or turns a one-machine baseline into a &quot;fastest&quot; claim.</td>
 </tr>
 </tbody></table></div>
 <h3 id="what-is-not-promised">What is not promised</h3>
@@ -926,8 +942,8 @@ sentence in the README that implies it exists.</p>
 </tr>
 <tr>
 <td><strong>Performance parity or superiority</strong></td>
-<td>No benchmark exists.</td>
-<td>A reproducible benchmark and a published result.</td>
+<td>Benchmark suites exist, but no same-conditions cross-framework comparison or published result does.</td>
+<td>A reproducible cross-framework benchmark and a published result.</td>
 </tr>
 <tr>
 <td><strong>A maintained ecosystem</strong></td>
@@ -1078,9 +1094,12 @@ item is D1, the documented snapshot-transaction limit.</li>
 </ul>
 <h2 id="the-performance-model">The performance model</h2>
 <p>This section exists because &quot;faster&quot; is the easiest lie in software. It is a
-model, not a result. The benchmark suite measures five workloads on one
-machine and is not a comparison, so the project makes no
-speed claim, and nothing in this section should be quoted as one.</p>
+model, not a result. The benchmark suite measures more than twenty workloads on
+one machine and includes a bare-axum baseline on the same runtime. A second
+target runs the same routes through <code>axum::serve</code> on a loopback socket and
+prints the in-process and socket columns together. That is a baseline, not a
+ranking: the project makes no &quot;fastest&quot; claim, and nothing in this section
+should be quoted as one.</p>
 <p>The model has three rules:</p>
 <ol>
 <li><strong>No number without measurement.</strong> A complexity argument is not a benchmark.
@@ -1131,7 +1150,7 @@ map of where the work goes:</p>
 </tr>
 <tr>
 <td><code>T_session</code></td>
-<td>The cookie is read; the session entry is locked; its data and pending flash are cloned into the request. At commit, they are cloned back and the map is locked again.</td>
+<td>The cookie is read; the session entry is locked; its data and pending flash are cloned into the request. At commit, a changed session writes its data and flash back; a clean one only refreshes <code>last_seen</code>.</td>
 <td>Session data size, number of concurrent requests, lock contention.</td>
 <td>Copy-on-write session data, sharded locks, or in-place mutation with a well-defined commit. O(session) → O(changes); more complexity and a concurrency contract.</td>
 </tr>
@@ -1149,15 +1168,15 @@ map of where the work goes:</p>
 </tr>
 <tr>
 <td><code>T_render</code></td>
-<td>The template is resolved on every render, even when cached; in production it is parsed once; rendering walks the nodes, clones the assigns map per loop and per partial scope, and appends to a <code>String</code>.</td>
+<td>An eager engine serves a requested name from an alias cache and a resolved file from the parsed-template cache; development resolves and re-reads every render. Rendering walks the nodes, clones the assigns map per loop and per partial scope, and appends to a <code>String</code>.</td>
 <td>Template size, loop iterations, assigns size, output size, filesystem probes.</td>
 <td>Cache the resolution; reuse a loop scope instead of cloning; preallocate the output. The first two are O(candidates) and O(assigns × iterations), not micro-optimisations.</td>
 </tr>
 <tr>
 <td><code>T_db</code></td>
-<td>SQLite prepares a statement, reads the schema, executes, decodes rows; an update runs a schema read, the <code>UPDATE</code>, then a second <code>SELECT</code> (which reads the schema again).</td>
+<td>SQLite prepares a statement, reads the cached schema, executes, and decodes rows; an update runs the <code>UPDATE</code> then a second <code>SELECT</code> to return the row.</td>
 <td>Rows, columns, schema size, statement preparation.</td>
-<td>Cache the schema and prepared statements; use <code>RETURNING</code> to avoid the second read on update; compute aggregates in SQL. O(rows) → O(1) for aggregates; O(schema) → O(1) with a cache.</td>
+<td>Cache the schema, fixed SQL and prepared statements (done); use <code>RETURNING</code> to avoid the second read on update; compute aggregates in SQL. O(rows) → O(1) for aggregates; O(schema) → O(1) with a cache.</td>
 </tr>
 <tr>
 <td><code>T_response</code></td>
@@ -1193,24 +1212,28 @@ a template loop is the wrong order.</p>
 <h4 id="routing-and-endpoint">Routing and endpoint</h4>
 <p><strong>What happens.</strong> <code>build_router</code> runs once per application. It builds an
 <code>Arc&lt;RouteTable&gt;</code> and, for each route, captures an <code>Endpoint</code> containing the
-handler, the table and a cloned <code>Route</code>. The axum closure clones the state and
-the endpoint for each request. <code>handle_request</code> then destructures the endpoint
-and clones the controller and action strings again.</p>
-<p><strong>Theoretical improvement.</strong> Store the route behind an <code>Arc</code> (or store
-<code>Arc&lt;str&gt;</code> for the controller and action) so the per-request clone is a
-refcount bump. The expected saving is O(length of the route strings), which is
-a small constant. It does not change the asymptotic cost.</p>
-<p><strong>Cost and risk.</strong> One more allocation per route at boot, an indirection on
-every access, and a slightly more complicated ownership story. If a benchmark
-shows the clone is noise, do not do it.</p>
-<p><strong>Falsifier.</strong> A request-floor benchmark shows the clone is below the
-measurement noise; then the optimisation is not worth the indirection.</p>
+handler, the table and an <code>Arc&lt;Route&gt;</code>. The axum closure clones the state and
+the endpoint for each request; that route clone is now a refcount bump.
+<code>handle_request</code> still clones the controller and action strings into <code>Action</code>.</p>
+<p><strong>What is implemented.</strong> The route itself is behind an <code>Arc</code>, so the old
+per-request copy of its pattern, defaults and constraints is gone.</p>
+<p><strong>Theoretical improvement.</strong> Store <code>Arc&lt;str&gt;</code> for the controller and action
+so <code>Action</code> also stops copying two small strings. The expected saving is a
+small constant, not an asymptotic change.</p>
+<p><strong>Cost and risk.</strong> One more allocation per route at boot and an indirection on
+every access. The two remaining strings are small; do not add an indirection
+for them unless a benchmark shows it.</p>
 <h4 id="request-body-and-parameters">Request body and parameters</h4>
 <p><strong>What happens.</strong> <code>server::to_request</code> reads the whole body into a <code>Vec</code> and
 refuses bodies over 8 MiB. It copies the headers, normalises the path, copies
 the query string, and sorts the path parameters. <code>Params::from_request</code>
 parses the query and the body eagerly, so every parameter is parsed even when
 the action reads one.</p>
+<p><strong>What is implemented.</strong> Percent and <code>+</code> decoding now happens in one pass into
+a byte buffer, nested keys borrow their slices instead of building a
+<code>Vec&lt;String&gt;</code>, and a JSON body is converted into params by taking ownership of
+its keys and values instead of cloning them. The request format is read from
+the axum headers once, without building a probe request.</p>
 <p><strong>Theoretical improvement.</strong> For an action that does not read the body, skip
 the body or expose a streaming body. For parameters, parse lazily on access.
 The first removes O(body) work and memory from a GET; the second removes
@@ -1225,9 +1248,10 @@ optimise.</p>
 <h4 id="session">Session</h4>
 <p><strong>What happens.</strong> <code>SessionStore::load</code> reads the cookie, locks the store,
 clones the stored data and pending flash into a <code>Session</code>. <code>commit</code> locks the
-store again, clones the session&#39;s data and pending flash into an <code>Entry</code>, and
-writes it. The store is a <code>BTreeMap</code> under a <code>Mutex</code>; the commit performs
-opportunistic garbage collection only when the map exceeds 10,000 entries.</p>
+store again; a session this request changed writes its data and pending flash
+into an <code>Entry</code>, while a clean one only refreshes <code>last_seen</code>. The store is a
+<code>HashMap</code> under a <code>Mutex</code>; the commit performs opportunistic garbage collection
+only when the map exceeds 10,000 entries.</p>
 <p><strong>Theoretical improvement.</strong> Copy-on-write session data, a sharded map, or
 in-place mutation with a commit barrier. The first two reduce lock contention
 and the session-sized clone; the third removes the clone at the cost of a more
@@ -1254,42 +1278,45 @@ per request; that is the current price of a type-erased router.</p>
 fraction of a request that touches a template or a database; then static
 dispatch is not worth the compile-time cost.</p>
 <h4 id="templates">Templates</h4>
-<p><strong>What happens.</strong> <code>ViewEngine::load</code> calls <code>find_template</code> on every render,
-even when the parsed template is cached. <code>find_template</code> probes candidate
-files with <code>Path::is_file()</code>; a partial render may probe several candidates.
-In production (<code>eager</code>), the parsed <code>Template</code> is cached; in development it is
-re-read and re-parsed every request. Rendering walks the parsed nodes, clones
-the assigns map per loop iteration and per partial scope, and appends to a
-<code>String</code>.</p>
-<p><strong>Theoretical improvement.</strong> Cache the resolved template name alongside the
-parsed template; resolve once at boot in production. Reuse a loop scope
-instead of cloning the map per iteration; render partials with a parent
-pointer or a scoped overlay. Preallocate the output from the source length.</p>
-<p><strong>Cost and risk.</strong> A resolution cache must be invalidated when a template is
-added or renamed; in development, that invalidation is the point. A reused
-loop scope must restore the previous binding on exit and handle nested loops
-and partials; a borrow-checked scope is more complex than a clone.</p>
+<p><strong>What happens.</strong> Production (<code>eager</code>) caches the parsed <code>Template</code> by resolved
+file name and aliases each requested name to the same <code>Arc</code>; development still
+probes and re-reads so an edit appears without a restart. Rendering walks the parsed nodes, clones the
+assigns map once per loop (not once per item), reuses a helper block&#39;s scope
+across yields, and preallocates the output from the source length. Strings are
+escaped straight into the output instead of through two temporary strings.</p>
+<p><strong>What remains.</strong> A partial with locals clones the assigns once, expression
+evaluation still returns owned JSON values, and development renders still pay
+the filesystem probe by design.</p>
+<p><strong>Cost and risk.</strong> The alias and parsed caches are cleared together; in
+development neither is used, because a new file must win without a restart.</p>
 <p><strong>Falsifier.</strong> A template benchmark with realistic assigns and loop sizes
-shows that the filesystem probe or the clone is below the parse/render cost;
-then the cache is not the first place to optimise.</p>
+shows that resolution and cloning are below the parse/render cost; then the
+cache is not the first place to optimise.</p>
 <h4 id="sqlite-and-the-orm">SQLite and the ORM</h4>
-<p><strong>What happens.</strong> Each row operation goes through <code>rusqlite</code>. <code>insert</code> reads
-the schema (<code>schema_sync</code>), prepares an <code>INSERT</code>, executes it, and reads the
-last row id. <code>find</code> checks <code>table_exists</code>, prepares a <code>SELECT</code>, reads the
-schema, and decodes the row. <code>select</code> checks <code>table_exists</code>, prepares a
-<code>SELECT</code>, reads the schema, and decodes every row. <code>update</code> reads the schema,
-prepares and executes the <code>UPDATE</code>, then calls <code>find_sync</code>, which checks
-<code>table_exists</code>, prepares a <code>SELECT</code>, reads the schema again, and decodes the
-row. Every statement is prepared with <code>prepare</code>, not <code>prepare_cached</code>.</p>
-<p><strong>Theoretical improvement.</strong> Cache table schemas in the adapter and invalidate
-them on migration. Cache prepared statements. Use <code>UPDATE ... RETURNING *</code> to
-remove the second <code>SELECT</code> on update, if the minimum SQLite version allows it.
-Encode less: decode only the columns the model uses, not every column.</p>
-<p><strong>Cost and risk.</strong> A schema cache must be invalidated when a migration adds or
-removes a column; a stale cache produces the wrong types. A statement cache
-must be bounded. <code>RETURNING</code> raises the SQLite minimum version and may not be
-available on the bundled build. Decoding fewer columns changes the row type
-that an application sees.</p>
+<p><strong>What happens.</strong> Each row operation goes through <code>rusqlite</code>. The connection
+now keeps a table-schema memo and uses a bounded prepared-statement cache.
+<code>insert</code>, <code>find</code>, <code>select</code> and <code>update</code> read the schema from the memo instead
+of running <code>table_exists</code> plus <code>PRAGMA table_info</code> for every operation. An
+<code>update</code> still runs the <code>UPDATE</code>, then calls <code>find_sync</code> for the returned row,
+which is a second <code>SELECT</code>. File-backed work runs on tokio&#39;s blocking pool; an
+in-memory database runs its short statements inline, because the scheduling
+cost of another thread is larger than the statement.</p>
+<p><strong>Invalidation.</strong> <code>ensure_table</code> and <code>drop_table</code> clear the schema memo and
+flush the statement cache, because both can change a column list; an inferred
+<code>CREATE TABLE</code> does the same. For a file database, before a memo hit, the
+connection reads <code>PRAGMA schema_version</code>. DDL from another connection to the
+same file changes that number, so the next operation clears the memo and the
+statements instead of decoding a stale column list. An in-memory database is
+private to its adapter, so no other connection can change its schema and the
+version query is skipped.</p>
+<p><strong>Theoretical improvement.</strong> Use <code>UPDATE ... RETURNING *</code> to remove the second
+<code>SELECT</code>, if the minimum SQLite version allows it. Encode less: decode only
+the columns the model uses, not every column.</p>
+<p><strong>Cost and risk.</strong> A schema cache must be invalidated on every DDL path; a
+stale cache produces the wrong types. The version read adds one small query
+per file-backed operation; a private memory database skips it. The statement
+cache is bounded. A prepared statement for <code>SELECT *</code> must not survive a schema
+change, which is why DDL flushes it.</p>
 <p><strong>Falsifier.</strong> A database benchmark with a warm connection shows that schema
 reads and statement preparation are a small fraction of the query; then the
 cache is not the first place to optimise.</p>
@@ -1347,23 +1374,38 @@ document a developer can inspect; a binary format loses that.</p>
 full rewrite is acceptable; then the format is not the bottleneck. At larger
 sizes it is the wrong tool, and the docs already say so.</p>
 <h4 id="static-files">Static files</h4>
-<p><strong>What happens.</strong> <code>serve_public_with</code> canonicalises the path, reads the whole
-file with <code>std::fs::read</code>, computes a weak ETag with an FNV-1a hash over every
-byte, and returns the whole body. The read and the hash run inside the async
-handler, not on the blocking pool. <code>HEAD</code> reads the file and then clears the
-body. A <code>304</code> still reads and hashes the file.</p>
-<p><strong>Theoretical improvement.</strong> Precompute and store the ETag and size, or use
-the file&#39;s metadata plus a cheaper validator. Stream the body instead of
-buffering it. Move the blocking read to the blocking pool, or use async file
-I/O. A <code>304</code> path can avoid reading the bytes if the validator is trusted.</p>
+<p><strong>What happens.</strong> The first request for a path canonicalises it, reads the
+whole file, computes a strong ETag with an FNV-1a hash over every byte, and
+returns the body. The canonical public root is remembered. A candidate path,
+its canonical target, the bytes and the ETag are cached for 500 ms after a
+containment check. A warm request pays a cache lookup and a body copy, not a
+read or a hash. The cache is capped at 64 files and 16 MiB, and files larger
+than 2 MiB are not cached. Compressed full bodies are memoised by canonical
+path, strong ETag and coding in a separate bounded process cache. At every
+refresh the candidate is canonicalised again and checked against the root, so
+a file replaced by a symlink outside <code>public/</code> is refused. Within the 500 ms
+window the cache can serve the old inside bytes. <code>HEAD</code> clears the body after
+the headers are built. A <code>304</code> can answer from the cache without reading the
+file.</p>
+<p><strong>Theoretical improvement.</strong> Stream the body instead of buffering it. Move the
+first blocking read to the blocking pool, or use async file I/O. A metadata-only
+validator would remove the first-read hash, at the cost of missing a rewrite
+inside the filesystem&#39;s timestamp resolution.</p>
 <p><strong>Cost and risk.</strong> A metadata-based ETag can miss a rewrite inside the
-filesystem&#39;s timestamp resolution; the current content hash cannot. Streaming
-changes the response type and the body&#39;s error behaviour. A precomputed ETag
-needs invalidation when the file changes. Moving the read to the blocking
-pool does not make it faster; it stops it blocking the reactor.</p>
-<p><strong>Falsifier.</strong> A static benchmark shows a small file is dominated by HTTP
-overhead, not by the hash; then the content hash is fine. A large file is where
-the whole-file read and hash become the problem.</p>
+filesystem&#39;s timestamp resolution; the content hash cannot. The 500 ms freshness
+window means a changed file or a retargeted symlink can be served stale for up
+to half a second. The bytes served in that window came from a path that passed
+containment, never from outside the root. A local process can still race
+between canonicalisation and opening the file; deployment permissions, not
+this cache, are the boundary there. Streaming changes the response type and
+the body&#39;s error
+behaviour. The compression cache is capped at 64 entries and 8 MiB, and only a
+full-body response uses it; a range keeps its file ETag but is a different
+representation, so it compresses without the cache. Moving the read to the
+blocking pool does not make it faster; it stops it blocking the reactor.</p>
+<p><strong>Falsifier.</strong> A static benchmark shows a warm file is dominated by HTTP
+overhead, not by the cache; then the cache is fine. A large, always-changing
+file is where the whole-file read and hash become the problem.</p>
 <h4 id="logging">Logging</h4>
 <p><strong>What happens.</strong> The request pipeline formats &quot;Started&quot;, &quot;Processing&quot;,
 &quot;Parameters&quot; and &quot;Completed&quot; strings at the configured level. The test logger
@@ -1560,12 +1602,15 @@ no <code>fsync</code>; durability across power loss is not promised.</li>
 </ul>
 <h3 id="what-the-framework-does-not-do">What the framework does not do</h3>
 <ul>
-<li><strong>No authentication or authorisation.</strong> Sessions identify a client; they do
-not authenticate a user. That is application code.</li>
+<li><strong>No authorisation.</strong> <code>iron::auth</code> supplies authentication: Argon2id
+passwords, server-side sessions, recovery, confirmation, lockout, remember-me
+and magic links. Authorisation — roles, policies and object ownership — is
+still application code.</li>
 <li><strong>No TLS.</strong> The server binds a plain HTTP listener. A real deployment needs
 a TLS terminator or a proxy.</li>
-<li><strong>No rate limiting, CSRF token rotation, or session fixation defence beyond
-<code>regenerate</code>.</strong> The application must call <code>regenerate</code> after a login.</li>
+<li><strong>No edge-wide rate limiter.</strong> Auth throttles password and magic-link attempts
+per email and regenerates the session on login; a global limiter belongs in
+the proxy or a middleware layer.</li>
 <li><strong>No template sandbox.</strong> Templates are trusted code. A template that renders
 user-supplied template source is remote code execution; do not do it.</li>
 <li><strong>No encryption at rest for the session store or the JSON file.</strong> File
@@ -1594,8 +1639,8 @@ restarts on Rust changes; templates reload in place. Live Rust state is not
 preserved across a restart, and pretending otherwise would be a lie about
 the language.</li>
 <li><strong>Performance claims without measurement.</strong> The suite is small and
-machine-dependent and makes no comparison, so
-the README makes no speed claim. The model is not a result.</li>
+machine-dependent and makes no cross-framework ranking, so the README makes
+no &quot;fastest&quot; claim. The model is not a result.</li>
 <li><strong>Database-level constraints and MVCC.</strong> Column types and string lengths are
 enforced on write; uniqueness and foreign keys are application-level.
 Transactions are snapshots. A real MVCC engine is an adapter project, not a

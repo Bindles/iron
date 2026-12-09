@@ -317,15 +317,41 @@ async fn declared_text_limits_are_enforced() {
 }
 
 #[tokio::test]
-async fn values_persist_across_reopens() {
+async fn values_persist_and_other_connections_see_ddl() {
     let path = temp_path("persist");
     {
-        let adapter = SqliteAdapter::open(&path).unwrap();
-        adapter.ensure_table(&schema()).await.unwrap();
-        adapter
+        let first = SqliteAdapter::open(&path).unwrap();
+        first.ensure_table(&schema()).await.unwrap();
+        first
             .insert("posts", row(&[("title", json!("Hello"))]))
             .await
             .unwrap();
+
+        // The second connection reads and caches the first schema.
+        let second = SqliteAdapter::open(&path).unwrap();
+        let found = second.find("posts", 1).await.unwrap().unwrap();
+        assert_eq!(found.get("title"), Some(&json!("Hello")));
+
+        // DDL through the first connection must invalidate the second's
+        // memo; otherwise its cached column list hides the new `slug`.
+        let mut extended = schema();
+        extended.push(Column {
+            name: "slug".into(),
+            kind: ColumnType::Text,
+            nullable: true,
+            primary_key: false,
+            limit: None,
+        });
+        first.ensure_table(&extended).await.unwrap();
+        first
+            .insert(
+                "posts",
+                row(&[("title", json!("Slugged")), ("slug", json!("hello"))]),
+            )
+            .await
+            .unwrap();
+        let found = second.find("posts", 2).await.unwrap().unwrap();
+        assert_eq!(found.get("slug"), Some(&json!("hello")));
     }
     {
         let adapter = SqliteAdapter::open(&path).unwrap();
@@ -347,6 +373,41 @@ async fn tables_and_drop_table() {
     assert!(adapter.tables().await.unwrap().is_empty());
     // Dropping a missing table is not an error.
     adapter.drop_table("posts").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_cached_find_plan_is_rebuilt_after_drop_and_recreate() {
+    let adapter = SqliteAdapter::memory().unwrap();
+    adapter.ensure_table(&schema()).await.unwrap();
+    adapter
+        .insert("posts", row(&[("title", json!("Before"))]))
+        .await
+        .unwrap();
+    assert_eq!(
+        adapter
+            .find("posts", 1)
+            .await
+            .unwrap()
+            .unwrap()
+            .get("title"),
+        Some(&json!("Before"))
+    );
+
+    adapter.drop_table("posts").await.unwrap();
+    adapter.ensure_table(&schema()).await.unwrap();
+    adapter
+        .insert("posts", row(&[("title", json!("After"))]))
+        .await
+        .unwrap();
+    assert_eq!(
+        adapter
+            .find("posts", 1)
+            .await
+            .unwrap()
+            .unwrap()
+            .get("title"),
+        Some(&json!("After"))
+    );
 }
 
 #[tokio::test]

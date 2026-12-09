@@ -34,6 +34,11 @@
 /// let adapter = MemoryAdapter::new();
 /// assert!(!adapter.describe().is_empty());
 /// ```
+/// Rails-style calls with an ambient database and named attributes.
+///
+/// Controllers run inside this scope automatically. Code outside a request
+/// uses [`active_record::with_database`] or [`active_record::connect`].
+pub mod active_record;
 pub mod adapter;
 mod associations;
 mod callbacks;

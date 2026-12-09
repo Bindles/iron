@@ -6,10 +6,8 @@ pub struct HomeController {
     ctx: Context,
 }
 
-#[async_trait]
-impl Controller for HomeController {
-    iron::controller_context!();
-
+#[iron::controller]
+impl HomeController {
     async fn index(&mut self) -> Result<Response> {
         let db = self.ctx.db();
         let posts = Post::query(db).order_desc("created_at").all().await?;

@@ -84,6 +84,7 @@
             <summary>On this page</summary>
             <ol>
               <li><a href="#toolchain">Toolchain</a></li>
+              <li><a href="#routes-and-controllers">Routes and controllers</a></li>
               <li><a href="#storage">Storage</a></li>
               <li><a href="#nested-attributes">Nested attributes</a></li>
               <li><a href="#jobs">Jobs</a></li>
@@ -114,6 +115,43 @@ marked <strong>breaking</strong> or <strong>behaviour</strong>. Every entry name
 newer: the PostgreSQL driver needs 1.85 and <code>uuid</code> needs 1.89. The claim now
 matches what the tree actually builds with.</p>
 <p><strong>Action:</strong> build with Rust 1.89 or newer.</p>
+<h2 id="routes-and-controllers">Routes and controllers</h2>
+<h3 id="application-route-shortcuts--additive"><code>Application</code> route shortcuts — additive</h3>
+<p><code>app.root::&lt;C&gt;(action)</code>, <code>app.resources::&lt;C&gt;(name)</code>, <code>app.resources_only</code>,
+<code>app.resources_except</code>, <code>app.nested::&lt;C&gt;(parent, name)</code>, <code>app.member::&lt;C&gt;(...)</code>,
+<code>app.collection::&lt;C&gt;(...)</code>, <code>app.get</code>/<code>post</code>/<code>put</code>/<code>patch</code>/<code>delete</code>,
+<code>app.get_named::&lt;C&gt;(...)</code> and <code>app.redirect(from, to)</code> forward to the router and
+return <code>&amp;mut Application</code>, so the common routes read as one chain without
+<code>.routes()</code>:</p>
+<pre><code class="language-rust">app.root::&lt;HomeController&gt;(&quot;index&quot;)
+    .resources::&lt;PostsController&gt;(&quot;posts&quot;)
+    .nested::&lt;CommentsController&gt;(&quot;posts&quot;, &quot;comments&quot;);
+</code></pre>
+<p>The full router DSL remains on <code>app.routes()</code>.</p>
+<p><strong>Action:</strong> none; <code>app.routes().resources::&lt;C&gt;(&quot;posts&quot;)</code> still compiles.</p>
+<h3 id="ironcontroller--additive"><code>#[iron::controller]</code> — additive</h3>
+<p>Put the attribute on a controller&#39;s inherent <code>impl</code> and it writes the
+<code>Controller</code> trait implementation, including the async-trait wrapper:</p>
+<pre><code class="language-rust">#[iron::controller]
+impl PostsController {
+    async fn index(&amp;mut self) -&gt; Result&lt;Response&gt; {
+        self.ctx.render()
+    }
+}
+</code></pre>
+<p>The struct still needs its <code>ctx: Context</code> field. The attribute only accepts
+methods; helper methods belong in a separate, unannotated <code>impl</code>. The existing
+<code>#[iron::async_trait] impl Controller</code> and <code>controller_context!()</code> forms remain
+valid.</p>
+<p><strong>Action:</strong> none; the new form is optional.</p>
+<h3 id="strong_params-and-nested_params--additive"><code>strong_params!</code> and <code>nested_params!</code> — additive</h3>
+<p><code>strong_params!(self.ctx, post: title, body)</code> is
+<code>self.ctx.permit(&quot;post&quot;, &amp;[&quot;title&quot;, &quot;body&quot;])?</code> with the names written once.
+<code>nested_params!(params, comments_attributes: id, body)</code> is
+<code>params.rows(&quot;comments_attributes&quot;, &amp;[&quot;id&quot;, &quot;body&quot;])</code>; <code>Params::rows</code> is the
+short alias for <code>Params::nested_rows</code>. Both macro forms keep the same filtering:
+unknown keys are dropped.</p>
+<p><strong>Action:</strong> none; the method forms remain available.</p>
 <h2 id="storage">Storage</h2>
 <h3 id="databasepostgres--additive"><code>Database::postgres</code> — additive</h3>
 <p><code>Database::postgres(url).await</code> opens a <code>PostgresAdapter</code> behind the existing

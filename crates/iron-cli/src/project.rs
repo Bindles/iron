@@ -52,6 +52,32 @@ impl RouteRow {
     }
 }
 
+/// One typed route call found in the source.
+struct Call<'a> {
+    method: &'a str,
+    args: Vec<String>,
+}
+
+/// The route methods `Application` and `Router` expose with a controller type.
+const ROUTE_METHODS: &[&str] = &[
+    "nested_resources",
+    "nested",
+    "resources",
+    "resources_only",
+    "resources_except",
+    "member_route",
+    "member",
+    "collection_route",
+    "collection",
+    "get_named",
+    "root",
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+];
+
 /// Extract the route calls from route source.
 pub fn scan(source: &str) -> Vec<RouteRow> {
     let mut rows = Vec::new();
@@ -62,53 +88,85 @@ pub fn scan(source: &str) -> Vec<RouteRow> {
             continue;
         }
 
-        if let Some((controller, args)) = find_call(line, "nested_resources") {
-            let _ = controller;
-            if args.len() >= 2 {
-                let parent = &args[0];
-                let child = &args[1];
-                rows.extend(nested_rows(parent, child));
-            }
-            continue;
-        }
-
-        if let Some((_controller, args)) = find_call(line, "resources") {
-            if let Some(resource) = args.first() {
-                rows.extend(resource_rows(resource));
-            }
-            continue;
-        }
-
-        if let Some((_controller, args)) = find_call(line, "get_named") {
-            if args.len() >= 3 {
-                rows.push(RouteRow::new(&args[2], "GET", &args[0]));
-            } else if args.len() >= 2 {
-                rows.push(RouteRow::new("", "GET", &args[0]));
-            }
-            continue;
-        }
-
-        if let Some((_controller, args)) = find_call(line, "root") {
-            if let Some(action) = args.first() {
-                let _ = action;
-                rows.push(RouteRow::new("root", "GET", "/"));
-            }
-            continue;
-        }
-
-        for (method, verb) in [
-            ("get", "GET"),
-            ("post", "POST"),
-            ("put", "PUT"),
-            ("patch", "PATCH"),
-            ("delete", "DELETE"),
-        ] {
-            if let Some((_controller, args)) = find_call(line, method) {
-                if let (Some(path), Some(action)) = (args.first(), args.get(1)) {
-                    let _ = action;
-                    rows.push(RouteRow::new("", verb, path));
-                    break;
+        for call in route_calls(line) {
+            let args = &call.args;
+            match call.method {
+                "nested_resources" | "nested" => {
+                    if args.len() >= 2 {
+                        rows.extend(nested_rows(&args[0], &args[1]));
+                    }
                 }
+                "resources" => {
+                    if let Some(resource) = args.first() {
+                        rows.extend(resource_rows(resource));
+                    }
+                }
+                "resources_only" => {
+                    if let Some(resource) = args.first() {
+                        let only = &args[1..];
+                        rows.extend(resource_rows_with(resource, |action| {
+                            only.iter().any(|name| name == action)
+                        }));
+                    }
+                }
+                "resources_except" => {
+                    if let Some(resource) = args.first() {
+                        let except = &args[1..];
+                        rows.extend(resource_rows_with(resource, |action| {
+                            !except.iter().any(|name| name == action)
+                        }));
+                    }
+                }
+                "member_route" | "member" => {
+                    if args.len() >= 3 {
+                        let resource = args[0].trim_matches('/');
+                        let singular = iron::inflect::singularize_last(resource);
+                        rows.push(RouteRow::new(
+                            format!("{}_{singular}", args[2]),
+                            "GET",
+                            format!("/{resource}/:id/{}", args[1].trim_matches('/')),
+                        ));
+                    }
+                }
+                "collection_route" | "collection" => {
+                    if args.len() >= 3 {
+                        let resource = args[0].trim_matches('/');
+                        rows.push(RouteRow::new(
+                            format!("{}_{resource}", args[2]),
+                            "GET",
+                            format!("/{resource}/{}", args[1].trim_matches('/')),
+                        ));
+                    }
+                }
+                "get_named" => {
+                    if let Some(path) = args.first() {
+                        if args.len() >= 3 {
+                            rows.push(RouteRow::new(&args[2], "GET", path));
+                        } else if args.len() >= 2 {
+                            rows.push(RouteRow::new("", "GET", path));
+                        }
+                    }
+                }
+                "root" => {
+                    if !args.is_empty() {
+                        // `root` registers no URL helper, matching the
+                        // compiled table.
+                        rows.push(RouteRow::new("", "GET", "/"));
+                    }
+                }
+                "get" | "post" | "put" | "patch" | "delete" => {
+                    if let (Some(path), Some(_action)) = (args.first(), args.get(1)) {
+                        let verb = match call.method {
+                            "get" => "GET",
+                            "post" => "POST",
+                            "put" => "PUT",
+                            "patch" => "PATCH",
+                            _ => "DELETE",
+                        };
+                        rows.push(RouteRow::new("", verb, path));
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -116,23 +174,117 @@ pub fn scan(source: &str) -> Vec<RouteRow> {
     rows
 }
 
+/// Every route call on a line, including calls chained after `).`.
+fn route_calls(line: &str) -> Vec<Call<'_>> {
+    let mut calls = Vec::new();
+    let mut rest = line;
+
+    while let Some(generic) = rest.find("::<") {
+        let before = &rest[..generic];
+        let method_start = before
+            .rfind(|ch: char| !ch.is_alphanumeric() && ch != '_')
+            .map_or(0, |index| index + 1);
+        let method = &before[method_start..];
+
+        let after_generic = &rest[generic + 3..];
+        let Some(generic_end) = after_generic.find('>') else {
+            break;
+        };
+        let after = &after_generic[generic_end + 1..];
+        let Some(open) = after.find('(') else {
+            break;
+        };
+        let open = generic + 3 + generic_end + 1 + open;
+        let Some(close) = closing_paren(rest, open) else {
+            break;
+        };
+
+        if ROUTE_METHODS.contains(&method) {
+            calls.push(Call {
+                method,
+                args: parse_string_literals(&rest[open + 1..close]),
+            });
+        }
+        rest = &rest[close + 1..];
+    }
+
+    calls
+}
+
+/// The `)` matching the `(` at `open`, ignoring parentheses inside strings.
+fn closing_paren(input: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    for (index, ch) in input.char_indices() {
+        if index < open {
+            continue;
+        }
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn resource_rows(resource: &str) -> Vec<RouteRow> {
+    resource_rows_with(resource, |_| true)
+}
+
+fn resource_rows_with(resource: &str, include: impl Fn(&str) -> bool) -> Vec<RouteRow> {
     let plural = resource.trim_matches('/');
     let singular = iron::inflect::singularize_last(plural);
-    vec![
-        RouteRow::new(plural, "GET", format!("/{plural}")),
-        RouteRow::new(format!("new_{singular}"), "GET", format!("/{plural}/new")),
-        RouteRow::new("", "POST", format!("/{plural}")),
-        RouteRow::new(&singular, "GET", format!("/{plural}/:id")),
-        RouteRow::new(
+    let mut rows = Vec::new();
+    if include("index") {
+        rows.push(RouteRow::new(plural, "GET", format!("/{plural}")));
+    }
+    if include("new") {
+        rows.push(RouteRow::new(
+            format!("new_{singular}"),
+            "GET",
+            format!("/{plural}/new"),
+        ));
+    }
+    if include("create") {
+        rows.push(RouteRow::new("", "POST", format!("/{plural}")));
+    }
+    if include("show") {
+        rows.push(RouteRow::new(&singular, "GET", format!("/{plural}/:id")));
+    }
+    if include("edit") {
+        rows.push(RouteRow::new(
             format!("edit_{singular}"),
             "GET",
             format!("/{plural}/:id/edit"),
-        ),
-        RouteRow::new("", "PATCH", format!("/{plural}/:id")),
-        RouteRow::new("", "PUT", format!("/{plural}/:id")),
-        RouteRow::new("", "DELETE", format!("/{plural}/:id")),
-    ]
+        ));
+    }
+    if include("update") {
+        rows.push(RouteRow::new("", "PATCH", format!("/{plural}/:id")));
+        rows.push(RouteRow::new("", "PUT", format!("/{plural}/:id")));
+    }
+    if include("destroy") {
+        rows.push(RouteRow::new("", "DELETE", format!("/{plural}/:id")));
+    }
+    rows
 }
 
 fn nested_rows(parent: &str, child: &str) -> Vec<RouteRow> {
@@ -162,22 +314,6 @@ fn nested_rows(parent: &str, child: &str) -> Vec<RouteRow> {
         RouteRow::new("", "PUT", member.clone()),
         RouteRow::new("", "DELETE", member),
     ]
-}
-
-/// Find `method::<Controller>("arg", ...)` on a line.
-fn find_call<'a>(line: &'a str, method: &str) -> Option<(&'a str, Vec<String>)> {
-    let needle = format!("{method}::<");
-    let start = line.find(&needle)?;
-    let after = &line[start + needle.len()..];
-    let generic_end = after.find('>')?;
-    let generic = after[..generic_end].trim();
-    let rest = &after[generic_end + 1..];
-    let open = rest.find('(')?;
-    let close = rest.rfind(')')?;
-    if close <= open {
-        return None;
-    }
-    Some((generic, parse_string_literals(&rest[open + 1..close])))
 }
 
 fn parse_string_literals(input: &str) -> Vec<String> {
@@ -277,12 +413,16 @@ use crate::controllers::{HomeController, PostsController, CommentsController};
 
 pub fn draw(app: &mut Application) {
     // iron:routes
-    app.routes().root::<HomeController>("index");
-    app.routes().resources::<PostsController>("posts");
-    app.routes().nested_resources::<CommentsController>("posts", "comments");
-    app.routes().get::<PostsController>("/about", "about");
-    app.routes().post::<PostsController>("/posts/:id/publish", "publish");
-    app.routes().get_named::<PostsController>("/health", "health", "health");
+    app.root::<HomeController>("index");
+    app.resources::<PostsController>("posts");
+    app.resources_only::<DownloadsController>("downloads", &["index", "show"]);
+    app.resources_except::<ArchivesController>("archives", &["destroy"]);
+    app.member::<PostsController>("posts", "cover", "cover");
+    app.collection::<PostsController>("posts", "search", "search");
+    app.nested::<CommentsController>("posts", "comments");
+    app.get::<PostsController>("/about", "about");
+    app.post::<PostsController>("/posts/:id/publish", "publish");
+    app.get_named::<PostsController>("/health", "health", "health");
 }
 "#;
 
@@ -293,7 +433,7 @@ pub fn draw(app: &mut Application) {
         assert!(rows.contains(&RouteRow::new("new_post", "GET", "/posts/new")));
         assert!(rows.contains(&RouteRow::new("post", "GET", "/posts/:id")));
         assert!(rows.contains(&RouteRow::new("edit_post", "GET", "/posts/:id/edit")));
-        assert!(rows.contains(&RouteRow::new("root", "GET", "/")));
+        assert!(rows.contains(&RouteRow::new("", "GET", "/")));
         assert!(rows.contains(&RouteRow::new("", "GET", "/about")));
         assert!(rows.contains(&RouteRow::new("", "POST", "/posts/:id/publish")));
         assert!(rows.contains(&RouteRow::new("health", "GET", "/health")));
@@ -312,6 +452,37 @@ pub fn draw(app: &mut Application) {
             "GET",
             "/posts/:post_id/comments/:id"
         )));
+    }
+
+    #[test]
+    fn scans_facade_members_collections_and_filtered_resources() {
+        let rows = scan(ROUTES);
+        assert!(rows.contains(&RouteRow::new("cover_post", "GET", "/posts/:id/cover")));
+        assert!(rows.contains(&RouteRow::new("search_posts", "GET", "/posts/search")));
+
+        assert!(rows.contains(&RouteRow::new("downloads", "GET", "/downloads")));
+        assert!(rows.contains(&RouteRow::new("download", "GET", "/downloads/:id")));
+        assert!(!rows.contains(&RouteRow::new("new_download", "GET", "/downloads/new")));
+        assert!(!rows.contains(&RouteRow::new("", "DELETE", "/downloads/:id")));
+
+        assert!(rows.contains(&RouteRow::new("archives", "GET", "/archives")));
+        assert!(!rows.contains(&RouteRow::new("", "DELETE", "/archives/:id")));
+    }
+
+    #[test]
+    fn scans_every_call_on_a_chained_line() {
+        let rows = scan(
+            r#"app.root::<HomeController>("index").resources::<PostsController>("posts").member::<PostsController>("posts", "cover", "cover");"#,
+        );
+        assert!(rows.contains(&RouteRow::new("", "GET", "/")));
+        assert!(rows.contains(&RouteRow::new("posts", "GET", "/posts")));
+        assert!(rows.contains(&RouteRow::new("cover_post", "GET", "/posts/:id/cover")));
+    }
+
+    #[test]
+    fn scans_a_path_containing_parentheses() {
+        let rows = scan(r#"app.get::<PagesController>("/about(team)", "about");"#);
+        assert!(rows.contains(&RouteRow::new("", "GET", "/about(team)")));
     }
 
     #[test]

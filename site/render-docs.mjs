@@ -74,7 +74,7 @@ const docs = [
     kicker: "Documentation · Doctrine · v0.1.0",
     title: "The iron doctrine — iron",
     description:
-      "The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the theoretical performance model, the security contract, the non-goals and what done means.",
+      "The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.",
   },
   {
     key: "porting",

@@ -12,13 +12,12 @@ use iron::prelude::*;
 use crate::controllers::{CommentsController, HomeController, PostsController};
 
 pub fn draw(app: &mut Application) {
-    app.routes().root::<HomeController>("index");
-    app.routes().resources::<PostsController>("posts");
-    // `get :cover, on: :member` — the stored image, served from the service.
-    app.routes()
-        .member_route::<PostsController>("posts", "cover", "cover");
-    app.routes()
-        .nested_resources::<CommentsController>("posts", "comments");
+    // `root to: "home#index"`, `resources :posts`, then the nested comments.
+    app.root::<HomeController>("index")
+        .resources::<PostsController>("posts")
+        // `get :cover, on: :member` — the stored image, served from the service.
+        .member::<PostsController>("posts", "cover", "cover")
+        .nested::<CommentsController>("posts", "comments");
 }
 
 #[cfg(test)]

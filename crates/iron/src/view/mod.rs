@@ -107,7 +107,13 @@ pub struct ViewEngine {
     assets_root: PathBuf,
     i18n: Arc<Translations>,
     locale: String,
+    /// The resolved file name mapped to its parsed template. A page, layout
+    /// and partial that resolve to the same file share one parse.
     cache: Mutex<HashMap<String, Arc<Template>>>,
+    /// The requested name mapped to the same `Arc` as its resolved file. A
+    /// warm render pays one lookup; preloading `posts/_form` still serves a
+    /// later `render "form"` without probing the filesystem or parsing again.
+    aliases: Mutex<HashMap<String, Arc<Template>>>,
     eager: bool,
 }
 
@@ -116,7 +122,9 @@ impl ViewEngine {
     ///
     /// When `eager` is true every rendered template is cached; in development
     /// templates are re-read from disk on each request so edits appear without
-    /// a restart.
+    /// a restart. An eager cache keeps the parsed template until
+    /// [`clear_cache`](ViewEngine::clear_cache) or a restart, so edits, renames
+    /// and deletions need one of those in that mode.
     ///
     /// # Examples
     ///
@@ -143,6 +151,7 @@ impl ViewEngine {
             i18n,
             locale,
             cache: Mutex::new(HashMap::new()),
+            aliases: Mutex::new(HashMap::new()),
             eager,
         }
     }
@@ -450,6 +459,21 @@ impl ViewEngine {
     }
 
     fn load(&self, name: &str) -> Result<Arc<Template>> {
+        // In production a page, layout or partial pays one alias lookup and
+        // no filesystem probe after the first render. Development still
+        // probes, because a new file must win without a restart.
+        if self.eager {
+            if let Some(cached) = self
+                .aliases
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(name)
+                .cloned()
+            {
+                return Ok(cached);
+            }
+        }
+
         let resolved = self.find_template(name).ok_or_else(|| {
             Error::template(format!(
                 "missing template `{name}` under {}",
@@ -457,6 +481,8 @@ impl ViewEngine {
             ))
         })?;
 
+        // A different name for the same file (`posts/_form` from preload,
+        // `form` from a render) shares the parsed template.
         if self.eager {
             if let Some(cached) = self
                 .cache
@@ -465,6 +491,10 @@ impl ViewEngine {
                 .get(&resolved)
                 .cloned()
             {
+                self.aliases
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .insert(name.to_string(), cached.clone());
                 return Ok(cached);
             }
         }
@@ -486,6 +516,10 @@ impl ViewEngine {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .insert(resolved, template.clone());
+            self.aliases
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(name.to_string(), template.clone());
         }
         Ok(template)
     }
@@ -502,6 +536,10 @@ impl ViewEngine {
     /// ```
     pub fn clear_cache(&self) {
         self.cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+        self.aliases
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
@@ -648,6 +686,24 @@ mod tests {
             .render_layout("posts/index", Some("application"), &assigns)
             .unwrap();
         assert_eq!(html, "<body><h1>Posts</h1></body>");
+        assert_eq!(engine.cached_count(), 2);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_preloaded_partial_is_reused_by_another_name() {
+        let root = fixture("preload_alias");
+        std::fs::create_dir_all(root.join("posts")).unwrap();
+        std::fs::write(root.join("posts/index.html.erb"), "index").unwrap();
+        std::fs::write(root.join("posts/_form.html.erb"), "old form").unwrap();
+        let engine = ViewEngine::new(&root, true);
+        assert_eq!(engine.preload().unwrap(), 2);
+
+        // `render "form"` inside `posts/` resolves to `posts/_form.html.erb`,
+        // which preload already parsed under the name `posts/_form`.
+        std::fs::write(root.join("posts/_form.html.erb"), "new form").unwrap();
+        let html = engine.render("posts/form", &Assigns::new()).unwrap();
+        assert_eq!(html, "old form");
         assert_eq!(engine.cached_count(), 2);
         let _ = std::fs::remove_dir_all(root);
     }

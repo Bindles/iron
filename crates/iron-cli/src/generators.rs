@@ -226,7 +226,7 @@ pub fn generate_model(
     println!();
     println!("Add this to src/routes.rs:");
     println!(
-        "    app.routes().resources::<{}>(\"{}\");",
+        "    app.resources::<{}>(\"{}\");",
         names.controller, names.plural
     );
     Ok(())
@@ -329,7 +329,7 @@ pub fn generate_scaffold(
         println!();
         println!("Add this to src/routes.rs:");
         println!(
-            "    app.routes().resources::<{}>(\"{}\");",
+            "    app.resources::<{}>(\"{}\");",
             names.controller, names.plural
         );
     }
@@ -372,7 +372,7 @@ pub fn generate_controller(
     println!();
     println!("Add this to src/routes.rs:");
     println!(
-        "    app.routes().resources::<{}>(\"{}\");",
+        "    app.resources::<{}>(\"{}\");",
         names.controller, names.plural
     );
     for action in actions {
@@ -381,7 +381,7 @@ pub fn generate_controller(
             "index" | "show" | "new" | "create" | "edit" | "update" | "destroy"
         ) {
             println!(
-                "    app.routes().get::<{0}>(\"/{1}/{2}\", \"{2}\");",
+                "    app.get::<{0}>(\"/{1}/{2}\", \"{2}\");",
                 names.controller, names.plural, action
             );
         }
@@ -622,7 +622,7 @@ fn register_route(generator: &mut Generator, names: &Names) -> Result<(), String
     // HTML form's `_method`; a second POST route to the same path would make
     // axum panic when the router is built.
     let routes = format!(
-        "    app.routes().resources::<{controller}>(\"{plural}\");",
+        "    app.resources::<{controller}>(\"{plural}\");",
         controller = names.controller,
         plural = names.plural
     );

@@ -519,12 +519,17 @@ impl<M: Model> QueryBuilder<M> {
     /// let db = Database::memory();
     /// let second = Post::query(&db).page(2, 25);
     /// assert_eq!(second.query().offset, Some(25));
+    /// let deep = Post::query(&db).page(u32::MAX, 100);
+    /// assert_eq!(deep.query().offset, Some(u32::MAX));
     /// # }
     /// ```
     pub fn page(mut self, page: u32, per_page: u32) -> Self {
         let page = page.max(1);
         self.query.limit = Some(per_page);
-        self.query.offset = Some((page - 1) * per_page);
+        // A hostile page number must not overflow into a small offset. The
+        // adapter still sees an `OFFSET`, so callers also check the count
+        // before running a page far beyond the end.
+        self.query.offset = Some(page.saturating_sub(1).saturating_mul(per_page));
         self
     }
 

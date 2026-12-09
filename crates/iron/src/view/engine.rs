@@ -74,12 +74,13 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::error::{Error, Result};
-use crate::http::escape_html;
+use crate::http::escape_html_into;
 
 use super::helpers;
 
@@ -143,6 +144,9 @@ pub struct Template {
     /// Template name without extension, e.g. `posts/index`.
     name: String,
     nodes: Vec<Node>,
+    /// A starting capacity for the rendered page. Loops and partials can
+    /// grow past it; static templates usually do not.
+    render_hint: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -222,6 +226,7 @@ impl Template {
         Ok(Template {
             name: name.to_string(),
             nodes,
+            render_hint: source.len(),
         })
     }
 
@@ -263,7 +268,8 @@ impl Template {
         loader: &dyn TemplateLoader,
     ) -> Result<String> {
         begin_render(content.is_some());
-        let mut out = String::new();
+        let mut out =
+            String::with_capacity(self.render_hint.saturating_add(content.map_or(0, str::len)));
         let result = self.render_nodes(&self.nodes, assigns, content, loader, &mut out);
         finish_render(content.is_some());
         result.map(|()| out)
@@ -287,13 +293,11 @@ impl Template {
                         continue;
                     }
                     if let Some(name) = yielded_name(expression) {
-                        if let Some(captured) = captured(name) {
-                            out.push_str(&captured);
-                        }
+                        append_captured(name, out);
                         continue;
                     }
                     let value = evaluate(expression, assigns, content, loader, &self.name)?;
-                    out.push_str(&escape_html(&display(&value)));
+                    append_escaped(out, &value);
                 }
 
                 Node::Raw(expression) => {
@@ -302,13 +306,11 @@ impl Template {
                         continue;
                     }
                     if let Some(name) = yielded_name(expression) {
-                        if let Some(captured) = captured(name) {
-                            out.push_str(&captured);
-                        }
+                        append_captured(name, out);
                         continue;
                     }
                     let value = evaluate(expression, assigns, content, loader, &self.name)?;
-                    out.push_str(&display(&value));
+                    append_display(out, &value);
                 }
 
                 Node::If { branches } => {
@@ -351,8 +353,10 @@ impl Template {
                         Json::Null => Vec::new(),
                         other => vec![other],
                     };
+                    // One clone for the whole loop, not one per row. A large
+                    // index page used to copy every assign for every item.
+                    let mut scope = assigns.clone();
                     for item in items {
-                        let mut scope = assigns.clone();
                         scope.insert(variable.clone(), item);
                         self.render_nodes(body, &scope, content, loader, out)?;
                     }
@@ -383,8 +387,11 @@ impl Template {
                     // not know which helpers take blocks, so the seam is in
                     // `form`, which owns `form_with`, `form_with_resource`
                     // and `fields_for`.
+                    // `form_with` can yield many times. Clone the scope once
+                    // and overwrite its binding instead of copying all assigns
+                    // on every yield.
+                    let mut scope = assigns.clone();
                     let mut render = |value: &Json, out: &mut String| -> Result<()> {
-                        let mut scope = assigns.clone();
                         if let Some(variable) = variable {
                             scope.insert(variable.clone(), value.clone());
                         }
@@ -402,12 +409,16 @@ impl Template {
                 Node::Render { template, locals } => {
                     let resolved = resolve_partial(&self.name, template);
                     let partial = loader.load(&resolved)?;
-                    let mut scope = assigns.clone();
-                    for (key, expression) in locals {
-                        let value = evaluate(expression, assigns, content, loader, &self.name)?;
-                        scope.insert(key.clone(), value);
-                    }
-                    let rendered = partial.render(&scope, None, loader)?;
+                    let rendered = if locals.is_empty() {
+                        partial.render(assigns, None, loader)?
+                    } else {
+                        let mut scope = assigns.clone();
+                        for (key, expression) in locals {
+                            let value = evaluate(expression, assigns, content, loader, &self.name)?;
+                            scope.insert(key.clone(), value);
+                        }
+                        partial.render(&scope, None, loader)?
+                    };
                     // A partial's output is already escaped where appropriate.
                     out.push_str(&rendered);
                 }
@@ -496,9 +507,15 @@ impl CaptureState {
             .or_insert_with(|| content.to_string());
     }
 
-    /// The block `name` captured for the render in progress.
-    fn captured(&self, name: &str) -> Option<String> {
-        self.frames.last()?.get(name).cloned()
+    /// Append the block `name` captured for the render in progress.
+    fn append_captured(&self, name: &str, out: &mut String) -> bool {
+        match self.frames.last().and_then(|frame| frame.get(name)) {
+            Some(content) => {
+                out.push_str(content);
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -539,9 +556,35 @@ fn capture(name: &str, content: &str) {
     CAPTURES.with(|state| state.borrow_mut().capture(name, content));
 }
 
-/// The block `name` captured for the render in progress.
-fn captured(name: &str) -> Option<String> {
-    CAPTURES.with(|state| state.borrow().captured(name))
+/// Append the block `name` captured for the render in progress.
+fn append_captured(name: &str, out: &mut String) {
+    CAPTURES.with(|state| state.borrow().append_captured(name, out));
+}
+
+/// Write an escaped value without allocating a temporary string.
+fn append_escaped(out: &mut String, value: &Json) {
+    match value {
+        Json::String(text) => escape_html_into(out, text),
+        Json::Null => {}
+        Json::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
+        Json::Number(number) => {
+            let _ = write!(out, "{number}");
+        }
+        other => escape_html_into(out, &other.to_string()),
+    }
+}
+
+/// Write a raw value without allocating a temporary string.
+fn append_display(out: &mut String, value: &Json) {
+    match value {
+        Json::String(text) => out.push_str(text),
+        Json::Null => {}
+        Json::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
+        Json::Number(number) => {
+            let _ = write!(out, "{number}");
+        }
+        other => out.push_str(&other.to_string()),
+    }
 }
 
 fn tokenize(source: &str, name: &str) -> Result<Vec<Token>> {

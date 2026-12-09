@@ -4,6 +4,7 @@
 //! so that application code never has to name a `hyper` type. The server
 //! translates between them at the edge.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -146,18 +147,21 @@ impl Method {
     /// assert!(Method::parse("brew").is_err());
     /// ```
     pub fn parse(value: &str) -> Result<Method> {
-        Ok(match value.to_ascii_uppercase().as_str() {
-            "GET" => Method::Get,
-            "HEAD" => Method::Head,
-            "POST" => Method::Post,
-            "PUT" => Method::Put,
-            "PATCH" => Method::Patch,
-            "DELETE" => Method::Delete,
-            "OPTIONS" => Method::Options,
-            "TRACE" => Method::Trace,
-            "CONNECT" => Method::Connect,
-            other => return Err(Error::bad_request(format!("unknown HTTP method `{other}`"))),
-        })
+        // Compare without uppercasing first: the old path allocated a String
+        // for every request at the server edge, just to match nine constants.
+        let method = match value.len() {
+            3 if value.eq_ignore_ascii_case("GET") => Method::Get,
+            3 if value.eq_ignore_ascii_case("PUT") => Method::Put,
+            4 if value.eq_ignore_ascii_case("HEAD") => Method::Head,
+            4 if value.eq_ignore_ascii_case("POST") => Method::Post,
+            5 if value.eq_ignore_ascii_case("PATCH") => Method::Patch,
+            5 if value.eq_ignore_ascii_case("TRACE") => Method::Trace,
+            6 if value.eq_ignore_ascii_case("DELETE") => Method::Delete,
+            7 if value.eq_ignore_ascii_case("OPTIONS") => Method::Options,
+            7 if value.eq_ignore_ascii_case("CONNECT") => Method::Connect,
+            _ => return Err(Error::bad_request(format!("unknown HTTP method `{value}`"))),
+        };
+        Ok(method)
     }
 }
 
@@ -381,7 +385,9 @@ impl fmt::Display for Status {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeaderMap {
-    entries: Vec<(String, String)>,
+    // Static names and values stay borrowed. A response built from literals no
+    // longer allocates a String for every header; request headers are owned.
+    entries: Vec<(Cow<'static, str>, Cow<'static, str>)>,
 }
 
 impl HeaderMap {
@@ -399,6 +405,23 @@ impl HeaderMap {
         Self::default()
     }
 
+    /// An empty map with room for `capacity` headers.
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(capacity),
+        }
+    }
+
+    /// Insert a header from static text, without copying either string.
+    ///
+    /// The names must be lowercase, as every stored name is.
+    pub(crate) fn insert_static(&mut self, name: &'static str, value: &'static str) {
+        debug_assert!(!name.bytes().any(|byte| byte.is_ascii_uppercase()));
+        self.entries.retain(|(key, _)| key.as_ref() != name);
+        self.entries
+            .push((Cow::Borrowed(name), Cow::Borrowed(value)));
+    }
+
     /// Insert, replacing any existing values for this name.
     ///
     /// # Examples
@@ -413,8 +436,9 @@ impl HeaderMap {
     /// ```
     pub fn insert(&mut self, name: impl AsRef<str>, value: impl Into<String>) {
         let name = name.as_ref().to_ascii_lowercase();
-        self.entries.retain(|(k, _)| *k != name);
-        self.entries.push((name, value.into()));
+        self.entries.retain(|(key, _)| key.as_ref() != name);
+        self.entries
+            .push((Cow::Owned(name), Cow::Owned(value.into())));
     }
 
     /// Append, keeping existing values (used for `Set-Cookie`).
@@ -430,8 +454,10 @@ impl HeaderMap {
     /// assert_eq!(headers.get_all("set-cookie"), vec!["a=1", "b=2"]);
     /// ```
     pub fn append(&mut self, name: impl AsRef<str>, value: impl Into<String>) {
-        self.entries
-            .push((name.as_ref().to_ascii_lowercase(), value.into()));
+        self.entries.push((
+            Cow::Owned(name.as_ref().to_ascii_lowercase()),
+            Cow::Owned(value.into()),
+        ));
     }
 
     /// The first value for a header.
@@ -447,11 +473,12 @@ impl HeaderMap {
     /// assert_eq!(headers.get("accept"), None);
     /// ```
     pub fn get(&self, name: &str) -> Option<&str> {
-        let name = name.to_ascii_lowercase();
+        // Stored names are lowercase; the query is not lowercased. Every
+        // header lookup used to allocate a String before comparing.
         self.entries
             .iter()
-            .find(|(k, _)| *k == name)
-            .map(|(_, v)| v.as_str())
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_ref())
     }
 
     /// Every value for a header, in insertion order.
@@ -467,11 +494,10 @@ impl HeaderMap {
     /// assert_eq!(headers.get_all("Accept"), vec!["text/html", "application/json"]);
     /// ```
     pub fn get_all(&self, name: &str) -> Vec<&str> {
-        let name = name.to_ascii_lowercase();
         self.entries
             .iter()
-            .filter(|(k, _)| *k == name)
-            .map(|(_, v)| v.as_str())
+            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_ref())
             .collect()
     }
 
@@ -504,9 +530,11 @@ impl HeaderMap {
     /// assert!(headers.remove("x-test").is_none());
     /// ```
     pub fn remove(&mut self, name: &str) -> Option<String> {
-        let name = name.to_ascii_lowercase();
-        let index = self.entries.iter().position(|(k, _)| *k == name)?;
-        Some(self.entries.remove(index).1)
+        let index = self
+            .entries
+            .iter()
+            .position(|(key, _)| key.eq_ignore_ascii_case(name))?;
+        Some(self.entries.remove(index).1.into_owned())
     }
 
     /// Every header, in insertion order, names lowercased.
@@ -522,8 +550,10 @@ impl HeaderMap {
     /// let pairs: Vec<(&str, &str)> = headers.iter().collect();
     /// assert_eq!(pairs, vec![("b", "2"), ("a", "1")]);
     /// ```
-    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.entries.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    pub fn iter(&self) -> HeaderMapIter<'_> {
+        HeaderMapIter {
+            inner: self.entries.iter(),
+        }
     }
 
     /// How many header values are stored, counting repeats.
@@ -574,8 +604,11 @@ impl HeaderMap {
     /// ```
     pub fn cookies(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        for header in self.get_all("cookie") {
-            for pair in header.split(';') {
+        for (name, value) in self.entries.iter() {
+            if !name.eq_ignore_ascii_case("cookie") {
+                continue;
+            }
+            for pair in value.split(';') {
                 let pair = pair.trim();
                 if pair.is_empty() {
                     continue;
@@ -590,21 +623,65 @@ impl HeaderMap {
         }
         out
     }
+
+    /// The first cookie named `name`, without building the full cookie list.
+    ///
+    /// The session store asks for one cookie on every request; parsing every
+    /// cookie and allocating a pair for each was work with no reader.
+    pub(crate) fn cookie(&self, name: &str) -> Option<&str> {
+        for (header, value) in self.entries.iter() {
+            if !header.eq_ignore_ascii_case("cookie") {
+                continue;
+            }
+            for pair in value.split(';') {
+                let pair = pair.trim();
+                let Some((key, value)) = pair.split_once('=') else {
+                    // A valueless cookie (`Cookie: session`) is present with
+                    // an empty value, as the owned `cookies()` path reports.
+                    if pair == name {
+                        return Some("");
+                    }
+                    continue;
+                };
+                if key.trim() == name {
+                    return Some(value.trim());
+                }
+            }
+        }
+        None
+    }
 }
+
+/// An iterator over a [`HeaderMap`]'s name/value pairs.
+///
+/// The storage type is private, so a change to the owned/borrowed
+/// representation does not change the public iterator type.
+pub struct HeaderMapIter<'a> {
+    inner: std::slice::Iter<'a, (Cow<'static, str>, Cow<'static, str>)>,
+}
+
+impl<'a> Iterator for HeaderMapIter<'a> {
+    type Item = (&'a str, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner
+            .next()
+            .map(|(key, value)| (key.as_ref(), value.as_ref()))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+
+impl ExactSizeIterator for HeaderMapIter<'_> {}
 
 impl<'a> IntoIterator for &'a HeaderMap {
     type Item = (&'a str, &'a str);
-    type IntoIter = std::iter::Map<
-        std::slice::Iter<'a, (String, String)>,
-        fn(&(String, String)) -> (&str, &str),
-    >;
+    type IntoIter = HeaderMapIter<'a>;
+
     fn into_iter(self) -> Self::IntoIter {
-        fn pair(entry: &(String, String)) -> (&str, &str) {
-            (entry.0.as_str(), entry.1.as_str())
-        }
-        self.entries
-            .iter()
-            .map(pair as fn(&(String, String)) -> (&str, &str))
+        self.iter()
     }
 }
 
@@ -821,7 +898,7 @@ impl Request {
     /// ```
     pub fn form(mut self, body: impl Into<String>) -> Self {
         self.headers
-            .insert("content-type", "application/x-www-form-urlencoded");
+            .insert_static("content-type", "application/x-www-form-urlencoded");
         self.body = body.into().into_bytes();
         self
     }
@@ -838,7 +915,8 @@ impl Request {
     /// assert!(request.is_json());
     /// ```
     pub fn json(mut self, body: impl Into<String>) -> Self {
-        self.headers.insert("content-type", "application/json");
+        self.headers
+            .insert_static("content-type", "application/json");
         self.body = body.into().into_bytes();
         self
     }
@@ -996,11 +1074,7 @@ impl Request {
     /// assert_eq!(request.cookie("missing"), None);
     /// ```
     pub fn cookie(&self, name: &str) -> Option<String> {
-        self.headers
-            .cookies()
-            .into_iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value)
+        self.headers.cookie(name).map(str::to_string)
     }
 
     /// The `X-Forwarded-For` aware client address.
@@ -1036,14 +1110,15 @@ impl Request {
 /// ```
 pub fn normalize_path(path: &str) -> String {
     let trimmed = path.trim();
-    let with_root = if trimmed.starts_with('/') {
-        trimmed.to_string()
-    } else {
-        format!("/{trimmed}")
-    };
-    let mut out = String::with_capacity(with_root.len());
+    // One allocation for the result. The old path copied the input into
+    // `with_root` and then built a second String, on every request.
+    let mut out = String::with_capacity(trimmed.len() + 1);
     let mut last_was_slash = false;
-    for ch in with_root.chars() {
+    if !trimmed.starts_with('/') {
+        out.push('/');
+        last_was_slash = true;
+    }
+    for ch in trimmed.chars() {
         if ch == '/' {
             if last_was_slash {
                 continue;
@@ -1248,7 +1323,7 @@ impl Response {
         response.headers.insert("location", location.into());
         response
             .headers
-            .insert("content-type", "text/html; charset=utf-8");
+            .insert_static("content-type", "text/html; charset=utf-8");
         response.body = b"<html><body>You are being redirected.</body></html>".to_vec();
         response
     }
@@ -1268,7 +1343,7 @@ impl Response {
         let mut response = Response::ok();
         response
             .headers
-            .insert("content-type", "text/html; charset=utf-8");
+            .insert_static("content-type", "text/html; charset=utf-8");
         response.body = body.into().into_bytes();
         response
     }
@@ -1288,7 +1363,7 @@ impl Response {
         let mut response = Response::ok();
         response
             .headers
-            .insert("content-type", "text/plain; charset=utf-8");
+            .insert_static("content-type", "text/plain; charset=utf-8");
         response.body = body.into().into_bytes();
         response
     }
@@ -1310,7 +1385,7 @@ impl Response {
         let mut response = Response::ok();
         response
             .headers
-            .insert("content-type", "application/json; charset=utf-8");
+            .insert_static("content-type", "application/json; charset=utf-8");
         response.body = body;
         Ok(response)
     }
@@ -1330,7 +1405,7 @@ impl Response {
         let mut response = Response::ok();
         response
             .headers
-            .insert("content-type", "application/octet-stream");
+            .insert_static("content-type", "application/octet-stream");
         response.body = body.into();
         response
     }
@@ -1354,7 +1429,7 @@ impl Response {
         let mut response = Response::ok();
         response
             .headers
-            .insert("content-type", "application/xml; charset=utf-8");
+            .insert_static("content-type", "application/xml; charset=utf-8");
         response.body = body.into().into_bytes();
         response
     }
@@ -1612,6 +1687,15 @@ impl Response {
 /// ```
 pub fn escape_html(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
+    escape_html_into(&mut out, input);
+    out
+}
+
+/// Append the escaped form of `input` to an existing buffer.
+///
+/// The template engine uses this to write an expression straight into the
+/// page, without allocating a temporary string for every value.
+pub fn escape_html_into(out: &mut String, input: &str) {
     for ch in input.chars() {
         match ch {
             '&' => out.push_str("&amp;"),
@@ -1622,7 +1706,6 @@ pub fn escape_html(input: &str) -> String {
             other => out.push(other),
         }
     }
-    out
 }
 
 #[cfg(test)]
@@ -1665,6 +1748,12 @@ mod tests {
         headers.insert("content-type", "application/json");
         assert_eq!(headers.len(), 1);
         assert_eq!(headers.get("content-type"), Some("application/json"));
+    }
+
+    #[test]
+    fn a_valueless_cookie_is_present_with_an_empty_value() {
+        let request = Request::get("/").header("cookie", "session");
+        assert_eq!(request.cookie("session"), Some(String::new()));
     }
 
     #[test]

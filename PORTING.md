@@ -451,7 +451,7 @@ cannot.
 
 The extracted `hotreload` crates are outside this five-crate criterion. Their
 public API is documented in `HOT_RELOAD.md`; their one runnable example and
-seven `ignore`d examples are part of the workspace's current 1,074 doc
+seven `ignore`d examples are part of the workspace's current 1,170 doc
 examples, not retroactively part of the original 926-declaration count.
 
 ### Card — embedding across generations and optional SQL drivers (done)
@@ -517,6 +517,85 @@ a wrong-ABI refusal, staged loading and an old-generation/in-flight swap);
 `cargo test -p hotreload-axum --no-default-features` (guest bridge); and the
 end-to-end demo: serve, edit, observe the new generation, break the build and
 observe the old generation still serving, then recover.
+
+### Card — the next batteries: ranking and two ports (done, 853 tests green)
+
+With authentication, mail, jobs, cable and storage landed, the next useful
+battery is not another framework primitive. It is the convention an ordinary
+CRUD application reaches for on every index page and every write. The
+candidates were ranked on four things: how often a real application needs it,
+how cleanly a Rust API can keep the Rails shape, whether it needs a new
+service or dependency, and whether it can be owned as one crate without
+teaching the framework a second data model.
+
+| Candidate | Ruby source | Daily value | Port fit | New deps | Verdict |
+|---|---|---:|---:|---:|---|
+| Pagination | Kaminari, will_paginate | 5 | 5 | 0 | **Port now** — every index, pure query metadata |
+| Policy authorization | Pundit | 5 | 5 | 0 | **Port now** — natural successor to Devise auth |
+| Slugs | FriendlyId | 4 | 4 | 0 | Next — needs model write hooks and a unique index |
+| Caching | ActiveSupport::Cache | 4 | 3 | 1+ | Later — a store seam, serialization and invalidation policy |
+| Turbo/Hotwire | turbo-rails | 5 | 2 | 0 | Later — a browser protocol and client runtime, not a controller helper |
+| Auditing/versioning | PaperTrail | 4 | 2 | 0 | Later — every write path and schema change must cooperate |
+| State machines | AASM | 3 | 4 | 0 | Domain-shaped; a small crate, but not a default battery |
+| Settings | rails-settings-cached | 3 | 4 | 0 | Application-shaped; a table is already enough |
+| Decorators | Draper | 2 | 4 | 0 | Presentation is a type, not a framework concern |
+| Search/filter DSL | Ransack | 3 | 2 | 0 | A query language would duplicate the typed query builder |
+
+Scores are an argument, not a benchmark. Pagination and policies win because
+they are used constantly, need nothing beyond iron, and can be adopted one
+call at a time. Slugs are the strongest next candidate; they were not smuggled
+into this card because they need a write hook and a uniqueness rule that the
+ORM does not currently expose as a convention.
+
+**P1 · Pagination** (5, new crate `iron-pagination`) — `Page` parses and
+bounds request `page`/`per_page`/`per`, with a trusted constructor for
+application code; `Paginator::load` counts, then fetches the page; metadata
+covers totals, page count, first/last/previous/next and an out-of-range page;
+`page_items` builds the first/current/last window; `render` emits an accessible
+`<nav>` with escaped URLs and labels. Ten tests and a doc-tested API, including
+a real memory-adapter query and the escaping path.
+
+**AU1 · Policy authorization** (5, new crate `iron-policy`) — a `Policy` trait
+with an associated resource, typed `Action` variants for the seven RESTful
+actions plus `Custom`, `authorize` returning a `Denied` that converts to iron's
+`403`, and a `scope` filter whose empty default fails closed. Eight tests and a
+doc-tested API, including owner/admin decisions and the default-deny custom
+action.
+
+Files: `crates/iron-pagination/`, `crates/iron-policy/`, the workspace
+manifest, README's crate list and not-implemented list, and this card.
+
+Exit test: both crates' unit tests and doc tests pass, and the workspace gate
+proves the new crates without changing the existing API.
+
+### Card — the 2027 HTTP edge (done, 873 tests green)
+
+Three opt-in additions cover the modern browser and API edge without a new
+dependency. They are in the core HTTP layer because each needs the request or
+response type that is already there.
+
+- **Server-sent events** — `SseEvent`, `Response::sse` and `Context::sse`
+  stream `text/event-stream` events. `event` and `id` cannot inject protocol
+  fields; multi-line `data`, JSON payloads, retry hints and comment heartbeats
+  are supported. The response disables caching and proxy buffering.
+- **RFC 9457 problem details** — `Problem` writes
+  `application/problem+json` with the standard `type`, `title`, `status`,
+  `detail` and `instance` members. Extensions carry field errors or retry
+  metadata, and cannot replace a standard member. `Context::render_problem`
+  is the action helper.
+- **CORS** — `Application::cors` installs an explicit policy before the server
+  starts. Exact origins are allowed by default; preflight is answered at the
+  router edge; every response gets the origin header and `vary: origin`.
+  A wildcard cannot be combined with credentials, and an incomplete policy is
+  a startup error. Controller routes, mounted routers and the fallback are all
+  covered.
+
+Files: `crates/iron/src/{sse,problem,cors}.rs`, `http`, `controller`,
+`application`, `lib`, `prelude`, `README.md`, and this card.
+
+Exit tests: the module tests for formatting, policy validation, preflight,
+allowed and refused origins; the application tests for an SSE action and for
+CORS on a framework route; the new doc examples; the workspace gate.
 
 ### Still open
 
@@ -765,15 +844,38 @@ performed job, and a downloaded and stored blob. Criterion 4 is met by
 [`FALSIFIERS.md`](FALSIFIERS.md), criterion 5 by [`AUDIT.md`](AUDIT.md),
 criterion 6 by the benchmark, and criterion 7 by [`UPGRADING.md`](UPGRADING.md).
 
+### Card — the Rails-style call surface (landed)
+
+- `ar!(Post.find_by(id: 1))` accepts the literal Rails-looking token stream
+  inside a Rust macro.
+- `find_by!`, `where_!`, `find!`, `find_or_create_by!`, `create!`, `update!`,
+  `save!`, `destroy!`, `all!`, `first!` and `count!` are the Rust spellings.
+- A controller action gets the application database from the dispatch scope;
+  a console or job can use `active_record::connect` or `with_database`.
+- The named columns are checked against `Model::COLUMNS` before the query
+  runs, so a typo is an error instead of a silently ignored condition.
+
+**Exit test:** the integration test creates, finds, updates and destroys through
+both `ar!` and the plain macros, and a controller action finds a row without
+calling `ctx.db()`.
+
+**Status:** landed for finders, equality queries, create, update, save and
+destroy. `has_many`, `has_one` and `belongs_to` are declared on the model and
+generate ambient-database methods (`ar!(post.comments)`), so a field access
+becomes a method call without passing a handle. Through, polymorphic and
+conditional associations still use the explicit call-site helpers; validations
+still stay explicit.
+
 ### What is not in the plan
 
 These are decisions, not deferred cards; the doctrine already records why.
 
-- **Ruby semantics** — open classes, `method_missing`, monkey-patching.
+- **Ruby syntax outside a macro** — Rust has no keyword arguments; `ar!` is the
+  literal-token escape hatch, not a parser for arbitrary Ruby.
 - **A drop-in Rails replacement** — the shape is the contract, not the API.
-- **An association proxy that chains** (`post.comments.published`). iron's
-  call-site helpers exist because Rust fields have no method to hook; adding
-  a proxy would be a second association API, not a missing feature.
+- **An association proxy that chains** (`post.comments.published`). A
+  generated `comments()` method can be followed by a query, but a field cannot
+  hook an async read; a chainable proxy would be a second association API.
 - **Callbacks that write another record.** Hooks are synchronous and get no
   database handle, so `after_create :create_profile` is an application job
   after `save` returns.

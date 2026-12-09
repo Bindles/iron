@@ -1,0 +1,84 @@
+//! Devise-shaped authentication for iron and axum.
+//!
+//! Devise is the gem that turns Rails from a web framework into an application
+//! framework: registration, password hashing, sessions, recovery,
+//! confirmation, lockout, remember-me and tracking arrive together. This
+//! module is that layer for iron. It is ordinary Rust and axum underneath, so
+//! it works in an iron application, a standalone axum service, or a
+//! hot-reloaded worker.
+//!
+//! | Devise module | iron |
+//! |---|---|
+//! | `database_authenticatable` | [`Auth::sign_in`](crate::auth::Auth::sign_in) with Argon2id |
+//! | `registerable` | [`Auth::register`](crate::auth::Auth::register) |
+//! | `recoverable` | [`Auth::request_password_reset`](crate::auth::Auth::request_password_reset), [`Auth::reset_password`](crate::auth::Auth::reset_password) |
+//! | `rememberable` | [`SignIn::remember_token`](crate::auth::SignIn::remember_token), [`Auth::resume`](crate::auth::Auth::resume) |
+//! | `trackable` | `sign_in_count`, current/last time and address |
+//! | `validatable` | email uniqueness and password length |
+//! | `confirmable` | [`Auth::confirm`](crate::auth::Auth::confirm), [`Auth::resend_confirmation`](crate::auth::Auth::resend_confirmation) |
+//! | `lockable` | failed attempts, lockout, [`Auth::unlock`](crate::auth::Auth::unlock) |
+//! | `timeoutable` | [`AuthConfig::timeout`](crate::auth::AuthConfig::timeout) |
+//! | `omniauthable` | optional Google one-click flow (`oauth` feature) |
+//!
+//! The module also adds two things a modern auth layer is expected to have:
+//! passwordless **magic links** ([`Auth::request_magic_link`](crate::auth::Auth::request_magic_link)) and a JSON
+//! session endpoint (`GET /session`) that returns the current user and the
+//! CSRF token. All one-time tokens are stored as SHA-256 digests in a single
+//! `auth_tokens` table, so a database read cannot replay a reset, confirmation,
+//! unlock or remember link.
+//!
+//! ## Mounting it
+//!
+//! An iron application adds the migration and the router together with
+//! [`Application::install_auth`](crate::Application::install_auth); a
+//! standalone axum service mounts [`Auth::router`](crate::auth::Auth::router). See `AUTH.md` for both.
+//!
+//! The HTML pages are deliberately self-contained: no application view, no
+//! asset pipeline, no JavaScript. A JSON client gets the same operations and
+//! the same cookies by sending `Accept: application/json`.
+//!
+//! ## The important defaults
+//!
+//! * Argon2id, 12-character minimum, no composition rules (NIST 800-63B).
+//! * Session ids regenerate on sign-in, preventing session fixation.
+//! * Credential failures are deliberately indistinguishable from unknown
+//!   accounts, and reset/confirmation/unlock requests always answer the same
+//!   way.
+//! * Reset, confirmation, unlock and magic links are single-use, expiring and
+//!   hashed at rest.
+//! * A password change increments `session_version` and revokes remember
+//!   tokens, so old sessions and old browsers stop working.
+//! * A per-email cool-down sits in front of password and magic-link attempts.
+//!
+//! ## What is not here
+//!
+//! There is no WebAuthn/passkey support, TOTP, multi-provider OAuth table or
+//! administrator UI. Google one-click auth is an optional first-class flow,
+//! off by default. Those are separate products, not defaults: adding a
+//! half-configured second factor would be worse than leaving the seam open.
+//! The [`Auth`](crate::auth::Auth) service and [`PublicUser`](crate::auth::PublicUser) are public, so an application can
+//! build on them without changing this module.
+
+mod config;
+mod error;
+mod http;
+mod mailer;
+mod migration;
+#[cfg(feature = "oauth")]
+mod oauth;
+mod page;
+mod service;
+#[cfg(test)]
+mod tests;
+mod token;
+mod user;
+
+pub use config::AuthConfig;
+pub use error::AuthError;
+pub use http::router;
+pub use mailer::{Email, Mailer, MemoryMailer};
+pub use migration::migration;
+#[cfg(feature = "oauth")]
+pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
+pub use service::{Auth, AuthResult, SignIn};
+pub use user::PublicUser;

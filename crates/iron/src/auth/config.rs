@@ -1,0 +1,201 @@
+use std::time::Duration;
+
+use crate::error::{Error, Result};
+
+/// How authentication behaves.
+///
+/// The defaults are deliberately boring and safe: Argon2id passwords of at
+/// least 12 characters, server-side sessions, `HttpOnly`/`SameSite=Lax`
+/// cookies, CSRF protection, hashed one-time tokens, a 30-minute session lifetime
+/// and lockout after five bad passwords. Everything is a field, so an
+/// application can tighten a default without forking the module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthConfig {
+    /// The name shown in pages and mail.
+    pub app_name: String,
+    /// The absolute URL used to build links in mail, without a trailing slash.
+    pub base_url: String,
+    /// Where the auth routes live, with a leading slash and no trailing slash.
+    pub path_prefix: String,
+    /// Require a new account to confirm its email before signing in.
+    pub confirmable: bool,
+    /// How long an unconfirmed account may sign in, or zero to forbid it.
+    pub allow_unconfirmed_access_for: Duration,
+    /// How long a password-reset link remains valid.
+    pub reset_within: Duration,
+    /// How long a confirmation link remains valid.
+    pub confirmation_within: Duration,
+    /// How long an unlock link remains valid.
+    pub unlock_in: Duration,
+    /// How long a magic sign-in link remains valid.
+    pub magic_within: Duration,
+    /// How long a remembered browser stays signed in.
+    pub remember_for: Duration,
+    /// The absolute lifetime of an ordinary session, or zero to disable it.
+    pub timeout: Duration,
+    /// Lock an account after this many consecutive bad passwords.
+    pub maximum_attempts: u32,
+    /// The shortest accepted password, in characters.
+    pub minimum_password_length: usize,
+    /// The longest accepted password, in characters.
+    pub maximum_password_length: usize,
+    /// Mark the remember cookie `Secure`.
+    ///
+    /// The session cookie's flags belong to the [`SessionStore`] shared with
+    /// iron's controllers; configure `secure` there so both layers agree.
+    ///
+    /// [`SessionStore`]: crate::session::SessionStore
+    pub secure_cookies: bool,
+    /// Verify the session's authenticity token on state-changing requests.
+    pub protect_from_forgery: bool,
+    /// Sign the user in after a successful password reset.
+    ///
+    /// Off by default: a reset link proves control of an inbox, not that the
+    /// person opening it wants a browser session on this device.
+    pub sign_in_after_reset: bool,
+    /// Where a successful HTML sign-in sends the browser.
+    pub after_sign_in_path: String,
+    /// Where a sign-out sends the browser.
+    pub after_sign_out_path: String,
+    /// Bad-password attempts allowed per key before a short cool-down.
+    pub throttle_attempts: u32,
+    /// The cool-down window for [`AuthConfig::throttle_attempts`].
+    pub throttle_window: Duration,
+    /// Optional Google one-click sign-in. `None` keeps auth email/password-only.
+    #[cfg(feature = "oauth")]
+    pub google: Option<super::oauth::GoogleOAuth>,
+}
+
+impl Default for AuthConfig {
+    fn default() -> Self {
+        AuthConfig {
+            app_name: "iron".to_string(),
+            base_url: "http://localhost:3000".to_string(),
+            path_prefix: "/auth".to_string(),
+            confirmable: false,
+            allow_unconfirmed_access_for: Duration::ZERO,
+            reset_within: Duration::from_secs(15 * 60),
+            confirmation_within: Duration::from_secs(3 * 24 * 60 * 60),
+            unlock_in: Duration::from_secs(60 * 60),
+            magic_within: Duration::from_secs(15 * 60),
+            remember_for: Duration::from_secs(30 * 24 * 60 * 60),
+            timeout: Duration::from_secs(30 * 60),
+            maximum_attempts: 5,
+            minimum_password_length: 12,
+            maximum_password_length: 128,
+            secure_cookies: false,
+            protect_from_forgery: true,
+            sign_in_after_reset: false,
+            after_sign_in_path: "/".to_string(),
+            after_sign_out_path: "/auth/login".to_string(),
+            throttle_attempts: 10,
+            throttle_window: Duration::from_secs(5 * 60),
+            #[cfg(feature = "oauth")]
+            google: None,
+        }
+    }
+}
+
+impl AuthConfig {
+    /// Check the URL and path fields and remove a trailing slash from
+    /// [`AuthConfig::base_url`].
+    ///
+    /// This is public so a configuration can be checked before an
+    /// application constructs its database or session store.
+    ///
+    /// ```
+    /// # use iron::auth::AuthConfig;
+    /// let config = AuthConfig::default().normalized().unwrap();
+    /// assert_eq!(config.base_url, "http://localhost:3000");
+    /// ```
+    pub fn normalized(mut self) -> Result<AuthConfig> {
+        while self.base_url.ends_with('/') {
+            self.base_url.pop();
+        }
+        if self.base_url.is_empty() {
+            return Err(Error::internal("auth base_url must not be empty"));
+        }
+        if !self.base_url.starts_with("http://") && !self.base_url.starts_with("https://") {
+            return Err(Error::internal(
+                "auth base_url must start with http:// or https://",
+            ));
+        }
+        if self.path_prefix.is_empty() || !self.path_prefix.starts_with('/') {
+            return Err(Error::internal("auth path_prefix must start with /"));
+        }
+        if self.path_prefix.ends_with('/') {
+            return Err(Error::internal("auth path_prefix must not end with /"));
+        }
+        if self.path_prefix == "/" {
+            return Err(Error::internal("auth path_prefix must not be /"));
+        }
+        if self.minimum_password_length == 0
+            || self.minimum_password_length > self.maximum_password_length
+        {
+            return Err(Error::internal(
+                "auth password length range must be positive and ordered",
+            ));
+        }
+        if self.maximum_attempts == 0 {
+            return Err(Error::internal(
+                "auth maximum_attempts must be greater than zero",
+            ));
+        }
+        if self.throttle_attempts == 0 {
+            return Err(Error::internal(
+                "auth throttle_attempts must be greater than zero",
+            ));
+        }
+        if self.after_sign_out_path == "/auth/login" && self.path_prefix != "/auth" {
+            self.after_sign_out_path = self.path("/login");
+        }
+        #[cfg(feature = "oauth")]
+        {
+            let redirect = format!("{}{}", self.base_url, self.path("/oauth/google/callback"));
+            if let Some(google) = self.google.as_mut() {
+                if google.redirect_url.is_empty() {
+                    google.redirect_url = redirect;
+                }
+                if google.client_id.trim().is_empty() || google.client_secret.trim().is_empty() {
+                    return Err(Error::internal(
+                        "auth google client_id and client_secret are required",
+                    ));
+                }
+            }
+        }
+        Ok(self)
+    }
+
+    /// The absolute URL for a path inside the auth router.
+    ///
+    /// ```
+    /// # use iron::auth::AuthConfig;
+    /// let config = AuthConfig::default();
+    /// assert_eq!(config.url("/login"), "http://localhost:3000/auth/login");
+    /// ```
+    pub fn url(&self, path: &str) -> String {
+        format!("{}{}", self.base_url, self.path(path))
+    }
+
+    /// The public path for a link in a page.
+    ///
+    /// ```
+    /// # use iron::auth::AuthConfig;
+    /// assert_eq!(AuthConfig::default().path("/login"), "/auth/login");
+    /// ```
+    pub fn path(&self, path: &str) -> String {
+        format!("{}/{}", self.path_prefix, path.trim_start_matches('/'))
+    }
+
+    /// Whether the optional Google one-click flow is configured.
+    pub fn google_enabled(&self) -> bool {
+        #[cfg(feature = "oauth")]
+        {
+            self.google.is_some()
+        }
+        #[cfg(not(feature = "oauth"))]
+        {
+            false
+        }
+    }
+}

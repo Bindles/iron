@@ -18,9 +18,9 @@
 //! structure, and path parameters (`/posts/:id`) are merged in at the top
 //! level, so a controller never needs to know where a value came from.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use percent_encoding::percent_decode_str;
 use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::error::{Error, Result};
@@ -201,7 +201,7 @@ impl Params {
             };
             let key = decode(raw_key);
             let value = decode(raw_value);
-            params.insert_key(&key, value);
+            params.insert_key(&key, value.into_owned());
         }
         params
     }
@@ -219,11 +219,16 @@ impl Params {
     /// assert!(params.bool("draft"));
     /// ```
     pub fn from_json(value: &Json) -> Params {
+        Params::from_json_owned(value.clone())
+    }
+
+    /// Consume a parsed JSON value instead of cloning every key and leaf.
+    fn from_json_owned(value: Json) -> Params {
         match value {
             Json::Object(object) => Params {
                 map: object
-                    .iter()
-                    .map(|(key, value)| (key.clone(), value_to_param(value)))
+                    .into_iter()
+                    .map(|(key, value)| (key, value_to_param_owned(value)))
                     .collect(),
             },
             _ => Params::new(),
@@ -281,7 +286,7 @@ impl Params {
         if request.is_json() {
             let value: Json = serde_json::from_slice(&request.body)
                 .map_err(|err| Error::bad_request(format!("malformed JSON body: {err}")))?;
-            params.deep_merge(Params::from_json(&value));
+            params.deep_merge(Params::from_json_owned(value));
         } else if request.is_multipart() {
             // Multipart is checked before `is_form`, which also accepts it:
             // a multipart body parsed as `key=value` pairs is garbage.
@@ -289,12 +294,29 @@ impl Params {
             params.deep_merge(form.params());
             return Ok((params, Some(form)));
         } else if request.is_form() {
-            params.deep_merge(Params::parse_query(&request.body_string()));
+            // A valid form body borrows its bytes here. The old call built an
+            // owned `String` only for the parser to read it and drop it.
+            let body = String::from_utf8_lossy(&request.body);
+            params.deep_merge(Params::parse_query(&body));
         }
         Ok((params, None))
     }
 
     fn insert_key(&mut self, key: &str, value: String) {
+        // The common shapes do not need a path Vec: a flat key is one map
+        // entry, and `post[title]` is one nested entry plus one flat key.
+        if let Some((head, tail)) = simple_nested_key(key) {
+            if tail.is_empty() {
+                append_many(&mut self.map, head, value);
+            } else {
+                insert_scalar(&mut nested_params(&mut self.map, head).map, tail, value);
+            }
+            return;
+        }
+        if !key.contains('[') {
+            insert_scalar(&mut self.map, key, value);
+            return;
+        }
         let path = key_path(key);
         if path.is_empty() {
             return;
@@ -652,6 +674,22 @@ impl Params {
         rows.into_iter().map(|(_, row)| row).collect()
     }
 
+    /// [`nested_rows`](Params::nested_rows), under the shorter name the
+    /// `nested_params!` macro uses.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron::params::Params;
+    ///
+    /// let params = Params::parse_query("post[comments_attributes][0][body]=Hi");
+    /// let rows = params.require("post").unwrap().rows("comments_attributes", &["body"]);
+    /// assert_eq!(rows[0]["body"], "Hi");
+    /// ```
+    pub fn rows(&self, key: &str, allowed: &[&str]) -> Vec<Json> {
+        self.nested_rows(key, allowed)
+    }
+
     /// Keep everything except the named keys.
     ///
     /// # Examples
@@ -803,6 +841,57 @@ impl Params {
     }
 }
 
+/// Strong parameters without the repeated string literals.
+///
+/// `params.require(:post).permit(:title, :body)` becomes
+/// `strong_params!(self.ctx, post: title, body)`: the object and field names
+/// are written once, and unknown keys are still dropped.
+///
+/// The macro propagates a missing required object with `?`, so call it in a
+/// function returning [`Result`](crate::Result).
+///
+/// # Examples
+///
+/// ```ignore
+/// let fields = strong_params!(self.ctx, post: title, body, published);
+/// ```
+///
+/// It reads from a [`Context`](crate::Context), because the object has to be
+/// required from the request; `nested_params!` filters a collection.
+#[macro_export]
+macro_rules! strong_params {
+    ($ctx:expr, $key:ident : $($field:ident),* $(,)?) => {
+        ($ctx).permit(stringify!($key), &[$(stringify!($field)),*])?
+    };
+}
+
+/// Filter a nested collection with the field names written once.
+///
+/// Rails writes `permit(comments_attributes: [:id, :body])`; this writes
+/// `nested_params!(post, comments_attributes: id, body)` and returns the rows
+/// in form order, with unknown keys dropped.
+///
+/// # Examples
+///
+/// ```
+/// use iron::params::Params;
+///
+/// let params = Params::parse_query(
+///     "post[comments_attributes][0][body]=Hi&post[comments_attributes][0][admin]=1",
+/// );
+/// let post = params.require("post").unwrap();
+/// let rows = iron::nested_params!(post, comments_attributes: body);
+/// assert_eq!(rows.len(), 1);
+/// assert_eq!(rows[0]["body"], "Hi");
+/// assert!(rows[0].get("admin").is_none());
+/// ```
+#[macro_export]
+macro_rules! nested_params {
+    ($params:expr, $key:ident : $($field:ident),* $(,)?) => {
+        ($params).rows(stringify!($key), &[$(stringify!($field)),*])
+    };
+}
+
 fn param_to_json(value: &ParamValue) -> Json {
     match value {
         ParamValue::Single(value) => Json::String(value.clone()),
@@ -811,71 +900,176 @@ fn param_to_json(value: &ParamValue) -> Json {
     }
 }
 
-fn value_to_param(value: &Json) -> ParamValue {
+fn value_to_param_owned(value: Json) -> ParamValue {
     match value {
-        Json::String(text) => ParamValue::Single(text.clone()),
+        Json::String(text) => ParamValue::Single(text),
         Json::Number(number) => ParamValue::Single(number.to_string()),
-        Json::Bool(flag) => ParamValue::Single(if *flag { "true" } else { "false" }.to_string()),
+        Json::Bool(flag) => ParamValue::Single(if flag { "true" } else { "false" }.to_string()),
         Json::Null => ParamValue::Single(String::new()),
         Json::Array(items) => {
-            // Arrays of scalars become `Many`; arrays of objects keep their
-            // positional index so `items[0][name]` still resolves.
             if items
                 .iter()
                 .all(|item| !item.is_object() && !item.is_array())
             {
                 ParamValue::Many(
                     items
-                        .iter()
+                        .into_iter()
                         .map(|item| match item {
-                            Json::String(text) => text.clone(),
+                            Json::String(text) => text,
                             other => other.to_string(),
                         })
                         .collect(),
                 )
             } else {
                 let mut nested = Params::new();
-                for (index, item) in items.iter().enumerate() {
-                    nested.map.insert(index.to_string(), value_to_param(item));
+                for (index, item) in items.into_iter().enumerate() {
+                    nested
+                        .map
+                        .insert(index.to_string(), value_to_param_owned(item));
                 }
                 ParamValue::Nested(nested)
             }
         }
         Json::Object(object) => ParamValue::Nested(Params {
             map: object
-                .iter()
-                .map(|(key, value)| (key.clone(), value_to_param(value)))
+                .into_iter()
+                .map(|(key, value)| (key, value_to_param_owned(value)))
                 .collect(),
         }),
     }
 }
 
-fn decode(raw: &str) -> String {
-    let plus_decoded = if raw.contains('+') {
-        raw.replace('+', " ")
-    } else {
-        raw.to_string()
-    };
-    percent_decode_str(&plus_decoded)
-        .decode_utf8_lossy()
-        .into_owned()
+fn decode(raw: &str) -> Cow<'_, str> {
+    // Most values have no escape at all. Borrow those instead of copying every
+    // key and value into a new String before the parser sees it.
+    if !raw.bytes().any(|byte| matches!(byte, b'+' | b'%')) {
+        return Cow::Borrowed(raw);
+    }
+    // Decode `+` and `%XX` in one pass into a byte buffer. The previous path
+    // allocated a copy for `+`, a second buffer for percent-decoding, and a
+    // third string for the UTF-8 result.
+    let bytes = raw.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                decoded.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                match (hex_value(bytes[index + 1]), hex_value(bytes[index + 2])) {
+                    (Some(high), Some(low)) => {
+                        decoded.push((high << 4) | low);
+                        index += 3;
+                    }
+                    _ => {
+                        decoded.push(b'%');
+                        index += 1;
+                    }
+                }
+            }
+            byte => {
+                decoded.push(byte);
+                index += 1;
+            }
+        }
+    }
+    match String::from_utf8(decoded) {
+        Ok(text) => Cow::Owned(text),
+        Err(invalid) => Cow::Owned(String::from_utf8_lossy(invalid.as_bytes()).into_owned()),
+    }
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// `post[title]` or `tags[]`, when the key has exactly one bracket pair and
+/// no text after it. Anything else goes through `key_path`.
+fn simple_nested_key(key: &str) -> Option<(&str, &str)> {
+    let open = key.find('[')?;
+    if open == 0 || !key.ends_with(']') {
+        return None;
+    }
+    let tail = &key[open + 1..key.len() - 1];
+    if tail.contains('[') || tail.contains(']') {
+        return None;
+    }
+    Some((&key[..open], tail))
+}
+
+/// Insert a scalar at the top level, collecting a repeated key into a list.
+///
+/// The key is built only on insertion. A form repeats parent keys such as
+/// `post` for every field, and allocating the same key for each one was pure
+/// overhead.
+fn insert_scalar(map: &mut BTreeMap<String, ParamValue>, key: &str, value: String) {
+    if let Some(slot) = map.get_mut(key) {
+        push_scalar(slot, value);
+        return;
+    }
+    map.insert(key.to_string(), ParamValue::Single(value));
+}
+
+fn push_scalar(slot: &mut ParamValue, value: String) {
+    match slot {
+        ParamValue::Many(values) => values.push(value),
+        ParamValue::Single(_) => {
+            let first = match std::mem::replace(slot, ParamValue::Single(String::new())) {
+                ParamValue::Single(first) => first,
+                _ => String::new(),
+            };
+            *slot = ParamValue::Many(vec![first, value]);
+        }
+        nested => *nested = ParamValue::Single(value),
+    }
+}
+
+/// `tags[]=a` appends; a single value under the key becomes a one-item list.
+fn append_many(map: &mut BTreeMap<String, ParamValue>, key: &str, value: String) {
+    if let Some(slot) = map.get_mut(key) {
+        match slot {
+            ParamValue::Many(values) => values.push(value),
+            slot => *slot = ParamValue::Many(vec![value]),
+        }
+        return;
+    }
+    map.insert(key.to_string(), ParamValue::Many(vec![value]));
+}
+
+/// Get `key` as a nested object, creating or replacing the entry only when it
+/// is not already one.
+fn nested_params<'a>(map: &'a mut BTreeMap<String, ParamValue>, key: &str) -> &'a mut Params {
+    if !matches!(map.get(key), Some(ParamValue::Nested(_))) {
+        map.insert(key.to_string(), ParamValue::Nested(Params::new()));
+    }
+    match map.get_mut(key) {
+        Some(ParamValue::Nested(inner)) => inner,
+        _ => unreachable!("a nested entry was just inserted"),
+    }
 }
 
 /// Split `post[title]` into `["post", "title"]`, and `tags[]` into
 /// `["tags", ""]` where the empty tail means "append to the list".
-fn key_path(key: &str) -> Vec<String> {
+fn key_path(key: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     match key.find('[') {
-        None => parts.push(key.to_string()),
+        None => parts.push(key),
         Some(index) => {
             if index > 0 {
-                parts.push(key[..index].to_string());
+                parts.push(&key[..index]);
             }
             let mut rest = &key[index..];
             while rest.starts_with('[') {
                 match rest.find(']') {
                     Some(end) => {
-                        parts.push(rest[1..end].to_string());
+                        parts.push(&rest[1..end]);
                         rest = &rest[end + 1..];
                         if rest.is_empty() {
                             break;
@@ -889,49 +1083,23 @@ fn key_path(key: &str) -> Vec<String> {
     parts
 }
 
-fn insert_path(map: &mut BTreeMap<String, ParamValue>, path: &[String], value: String) {
-    let Some(head) = path.first() else {
+fn insert_path(map: &mut BTreeMap<String, ParamValue>, path: &[&str], value: String) {
+    let Some(&head) = path.first() else {
         return;
     };
     if path.len() == 1 {
-        // A repeated top-level key (`tag=a&tag=b`) becomes a list, the way
-        // Rack collects them.
-        match map.remove(head) {
-            Some(ParamValue::Many(mut values)) => {
-                values.push(value);
-                map.insert(head.clone(), ParamValue::Many(values));
-            }
-            Some(ParamValue::Single(first)) => {
-                map.insert(head.clone(), ParamValue::Many(vec![first, value]));
-            }
-            _ => {
-                map.insert(head.clone(), ParamValue::Single(value));
-            }
-        }
+        insert_scalar(map, head, value);
         return;
     }
 
     // `tags[]=a` — the empty final segment means "append".
     if path.len() == 2 && path[1].is_empty() {
-        match map
-            .entry(head.clone())
-            .or_insert_with(|| ParamValue::Many(Vec::new()))
-        {
-            ParamValue::Many(values) => values.push(value),
-            slot => *slot = ParamValue::Many(vec![value]),
-        }
+        append_many(map, head, value);
         return;
     }
 
-    let entry = map
-        .entry(head.clone())
-        .or_insert_with(|| ParamValue::Nested(Params::new()));
-    if !matches!(entry, ParamValue::Nested(_)) {
-        *entry = ParamValue::Nested(Params::new());
-    }
-    if let ParamValue::Nested(inner) = entry {
-        insert_path(&mut inner.map, &path[1..], value);
-    }
+    let inner = nested_params(map, head);
+    insert_path(&mut inner.map, &path[1..], value);
 }
 
 #[cfg(test)]
@@ -1052,6 +1220,18 @@ mod tests {
         assert_eq!(rows.len(), 3, "the scalar row was dropped");
 
         assert!(post.nested_rows("missing", &["id"]).is_empty());
+    }
+
+    #[test]
+    fn nested_params_macro_reads_like_the_rails_form() {
+        let params = Params::parse_query(
+            "post[comments_attributes][0][body]=ok&post[comments_attributes][0][admin]=1",
+        );
+        let post = params.require("post").unwrap();
+        let rows = crate::nested_params!(&post, comments_attributes: body);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["body"], "ok");
+        assert!(rows[0].get("admin").is_none());
     }
 
     #[test]

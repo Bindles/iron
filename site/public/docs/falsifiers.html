@@ -238,13 +238,17 @@ lock) is documented in the same module.</p>
 it did not measure.</p>
 <p><strong>Falsifier.</strong> A README, site page, post or issue quotes a speed, throughput
 or latency claim the project did not measure.</p>
-<p><strong>Evidence.</strong> <code>crates/iron/benches/request.rs</code> now measures route lookup,
-nested-params parsing, view rendering, JSON serialisation and in-process
-dispatch with a dependency-free harness (<code>cargo bench -p iron --bench request</code>).
-The README quotes the five measurements as machine-dependent, not as a
-comparison.</p>
+<p><strong>Evidence.</strong> <code>crates/iron/benches/request.rs</code> measures route lookup,
+nested-params parsing, inline and named view rendering, JSON serialisation,
+plain and gzip static files, SQLite find, session mint and commit, and
+in-process dispatch with a dependency-free harness
+(<code>cargo bench -p iron --bench request</code>).
+<code>crates/iron/benches/socket.rs</code> measures the same routes twice, through
+<code>Router::oneshot</code> and over a real keep-alive loopback socket served by
+<code>axum::serve</code>, including a bare-axum socket baseline. The README quotes both
+sets of measurements as machine-dependent, not as a comparison.</p>
 <p><strong>Status.</strong> The falsifier is the absence of an unmeasured claim, and it holds:
-the README publishes the five measured numbers as machine-dependent
+the README publishes the in-process and socket ranges as machine-dependent
 measurements, explicitly not a comparison, and no marketing page turns them
 into a speed claim. <code>DOCTRINE.md</code>&#39;s P10 row now says the same.</p>
 <h2 id="what-is-not-promised">What is not promised</h2>
@@ -306,7 +310,7 @@ into a speed claim. <code>DOCTRINE.md</code>&#39;s P10 row now says the same.</p
 </tr>
 <tr>
 <td><strong>Performance parity or superiority</strong></td>
-<td>The boundary still holds, but its stated reason (&quot;No benchmark exists&quot;) is stale: a benchmark suite now exists and has measured numbers, while no parity/superiority claim is made.</td>
+<td>The boundary still holds, but its stated reason (&quot;No benchmark exists&quot;) is stale: in-process and socket suites now exist and have measured numbers, while no same-conditions cross-framework result or parity/superiority claim is made.</td>
 </tr>
 <tr>
 <td><strong>A maintained ecosystem</strong></td>

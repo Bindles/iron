@@ -16,6 +16,7 @@
 //! | migrations (`db/migrate`) | [`orm::Migration`] |
 //! | ERB views, layouts, partials | [`view::ViewEngine`] |
 //! | `flash`, `session`, CSRF | [`session`], [`flash`] |
+//! | Devise authentication | [`auth`] |
 //! | `respond_to`, `render`, `redirect_to` | [`controller::Context`] |
 //! | `rails generate` | `iron-cli` |
 //!
@@ -24,15 +25,12 @@
 //!
 //! # async fn demo() -> iron::Result<()> {
 //! let mut app = Application::new("blog");
-//! app.routes().resources::<PostsController>("posts");
+//! app.resources::<PostsController>("posts");
 //! app.run("127.0.0.1:3000").await
 //! # }
 //! # struct PostsController { ctx: Context }
-//! # #[iron::async_trait]
-//! # impl Controller for PostsController {
-//! #     fn new(ctx: Context) -> Self { PostsController { ctx } }
-//! #     fn context(&self) -> &Context { &self.ctx }
-//! #     fn context_mut(&mut self) -> &mut Context { &mut self.ctx }
+//! # #[iron::controller]
+//! # impl PostsController {
 //! # }
 //! ```
 //!
@@ -49,6 +47,11 @@
 // They are only ever called through a concrete type (`Post::find(...)`), never
 // through `dyn Model`, so the missing auto-trait bound is not a limitation here.
 #![allow(async_fn_in_trait)]
+
+// The `Model` derive emits paths rooted at `::iron`, including when it is
+// used inside this crate (the auth models). This alias makes those paths
+// resolve to the crate itself.
+extern crate self as iron;
 
 /// The iron ABI a dynamically loaded worker was compiled against.
 ///
@@ -90,6 +93,28 @@ mod app_services;
 /// assert_eq!(app.name(), "blog");
 /// ```
 pub mod application;
+/// Devise-shaped authentication: registration, sessions, password recovery,
+/// confirmation, lockout, remember-me, tracking, timeouts and magic links.
+///
+/// This is iron's batteries-included auth layer. [`auth::Auth`] serves a
+/// standalone axum router and [`application::Application::install_auth`]
+/// mounts that same router beside iron's controllers, so there is one auth
+/// implementation rather than a framework adapter per server.
+///
+/// ```
+/// # use iron::auth::{Auth, AuthConfig};
+/// # use iron::orm::Database;
+/// # use iron::session::SessionStore;
+/// # use std::sync::Arc;
+/// let auth = Auth::new(
+///     Database::memory(),
+///     Arc::new(SessionStore::new("_app_session", 3600)),
+///     AuthConfig::default(),
+/// ).unwrap();
+/// assert_eq!(auth.config().path_prefix, "/auth");
+/// ```
+#[cfg(feature = "auth")]
+pub mod auth;
 /// Configuration: environment, paths, cookies and request limits.
 ///
 /// ```
@@ -104,6 +129,14 @@ pub mod config;
 /// assert_eq!(iron::controller::Format::Html.as_str(), "HTML");
 /// ```
 pub mod controller;
+/// Opt-in cross-origin resource sharing for browser APIs.
+///
+/// ```
+/// # use iron::cors::Cors;
+/// let cors = Cors::new().allow_origin("https://app.example.com");
+/// assert!(cors.validate().is_ok());
+/// ```
+pub mod cors;
 /// The error type every layer returns.
 ///
 /// ```
@@ -179,6 +212,15 @@ pub mod params;
 /// let _app = Application::new("blog");
 /// ```
 pub mod prelude;
+/// RFC 9457 problem details for API errors.
+///
+/// ```
+/// # use iron::http::Status;
+/// # use iron::problem::Problem;
+/// let problem = Problem::new(Status::NOT_FOUND, "Post not found");
+/// assert_eq!(problem.to_json()["status"], 404);
+/// ```
+pub mod problem;
 /// The Rails-style routing DSL and its compiled route table.
 ///
 /// ```
@@ -202,6 +244,16 @@ pub mod server;
 /// let _ = store;
 /// ```
 pub mod session;
+/// Server-sent events for one-way live updates.
+///
+/// ```
+/// use std::time::Duration;
+/// use iron::sse::SseEvent;
+///
+/// let event = SseEvent::data("hello").id("1").retry(Duration::from_secs(3));
+/// assert!(event.to_bytes().starts_with(b"id: 1\n"));
+/// ```
+pub mod sse;
 /// UTC time, RFC 3339 formatting and HTTP dates.
 ///
 /// ```
@@ -221,13 +273,31 @@ pub mod view;
 pub use application::Application;
 pub use config::Config;
 pub use controller::{Context, Controller};
+pub use cors::Cors;
 pub use error::{Error, Result};
 pub use http::{escape_html, HeaderMap, Method, Request, Response, Status};
 pub use orm::Validation;
 pub use params::{ParamValue, Params};
+pub use problem::Problem;
+pub use sse::SseEvent;
 
 /// Re-exported so applications do not need to depend on `async-trait`.
 pub use async_trait::async_trait;
+
+/// Attribute macro that writes a controller's [`Controller`] implementation.
+///
+/// Put it on the controller's inherent `impl`; the struct needs a
+/// `ctx: Context` field.
+///
+/// ```ignore
+/// #[iron::controller]
+/// impl PostsController {
+///     async fn index(&mut self) -> Result<Response> {
+///         self.ctx.render()
+///     }
+/// }
+/// ```
+pub use iron_derive::controller;
 
 /// Derive macro that implements [`orm::Model`].
 pub use iron_derive::Model;

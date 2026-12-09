@@ -2,7 +2,7 @@
 //!
 //! ```ignore
 //! let mut app = Application::new("blog");
-//! app.routes().resources::<PostsController>("posts");
+//! app.resources::<PostsController>("posts");
 //! ```
 //!
 //! This fragment is `ignore`d because `Application` and `PostsController` are
@@ -332,23 +332,37 @@ pub fn to_axum_pattern(pattern: &str) -> String {
 /// assert_eq!(fill_pattern("/posts/:id", &params), Some("/posts/7".to_string()));
 /// ```
 pub fn fill_pattern(pattern: &str, params: &Params) -> Option<String> {
-    let mut parts = Vec::new();
-    for segment in pattern.split('/') {
+    fill_pattern_with(pattern, |name| params.str(name))
+}
+
+/// The allocation-free core of [`fill_pattern`].
+///
+/// The output is sized from the pattern, so a path helper does not build a
+/// temporary `Vec<String>` and then copy every segment again to join it.
+fn fill_pattern_with<'a>(
+    pattern: &str,
+    mut lookup: impl FnMut(&str) -> Option<&'a str>,
+) -> Option<String> {
+    let mut out = String::with_capacity(pattern.len() + 8);
+    for (index, segment) in pattern.split('/').enumerate() {
+        if index > 0 {
+            out.push('/');
+        }
         match segment
             .strip_prefix(':')
             .or_else(|| segment.strip_prefix('*'))
         {
             Some(name) => {
-                let value = params.str(name)?;
+                let value = lookup(name)?;
                 if value.is_empty() {
                     return None;
                 }
-                parts.push(value.to_string());
+                out.push_str(value);
             }
-            None => parts.push(segment.to_string()),
+            None => out.push_str(segment),
         }
     }
-    Some(parts.join("/"))
+    Some(out)
 }
 
 /// The route table after the DSL has run: what the server and views read.
@@ -517,7 +531,13 @@ impl RouteTable {
     /// }
     /// ```
     pub fn path_for(&self, helper: &str, id: i64) -> Result<String> {
-        self.path_with(helper, &[("id", &id.to_string())])
+        let pattern = self
+            .pattern(helper)
+            .ok_or_else(|| Error::internal(format!("unknown route helper `{helper}`")))?;
+        let id = id.to_string();
+        fill_pattern_with(pattern, |name| (name == "id").then_some(id.as_str())).ok_or_else(|| {
+            Error::internal(format!("route helper `{helper}` is missing parameters"))
+        })
     }
 
     /// Every helper that can be resolved with the current request's params.

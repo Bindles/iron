@@ -2,7 +2,7 @@
 //! class and instance methods built on top of it.
 
 use serde::{de::DeserializeOwned, Serialize};
-use serde_json::Value as Json;
+use serde_json::{Map as JsonMap, Value as Json};
 
 use super::query::QueryBuilder;
 use super::Database;
@@ -124,6 +124,15 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// ```
     fn updated_at(&self) -> Option<&str> {
         None
+    }
+
+    /// The timestamp columns this model manages.
+    ///
+    /// The derive returns `created_at` and `updated_at` when they are
+    /// `String` fields. `create!` fills only these columns before a save;
+    /// a same-named field of another type is left for the caller.
+    fn timestamp_columns() -> &'static [&'static str] {
+        &[]
     }
 
     /// Set timestamps before a write.
@@ -498,6 +507,76 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
         Self::query(db).where_eq(column, value).first().await
     }
 
+    /// Find the first row matching every named attribute.
+    ///
+    /// This is the engine behind `find_by!` and `ar!(Post.find_by(...))`.
+    /// An attribute that is not one of [`Model::COLUMNS`] is an error, not a
+    /// silently ignored condition.
+    async fn find_by_all(
+        db: Database,
+        attributes: Vec<(&'static str, Json)>,
+    ) -> Result<Option<Self>> {
+        let mut query = Self::query(&db);
+        check_attributes::<Self>(&attributes)?;
+        for (column, value) in attributes {
+            query = query.where_eq(column, value);
+        }
+        query.first().await
+    }
+
+    /// Start a query with one equality condition per named attribute.
+    ///
+    /// This is the engine behind `where_!` and `ar!(Post.where(...))`.
+    fn where_all(
+        db: Database,
+        attributes: Vec<(&'static str, Json)>,
+    ) -> Result<QueryBuilder<Self>> {
+        check_attributes::<Self>(&attributes)?;
+        let mut query = Self::query(&db);
+        for (column, value) in attributes {
+            query = query.where_eq(column, value);
+        }
+        Ok(query)
+    }
+
+    /// Build and save a record from named attributes.
+    ///
+    /// Timestamps are filled with empty strings before deserialisation when
+    /// the model has those columns; [`Model::save`] replaces them with real
+    /// values. Every other required field must be present in `attributes`.
+    async fn create_attrs(db: Database, attributes: Vec<(&'static str, Json)>) -> Result<Self> {
+        let mut row = attribute_object::<Self>(attributes)?;
+        for column in Self::timestamp_columns() {
+            if !row.contains_key(*column) {
+                row.insert(column.to_string(), Json::String(String::new()));
+            }
+        }
+        let mut record = Self::from_row(Json::Object(row))?;
+        record.save(&db).await?;
+        Ok(record)
+    }
+
+    /// Assign named attributes, then save the record.
+    ///
+    /// The whole row is written, as with [`Model::save`]; a local edit to a
+    /// field not named here is kept.
+    async fn update_attrs(
+        &mut self,
+        db: Database,
+        attributes: Vec<(&'static str, Json)>,
+    ) -> Result<()> {
+        let changes = attribute_object::<Self>(attributes)?;
+        let mut row = self.to_row()?;
+        let Json::Object(object) = &mut row else {
+            return Err(Error::database("model did not serialise to an object"));
+        };
+        for (column, value) in changes {
+            object.insert(column, value);
+        }
+        *self = Self::from_row(row)?;
+        self.save(&db).await
+    }
+
     /// Find every row matching one column.
     ///
     /// ```
@@ -729,4 +808,26 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
         }
         Ok(())
     }
+}
+
+fn check_attributes<M: Model>(attributes: &[(&'static str, Json)]) -> Result<()> {
+    for (column, _) in attributes {
+        if !M::COLUMNS.contains(column) {
+            return Err(Error::database(format!(
+                "`{column}` is not a column of `{}`",
+                M::table_name()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn attribute_object<M: Model>(
+    attributes: Vec<(&'static str, Json)>,
+) -> Result<JsonMap<String, Json>> {
+    check_attributes::<M>(&attributes)?;
+    Ok(attributes
+        .into_iter()
+        .map(|(column, value)| (column.to_string(), value))
+        .collect())
 }

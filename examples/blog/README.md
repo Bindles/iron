@@ -69,7 +69,7 @@ pretend otherwise.
 cargo test -p blog
 ```
 
-The 28 integration tests drive `Application::call`; the SQLite variant runs the whole
+The 29 integration tests drive `Application::call`; the SQLite variant runs the whole
 application on a real SQL engine. To run only the end-to-end file:
 
 ```bash

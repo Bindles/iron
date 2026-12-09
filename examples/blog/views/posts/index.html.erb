@@ -6,9 +6,12 @@
   <a class="button" href="<%= urls.new_post %>">New post</a>
 </section>
 
-<% if @posts.empty? %>
+<% if @post_count == 0 %>
   <p class="empty">No posts yet. <a href="<%= urls.new_post %>">Write the first one.</a></p>
 <% else %>
+  <% if @posts.empty? %>
+    <p class="empty">No posts on this page. <a href="<%= urls.posts %>">Back to the first page.</a></p>
+  <% else %>
   <ul class="post-list">
     <% @posts.each do |post| %>
       <li>
@@ -21,4 +24,6 @@
       </li>
     <% end %>
   </ul>
+  <% end %>
+  <%- @pagination %>
 <% end %>

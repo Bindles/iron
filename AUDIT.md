@@ -58,7 +58,7 @@ Scores: SPEC 7, DESIGN 6, CORRECTNESS 7, QUALITY 6.
 | `FileBus` started its cursor at the file's byte length, inside a record another process was appending, then skipped the torn line and lost the record. | `FileBus::end` now returns the position after the last newline (0 when no complete record exists); `the_end_cursor_is_the_last_complete_record` covers torn then completed lines. |
 | Multipart boundaries were predictable and unchecked, so a body containing the delimiter could break framing. | The range boundary is salted until the delimiter is absent from the payload; mail's alternative and mixed boundaries are chosen the same way. `the_alternative_boundary_is_absent_from_both_bodies` covers mail; the range path is the same loop. |
 | A long ASCII `Subject` was never folded, so a line could exceed RFC 5322's comfort limit. | `encode_header_value` folds ASCII at spaces with `\r\n ` (a single over-long token is left alone); `a_long_ascii_subject_is_folded_without_changing_it` asserts the unfolded text and the line limit. |
-| Stale 1.0 text: `FALSIFIERS.md` said the README did not quote the measured numbers, and `PORTING.md` claimed every public item was documented including the prover binary. | The README now quotes the five measurements as machine-dependent; the claim is narrowed to the library crates (`iron`, `iron-mail`, `iron-storage` deny `missing_docs`); `FALSIFIERS.md` P10 is updated. |
+| Stale 1.0 text: `FALSIFIERS.md` said the README did not quote the measured numbers, and `PORTING.md` claimed every public item was documented including the prover binary. | The README now quotes the nine measurements as machine-dependent; the claim is narrowed to the library crates (`iron`, `iron-mail`, `iron-storage` deny `missing_docs`); `FALSIFIERS.md` P10 is updated. |
 
 ## Round 5 — Stage 4–7, second pass
 
@@ -122,9 +122,10 @@ writing are:
 - **Static fallback has no per-route limit.** `Router::limits` applies to
   matched routes; the static/404 fallback uses the application-wide body cap.
 - **The benchmark is machine-dependent.** `crates/iron/benches/request.rs`
-  measures five workloads and the README quotes them as measurements; there is
-  no comparative claim and no CI threshold. `iron dev` now exists and is
-  documented in [`UPGRADING.md`](UPGRADING.md).
+  measures more than twenty workloads, including a bare-axum baseline, and the
+  README quotes the medians as measurements; there is no cross-framework
+  ranking and no CI threshold. `iron dev` now exists and is documented in
+  [`UPGRADING.md`](UPGRADING.md).
 
 ## Rounds 7–9 — the final pass
 
@@ -294,8 +295,8 @@ generator now renders the Falsifiers, Audit, Upgrading and demo pages instead
 of leaving the README's links to them as 404s, rewrites the demo's relative
 links, and does not treat a loopback example URL as an external dependency.
 
-Current gate: fmt and clippy clean; 1,884 passing (810 tests and 1,074 doc
-examples), 36 ignored; no-default 377; sqlite-only 493 lib tests and 862 doc
+Gate at that round: fmt and clippy clean; 2,051 passing (881 tests and 1,170 doc
+examples), 41 ignored; no-default 401; sqlite-only 517 lib tests and 862 doc
 examples. The ABI mismatch path is exercised by the host harness with its
 comparator; building two differently-featured workers remains an external
 host test, not something this crate can run alone. The site is published with
@@ -333,8 +334,8 @@ recovered. The generic `hotreload` CLI was run separately against the same
 worker and swapped it too. Both used the shipped `CargoBuilder` and `Watcher`,
 not a test-only shortcut.
 
-Current gate: 1,884 passing (810 tests and 1,074 doc examples), 36 ignored;
-`cargo test -p iron --no-default-features --lib` remains 377. The Linux and
+Gate at that round: 2,051 passing (881 tests and 1,170 doc examples), 41 ignored;
+`cargo test -p iron --no-default-features --lib` is 401. The Linux and
 macOS dynamic loader paths are not executed by this gate, and arbitrary live
 state is still not transferred across a reload; both are stated in
 `HOT_RELOAD.md` rather than hidden.

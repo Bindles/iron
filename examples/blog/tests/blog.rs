@@ -101,6 +101,26 @@ async fn posts_index_lists_every_post_with_a_badge() {
 }
 
 #[tokio::test]
+async fn posts_index_paginates_through_the_real_pipeline() {
+    let app = app().await;
+    let first = visit(&app, "/posts?page=1&per=1").await;
+    assert_eq!(first.html.matches("class=\"post-link\"").count(), 1);
+    assert!(first
+        .html
+        .contains("class=\"pagination-next\" rel=\"next\""));
+    assert!(first.html.contains("page=2&amp;per=1"));
+
+    let second = visit(&app, "/posts?page=2&per=1").await;
+    assert_eq!(second.html.matches("class=\"post-link\"").count(), 1);
+    assert!(second.html.contains("aria-current=\"page\">2</span>"));
+
+    let beyond = visit(&app, "/posts?page=999&per=1").await;
+    assert_eq!(beyond.html.matches("class=\"post-link\"").count(), 0);
+    assert!(beyond.html.contains("No posts on this page"));
+    assert!(!beyond.html.contains("No posts yet"));
+}
+
+#[tokio::test]
 async fn show_page_renders_comments_through_a_partial() {
     let app = app().await;
     let page = visit(&app, "/posts/1").await;

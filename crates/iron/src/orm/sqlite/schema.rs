@@ -1,6 +1,9 @@
 //! Reading a schema from SQLite, creating and extending tables, and inferring
 //! a schema from the first row inserted into an unknown table.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use rusqlite::Connection;
 use serde_json::{Map as JsonMap, Value as Json};
 
@@ -8,6 +11,135 @@ use crate::error::{Error, Result};
 use crate::orm::adapter::{Column, ColumnType, Index, TableSchema};
 
 use super::sql::{declared_type, parse_declared, quote_ident, sqlite_error};
+
+/// One connection's memo of table schemas.
+///
+/// Every row operation used to ask SQLite whether the table existed and then
+/// read `PRAGMA table_info`; a find paid that twice. The cache is cleared by
+/// every adapter DDL path (`ensure_table`, `drop_table`) and by an inferred
+/// `CREATE TABLE`. For a file database it also checks SQLite's
+/// `schema_version` before a hit, so DDL from another connection to the same
+/// file clears the memo and the prepared statements instead of leaving a stale
+/// column list behind. A private in-memory database skips that query.
+#[derive(Debug)]
+struct TablePlan {
+    schema: Arc<TableSchema>,
+    /// Built on the first find; owned by the same entry as the schema, so
+    /// there is one invalidation point and one hash lookup.
+    find_sql: Option<Arc<str>>,
+}
+
+#[derive(Debug)]
+pub(super) struct SchemaCache {
+    tables: HashMap<String, Option<TablePlan>>,
+    version: Option<i64>,
+    /// In-memory databases are private to this adapter, so no other
+    /// connection can change their schema. Their DDL paths clear the cache
+    /// directly, and skipping `PRAGMA schema_version` saves a statement on
+    /// every row operation.
+    verify_version: bool,
+}
+
+impl Default for SchemaCache {
+    fn default() -> Self {
+        SchemaCache {
+            tables: HashMap::new(),
+            version: None,
+            // Fail safe: a cache that does not know its database is private
+            // keeps checking the version.
+            verify_version: true,
+        }
+    }
+}
+
+impl SchemaCache {
+    pub(super) fn set_verify_version(&mut self, verify: bool) {
+        self.verify_version = verify;
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.tables.clear();
+    }
+
+    pub(super) fn schema(
+        &mut self,
+        conn: &Connection,
+        table: &str,
+    ) -> Result<Option<Arc<TableSchema>>> {
+        if self.verify_version {
+            let version = {
+                let mut statement = conn
+                    .prepare_cached("PRAGMA schema_version")
+                    .map_err(sqlite_error)?;
+                statement
+                    .query_row([], |row| row.get::<_, i64>(0))
+                    .map_err(sqlite_error)?
+            };
+            if self.version != Some(version) {
+                self.version = Some(version);
+                self.tables.clear();
+                // A cached `SELECT *` can hold the old column list. Drop the
+                // statements with the schema so SQLite compiles them again.
+                conn.flush_prepared_statement_cache();
+            }
+        }
+        if let Some(cached) = self.tables.get(table) {
+            return Ok(cached.as_ref().map(|plan| plan.schema.clone()));
+        }
+        let schema = schema_sync(conn, table)?.map(Arc::new);
+        self.tables.insert(
+            table.to_string(),
+            schema.clone().map(|schema| TablePlan {
+                schema,
+                find_sql: None,
+            }),
+        );
+        Ok(schema)
+    }
+
+    /// The schema and the fixed find SQL for `table`.
+    ///
+    /// The SQL string is built once per schema generation instead of on
+    /// every read. The schema is shared by pointer, so a read does not clone
+    /// its column list.
+    pub(super) fn find_plan(
+        &mut self,
+        conn: &Connection,
+        table: &str,
+    ) -> Result<Option<(Arc<TableSchema>, Arc<str>)>> {
+        let Some(schema) = self.schema(conn, table)? else {
+            return Ok(None);
+        };
+        let plan = self
+            .tables
+            .get_mut(table)
+            .and_then(Option::as_mut)
+            .expect("schema() inserted the plan");
+        let sql = if let Some(sql) = &plan.find_sql {
+            sql.clone()
+        } else {
+            let sql: Arc<str> = format!(
+                "SELECT * FROM {} WHERE {} = ?1",
+                quote_ident(table),
+                quote_ident("id")
+            )
+            .into();
+            plan.find_sql = Some(sql.clone());
+            sql
+        };
+        Ok(Some((schema, sql)))
+    }
+
+    pub(super) fn remember(&mut self, table: &str, schema: TableSchema) {
+        self.tables.insert(
+            table.to_string(),
+            Some(TablePlan {
+                schema: Arc::new(schema),
+                find_sql: None,
+            }),
+        );
+    }
+}
 
 pub(super) fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     let found: i64 = conn
@@ -25,7 +157,7 @@ pub(super) fn schema_sync(conn: &Connection, table: &str) -> Result<Option<Table
         return Ok(None);
     }
     let mut statement = conn
-        .prepare(&format!("PRAGMA table_info({})", quote_ident(table)))
+        .prepare_cached(&format!("PRAGMA table_info({})", quote_ident(table)))
         .map_err(sqlite_error)?;
     let rows = statement
         .query_map([], |row| {
@@ -177,7 +309,7 @@ pub(super) fn indexes_sync(conn: &Connection, table: &str) -> Result<Vec<Index>>
         return Ok(Vec::new());
     }
     let mut statement = conn
-        .prepare(&format!("PRAGMA index_list({})", quote_ident(table)))
+        .prepare_cached(&format!("PRAGMA index_list({})", quote_ident(table)))
         .map_err(sqlite_error)?;
     let listed = statement
         .query_map([], |row| {
@@ -196,7 +328,7 @@ pub(super) fn indexes_sync(conn: &Connection, table: &str) -> Result<Vec<Index>>
             continue;
         }
         let mut info = conn
-            .prepare(&format!("PRAGMA index_info({})", quote_ident(&name)))
+            .prepare_cached(&format!("PRAGMA index_info({})", quote_ident(&name)))
             .map_err(sqlite_error)?;
         let column_rows = info
             .query_map([], |row| row.get::<_, String>(2))

@@ -5,14 +5,15 @@
 `iron` is a web framework built around the parts of Rails that make it
 productive — `resources` routing, controllers with filters, an
 ActiveRecord-shaped ORM, timestamped migrations, ERB templates, flash,
-sessions and CSRF — expressed in Rust and sitting on axum's HTTP stack.
+sessions, CSRF and Devise-shaped authentication — expressed in Rust and sitting
+on axum's HTTP stack.
 
 ```rust
 // src/routes.rs
 pub fn draw(app: &mut Application) {
-    app.routes().root::<HomeController>("index");
-    app.routes().resources::<PostsController>("posts");
-    app.routes().nested_resources::<CommentsController>("posts", "comments");
+    app.root::<HomeController>("index")
+        .resources::<PostsController>("posts")
+        .nested::<CommentsController>("posts", "comments");
 }
 ```
 
@@ -20,10 +21,8 @@ pub fn draw(app: &mut Application) {
 // src/controllers/posts.rs
 pub struct PostsController { ctx: Context }
 
-#[iron::async_trait]
-impl Controller for PostsController {
-    iron::controller_context!();
-
+#[iron::controller]
+impl PostsController {
     fn filters(&self) -> Vec<Filter> {
         vec![Filter::new("set_post").only(&["show", "edit", "update", "destroy"])]
     }
@@ -44,7 +43,7 @@ impl Controller for PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 1,884 passing — 810 tests and 1,074 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.
+- **Tests:** 2,053 passing — 883 tests and 1,170 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional `oauth` feature adds 17 more auth tests.
 - **License:** MIT.
 
 ---
@@ -66,6 +65,10 @@ impl Controller for PostsController {
 - [Storage adapters](#storage-adapters)
 - [Views](#views)
 - [Sessions, flash, CSRF](#sessions-flash-csrf)
+- [Authentication](#authentication)
+- [Pagination](#pagination)
+- [Authorization](#authorization)
+- [Go port](#go-port)
 - [Static files and the server](#static-files-and-the-server)
 - [Logging and configuration](#logging-and-configuration)
 - [The CLI](#the-cli)
@@ -75,7 +78,7 @@ impl Controller for PostsController {
 - [Design decisions](#design-decisions)
 - [Rails → iron](#rails--iron)
 - [The porting doctrine](#the-porting-doctrine)
-- [The theoretical performance model](#the-theoretical-performance-model)
+- [The measured performance model](#the-measured-performance-model)
 - [Not implemented](#not-implemented)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
@@ -93,8 +96,9 @@ A convention layer for Rust web applications. It gives you:
 - **Controllers** as ordinary Rust types implementing a `Controller` trait,
   with filters, strong parameters, sessions, flash, CSRF and error rendering
   handled by one pipeline.
-- **An ActiveRecord-shaped ORM**: `#[derive(Model)]`, chainable queries, `save`
-  with timestamps, associations, eager loading, callbacks and validations, on
+- **An ActiveRecord call surface**: `#[derive(Model)]`, chainable queries,
+  `ar!(Post.find_by(id: 1))`, named-attribute macros, associations, eager
+  loading, callbacks and validations, on
   five adapters behind one `Adapter` contract: memory, JSON file, SQLite,
   PostgreSQL and MySQL.
 - **Migrations** with schema building, reversible migrations, rollback and
@@ -120,8 +124,9 @@ shape, and Rust can hold it with fewer runtime surprises.
   iron uses a trait, a match or an explicit registration.
 - **Not a drop-in replacement.** An existing Rails application does not move
   here unchanged; [Not implemented](#not-implemented) is the list of why.
-- **Not a benchmark winner.** The suite measures five workloads on one
-  machine; no comparative or platform-wide performance claim is made.
+- **Not the fastest framework.** The suite measures more than twenty hot-path
+  workloads, including a bare-axum baseline on the same runtime. Those numbers
+  are from one machine, not a ranking, and no "fastest" claim is made.
 - **Not finished.** The framework is young, the surface is honest, and the
   missing pieces are written down instead of implied.
 
@@ -145,7 +150,7 @@ If you want the short version of the design:
 | Rails | iron |
 |---|---|
 | `resources :posts` | `resources::<PostsController>("posts")` |
-| `class PostsController < ApplicationController` | `impl Controller for PostsController` |
+| `class PostsController < ApplicationController` | `#[iron::controller] impl PostsController` |
 | `before_action :set_post` | `fn filters()` + `run_filter("set_post")` |
 | `validates :title, presence: true` | `Validation::new().presence("title", &post.title)` |
 | `Post.find(params[:id])` | `Post::find(ctx.db(), id).await?` |
@@ -219,7 +224,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 1,884 passing (810 tests + 1,074 doc examples)
+cargo test  --workspace                       # 2,053 passing (883 tests + 1,170 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -382,8 +387,8 @@ maintained by `save`. `#[model(table = "people")]` overrides the table name.
 
 ```rust
 pub fn draw(app: &mut Application) {
-    app.routes().root::<HomeController>("index");
-    app.routes().resources::<PostsController>("posts");
+    app.root::<HomeController>("index");
+    app.resources::<PostsController>("posts");
 }
 ```
 
@@ -396,10 +401,8 @@ That is eight route entries — the seven RESTful actions plus the form's
 ```rust
 pub struct PostsController { ctx: Context }
 
-#[iron::async_trait]
-impl Controller for PostsController {
-    iron::controller_context!();
-
+#[iron::controller]
+impl PostsController {
     fn filters(&self) -> Vec<Filter> {
         vec![Filter::new("set_post").only(&["show", "edit", "update", "destroy"])]
     }
@@ -419,7 +422,7 @@ impl Controller for PostsController {
     }
 
     async fn create(&mut self) -> Result<Response> {
-        let params = self.ctx.permit("post", &["title", "body", "published"])?;
+        let params = strong_params!(self.ctx, post: title, body, published);
         let mut post = Post {
             id: None,
             title: params.string("title"),
@@ -612,12 +615,14 @@ crates/
       tests.rs           the ORM's own tests, one file per subject
     src/inflect.rs       pluralize/singularize/camelize/underscore
     src/time.rs          RFC 3339 timestamps and strftime, no date crate
-  iron-derive/     `#[derive(Model)]`
+  iron-derive/     `#[derive(Model)]` and `#[iron::controller]`
   iron-cli/        `new`, `generate`, `routes`, `db:*`, `console`
   iron-mail/       mailers, SMTP delivery and captured test delivery
   iron-jobs/       jobs, queues, retries and the inline test adapter
   iron-cable/      channels over WebSockets and broadcasting
   iron-storage/    uploads, disk/memory services and variants
+  iron-pagination/ Kaminari-shaped pages, metadata and accessible navigation
+  iron-policy/     Pundit-shaped policies, scopes and 403 denials
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
   abi-fingerprint/      compiler/feature ABI identity for iron's dynamic adapter
   hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
@@ -634,7 +639,9 @@ static compression names. The SQL drivers — rusqlite, tokio-postgres and
 mysql_async — are default-on optional features, so a memory/file build does not
 link them. `iron-cable` adds tokio-tungstenite because
 ActionCable is WebSockets; `iron-mail` adds rustls, tokio-rustls and
-webpki-roots because STARTTLS and implicit TLS need a TLS stack. There is no
+webpki-roots because STARTTLS and implicit TLS need a TLS stack.
+`iron-pagination` and `iron-policy` add no packages of their own: each is a
+thin, typed convention over iron's query builder and error type. There is no
 date library, no template parser dependency and no ORM crate.
 
 ### Startup
@@ -728,8 +735,8 @@ controller type, so routing and dispatch cannot drift apart.
 
 ```rust
 pub fn draw(app: &mut Application) {
-    app.routes().root::<HomeController>("index");
-    app.routes().resources::<PostsController>("posts");
+    app.root::<HomeController>("index");
+    app.resources::<PostsController>("posts");
 }
 ```
 
@@ -754,16 +761,20 @@ message that names the resource, before axum would panic.
 
 ### The DSL
 
+The common routes forward from `Application`, so a route file does not start
+every line with `.routes()`. Block forms such as `scope`, `namespace` and
+`shallow` stay on `app.routes()`, where they receive the router.
+
 ```rust
-app.routes().resources::<PostsController>("posts");
-app.routes().resources_only::<PostsController>("posts", &["index", "show"]);
-app.routes().resources_except::<PostsController>("posts", &["destroy"]);
-app.routes().nested_resources::<CommentsController>("posts", "comments");
-app.routes().member_route::<PostsController>("posts", "preview", "preview");
-app.routes().collection_route::<PostsController>("posts", "search", "search");
-app.routes().get::<PostsController>("/about", "about");
-app.routes().get_named::<PostsController>("/health", "health", "health");
-app.routes().redirect("/old", "/new");
+app.resources::<PostsController>("posts");
+app.resources_only::<PostsController>("posts", &["index", "show"]);
+app.resources_except::<PostsController>("posts", &["destroy"]);
+app.nested::<CommentsController>("posts", "comments");
+app.member::<PostsController>("posts", "preview", "preview");
+app.collection::<PostsController>("posts", "search", "search");
+app.get::<PostsController>("/about", "about");
+app.get_named::<PostsController>("/health", "health", "health");
+app.redirect("/old", "/new");
 
 // Rails: shallow do resources :posts do resources :comments end end
 app.routes().shallow(|routes| {
@@ -839,16 +850,16 @@ app's `routes_listing()` prints the compiled table.
 
 ## Controllers
 
-A controller is a type implementing `Controller`. The trait supplies one method
-per RESTful action, each defaulting to a 404, so a controller implements what
-it serves.
+A controller is a type implementing `Controller`. The `#[iron::controller]`
+attribute writes that implementation from the methods you would write anyway;
+the trait supplies one method per RESTful action, each defaulting to a 404, so
+a controller implements what it serves.
 
 ```rust
 pub struct PostsController { ctx: Context }
 
-#[iron::async_trait]
-impl Controller for PostsController {
-    iron::controller_context!();   // `new`, `context`, `context_mut`
+#[iron::controller]
+impl PostsController {
     ...
 }
 ```
@@ -972,23 +983,85 @@ action-shaped helper. A buffered `Response` keeps its `body: Vec<u8>` and its
 old equality; a clone of a streamed response shares the one stream, which can
 only be consumed once. Buffered and streamed responses are not equal.
 
+### Live updates, API errors and CORS
+
+Three opt-in pieces cover the modern browser and API edges. They add no
+dependency and are off until an action or the application uses them.
+
+**Server-sent events.** `ctx.sse` takes a stream of `SseEvent` values and
+returns a `text/event-stream` response. A browser reads it with `EventSource`;
+the server sends each event as it is produced. An event can carry a name, an
+id, a retry hint, multi-line data or JSON, and a comment heartbeat:
+
+```rust
+async fn updates(&mut self) -> Result<Response> {
+    Ok(self.ctx.sse(futures_util::stream::iter(vec![
+        SseEvent::data("post 7 changed").event("post").id("7"),
+        SseEvent::json(&json!({"post": 7})).unwrap(),
+        SseEvent::comment("keep-alive"),
+    ])))
+}
+```
+
+The response sets `cache-control: no-cache` and `x-accel-buffering: no`. The
+stream ends when the client disconnects and the response is dropped. `event`
+and `id` replace line breaks with spaces, so an untrusted value cannot add a
+protocol field; multi-line `data` is written as one `data:` line per line.
+
+**Problem details.** `Problem` writes RFC 9457's `application/problem+json`
+shape. The status is both the response status and the `status` member, and an
+extension member can carry field errors or a retry time:
+
+```rust
+Problem::new(Status::UNPROCESSABLE_ENTITY, "Validation failed")
+    .detail("The title cannot be blank.")
+    .extension("errors", json!({"title": ["cannot be blank"]}))
+    .response()
+```
+
+`ctx.render_problem(&problem)` is the action-shaped helper. The five standard
+members cannot be replaced by an extension. `Problem::from_status` uses the
+canonical reason for the title.
+
+**CORS.** CORS is off by default. Turn it on with exact origins; the policy is
+checked at startup and covers controller routes, mounted routers and the
+static-file fallback:
+
+```rust
+app.cors(
+    Cors::new()
+        .allow_origin("https://app.example.com")
+        .allow_methods([Method::Get, Method::Post])
+        .allow_headers(["content-type", "authorization"])
+        .max_age(std::time::Duration::from_secs(600)),
+)?;
+```
+
+Preflight requests are answered before the router. A normal response gets
+`access-control-allow-origin` and `vary: origin`, so a cache cannot serve one
+origin's answer to another. `allow_any_origin` is for public, unauthenticated
+data; `allow_credentials` is refused with it because that pair would let any
+site read a signed-in user's response.
+
 ### Strong parameters
 
 ```rust
-let params = self.ctx.permit("post", &["title", "body", "published"])?;
+let params = strong_params!(self.ctx, post: title, body, published);
 let title = params.string("title");
 let published = params.bool_field("published");
 ```
 
 `Params` nests `post[title]`, `post[tags][]` and JSON bodies; a missing root is
-a 400. `permit` returns a copy with only the allowed keys, so a field the form
-does not own cannot be mass-assigned. A nested collection has its own filter:
-`params.nested_rows("comments_attributes", &["id", "body"])` keeps only those
-keys in each row — Rails' `permit(comments_attributes: [:id, :body])` — drops
-a row that is not an object, and returns the rows in numeric index order,
-ready for `save_with_nested`. `permit_nested` is the tree-shaped version when
-the caller needs `Params` back. A posted `created_at` or a future column
-cannot be written.
+a 400. `strong_params!` requires the object and keeps only the named keys, so a
+field the form does not own cannot be mass-assigned; it reads like Rails'
+`params.require(:post).permit(:title, :body, :published)`, without repeating
+the strings. A nested collection has its own filter:
+`nested_params!(params, comments_attributes: id, body)` keeps only those keys in
+each row — Rails' `permit(comments_attributes: [:id, :body])` — drops a row
+that is not an object, and returns the rows in numeric index order, ready for
+`save_with_nested`. `Params::permit`, `Params::nested_rows` and
+`Params::permit_nested` remain available for dynamic field lists. A posted
+`created_at` or a future column cannot be written.
 
 A form with a file input submits `multipart/form-data`, not a url-encoded
 body. Its text parts reach `Params` by the same names, and its uploads are
@@ -1058,6 +1131,81 @@ post.destroy(db).await?;                       // true if a row was deleted
 `save` inserts when `id` is `None` and updates otherwise. It does **not**
 validate: validation is the model's own method, called by the controller, so
 nothing hidden can reject a write.
+
+### Rails-style calls
+
+Rust has no Ruby keyword arguments, so `Post.find_by(id: 1)` is not a valid
+Rust expression. The `ar!` macro accepts that literal shape and expands it to
+the typed call:
+
+```rust
+use iron::prelude::*;
+
+let post = ar!(Post.find_by(id: 1)).await?;
+let post = ar!(Post.find(7)).await?;
+let posts = ar!(Post.where(published: true))?
+    .order_desc("created_at")
+    .all()
+    .await?;
+let post = ar!(Post.create(title: "Hello", published: true)).await?;
+ar!(post.update(title: "Edited")).await?;
+ar!(post.destroy).await?;
+```
+
+Outside `ar!`, the same calls use Rust macro syntax:
+
+```rust
+let post = find_by!(Post, id: 1).await?;
+let posts = where_!(Post, published: true)?.all().await?;
+let post = create!(Post, title: "Hello", published: true).await?;
+update!(post, title: "Edited").await?;
+destroy!(post).await?;
+```
+
+A controller action already runs with its application database in scope, so a
+`find_by!` needs no `ctx.db()`. A console, job or test can call
+`active_record::connect(db)` once, or run inside
+`active_record::with_database(db, async { ... }).await`.
+
+The trailing `!` on `find_by!`, `create!`, `save!` and the others is Rust's
+macro marker, not Rails' bang. `find_by!` returns `Option` like Rails'
+`find_by`; use `find!` for the 404-raising `find`. `create!`, `update!` and
+`save!` still do not validate or open a transaction; call the model's own
+`validate` method and wrap a transaction when the application needs that.
+These rules are the existing ORM rules, now reachable through shorter calls.
+The named attributes are application code, not request input; `strong_params!`
+remains the filter for a user-supplied hash, including `id`, timestamps and
+foreign keys.
+
+Associations can be declared on the model and then called with the ambient
+database:
+
+```rust
+#[derive(Debug, Clone, Serialize, Deserialize, Model)]
+#[model(has_many = "comments:Comment:post_id")]
+#[model(belongs_to = "author:Author:author_id")]
+struct Post {
+    id: Option<i64>,
+    author_id: Option<i64>,
+    title: String,
+}
+
+let comments = ar!(post.comments).await?;  // the generated comments() method
+let author = ar!(post.author).await?;      // Option<Author>
+```
+
+The three declaration forms are `has_many`, `has_one` and `belongs_to`, each
+written as `"name:TargetType:foreign_key"`. A `belongs_to` foreign key is a
+field on the model and must be `Option<i64>`; the other two name a child
+column. The generated methods use the active database, so they work in a
+controller action without extra arguments.
+
+This is a call surface, not a byte-for-byte Ruby port. Association access is a
+method call (`post.comments()`, or inside `ar!`), not a field, because a Rust
+field cannot start an async query. STI, polymorphic associations, counter
+caches, optimistic locking and generated dynamic finders are not implemented.
+The literal `Post.find_by(id: 1)` text is valid only inside `ar!`; the plain
+Rust spelling is `find_by!(Post, id: 1)`.
 
 ### Queries
 
@@ -1415,7 +1563,9 @@ The SQLite adapter binds every value as a parameter and quotes identifiers, so
 a title of `'; DROP TABLE posts; --` is stored as a title; it reads schemas back
 from `PRAGMA table_info`, so `t.string "title", 140` is created as
 `VARCHAR(140)` and the limit comes back with it; and it does its blocking
-`rusqlite` work on tokio's blocking pool instead of a reactor thread.
+`rusqlite` work on tokio's blocking pool instead of a reactor thread for file
+databases. The in-memory test adapter runs its short statements inline, because
+moving them to another thread costs more than the statement.
 
 WAL is requested when the connection opens, but the pragma's result is not
 checked: if SQLite refuses it, the adapter continues in its default journal
@@ -1605,24 +1755,183 @@ recognise is not silently treated as another method.
 
 ---
 
+## Authentication
+
+Rails without Devise is a pile of authentication code with no shared shape.
+iron ships `iron::auth` as part of the framework: registration, Argon2id
+passwords, server-side sessions, password recovery, confirmation, lockout,
+remember-me, tracking and passwordless magic links. It is one `install_auth`
+call, and the same router works in a standalone axum service. Optional Google
+one-click auth is behind the non-default `oauth` feature, so the simple build
+pays nothing for it.
+
+```rust
+let mut app = Application::new("blog");
+let config = AuthConfig {
+    base_url: "https://blog.example".to_string(), // where mail links point
+    ..AuthConfig::default()
+};
+app.install_auth(config)?;   // adds the migration and /auth routes
+app.migrate().await?;
+```
+
+Use `install_auth_with_mailer` when recovery, confirmation or magic links need
+to deliver mail. `MemoryMailer` is available for tests and local development:
+
+```rust
+use std::sync::Arc;
+let mailer = Arc::new(MemoryMailer::new());
+app.install_auth_with_mailer(AuthConfig::default(), mailer.clone())?;
+```
+
+Controllers get `ctx.current_user()` and `ctx.auth()`; a filter can reject an
+unauthenticated request in the usual iron pipeline. The routes serve HTML forms
+and JSON from the same paths, so a browser and a mobile client use one auth
+implementation. Every state-changing form POST is CSRF-protected, one-time
+tokens are hashed and single-use, and a password reset revokes older sessions
+and remember cookies.
+
+`AUTH.md` has the route table, the configuration defaults, the JSON shapes,
+the Devise mapping and the security model. Nothing else needs to be installed:
+the `auth` feature is on by default. For the optional Google flow,
+`AUTH_GOOGLE_SETUP.md` includes the exact free console steps and a brief you can
+hand to a free coding agent.
+
+---
+
+## Pagination
+
+Rails' index pages get pagination from Kaminari or `will_paginate`.
+`iron-pagination` brings the same shape without a global configuration: a
+`Page` is the request, a `Paginator` is the answer, and the renderer writes
+accessible HTML with stable classes.
+
+```rust
+use iron_pagination::{Page, Paginator};
+
+async fn index(&mut self) -> Result<Response> {
+    let page = Page::from_params(&self.ctx.params); // ?page=2&per=10
+    let posts = Paginator::load(
+        Post::query(self.ctx.db()).order_desc("created_at"),
+        page,
+    )
+    .await?;
+
+    self.ctx.assign_json("posts", posts.items())?; // a slice is Serialize
+    self.ctx.assign(
+        "pagination",
+        json!(posts.render(|page| format!("/posts?page={page}"))),
+    );
+    self.ctx.render()
+}
+```
+
+The page is normalized, never trusted: page 0 becomes page 1, a missing or
+non-numeric size becomes 25, and a query-string size above 100 is capped
+before it reaches the ORM. `Page::new` is the trusted constructor for a
+deliberately larger internal page. `total`, `total_pages`, `previous_page`, `next_page`, `is_first` and
+`is_last` are available when a template wants its own markup, and
+`page_items` returns the same first/current/last window with gaps. The default
+renderer returns an empty string for zero or one page and for a page past the
+end, so a normal index does not grow a one-link pager.
+
+Pagination is offset-based because that is what the ORM supports and what Rails
+applications use. A deep page is still an `OFFSET`; keyset pagination is a
+different query shape, not a hidden mode. Loading counts first and fetches
+second, so a concurrent insert can make the total and rows disagree by one for
+that request.
+
+---
+
+## Authorization
+
+Devise authenticates; Pundit authorizes. `iron-policy` keeps that split: a
+policy is an ordinary type holding the actor, `Action` is one of Rails' seven
+RESTful actions (or a typed custom action), and a refusal is a `403` through
+iron's ordinary error path.
+
+```rust
+use iron_policy::{authorize, Action, Policy};
+
+struct PostPolicy {
+    user_id: i64,
+}
+
+impl Policy for PostPolicy {
+    type Resource = Post;
+
+    fn authorize(&self, action: Action, post: &Post) -> bool {
+        match action {
+            Action::Index | Action::Show => true,
+            Action::New | Action::Create => self.user_id != 0,
+            Action::Edit | Action::Update | Action::Destroy => {
+                post.author_id == self.user_id
+            }
+            Action::Custom(_) => false,
+        }
+    }
+}
+
+let policy = PostPolicy { user_id: current_user.id };
+let post = Post::find(self.ctx.db(), self.ctx.id()?).await?;
+authorize(&policy, Action::Update, &post)?; // 403 when false
+```
+
+`Policy::scope` is Pundit's second half: it filters a `Vec` of records. Its
+default is an empty vector, so forgetting a scope fails closed rather than
+showing every row. It is deliberately not a query relation — iron's query
+builder is typed, not a dynamic relation — so a large collection should add
+its visibility conditions to the query and use the policy for the per-record
+decision. Do not paginate first and then scope the loaded page: the total was
+counted before the scope, so both the total and the page size would be wrong.
+Apply the visibility conditions to the query, then pass that query to
+`Paginator::load`. `Denied::action` lets a caller branch on a refusal instead
+of losing the action in a string; `?` converts it to `Error::forbidden`, so
+controllers keep their normal error rendering.
+
+---
+
+## Go port
+
+The same Devise-shaped auth surface is available for Go's `net/http` under
+[`go/`](go/README.md): Argon2id, server-side sessions, CSRF, recovery,
+confirmation, lockout, throttling, remember-me and magic links, with optional
+Google one-click auth disabled by default. It is a `Store`/`Mailer` seam rather
+than a port of iron's ORM, so it drops into a normal `http.Handler` stack.
+
+```bash
+cd go
+go test ./...
+```
+
+---
+
 ## Static files and the server
 
 Anything in `public/` is served as-is, with the content type inferred from the
 extension and `Cache-Control: public, max-age=3600`. Every static file answer
-carries an `ETag` and a `Last-Modified` date, so `If-None-Match` or
+carries a strong `ETag` and a `Last-Modified` date, so `If-None-Match` or
 `If-Modified-Since` gets `304 Not Modified` with no body — the validator is a
 fingerprint of the bytes for caching, not a security token — and `HEAD` answers
 like `GET` with the body dropped. A path that escapes `public/` is refused.
 
+The first request for a path canonicalises, reads and hashes the file. The
+candidate, canonical target, bytes and ETag are cached for 500 ms; after that
+the cache canonicalises the candidate again, checks it against the public root,
+and compares modification time and length. A changed file is visible within
+half a second, and a candidate replaced by a symlink outside `public/` is
+refused. The cache is capped at 64 files and 16 MiB, and files larger than 2
+MiB are not cached.
+
 The same answer is compressed when the client accepts `br` or `gzip` (q-values
 and `*` are honoured, `br` wins a tie) and the body is at least 256 bytes; the
-response carries `content-encoding` and `vary: accept-encoding`, and the weak
+response carries `content-encoding` and `vary: accept-encoding`, and the strong
 ETag remains the validator of the uncompressed bytes. A single
 `Range: bytes=…` (start-end, start- or -suffix) is sliced from the
-uncompressed file and answered with `206` and `content-range`; an unsatisfiable
-range is `416`; malformed and multi-range requests get the full `200`, because
-only one range is implemented. A conditional `304` wins over both. `If-Range`
-is not implemented.
+uncompressed file and answered with `206` and `content-range`; two or more
+satisfiable ranges get a `multipart/byteranges` body; an unsatisfiable range is
+`416`; a malformed range is ignored and the full file is sent. A conditional
+`304` wins over the range, and `If-Range` is honoured.
 
 Every request has a configurable body cap (`Config::with_max_body_bytes`,
 `IRON_MAX_BODY_BYTES`, 8 MiB by default; larger bodies get `413`) and a
@@ -1747,6 +2056,8 @@ test:
 - post CRUD with a `before_action`-style filter, strong parameters, validation
   errors re-rendered with a 422, flash messages and redirects;
 - nested comments under posts, with a partial;
+- a paginated post index using `iron-pagination`, with a real `?page=&per=`
+  integration test and the same escaped renderer an application would use;
 - CSRF-protected forms, including a raw `button_to` delete;
 - the post form is a `form_with ... do |form|` builder, so a block helper is
   exercised by the end-to-end suite;
@@ -1765,7 +2076,7 @@ test:
 - a JSON-file database by default, and one end-to-end test that runs the
   whole app on SQLite.
 
-Its 28 end-to-end tests drive `Application::call`: routing → params → CSRF →
+Its 29 end-to-end tests drive `Application::call`: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 `cargo run -p blog`, or its tests with `cargo test -p blog`. The demo has its
 own guide: [`examples/blog/README.md`](examples/blog/README.md).
@@ -1788,23 +2099,27 @@ cargo test -p iron-mail
 cargo test -p iron-jobs
 cargo test -p iron-cable
 cargo test -p iron-storage
+cargo test -p iron-pagination
+cargo test -p iron-policy
 ```
 
-810 tests, plus 1,074 doc examples: 1,884 passing in the default gate. The tests include:
+883 tests, plus 1,170 doc examples: 2,053 passing in the default gate. The tests include, among others:
 
-- **493 unit tests** across params, routing (including shallow nesting,
+- **531 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all five adapters, transactions,
   eager loading, migrations, the template engine and its helper blocks, the
   form builder, assets, i18n, sessions, flash, static files (compression,
   ranges, caps and deadlines), inflections and time formatting;
+- **3 tests** for the Rails-style call surface, including a controller that
+  uses `find_by!` without passing a database (`crates/iron/tests/active_record.rs`);
 - **8 tests** for the code `#[derive(Model)]` generates
   (`crates/iron/tests/derive_model.rs`);
-- **8 unit tests** inside the demo app (models, routes, migrations) and **28
+- **8 unit tests** inside the demo app (models, routes, migrations) and **29
   end-to-end tests** through the real pipeline, one running the whole app on
   SQLite;
-- **60 CLI tests**, one of which generates a project with `new` + `generate
+- **63 CLI tests**, one of which generates a project with `new` + `generate
   scaffold` and runs `cargo check` on it, and one that generates a typed
   migration and builds the changed project;
 - **113 tests** in the four layer-5 crates: 40 mail (implicit TLS, and a fake
@@ -1812,6 +2127,9 @@ cargo test -p iron-storage
   another process), 26 cable (WebSockets and a file bus crossing an OS-process
   boundary) and 26 storage (signed URLs, direct uploads, and a blob written
   and read across a process boundary);
+- **18 tests** in the two new batteries: 10 pagination (normalization, page
+  windows, escaping and a real adapter query) and 8 policy (owner/admin
+  decisions, scopes and the 403 conversion);
 - **58 tests** for the prover described below.
 
 The 1.0 criteria are tracked by [FALSIFIERS.md](FALSIFIERS.md) (one
@@ -1934,8 +2252,8 @@ than left for a user to discover from a compiler error.
 
 | Rails | iron |
 |---|---|
-| `resources :posts` | `app.routes().resources::<PostsController>("posts")` |
-| `resources :comments` nested | `nested_resources::<CommentsController>("posts", "comments")` |
+| `resources :posts` | `app.resources::<PostsController>("posts")` |
+| `resources :comments` nested | `app.nested::<CommentsController>("posts", "comments")` |
 | `namespace :admin do ... end` | `namespace("admin", \|routes\| ...)` |
 | `scope "/api" do ... end` | `scope("/api", \|routes\| ...)` |
 | `resources :posts, only: [:index, :show]` | `resources_only::<PostsController>("posts", &["index", "show"])` |
@@ -1944,17 +2262,19 @@ than left for a user to discover from a compiler error.
 | `get :search, on: :collection` | `collection_route::<PostsController>("posts", "search", "search")` |
 | `rescue_from RecordNotFound, with: :not_found` | `fn rescue_from(&mut self, error: &Error) -> Option<Response>` |
 | `head :ok` | `ctx.head(Status::OK)` |
-| `PostsController < ApplicationController` | `impl Controller for PostsController` |
+| `PostsController < ApplicationController` | `#[iron::controller] impl PostsController` |
 | `params[:post][:title]` | `ctx.params.require("post")?.str("title")` |
-| `params.require(:post).permit(:title)` | `ctx.permit("post", &["title"])?` |
-| `permit(comments_attributes: [:id, :body])` | `params.permit_nested("comments_attributes", &["id", "body"])` |
+| `params.require(:post).permit(:title)` | `strong_params!(ctx, post: title)` |
+| `permit(comments_attributes: [:id, :body])` | `nested_params!(params, comments_attributes: id, body)` |
 | `before_action :set_post, only: [...]` | `fn filters()` + `run_filter(name)` |
-| `Post.find(params[:id])` | `Post::find(ctx.db(), id).await?` |
-| `Post.find_by(id: 3)` | `Post::query(db).find_by("id", 3).await?` |
+| `Post.find(params[:id])` | `ar!(Post.find(id)).await?` or `find!(Post, id).await?` |
+| `Post.find_by(id: 3)` | `ar!(Post.find_by(id: 3)).await?` or `find_by!(Post, id: 3).await?` |
 | `Post.pluck(:title)` / `Post.sum(:views)` | `.pluck("title").await?` / `.sum("views").await?` |
-| `Post.where(published: true).order(created_at: :desc)` | `Post::query(db).where_eq("published", true).order_desc("created_at").all().await?` |
-| `post.save` | `post.save(ctx.db()).await?` |
-| `post.comments` | `db.has_many::<Comment>("post_id", id).await?` |
+| `Post.where(published: true).order(created_at: :desc)` | `ar!(Post.where(published: true))?.order_desc("created_at").all().await?` |
+| `post.save` | `ar!(post.save).await?` or `post.save(ctx.db()).await?` |
+| `has_many :comments` / `post.comments` | `#[model(has_many = "comments:Comment:post_id")]`; `ar!(post.comments).await?` |
+| `belongs_to :author` / `post.author` | `#[model(belongs_to = "author:Author:author_id")]`; `ar!(post.author).await?` |
+| `post.comments` with a preloaded batch | `db.has_many::<Comment>("post_id", id).await?` |
 | `post.author` (`has_one`) | `db.has_one::<Author>("post_id", id).await?` |
 | `has_many :comments, dependent: :destroy` | `db.has_many_dependent::<Comment>("post_id", id).await?` |
 | `has_and_belongs_to_many :tags` | `db.has_and_belongs_to_many::<Tag>("posts_tags", "post_id", id, "tag_id").await?` |
@@ -1977,6 +2297,9 @@ than left for a user to discover from a compiler error.
 | `form_with do \|form\|` | `<%- form.text_field(...) %>` inside `form_with(...) do \|form\|` |
 | `form.fields_for :comments` | `fields_for(form, "comments_attributes", 0)` |
 | `protect_from_forgery` | on by default; `authenticity_token` in every form |
+| `devise_for :users` | `app.install_auth(AuthConfig::default())` |
+| `current_user` / `user_signed_in?` | `ctx.current_user().await?` |
+| `authenticate_user!` | a filter that rejects `current_user() == None` |
 | `session[:user_id]` | `ctx.session_mut().set("user_id", id)` |
 | `rails generate scaffold` | `iron generate scaffold` |
 | `rails routes` | `app.routes_listing()` / `iron routes` |
@@ -2014,40 +2337,171 @@ request.
 
 ---
 
-## The theoretical performance model
+## The measured performance model
 
-`crates/iron/benches/request.rs` measures five workloads with a dependency-free
-harness (`cargo bench -p iron --bench request`). On the machine this port was
-built on the medians were: route lookup 357 ns, nested-form `Params` parse
-5.8 µs, a small view render 4.8 µs, a JSON response 478 ns, and a full
-in-process `GET /` dispatch 44.7 µs. These are machine-dependent measurements,
-not a comparison with Rails or any other framework, and nothing here turns
-them into a speed claim.
+### What repeated runs measured
 
-The model below is a map of where work goes, not a result: it has both signs,
-and a benchmark is the first deliverable for any speed claim.
+`crates/iron/benches/request.rs` measures more than twenty hot-path workloads
+with a dependency-free harness (`cargo bench -p iron --bench request`). The
+development machine was shared, so repeated runs give ranges, not one stable
+score. Repeated runs measured:
 
-- The route table is built once, but each request clones its endpoint and route
-  strings, reads the whole body, parses every parameter, and loads and clones
-  the session.
+| Workload | Measured range |
+|---|---|
+| HTTP method parse | 2.8–2.9 ns |
+| Header lookup | 12.7–14.2 ns |
+| Nested form `Params` parse | 2.22–2.45 µs |
+| Cached named view render | 2.31–2.47 µs |
+| JSON response | 0.42–0.45 µs |
+| 64 KiB static file, warm cache | 6.33–6.95 µs |
+| SQLite find, one row, in memory | 1.54–1.61 µs |
+| In-process test `GET /`, cached router | 4.60–4.74 µs |
+| In-process routed `GET /`, prebuilt router | 4.10–4.18 µs |
+| Same route with an existing session | 4.01–4.16 µs |
+| Anonymous session mint + commit | 0.64–0.74 µs |
+| Bare axum route, same runtime | 1.29–1.37 µs |
+
+The dispatch rows and the axum row are same-runtime comparisons, not a
+cross-framework ranking. The axum case is a lower bound: it has no controller,
+session, params or HTML response. The gap between iron and that lower bound is
+the controller, request/response, session and timeout pipeline; it is the price
+of the conventions in this README. The test helper reuses one router after its
+first call. Before this pass it rebuilt the router on every call, so its old
+number measured setup, not routing.
+
+The static and SQLite rows are warm-cache figures. The first static read pays
+the disk read and the hash. The in-memory SQLite row runs inline because that
+database is private and its statements are short; a file-backed database still
+leaves the reactor for the blocking pool, so its latency is higher.
+
+The rows are the min–max of three runs on the same shared host, with the same
+bench file. Each range is machine-dependent, so compare values within a suite,
+not across periods. These are not a comparison with Rails or another
+full-stack framework, and the project does not claim to be the fastest. A
+winner's claim needs a same-conditions comparison across frameworks, which
+this suite does not run.
+
+A second target, `cargo bench -p iron --bench socket`, sends the same work
+through a real TCP socket. It serves the router with `axum::serve` on
+`127.0.0.1`, keeps one HTTP/1.1 connection open, and prints each workload
+twice: through `Router::oneshot` (in process) and as one request over the
+socket. Both servers share one worker thread. The connection is accepted and
+warmed before timing. The timed socket column includes the client's request
+write, response read and header parse, plus the server's HTTP parse, dispatch
+and write; it excludes `accept`, TLS and a proxy. Repeated runs on the same
+shared host measured:
+
+| Workload | In process | Socket |
+|---|---|---|
+| `GET /`, new session | 4.9–6.3 µs | 61–73 µs |
+| `GET /`, existing session | 3.9–5.4 µs | 59–68 µs |
+| `GET /app.css`, 64 KiB | 7.6–11.1 µs | 95–107 µs |
+| `GET /` (bare axum route) | 1.5–1.8 µs | 52–60 µs |
+
+The socket bench prints the median of seven rounds; a round is 1,000 requests
+(300 for the 64 KiB file), and it prints those counts. On this host a bare
+loopback round trip costs about 52–60 µs, so the transport dominates the
+framework's microseconds. iron's `GET /` is 8–15 µs slower than the bare route
+over the socket; in process the gap is about 3.5–5 µs. Part of the socket
+difference is the new session and its `Set-Cookie` header, which the bare route
+does not send; the rest is transport and scheduling on this host. The
+in-process column is from the same run as its socket column. The earlier
+table's ranges are from an earlier period, when this shared host ran slower:
+each table is a same-run comparison, not one shared baseline. The socket target
+runs no TLS, proxy, external load generator or cross-framework comparison.
+
+A third target, `cargo bench -p iron --bench load`, runs the production
+picture: 8 keep-alive connections against a fresh server process, 8 worker
+threads, 40,000 `GET /` requests per phase, with request logging on and then
+off. The client and server share one host, and the log goes to a local file,
+which is faster than a container's stdout pipe. Logging on measured 31.8–32.2k
+requests/s, p50 240–242 µs, p99 501–510 µs, 86–91 µs of server CPU per request
+and an 8.2–8.4 MiB working set; logging off measured 92.4–92.8k requests/s, p50
+83.6–84.0 µs, p99 146–148 µs, 46.5–48.0 µs of CPU and 8.3–8.5 MiB. On this host
+the synchronous log cost 156–159 µs at p50 and about 65% of throughput. The
+load target runs no TLS, proxy or external generator either.
+
+### What this pass made faster
+
+A bounded static-file cache now holds the bytes and ETag of up to 64 files (16
+MiB total, files up to 2 MiB). A warm 64 KiB asset fell from 0.51–0.57 ms to
+6.33–6.95 µs. The cache rechecks the canonical path, modification time and
+length at most every 500 ms, so a changed asset appears within half a second.
+Within that window it can serve the old inside bytes, never a file from outside
+the public root; a candidate replaced by an outside symlink is refused at the
+next refresh.
+
+The in-memory SQLite adapter no longer sends each statement through the
+blocking pool, and it skips `PRAGMA schema_version` because no other connection
+can change a private memory database. The parsed table schema is shared through
+an `Arc`, the find SQL is built once per schema generation, and a row becomes
+JSON in one pass without an intermediate value vector. A find is now 1.54–1.61
+µs. Against this pass's starting point of 5.2–6.6 µs that is about 3.2–4.3
+times faster; against the earlier 54–63 µs baseline it is about 34–41 times
+faster cumulatively. File-backed SQLite still checks the version and still
+leaves the reactor.
+
+The earlier session pass stopped a clean commit from cloning its data and
+reinserting an identical entry; it now refreshes the idle clock in place. This
+pass cut the mint itself. Entries are keyed by the id's 128 bits, not by a second copy of the
+32-character string; the CSRF token keeps its 32-character hex UUID value but
+its text is built only when a form or the verifier asks for it; and the cookie
+header is built with one allocation. The public session API and the CSRF token's form are unchanged.
+Mint alone fell from 0.76–0.87 µs to 0.33–0.40 µs; mint plus commit fell from
+1.22–1.59 µs to 0.64–0.74 µs. Load plus commit for an existing session fell
+from 0.33–0.43 µs to 0.21–0.23 µs in the latest runs.
+
+`Application::call` now caches the router it builds for tests. The helper fell
+from about 52 µs to 4.60–4.74 µs; every builder method invalidates the cache, so
+a route added after a call is still visible. Form parsing also stopped building
+a path vector for flat keys and one-level `post[title]` keys; the simple form
+fell from 1.6 µs to about 0.53–0.57 µs and the nested form from 7.2 µs to
+2.22–2.45 µs.
+
+### What the earlier pass removed
+
+Method parsing and header lookups no longer allocate a `String` before a
+compare. Path normalisation now allocates once. The in-process dispatcher moves
+the request body instead of cloning it. The session store used to scan its
+entire map on every commit once it held 10,000 sessions; it now sweeps at most
+once every five minutes, so an anonymous or signed-in request does not pay for
+the whole session map. In the prebuilt-dispatch benchmark the anonymous case
+fell from 1.68 ms to 4.10–4.18 µs in the latest runs, once the sweep left the
+commit path; a map
+that keeps growing no longer slows every request that follows.
+
+The model below is a map of where work still goes, not a result: it has both
+signs, and a benchmark is the first deliverable for any speed claim.
+
+- The route table is built once. Each request now clones an `Arc<Route>`, not
+  every route string; it still reads the whole body, parses every parameter,
+  and loads the session. A clean session commit now only refreshes its idle
+  clock.
 - Templates are parsed once per process in production and per request in
-  development, but a cached render still probes the filesystem to resolve the
-  template, and a loop clones the assigns map per iteration.
-- SQLite work runs on tokio's blocking pool, but each row operation reads the
-  schema and prepares a statement; an update also reads the row again with a
-  second `SELECT`.
+  development. The production cache is keyed by the resolved file and aliases
+  each requested name to the same parsed template, so preload and a later
+  partial render share one parse and a warm render pays one lookup. A loop
+  clones the assigns map once instead of once per item. Expression evaluation
+  still returns owned JSON values.
+- In-memory SQLite runs inline; a file-backed database leaves the reactor for
+  tokio's blocking pool. A connection shares table schemas by `Arc`, caches the
+  fixed find SQL, invalidates both on adapter DDL, and uses a bounded prepared-
+  statement cache; an update still reads the row again with a second `SELECT`.
 - Query aggregates read matching rows and compute in Rust; they do not use SQL
   aggregate functions.
 - A transaction copies the database. It is exact and O(database size), it
   serialises writers, and a reader can observe a restore.
-- A static file is read and hashed in full; a large file is not streamed.
+- A static file is still read and hashed in full, and a large file is not
+  streamed. The public root is canonicalised once, the full body is moved rather
+  than copied, and compressed variants are cached by strong ETag in a bounded
+  process cache.
 
 | Cost | Why it is there | Theoretical improvement | What the improvement costs |
 |---|---|---|---|
 | Snapshot transactions | One contract for every adapter | A native `BEGIN`/`COMMIT` and savepoints | A bigger adapter contract and crash recovery |
-| Template resolution | A file can be added or renamed | Cache the resolved name | Invalidation, especially in development |
-| Schema reads and the second `SELECT` | The adapter reads its schema per row operation | Cache schemas and prepared statements; use `RETURNING` | Invalidation and a higher SQLite minimum |
-| Whole-file static reads | One simple response path | Stream the body; precompute the ETag | A different response API and cache invalidation |
+| Template resolution | A file can be added or renamed | Cache the resolved name (done for eager engines) | Invalidation, especially in development |
+| Schema reads and the second `SELECT` | The adapter reads its schema per row operation | Cache schemas and prepared statements (done); use `RETURNING` | Invalidation and a higher SQLite minimum |
+| Whole-file static reads | One simple response path | Stream the body; precompute the ETag (root cache and body move done) | A different response API and cache invalidation |
 | Eager body and params | One request object and one action-error edge | Stream the body; parse parameters lazily | A changed action contract and error timing |
 
 **Where the model predicts an advantage:** no interpreter, no runtime method
@@ -2062,13 +2516,20 @@ and the seven benchmark cards that would falsify it, is [the performance
 model](DOCTRINE.md#the-performance-model).
 
 If you need numbers, write the benchmark first; the project will not quote one
-it did not run.
+it did not run. If you need a winner, run the same conditions against every
+framework you care about; this suite will not declare one.
 
 ---
 
 ## Not implemented
 
 Honest omissions, roughly in order of how much you would miss them:
+
+- **Second factors and a multi-provider social table.** `iron::auth` covers the
+  Devise core (password, sessions, recovery, confirmation, lockout, remember-me,
+  tracking and magic links) plus optional Google one-click auth. It deliberately
+  does not ship WebAuthn/passkeys, TOTP, a multi-provider OAuth table or an
+  administrator UI; `AUTH.md` records the seam.
 
 - **Database-level constraints, and MVCC.** Foreign keys are application-level
   only, and there is no `CHECK` constraint. Uniqueness is enforced by a declared
@@ -2092,6 +2553,10 @@ Honest omissions, roughly in order of how much you would miss them:
   `save_with_nested` calls. A callback still cannot save another record: it is
   synchronous with no database handle, so Rails' `after_create :create_profile`
   is done after `save` returns.
+- **Keyset pagination and database-side policy scopes.** `iron-pagination` is
+offset-based, and `iron-policy::Policy::scope` filters an in-memory `Vec`.
+Both are documented limits, not hidden fallbacks: a deep-page workload or a
+large policy scope adds those conditions to its own query.
 - **A mail broker.** SMTP, STARTTLS, implicit TLS, SMTP AUTH, attachments,
   encoded-word headers and `deliver_later` ship and are tested; each TLS mode
   is checked against a self-signed local server, and a delivery is proven to
@@ -2117,15 +2582,17 @@ Honest omissions, roughly in order of how much you would miss them:
   is no `scope:`, and `default:` is one string rather than a chain of keys.
 - **A `rails console` that evaluates application code.** `iron console` is a
   typed command language (`routes`, `migrate`, `db`, `help`), not a Rust REPL.
-- **A benchmark comparison.** The suite measures five workloads on one
-  machine and the README quotes them; there is no comparative claim and no CI
-  threshold.
+- **A cross-framework benchmark ranking.** The suite measures more than twenty
+  workloads and includes a same-runtime axum baseline; there is no Rails/Actix
+  comparison, no CI threshold and no "fastest" claim.
 
 ---
 
 ## Roadmap
 
-No porting card is open. **A6** landed both network adapters: PostgreSQL and
+The pagination and policy cards are landed; the ranking that chose them and
+the limits they keep are in [`PORTING.md`](PORTING.md#card--the-next-batteries-ranking-and-two-ports-done-853-tests-green).
+No other porting card is open. **A6** landed both network adapters: PostgreSQL and
 MySQL are proven against live servers, and the same operation script produces
 the same answers on memory, the JSON file, SQLite and each of them. **D1** is
 not a card: it is the documented limit of the one-writer adapter above, and
@@ -2144,7 +2611,7 @@ checked by [`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md), the
 benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards. The extracted `hotreload` crates are
 outside this five-crate criterion; their one runnable example and seven
-`ignore`d examples bring the workspace to 1,074 doc examples.
+`ignore`d examples bring the workspace to 1,170 doc examples.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

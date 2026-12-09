@@ -59,7 +59,7 @@ above axum and tokio.
 > iron brings Rails' shape to Rust: `resources` routing, controllers with
 > filters, an ActiveRecord-shaped ORM, timestamped migrations and ERB-style
 > views on tokio and axum. The conventions live in types and file layout, not
-> in runtime lookup. 0.1.0, 810 tests and 1,074 doc examples, five database adapters, four in-process
+> in runtime lookup. 0.1.0, 883 tests and 1,170 doc examples, five database adapters, four in-process
 > layer-5 crates, and an accurate list of what is missing.
 
 ### 100 words
@@ -71,7 +71,7 @@ above axum and tokio.
 > with layouts, partials and form helpers. The design constraint is that the
 > convention must be visible from the call site: a route registers its
 > controller type, an association names its target type, and `save` does not
-> validate behind your back. 810 tests and 1,074 doc examples, five database adapters, no
+> validate behind your back. 883 tests and 1,170 doc examples, five database adapters, no
 > `method_missing`, and a README that lists exactly what is not implemented.
 > MIT.
 
@@ -87,7 +87,9 @@ distance without importing Ruby's runtime.
 
 - **Not a Rails replacement.** It is not API-compatible, and the README says
   so before the first example.
-- **Not a benchmark winner.** The suite measures five workloads on one machine; no comparative claim is made.
+- **Not the fastest framework.** The suite measures more than twenty hot-path
+  workloads and a bare-axum baseline on the same runtime. Those are one-machine
+  measurements, not a ranking; no "fastest" claim is made.
 - **Not production ready.** 0.1.0, no security audit, no operations story.
 - **Not "Rust is better than Ruby".** It is a design experiment in what
   survives when a dynamic framework's shape meets a static language.
@@ -135,8 +137,8 @@ explicit call, and see what survives.
 
 The project is not finished, and the gaps are not a secret. The README has a
 "Not implemented" section that names database-level constraints,
-MVCC, the rest of the query language, streaming uploads and brokers, and
-benchmarks. That section is part of the pitch, not an apology: a limitation
+MVCC, the rest of the query language, streaming uploads, brokers and a
+cross-framework benchmark ranking. That section is part of the pitch, not an apology: a limitation
 read before adoption is a decision, and a limitation discovered in production
 is a bug report. Mail, jobs, websockets and uploads are in, but mostly
 in-process: the section says what that costs (no durable mail queue, no
@@ -204,20 +206,20 @@ caveat is part of the proof.
 |---|---|---|
 | `resources::<PostsController>("posts")` expands to the RESTful route set, four helpers and the view directory | The convention is real and typed | It is one route DSL, not all of Rails' routing. |
 | `save` does not validate; the controller calls `validate` | The explicitness rule is enforced in code | More controller lines than Rails. |
-| 810 tests and 1,074 doc examples across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no security audit exists. |
+| 883 tests and 1,170 doc examples across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no security audit exists. |
 | The same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL | Storage is behind one seam | The contract is the intersection of the adapters, not every database feature. |
 | The blog demo runs on JSON, memory or SQLite | The framework can build an application | It is a demo, not a production app. |
 | Migrations are reversible or refuse to guess an inverse | The schema story is honest | No `change` magic, no schema diff generator. |
 | `rust-anything prove .` reports a skipped stage as skipped | Evidence is explicit | It is a workspace prover, not a formal verification tool. |
 | The README's "Not implemented" is accurate | The project does not hide its gaps | The list is the scope, not a promise of a date. |
-| The benchmark suite is small and machine-dependent | The project quotes measurements, not a comparison | It cannot prove it is faster than another framework. |
+| The benchmark suite is small and machine-dependent | The project quotes measurements and a same-runtime axum baseline | It cannot prove it is faster than Rails or another full-stack framework. |
 | Transactions are snapshots and the docs say so | The biggest cost is named | O(database size) and serialised writers are real limitations. |
 
 ### The numbers we can use
 
 - **0.1.0** — the version.
-- **810** — tests passing at the time of writing.
-- **1,074** — doc examples passing, across every public library item.
+- **878** — tests passing at the time of writing.
+- **1,170** — doc examples passing, across every public library item.
 - **5** — storage adapters: memory, JSON file, SQLite, PostgreSQL and MySQL.
 - **10** — doctrine principles.
 - **0** — `method_missing`.
@@ -227,18 +229,22 @@ caveat is part of the proof.
 - **8 MiB** — the request-body limit.
 - **MIT** — the license.
 
-Do not turn those into a scorecard. "810 tests and 1,074 doc examples" is evidence of a working
+Do not turn those into a scorecard. "883 tests and 1,170 doc examples" is evidence of a working
 suite, not evidence of correctness. "4 adapters" is a seam, not a benchmark.
 
 ### The numbers we cannot use
 
-- Requests per second, latency, throughput, memory per request, startup time,
-  compile time, lines of code, "x% faster than Rails", "10x safer", "zero
-  cost", "production grade", "battle tested", "audited", "stable".
+- Unmeasured requests per second, latency, throughput, memory per request,
+  startup time, compile time, lines of code, "x% faster than Rails", "10x
+  safer", "zero cost", "production grade", "battle tested", "audited",
+  "stable".
 - Any comparison with Rails, axum, Actix, Rocket, Diesel or SeaORM that the
   project has not measured under the same conditions.
 
-If a number is needed, the benchmark is the first deliverable.
+A single-process median from `cargo bench` is allowed when the command, the
+machine caveat and the workload definition travel with it. That is a
+measurement, not a ranking. If a winner is needed, the benchmark is still the
+first deliverable.
 
 ---
 
@@ -304,7 +310,7 @@ optional copy, not a deployment.
 
 > A Rails-shaped web framework in Rust, on tokio and axum: resource routing,
 > controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views,
-> with the conventions in the type system. 0.1.0, 810 tests and 1,074 doc examples, five storage
+> with the conventions in the type system. 0.1.0, 883 tests and 1,170 doc examples, five storage
 > adapters, and an accurate list of what is not implemented. MIT.
 
 ### Topics
@@ -365,10 +371,10 @@ trade-offs
 >
 > **Not in this release:** MVCC, database-level constraints,
 > the rest of the query language, streaming uploads, a broker-backed cable,
-> a built-in upload endpoint, and benchmarks. The README's
+> a built-in upload endpoint, and a cross-framework benchmark ranking. The README's
 > "Not implemented" section is the complete list.
 >
-> 810 tests and 1,074 doc examples. MIT. No performance claim.
+> 883 tests and 1,170 doc examples. MIT. Benchmarked, not ranked.
 
 ---
 
@@ -390,7 +396,7 @@ views on tokio and axum.
 ORM, timestamped migrations, ERB-style views, sessions, flash and CSRF —
 conventions Rails taught us, rebuilt where the compiler can hold them.
 
-**Hero note:** 810 tests and 1,074 doc examples across the framework, CLI, demo app and prover. On
+**Hero note:** 883 tests and 1,170 doc examples across the framework, CLI, demo app and prover. On
 tokio and axum. No hidden magic.
 
 **Primary CTA:** See what works. **Secondary CTA:** Read the doctrine.
@@ -399,14 +405,14 @@ tokio and axum. No hidden magic.
 promise ledger.
 
 **Doctrine section:** The document we argue with. Ten principles, a decision
-hierarchy, a promise ledger, the porting test, and a theoretical performance
+hierarchy, a promise ledger, the porting test, and a measured performance
 model.
 
 **Edges section:** What is not here, said plainly. Database-level
 constraints, MVCC, the rest of the query language, streaming uploads, brokers,
-Redis, in-place hot swapping, benchmarks.
+Redis, in-place hot swapping, a cross-framework benchmark ranking.
 
-**Final CTA:** Read the code. Argue with the doctrine. MIT, 810 tests and 1,074 doc examples, a demo
+**Final CTA:** Read the code. Argue with the doctrine. MIT, 883 tests and 1,170 doc examples, a demo
 blog that runs on JSON, memory or SQLite.
 
 ### Docs pages
@@ -503,7 +509,7 @@ delay T-0.**
 > A route registers its controller type, so routing and dispatch cannot drift:
 >
 > ```rust
-> app.routes().resources::<PostsController>("posts");
+> app.resources::<PostsController>("posts");
 > ```
 >
 > That expands to the RESTful route set, four path helpers, `views/posts/`, and
@@ -519,12 +525,12 @@ delay T-0.**
 > because the view engine now has one owner of its capture state; a
 > `rails console` becomes a typed command set, because Rust has no REPL. The
 > doctrine document argues those trade-offs explicitly, including the promise
-> ledger and a theoretical performance model with no numbers.
+> ledger and a measured performance model with its caveats.
 >
-> Status: 0.1.0, 810 tests and 1,074 doc examples, five database adapters (memory, JSON file,
+> Status: 0.1.0, 883 tests and 1,170 doc examples, five database adapters (memory, JSON file,
 > SQLite, PostgreSQL and MySQL), a demo blog that runs on JSON, memory or SQLite, and four in-process layer-5
 > crates (mail, jobs, cable, storage). No database-level constraints, no MVCC,
-> no streaming uploads, no broker or Redis, no benchmark claims. The README's "Not implemented" section is accurate.
+> no streaming uploads, no broker or Redis, no cross-framework benchmark ranking. The README's "Not implemented" section is accurate.
 >
 > Repo: https://github.com/bindles/iron
 > Doctrine: https://github.com/bindles/iron/blob/main/DOCTRINE.md
@@ -555,7 +561,7 @@ after submitting.
 > disagree:
 >
 > ```rust
-> app.routes().resources::<PostsController>("posts");
+> app.resources::<PostsController>("posts");
 > ```
 >
 > What is in: resource routing (nested, shallow, constrained, defaults,
@@ -572,7 +578,7 @@ after submitting.
 > uploads, a broker-backed cable, a built-in upload endpoint,
 > benchmark claims.
 >
-> 810 tests and 1,074 doc examples; the demo blog is an end-to-end test and runs on JSON, memory or
+> 883 tests and 1,170 doc examples; the demo blog is an end-to-end test and runs on JSON, memory or
 > SQLite. MIT.
 >
 > The source is public: https://github.com/bindles/iron (canonical
@@ -641,7 +647,7 @@ comparison. A demand that Rails maintainers respond.
 > Author here. The short version: resource routing, controllers, an
 > ActiveRecord-shaped ORM, migrations and ERB-style views on axum/tokio, with
 > conventions pushed into types and file layout rather than runtime lookup.
-> 0.1.0, MIT, 810 tests and 1,074 doc examples, five database adapters.
+> 0.1.0, MIT, 883 tests and 1,170 doc examples, five database adapters.
 >
 > The two design decisions most worth arguing with:
 >
@@ -651,8 +657,9 @@ comparison. A demand that Rails maintainers respond.
 >    a rejected write is a line you can point at.
 >
 > The README lists what is missing (database-level constraints, MVCC,
-> streaming uploads, brokers) rather than implying it exists. There is
-> a small machine-dependent benchmark suite and no speed claim.
+> streaming uploads, brokers) rather than implying it exists. There is a
+> machine-dependent benchmark suite with a bare-axum baseline; it is measured,
+> not ranked, so there is no "fastest" claim.
 
 **What not to add:** A title with "Show", "blazing" or "Rails killer". A first
 comment that is only a link.
@@ -663,7 +670,7 @@ comment that is only a link.
 > **Repo:** https://github.com/bindles/iron
 > **One line:** Resource routing, controllers, an ActiveRecord-shaped ORM,
 > migrations and ERB-style views, with the conventions in the type system;
-> 810 tests and 1,074 doc examples and an honest list of what is not implemented.
+> 883 tests and 1,170 doc examples and an honest list of what is not implemented.
 > **License:** MIT
 
 Use the current issue's submission form. Do not submit the same project every
@@ -682,9 +689,10 @@ week.
 >
 > The README is the manual; `DOCTRINE.md` is the argument. The doctrine has a
 > promise ledger with evidence and falsifiers, a six-question porting test, and
-> a theoretical performance model. It is deliberately explicit about the
-> costs: `save` does not validate, transactions are snapshots, there is no
-> database-level constraints, and only a machine-dependent benchmark suite.
+> a measured performance model. It is deliberately explicit about the costs:
+> `save` does not validate, transactions are snapshots, there are no
+> database-level constraints, and the benchmark suite measures one machine
+> rather than ranking frameworks.
 >
 > I would welcome design critique, especially of the transaction model and the
 > template engine's expression language. Bug reports with a failing test are
@@ -706,7 +714,7 @@ and the parts of Rails that are Ruby rather than shape.`
 4. What became an explicit line: validation, filters, query execution.
 5. What did not survive: `method_missing`, lazy queries, conditioned
    `through` preloading, real transactions.
-6. The doctrine: a promise ledger and a theoretical performance model.
+6. The doctrine: a promise ledger and a measured performance model.
 7. What is not implemented, and why that list is part of the pitch.
 8. What I would like to learn from the next application that tries it.
 
@@ -722,8 +730,8 @@ same text; do not use automated scheduling.
 
 > Rails' shape, checked by Rust. A resource route that knows its controller, a
 > `save` that does not validate behind your back, one adapter seam, and a
-> README that says what is missing. 0.1.0, 810 tests and 1,074 doc examples, no benchmark claims.
-> https://github.com/bindles/iron
+> README that says what is missing. 0.1.0, 883 tests and 1,170 doc examples;
+> benchmarked, not ranked. https://github.com/bindles/iron
 
 **LinkedIn:**
 
@@ -778,10 +786,15 @@ before anyone can discover it. If you need production today, this is not the
 tool.
 
 **"Where are the benchmarks?"**
-There are none, so there is no performance claim. The doctrine has a
-theoretical model with a list of where the design can win and where it can
-lose, and the benchmark cards that would test it. A benchmark is the first
-deliverable for any speed claim, not a follow-up.
+In `crates/iron/benches/request.rs`. The suite measures more than twenty
+workloads, including a bare-axum baseline on the same runtime. One run put a
+prebuilt routed `GET /` at 9.5–13.0 µs, the same route with an existing
+session at 7.7–9.7 µs, and bare axum at 2.5–3.0 µs. A warm 64 KiB static file
+was 7.1–9.3 µs, and an in-memory SQLite find was 3.0–3.8 µs this pass (from
+5.2–6.6 µs at its start, and 54–63 µs before the SQLite work began). Those are
+one-machine medians, not a ranking. The doctrine has the model and its costs; a
+cross-framework comparison is still missing, and that is why there is no
+"fastest" claim.
 
 **"`method_missing` is what makes Rails productive."**
 It is one thing that makes Rails productive, and it is the thing that cannot
@@ -910,7 +923,7 @@ falsifier is the most useful kind of issue.
 - [x] `github.com/bindles/iron` exists (canonical `Bindles/iron`); the README
       and site links resolve.
 - [ ] The vision site is published and loads.
-- [ ] The site copy and the README agree on 0.1.0, 810 tests and 1,074 doc examples, five adapters
+- [ ] The site copy and the README agree on 0.1.0, 883 tests and 1,170 doc examples, five adapters
       and the "not implemented" list.
 - [ ] `cargo test --workspace` and `cargo run -p rust-anything -- prove .`
       pass on a clean checkout.

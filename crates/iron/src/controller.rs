@@ -7,10 +7,8 @@
 //! ```ignore
 //! pub struct PostsController { pub ctx: Context }
 //!
-//! #[iron::async_trait]
-//! impl Controller for PostsController {
-//!     iron::controller_context!();
-//!
+//! #[iron::controller]
+//! impl PostsController {
 //!     async fn index(&mut self) -> Result<Response> {
 //!         let posts = Post::query(&self.ctx.db()).order_desc("created_at").all().await?;
 //!         self.ctx.assign_json("posts", &posts)?;
@@ -62,8 +60,10 @@ use crate::logging::Logger;
 use crate::multipart::MultipartForm;
 use crate::orm::Database;
 use crate::params::Params;
+use crate::problem::Problem;
 use crate::router::RouteTable;
 use crate::session::{Session, SessionStore};
+use crate::sse::SseEvent;
 use crate::view::{Assigns, ViewEngine};
 
 /// Immutable services shared by every request.
@@ -83,6 +83,8 @@ use crate::view::{Assigns, ViewEngine};
 ///     views: Arc::new(ViewEngine::new("views", false)),
 ///     sessions: Arc::new(SessionStore::new("_blog", 3600)),
 ///     logger: Logger::disabled(),
+///     #[cfg(feature = "auth")]
+///     auth: None,
 /// };
 /// assert_eq!(state.config.app_name, "blog");
 /// ```
@@ -98,6 +100,9 @@ pub struct AppState {
     pub sessions: Arc<SessionStore>,
     /// The request logger.
     pub logger: Logger,
+    /// The installed authentication service, when the app has one.
+    #[cfg(feature = "auth")]
+    pub auth: Option<Arc<crate::auth::Auth>>,
 }
 
 /// Shared handle to [`AppState`].
@@ -118,6 +123,8 @@ pub struct AppState {
 ///         views: Arc::new(ViewEngine::new("views", false)),
 ///         sessions: Arc::new(SessionStore::new("_blog", 3600)),
 ///         logger: Logger::disabled(),
+///         #[cfg(feature = "auth")]
+///         auth: None,
 ///     })
 /// }
 /// ```
@@ -162,24 +169,39 @@ impl Format {
     /// assert_eq!(Format::detect(&request), Format::Json);
     /// ```
     pub fn detect(request: &Request) -> Format {
-        if request.is_json() {
+        Format::detect_parts(request.content_type(), request.headers.get("accept"))
+    }
+
+    /// The same negotiation from header values, without building a probe
+    /// [`Request`] first. The server calls this before it has an iron request.
+    pub(crate) fn detect_parts(content_type: Option<&str>, accept: Option<&str>) -> Format {
+        if content_type == Some("application/json") {
             return Format::Json;
         }
-        let Some(accept) = request.headers.get("accept") else {
+        let Some(accept) = accept else {
             return Format::Html;
         };
-        let accept = accept.to_ascii_lowercase();
-        if accept.contains("text/html") {
+        if Self::contains_ignore_ascii_case(accept, "text/html") {
             Format::Html
-        } else if accept.contains("application/json") {
+        } else if Self::contains_ignore_ascii_case(accept, "application/json") {
             Format::Json
-        } else if accept.contains("application/xml") || accept.contains("text/xml") {
+        } else if Self::contains_ignore_ascii_case(accept, "application/xml")
+            || Self::contains_ignore_ascii_case(accept, "text/xml")
+        {
             Format::Xml
-        } else if accept.contains("text/plain") {
+        } else if Self::contains_ignore_ascii_case(accept, "text/plain") {
             Format::Text
         } else {
             Format::Html
         }
+    }
+
+    /// `str::contains` without allocating a lowercased copy of the header.
+    fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+        haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
     }
 
     /// The uppercase name used in logs and tests: `HTML`, `JSON`, ...
@@ -477,14 +499,20 @@ impl Context {
         self.params.nested(key)
     }
 
-    /// Strong parameters: `self.permit("post", &["title", "body"])`.
+    /// Strong parameters, for a field list that is dynamic at runtime.
     ///
-    /// # Examples
+    /// In an action, prefer [`strong_params!`](crate::strong_params), which
+    /// writes the object and field names once:
     ///
     /// ```rust
     /// # use iron::prelude::*;
     /// fn attributes(context: &Context) -> Result<Params> {
-    ///     context.permit("post", &["title", "body"])
+    ///     Ok(strong_params!(context, post: title, body))
+    /// }
+    ///
+    /// // The method is for a field list not known until runtime.
+    /// fn dynamic_attributes(context: &Context, allowed: &[&str]) -> Result<Params> {
+    ///     context.permit("post", allowed)
     /// }
     /// ```
     pub fn permit(&self, key: &str, allowed: &[&str]) -> Result<Params> {
@@ -505,6 +533,47 @@ impl Context {
     /// ```
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// The installed authentication service, when the application has one.
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn installed(context: &Context) -> bool {
+    ///     context.auth().is_some()
+    /// }
+    /// ```
+    #[cfg(feature = "auth")]
+    pub fn auth(&self) -> Option<&crate::auth::Auth> {
+        self.state.auth.as_deref()
+    }
+
+    /// The signed-in user for this request, loaded through the installed auth
+    /// service.
+    ///
+    /// This is the controller-side counterpart to an auth page: a filter can
+    /// call it, assign the result and reject the request when it is `None`.
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// # async fn demo(context: &Context) -> Result<()> {
+    /// let user = context.current_user().await?;
+    /// # let _ = user;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "auth")]
+    pub async fn current_user(&self) -> Result<Option<crate::auth::PublicUser>> {
+        let Some(auth) = self.auth() else {
+            return Ok(None);
+        };
+        auth.current_user(&self.session).await.map_err(|error| {
+            let message = error.message().to_string();
+            if error.status().is_server_error() {
+                Error::internal(message)
+            } else {
+                Error::unauthorized(message)
+            }
+        })
     }
 
     /// The session, mutably, for a filter or action that writes to it.
@@ -624,7 +693,11 @@ impl Context {
     ///     context.assign_json("titles", &vec!["Hello".to_string()])
     /// }
     /// ```
-    pub fn assign_json<T: Serialize>(&mut self, name: impl Into<String>, value: &T) -> Result<()> {
+    pub fn assign_json<T: Serialize + ?Sized>(
+        &mut self,
+        name: impl Into<String>,
+        value: &T,
+    ) -> Result<()> {
         let json = serde_json::to_value(value)
             .map_err(|err| Error::internal(format!("could not serialise view variable: {err}")))?;
         self.assign(name, json);
@@ -947,6 +1020,26 @@ impl Context {
         Response::json(value).map(|response| response.with_status(status))
     }
 
+    /// Render an RFC 9457 problem response.
+    ///
+    /// The problem's status is the response status and the content type is
+    /// `application/problem+json`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn missing(context: &mut Context) -> Result<Response> {
+    ///     context.render_problem(
+    ///         &Problem::new(Status::NOT_FOUND, "Post not found")
+    ///             .detail("The post may have been deleted."),
+    ///     )
+    /// }
+    /// ```
+    pub fn render_problem(&mut self, problem: &Problem) -> Result<Response> {
+        problem.response()
+    }
+
     /// Render a value as XML with the response's status: Rails'
     /// `render xml: @post`.
     ///
@@ -1019,6 +1112,33 @@ impl Context {
         S: futures_util::Stream<Item = Result<Vec<u8>>> + Send + 'static,
     {
         Response::stream(chunks).with_status(self.status)
+    }
+
+    /// Start a server-sent event stream: the controller's half of
+    /// [`Response::sse`].
+    ///
+    /// The response carries `text/event-stream`, `cache-control: no-cache`
+    /// and `x-accel-buffering: no`, so a browser's `EventSource` receives each
+    /// event as it is produced.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// use futures_util::stream;
+    ///
+    /// fn updates(context: &mut Context) -> Response {
+    ///     context.sse(stream::iter(vec![
+    ///         SseEvent::data("hello").event("greeting"),
+    ///         SseEvent::comment("keep-alive"),
+    ///     ]))
+    /// }
+    /// ```
+    pub fn sse<S>(&mut self, events: S) -> Response
+    where
+        S: futures_util::Stream<Item = SseEvent> + Send + 'static,
+    {
+        Response::sse(events)
     }
 
     /// 302 to another path, the usual end of a `create`/`update`/`destroy`.
@@ -1643,10 +1763,8 @@ pub enum AroundDecision {
 ///     ctx: Context,
 /// }
 ///
-/// #[iron::async_trait]
-/// impl Controller for PostsController {
-///     iron::controller_context!();
-///
+/// #[iron::controller]
+/// impl PostsController {
 ///     async fn index(&mut self) -> Result<Response> {
 ///         Ok(Response::text("posts"))
 ///     }
@@ -1988,7 +2106,7 @@ pub trait Controller: Sized + Send + 'static {
     }
 }
 
-/// Generate the `context`/`context_mut` boilerplate.
+/// Generate the `context`/`context_mut` boilerplate, for hand-written impls.
 ///
 /// ```ignore
 /// impl Controller for PostsController {
@@ -1996,6 +2114,9 @@ pub trait Controller: Sized + Send + 'static {
 ///     ...
 /// }
 /// ```
+///
+/// New controllers normally use [`#[iron::controller]`](macro@crate::controller)
+/// instead: it writes the whole trait impl, not just these three methods.
 ///
 /// The block is `ignore`d because it is a macro invocation inside an
 /// application's controller impl, not a standalone program.
@@ -2172,6 +2293,8 @@ mod tests {
             sessions: Arc::new(SessionStore::new("_test", 3600)),
             logger: Logger::disabled(),
             config,
+            #[cfg(feature = "auth")]
+            auth: None,
         })
     }
 
@@ -2184,6 +2307,8 @@ mod tests {
             sessions: Arc::new(SessionStore::new("_test", 3600)),
             logger: Logger::disabled(),
             config,
+            #[cfg(feature = "auth")]
+            auth: None,
         })
     }
 
@@ -2281,6 +2406,8 @@ mod tests {
             sessions: Arc::new(SessionStore::new("_test", 3600)),
             logger: Logger::disabled(),
             config,
+            #[cfg(feature = "auth")]
+            auth: None,
         });
         let ctx = context(state.clone(), Method::Post, "/posts");
         let response = dispatch::<Probe>(ctx).await.unwrap();
@@ -2437,6 +2564,8 @@ mod tests {
             sessions: Arc::new(SessionStore::new("_test", 3600)),
             logger: Logger::disabled(),
             config,
+            #[cfg(feature = "auth")]
+            auth: None,
         });
 
         // Mint a session so there is a token to submit.
@@ -2466,12 +2595,23 @@ mod tests {
 
     #[test]
     fn strong_parameters_are_required() {
+        fn permitted_title(ctx: &Context) -> Result<Params> {
+            Ok(crate::strong_params!(&ctx, post: title))
+        }
+
         let mut ctx = context(state(), Method::Post, "/posts");
         ctx.params = Params::parse_query("post[title]=Hi&post[admin]=1");
-        let permitted = ctx.permit("post", &["title"]).unwrap();
+        let permitted = permitted_title(&ctx).unwrap();
         assert_eq!(permitted.str("title"), Some("Hi"));
         assert!(!permitted.contains("admin"));
         assert!(ctx.permit("missing", &["title"]).is_err());
+
+        ctx.params = Params::new();
+        assert_eq!(
+            permitted_title(&ctx).unwrap_err().status(),
+            Status::BAD_REQUEST,
+            "strong_params! propagates the missing-root error"
+        );
     }
 
     #[test]

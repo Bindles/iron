@@ -18,6 +18,59 @@ matches what the tree actually builds with.
 
 **Action:** build with Rust 1.89 or newer.
 
+## Routes and controllers
+
+### `Application` route shortcuts — additive
+
+`app.root::<C>(action)`, `app.resources::<C>(name)`, `app.resources_only`,
+`app.resources_except`, `app.nested::<C>(parent, name)`, `app.member::<C>(...)`,
+`app.collection::<C>(...)`, `app.get`/`post`/`put`/`patch`/`delete`,
+`app.get_named::<C>(...)` and `app.redirect(from, to)` forward to the router and
+return `&mut Application`, so the common routes read as one chain without
+`.routes()`:
+
+```rust
+app.root::<HomeController>("index")
+    .resources::<PostsController>("posts")
+    .nested::<CommentsController>("posts", "comments");
+```
+
+The full router DSL remains on `app.routes()`.
+
+**Action:** none; `app.routes().resources::<C>("posts")` still compiles.
+
+### `#[iron::controller]` — additive
+
+Put the attribute on a controller's inherent `impl` and it writes the
+`Controller` trait implementation, including the async-trait wrapper:
+
+```rust
+#[iron::controller]
+impl PostsController {
+    async fn index(&mut self) -> Result<Response> {
+        self.ctx.render()
+    }
+}
+```
+
+The struct still needs its `ctx: Context` field. The attribute only accepts
+methods; helper methods belong in a separate, unannotated `impl`. The existing
+`#[iron::async_trait] impl Controller` and `controller_context!()` forms remain
+valid.
+
+**Action:** none; the new form is optional.
+
+### `strong_params!` and `nested_params!` — additive
+
+`strong_params!(self.ctx, post: title, body)` is
+`self.ctx.permit("post", &["title", "body"])?` with the names written once.
+`nested_params!(params, comments_attributes: id, body)` is
+`params.rows("comments_attributes", &["id", "body"])`; `Params::rows` is the
+short alias for `Params::nested_rows`. Both macro forms keep the same filtering:
+unknown keys are dropped.
+
+**Action:** none; the method forms remain available.
+
 ## Storage
 
 ### `Database::postgres` — additive

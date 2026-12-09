@@ -318,7 +318,7 @@ use crate::controllers::HomeController;
 
 pub fn draw(app: &mut Application) {
     // iron:routes
-    app.routes().root::<HomeController>("index");
+    app.root::<HomeController>("index");
 }
 "#
     .to_string()
@@ -369,10 +369,8 @@ pub struct HomeController {
     pub ctx: Context,
 }
 
-#[iron::async_trait]
-impl Controller for HomeController {
-    iron::controller_context!();
-
+#[iron::controller]
+impl HomeController {
     async fn index(&mut self) -> Result<Response> {
         self.ctx.assign("title", json!(format!("Welcome to {}", APP_NAME)));
         self.ctx.render()
@@ -826,12 +824,13 @@ fn assignments(fields: &[Field]) -> String {
     out
 }
 
-fn permitted_list(fields: &[Field]) -> String {
-    let names: Vec<String> = fields
+/// The same field names as bare identifiers, for `strong_params!`.
+fn permitted_names(fields: &[Field]) -> String {
+    fields
         .iter()
-        .map(|field| format!("\"{}\"", field.name))
-        .collect();
-    format!("&[{}]", names.join(", "))
+        .map(|field| field.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 // ---------------------------------------------------------------------------
@@ -853,10 +852,8 @@ pub struct %%CONTROLLER%% {
     pub ctx: Context,
 }
 
-#[iron::async_trait]
-impl Controller for %%CONTROLLER%% {
-    iron::controller_context!();
-
+#[iron::controller]
+impl %%CONTROLLER%% {
     async fn index(&mut self) -> Result<Response> {
         let records = %%MODEL%%::query(self.ctx.db())
             .order_desc("created_at")
@@ -879,7 +876,7 @@ impl Controller for %%CONTROLLER%% {
     }
 
     async fn create(&mut self) -> Result<Response> {
-        let params = self.ctx.permit("%%SINGULAR%%", %%PERMITTED%%)?;
+        let params = strong_params!(self.ctx, %%SINGULAR%%: %%PERMITTED%%);
         let mut record = %%MODEL%%::from_params(&params);
         let validation = record.validate();
         if !validation.is_empty() {
@@ -907,7 +904,7 @@ impl Controller for %%CONTROLLER%% {
     async fn update(&mut self) -> Result<Response> {
         let id = self.ctx.id()?;
         let mut record = %%MODEL%%::find(self.ctx.db(), id).await?;
-        let params = self.ctx.permit("%%SINGULAR%%", %%PERMITTED%%)?;
+        let params = strong_params!(self.ctx, %%SINGULAR%%: %%PERMITTED%%);
         record.apply_params(&params);
         let validation = record.validate();
         if !validation.is_empty() {
@@ -938,7 +935,7 @@ impl Controller for %%CONTROLLER%% {
             ("%%PLURAL%%", &names.plural),
             ("%%SINGULAR%%", &names.singular),
             ("%%TITLE%%", &names.title),
-            ("%%PERMITTED%%", &permitted_list(fields)),
+            ("%%PERMITTED%%", &permitted_names(fields)),
         ],
     )
 }
@@ -1003,9 +1000,8 @@ pub struct %%CONTROLLER%% {
     pub ctx: Context,
 }
 
-#[iron::async_trait]
-impl Controller for %%CONTROLLER%% {
-    iron::controller_context!();
+#[iron::controller]
+impl %%CONTROLLER%% {
 %%METHODS%%}
 "#,
         &[
@@ -1336,9 +1332,9 @@ mod tests {
         ] {
             assert!(source.contains(method), "missing {method}");
         }
-        assert!(source.contains("self.ctx.permit(\"post\", &[\"title\"])?"));
+        assert!(source.contains("strong_params!(self.ctx, post: title)"));
         assert!(source.contains("Post::find(self.ctx.db(), self.ctx.id()?)"));
-        assert!(source.contains("iron::controller_context!();"));
+        assert!(source.contains("#[iron::controller]"));
     }
 
     #[test]

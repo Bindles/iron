@@ -10,6 +10,8 @@ members = [
     "crates/iron-cli",
     "crates/iron-mail",
     "crates/iron-jobs",
+    "crates/iron-pagination",
+    "crates/iron-policy",
     "crates/iron-cable",
     "crates/iron-storage",
     "crates/rust-anything",

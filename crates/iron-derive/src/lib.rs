@@ -1,4 +1,8 @@
-//! Derive macros for `iron`.
+//! Proc macros for `iron`: the `Model` derive and the `controller` attribute.
+//!
+//! `#[iron::controller]` turns an inherent controller `impl` into the
+//! `iron::Controller` implementation, so a controller writes only its actions.
+//! See [`controller`] for the field convention.
 //!
 //! `#[derive(Model)]` implements `iron::orm::Model` for a struct by
 //! reading its field names. See `iron::orm::Model` for the contract.
@@ -9,6 +13,12 @@
 //! (`find`, `all`, `save`, `destroy`, queries, associations) is a provided
 //! method on the trait, so a model with no timestamps and a model with both
 //! behave identically apart from those three methods.
+//!
+//! Associations use the same attribute: `#[model(has_many = "comments:Comment:post_id")]`
+//! generates `comments()`, `has_one` generates an optional one-row method, and
+//! `belongs_to = "author:Author:author_id"` reads the `author_id` field. The
+//! generated methods use `iron::orm::active_record::database()`, so a
+//! controller action can call them without passing a handle.
 //!
 //! Callbacks are declared in `#[model(...)]` and implemented as ordinary
 //! methods, which is what lets a derived model take part in them:
@@ -33,7 +43,98 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use syn::{parse_macro_input, Data, DeriveInput, Fields, Lit, LitStr};
+use syn::{
+    parse_macro_input, Data, DeriveInput, Fields, ImplItem, ItemImpl, Lit, LitStr, Visibility,
+};
+
+/// Turn a controller's inherent `impl` into its `iron::Controller` impl.
+///
+/// ```ignore
+/// pub struct PostsController {
+///     ctx: Context,
+/// }
+///
+/// #[iron::controller]
+/// impl PostsController {
+///     async fn index(&mut self) -> Result<Response> {
+///         self.ctx.render()
+///     }
+/// }
+/// ```
+///
+/// The attribute writes the four methods every controller would otherwise
+/// repeat (`new`, `context`, `context_mut` and the async-trait wrapper) and
+/// keeps the actions, filters and callbacks in the body. The struct must have
+/// a `ctx: Context` field, which is the convention the rest of iron uses.
+///
+/// It belongs on the inherent impl, not on a separate `impl Controller for ...`.
+/// Methods in the annotated block become trait methods, so helper methods stay
+/// in a second, unannotated `impl`.
+///
+/// This example is `ignore`d because it needs the application's `Context`,
+/// `Response` and views, not a standalone program. Controller compilation is
+/// covered by iron's own tests and the CLI-generated project.
+#[proc_macro_attribute]
+pub fn controller(attribute: TokenStream, item: TokenStream) -> TokenStream {
+    if !attribute.is_empty() {
+        return syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "`#[iron::controller]` takes no arguments",
+        )
+        .to_compile_error()
+        .into();
+    }
+
+    let mut item = parse_macro_input!(item as ItemImpl);
+    if let Some((_, path, _)) = &item.trait_ {
+        return syn::Error::new_spanned(
+            path,
+            "`#[iron::controller]` goes on an inherent `impl`, not a trait impl",
+        )
+        .to_compile_error()
+        .into();
+    }
+
+    for impl_item in &mut item.items {
+        match impl_item {
+            ImplItem::Fn(function) => function.vis = Visibility::Inherited,
+            other => {
+                return syn::Error::new_spanned(
+                    other,
+                    "`#[iron::controller]` only accepts methods: actions, filters and callbacks",
+                )
+                .to_compile_error()
+                .into()
+            }
+        }
+    }
+
+    let attributes = &item.attrs;
+    let self_ty = &item.self_ty;
+    let (impl_generics, _, where_clause) = item.generics.split_for_impl();
+    let methods = &item.items;
+
+    quote! {
+        #(#attributes)*
+        #[::iron::async_trait]
+        impl #impl_generics ::iron::Controller for #self_ty #where_clause {
+            fn new(ctx: ::iron::Context) -> Self {
+                Self { ctx }
+            }
+
+            fn context(&self) -> &::iron::Context {
+                &self.ctx
+            }
+
+            fn context_mut(&mut self) -> &mut ::iron::Context {
+                &mut self.ctx
+            }
+
+            #(#methods)*
+        }
+    }
+    .into()
+}
 
 /// Derive `iron::orm::Model`.
 ///
@@ -130,6 +231,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
 
     let options = model_options(&input)?;
     let table = options.table;
+    let associations = options.associations;
 
     let mut methods: Vec<TokenStream2> = Vec::new();
 
@@ -203,6 +305,21 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         (false, false) => {}
     }
 
+    let mut managed_timestamps: Vec<LitStr> = Vec::new();
+    if has_created_at {
+        managed_timestamps.push(LitStr::new("created_at", struct_name.span()));
+    }
+    if has_updated_at {
+        managed_timestamps.push(LitStr::new("updated_at", struct_name.span()));
+    }
+    if !managed_timestamps.is_empty() {
+        methods.push(quote! {
+            fn timestamp_columns() -> &'static [&'static str] {
+                &[#(#managed_timestamps),*]
+            }
+        });
+    }
+
     for hook in &options.hooks {
         let callback = syn::Ident::new(hook.callback, hook.method.span());
         let method = &hook.method;
@@ -224,6 +341,18 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         None => quote! {},
     };
 
+    let association_methods: Vec<TokenStream2> =
+        associations.iter().map(association_method).collect();
+    let association_impl = if association_methods.is_empty() {
+        quote! {}
+    } else {
+        quote! {
+            impl #impl_generics #struct_name #type_generics #where_clause {
+                #(#association_methods)*
+            }
+        }
+    };
+
     Ok(quote! {
         impl #impl_generics ::iron::orm::Model for #struct_name #type_generics #where_clause {
             const COLUMNS: &'static [&'static str] = &[#(#columns),*];
@@ -232,13 +361,142 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
 
             #(#methods)*
         }
+
+        #association_impl
     })
 }
 
-/// The `#[model(...)]` options: a table override and callback methods.
+fn association_method(association: &Association) -> TokenStream2 {
+    let method = &association.method;
+    let target = &association.target;
+    let foreign_key = &association.foreign_key;
+    let foreign_key_lit = LitStr::new(&foreign_key.to_string(), foreign_key.span());
+    match association.kind {
+        AssociationKind::HasMany => quote! {
+            /// Load this `has_many` association with the active database.
+            pub async fn #method(&self) -> ::iron::Result<::std::vec::Vec<#target>> {
+                let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
+                    ::iron::Error::database(::std::format!(
+                        "cannot load `{}` for an unsaved {}",
+                        ::std::stringify!(#method),
+                        <Self as ::iron::orm::Model>::table_name()
+                    ))
+                })?;
+                let db = ::iron::orm::active_record::database()?;
+                db.has_many::<#target>(#foreign_key_lit, id).await
+            }
+        },
+        AssociationKind::HasOne => quote! {
+            /// Load this `has_one` association with the active database.
+            pub async fn #method(&self) -> ::iron::Result<::std::option::Option<#target>> {
+                let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
+                    ::iron::Error::database(::std::format!(
+                        "cannot load `{}` for an unsaved {}",
+                        ::std::stringify!(#method),
+                        <Self as ::iron::orm::Model>::table_name()
+                    ))
+                })?;
+                let db = ::iron::orm::active_record::database()?;
+                db.has_one::<#target>(#foreign_key_lit, id).await
+            }
+        },
+        AssociationKind::BelongsTo => quote! {
+            /// Load this `belongs_to` association with the active database.
+            pub async fn #method(&self) -> ::iron::Result<::std::option::Option<#target>> {
+                let db = ::iron::orm::active_record::database()?;
+                db.belongs_to::<#target>(self.#foreign_key).await
+            }
+        },
+    }
+}
+
+/// The `#[model(...)]` options: a table override, callbacks and associations.
 struct ModelOptions {
     table: Option<LitStr>,
     hooks: Vec<Hook>,
+    associations: Vec<Association>,
+}
+
+struct Association {
+    kind: AssociationKind,
+    method: syn::Ident,
+    target: syn::Type,
+    foreign_key: syn::Ident,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum AssociationKind {
+    HasMany,
+    HasOne,
+    BelongsTo,
+}
+
+impl AssociationKind {
+    fn name(self) -> &'static str {
+        match self {
+            AssociationKind::HasMany => "has_many",
+            AssociationKind::HasOne => "has_one",
+            AssociationKind::BelongsTo => "belongs_to",
+        }
+    }
+}
+
+fn parse_association(kind: AssociationKind, text: &LitStr) -> syn::Result<Association> {
+    let value = text.value();
+    // Split at the first and last colon only: the middle is a Rust type and
+    // may contain `::` (`crate::models::Comment`).
+    let (Some(first), Some(last)) = (value.find(':'), value.rfind(':')) else {
+        return Err(syn::Error::new_spanned(
+            text,
+            ::std::format!(
+                "`{}` needs \"name:Type:foreign_key\", as in `{} = \"comments:Comment:post_id\"`",
+                kind.name(),
+                kind.name()
+            ),
+        ));
+    };
+    let (name, target, foreign_key) = (
+        value[..first].trim(),
+        value[first + 1..last].trim(),
+        value[last + 1..].trim(),
+    );
+    if first == last || name.is_empty() || target.is_empty() || foreign_key.is_empty() {
+        return Err(syn::Error::new_spanned(
+            text,
+            ::std::format!(
+                "`{}` needs \"name:Type:foreign_key\", as in `{} = \"comments:Comment:post_id\"`",
+                kind.name(),
+                kind.name()
+            ),
+        ));
+    }
+    let method = syn::Ident::new(name, text.span());
+    let target: syn::Type = syn::parse_str(target).map_err(|error| {
+        syn::Error::new_spanned(
+            text,
+            ::std::format!(
+                "`{}` target type `{target}` is not a Rust type: {error}",
+                kind.name()
+            ),
+        )
+    })?;
+    // For `belongs_to` the key is a field of this model; for the other two it
+    // is a column of the child table. Both must be a plain identifier.
+    let foreign_key = syn::parse_str::<syn::Ident>(foreign_key).map_err(|_| {
+        syn::Error::new_spanned(
+            text,
+            ::std::format!(
+                "`{}` foreign key `{foreign_key}` must be an identifier",
+                kind.name()
+            ),
+        )
+    })?;
+    Ok(Association {
+        kind,
+        method,
+        target,
+        foreign_key,
+    })
 }
 
 /// One callback declared as `#[model(before_save = "method")]`.
@@ -264,6 +522,7 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
     let mut options = ModelOptions {
         table: None,
         hooks: Vec::new(),
+        associations: Vec::new(),
     };
     for attribute in &input.attrs {
         if !attribute.path().is_ident("model") {
@@ -307,10 +566,45 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
                         "a callback must name a method, as in `#[model(before_save = \"trim_title\")]`",
                     )),
                 }
+            } else if let Some(kind) = [
+                AssociationKind::HasMany,
+                AssociationKind::HasOne,
+                AssociationKind::BelongsTo,
+            ]
+            .into_iter()
+            .find(|kind| meta.path.is_ident(kind.name()))
+            {
+                let value = meta.value()?;
+                let literal: Lit = value.parse()?;
+                match literal {
+                    Lit::Str(text) => {
+                        let association = parse_association(kind, &text)?;
+                        if options
+                            .associations
+                            .iter()
+                            .any(|existing| existing.method == association.method)
+                        {
+                            return Err(syn::Error::new(
+                                association.method.span(),
+                                ::std::format!(
+                                    "association `{}` is declared twice",
+                                    association.method
+                                ),
+                            ));
+                        }
+                        options.associations.push(association);
+                        Ok(())
+                    }
+                    other => Err(syn::Error::new_spanned(
+                        other,
+                        "an association must be written as a string, as in \
+                         `has_many = \"comments:Comment:post_id\"`",
+                    )),
+                }
             } else {
                 Err(meta.error(
-                    "unsupported `#[model]` option; understood: `table = \"...\"` and the eight \
-                     callbacks, as in `before_save = \"trim_title\"`",
+                    "unsupported `#[model]` option; understood: `table = \"...\"`, the eight \
+                     callbacks, and `has_many`, `has_one` or `belongs_to` associations",
                 ))
             }
         })?;

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use flate2::write::GzEncoder;
@@ -32,6 +32,25 @@ use crate::time::{days_from_civil, month_number, unix_seconds, UtcTime};
 /// assert_eq!(iron::server::MAX_BODY_BYTES, 8 * 1024 * 1024);
 /// ```
 pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
+
+/// The largest body buffer reserved up front from `Content-Length`.
+///
+/// A client can declare the full body cap and send nothing, so reserving the
+/// declared length would let one idle connection hold 8 MiB. Small bodies
+/// still get one exact allocation; larger ones grow as chunks arrive.
+const MAX_BODY_PREALLOC: usize = 16 * 1024;
+
+/// An empty in-process body that has not become an axum stream.
+///
+/// `Application::call` uses this only for an empty body: a mounted axum router
+/// still needs a non-empty body to arrive through the real stream. The
+/// extension saves the empty body's stream setup and read-back.
+#[derive(Clone)]
+pub(crate) struct InProcessBody(pub Vec<u8>);
+
+fn body_prealloc(announced: usize, limit: usize) -> usize {
+    announced.min(limit).min(MAX_BODY_PREALLOC)
+}
 
 /// Convert an axum request into an iron request, reading the body.
 /// # Examples
@@ -96,21 +115,40 @@ pub async fn to_request_with_limit(
 ) -> Result<Request> {
     use futures_util::StreamExt as _;
 
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
+    let in_process = parts.extensions.remove::<InProcessBody>();
 
-    let mut bytes = Vec::new();
-    let mut chunks = body.into_data_stream();
-    while let Some(chunk) = chunks.next().await {
-        let chunk = chunk.map_err(|error| {
-            Error::bad_request(format!("could not read the request body: {error}"))
-        })?;
-        if bytes.len().saturating_add(chunk.len()) > limit {
+    // A Content-Length header lets a small body start at its final size
+    // instead of growing through several reallocations. The reservation is
+    // capped: declaring the 8 MiB maximum and sending nothing must not hold
+    // an 8 MiB buffer per connection. Larger bodies grow as chunks arrive.
+    let announced = parts
+        .headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    let bytes = if let Some(body) = in_process {
+        if body.0.len() > limit {
             return Err(Error::payload_too_large("request body is too large"));
         }
-        bytes.extend_from_slice(&chunk);
-    }
+        body.0
+    } else {
+        let mut bytes = Vec::with_capacity(body_prealloc(announced, limit));
+        let mut chunks = body.into_data_stream();
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk.map_err(|error| {
+                Error::bad_request(format!("could not read the request body: {error}"))
+            })?;
+            if bytes.len().saturating_add(chunk.len()) > limit {
+                return Err(Error::payload_too_large("request body is too large"));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        bytes
+    };
 
-    let mut headers = HeaderMap::new();
+    let mut headers = HeaderMap::with_capacity(parts.headers.len());
     for (name, value) in parts.headers.iter() {
         if let Ok(value) = value.to_str() {
             headers.append(name.as_str(), value);
@@ -123,7 +161,7 @@ pub async fn to_request_with_limit(
         path: crate::http::normalize_path(parts.uri.path()),
         query_string: parts.uri.query().unwrap_or("").to_string(),
         headers,
-        body: bytes.to_vec(),
+        body: bytes,
         path_params: {
             let mut params: Vec<(String, String)> = path_params
                 .iter()
@@ -235,7 +273,9 @@ pub fn serve_public(public: &Path, path: &str) -> Option<Response> {
 /// representation, so it is the same for both encodings and a cache still
 /// revalidates; every answer that could be compressed carries
 /// `vary: accept-encoding`, and a `304` carries no `content-encoding`
-/// because it has no representation to describe.
+/// because it has no representation to describe. A full compressed body is
+/// memoised by canonical path, strong ETag and coding in a bounded process
+/// cache; a range response is not, because its bytes differ from the file's.
 ///
 /// ## Ranges
 ///
@@ -273,25 +313,16 @@ pub fn serve_public_with(
     request_headers: &HeaderMap,
     path: &str,
 ) -> Option<Response> {
-    if !public.is_dir() {
-        return None;
-    }
+    // The cached canonical root proves the directory once; a missing or
+    // replaced public directory fails there, so do not stat it per request.
     let relative = path.trim_start_matches('/');
     if relative.is_empty() || relative.contains("..") || relative.contains('\0') {
         return None;
     }
 
     let candidate = public.join(relative);
-    let canonical = candidate.canonicalize().ok()?;
-    let root = public.canonicalize().ok()?;
-    if !canonical.starts_with(&root) || !canonical.is_file() {
-        return None;
-    }
-    let bytes = std::fs::read(&canonical).ok()?;
-    let modified = std::fs::metadata(&canonical)
-        .ok()
-        .and_then(|metadata| metadata.modified().ok());
-    let etag = etag_for(&bytes);
+    let root = canonical_public_root(public)?;
+    let (canonical, bytes, etag, modified) = cached_static_file(&root, &candidate)?;
 
     let validators = |mut response: Response| {
         response = response
@@ -335,24 +366,33 @@ pub fn serve_public_with(
         return Some(response);
     }
 
+    let byte_len = bytes.len();
     let (status, payload) = match requested {
-        RangeRequest::Valid { start, end } => (Status::PARTIAL_CONTENT, &bytes[start..=end]),
-        _ => (Status::OK, &bytes[..]),
+        RangeRequest::Valid { start, end } => {
+            (Status::PARTIAL_CONTENT, bytes[start..=end].to_vec())
+        }
+        // The cache shares its bytes between requests, so a full response
+        // copies them once here; a 304 copies nothing.
+        _ => (Status::OK, bytes.as_ref().clone()),
     };
 
-    let mut response = Response::bytes(payload.to_vec()).with_status(status);
+    let mut response = Response::bytes(payload).with_status(status);
     response = response.with_header("content-type", content_type);
     if let RangeRequest::Valid { start, end } = requested {
-        response = response.with_header(
-            "content-range",
-            format!("bytes {start}-{end}/{}", bytes.len()),
-        );
+        response = response.with_header("content-range", format!("bytes {start}-{end}/{byte_len}"));
     }
     response = validators(response);
 
     if !response.body.is_empty() && response.body.len() >= MIN_COMPRESS_BYTES {
         if let Some(encoding) = negotiate_encoding(request_headers) {
-            if let Some(compressed) = compress(&response.body, encoding) {
+            // Only a full body may use the content cache. A range response is
+            // a different representation, even though its ETag is the file's.
+            let compressed = if requested == RangeRequest::None {
+                compress_cached(&canonical, &etag, encoding, &response.body)
+            } else {
+                compress(&response.body, encoding)
+            };
+            if let Some(compressed) = compressed {
                 if compressed.len() < response.body.len() {
                     response.body = compressed;
                     response
@@ -377,7 +417,7 @@ pub fn serve_public_with(
 const MIN_COMPRESS_BYTES: usize = 256;
 
 /// The content codings a static response can negotiate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Encoding {
     Brotli,
     Gzip,
@@ -435,6 +475,69 @@ fn negotiate_encoding(headers: &HeaderMap) -> Option<Encoding> {
 }
 
 /// Compress `bytes`, or `None` if the encoder failed.
+/// Compress a static body, reusing a memoised variant for the same bytes.
+///
+/// Browsers send `Accept-Encoding` on every asset. Recompressing a logo or a
+/// stylesheet for each request spends more CPU than reading it. The key is the
+/// canonical path, the strong ETag and the coding, so a changed file gets a new
+/// entry; the cache is bounded and never grows without limit.
+fn compress_cached(path: &Path, etag: &str, encoding: Encoding, bytes: &[u8]) -> Option<Vec<u8>> {
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    const MAX_ENTRIES: usize = 64;
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+
+    type Key = (PathBuf, String, Encoding);
+    struct Cache {
+        entries: HashMap<Key, Arc<Vec<u8>>>,
+        order: VecDeque<Key>,
+        bytes: usize,
+    }
+
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(Cache {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+        })
+    });
+    let key: Key = (path.to_path_buf(), etag.to_string(), encoding);
+    if let Some(cached) = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entries
+        .get(&key)
+        .cloned()
+    {
+        return Some(cached.as_ref().clone());
+    }
+
+    let compressed = compress(bytes, encoding)?;
+    if compressed.len() < bytes.len() && compressed.len() <= MAX_BYTES {
+        let mut guard = cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !guard.entries.contains_key(&key) {
+            while guard.entries.len() >= MAX_ENTRIES || guard.bytes + compressed.len() > MAX_BYTES {
+                let Some(oldest) = guard.order.pop_front() else {
+                    break;
+                };
+                if let Some(old) = guard.entries.remove(&oldest) {
+                    guard.bytes = guard.bytes.saturating_sub(old.len());
+                }
+            }
+            guard.bytes += compressed.len();
+            guard
+                .entries
+                .insert(key.clone(), Arc::new(compressed.clone()));
+            guard.order.push_back(key);
+        }
+    }
+    Some(compressed)
+}
+
 fn compress(bytes: &[u8], encoding: Encoding) -> Option<Vec<u8>> {
     match encoding {
         Encoding::Gzip => {
@@ -658,6 +761,179 @@ fn append_vary(headers: &mut HeaderMap, name: &str) {
     if !already {
         headers.append("vary", name);
     }
+}
+
+/// The canonical public directory, remembered for the next static request.
+///
+/// `Path::canonicalize` opens every directory in the path. The server serves
+/// one public root, so doing it twice per asset was pure overhead. The key is
+/// the configured path; each cached file still re-canonicalises its own
+/// candidate on every freshness refresh and checks it against this root.
+fn canonical_public_root(public: &Path) -> Option<PathBuf> {
+    use std::sync::{Mutex, OnceLock};
+
+    static ROOT: OnceLock<Mutex<Option<(PathBuf, PathBuf)>>> = OnceLock::new();
+    let cache = ROOT.get_or_init(|| Mutex::new(None));
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((key, root)) = guard.as_ref() {
+        if key == public {
+            return Some(root.clone());
+        }
+    }
+    let root = public.canonicalize().ok()?;
+    *guard = Some((public.to_path_buf(), root.clone()));
+    Some(root)
+}
+
+/// A static file held in the bounded process cache.
+///
+/// The key is the candidate path, and the entry also stores the canonical
+/// path that passed the containment check. A fresh hit returns cached bytes
+/// without touching the file system. A stale hit canonicalises the candidate
+/// again before it opens anything, so a file replaced by a symlink outside
+/// `public/` is refused instead of being served from the old path.
+struct CachedStatic {
+    canonical: PathBuf,
+    modified: SystemTime,
+    len: u64,
+    checked: std::time::Instant,
+    etag: String,
+    bytes: std::sync::Arc<Vec<u8>>,
+}
+
+/// Read a static file through a bounded cache keyed by candidate path,
+/// modification time and length.
+///
+/// A hit costs a refcount bump instead of reading, hashing and allocating the
+/// whole file. The cache rechecks the path and the file at most once per 500
+/// ms, so an edit or a symlink swap appears within half a second. Within that
+/// window it can serve the old inside bytes, never bytes from outside the
+/// public root. Files larger than 2 MiB are not cached; the whole cache is
+/// capped at 16 MiB and 64 entries.
+type StaticFile = (PathBuf, std::sync::Arc<Vec<u8>>, String, Option<SystemTime>);
+
+fn cached_static_file(root: &Path, candidate: &Path) -> Option<StaticFile> {
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    const MAX_ENTRIES: usize = 64;
+    const MAX_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+    const RECHECK_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
+    struct Cache {
+        entries: HashMap<PathBuf, CachedStatic>,
+        order: VecDeque<PathBuf>,
+        bytes: usize,
+    }
+
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(Cache {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+        })
+    });
+
+    let now = std::time::Instant::now();
+    {
+        let guard = cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = guard.entries.get(candidate) {
+            if now.duration_since(entry.checked) < RECHECK_AFTER
+                && entry.canonical.starts_with(root)
+            {
+                return Some((
+                    entry.canonical.clone(),
+                    entry.bytes.clone(),
+                    entry.etag.clone(),
+                    Some(entry.modified),
+                ));
+            }
+        }
+    }
+
+    // The cached path may now point somewhere else. Resolve the candidate
+    // again and check containment before any open or read.
+    let canonical = candidate.canonicalize().ok()?;
+    if !canonical.starts_with(root) || !canonical.is_file() {
+        return None;
+    }
+    let metadata = std::fs::metadata(&canonical).ok()?;
+    let len = metadata.len();
+    let modified = metadata.modified().ok();
+    if let Some(modified) = modified {
+        let mut guard = cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = guard.entries.get_mut(candidate) {
+            if entry.canonical == canonical && entry.modified == modified && entry.len == len {
+                entry.checked = now;
+                return Some((
+                    canonical,
+                    entry.bytes.clone(),
+                    entry.etag.clone(),
+                    Some(modified),
+                ));
+            }
+        }
+    }
+
+    let (bytes, modified) = read_static_file(&canonical)?;
+    let etag = etag_for(&bytes);
+    let bytes = Arc::new(bytes);
+
+    if let Some(modified) = modified {
+        let len = bytes.len() as u64;
+        if len > 0 && len <= MAX_FILE_BYTES && bytes.len() <= MAX_BYTES {
+            let mut guard = cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(old) = guard.entries.remove(candidate) {
+                guard.bytes = guard.bytes.saturating_sub(old.bytes.len());
+                guard.order.retain(|item| item != candidate);
+            }
+            while guard.entries.len() >= MAX_ENTRIES || guard.bytes + bytes.len() > MAX_BYTES {
+                let Some(oldest) = guard.order.pop_front() else {
+                    break;
+                };
+                if let Some(old) = guard.entries.remove(&oldest) {
+                    guard.bytes = guard.bytes.saturating_sub(old.bytes.len());
+                }
+            }
+            guard.bytes += bytes.len();
+            guard.entries.insert(
+                candidate.to_path_buf(),
+                CachedStatic {
+                    canonical: canonical.clone(),
+                    modified,
+                    len,
+                    checked: now,
+                    etag: etag.clone(),
+                    bytes: bytes.clone(),
+                },
+            );
+            guard.order.push_back(candidate.to_path_buf());
+        }
+    }
+
+    Some((canonical, bytes, etag, modified))
+}
+
+/// Read a static file and its modification time with one open.
+fn read_static_file(path: &Path) -> Option<(Vec<u8>, Option<SystemTime>)> {
+    use std::io::Read;
+
+    let mut file = std::fs::File::open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    let modified = metadata.modified().ok();
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.read_to_end(&mut bytes).ok()?;
+    Some((bytes, modified))
 }
 
 /// A strong `ETag` for a file: its length and an FNV-1a hash of its bytes.
@@ -1028,6 +1304,16 @@ mod tests {
     }
 
     #[test]
+    fn body_preallocation_is_bounded_by_a_small_constant() {
+        assert_eq!(body_prealloc(1024, MAX_BODY_BYTES), 1024);
+        assert_eq!(
+            body_prealloc(MAX_BODY_BYTES, MAX_BODY_BYTES),
+            MAX_BODY_PREALLOC
+        );
+        assert_eq!(body_prealloc(MAX_BODY_BYTES, 5), 5);
+    }
+
+    #[test]
     fn error_pages_hide_details_in_production() {
         let error = Error::internal("database exploded");
         let public = error_response(&error, Format::Html, false);
@@ -1125,6 +1411,62 @@ mod tests {
         assert!(serve_public(&root, "/../Cargo.toml").is_none());
         assert!(serve_public(&root, "/missing.css").is_none());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn static_cache_reuses_bytes_and_refreshes_a_changed_file() {
+        let root =
+            std::env::temp_dir().join(format!("iron-cache-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("app.css"), "body{}").unwrap();
+
+        let first = serve_public(&root, "/app.css").unwrap();
+        let second = serve_public(&root, "/app.css").unwrap();
+        assert_eq!(first.body_string(), "body{}");
+        assert_eq!(second.body_string(), "body{}");
+
+        // The freshness window is half a second; after it, a change in length
+        // always misses, even on a file system with coarse timestamps.
+        std::thread::sleep(std::time::Duration::from_millis(550));
+        std::fs::write(root.join("app.css"), "body{color:red}").unwrap();
+        let changed = serve_public(&root, "/app.css").unwrap();
+        assert_eq!(changed.body_string(), "body{color:red}");
+        assert_ne!(first.headers.get("etag"), changed.headers.get("etag"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_swap_cannot_serve_outside_public() {
+        use std::os::unix::fs::symlink;
+
+        let root = public_root();
+        std::fs::write(root.join("app.css"), "inside").unwrap();
+        let outside = std::env::temp_dir().join(format!(
+            "iron-outside-{}.txt",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::write(&outside, "secret").unwrap();
+
+        let inside = serve_public(&root, "/app.css").unwrap();
+        assert_eq!(inside.body_string(), "inside");
+
+        // Let the byte cache expire, then replace the file with a link outside
+        // the root. The refresh must canonicalise the candidate again and
+        // refuse it; serving the old inside bytes would be stale but safe,
+        // serving the outside file would break the containment promise.
+        std::thread::sleep(std::time::Duration::from_millis(550));
+        std::fs::remove_file(root.join("app.css")).unwrap();
+        symlink(&outside, root.join("app.css")).unwrap();
+
+        let swapped = serve_public(&root, "/app.css");
+        assert!(
+            swapped.is_none(),
+            "a symlink outside public/ must not be served"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_file(outside);
     }
 
     #[test]
@@ -1404,8 +1746,11 @@ mod tests {
         assert_eq!(response.body_string(), "body{}");
 
         let body = write_large(&root);
+        // Use a second path: the first file is inside the 500 ms freshness
+        // window, and this test is about the encoding, not invalidation.
+        std::fs::rename(root.join("app.css"), root.join("large.css")).unwrap();
         let headers = accepting("deflate");
-        let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();
+        let response = serve_public_with(&root, Method::Get, &headers, "/large.css").unwrap();
         assert!(response.headers.get("content-encoding").is_none());
         assert_eq!(response.body_string(), body);
         let _ = std::fs::remove_dir_all(root);
@@ -1665,6 +2010,12 @@ mod tests {
     fn a_compressed_range_decodes_to_the_same_slice() {
         let root = public_root();
         let body = write_large(&root);
+        // Prime the full-body compression cache first. A range keeps the
+        // file's ETag but is a different representation, so it must not get
+        // the cached full body back.
+        let full = serve_public_with(&root, Method::Get, &accepting("gzip"), "/app.css").unwrap();
+        assert_eq!(decoding("gzip", &full.body), body.as_bytes());
+
         let mut headers = accepting("gzip");
         headers.insert("range", "bytes=0-499");
         let response = serve_public_with(&root, Method::Get, &headers, "/app.css").unwrap();

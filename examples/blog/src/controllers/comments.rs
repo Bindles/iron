@@ -6,10 +6,8 @@ pub struct CommentsController {
     ctx: Context,
 }
 
-#[async_trait]
-impl Controller for CommentsController {
-    iron::controller_context!();
-
+#[iron::controller]
+impl CommentsController {
     /// Comments are shown on the post page, so the collection route sends
     /// visitors there rather than duplicating the view.
     async fn index(&mut self) -> Result<Response> {
@@ -19,7 +17,7 @@ impl Controller for CommentsController {
 
     async fn create(&mut self) -> Result<Response> {
         let post_id = self.ctx.params.i64("post_id")?;
-        let fields = self.ctx.permit("comment", &["author", "body"])?;
+        let fields = strong_params!(self.ctx, comment: author, body);
 
         let mut comment = Comment {
             id: None,

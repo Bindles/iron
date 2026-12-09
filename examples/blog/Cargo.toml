@@ -7,6 +7,7 @@ description = "Demo application for iron: a blog with posts, comments, flash and
 
 [dependencies]
 iron = { path = "../../crates/iron" }
+iron-pagination = { path = "../../crates/iron-pagination" }
 iron-storage = { path = "../../crates/iron-storage" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

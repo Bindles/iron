@@ -1,4 +1,5 @@
 use iron::prelude::*;
+use iron_pagination::{Page, Paginator};
 use iron_storage::{attachments, Blob, DiskService, Service};
 
 use crate::models::{Comment, Post};
@@ -21,10 +22,8 @@ pub struct PostsController {
     ctx: Context,
 }
 
-#[async_trait]
-impl Controller for PostsController {
-    iron::controller_context!();
-
+#[iron::controller]
+impl PostsController {
     /// `before_action :set_post, only: [:show, :edit, :update, :destroy]`
     fn filters(&self) -> Vec<Filter> {
         vec![Filter::new("set_post").only(&["show", "edit", "update", "destroy"])]
@@ -51,12 +50,16 @@ impl Controller for PostsController {
     }
 
     async fn index(&mut self) -> Result<Response> {
-        let posts = Post::query(self.ctx.db())
-            .order_desc("created_at")
-            .all()
-            .await?;
-        self.ctx.assign_json("posts", &posts)?;
-        self.ctx.assign("post_count", json!(posts.len()));
+        let page = Page::from_params(&self.ctx.params);
+        let posts =
+            Paginator::load(Post::query(self.ctx.db()).order_desc("created_at"), page).await?;
+        let per_page = posts.per_page();
+        self.ctx.assign_json("posts", posts.items())?;
+        self.ctx.assign("post_count", json!(posts.total()));
+        self.ctx.assign(
+            "pagination",
+            json!(posts.render(|page| format!("/posts?page={page}&per={per_page}"))),
+        );
         self.ctx.render()
     }
 
@@ -95,15 +98,12 @@ impl Controller for PostsController {
     }
 
     async fn create(&mut self) -> Result<Response> {
-        let fields = self.ctx.permit(
-            "post",
-            &["title", "body", "published", "comments_attributes"],
-        )?;
+        let fields = strong_params!(self.ctx, post: title, body, published, comments_attributes);
         // The demo's nested boundary: a comment row may name only the keys a
         // comment owns, in the index order the form sent. Rails' nested strong
         // parameters say the same thing; without this, a client could set
         // `created_at` or any future column.
-        let children = fields.nested_rows("comments_attributes", &["id", "author", "body"]);
+        let children = nested_params!(fields, comments_attributes: id, author, body);
         let mut post = Post {
             title: fields.string("title").trim().to_string(),
             body: fields.string("body").trim().to_string(),
@@ -170,11 +170,8 @@ impl Controller for PostsController {
 
     async fn update(&mut self) -> Result<Response> {
         let id = self.ctx.id()?;
-        let fields = self.ctx.permit(
-            "post",
-            &["title", "body", "published", "comments_attributes"],
-        )?;
-        let children = fields.nested_rows("comments_attributes", &["id", "author", "body"]);
+        let fields = strong_params!(self.ctx, post: title, body, published, comments_attributes);
+        let children = nested_params!(fields, comments_attributes: id, author, body);
 
         let mut post = Post::find(self.ctx.db(), id).await?;
         post.title = fields.string("title").trim().to_string();

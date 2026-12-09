@@ -264,11 +264,12 @@ generics and derives. We use them instead of emulating Ruby.
 
 | Rails | iron | Why |
 |---|---|---|
-| `class PostsController < ApplicationController` | `impl Controller for PostsController` | one trait, checked methods |
+| `class PostsController < ApplicationController` | `#[iron::controller] impl PostsController` | one trait, checked methods |
 | `resources :posts` | `resources::<PostsController>("posts")` | the route knows its handler type |
-| `has_many :comments` | `db.has_many::<Comment>("post_id", id)` | the target type is an argument |
+| `has_many :comments` / `post.comments` | `#[model(has_many = "comments:Comment:post_id")]`; `ar!(post.comments)` | the target type is in the declaration |
 | `validates :title, presence: true` | `Validation::new().presence("title", &post.title)` | validations are plain code |
 | `before_action :set_post` | `fn filters()` + `run_filter` | no implicit method lookup |
+| `Post.find_by(id: 1)` | `ar!(Post.find_by(id: 1))` or `find_by!(Post, id: 1)` | Ruby-looking tokens expand to the same query builder |
 
 **Why a generic argument and not a string.** A string can be renamed in one
 place and not the other; a generic argument cannot. `resources::<C>` does not
@@ -284,13 +285,22 @@ code. It also means the route table is built through generic functions, which
 adds monomorphised code and compile time; the alternative is runtime lookup,
 which is the thing the project exists to avoid.
 
+The Rails-style call surface is the one exception, and it is a syntax layer,
+not a second ORM. `ar!` accepts the token stream `Post.find_by(id: 1)` and
+`find_by!` accepts Rust's named-attribute spelling; both reach the same
+`QueryBuilder`. A controller gets its database from the dispatch scope. Models
+still use the explicit `Model` and `QueryBuilder` methods underneath.
+
+
 **The rule.** When Ruby's dynamism is the feature, port the *shape* (a filter
 list, a callback order) and not the mechanism. If the type system cannot
 express the shape, the shape must be one a reader can see: a list, a `match`,
 an explicit call.
 
 **Falsifier.** A feature that claims to use the type system but resolves its
-important decision from a string, a filename or a registry at runtime.
+important decision from a string, a filename or a registry at runtime. The one
+named exception is the Rails-style call surface: its field names are tokens
+checked against `COLUMNS` before the query runs, not a runtime method lookup.
 
 ---
 
@@ -316,6 +326,11 @@ there is always an alternative, the obvious thing is no longer obvious.
 through `resources_only`; a custom storage engine means implementing the
 `Adapter` contract rather than monkey-patching the ORM; a session store with a
 different backend is not a configuration option. Those are deliberate.
+
+**The Rails-style layer is sugar, not a mechanism.** `ar!`, `find_by!` and
+`where_!` expand to the same `Model` and `QueryBuilder` calls; there is no
+second query engine and no second database path. The seam is those methods,
+and both spellings run the same code and tests.
 
 **The rule.** A new mechanism must replace an existing one, not sit beside it.
 If both must exist, the seam between them is the deliverable, and the seam
@@ -365,7 +380,7 @@ source or by hitting it in production.
 
 Tests are evidence, not decoration. A test that cannot fail is not a test.
 
-**In the code.** 810 tests across the framework, the derive, the CLI, the demo
+**In the code.** 883 tests across the framework, the derive, the CLI, the demo
 and the prover. The adapter contract is tested by running the *same* operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog's end-to-end tests drive the real pipeline — routing, params, CSRF,
@@ -406,9 +421,9 @@ refused.
 **Why default and not opt-in.** A secure default protects the application that
 does not read the documentation. An insecure default protects only the
 developer who remembered to turn it on. The framework cannot make an
-application secure — authentication, authorisation, TLS, rate limiting and a
-threat model are the application's job — but it can avoid handing out an
-insecure baseline.
+application secure — authorisation, TLS, edge rate limiting and a threat model
+are the application's job — but it can avoid handing out an insecure baseline,
+and `iron::auth` now supplies the authentication half.
 
 **What it costs.** Some templates need `raw`, and the syntax makes that
 visible. Some development setups need `wipe_csrf` or a relaxed cookie, and the
@@ -625,9 +640,9 @@ changes.
 | P5 | **The listed defaults are the safe ones.** CSRF is on for state-changing requests; output is escaped unless `<%-`; SQL values are bound; session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production; static paths that escape `public/` are refused. | `verify_csrf` with a constant-time comparison; the template engine's escape path; the SQL `bind` path; `SessionStore::cookie_header`; `serve_public_with`'s canonical check. | `raw` is a visible opt-out; tests need `without_csrf`; some deployments need a relaxed cookie; the defaults constrain convenience. | A default in that list is unsafe, or an escape hatch silently disables one. |
 | P6 | **Storage is behind one `Adapter` contract.** The framework does not branch on which adapter is loaded. | `Adapter` is the only storage seam; the same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL and compares answers; `Database` holds an adapter, not a concrete backend. | The contract is the intersection of the adapters' capabilities; there is no backend-only feature and no adapter-specific shortcut above the seam. | Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core. |
 | P7 | **A limitation is named where it is caused.** | The README's "Not implemented"; module docs next to snapshot transactions, file writes, SQLite strictness, `has_one`, and the template subset; `PORTING.md` for the remaining work. | The project looks less finished; every new edge adds documentation work to the same change. | A user can discover a limitation only in production or by reading the source. |
-| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 810 tests and 1,074 doc examples across the workspace; the five-adapter contract tests; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
+| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 883 tests and 1,170 doc examples across the workspace; the five-adapter contract tests; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
 | P9 | **Transactions are snapshots, not MVCC.** They copy the database before the work, restore it on error, serialise writers, and nest as savepoints. | `Database::transaction`, `snapshot` and `restore`; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback. | O(database size) per transaction, an exclusive write lock, and a reader can observe a restore. | The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction. |
-| P10 | **No performance claim without a measurement.** A dependency-free suite measures five hot-path workloads and prints machine-dependent numbers; the README quotes them as measurements, not as a comparison, and the site makes no speed claim. | `crates/iron/benches/request.rs`; the README's measured numbers; the site's "Benchmarks" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure. |
+| P10 | **No performance claim without a measurement.** A dependency-free suite measures more than twenty hot-path workloads and prints machine-dependent numbers; a socket target measures the same routes in process and over a real keep-alive loopback socket; both include a bare-axum baseline on the same runtime, and the README quotes the results as measurements, not as a ranking. | `crates/iron/benches/request.rs`, `crates/iron/benches/socket.rs`; the README's measured numbers; the site's "Performance ranking" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure, or turns a one-machine baseline into a "fastest" claim. |
 
 ### What is not promised
 
@@ -649,7 +664,7 @@ sentence in the README that implies it exists.
 | **Encrypted or signed session payloads** | The server-side store holds data; the cookie is an opaque random ID. The ID is a bearer token. | Encryption at rest, a key-management story and a threat model. |
 | **A security audit** | No security audit exists. | An audit, published findings and fixes. |
 | **Stable 1.0 API** | The version is 0.1.0. | A compatibility policy and a 1.0 release. |
-| **Performance parity or superiority** | No benchmark exists. | A reproducible benchmark and a published result. |
+| **Performance parity or superiority** | Benchmark suites exist, but no same-conditions cross-framework comparison or published result does. | A reproducible cross-framework benchmark and a published result. |
 | **A maintained ecosystem** | One maintainer, one template engine, no plugin API. | A governance story and more than one implementer. |
 
 ### The cost ledger
@@ -744,9 +759,12 @@ A "no" is a feature. It keeps the surface small enough to document.
 ## The performance model
 
 This section exists because "faster" is the easiest lie in software. It is a
-model, not a result. The benchmark suite measures five workloads on one
-machine and is not a comparison, so the project makes no
-speed claim, and nothing in this section should be quoted as one.
+model, not a result. The benchmark suite measures more than twenty workloads on
+one machine and includes a bare-axum baseline on the same runtime. A second
+target runs the same routes through `axum::serve` on a loopback socket and
+prints the in-process and socket columns together. That is a baseline, not a
+ranking: the project makes no "fastest" claim, and nothing in this section
+should be quoted as one.
 
 The model has three rules:
 
@@ -779,11 +797,11 @@ map of where the work goes:
 | `T_route` | axum matches the method and path; the route's `Endpoint` is cloned; path parameters are extracted. | Number of routes (match), length of controller/action strings (clone), number of path parameters. | Store an `Arc<Route>` or `Arc<str>` in the endpoint; the clone becomes a refcount bump. O(1) with a constant factor; no asymptotic change. |
 | `T_build` | The full body is read into a `Vec`, headers are copied, the path is normalised, the query string is copied. | Request body size and header count. | Stream the body, or skip it for methods whose action cannot read it. O(body) → O(buffer), but changes the action contract and error timing. |
 | `T_params` | Query, form and JSON parameters are parsed eagerly into a `BTreeMap`; path parameters are inserted over them. | Parameter bytes, number of parameters, nesting depth. | Lazy parsing, or a borrowed param view. O(bytes) → O(accessed), but errors move from one edge to the action and the API changes. |
-| `T_session` | The cookie is read; the session entry is locked; its data and pending flash are cloned into the request. At commit, they are cloned back and the map is locked again. | Session data size, number of concurrent requests, lock contention. | Copy-on-write session data, sharded locks, or in-place mutation with a well-defined commit. O(session) → O(changes); more complexity and a concurrency contract. |
+| `T_session` | The cookie is read; the session entry is locked; its data and pending flash are cloned into the request. At commit, a changed session writes its data and flash back; a clean one only refreshes `last_seen`. | Session data size, number of concurrent requests, lock contention. | Copy-on-write session data, sharded locks, or in-place mutation with a well-defined commit. O(session) → O(changes); more complexity and a concurrency contract. |
 | `T_dispatch` | One boxed future is created through `async_trait`; the handler is called through `Arc<dyn Fn>`; CSRF is checked; filters are collected and matched by name. | Number of filters, number of parameters in CSRF lookup. | Static dispatch would remove the box and the indirect call, but the route table is type-erased; monomorphising every route would grow compile time and binary size. |
 | `T_action` | The application's code, including database and template work. | The application. | Not the framework's to optimise, except through `T_db` and `T_render`. |
-| `T_render` | The template is resolved on every render, even when cached; in production it is parsed once; rendering walks the nodes, clones the assigns map per loop and per partial scope, and appends to a `String`. | Template size, loop iterations, assigns size, output size, filesystem probes. | Cache the resolution; reuse a loop scope instead of cloning; preallocate the output. The first two are O(candidates) and O(assigns × iterations), not micro-optimisations. |
-| `T_db` | SQLite prepares a statement, reads the schema, executes, decodes rows; an update runs a schema read, the `UPDATE`, then a second `SELECT` (which reads the schema again). | Rows, columns, schema size, statement preparation. | Cache the schema and prepared statements; use `RETURNING` to avoid the second read on update; compute aggregates in SQL. O(rows) → O(1) for aggregates; O(schema) → O(1) with a cache. |
+| `T_render` | An eager engine serves a requested name from an alias cache and a resolved file from the parsed-template cache; development resolves and re-reads every render. Rendering walks the nodes, clones the assigns map per loop and per partial scope, and appends to a `String`. | Template size, loop iterations, assigns size, output size, filesystem probes. | Cache the resolution; reuse a loop scope instead of cloning; preallocate the output. The first two are O(candidates) and O(assigns × iterations), not micro-optimisations. |
+| `T_db` | SQLite prepares a statement, reads the cached schema, executes, and decodes rows; an update runs the `UPDATE` then a second `SELECT` to return the row. | Rows, columns, schema size, statement preparation. | Cache the schema, fixed SQL and prepared statements (done); use `RETURNING` to avoid the second read on update; compute aggregates in SQL. O(rows) → O(1) for aggregates; O(schema) → O(1) with a cache. |
 | `T_response` | Headers and body are built; the session is committed; the response is converted. | Output size, session size. | Avoid copying the body where the types allow; stream the body. Changes the response API. |
 | `T_log` | The request is logged with formatted strings; the test logger is disabled. | Log level, request metadata. | Check the level before formatting. Small, and only if measured. |
 
@@ -812,21 +830,20 @@ a template loop is the wrong order.
 
 **What happens.** `build_router` runs once per application. It builds an
 `Arc<RouteTable>` and, for each route, captures an `Endpoint` containing the
-handler, the table and a cloned `Route`. The axum closure clones the state and
-the endpoint for each request. `handle_request` then destructures the endpoint
-and clones the controller and action strings again.
+handler, the table and an `Arc<Route>`. The axum closure clones the state and
+the endpoint for each request; that route clone is now a refcount bump.
+`handle_request` still clones the controller and action strings into `Action`.
 
-**Theoretical improvement.** Store the route behind an `Arc` (or store
-`Arc<str>` for the controller and action) so the per-request clone is a
-refcount bump. The expected saving is O(length of the route strings), which is
-a small constant. It does not change the asymptotic cost.
+**What is implemented.** The route itself is behind an `Arc`, so the old
+per-request copy of its pattern, defaults and constraints is gone.
 
-**Cost and risk.** One more allocation per route at boot, an indirection on
-every access, and a slightly more complicated ownership story. If a benchmark
-shows the clone is noise, do not do it.
+**Theoretical improvement.** Store `Arc<str>` for the controller and action
+so `Action` also stops copying two small strings. The expected saving is a
+small constant, not an asymptotic change.
 
-**Falsifier.** A request-floor benchmark shows the clone is below the
-measurement noise; then the optimisation is not worth the indirection.
+**Cost and risk.** One more allocation per route at boot and an indirection on
+every access. The two remaining strings are small; do not add an indirection
+for them unless a benchmark shows it.
 
 #### Request body and parameters
 
@@ -835,6 +852,12 @@ refuses bodies over 8 MiB. It copies the headers, normalises the path, copies
 the query string, and sorts the path parameters. `Params::from_request`
 parses the query and the body eagerly, so every parameter is parsed even when
 the action reads one.
+
+**What is implemented.** Percent and `+` decoding now happens in one pass into
+a byte buffer, nested keys borrow their slices instead of building a
+`Vec<String>`, and a JSON body is converted into params by taking ownership of
+its keys and values instead of cloning them. The request format is read from
+the axum headers once, without building a probe request.
 
 **Theoretical improvement.** For an action that does not read the body, skip
 the body or expose a streaming body. For parameters, parse lazily on access.
@@ -854,9 +877,10 @@ optimise.
 
 **What happens.** `SessionStore::load` reads the cookie, locks the store,
 clones the stored data and pending flash into a `Session`. `commit` locks the
-store again, clones the session's data and pending flash into an `Entry`, and
-writes it. The store is a `BTreeMap` under a `Mutex`; the commit performs
-opportunistic garbage collection only when the map exceeds 10,000 entries.
+store again; a session this request changed writes its data and pending flash
+into an `Entry`, while a clean one only refreshes `last_seen`. The store is a
+`HashMap` under a `Mutex`; the commit performs opportunistic garbage collection
+only when the map exceeds 10,000 entries.
 
 **Theoretical improvement.** Copy-on-write session data, a sharded map, or
 in-place mutation with a commit barrier. The first two reduce lock contention
@@ -894,49 +918,53 @@ dispatch is not worth the compile-time cost.
 
 #### Templates
 
-**What happens.** `ViewEngine::load` calls `find_template` on every render,
-even when the parsed template is cached. `find_template` probes candidate
-files with `Path::is_file()`; a partial render may probe several candidates.
-In production (`eager`), the parsed `Template` is cached; in development it is
-re-read and re-parsed every request. Rendering walks the parsed nodes, clones
-the assigns map per loop iteration and per partial scope, and appends to a
-`String`.
+**What happens.** Production (`eager`) caches the parsed `Template` by resolved
+file name and aliases each requested name to the same `Arc`; development still
+probes and re-reads so an edit appears without a restart. Rendering walks the parsed nodes, clones the
+assigns map once per loop (not once per item), reuses a helper block's scope
+across yields, and preallocates the output from the source length. Strings are
+escaped straight into the output instead of through two temporary strings.
 
-**Theoretical improvement.** Cache the resolved template name alongside the
-parsed template; resolve once at boot in production. Reuse a loop scope
-instead of cloning the map per iteration; render partials with a parent
-pointer or a scoped overlay. Preallocate the output from the source length.
+**What remains.** A partial with locals clones the assigns once, expression
+evaluation still returns owned JSON values, and development renders still pay
+the filesystem probe by design.
 
-**Cost and risk.** A resolution cache must be invalidated when a template is
-added or renamed; in development, that invalidation is the point. A reused
-loop scope must restore the previous binding on exit and handle nested loops
-and partials; a borrow-checked scope is more complex than a clone.
+**Cost and risk.** The alias and parsed caches are cleared together; in
+development neither is used, because a new file must win without a restart.
 
 **Falsifier.** A template benchmark with realistic assigns and loop sizes
-shows that the filesystem probe or the clone is below the parse/render cost;
-then the cache is not the first place to optimise.
+shows that resolution and cloning are below the parse/render cost; then the
+cache is not the first place to optimise.
 
 #### SQLite and the ORM
 
-**What happens.** Each row operation goes through `rusqlite`. `insert` reads
-the schema (`schema_sync`), prepares an `INSERT`, executes it, and reads the
-last row id. `find` checks `table_exists`, prepares a `SELECT`, reads the
-schema, and decodes the row. `select` checks `table_exists`, prepares a
-`SELECT`, reads the schema, and decodes every row. `update` reads the schema,
-prepares and executes the `UPDATE`, then calls `find_sync`, which checks
-`table_exists`, prepares a `SELECT`, reads the schema again, and decodes the
-row. Every statement is prepared with `prepare`, not `prepare_cached`.
+**What happens.** Each row operation goes through `rusqlite`. The connection
+now keeps a table-schema memo and uses a bounded prepared-statement cache.
+`insert`, `find`, `select` and `update` read the schema from the memo instead
+of running `table_exists` plus `PRAGMA table_info` for every operation. An
+`update` still runs the `UPDATE`, then calls `find_sync` for the returned row,
+which is a second `SELECT`. File-backed work runs on tokio's blocking pool; an
+in-memory database runs its short statements inline, because the scheduling
+cost of another thread is larger than the statement.
 
-**Theoretical improvement.** Cache table schemas in the adapter and invalidate
-them on migration. Cache prepared statements. Use `UPDATE ... RETURNING *` to
-remove the second `SELECT` on update, if the minimum SQLite version allows it.
-Encode less: decode only the columns the model uses, not every column.
+**Invalidation.** `ensure_table` and `drop_table` clear the schema memo and
+flush the statement cache, because both can change a column list; an inferred
+`CREATE TABLE` does the same. For a file database, before a memo hit, the
+connection reads `PRAGMA schema_version`. DDL from another connection to the
+same file changes that number, so the next operation clears the memo and the
+statements instead of decoding a stale column list. An in-memory database is
+private to its adapter, so no other connection can change its schema and the
+version query is skipped.
 
-**Cost and risk.** A schema cache must be invalidated when a migration adds or
-removes a column; a stale cache produces the wrong types. A statement cache
-must be bounded. `RETURNING` raises the SQLite minimum version and may not be
-available on the bundled build. Decoding fewer columns changes the row type
-that an application sees.
+**Theoretical improvement.** Use `UPDATE ... RETURNING *` to remove the second
+`SELECT`, if the minimum SQLite version allows it. Encode less: decode only
+the columns the model uses, not every column.
+
+**Cost and risk.** A schema cache must be invalidated on every DDL path; a
+stale cache produces the wrong types. The version read adds one small query
+per file-backed operation; a private memory database skips it. The statement
+cache is bounded. A prepared statement for `SELECT *` must not survive a schema
+change, which is why DDL flushes it.
 
 **Falsifier.** A database benchmark with a warm connection shows that schema
 reads and statement preparation are a small fraction of the query; then the
@@ -1012,26 +1040,41 @@ sizes it is the wrong tool, and the docs already say so.
 
 #### Static files
 
-**What happens.** `serve_public_with` canonicalises the path, reads the whole
-file with `std::fs::read`, computes a weak ETag with an FNV-1a hash over every
-byte, and returns the whole body. The read and the hash run inside the async
-handler, not on the blocking pool. `HEAD` reads the file and then clears the
-body. A `304` still reads and hashes the file.
+**What happens.** The first request for a path canonicalises it, reads the
+whole file, computes a strong ETag with an FNV-1a hash over every byte, and
+returns the body. The canonical public root is remembered. A candidate path,
+its canonical target, the bytes and the ETag are cached for 500 ms after a
+containment check. A warm request pays a cache lookup and a body copy, not a
+read or a hash. The cache is capped at 64 files and 16 MiB, and files larger
+than 2 MiB are not cached. Compressed full bodies are memoised by canonical
+path, strong ETag and coding in a separate bounded process cache. At every
+refresh the candidate is canonicalised again and checked against the root, so
+a file replaced by a symlink outside `public/` is refused. Within the 500 ms
+window the cache can serve the old inside bytes. `HEAD` clears the body after
+the headers are built. A `304` can answer from the cache without reading the
+file.
 
-**Theoretical improvement.** Precompute and store the ETag and size, or use
-the file's metadata plus a cheaper validator. Stream the body instead of
-buffering it. Move the blocking read to the blocking pool, or use async file
-I/O. A `304` path can avoid reading the bytes if the validator is trusted.
+**Theoretical improvement.** Stream the body instead of buffering it. Move the
+first blocking read to the blocking pool, or use async file I/O. A metadata-only
+validator would remove the first-read hash, at the cost of missing a rewrite
+inside the filesystem's timestamp resolution.
 
 **Cost and risk.** A metadata-based ETag can miss a rewrite inside the
-filesystem's timestamp resolution; the current content hash cannot. Streaming
-changes the response type and the body's error behaviour. A precomputed ETag
-needs invalidation when the file changes. Moving the read to the blocking
-pool does not make it faster; it stops it blocking the reactor.
+filesystem's timestamp resolution; the content hash cannot. The 500 ms freshness
+window means a changed file or a retargeted symlink can be served stale for up
+to half a second. The bytes served in that window came from a path that passed
+containment, never from outside the root. A local process can still race
+between canonicalisation and opening the file; deployment permissions, not
+this cache, are the boundary there. Streaming changes the response type and
+the body's error
+behaviour. The compression cache is capped at 64 entries and 8 MiB, and only a
+full-body response uses it; a range keeps its file ETag but is a different
+representation, so it compresses without the cache. Moving the read to the
+blocking pool does not make it faster; it stops it blocking the reactor.
 
-**Falsifier.** A static benchmark shows a small file is dominated by HTTP
-overhead, not by the hash; then the content hash is fine. A large file is where
-the whole-file read and hash become the problem.
+**Falsifier.** A static benchmark shows a warm file is dominated by HTTP
+overhead, not by the cache; then the cache is fine. A large, always-changing
+file is where the whole-file read and hash become the problem.
 
 #### Logging
 
@@ -1194,12 +1237,15 @@ job.
 
 ### What the framework does not do
 
-- **No authentication or authorisation.** Sessions identify a client; they do
-  not authenticate a user. That is application code.
+- **No authorisation.** `iron::auth` supplies authentication: Argon2id
+  passwords, server-side sessions, recovery, confirmation, lockout, remember-me
+  and magic links. Authorisation — roles, policies and object ownership — is
+  still application code.
 - **No TLS.** The server binds a plain HTTP listener. A real deployment needs
   a TLS terminator or a proxy.
-- **No rate limiting, CSRF token rotation, or session fixation defence beyond
-  `regenerate`.** The application must call `regenerate` after a login.
+- **No edge-wide rate limiter.** Auth throttles password and magic-link attempts
+  per email and regenerates the session on login; a global limiter belongs in
+  the proxy or a middleware layer.
 - **No template sandbox.** Templates are trusted code. A template that renders
   user-supplied template source is remote code execution; do not do it.
 - **No encryption at rest for the session store or the JSON file.** File
@@ -1229,8 +1275,8 @@ These are decisions, not a backlog:
   preserved across a restart, and pretending otherwise would be a lie about
   the language.
 - **Performance claims without measurement.** The suite is small and
-  machine-dependent and makes no comparison, so
-  the README makes no speed claim. The model is not a result.
+  machine-dependent and makes no cross-framework ranking, so the README makes
+  no "fastest" claim. The model is not a result.
 - **Database-level constraints and MVCC.** Column types and string lengths are
   enforced on write; uniqueness and foreign keys are application-level.
   Transactions are snapshots. A real MVCC engine is an adapter project, not a

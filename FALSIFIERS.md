@@ -186,14 +186,18 @@ it did not measure.
 **Falsifier.** A README, site page, post or issue quotes a speed, throughput
 or latency claim the project did not measure.
 
-**Evidence.** `crates/iron/benches/request.rs` now measures route lookup,
-nested-params parsing, view rendering, JSON serialisation and in-process
-dispatch with a dependency-free harness (`cargo bench -p iron --bench request`).
-The README quotes the five measurements as machine-dependent, not as a
-comparison.
+**Evidence.** `crates/iron/benches/request.rs` measures route lookup,
+nested-params parsing, inline and named view rendering, JSON serialisation,
+plain and gzip static files, SQLite find, session mint and commit, and
+in-process dispatch with a dependency-free harness
+(`cargo bench -p iron --bench request`).
+`crates/iron/benches/socket.rs` measures the same routes twice, through
+`Router::oneshot` and over a real keep-alive loopback socket served by
+`axum::serve`, including a bare-axum socket baseline. The README quotes both
+sets of measurements as machine-dependent, not as a comparison.
 
 **Status.** The falsifier is the absence of an unmeasured claim, and it holds:
-the README publishes the five measured numbers as machine-dependent
+the README publishes the in-process and socket ranges as machine-dependent
 measurements, explicitly not a comparison, and no marketing page turns them
 into a speed claim. `DOCTRINE.md`'s P10 row now says the same.
 
@@ -215,5 +219,5 @@ The ledger's boundary list, checked against the tree:
 | **Encrypted or signed session payloads** | Yes. The cookie is an opaque bearer ID. |
 | **A security audit** | Yes. The rounds in [`AUDIT.md`](AUDIT.md) are code reviews by an independent agent, not a security audit. |
 | **Stable 1.0 API** | Yes. 0.1.0; the recent stages added breaking changes (see [`UPGRADING.md`](UPGRADING.md)). |
-| **Performance parity or superiority** | The boundary still holds, but its stated reason ("No benchmark exists") is stale: a benchmark suite now exists and has measured numbers, while no parity/superiority claim is made. |
+| **Performance parity or superiority** | The boundary still holds, but its stated reason ("No benchmark exists") is stale: in-process and socket suites now exist and have measured numbers, while no same-conditions cross-framework result or parity/superiority claim is made. |
 | **A maintained ecosystem** | Yes. One maintainer, one template engine, no plugin API. |

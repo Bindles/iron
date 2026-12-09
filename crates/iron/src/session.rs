@@ -17,8 +17,9 @@
 //! server's, not the cookie's `Max-Age` — this store keeps its sessions in
 //! memory, and the entry is what expires.
 
-use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Map as JsonMap, Value as Json};
 
@@ -81,11 +82,19 @@ impl SameSite {
 /// ```
 pub struct Session {
     id: String,
+    /// The same 128 bits as `id`, used as the store key. Keeping the number
+    /// beside the text means a mint does not clone the text for the map.
+    key: u128,
+    previous_ids: Vec<u128>,
     created: bool,
     destroyed: bool,
+    /// True when this request changed the data, flash or token. A clean
+    /// session only refreshes `last_seen` at commit instead of cloning and
+    /// reinserting an identical entry.
+    dirty: bool,
     data: BTreeMap<String, String>,
     flash: Flash,
-    csrf_token: String,
+    csrf: CsrfToken,
 }
 
 impl Session {
@@ -135,6 +144,12 @@ impl Session {
         self.destroyed
     }
 
+    /// Mark the session as changed, so commit persists it. Every mutator
+    /// calls this; a new one that forgets is a silent lost write.
+    fn touch(&mut self) {
+        self.dirty = true;
+    }
+
     /// The value stored under `key`, if any.
     ///
     /// # Examples
@@ -165,6 +180,7 @@ impl Session {
     /// ```
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
         self.data.insert(key.into(), value.into());
+        self.touch();
     }
 
     /// Remove `key`, returning its value.
@@ -180,7 +196,11 @@ impl Session {
     /// assert_eq!(session.remove("user_id"), Some("42".to_string()));
     /// ```
     pub fn remove(&mut self, key: &str) -> Option<String> {
-        self.data.remove(key)
+        let removed = self.data.remove(key);
+        if removed.is_some() {
+            self.touch();
+        }
+        removed
     }
 
     /// Remove every value from the session.
@@ -198,7 +218,10 @@ impl Session {
     /// assert!(!session.contains("user_id"));
     /// ```
     pub fn clear(&mut self) {
-        self.data.clear();
+        if !self.data.is_empty() {
+            self.data.clear();
+            self.touch();
+        }
     }
 
     /// Whether `key` has a value.
@@ -246,6 +269,7 @@ impl Session {
     /// assert_eq!(session.flash().get("notice"), Some("Saved"));
     /// ```
     pub fn flash_mut(&mut self) -> &mut Flash {
+        self.touch();
         &mut self.flash
     }
 
@@ -261,7 +285,7 @@ impl Session {
     /// assert!(!session.csrf_token().is_empty());
     /// ```
     pub fn csrf_token(&self) -> &str {
-        &self.csrf_token
+        self.csrf.text()
     }
 
     /// Rotate the session id and token, which is what a login should do to
@@ -279,9 +303,14 @@ impl Session {
     /// assert_ne!(session.id(), old_id);
     /// ```
     pub fn regenerate(&mut self) {
-        self.id = uuid::Uuid::new_v4().simple().to_string();
-        self.csrf_token = uuid::Uuid::new_v4().simple().to_string();
+        self.previous_ids.push(self.key);
+        let id = uuid::Uuid::new_v4();
+        self.key = key_for_uuid(&id);
+        self.id = id.simple().to_string();
+        self.csrf = CsrfToken::new();
         self.created = true;
+        self.destroyed = false;
+        self.touch();
     }
 
     /// Invalidate the session on the next commit (logout).
@@ -324,12 +353,87 @@ impl Session {
     }
 }
 
+const SESSION_SWEEP_THRESHOLD: usize = 10_000;
+const SESSION_SWEEP_SECONDS: i64 = 300;
+
+fn should_sweep(len: usize, now: i64, last_sweep: i64) -> bool {
+    len > SESSION_SWEEP_THRESHOLD && now.saturating_sub(last_sweep) >= SESSION_SWEEP_SECONDS
+}
+
+/// The 128 bits of a session id, as the store's map key.
+fn key_for_uuid(id: &uuid::Uuid) -> u128 {
+    u128::from_be_bytes(*id.as_bytes())
+}
+
+/// Parse a 32-hex session id into its map key.
+///
+/// Only an id this store could have minted can name an entry. The bytes are
+/// the key; the text is the cookie. Parsing instead of hashing the text also
+/// lets a mint keep one copy of its id. Lowercase only, because that is the
+/// only form `Uuid::simple` writes.
+fn key_for(id: &str) -> Option<u128> {
+    if id.len() != 32 {
+        return None;
+    }
+    let mut key = 0u128;
+    for byte in id.bytes() {
+        let digit = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => return None,
+        };
+        key = (key << 4) | u128::from(digit);
+    }
+    Some(key)
+}
+
+/// A CSRF token's UUID and, once a form or the verifier asks for it, the hex
+/// text. A normal anonymous request mints the UUID but does not render a
+/// form, so it does not format an unused 32-character string.
+#[derive(Debug, Clone)]
+struct CsrfToken {
+    uuid: uuid::Uuid,
+    text: OnceLock<String>,
+}
+
+impl CsrfToken {
+    fn new() -> CsrfToken {
+        CsrfToken::from_uuid(uuid::Uuid::new_v4())
+    }
+
+    fn from_uuid(uuid: uuid::Uuid) -> CsrfToken {
+        CsrfToken {
+            uuid,
+            text: OnceLock::new(),
+        }
+    }
+
+    fn uuid(&self) -> uuid::Uuid {
+        self.uuid
+    }
+
+    fn text(&self) -> &str {
+        self.text
+            .get_or_init(|| self.uuid.simple().to_string())
+            .as_str()
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Entry {
     data: BTreeMap<String, String>,
     flash: BTreeMap<String, String>,
-    csrf: String,
+    csrf: uuid::Uuid,
     last_seen: i64,
+}
+
+fn entry_for(session: &Session, now: i64) -> Entry {
+    Entry {
+        data: session.data.clone(),
+        flash: session.flash.pending().clone(),
+        csrf: session.csrf.uuid(),
+        last_seen: now,
+    }
 }
 
 /// Server-side session storage plus the cookie wiring.
@@ -348,7 +452,13 @@ pub struct SessionStore {
     max_age: i64,
     secure: bool,
     same_site: SameSite,
-    entries: Mutex<BTreeMap<String, Entry>>,
+    entries: Mutex<HashMap<u128, Entry>>,
+    /// Unix second of the last idle sweep. The sweep used to run on every
+    /// commit once the store held 10,000 sessions, so every request scanned an
+    /// ever-larger map. It now runs at most once every five minutes; a commit
+    /// pays one atomic read, not a full scan. A sweep is still O(n), but its
+    /// cost is amortised over minutes of traffic instead of seconds.
+    last_sweep: AtomicI64,
 }
 
 impl SessionStore {
@@ -367,7 +477,8 @@ impl SessionStore {
             max_age,
             secure: false,
             same_site: SameSite::Lax,
-            entries: Mutex::new(BTreeMap::new()),
+            entries: Mutex::new(HashMap::new()),
+            last_sweep: AtomicI64::new(0),
         }
     }
 
@@ -471,7 +582,7 @@ impl SessionStore {
         self.len() == 0
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Entry>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u128, Entry>> {
         // A poisoned mutex must not take the whole app down: sessions are
         // independent per request.
         self.entries
@@ -500,51 +611,61 @@ impl SessionStore {
     /// assert!(!session.csrf_token().is_empty());
     /// ```
     pub fn load(&self, request: &Request) -> Session {
-        let existing_id = request
-            .cookie(&self.cookie_name)
-            .filter(|id| is_valid_id(id));
+        let existing_id = request.cookie(&self.cookie_name);
+        let existing_key = existing_id.as_deref().and_then(key_for);
 
         let mut guard = self.lock();
-        if let Some(id) = existing_id {
-            if let Some(entry) = guard.get_mut(&id) {
+        if let (Some(id), Some(key)) = (existing_id, existing_key) {
+            if let Some(entry) = guard.get_mut(&key) {
                 let now = time::now_unix();
                 if self.max_age > 0 && now - entry.last_seen > self.max_age {
-                    guard.remove(&id);
+                    guard.remove(&key);
                 } else {
                     entry.last_seen = now;
                     let flash = Flash::from_pending(std::mem::take(&mut entry.flash));
                     return Session {
                         id,
+                        key,
+                        previous_ids: Vec::new(),
                         created: false,
                         destroyed: false,
+                        dirty: false,
                         data: entry.data.clone(),
                         flash,
-                        csrf_token: entry.csrf.clone(),
+                        csrf: CsrfToken::from_uuid(entry.csrf),
                     };
                 }
             }
         }
 
         // Unknown or missing cookie: start a fresh session. `created` tells
-        // `commit` to send the cookie.
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        let csrf = uuid::Uuid::new_v4().simple().to_string();
+        // `commit` to send the cookie. The id is formatted once for the
+        // cookie; the key is the same 128 bits, so no second string exists.
+        let id = uuid::Uuid::new_v4();
+        let key = key_for_uuid(&id);
+        let id = id.simple().to_string();
+        // The token's bytes are random now; its hex text is only built if
+        // this request renders a form or verifies one.
+        let csrf = uuid::Uuid::new_v4();
         guard.insert(
-            id.clone(),
+            key,
             Entry {
                 data: BTreeMap::new(),
                 flash: BTreeMap::new(),
-                csrf: csrf.clone(),
+                csrf,
                 last_seen: time::now_unix(),
             },
         );
         Session {
             id,
+            key,
+            previous_ids: Vec::new(),
             created: true,
             destroyed: false,
+            dirty: false,
             data: BTreeMap::new(),
             flash: Flash::new(),
-            csrf_token: csrf,
+            csrf: CsrfToken::from_uuid(csrf),
         }
     }
 
@@ -564,21 +685,34 @@ impl SessionStore {
     pub fn commit(&self, session: &mut Session, response: &mut Response) {
         let mut guard = self.lock();
 
+        for key in std::mem::take(&mut session.previous_ids) {
+            guard.remove(&key);
+        }
         if session.destroyed {
-            guard.remove(&session.id);
+            guard.remove(&session.key);
             response
                 .headers
                 .append("set-cookie", self.cookie_header(""));
             return;
         }
 
-        let entry = Entry {
-            data: session.data.clone(),
-            flash: session.flash.pending().clone(),
-            csrf: session.csrf_token.clone(),
-            last_seen: time::now_unix(),
-        };
-        guard.insert(session.id.clone(), entry);
+        let now = time::now_unix();
+        // Every clean session, newly minted or loaded, refreshes its idle
+        // clock. If a sweep dropped the entry during a very long request, put
+        // the view back rather than silently ending the session. A changed
+        // session rewrites its entry.
+        if session.dirty {
+            let entry = entry_for(session, now);
+            if let Some(current) = guard.get_mut(&session.key) {
+                *current = entry;
+            } else {
+                guard.insert(session.key, entry);
+            }
+        } else if let Some(entry) = guard.get_mut(&session.key) {
+            entry.last_seen = now;
+        } else {
+            guard.insert(session.key, entry_for(session, now));
+        }
 
         if session.created {
             response
@@ -590,11 +724,20 @@ impl SessionStore {
         }
 
         // Opportunistic garbage collection, so a long-running server does not
-        // accumulate abandoned sessions forever.
-        if guard.len() > 10_000 {
-            let now = time::now_unix();
-            let max_age = self.max_age;
-            guard.retain(|_, entry| now - entry.last_seen < max_age.max(3600));
+        // accumulate abandoned sessions forever. A full scan is not part of
+        // every request: it runs at most once per five minutes, and only one
+        // thread wins the compare-exchange that starts it.
+        if guard.len() > SESSION_SWEEP_THRESHOLD {
+            let last_sweep = self.last_sweep.load(Ordering::Relaxed);
+            if should_sweep(guard.len(), now, last_sweep)
+                && self
+                    .last_sweep
+                    .compare_exchange(last_sweep, now, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                let max_age = self.max_age;
+                guard.retain(|_, entry| now - entry.last_seen < max_age.max(3600));
+            }
         }
     }
 
@@ -612,28 +755,31 @@ impl SessionStore {
     /// assert!(store.is_empty());
     /// ```
     pub fn drop_session(&self, id: &str) {
-        self.lock().remove(id);
+        if let Some(key) = key_for(id) {
+            self.lock().remove(&key);
+        }
     }
 
     /// The `Set-Cookie` value for a session id; an empty id deletes the
     /// cookie, which is the same header with a zero lifetime.
     fn cookie_header(&self, id: &str) -> String {
-        let max_age = if id.is_empty() { 0 } else { self.max_age };
-        format!(
-            "{}={id}; Path=/; Max-Age={max_age}; HttpOnly; SameSite={}{}",
-            self.cookie_name,
-            self.same_site.as_str(),
-            if self.secure { "; Secure" } else { "" }
-        )
-    }
-}
+        use std::fmt::Write as _;
 
-fn is_valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        let max_age = if id.is_empty() { 0 } else { self.max_age };
+        let same_site = self.same_site.as_str();
+        let secure = if self.secure { "; Secure" } else { "" };
+        // One exact allocation instead of `format!` growing a fresh string.
+        let mut header = String::with_capacity(self.cookie_name.len() + id.len() + 80);
+        header.push_str(&self.cookie_name);
+        header.push('=');
+        header.push_str(id);
+        header.push_str("; Path=/; Max-Age=");
+        let _ = write!(header, "{max_age}");
+        header.push_str("; HttpOnly; SameSite=");
+        header.push_str(same_site);
+        header.push_str(secure);
+        header
+    }
 }
 
 #[cfg(test)]
@@ -682,6 +828,50 @@ mod tests {
     }
 
     #[test]
+    fn a_clean_commit_keeps_the_values_and_token() {
+        let store = store();
+        let mut first = store.load(&Request::get("/"));
+        first.set("user_id", "42");
+        let id = first.id().to_string();
+        let token = first.csrf_token().to_string();
+        let mut response = Response::ok();
+        store.commit(&mut first, &mut response);
+
+        let request = Request::get("/").header("cookie", format!("_test_session={id}"));
+        let mut clean = store.load(&request);
+        assert_eq!(clean.get("user_id"), Some("42"));
+        let mut response = Response::ok();
+        // No mutation: commit must refresh the idle clock without losing the
+        // entry it already has.
+        store.commit(&mut clean, &mut response);
+
+        let again = store.load(&request);
+        assert_eq!(again.id(), id);
+        assert_eq!(again.get("user_id"), Some("42"));
+        assert_eq!(again.csrf_token(), token);
+        assert!(!again.is_new());
+    }
+
+    #[test]
+    fn a_clean_commit_restores_an_entry_a_sweep_removed() {
+        let store = store();
+        let mut session = store.load(&Request::get("/"));
+        let id = session.id().to_string();
+        // A sweep that wins between load and commit must not end the session.
+        store.drop_session(&id);
+        assert!(store.is_empty());
+
+        let mut response = Response::ok();
+        store.commit(&mut session, &mut response);
+        assert_eq!(store.len(), 1);
+
+        let reloaded =
+            store.load(&Request::get("/").header("cookie", format!("_test_session={id}")));
+        assert!(!reloaded.is_new());
+        assert_eq!(reloaded.id(), id);
+    }
+
+    #[test]
     fn flash_survives_exactly_one_redirect() {
         let store = store();
         let mut session = store.load(&Request::get("/"));
@@ -698,6 +888,15 @@ mod tests {
 
         let third = store.load(&Request::get("/").header("cookie", format!("_test_session={id}")));
         assert_eq!(third.flash().get("notice"), None);
+    }
+
+    #[test]
+    fn the_idle_sweep_is_bounded_by_size_and_time() {
+        assert!(!should_sweep(1, 10_000, 0));
+        assert!(!should_sweep(SESSION_SWEEP_THRESHOLD, 10_000, 0));
+        assert!(!should_sweep(SESSION_SWEEP_THRESHOLD + 1, 299, 0));
+        assert!(should_sweep(SESSION_SWEEP_THRESHOLD + 1, 300, 0));
+        assert!(!should_sweep(SESSION_SWEEP_THRESHOLD + 1, 599, 300));
     }
 
     #[test]
@@ -732,13 +931,32 @@ mod tests {
     }
 
     #[test]
-    fn regenerate_rotates_the_id_and_token() {
-        let mut session = store().load(&Request::get("/"));
+    fn regenerate_rotates_the_id_and_token_and_retires_the_old_entry() {
+        let store = store();
+        let mut session = store.load(&Request::get("/"));
         let old_id = session.id().to_string();
         let old_token = session.csrf_token().to_string();
+        let mut response = Response::ok();
+        store.commit(&mut session, &mut response);
         session.regenerate();
+        let mut response = Response::ok();
+        store.commit(&mut session, &mut response);
         assert_ne!(session.id(), old_id);
         assert_ne!(session.csrf_token(), old_token);
+        assert_eq!(store.len(), 1);
+
+        // The new token survives a commit and a later load unchanged.
+        let new_id = session.id().to_string();
+        let new_token = session.csrf_token().to_string();
+        let reloaded =
+            store.load(&Request::get("/").header("cookie", format!("_test_session={new_id}")));
+        assert_eq!(reloaded.id(), new_id);
+        assert_eq!(reloaded.csrf_token(), new_token);
+
+        let old =
+            store.load(&Request::get("/").header("cookie", format!("_test_session={old_id}")));
+        assert!(old.is_new());
+        assert_ne!(old.id(), old_id);
     }
 
     #[test]
@@ -829,9 +1047,10 @@ mod tests {
         store.commit(&mut session, &mut response);
 
         // Age the entry past the idle timeout, as a paused server would.
+        let key = key_for(&id).expect("the minted id is a key");
         {
             let mut guard = store.lock();
-            guard.get_mut(&id).unwrap().last_seen = time::now_unix() - 3601;
+            guard.get_mut(&key).unwrap().last_seen = time::now_unix() - 3601;
         }
 
         let next = store.load(&Request::get("/").header("cookie", format!("_test_session={id}")));
@@ -839,7 +1058,7 @@ mod tests {
         assert_ne!(next.id(), id);
         assert_eq!(next.get("user_id"), None);
         // The stale entry is gone instead of waiting for garbage collection.
-        assert!(store.lock().get(&id).is_none());
+        assert!(store.lock().get(&key).is_none());
     }
 
     #[test]
@@ -857,11 +1076,24 @@ mod tests {
     }
 
     #[test]
-    fn invalid_ids_are_ignored() {
-        assert!(!is_valid_id(""));
-        assert!(!is_valid_id("has space"));
-        assert!(!is_valid_id(&"x".repeat(200)));
-        assert!(is_valid_id("abc123_DEF-456"));
+    fn only_a_minted_shape_names_a_key() {
+        assert_eq!(key_for(""), None);
+        assert_eq!(key_for("has space"), None);
+        assert_eq!(key_for(&"x".repeat(31)), None);
+        assert_eq!(key_for(&"x".repeat(33)), None);
+        assert!(key_for("abc123def4567890abc123def4567890").is_some());
+        assert_eq!(key_for("ABC123DEF4567890abc123DEF4567890"), None);
+        assert_eq!(key_for("abc123_DEF-4567890abc123DEF4567890"), None);
+    }
+
+    #[test]
+    fn the_csrf_token_is_32_hex_characters_and_does_not_change() {
+        let store = store();
+        let session = store.load(&Request::get("/"));
+        let token = session.csrf_token().to_string();
+        assert_eq!(token.len(), 32);
+        assert!(token.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_eq!(session.csrf_token(), token);
     }
 
     #[test]
