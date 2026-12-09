@@ -247,23 +247,45 @@ pub(super) fn query_where_clause(
     query: &Query,
     table: Option<&str>,
 ) -> Result<(String, Vec<SqlValue>)> {
-    if query.or_groups.is_empty() {
-        return where_clause(&query.wheres, table);
+    let mut parts: Vec<String> = Vec::new();
+    let mut values: Vec<SqlValue> = Vec::new();
+
+    if !query.or_groups.is_empty() {
+        let mut groups: Vec<String> = Vec::new();
+        for group in std::iter::once(&query.wheres).chain(query.or_groups.iter()) {
+            let (sql, mut group_values) = where_clause(group, table)?;
+            let clauses = sql.strip_prefix(" WHERE ").unwrap_or(&sql);
+            groups.push(if clauses.is_empty() {
+                "1 = 1".to_string()
+            } else {
+                format!("({clauses})")
+            });
+            values.append(&mut group_values);
+        }
+        parts.push(format!("({})", groups.join(" OR ")));
+    } else if !query.wheres.is_empty() {
+        let (sql, mut base_values) = where_clause(&query.wheres, table)?;
+        let clauses = sql.strip_prefix(" WHERE ").unwrap_or(&sql);
+        parts.push(format!("({clauses})"));
+        values.append(&mut base_values);
     }
 
-    let mut groups: Vec<String> = Vec::new();
-    let mut values: Vec<SqlValue> = Vec::new();
-    for group in std::iter::once(&query.wheres).chain(query.or_groups.iter()) {
+    for group in &query.and_or_groups {
         let (sql, mut group_values) = where_clause(group, table)?;
         let clauses = sql.strip_prefix(" WHERE ").unwrap_or(&sql);
-        groups.push(if clauses.is_empty() {
+        parts.push(if clauses.is_empty() {
             "1 = 1".to_string()
         } else {
             format!("({clauses})")
         });
         values.append(&mut group_values);
     }
-    Ok((format!(" WHERE {}", groups.join(" OR ")), values))
+
+    if parts.is_empty() {
+        Ok((String::new(), Vec::new()))
+    } else {
+        Ok((format!(" WHERE {}", parts.join(" AND ")), values))
+    }
 }
 
 /// ` INNER JOIN …` for every join on a query, or nothing.

@@ -633,6 +633,72 @@ async fn exercise(adapter: &dyn Adapter) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn and_or_groups_are_anded_with_the_base_filter() {
+    async fn titles(adapter: &dyn Adapter, query: &Query) -> Vec<String> {
+        adapter
+            .select("posts", query)
+            .await
+            .unwrap()
+            .iter()
+            .map(|post| post.get("title").unwrap().as_str().unwrap().to_string())
+            .collect()
+    }
+
+    let sqlite = SqliteAdapter::memory().unwrap();
+    let memory = MemoryAdapter::new();
+    for adapter in [&sqlite as &dyn Adapter, &memory] {
+        adapter.ensure_table(&schema()).await.unwrap();
+        for (title, published) in [("Rust", true), ("Rails", false), ("Both", true)] {
+            adapter
+                .insert(
+                    "posts",
+                    row(&[("title", json!(title)), ("published", json!(published))]),
+                )
+                .await
+                .unwrap();
+        }
+    }
+
+    let search = Query {
+        wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
+        and_or_groups: vec![vec![Where::new("title", WhereOp::Like, json!("%s%"))]],
+        orders: vec![Order {
+            column: "id".to_string(),
+            direction: Direction::Asc,
+        }],
+        ..Query::new()
+    };
+    // Rails matches the search but is unpublished. A `base OR search`
+    // implementation would return it here.
+    assert_eq!(
+        titles(&sqlite, &search).await,
+        vec!["Rust".to_string()],
+        "the base filter must exclude an unpublished match"
+    );
+    assert_eq!(
+        titles(&memory, &search).await,
+        titles(&sqlite, &search).await
+    );
+
+    let two_groups = Query {
+        and_or_groups: vec![
+            vec![Where::new("title", WhereOp::Like, json!("%u%"))],
+            vec![Where::new("title", WhereOp::Like, json!("%t%"))],
+        ],
+        orders: vec![Order {
+            column: "id".to_string(),
+            direction: Direction::Asc,
+        }],
+        ..Query::new()
+    };
+    assert_eq!(titles(&sqlite, &two_groups).await, vec!["Rust".to_string()]);
+    assert_eq!(
+        titles(&memory, &two_groups).await,
+        titles(&sqlite, &two_groups).await
+    );
+}
+
+#[tokio::test]
 async fn both_adapters_agree_on_the_query_script() {
     let memory = MemoryAdapter::new();
     let sqlite = SqliteAdapter::memory().unwrap();

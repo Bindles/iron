@@ -515,6 +515,10 @@ pub struct Query {
     /// OR-ed groups. Each group is ANDed; the base `wheres` is the first
     /// group. Empty means the base clauses alone.
     pub or_groups: Vec<Vec<Where>>,
+    /// Groups that are ORed internally and ANDed with the rest. Unlike
+    /// `or_groups`, these never join the base clauses into the OR, so
+    /// `base AND (a OR b)` is expressible.
+    pub and_or_groups: Vec<Vec<Where>>,
     /// Inner-join filters, ANDed with the conditions.
     pub joins: Vec<Join>,
     /// Sort terms, applied left to right.
@@ -549,6 +553,7 @@ impl Query {
     pub fn is_unrestricted(&self) -> bool {
         self.wheres.is_empty()
             && self.or_groups.is_empty()
+            && self.and_or_groups.is_empty()
             && self.joins.is_empty()
             && self.orders.is_empty()
             && self.limit.is_none()
@@ -1067,7 +1072,8 @@ pub fn like_matches(haystack: &str, pattern: &str) -> bool {
 /// Without `or_groups` this is [`row_matches`] on `wheres`. Otherwise the
 /// base `wheres` is the first group, every group is ANDed internally and the
 /// groups are ORed. An empty base with groups matches every row, which is
-/// what `.or(...)` on an unrestricted query means.
+/// what `.or(...)` on an unrestricted query means. Every `and_or_groups`
+/// group is ANDed with that result.
 ///
 /// ```
 /// # use iron_orm::prelude::*;
@@ -1080,10 +1086,16 @@ pub fn like_matches(haystack: &str, pattern: &str) -> bool {
 /// assert!(query_matches(&row, &query));
 /// ```
 pub fn query_matches(row: &JsonMap<String, Json>, query: &Query) -> bool {
-    if query.or_groups.is_empty() {
-        return row_matches(row, &query.wheres);
-    }
-    row_matches(row, &query.wheres) || query.or_groups.iter().any(|group| row_matches(row, group))
+    let base = if query.or_groups.is_empty() {
+        row_matches(row, &query.wheres)
+    } else {
+        row_matches(row, &query.wheres)
+            || query.or_groups.iter().any(|group| row_matches(row, group))
+    };
+    base && query
+        .and_or_groups
+        .iter()
+        .all(|group| row_matches(row, group))
 }
 
 /// Test whether a row satisfies every clause.

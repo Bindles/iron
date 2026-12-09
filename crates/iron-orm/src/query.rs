@@ -307,6 +307,35 @@ impl<M: Model> QueryBuilder<M> {
         self.push(column, WhereOp::IsNotNull, Json::Null)
     }
 
+    /// Restrict to rows where any of `columns` matches `pattern` with `LIKE`.
+    ///
+    /// The columns are ORed inside one group, and the group is ANDed with every
+    /// other condition. That is the shape a search box needs: an existing
+    /// `published` filter must still exclude an unpublished match.
+    ///
+    /// ```
+    /// # use iron_orm::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron_orm::Model)]
+    /// # #[model(crate = "iron_orm")]
+    /// # struct Post { id: Option<i64>, title: String, body: String, published: bool }
+    /// # fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .where_eq("published", true)
+    ///     .where_any(&["title", "body"], "%rust%");
+    /// # assert_eq!(query.query().and_or_groups.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn where_any(mut self, columns: &[&str], pattern: &str) -> Self {
+        let group = columns
+            .iter()
+            .map(|column| Where::new(*column, WhereOp::Like, Json::String(pattern.to_string())))
+            .collect();
+        self.query.and_or_groups.push(group);
+        self
+    }
+
     /// Combine this query with another, OR-ing their conditions.
     ///
     /// `where_eq("a", 1).or(where_eq("b", 2))` matches rows satisfying

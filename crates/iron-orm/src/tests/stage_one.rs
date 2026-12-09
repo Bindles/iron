@@ -302,6 +302,44 @@ async fn exercise(db: &Database) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn where_any_ands_with_the_existing_filter() {
+    let db = Database::memory();
+    for (title, views) in [("rust", 1), ("rust", 2), ("rails", 3)] {
+        StagePost {
+            id: None,
+            title: title.to_string(),
+            views,
+            published: false,
+        }
+        .save(&db)
+        .await
+        .unwrap();
+    }
+
+    let matched = StagePost::query(&db)
+        .where_eq("title", "rust")
+        .where_any(&["title"], "%rails%")
+        .all()
+        .await
+        .unwrap();
+    assert!(
+        matched.is_empty(),
+        "two where_any groups AND together, so rust and rails cannot both match"
+    );
+
+    let rows = StagePost::query(&db)
+        .where_eq("published", false)
+        .where_any(&["title"], "%rust%")
+        .order_asc("id")
+        .all()
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].views, 1);
+    assert_eq!(rows[1].views, 2);
+}
+
+#[tokio::test]
 async fn update_all_uses_one_bulk_call_until_the_query_is_paged() {
     let counting = std::sync::Arc::new(CountingAdapter::new());
     let db = Database::with_adapter(counting.clone());
