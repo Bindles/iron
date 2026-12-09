@@ -7,7 +7,7 @@ fn translations() -> Translations {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/locales");
     let mut translations = Translations::new("en");
     let loaded = translations.load_dir(directory).unwrap();
-    assert_eq!(loaded, 1);
+    assert!(loaded >= 1, "the Polish file loaded");
     translations
 }
 

@@ -373,14 +373,22 @@ impl Translations {
                 directory.display()
             ))
         })?;
-        let mut paths: Vec<std::path::PathBuf> = entries
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == "json")
-            })
-            .collect();
+        let mut paths = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| {
+                Error::template(format!(
+                    "could not read an entry in {}: {error}",
+                    directory.display()
+                ))
+            })?;
+            let path = entry.path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "json")
+            {
+                paths.push(path);
+            }
+        }
         paths.sort();
         let count = paths.len();
         for path in paths {

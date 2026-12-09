@@ -35,6 +35,8 @@ async fn main() -> iron_orm::Result<()> {
 }
 ```
 
+The example needs `tokio` with the `macros` and `rt-multi-thread` features.
+
 `#[model(crate = "iron_orm")]` is needed outside the `iron` crate: it tells the
 derive where to find `Model`, `FieldMeta` and the error types. Inside `iron`,
 `#[derive(Model)]` uses the default path.

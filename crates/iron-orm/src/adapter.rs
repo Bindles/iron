@@ -951,6 +951,26 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// A missing index is an error that names it, so a migration that asks
     /// for the wrong table does not pass silently. The default is for an
     /// adapter that cannot drop an index.
+    ///
+    /// ```
+    /// # use iron_orm::{Adapter, Column, ColumnType, Database, Index, TableSchema};
+    /// # async fn example() -> iron_orm::Result<()> {
+    /// let db = Database::memory();
+    /// let mut schema = TableSchema::new("posts");
+    /// schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// db.adapter().ensure_table(&schema).await?;
+    /// let index = Index {
+    ///     name: "index_posts_on_title".into(),
+    ///     columns: vec!["title".into()],
+    ///     unique: false,
+    /// };
+    /// db.adapter().create_index("posts", &index).await?;
+    /// db.adapter().drop_index("posts", &index.name).await?;
+    /// assert!(db.adapter().indexes("posts").await?.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
         let _ = (table, name);
         Err(Error::database("this adapter does not support indexes"))
