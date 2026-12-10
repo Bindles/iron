@@ -55,6 +55,13 @@ manual is [AUTH.md](AUTH.md).
   above are the evidence. The README total is package arithmetic, not a new
   full-workspace run.
 
+**Push**
+
+- The first push was rejected because `origin/main` had newer admin work. I
+  rebased the auth slice on top, resolved the combined docs and lockfile, and
+  reran the targeted checks. Both products' changes are in the tree.
+- Pushed to `origin/main`. The new CI workflow was not watched in this session.
+
 **Decisions**
 
 - Phase 1 is six weeks: core, Axum and iron. SQLx moves to Phase 2, where the
