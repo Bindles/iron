@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn a_terse_server_error_is_one_completed_line() {
+    fn a_terse_completed_line_is_one_line_for_a_5xx() {
         let mut log = RequestLog::new(&logger(false));
         log.completed(
             Method::Get,

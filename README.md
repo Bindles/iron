@@ -2457,6 +2457,20 @@ each other: batching the three lines halves the logged p50 and doubles its
 throughput, and the logging-off path is within host noise. The load target runs
 no TLS, proxy or external generator either.
 
+A fresh three-run check of this tree, on a slower host, measured the same three
+phases: three lines 26.2–28.0k requests/s at p50 214.2–221.9 µs, one line
+27.7–28.6k at p50 210.0–214.5 µs, and off 34.0–38.8k at p50 166.1–177.9 µs.
+The one-line phase wrote 40,000 lines for 40,000 requests; the three-line phase
+wrote 120,000; off wrote none. Against off in the same run, the one-line log
+cost 32–48 µs at p50 and 16–29% of throughput, and the three-line log cost
+41–53 µs and 21–32%. The one-line form was at or slightly ahead of the
+three-line form in each run, and it keeps `Processing` and `Parameters` off
+unless `Config::log_verbose_requests` is set. Both forms now share one buffered
+write, so the one-line mode's clear win is one third of the lines and bytes;
+the throughput gap is small. The host was slower again (off
+fell from 53.4–55.5k to 34.0–38.8k), so compare phases within this run, not to
+the earlier one.
+
 ### What this pass made faster
 
 Request logging now formats a request's lines into one buffer and writes them
