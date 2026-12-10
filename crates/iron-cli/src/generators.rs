@@ -389,6 +389,49 @@ pub fn generate_controller(
     Ok(())
 }
 
+/// `iron generate admin`
+///
+/// The model has to exist first: the resource's `type Model` names it, and a
+/// generated impl that points at nothing would only fail at `cargo check`.
+pub fn generate_admin(root: &Path, name: &str, force: bool) -> Result<(), String> {
+    ensure_application(root)?;
+    let names = Names::new(name)?;
+    let model_path = names.model_path();
+    if !root.join(&model_path).exists() {
+        return Err(format!(
+            "`{model_path}` does not exist; run `iron generate model {} <field:type> ...` first",
+            names.singular
+        ));
+    }
+
+    let mut generator = Generator::new(root, force);
+    let admin_path = "src/admin.rs";
+    let admin = names.admin();
+    if !generator.path(admin_path).exists() {
+        generator.write(admin_path, &templates::admin_rs(&names))?;
+    } else {
+        let source = std::fs::read_to_string(generator.path(admin_path))
+            .map_err(|error| format!("could not read {admin_path}: {error}"))?;
+        if source.contains(&format!("impl AdminResource for {admin}")) {
+            println!("      exists  {admin_path} ({admin})");
+        } else {
+            generator.append_line(admin_path, &templates::admin_impl(&names))?;
+        }
+    }
+
+    generator.insert_after("src/main.rs", "mod routes;", "mod admin;")?;
+    generator.insert_after(
+        "src/routes.rs",
+        "// iron:routes",
+        &templates::admin_route(&names),
+    )?;
+
+    println!();
+    println!("Mounted /admin/{} behind no authentication.", names.plural);
+    println!("Guard the admin namespace before you deploy it.");
+    Ok(())
+}
+
 /// Which way a typed migration changes a table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MigrationChange {
@@ -703,6 +746,7 @@ mod tests {
 
         let manifest = std::fs::read_to_string(directory.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("iron = { path = \"/tmp/iron\" }"));
+        assert!(manifest.contains("iron-admin = { path = \"/tmp/iron-admin\" }"));
 
         let console = std::fs::read_to_string(directory.join("src/console.rs")).unwrap();
         assert!(console.contains("pub async fn start(app: Application)"));
@@ -817,6 +861,7 @@ mod tests {
             Field::parse("published:boolean").unwrap(),
         ];
         generate_scaffold(&app, "post", &fields, false).unwrap();
+        generate_admin(&app, "post", false).unwrap();
 
         let status = std::process::Command::new("cargo")
             .arg("check")
@@ -825,7 +870,103 @@ mod tests {
             .env("CARGO_TARGET_DIR", root.join("target"))
             .status()
             .expect("cargo should be available");
-        assert!(status.success(), "a generated application must compile");
+        assert!(
+            status.success(),
+            "a generated application with an admin must compile"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn admin_generator_writes_the_impl_and_the_route() {
+        let root = temp_dir("admin");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[
+                Field::parse("title:string").unwrap(),
+                Field::parse("body:text").unwrap(),
+            ],
+            false,
+        )
+        .unwrap();
+
+        generate_admin(&root, "post", false).unwrap();
+
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert!(admin.contains("pub struct PostsAdmin;"));
+        assert!(admin.contains("impl AdminResource for PostsAdmin"));
+        assert!(admin.contains("type Model = crate::models::Post;"));
+        assert!(admin.contains("fn resource_name() -> &'static str"));
+        assert!(admin.contains("\"posts\""));
+        assert!(
+            admin.contains("There is no authentication here"),
+            "the generated module says it has no policy: {admin}"
+        );
+
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert!(routes.contains("namespace(\"admin\""));
+        assert!(routes.contains("TODO: put the admin namespace behind your sign-in guard."));
+        assert!(routes.contains("AdminController<crate::models::Post, crate::admin::PostsAdmin>"));
+
+        let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+        assert!(main.contains("mod admin;"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_second_admin_appends_without_duplicating_the_module() {
+        let root = temp_dir("admin-two");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+        generate_model(
+            &root,
+            "comment",
+            &[Field::parse("body:text").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        generate_admin(&root, "post", false).unwrap();
+        generate_admin(&root, "comment", false).unwrap();
+
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert_eq!(
+            admin.matches("//! Admin resources").count(),
+            1,
+            "the header is written once: {admin}"
+        );
+        assert!(admin.contains("pub struct PostsAdmin;"));
+        assert!(admin.contains("pub struct CommentsAdmin;"));
+
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert_eq!(routes.matches("namespace(\"admin\"").count(), 2);
+        assert!(routes.contains("crate::admin::CommentsAdmin"));
+
+        let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+        assert_eq!(main.matches("mod admin;").count(), 1);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_admin_for_a_missing_model_is_refused() {
+        let root = temp_dir("admin-missing");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+
+        let error = generate_admin(&root, "post", false).unwrap_err();
+        assert!(error.contains("src/models/post.rs"), "{error}");
+        assert!(error.contains("iron generate model"), "{error}");
+        assert!(!root.join("src/admin.rs").exists());
 
         let _ = std::fs::remove_dir_all(root);
     }

@@ -69,6 +69,10 @@ fn run(args: &[String]) -> Result<u8, String> {
             generators::generate_controller(Path::new("."), &name, &actions, force)?;
             Ok(0)
         }
+        cli::Command::GenerateAdmin { name, force } => {
+            generators::generate_admin(Path::new("."), &name, force)?;
+            Ok(0)
+        }
         cli::Command::GenerateScaffold {
             name,
             fields,
