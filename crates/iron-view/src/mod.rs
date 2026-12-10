@@ -15,6 +15,10 @@
 //! resolves the name, parses the template once (in production) and hands it to
 //! the template engine, which fills in expressions, blocks and partials.
 //!
+//! A crate can ship templates with [`ViewEngine::with_embedded`]. A file on
+//! disk with the same name wins, so an application can override one without
+//! forking the crate.
+//!
 //! # Examples
 //!
 //! ```
@@ -71,7 +75,7 @@ pub mod helpers;
 /// ```
 pub mod i18n;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -109,6 +113,7 @@ pub struct ViewEngine {
     assets_root: PathBuf,
     i18n: Arc<Translations>,
     locale: String,
+    embedded: HashMap<String, &'static str>,
     cache: Mutex<HashMap<String, Arc<Template>>>,
     eager: bool,
 }
@@ -144,6 +149,7 @@ impl ViewEngine {
             assets_root,
             i18n,
             locale,
+            embedded: HashMap::new(),
             cache: Mutex::new(HashMap::new()),
             eager,
         }
@@ -194,6 +200,32 @@ impl ViewEngine {
     /// ```
     pub fn with_assets_root(mut self, root: impl Into<PathBuf>) -> ViewEngine {
         self.assets_root = root.into();
+        self
+    }
+
+    /// Use `templates` when no file on disk has the same name.
+    ///
+    /// Each entry is a template name without its extension and its source, as
+    /// `include_str!` gives it. The lookup tries the disk first, so an
+    /// application can override a template a crate shipped without forking
+    /// the crate. `template_path` returns `None` for an embedded template:
+    /// there is no path to name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron_view::ViewEngine;
+    /// const PAGE: &[(&str, &str)] = &[("home/index", "<h1>Home</h1>")];
+    /// let engine = ViewEngine::new("views", false).with_embedded(PAGE);
+    /// assert!(engine.exists("home/index"));
+    /// ```
+    pub fn with_embedded(
+        mut self,
+        templates: &'static [(&'static str, &'static str)],
+    ) -> ViewEngine {
+        for (name, source) in templates {
+            self.embedded.insert(logical_name(name), *source);
+        }
         self
     }
 
@@ -389,7 +421,7 @@ impl ViewEngine {
         })
     }
 
-    /// Does a template exist?
+    /// Does a template exist on disk or among the embedded templates?
     ///
     /// # Examples
     ///
@@ -400,10 +432,13 @@ impl ViewEngine {
     /// assert!(!engine.exists("posts/missing"));
     /// ```
     pub fn exists(&self, name: &str) -> bool {
-        self.find_template(name).is_some()
+        self.find_template(name).is_some() || self.find_embedded(name).is_some()
     }
 
     /// The on-disk path iron would use for a template name.
+    ///
+    /// `None` when the template is embedded or missing: an embedded template
+    /// has no path.
     ///
     /// # Examples
     ///
@@ -440,6 +475,30 @@ impl ViewEngine {
             .find(|candidate| self.root.join(candidate).is_file())
     }
 
+    /// Resolve a template name to an embedded source, if it has one.
+    ///
+    /// The partial rule matches the disk lookup: `render "form"` inside
+    /// `posts/index` asks for `posts/form`, and the embedded key is
+    /// `posts/_form`.
+    fn find_embedded(&self, name: &str) -> Option<&'static str> {
+        let name = logical_name(name);
+        if let Some(source) = self.embedded.get(&name) {
+            return Some(*source);
+        }
+        let (directory, file) = match name.rsplit_once('/') {
+            Some((directory, file)) => (Some(directory), file),
+            None => (None, name.as_str()),
+        };
+        if file.starts_with('_') {
+            return None;
+        }
+        let partial = match directory {
+            Some(directory) => format!("{directory}/_{file}"),
+            None => format!("_{file}"),
+        };
+        self.embedded.get(&partial).copied()
+    }
+
     /// Parse every template under the root, reporting the first failure.
     ///
     /// This is what makes a typo in a template a boot error in production
@@ -458,8 +517,10 @@ impl ViewEngine {
     /// ```
     pub fn preload(&self) -> Result<usize> {
         assets::with_root(self.assets_root.clone(), || {
+            let mut names: BTreeSet<String> = self.list_templates()?.into_iter().collect();
+            names.extend(self.embedded.keys().cloned());
             let mut loaded = 0;
-            for name in self.list_templates()? {
+            for name in names {
                 self.load(&name)?;
                 loaded += 1;
             }
@@ -488,13 +549,19 @@ impl ViewEngine {
     }
 
     fn load(&self, name: &str) -> Result<Arc<Template>> {
-        let resolved = self.find_template(name).ok_or_else(|| {
-            Error::template(format!(
-                "missing template `{name}` under {}",
-                self.root.display()
-            ))
-        })?;
+        if let Some(resolved) = self.find_template(name) {
+            return self.load_disk(resolved);
+        }
+        if let Some(source) = self.find_embedded(name) {
+            return self.load_embedded(name, source);
+        }
+        Err(Error::template(format!(
+            "missing template `{name}` under {} and no embedded template has that name",
+            self.root.display()
+        )))
+    }
 
+    fn load_disk(&self, resolved: String) -> Result<Arc<Template>> {
         if self.eager {
             if let Some(cached) = self
                 .cache
@@ -512,18 +579,41 @@ impl ViewEngine {
             .map_err(|err| Error::template(format!("could not read {}: {err}", path.display())))?;
         // Strip the template name back to `posts/index` for nicer errors and
         // for resolving partials relative to this file.
-        let stem = resolved
-            .trim_end_matches(".html.erb")
-            .trim_end_matches(".erb")
-            .trim_end_matches(".html")
-            .to_string();
-        let template = Arc::new(Template::parse(&source, &stem)?);
+        let name = logical_name(&resolved);
+        let template = Arc::new(Template::parse(&source, &name)?);
 
         if self.eager {
             self.cache
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .insert(resolved, template.clone());
+        }
+        Ok(template)
+    }
+
+    fn load_embedded(&self, name: &str, source: &'static str) -> Result<Arc<Template>> {
+        let name = logical_name(name);
+        // The prefix keeps an embedded key from matching a disk path that a
+        // template name could happen to spell.
+        let key = format!("embedded:{name}");
+        if self.eager {
+            if let Some(cached) = self
+                .cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&key)
+                .cloned()
+            {
+                return Ok(cached);
+            }
+        }
+
+        let template = Arc::new(Template::parse(source, &name)?);
+        if self.eager {
+            self.cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(key, template.clone());
         }
         Ok(template)
     }
@@ -566,6 +656,15 @@ impl TemplateLoader for ViewEngine {
     fn load(&self, name: &str) -> Result<Arc<Template>> {
         ViewEngine::load(self, name)
     }
+}
+
+/// A template name without its leading slash or extension.
+fn logical_name(name: &str) -> String {
+    name.trim_start_matches('/')
+        .trim_end_matches(".html.erb")
+        .trim_end_matches(".erb")
+        .trim_end_matches(".html")
+        .to_string()
 }
 
 fn candidates(name: &str) -> Vec<String> {
@@ -848,3 +947,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 }
+
+#[cfg(test)]
+#[path = "tests/embedded.rs"]
+mod embedded_tests;
