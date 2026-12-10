@@ -23,7 +23,7 @@ jobs:
       - name: Test the neutral core
         run: cargo test -p iron-auth-core
       - name: Test the iron auth surface
-        run: cargo test -p iron --features auth,oauth auth::
+        run: "cargo test -p iron --features auth,oauth auth::"
       - uses: oven-sh/setup-bun@v2
       - name: Install site dependencies
         run: bun install
