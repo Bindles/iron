@@ -951,3 +951,6 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/embedded.rs"]
 mod embedded_tests;
+#[cfg(test)]
+#[path = "tests/helpers.rs"]
+mod helper_tests;

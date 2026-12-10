@@ -225,6 +225,12 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         "select" => select(arguments)?,
         "submit" => submit(arguments)?,
         "number_to_currency" => Json::String(number_to_currency(arguments)),
+        "content_tag" => content_tag(arguments)?,
+        "image_tag" => image_tag(arguments)?,
+        "simple_format" => Json::String(simple_format(&first.map(text).unwrap_or_default())),
+        "dom_id" => dom_id(arguments)?,
+        "number_to_percentage" => Json::String(number_to_percentage(arguments)),
+        "number_with_precision" => Json::String(number_with_precision(arguments)),
 
         _ => return None,
     };
@@ -951,6 +957,117 @@ pub fn with_delimiter(value: &str, delimiter: char) -> String {
     match fraction {
         Some(fraction) => format!("{grouped}.{fraction}"),
         None => grouped,
+    }
+}
+
+/// `<%- content_tag("section", @body, "card") %>` — a tag from a fixed list.
+///
+/// The tag must be one of the semantic tags a page uses; `script`, `style`
+/// and an unknown name are refused, so this helper cannot write one. The
+/// content and the class are escaped.
+///
+/// The list is `div`, `section`, `article`, `header`, `footer`, `nav`,
+/// `aside`, `main`, `p`, `span`, `ul`, `ol`, `li`, `table`, `thead`, `tbody`,
+/// `tr`, `td`, `th` and `h1`–`h6`.
+pub fn content_tag(arguments: &[Json]) -> Option<Json> {
+    const TAGS: &[&str] = &[
+        "div", "section", "article", "header", "footer", "nav", "aside", "main", "p", "span", "ul",
+        "ol", "li", "table", "thead", "tbody", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5",
+        "h6",
+    ];
+    let tag = arguments.first().map(display)?;
+    if !TAGS.contains(&tag.as_str()) {
+        return None;
+    }
+    let content = arguments.get(1).map(display).unwrap_or_default();
+    let class = arguments.get(2).map(display).unwrap_or_default();
+    let class = if class.is_empty() {
+        String::new()
+    } else {
+        format!(" class=\"{}\"", escaped(&class))
+    };
+    Some(Json::String(format!(
+        "<{tag}{class}>{}</{tag}>",
+        escaped(&content)
+    )))
+}
+
+/// `<%- image_tag("/cover.png", "Cover", "cover") %>` — an image.
+///
+/// The source is required; the alt text and class are omitted when empty.
+/// Every attribute is escaped.
+pub fn image_tag(arguments: &[Json]) -> Option<Json> {
+    let src = arguments.first().map(display)?;
+    let alt = arguments.get(1).map(display).unwrap_or_default();
+    let class = arguments.get(2).map(display).unwrap_or_default();
+
+    let mut html = format!("<img src=\"{}\"", escaped(&src));
+    if !alt.is_empty() {
+        html.push_str(&format!(" alt=\"{}\"", escaped(&alt)));
+    }
+    if !class.is_empty() {
+        html.push_str(&format!(" class=\"{}\"", escaped(&class)));
+    }
+    html.push('>');
+    Some(Json::String(html))
+}
+
+/// `<%- simple_format(@post.body) %>` — paragraphs from plain text.
+///
+/// A blank line starts a new paragraph and a single newline becomes `<br>`.
+/// The input is escaped first, so no HTML in the text reaches the page.
+pub fn simple_format(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    text.split("\n\n")
+        .map(str::trim)
+        .filter(|paragraph| !paragraph.is_empty())
+        .map(|paragraph| format!("<p>{}</p>", escaped(paragraph).replace('\n', "<br>")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `dom_id("post", 7)` → `post_7` — a stable id for a record.
+///
+/// The model name is underscored and slugified, so `BlogPost` becomes
+/// `blog_post`. An id that is missing, null or empty is refused.
+pub fn dom_id(arguments: &[Json]) -> Option<Json> {
+    let model = arguments.first().map(display)?;
+    let id = arguments.get(1)?;
+    if id.is_null() {
+        return None;
+    }
+    let id = display(id);
+    if id.trim().is_empty() {
+        return None;
+    }
+    let model = inflect::slugify(&inflect::underscore(&model)).replace('-', "_");
+    Some(Json::String(format!("{model}_{id}")))
+}
+
+/// `number_to_percentage(0.875, 1)` → `87.5%`.
+///
+/// The value is a ratio, not a 0–100 number, so it is multiplied by 100. The
+/// precision defaults to 0. A value that is not a number is returned as text
+/// rather than failing a page.
+pub fn number_to_percentage(arguments: &[Json]) -> String {
+    let raw = arguments.first().map(display).unwrap_or_default();
+    let precision = arguments.get(1).and_then(Json::as_u64).unwrap_or(0).min(20) as usize;
+    match raw.trim().parse::<f64>() {
+        Ok(value) => format!("{:.*}%", precision, value * 100.0),
+        Err(_) => raw,
+    }
+}
+
+/// `number_with_precision(3.14159, 2)` → `3.14`.
+///
+/// The precision defaults to 2 and no grouping is added. A value that is not
+/// a number is returned as text rather than failing a page.
+pub fn number_with_precision(arguments: &[Json]) -> String {
+    let raw = arguments.first().map(display).unwrap_or_default();
+    let precision = arguments.get(1).and_then(Json::as_u64).unwrap_or(2).min(20) as usize;
+    match raw.trim().parse::<f64>() {
+        Ok(value) => format!("{value:.precision$}"),
+        Err(_) => raw,
     }
 }
 
