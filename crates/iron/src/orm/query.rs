@@ -219,6 +219,28 @@ impl<M: Model> QueryBuilder<M> {
         self.push(column, WhereOp::Like, Json::String(pattern.to_string()))
     }
 
+    /// Match if any of `columns` is `LIKE` `pattern`.
+    ///
+    /// The columns form one OR group that is ANDed with the other filters,
+    /// which is what a multi-column search box needs: `title LIKE ? OR body
+    /// LIKE ?`, alongside `published = true`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, body: String }
+    /// let query = Post::query(&Database::memory()).where_any(&["title", "body"], "%rust%");
+    /// assert_eq!(query.query().and_or_groups.len(), 1);
+    /// ```
+    pub fn where_any(mut self, columns: &[&str], pattern: &str) -> Self {
+        let group = columns
+            .iter()
+            .map(|column| Where::new(*column, WhereOp::Like, Json::String(pattern.to_string())))
+            .collect();
+        self.query.and_or_groups.push(group);
+        self
+    }
+
     /// `where(column IN values)`.
     ///
     /// ```

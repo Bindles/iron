@@ -274,6 +274,50 @@ impl Database {
             .delete_where(&M::table_name(), &Query::new())
             .await
     }
+
+    /// Save a model with the same callbacks and timestamps as [`Model::save`].
+    ///
+    /// The inherent method gives a generic caller a concrete `Send` future;
+    /// a trait `async fn` does not promise one. An admin or another generic
+    /// tool uses this instead of `row.save(db)`.
+    ///
+    /// ```no_run
+    /// # use iron::orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// db.save(&mut post).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn save<M: Model>(&self, model: &mut M) -> Result<()> {
+        super::callbacks::save(model, self).await
+    }
+
+    /// Delete a model with the same callbacks as [`Model::destroy`].
+    ///
+    /// Returns `false` when the record was never persisted.
+    ///
+    /// ```no_run
+    /// # use iron::orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// assert!(!db.destroy(&mut post).await?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn destroy<M: Model>(&self, model: &mut M) -> Result<bool> {
+        super::callbacks::destroy(model, self).await
+    }
 }
 
 impl std::fmt::Debug for Database {

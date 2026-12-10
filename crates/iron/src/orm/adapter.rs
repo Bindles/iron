@@ -36,6 +36,37 @@ pub enum ColumnType {
     Json,
 }
 
+/// One model field, with the column type and nullability the derive inferred.
+///
+/// This is compile-time metadata. A generic tool such as an admin renders a
+/// form from it without reading the live table schema, so the model stays the
+/// one declaration.
+///
+/// ```
+/// # use iron::orm::{ColumnType, FieldMeta, Model};
+/// # use serde::{Deserialize, Serialize};
+/// # #[derive(Serialize, Deserialize, iron::Model)]
+/// # struct Post { id: Option<i64>, title: String }
+/// let title = Post::FIELDS
+///     .iter()
+///     .find(|field| field.name == "title")
+///     .unwrap();
+/// assert_eq!(title.kind, ColumnType::Text);
+/// assert!(!title.nullable);
+/// assert!(!title.primary_key);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldMeta {
+    /// The Rust field name, which is also the column name.
+    pub name: &'static str,
+    /// The column type the field maps to.
+    pub kind: ColumnType,
+    /// True when the field is an `Option<...>`.
+    pub nullable: bool,
+    /// True for the `id` field.
+    pub primary_key: bool,
+}
+
 impl ColumnType {
     /// Coerce a JSON value to this type, or explain why it cannot be.
     ///
@@ -487,6 +518,10 @@ pub struct Query {
     /// OR-ed groups. Each group is ANDed; the base `wheres` is the first
     /// group. Empty means the base clauses alone.
     pub or_groups: Vec<Vec<Where>>,
+    /// Groups that are each ANDed with the base filter and with each other.
+    /// A group's columns are ORed. This is how a multi-column search combines
+    /// with a filter: `title LIKE ? OR body LIKE ?` stays one group.
+    pub and_or_groups: Vec<Vec<Where>>,
     /// Inner-join filters, ANDed with the conditions.
     pub joins: Vec<Join>,
     /// Sort terms, applied left to right.
@@ -521,6 +556,7 @@ impl Query {
     pub fn is_unrestricted(&self) -> bool {
         self.wheres.is_empty()
             && self.or_groups.is_empty()
+            && self.and_or_groups.is_empty()
             && self.joins.is_empty()
             && self.orders.is_empty()
             && self.limit.is_none()
@@ -1029,10 +1065,17 @@ pub fn like_matches(haystack: &str, pattern: &str) -> bool {
 /// assert!(query_matches(&row, &query));
 /// ```
 pub fn query_matches(row: &JsonMap<String, Json>, query: &Query) -> bool {
-    if query.or_groups.is_empty() {
-        return row_matches(row, &query.wheres);
-    }
-    row_matches(row, &query.wheres) || query.or_groups.iter().any(|group| row_matches(row, group))
+    let base = if query.or_groups.is_empty() {
+        row_matches(row, &query.wheres)
+    } else {
+        row_matches(row, &query.wheres)
+            || query.or_groups.iter().any(|group| row_matches(row, group))
+    };
+    base && query.and_or_groups.iter().all(|group| {
+        group
+            .iter()
+            .any(|clause| row_matches(row, std::slice::from_ref(clause)))
+    })
 }
 
 /// Test whether a row satisfies every clause.

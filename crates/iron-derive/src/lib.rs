@@ -195,6 +195,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     };
 
     let mut columns: Vec<LitStr> = Vec::new();
+    let mut field_metas: Vec<TokenStream2> = Vec::new();
     let mut id_field: Option<&syn::Field> = None;
     let mut has_created_at = false;
     let mut has_updated_at = false;
@@ -205,6 +206,17 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         };
         let name = ident.to_string();
         columns.push(LitStr::new(&name, ident.span()));
+        let (kind, nullable) = column_kind(&name, &field.ty);
+        let kind = syn::Ident::new(kind, ident.span());
+        let primary_key = name == "id";
+        field_metas.push(quote! {
+            ::iron::orm::FieldMeta {
+                name: #name,
+                kind: ::iron::orm::ColumnType::#kind,
+                nullable: #nullable,
+                primary_key: #primary_key,
+            }
+        });
         match name.as_str() {
             "id" => id_field = Some(field),
             // Only treat the timestamp fields as managed when they really are
@@ -356,6 +368,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     Ok(quote! {
         impl #impl_generics ::iron::orm::Model for #struct_name #type_generics #where_clause {
             const COLUMNS: &'static [&'static str] = &[#(#columns),*];
+            const FIELDS: &'static [::iron::orm::FieldMeta] = &[#(#field_metas),*];
 
             #table_method
 
@@ -626,4 +639,29 @@ fn is_option_i64(ty: &syn::Type) -> bool {
 fn is_string(ty: &syn::Type) -> bool {
     let rendered = plain_type(ty);
     rendered == "String" || rendered.ends_with("::String")
+}
+
+/// The column kind and nullability for a Rust field type, matching the table in
+/// `specs/01-orm.md`. An unknown type is `Json`: serde still stores and loads
+/// it, so a wrong widget is a display bug, not a data bug.
+fn column_kind(name: &str, ty: &syn::Type) -> (&'static str, bool) {
+    let rendered = plain_type(ty);
+    let (inner, nullable) = match rendered
+        .strip_prefix("Option<")
+        .or_else(|| rendered.split_once("::Option<").map(|(_, rest)| rest))
+    {
+        Some(rest) => (rest.trim_end_matches('>').to_string(), true),
+        None => (rendered, false),
+    };
+    let leaf = inner.rsplit("::").next().unwrap_or(&inner);
+    let kind = match leaf {
+        "String" if name == "created_at" || name == "updated_at" => "Timestamp",
+        "String" => "Text",
+        "bool" => "Boolean",
+        "i16" | "i32" | "u16" | "u32" | "i8" | "u8" => "Integer",
+        "i64" | "u64" | "isize" | "usize" => "BigInt",
+        "f32" | "f64" => "Float",
+        _ => "Json",
+    };
+    (kind, nullable)
 }

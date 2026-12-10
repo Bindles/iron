@@ -388,6 +388,27 @@ impl Validation {
     }
 }
 
+/// A model's validation rules, callable without naming its concrete type.
+///
+/// The derive cannot generate this: validation is application policy, not
+/// column metadata. A generic tool such as an admin calls it before a save so
+/// the rules live in one place, next to the model.
+///
+/// ```
+/// # use iron::orm::{Validate, Validation};
+/// struct Post { title: String }
+/// impl Validate for Post {
+///     fn validate(&self) -> Validation {
+///         Validation::new().presence("title", &self.title)
+///     }
+/// }
+/// assert!(Post { title: String::new() }.validate().on("title").is_some());
+/// ```
+pub trait Validate {
+    /// The model's validation result.
+    fn validate(&self) -> Validation;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

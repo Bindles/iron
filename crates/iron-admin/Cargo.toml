@@ -1,0 +1,26 @@
+[package]
+name = "iron-admin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "An ActiveAdmin-shaped CRUD layer for iron, with no authentication in the crate."
+repository.workspace = true
+readme = "README.md"
+
+[dependencies]
+iron-foundation = { path = "../iron-foundation" }
+iron-orm = { path = "../iron-orm" }
+serde_json = { workspace = true }
+percent-encoding = { workspace = true }
+iron = { path = "../iron", optional = true }
+
+[features]
+default = ["iron"]
+iron = ["dep:iron"]
+
+[dev-dependencies]
+iron-orm = { path = "../iron-orm", features = ["sqlite"] }
+serde = { workspace = true }
+tokio = { workspace = true }
