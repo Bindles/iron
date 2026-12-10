@@ -9,11 +9,19 @@
 const baseArg = process.argv[2] ?? "https://ironrails-vision-rhkd1q.freebuff.site/";
 const base = new URL(baseArg);
 const baseOrigin = base.origin;
+// Pages carry an absolute canonical URL. When the crawler checks a preview,
+// treat that production URL as the current base instead of a broken external
+// link.
+const productionOrigin = "https://ironrails-vision-rhkd1q.freebuff.site";
 const extraStarts =
   process.argv.length > 2
     ? process.argv.slice(3)
     : [
         "/docs/readme",
+        "/docs/auth",
+        "/docs/auth-demo",
+        "/docs/auth-ports",
+        "/docs/auth-blog",
         "/docs/hot-reload",
         "/docs/doctrine",
         "/docs/porting",
@@ -157,6 +165,10 @@ while (queue.length > 0) {
     } catch {
       failures.push({ kind: "parse", page: pageUrl.href, url: raw, detail: "invalid URL" });
       continue;
+    }
+
+    if (target.origin === productionOrigin && baseOrigin !== productionOrigin) {
+      target = new URL(`${target.pathname}${target.search}${target.hash}`, base);
     }
 
     // A documentation example may print a loopback URL; it is not a live

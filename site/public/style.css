@@ -372,6 +372,10 @@ h1 em { font-style: italic; font-size: 0.76em; color: var(--accent); }
 .text-link { color: var(--accent-2); text-decoration: none; border-bottom: 1px solid rgba(240, 161, 95, 0.35); font-size: 14.5px; }
 .text-link:hover { border-bottom-color: var(--accent-2); }
 
+.auth-snippets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 18px; }
+.auth-snippets .step pre { font-size: 12.5px; }
+.auth-links { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-top: 30px; }
+
 /* ---------- vision ---------- */
 
 .vision h2 { max-width: 20ch; }
@@ -449,7 +453,7 @@ h1 em { font-style: italic; font-size: 0.76em; color: var(--accent); }
   .split { grid-template-columns: 1fr; }
   .split h2 { position: static; }
   .grid.cards { grid-template-columns: repeat(2, 1fr); }
-  .steps { grid-template-columns: repeat(2, 1fr); }
+  .steps, .auth-snippets { grid-template-columns: repeat(2, 1fr); }
   .arch { grid-template-columns: 1fr; }
   .section-head { grid-template-columns: 1fr; gap: 14px; }
   .section-head p { justify-self: start; }
@@ -470,7 +474,7 @@ h1 em { font-style: italic; font-size: 0.76em; color: var(--accent); }
   }
   .eyebrow { font-size: 11px; letter-spacing: 0.02em; }
   .site-header .btn-small { margin-left: auto; }
-  .grid.cards, .grid.promises, .steps, .principles, .edges { grid-template-columns: 1fr; }
+  .grid.cards, .grid.promises, .steps, .auth-snippets, .principles, .edges { grid-template-columns: 1fr; }
   .doctrine-link a + a { display: block; margin: 10px 0 0; }
   .metrics { grid-template-columns: 1fr 1fr; row-gap: 22px; }
   .metrics div:nth-child(3) { border-left: 0; padding-left: 0; }

@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rust and Go: one auth contract — iron</title>
+  <meta name="description" content="A detailed comparison of the Rust and Go auth implementations: shared behavior, install paths, data models, recovery-code atomicity, sessions, mail, OAuth, tests and how to choose.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Rust and Go: one auth contract — iron">
+  <meta property="og:description" content="A detailed comparison of the Rust and Go auth implementations: shared behavior, install paths, data models, recovery-code atomicity, sessions, mail, OAuth, tests and how to choose.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports" aria-current="page" class="is-active">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#what-same-contract-means">What same contract means</a></li>
+              <li><a href="#why-two-ports-exist">Why two ports exist</a></li>
+              <li><a href="#how-each-one-fits">How each one fits</a></li>
+              <li><a href="#the-same-sign-in-step-by-step">The same sign-in, step by step</a></li>
+              <li><a href="#where-they-differ-and-why">Where they differ, and why</a></li>
+              <li><a href="#security-rules-that-stay-identical">Security rules that stay identical</a></li>
+              <li><a href="#performance-no-head-to-head-claim">Performance: no head-to-head claim</a></li>
+              <li><a href="#test-evidence">Test evidence</a></li>
+              <li><a href="#choose-one-for-a-demo">Choose one for a demo</a></li>
+              <li><a href="#moving-between-them">Moving between them</a></li>
+              <li><a href="#shared-limits">Shared limits</a></li>
+              <li><a href="#read-next">Read next</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Auth · Rust vs Go</p>
+<h1 id="rust-and-go-one-auth-contract-two-runtimes">Rust and Go: one auth contract, two runtimes</h1>
+<p><code>iron::auth</code> is the authentication layer built into this framework. The Go
+package at <a href="https://github.com/Bindles/ironauth" target="_blank" rel="noreferrer"><code>github.com/Bindles/ironauth</code></a>
+is a second implementation of the same surface for Go&#39;s <code>net/http</code>.</p>
+<p>They share a <strong>behaviour contract</strong>, not source code. A person using the site,
+a browser holding the cookie, and a JSON client see the same operations. The
+integration seam and the data model are different because Rust and Go are
+different hosts.</p>
+<p>This page is the long answer. The short one:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>You have</th>
+<th>Use</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>An iron or axum application in Rust</td>
+<td><code>iron::auth</code></td>
+<td>It reuses the application&#39;s database, session store and router. One install call, two migrations.</td>
+</tr>
+<tr>
+<td>A Go service on <code>net/http</code></td>
+<td><code>github.com/Bindles/ironauth/auth</code></td>
+<td>It is a standalone module with a <code>Store</code> seam. No framework, ORM or Rust toolchain.</td>
+</tr>
+<tr>
+<td>Both, in separate services</td>
+<td>Both</td>
+<td>They implement the same behaviour. They do <strong>not</strong> share a database schema or a wire protocol.</td>
+</tr>
+</tbody></table></div>
+<h2 id="what-same-contract-means">What &quot;same contract&quot; means</h2>
+<p>These are the rules both implementations hold:</p>
+<ul>
+<li>Registration, password sign-in, server-side sessions and CSRF on every
+state-changing route.</li>
+<li>Argon2id password hashes, a dummy hash for an unknown email, and one generic
+credential error for an unknown email, a wrong password or a locked account.</li>
+<li>Password recovery, email confirmation, unlock and magic links: random,
+expiring, single-use, stored only as SHA-256 digests.</li>
+<li>Remember-me cookies are separate from the session cookie, hashed at rest and
+revoked by sign-out, password change, lockout and TOTP enrollment.</li>
+<li>Trackable sign-in count, current and last time, and current and last IP.</li>
+<li>Account editing: email, password and the optional Google link, with the
+current password required where the account has one.</li>
+<li>TOTP: RFC 6238, 30-second periods, one period of skew, 6 digits by default,
+recovery codes, and a challenge after password, magic-link or Google sign-in.
+A remember cookie never skips the second factor.</li>
+<li>Optional Google one-click with a verified email, PKCE, state bound to the
+session, the provider subject as identity, and no silent adoption of an
+existing password account.</li>
+<li>The same route names: <code>/auth/login</code>, <code>/auth/register</code>, <code>/auth/account</code>,
+<code>/auth/totp</code>, <code>/auth/password/forgot</code>, <code>/auth/password/reset</code>,
+<code>/auth/confirmation</code>, <code>/auth/unlock</code>, <code>/auth/magic</code>, <code>/auth/session</code> and the
+optional <code>/auth/oauth/google/*</code> routes.</li>
+<li>The same JSON session shape (<code>user</code> plus <code>csrf_token</code>) and the same error
+shape (<code>error.message</code> plus <code>error.fields</code>).</li>
+<li>Auth responses set <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>,
+<code>X-Frame-Options: DENY</code> and a restrictive CSP.</li>
+<li>Auth request bodies are capped at 64 KiB.</li>
+</ul>
+<p>The route list and field defaults are in the <a href="/docs/auth">Rust manual</a> and the
+<a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">Go manual</a>. The pages are
+deliberately self-contained HTML; no JavaScript is required. The exact markup
+is not a compatibility promise; the operations and response data are.</p>
+<h2 id="why-two-ports-exist">Why two ports exist</h2>
+<p>The Rust module came first, as part of iron. It uses iron&#39;s typed ORM, session
+store, axum router and template layer. Splitting it into a separate crate would
+mean inventing a second set of traits and rewriting the service around them, so
+it stays inside the framework.</p>
+<p>The Go package started from the opposite constraint: a Go team wanted the same
+Devise-shaped surface without Rust, a framework or an ORM. The port kept the
+behaviour and replaced the host:</p>
+<ul>
+<li>traits became interfaces;</li>
+<li><code>async</code> and <code>Result</code> became synchronous methods, <code>context.Context</code> and
+<code>(value, error)</code>;</li>
+<li>the ORM became the <code>Store</code> interface;</li>
+<li>the axum router became an <code>http.ServeMux</code>;</li>
+<li>Cargo features and migrations became configuration fields and application
+schema.</li>
+</ul>
+<p>There is no shared runtime core. Rust and Go cannot share implementation code
+without FFI or a network service. A network auth service would take the session
+and user records out of the application, add a hop to every request and make
+the local transaction story worse. Two local libraries, one behaviour
+contract, is the smaller design.</p>
+<h2 id="how-each-one-fits">How each one fits</h2>
+<h3 id="rust-inside-the-host-application">Rust: inside the host application</h3>
+<pre><code class="language-rust">use iron::prelude::*;
+
+let mut app = Application::new(&quot;notes&quot;);
+app.install_auth(AuthConfig::default())?;
+app.migrate().await?;
+</code></pre>
+<p><code>install_auth</code> does three things together:</p>
+<ol>
+<li>builds <code>Auth</code> on the application&#39;s <code>Database</code> and <code>SessionStore</code>;</li>
+<li>adds the <code>create_auth</code> and <code>create_auth_totp</code> migrations;</li>
+<li>mounts the auth router under <code>/auth</code>.</li>
+</ol>
+<p>The service is also available on its own:</p>
+<pre><code class="language-rust">use std::sync::Arc;
+use iron::auth::{Auth, AuthConfig};
+use iron::orm::Database;
+use iron::session::SessionStore;
+
+let auth = Auth::new(
+    Database::memory(),
+    Arc::new(SessionStore::new(&quot;_app_session&quot;, 36_000)),
+    AuthConfig::default(),
+)?;
+let router = auth.router(); // already includes /auth
+</code></pre>
+<p>A controller reads the current user through the same pipeline:</p>
+<pre><code class="language-rust">let user = self.ctx.current_user().await?;
+</code></pre>
+<p>The Rust module owns the schema because the framework owns migrations. The
+tables are <code>users</code>, <code>auth_tokens</code> and <code>auth_totp</code>.</p>
+<h3 id="go-a-handler-beside-the-application">Go: a handler beside the application</h3>
+<pre><code class="language-go">cfg := auth.DefaultConfig()
+cfg.AppName = &quot;notes&quot;
+cfg.BaseURL = &quot;https://notes.example&quot;
+
+a, err := auth.New(cfg)
+if err != nil {
+    log.Fatal(err)
+}
+
+mux := http.NewServeMux()
+mux.Handle(&quot;/auth&quot;, a.Handler())
+mux.Handle(&quot;/auth/&quot;, a.Handler())
+</code></pre>
+<p>The Go package does not own migrations, a database or a template engine.
+<code>auth.New</code> uses the <code>Store</code> in <code>Config.Store</code> (a <code>MemoryStore</code> by default) and
+the <code>SessionStore</code> in <code>Config.Sessions</code>. The application shares the session:</p>
+<pre><code class="language-go">sess := a.Sessions().Load(r)
+user, err := a.CurrentUser(r.Context(), sess)
+a.Sessions().Commit(sess, w)
+</code></pre>
+<p>The Go module owns the behaviour, not the storage. A production SQL store is
+application code. The <a href="https://ironauth-oa2pif.freebuff.site/docs/guides" target="_blank" rel="noreferrer">Go guides</a>
+include a PostgreSQL schema and the concurrency rules for <code>Store</code>.</p>
+<h2 id="the-same-sign-in-step-by-step">The same sign-in, step by step</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Rust</th>
+<th>Go</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. Read the cookie</td>
+<td><code>SessionStore::load</code></td>
+<td><code>Sessions().Load(r)</code></td>
+</tr>
+<tr>
+<td>2. Verify CSRF</td>
+<td>auth router, before the action</td>
+<td>auth handler, before the action</td>
+</tr>
+<tr>
+<td>3. Verify the password</td>
+<td>Argon2id, dummy hash for an unknown email</td>
+<td>Argon2id, dummy hash for an unknown email</td>
+</tr>
+<tr>
+<td>4. Check lockout and throttle</td>
+<td>account row and per-email window</td>
+<td>account row and per-email window</td>
+</tr>
+<tr>
+<td>5. Rotate the session</td>
+<td>new id and CSRF token</td>
+<td>new id and CSRF token</td>
+</tr>
+<tr>
+<td>6. Create the remember cookie</td>
+<td>separate hashed token</td>
+<td>separate hashed token</td>
+</tr>
+<tr>
+<td>7. Answer</td>
+<td>HTML redirect or JSON</td>
+<td>HTML redirect or JSON</td>
+</tr>
+</tbody></table></div>
+<p>A TOTP account stops after step 5. Both implementations store a short-lived
+challenge in the session and return <code>totp_required: true</code>. No authenticated
+session exists until the code succeeds. A password reset that would otherwise
+sign in also stops at the challenge.</p>
+<h2 id="where-they-differ-and-why">Where they differ, and why</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Rust</th>
+<th>Go</th>
+<th>Why it differs</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Distribution</td>
+<td>Module in the <code>iron</code> crate</td>
+<td>Standalone Go module</td>
+<td>Rust uses the framework&#39;s database and router; Go must stand alone.</td>
+</tr>
+<tr>
+<td>Persistence</td>
+<td><code>Database</code> with memory, JSON, SQLite, PostgreSQL or MySQL</td>
+<td><code>Store</code> interface; <code>MemoryStore</code> is included</td>
+<td>Rust&#39;s host already has adapters; Go applications often own their SQL layer.</td>
+</tr>
+<tr>
+<td>Schema</td>
+<td>Two migrations create <code>users</code>, <code>auth_tokens</code>, <code>auth_totp</code></td>
+<td>No migrations; guide supplies <code>auth_users</code> and <code>auth_tokens</code></td>
+<td>The framework can install tables; a library should not silently migrate an application.</td>
+</tr>
+<tr>
+<td>Async</td>
+<td><code>async fn</code> plus <code>.await</code></td>
+<td>Blocking methods plus <code>context.Context</code></td>
+<td>Each host&#39;s normal concurrency model.</td>
+</tr>
+<tr>
+<td>Errors</td>
+<td><code>Result&lt;T, AuthError&gt;</code></td>
+<td><code>(T, error)</code> with <code>*auth.Error</code></td>
+<td>Each language&#39;s normal error shape.</td>
+</tr>
+<tr>
+<td>Session flags</td>
+<td>Session cookie flags live on <code>SessionStore</code>; <code>AuthConfig::secure_cookies</code> controls only the remember cookie</td>
+<td><code>Config.SecureCookies</code> marks both the session and remember cookies</td>
+<td>Rust shares the session store with controllers; Go owns the store it creates.</td>
+</tr>
+<tr>
+<td>Session timeout</td>
+<td><code>Timeout</code> may be zero to disable it</td>
+<td><code>Timeout</code> always has a value; zero is filled with the default</td>
+<td>A deliberate Go guard against an unbounded session.</td>
+</tr>
+<tr>
+<td>TOTP recovery storage</td>
+<td>One <code>auth_tokens</code> row per recovery code; one atomic delete spends it</td>
+<td>SHA-256 digests on the user row; atomic only when the optional <code>TOTPRecoveryConsumer</code> is implemented</td>
+<td>The Rust table makes atomicity the only path; Go keeps its schema small and documents the store requirement.</td>
+</tr>
+<tr>
+<td>Mail</td>
+<td><code>Mailer</code> trait; <code>iron-mail</code> supplies SMTP; <code>iron-jobs</code> supplies <code>deliver_later</code></td>
+<td><code>Mailer</code> plus built-in <code>SMTPMailer</code> and bounded <code>QueueMailer</code></td>
+<td>Rust already has a job crate; Go keeps the queue in the package.</td>
+</tr>
+<tr>
+<td>Google switch</td>
+<td>Non-default <code>oauth</code> Cargo feature</td>
+<td><code>Config.Google</code> is nil or set</td>
+<td>Feature flags are Rust&#39;s build-time tool; Go uses runtime configuration.</td>
+</tr>
+<tr>
+<td>Tests</td>
+<td>45 auth tests with <code>oauth</code>; 18 cover Google</td>
+<td>39 tests, including Google and a stalled SMTP session</td>
+<td>The same risks, not the same test code.</td>
+</tr>
+</tbody></table></div>
+<h3 id="the-recovery-code-difference-is-real">The recovery-code difference is real</h3>
+<p>A recovery code is a password. Two concurrent requests must not both spend it.</p>
+<p>Rust stores each SHA-256 digest as its own <code>auth_tokens</code> row. Spending a code is
+one delete of one row. There is no read-then-write window.</p>
+<p>Go stores the digests on the user row. <code>MemoryStore</code> implements the optional
+<code>TOTPRecoveryConsumer</code> and removes one digest under its lock. A custom <code>Store</code>
+that serves concurrent requests must implement the same interface. Without it,
+the service falls back to a read-then-write, and two requests can spend one
+code. The Go manual and guides say this next to the interface because it is a
+store requirement, not a detail the library can hide.</p>
+<p>This is the clearest example of the design rule: keep the behaviour identical,
+name the seam the host must provide, and do not pretend the seam is not there.</p>
+<h2 id="security-rules-that-stay-identical">Security rules that stay identical</h2>
+<ul>
+<li>Passwords: Argon2id, fresh salt, 12-character minimum, no composition rules.</li>
+<li>Sessions: opaque, server-side, <code>HttpOnly</code> and <code>SameSite=Lax</code>; id and CSRF
+token rotate on sign-in and reset.</li>
+<li>One-time tokens: random, expiring, single-use, SHA-256 at rest.</li>
+<li>CSRF: every state-changing POST, body field or <code>X-CSRF-Token</code>, constant-time
+comparison.</li>
+<li>Lockout: consecutive failures lock the account, increment the session version
+and revoke remember tokens.</li>
+<li>Enumeration: the same response for an unknown email, a wrong password and a
+locked account; the same answer for recovery, confirmation and magic-link
+requests whether or not the address exists.</li>
+<li>Google: verified email required; subject is the identity; no anonymous
+adoption of an existing password account; a locked account never gets a
+session; TOTP still applies.</li>
+<li>Headers: <code>no-store</code>, <code>no-referrer</code>, <code>X-Frame-Options: DENY</code>, restrictive CSP.</li>
+</ul>
+<p>The Rust manual has the <a href="/docs/auth#security-model">full security model</a>. The Go
+manual has the <a href="https://ironauth-oa2pif.freebuff.site/docs/readme#security-model" target="_blank" rel="noreferrer">matching model</a>.</p>
+<h2 id="performance-no-head-to-head-claim">Performance: no head-to-head claim</h2>
+<p>There is no Rust-vs-Go auth benchmark in this repository. Sign-in cost is
+dominated by Argon2id, not by the router or the language, and a count without
+the workload, machine and command is not evidence. The framework&#39;s performance
+page measures request-pipeline workloads, not a comparison with the Go package.</p>
+<p>What can be said: neither version adds a network hop to authentication, both
+keep sessions local, and both run password verification outside any response
+body. Measure the full application if response time matters.</p>
+<h2 id="test-evidence">Test evidence</h2>
+<p>Rust:</p>
+<pre><code class="language-bash">cargo test -p iron --features oauth auth::
+cargo test --workspace
+</code></pre>
+<p>The auth suite is 45 tests. The workspace test run is 911 tests; the
+documentation suite contains 1,175 examples. The auth tests drive the real
+router with cookies, not mocks of the HTTP layer.</p>
+<p>Go:</p>
+<pre><code class="language-bash">go test ./...
+go test -race ./...
+</code></pre>
+<p>The Go suite is 39 tests. It uses <code>httptest</code> and a real cookie jar. It includes
+concurrent recovery-code use, a stalled SMTP session, the Google linking rules
+and the TOTP RFC vector.</p>
+<p>Neither suite is a security audit. Both projects say so in their own words.</p>
+<h2 id="choose-one-for-a-demo">Choose one for a demo</h2>
+<ul>
+<li><strong>Show the Rust layer</strong> when the story is &quot;auth is part of the framework&quot;:
+one <code>install_auth</code> call, two migrations, <code>ctx.current_user()</code>, and a TOTP
+account page. Run <code>cargo run -p auth-demo</code> and open <code>/auth</code>.</li>
+<li><strong>Show the Go layer</strong> when the story is &quot;auth drops into an existing
+<code>net/http</code> service&quot;: no framework, a <code>Store</code> seam and a handler under
+<code>/auth</code>. Follow the <a href="https://ironauth-oa2pif.freebuff.site/docs/tutorial" target="_blank" rel="noreferrer">Go tutorial</a>.</li>
+</ul>
+<p>Do not show both at once unless the point is the shared contract. They do not
+share a database. A user created in one is not a user in the other.</p>
+<h2 id="moving-between-them">Moving between them</h2>
+<p>There is no automatic migration. The route names, JSON shapes and cookie
+semantics are close enough to port a client, but the tables are different:</p>
+<ul>
+<li>Rust <code>users.encrypted_password</code> corresponds to Go <code>auth_users.password_hash</code>.</li>
+<li>Rust <code>auth_totp</code> corresponds to the Go user columns <code>totp_secret</code> and
+<code>totp_enabled_at</code>.</li>
+<li>Rust TOTP recovery rows correspond to the Go <code>totp_recovery_hashes</code> column.</li>
+<li>Both use <code>auth_tokens</code> for one-time tokens, with different table ownership.</li>
+</ul>
+<p>To move an application, migrate the user and token data in a maintenance
+window, force a password reset if the hash format or pepper policy differs,
+and re-enroll TOTP if you cannot carry the secret. Treat the secret and
+recovery digests as sensitive throughout.</p>
+<h2 id="shared-limits">Shared limits</h2>
+<p>Both are deliberately one-application auth layers:</p>
+<ul>
+<li>No WebAuthn or passkeys.</li>
+<li>No administrator UI.</li>
+<li>No provider table beyond optional Google.</li>
+<li>No SMS, push or hardware-key second factor.</li>
+<li>No durable session store. One process is fine; several processes need sticky
+sessions or a shared implementation, which neither package ships.</li>
+<li>No security audit. The interface is complete for the documented scope; the
+deployment is still yours to secure.</li>
+</ul>
+<h2 id="read-next">Read next</h2>
+<ul>
+<li><a href="/docs/auth">The Rust auth manual</a> — routes, config, service API, security model.</li>
+<li><a href="/docs/auth-demo">Try the Rust demo</a> — five minutes from a blank terminal.</li>
+<li><a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">The Go manual</a> — the
+matching surface for <code>net/http</code>.</li>
+<li><a href="https://ironauth-oa2pif.freebuff.site/docs/porting" target="_blank" rel="noreferrer">How the Go port was made</a>
+— the module mapping and deliberate changes.</li>
+<li><a href="/docs/auth-blog">One auth contract, two runtimes</a> — the story behind the two
+ports.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/auth-demo"><span>Previous</span>Try auth</a>
+<a class="doc-pager-next" href="/docs/auth-blog"><span>Next</span>Auth blog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

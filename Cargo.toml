@@ -16,6 +16,7 @@ members = [
     "crates/iron-storage",
     "crates/rust-anything",
     "examples/blog",
+    "examples/auth-demo",
     "examples/hot-reload/guest",
     "examples/hot-reload/host",
 ]

@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One auth contract, two runtimes — iron</title>
+  <meta name="description" content="Why iron auth exists in both Rust and Go, what the port kept, the recovery-code race that made the stores diverge, and why two local libraries beat a shared network core.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-blog">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="One auth contract, two runtimes — iron">
+  <meta property="og:description" content="Why iron auth exists in both Rust and Go, what the port kept, the recovery-code race that made the stores diverge, and why two local libraries beat a shared network core.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-blog">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog" aria-current="page" class="is-active">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#what-stays-the-same">What stays the same</a></li>
+              <li><a href="#what-has-to-change">What has to change</a></li>
+              <li><a href="#the-bug-that-made-the-difference-clear">The bug that made the difference clear</a></li>
+              <li><a href="#why-not-one-shared-core">Why not one shared core?</a></li>
+              <li><a href="#the-demo-path">The demo path</a></li>
+              <li><a href="#what-the-two-ports-do-not-promise">What the two ports do not promise</a></li>
+              <li><a href="#the-point">The point</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Blog · One contract</p>
+<h1 id="one-auth-contract-two-runtimes">One auth contract, two runtimes</h1>
+<p><em>December 10, 2026 · 7 minute read</em></p>
+<p>Authentication is the part of a product that looks finished before it is. A
+login form takes an afternoon. The reset link that expires once, the session
+that cannot be fixed, the second factor that a remembered browser must not
+skip — those are the weeks after the demo.</p>
+<p>Rails answered this with Devise: one shape for registration, recovery,
+confirmation, lockout, remember-me, tracking and, later, a second factor. iron
+started as an attempt to keep that shape in Rust. Its <code>auth</code> module became the
+largest single piece of the framework.</p>
+<p>Then the Go package asked a different question. Could the same shape live in
+<code>net/http</code>, with no framework, no ORM and no Rust toolchain? The answer is
+<a href="https://github.com/Bindles/ironauth" target="_blank" rel="noreferrer"><code>github.com/Bindles/ironauth</code></a>. It is not
+a wrapper around the Rust code. It is a second implementation of the same
+contract.</p>
+<p>Two implementations cost more than one. They also make the contract honest.
+When the same rule has to survive two languages, a hidden dependency on a Rust
+trait or a Go map cannot hide for long.</p>
+<h2 id="what-stays-the-same">What stays the same</h2>
+<p>The user-visible surface is the contract:</p>
+<ul>
+<li>the same route names under <code>/auth</code>;</li>
+<li>the same HTML operations and the same JSON responses;</li>
+<li>the same session and remember-cookie pattern;</li>
+<li>the same Argon2id password rules;</li>
+<li>the same one-time token rules: random, expiring, single-use and hashed at
+rest;</li>
+<li>the same CSRF rule on every state-changing POST;</li>
+<li>the same account-enumeration answers;</li>
+<li>the same TOTP flow after a password, a magic link or Google;</li>
+<li>the same Google linking rules, including the refusal to adopt an existing
+password account from a matching address.</li>
+</ul>
+<p>A JSON client can move between the two with little more than a base URL change.
+A browser sees the same operations. An operator reads the same events in the
+same order.</p>
+<p>That is useful for a product demo because the story does not depend on which
+language is on screen. The story is the flow: create an account, receive a
+hashed session, recover access, add a second factor, and prove that every
+one-time credential is spent once.</p>
+<h2 id="what-has-to-change">What has to change</h2>
+<p>The host is different, so the seams are different.</p>
+<p>Rust has traits, <code>async</code>, a typed ORM and axum. The auth module can use the
+application&#39;s <code>Database</code> and <code>SessionStore</code> directly. <code>install_auth</code> adds the
+two migrations and mounts the router in one call. A controller asks its context
+for the current user. The module is part of the framework because it depends on
+the framework in a way that would be artificial to hide.</p>
+<p>Go has interfaces, <code>context</code> and <code>net/http</code>. The port cannot assume a database
+or a router. It takes a <code>Store</code>, a <code>Mailer</code> and a <code>SessionStore</code>, ships a memory
+store for tests and examples, and returns a <code>*http.ServeMux</code>. A production SQL
+store is application code, with a schema and four concurrency rules in the
+guides.</p>
+<p>This is not a failure of portability. It is the point. The auth behavior is
+portable; the host integration is not. Pretending otherwise would produce a
+large compatibility layer that fits neither language.</p>
+<h2 id="the-bug-that-made-the-difference-clear">The bug that made the difference clear</h2>
+<p>During the final review of the Go port, one race remained: two concurrent
+requests could both spend the same TOTP recovery code. The service read the
+list of hashes, checked for a match, then wrote the shorter list back. Two
+requests could read the same list before either wrote.</p>
+<p>The first fix was an optional Go interface, <code>TOTPRecoveryConsumer</code>. A store
+that implements it removes one digest atomically. <code>MemoryStore</code> does. A store
+that does not implement it falls back to the old read-then-write, and the
+documentation says so next to the interface.</p>
+<p>The Rust version took the stronger route. Every recovery code became its own
+row in <code>auth_tokens</code> with the <code>totp_recovery</code> purpose. Spending a code is one
+delete of one row. There is no list to read and write. The database&#39;s atomic
+delete is the whole algorithm.</p>
+<p>The two designs are now different on purpose:</p>
+<ul>
+<li>Rust makes atomicity the only path;</li>
+<li>Go makes atomicity a store requirement for concurrent deployments and keeps
+the smaller user-row schema.</li>
+</ul>
+<p>Both are defensible. The important part is that neither hides the cost. The Go
+manual says a custom store must implement the optional interface. The Rust
+manual says recovery codes are token rows. A product demo can show the
+behavior; an operator can read the requirement before production.</p>
+<h2 id="why-not-one-shared-core">Why not one shared core?</h2>
+<p>Rust and Go cannot share implementation code without one of three things: a C
+ABI, a network service, or code generation. Each has a cost.</p>
+<p>A C ABI would put a foreign function boundary under every password check and
+session read. A network auth service would move users and sessions out of the
+application, add a hop to every request and weaken the local transaction story.
+Code generation would still leave two data models and two security reviews.</p>
+<p>Two local libraries with one behavior contract are smaller and easier to audit
+than any of those. The contract is the product. The implementation belongs to
+the host.</p>
+<h2 id="the-demo-path">The demo path</h2>
+<p>For a Rust demo, run:</p>
+<pre><code class="language-bash">cargo run -p auth-demo
+</code></pre>
+<p>Open <code>/auth/register</code>, create an account, open <code>/auth/account</code>, turn on TOTP,
+sign out and sign in again. The password is accepted, then the challenge asks
+for the code. Use one recovery code and watch it fail the second time. That is
+the whole product in about five minutes.</p>
+<p>For a Go demo, the <a href="https://ironauth-oa2pif.freebuff.site/docs/tutorial" target="_blank" rel="noreferrer">tutorial</a>
+mounts the handler in a normal <code>http.ServeMux</code>. The same operations appear. The
+difference is the code around them: a <code>Store</code> instead of an ORM, and
+<code>context.Context</code> instead of <code>.await</code>.</p>
+<h2 id="what-the-two-ports-do-not-promise">What the two ports do not promise</h2>
+<p>No WebAuthn or passkeys. No administrator UI. No provider table beyond Google.
+No SMS or push factor. No durable session store. No security audit.</p>
+<p>Both packages say these things in their own manuals. That is not a disclaimer
+added at the end. It is the scope of the product, and knowing the scope is part
+of a good demo.</p>
+<h2 id="the-point">The point</h2>
+<p>A product demo should show a working auth surface, not a language argument.
+The two ports make the surface easy to show in either host, and they make the
+differences legible:</p>
+<ul>
+<li>Rust is the framework-native implementation: one database, one session
+store, one install call.</li>
+<li>Go is the standalone implementation: one handler, explicit seams, no
+framework.</li>
+<li>The behavior is shared. The deployment shape is not.</li>
+</ul>
+<p>Choose the host you already have. Read the seam it exposes. Then demo the flow,
+not the framework.</p>
+<p>Read the <a href="/docs/auth-ports">Rust vs Go comparison</a> for the table, the code and the
+data-model differences. Read the <a href="/docs/auth">Rust manual</a> or the
+<a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">Go manual</a> for the full
+surface.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/auth-ports"><span>Previous</span>Rust vs Go</a>
+<a class="doc-pager-next" href="/docs/hot-reload"><span>Next</span>Hot reload →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

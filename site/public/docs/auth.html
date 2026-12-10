@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The auth manual — iron</title>
+  <meta name="description" content="The complete iron auth surface: install it, the route table, configuration defaults, service API, TOTP and recovery codes, Google one-click, the security model and the Devise mapping.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="The auth manual — iron">
+  <meta property="og:description" content="The complete iron auth surface: install it, the route table, configuration defaults, service API, TOTP and recovery codes, Google one-click, the security model and the Devise mapping.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth" aria-current="page" class="is-active">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#install-it">Install it</a></li>
+              <li><a href="#routes">Routes</a></li>
+              <li><a href="#configuration">Configuration</a></li>
+              <li><a href="#service-api">Service API</a></li>
+              <li><a href="#optional-google-one-click">Optional Google one-click</a></li>
+              <li><a href="#security-model">Security model</a></li>
+              <li><a href="#devise-mapping">Devise mapping</a></li>
+              <li><a href="#what-is-not-included">What is not included</a></li>
+              <li><a href="#prove-it">Prove it</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Auth · The complete layer</p>
+<h1 id="authentication">Authentication</h1>
+<p>Rails without Devise means writing registration, password hashing, sessions,
+password recovery, confirmation, lockout and remember-me yourself. iron ships
+those as <code>iron::auth</code>, a Devise-shaped layer that works in an iron application
+and in a standalone axum service.</p>
+<p>It is a Rust implementation, not a Ruby compatibility layer. Passwords use
+Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
+digests, and every mutation is CSRF-protected.</p>
+<p>Start with the <a href="/docs/auth-demo">five-minute demo</a> if you want the running product
+first. The <a href="/docs/auth-ports">Rust vs Go comparison</a> explains the second
+implementation, and the <a href="/docs/auth-blog">auth blog</a> records why both exist.</p>
+<h2 id="install-it">Install it</h2>
+<p>The <code>auth</code> feature is on by default.</p>
+<pre><code class="language-rust">use iron::prelude::*;
+
+let mut app = Application::new(&quot;blog&quot;);
+app.install_auth(AuthConfig::default())?;
+</code></pre>
+<p><code>install_auth</code> adds the two auth migrations, <code>create_auth</code> and
+<code>create_auth_totp</code>, and mounts the router under <code>/auth</code>. <code>app.migrate().await?</code>
+creates the tables. The plain method uses a discarding mailer, so recovery,
+confirmation and magic-link messages are not delivered; for a real deployment
+use the mailer form:</p>
+<pre><code class="language-rust">use std::sync::Arc;
+use iron::auth::MemoryMailer;
+
+let mailer = Arc::new(MemoryMailer::new());
+app.install_auth_with_mailer(AuthConfig::default(), mailer.clone())?;
+</code></pre>
+<p>Any <code>Arc&lt;dyn Mailer&gt;</code> works. <code>Email</code> contains <code>to</code>, <code>subject</code>, a plain-text
+<code>body</code> with the action link, and a <code>purpose</code> (<code>reset_password</code>, <code>confirmation</code>,
+<code>unlock</code>, <code>magic_link</code>). Delivery failures are not account-existence signals,
+so the service answers the same way when a message cannot be sent.</p>
+<p>The <code>iron-mail</code> crate provides the transport bridge, so one SMTP setup serves
+application mail and auth mail:</p>
+<pre><code class="language-rust">use std::sync::Arc;
+use iron_mail::{AuthMailer, SmtpTransport};
+
+let transport = SmtpTransport::new(&quot;smtp.example.com:587&quot;)
+    .starttls()
+    .with_credentials(&quot;user&quot;, &quot;secret&quot;);
+let mailer = Arc::new(AuthMailer::new(transport, &quot;Notes &lt;notes@example.com&gt;&quot;));
+app.install_auth_with_mailer(config, mailer)?;
+</code></pre>
+<p><code>AuthMailer</code> accepts any <code>iron_mail::Transport</code>, including <code>MemoryTransport</code>
+in tests.</p>
+<h3 id="standalone-axum">Standalone axum</h3>
+<p>The same router works without iron&#39;s <code>Application</code>:</p>
+<pre><code class="language-rust">use std::sync::Arc;
+use iron::auth::{Auth, AuthConfig};
+use iron::orm::Database;
+use iron::session::SessionStore;
+
+let auth = Auth::new(
+    Database::memory(),
+    Arc::new(SessionStore::new(&quot;_app_session&quot;, 36_000)),
+    AuthConfig::default(),
+)?;
+let router = auth.router(); // already nested under /auth
+</code></pre>
+<p>The service owns no socket and starts no task: mount <code>auth.router()</code> in an
+axum <code>Router</code> with its own state, or merge it into another application.</p>
+<h2 id="routes">Routes</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GET</code></td>
+<td><code>/auth</code></td>
+<td>Redirect to sign-in or the post-sign-in path</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/login</code></td>
+<td>Sign-in page and action</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/register</code></td>
+<td>Registration page and action</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/logout</code></td>
+<td>Destroy the session and revoke remember-me</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/totp</code></td>
+<td>Second-factor challenge after a password, magic or Google sign-in</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/account</code></td>
+<td>Account page: email, password, Google link and TOTP</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/account/email</code></td>
+<td>Change the address, with the current password</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/account/password</code></td>
+<td>Change the password, with the current one</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/account/google/disconnect</code></td>
+<td>Remove the linked Google subject</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/account/totp/start</code></td>
+<td>Begin TOTP enrollment and show the secret</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/account/totp/confirm</code></td>
+<td>Confirm a code and turn TOTP on</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/account/totp/disable</code></td>
+<td>Turn TOTP off with a current code</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/account/totp/recovery</code></td>
+<td>Replace the unused recovery codes</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/password/forgot</code></td>
+<td>Request a reset link</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/password/reset?token=…</code></td>
+<td>Choose a new password</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/confirmation?token=…</code></td>
+<td>Confirm an address; POST resends</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/unlock?token=…</code></td>
+<td>Unlock an account; POST requests a link</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/magic?token=…</code></td>
+<td>Passwordless sign-in; POST requests a link</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/session</code></td>
+<td>Current user and CSRF token (JSON or HTML)</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/oauth/google/start</code></td>
+<td>Optional Google consent redirect (<code>oauth</code> feature)</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/oauth/google/callback</code></td>
+<td>Optional Google callback (<code>oauth</code> feature)</td>
+</tr>
+</tbody></table></div>
+<p>Every page is self-contained HTML with no JavaScript or asset pipeline. The
+page GET routes always render HTML. The state-changing actions, <code>/auth/session</code>
+and <code>/auth/account</code> also accept <code>Accept: application/json</code> (or a JSON request
+body) and return JSON. Successful JSON sign-ins return <code>{ &quot;user&quot;: …, &quot;remember&quot;: true|false, &quot;totp_required&quot;: false }</code>; the session is in the <code>Set-Cookie</code> header. An account with TOTP on
+returns <code>totp_required: true</code> and no session until the second factor succeeds.
+Errors use one shape:</p>
+<pre><code class="language-json">{ &quot;error&quot;: { &quot;message&quot;: &quot;Invalid email or password.&quot;, &quot;fields&quot;: {} } }
+</code></pre>
+<p>Validation failures add a field map, for example
+<code>{&quot;email&quot;:&quot;has already been taken&quot;}</code>.</p>
+<h2 id="configuration">Configuration</h2>
+<p><code>AuthConfig</code> has safe defaults; every field is public.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>app_name</code></td>
+<td><code>&quot;iron&quot;</code></td>
+<td>Name in pages and mail</td>
+</tr>
+<tr>
+<td><code>base_url</code></td>
+<td><code>http://localhost:3000</code></td>
+<td>Absolute origin for mail links; set this to the public origin in production</td>
+</tr>
+<tr>
+<td><code>path_prefix</code></td>
+<td><code>/auth</code></td>
+<td>Router mount point</td>
+</tr>
+<tr>
+<td><code>confirmable</code></td>
+<td><code>false</code></td>
+<td>Require email confirmation before sign-in</td>
+</tr>
+<tr>
+<td><code>allow_unconfirmed_access_for</code></td>
+<td>zero</td>
+<td>Grace period for unconfirmed accounts</td>
+</tr>
+<tr>
+<td><code>reset_within</code></td>
+<td>15 minutes</td>
+<td>Reset-link lifetime</td>
+</tr>
+<tr>
+<td><code>confirmation_within</code></td>
+<td>3 days</td>
+<td>Confirmation-link lifetime</td>
+</tr>
+<tr>
+<td><code>unlock_in</code></td>
+<td>1 hour</td>
+<td>Unlock-link lifetime and lockout duration</td>
+</tr>
+<tr>
+<td><code>magic_within</code></td>
+<td>15 minutes</td>
+<td>Magic-link lifetime</td>
+</tr>
+<tr>
+<td><code>remember_for</code></td>
+<td>30 days</td>
+<td>Remember-cookie lifetime</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>30 minutes</td>
+<td>Absolute server-side session lifetime; zero disables</td>
+</tr>
+<tr>
+<td><code>maximum_attempts</code></td>
+<td>5</td>
+<td>Bad passwords before lockout</td>
+</tr>
+<tr>
+<td><code>minimum_password_length</code></td>
+<td>12</td>
+<td>Minimum, in characters</td>
+</tr>
+<tr>
+<td><code>maximum_password_length</code></td>
+<td>128</td>
+<td>Maximum, in characters</td>
+</tr>
+<tr>
+<td><code>secure_cookies</code></td>
+<td><code>false</code></td>
+<td><code>Secure</code> on the remember cookie</td>
+</tr>
+<tr>
+<td><code>protect_from_forgery</code></td>
+<td><code>true</code></td>
+<td>Verify the session authenticity token</td>
+</tr>
+<tr>
+<td><code>sign_in_after_reset</code></td>
+<td><code>false</code></td>
+<td>Start a session after a reset</td>
+</tr>
+<tr>
+<td><code>after_sign_in_path</code></td>
+<td><code>/</code></td>
+<td>HTML redirect after sign-in</td>
+</tr>
+<tr>
+<td><code>after_sign_out_path</code></td>
+<td><code>/auth/login</code></td>
+<td>HTML redirect after sign-out</td>
+</tr>
+<tr>
+<td><code>throttle_attempts</code></td>
+<td>10</td>
+<td>Attempts allowed per key in the window</td>
+</tr>
+<tr>
+<td><code>throttle_window</code></td>
+<td>5 minutes</td>
+<td>Per-email cool-down window</td>
+</tr>
+<tr>
+<td><code>totp.issuer</code></td>
+<td>app name</td>
+<td>Name an authenticator app shows</td>
+</tr>
+<tr>
+<td><code>totp.period</code></td>
+<td>30 seconds</td>
+<td>How long each code stays valid</td>
+</tr>
+<tr>
+<td><code>totp.skew</code></td>
+<td>1</td>
+<td>Neighboring periods accepted for clock drift</td>
+</tr>
+<tr>
+<td><code>totp.digits</code></td>
+<td>6</td>
+<td>Code length, 6 to 8</td>
+</tr>
+<tr>
+<td><code>totp.recovery_codes</code></td>
+<td>10</td>
+<td>One-time recovery codes, 0 to 32</td>
+</tr>
+<tr>
+<td><code>totp.challenge_ttl</code></td>
+<td>5 minutes</td>
+<td>How long a pending second-factor challenge listens</td>
+</tr>
+<tr>
+<td><code>google</code></td>
+<td><code>None</code></td>
+<td>Optional Google OAuth client; only with the <code>oauth</code> feature</td>
+</tr>
+</tbody></table></div>
+<p>Set <code>base_url</code> to the public origin before deploying. The default is the local
+development origin, so reset, confirmation, unlock and magic links would
+otherwise point at <code>localhost</code>. The session cookie&#39;s flags belong to the shared
+<code>SessionStore</code>; set <code>SessionStore::secure(true)</code> there so auth and controllers
+agree. The auth <code>secure_cookies</code> field controls only the separate remember
+cookie.</p>
+<h2 id="service-api">Service API</h2>
+<p>The HTTP routes are a thin adapter over <code>Auth</code>. Controllers and tests can call
+the service directly:</p>
+<pre><code class="language-rust">let user = auth.register(&quot;ada@example.com&quot;, password, password).await?;
+let sign_in = auth.sign_in(&quot;ada@example.com&quot;, password, true, Some(ip), &amp;mut session).await?;
+let current = auth.current_user(&amp;session).await?;
+auth.sign_out(current.as_ref(), &amp;mut session).await?;
+</code></pre>
+<p><code>SignIn</code> has <code>user</code>, <code>remember_token</code> and <code>totp_required</code>. When TOTP is on,
+<code>sign_in</code>, <code>magic_sign_in</code> and Google sign-in store a short-lived challenge in
+the session and return <code>totp_required: true</code>; no user is signed in yet.
+<code>sign_in_totp(code, ip, &amp;mut session)</code> accepts an authenticator code or an
+unused recovery code and finishes the sign-in. A password reset is also held at
+the challenge until the second factor is given.</p>
+<p>Account editing checks the current password, except that a Google-created
+account may set its first local password without one:</p>
+<pre><code class="language-rust">auth.change_email(user_id, &quot;new@example.com&quot;, current_password).await?;
+auth.change_password(user_id, current_password, new_password, new_password).await?;
+auth.disconnect_google(user_id).await?; // refused without a password
+</code></pre>
+<p>A changed address must not belong to another account. Reset, confirmation,
+unlock and magic links for the old address are revoked, and a changed password
+revokes every older session and remember cookie.</p>
+<p>TOTP enrollment returns the secret and an <code>otpauth://</code> URI to show as a QR
+code. Nothing is enforced until a valid code is confirmed:</p>
+<pre><code class="language-rust">let (secret, uri) = auth.begin_totp(user_id).await?;
+let recovery_codes = auth.confirm_totp(user_id, &amp;code).await?;
+auth.regenerate_totp_recovery_codes(user_id, &amp;code).await?;
+auth.disable_totp(user_id, &amp;code).await?;
+</code></pre>
+<p>The secret is shown once. Recovery codes are returned once and stored only as
+SHA-256 digests in individual <code>totp_recovery</code> token rows. Consuming one is a
+single atomic delete, so concurrent requests cannot both spend it. Challenge
+attempts are limited, and a challenge whose account changed or expired is
+refused. The <a href="/docs/auth-ports#the-recovery-code-difference-is-real">Rust vs Go comparison</a>
+explains why the Go port uses a different storage shape for the same rule.</p>
+<p>Recovery and confirmation:</p>
+<pre><code class="language-rust">auth.request_password_reset(&quot;ada@example.com&quot;).await?;
+let user = auth.reset_password(&amp;token, new_password, new_password, &amp;mut session).await?;
+auth.resend_confirmation(&quot;ada@example.com&quot;).await?;
+let user = auth.confirm(&amp;token).await?;
+</code></pre>
+<p>Lockout and passwordless:</p>
+<pre><code class="language-rust">auth.request_unlock(&quot;ada@example.com&quot;).await?;
+let user = auth.unlock(&amp;token).await?;
+auth.request_magic_link(&quot;ada@example.com&quot;).await?;
+let sign_in = auth.magic_sign_in(&amp;token, false, None, &amp;mut session).await?;
+</code></pre>
+<p>The in-process HTTP test client and the service share the same session:</p>
+<pre><code class="language-rust">let response = app.call(Request::get(&quot;/auth/session&quot;).header(&quot;accept&quot;, &quot;application/json&quot;)).await;
+assert_eq!(response.status, Status::OK);
+</code></pre>
+<p>For a signed-in controller, <code>Context::current_user()</code> loads the account and
+<code>Context::auth()</code> returns the installed service. A filter can reject <code>None</code>
+in the usual way.</p>
+<h2 id="optional-google-one-click">Optional Google one-click</h2>
+<p>The default build is email/password only. Add the <code>oauth</code> feature and a
+<code>GoogleOAuth</code> client to turn on the two <code>/oauth/google/*</code> routes and the
+<strong>Continue with Google</strong> link on the sign-in page:</p>
+<pre><code class="language-rust">use iron::auth::GoogleOAuth;
+let config = AuthConfig {
+    base_url: &quot;https://app.example&quot;.to_string(),
+    google: Some(GoogleOAuth::new(
+        std::env::var(&quot;GOOGLE_CLIENT_ID&quot;)?,
+        std::env::var(&quot;GOOGLE_CLIENT_SECRET&quot;)?,
+    )),
+    ..AuthConfig::default()
+};
+</code></pre>
+<p>Set the redirect URI in Google Cloud to
+<code>&lt;base_url&gt;&lt;path_prefix&gt;/oauth/google/callback</code>; override it with
+<code>GoogleOAuth::redirect</code> if the public origin differs from the server bind.
+The flow uses PKCE S256, binds state to the server-side session, requires
+<code>email_verified: true</code>, and looks up the stable Google subject first. It never
+silently adopts an existing password account from a matching Google address:
+an unsigned-in callback whose verified email already belongs to a local account
+is refused, with instructions to sign in by password and connect Google from
+that account. A signed-in user may connect Google only when the Google address
+matches their current account; otherwise the callback is refused. A new Google
+account creates a confirmed local account. When the subject matches but Google
+has changed the address, the local email is updated if no other account owns
+the new address; reset, confirmation, unlock and magic links issued for the old
+address are revoked. If another account owns the new address, the callback is
+refused. A locked account stays locked and never receives a session. A
+TOTP-enabled account receives a challenge after Google, the same as after a
+password or magic link; Google is not a second-factor bypass.</p>
+<p>To connect Google explicitly, a signed-in user opens
+<code>&lt;path_prefix&gt;/oauth/google/start</code>; the account page links it when Google is
+configured and the account is not connected, and shows when it is connected. A
+refused anonymous callback links to the forgot-password page as well as back to
+sign in.</p>
+<p><code>AUTH_GOOGLE_SETUP.md</code> is a copy-paste brief for a free agent plus the exact
+free Google Cloud console steps. No paid Google API is involved.</p>
+<h2 id="security-model">Security model</h2>
+<ul>
+<li><strong>Passwords:</strong> Argon2id with a fresh random salt; a 12-character minimum and
+no composition rules. Unknown emails still verify a dummy hash, so the
+unknown-email and wrong-password paths cost roughly the same.</li>
+<li><strong>Sessions:</strong> opaque, server-side, <code>HttpOnly</code>, <code>SameSite=Lax</code>. The session id
+regenerates on sign-in, so a fixated id never becomes authenticated. A
+password reset increments <code>session_version</code>, making every older session fail
+<code>current_user</code>. Sign-in and OAuth link writes re-check the password hash
+and session version before saving, and account mutations update only the
+columns they own, so a reset that lands mid-request is not overwritten.</li>
+<li><strong>Google linking:</strong> the provider subject is the identity, not the address. An
+anonymous Google callback never adopts an existing password account, and a
+signed-in user can connect Google only to their own account with a matching
+address. A changed Google address rehomes the account only when the new
+address is unused.</li>
+<li><strong>Second factor:</strong> RFC 6238 TOTP over HMAC-SHA1, 30-second periods, one
+period of clock skew and constant-time comparison. The secret is shown once
+and stored on the <code>auth_totp</code> row. Each recovery code is a SHA-256 digest in
+its own <code>auth_tokens</code> row with the <code>totp_recovery</code> purpose; consuming one is
+an atomic delete, so two requests cannot spend the same code. Enrollment is
+inert until a code confirms it, and disabling or regenerating requires a
+current authenticator or recovery code. A remember cookie is one factor only:
+when TOTP is on, <code>resume</code> refuses it, revokes the account&#39;s remember tokens,
+and requires a new sign-in and challenge.</li>
+<li><strong>Account changes:</strong> email and password changes require the current
+password. A Google-only account has no password hash, so it may set its first
+one; it cannot disconnect Google until it does. Changing the email revokes
+one-time links for the old address and keeps the session version in step.</li>
+<li><strong>CSRF:</strong> state-changing POSTs require the session&#39;s <code>authenticity_token</code>
+in the body or <code>X-CSRF-Token</code>. HTML forms embed it; JSON clients read it from
+<code>GET /auth/session</code>. Comparison is constant-time. One-time confirmation,
+unlock and magic GET links rely on their unguessable hashed token rather than
+a CSRF field, because mail clients open them directly.</li>
+<li><strong>One-time tokens:</strong> reset, confirmation, unlock and magic links are random,
+expiring, single-use and stored only as SHA-256 digests. Remember-me tokens
+are also hashed and are revoked by sign-out or a password reset.</li>
+<li><strong>Lockout and throttling:</strong> consecutive failures lock the account and make
+its existing sessions fail <code>current_user</code>; a per-email cool-down sits in
+front of password, magic-link, confirmation-resend and unlock requests.</li>
+<li><strong>One-click Google (optional):</strong> authorization code + PKCE S256, with the
+state and verifier in the server-side session. The callback requires a
+verified Google email, looks up the provider subject before the normalized
+address, stores the subject under a unique index, refuses a mismatched
+linked subject, and never bypasses lockout.</li>
+<li><strong>Enumeration:</strong> credential errors (including a locked account), reset
+requests, confirmation resends and magic-link requests answer the same way
+whether or not the account exists. Signing in revokes the remember cookie
+the browser presented, so a stale cookie cannot resume an earlier account.</li>
+<li><strong>Headers:</strong> auth responses send <code>Cache-Control: no-store</code>,
+<code>Referrer-Policy: no-referrer</code>, <code>X-Frame-Options: DENY</code> and a restrictive
+<code>Content-Security-Policy</code> (inline styles only; no scripts).</li>
+</ul>
+<h2 id="devise-mapping">Devise mapping</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Devise</th>
+<th>iron</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>database_authenticatable</code></td>
+<td><code>Auth::sign_in</code>, Argon2id</td>
+</tr>
+<tr>
+<td><code>registerable</code></td>
+<td><code>Auth::register</code></td>
+</tr>
+<tr>
+<td><code>recoverable</code></td>
+<td><code>request_password_reset</code>, <code>reset_password</code></td>
+</tr>
+<tr>
+<td><code>rememberable</code></td>
+<td>remember cookie, <code>Auth::resume</code></td>
+</tr>
+<tr>
+<td><code>trackable</code></td>
+<td><code>sign_in_count</code>, current/last time and IP; the IP comes from the socket peer, <code>X-Forwarded-For</code> or <code>X-Real-IP</code>, so only trust those headers behind a proxy that overwrites them</td>
+</tr>
+<tr>
+<td><code>validatable</code></td>
+<td>unique normalized email, password length</td>
+</tr>
+<tr>
+<td><code>confirmable</code></td>
+<td><code>confirm</code>, <code>resend_confirmation</code></td>
+</tr>
+<tr>
+<td><code>lockable</code></td>
+<td>failed attempts, lockout, <code>unlock</code></td>
+</tr>
+<tr>
+<td><code>timeoutable</code></td>
+<td><code>AuthConfig::timeout</code></td>
+</tr>
+<tr>
+<td><code>omniauthable</code></td>
+<td>optional Google one-click (<code>oauth</code> feature); other providers implement the <code>GoogleApi</code> seam</td>
+</tr>
+<tr>
+<td>magic links</td>
+<td><code>request_magic_link</code>, <code>magic_sign_in</code> (modern addition)</td>
+</tr>
+<tr>
+<td><code>two_factor_authenticatable</code></td>
+<td><code>begin_totp</code>, <code>confirm_totp</code>, <code>sign_in_totp</code>, <code>disable_totp</code>, recovery codes</td>
+</tr>
+<tr>
+<td>account editing</td>
+<td><code>change_email</code>, <code>change_password</code>, <code>disconnect_google</code>, <code>/auth/account</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="what-is-not-included">What is not included</h2>
+<p>No WebAuthn/passkeys, a multi-provider OAuth table, administrator UI or a
+background mail queue in the framework itself. Those are products or
+application policy, not defaults. Google one-click auth is an optional
+first-class provider (<code>oauth</code> feature, off by default); the <code>GoogleApi</code> trait is
+the seam for another provider. <code>iron-mail</code>&#39;s <code>AuthMailer</code> is the bridge to a
+real transport; the <code>Mailer</code> trait is the seam for anything else. TOTP covers
+one authenticator factor and recovery codes; SMS, push and hardware keys are
+not part of it.</p>
+<p>The shared <code>auth_tokens</code> table deliberately replaces Devise&#39;s per-purpose
+columns (<code>reset_password_token</code>, <code>confirmation_token</code>, <code>unlock_token</code>,
+<code>remember_created_at</code>): one table hashes every token, records its purpose and
+expiry, and deletes it on use. TOTP recovery codes use the same table with the
+<code>totp_recovery</code> purpose, so their one-use rule comes from one atomic delete.</p>
+<h2 id="prove-it">Prove it</h2>
+<pre><code class="language-bash">cargo test -p iron auth
+cargo clippy -p iron --all-targets -- -D warnings
+cargo run -p rust-anything -- prove crates/iron
+</code></pre>
+<p>The auth tests cover registration, duplicate emails, sign-in tracking,
+credential enumeration, CSRF rejection, lockout and unlock, reset replay and
+expiry, session revocation, confirmation, remember-me, magic links, throttling,
+timeouts, account email and password editing, TOTP enrollment and challenge,
+recovery codes, concurrent recovery-code use, remember-cookie refusal when TOTP
+is on, the migrations, the standalone router and
+<code>Application::install_auth</code>. With <code>--features oauth</code> they also cover the Google
+start URL, PKCE/state replay rejection, verified-email account creation, the
+conditional login button, Google sign-in through TOTP and setting a first
+password on a Google-created account.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/readme"><span>Previous</span>README</a>
+<a class="doc-pager-next" href="/docs/auth-demo"><span>Next</span>Try auth →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>
