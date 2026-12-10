@@ -275,6 +275,57 @@ impl Database {
             .delete_where(&M::table_name(), &Query::new())
             .await
     }
+
+    /// Save a model with the same callbacks and timestamps as [`Model::save`].
+    ///
+    /// The inherent method has a concrete future. That future is `Send` when
+    /// the model is, so generic code in a `Send` context can save a row
+    /// without naming the trait's `async fn` future, which carries no `Send`
+    /// bound of its own.
+    ///
+    /// ```
+    /// # use iron_orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron_orm::Model)]
+    /// # #[model(crate = "iron_orm")]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_orm::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// db.save(&mut post).await?;
+    /// assert!(post.id.is_some());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn save<M: Model>(&self, model: &mut M) -> Result<()> {
+        super::callbacks::save(model, self).await
+    }
+
+    /// Delete a model with the same callbacks as [`Model::destroy`].
+    ///
+    /// Returns `false` when the record was never persisted. Like
+    /// [`Database::save`], the inherent method gives generic callers a
+    /// concrete `Send` future.
+    ///
+    /// ```
+    /// # use iron_orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron_orm::Model)]
+    /// # #[model(crate = "iron_orm")]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_orm::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// db.save(&mut post).await?;
+    /// assert!(db.destroy(&mut post).await?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn destroy<M: Model>(&self, model: &mut M) -> Result<bool> {
+        super::callbacks::destroy(model, self).await
+    }
 }
 
 impl std::fmt::Debug for Database {

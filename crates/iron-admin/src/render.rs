@@ -247,7 +247,7 @@ fn header<R: AdminResource>(ctx: &RenderContext) -> String {
     )
 }
 
-fn singular_label<R: AdminResource>() -> String {
+pub(crate) fn singular_label<R: AdminResource>() -> String {
     iron_foundation::inflect::titleize(&iron_foundation::inflect::singularize_last(
         R::resource_name(),
     ))

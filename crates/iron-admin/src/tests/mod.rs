@@ -1,5 +1,6 @@
 //! Shared fixtures for the Iron adapter's tests.
 
+mod crud;
 mod index;
 
 use iron::prelude::*;
@@ -16,6 +17,7 @@ pub struct Post {
     pub title: String,
     pub body: String,
     pub published: bool,
+    pub secret: String,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -42,6 +44,7 @@ impl AdminResource for PostsAdmin {
             Field::new("title").searchable().sortable(),
             Field::textarea("body").searchable(),
             Field::boolean("published"),
+            Field::new("secret").hidden(),
         ]
     }
 
@@ -96,4 +99,65 @@ pub async fn seed(app: &Application, count: usize) {
 
 pub async fn get(app: &Application, path: &str) -> Response {
     app.call(Request::get(path)).await
+}
+
+/// One GET that keeps the session cookie and the page's CSRF token.
+pub struct Session {
+    pub cookie: String,
+    pub html: String,
+}
+
+impl Session {
+    pub fn token(&self) -> String {
+        let marker = "name=\"authenticity_token\" value=\"";
+        let start = self
+            .html
+            .find(marker)
+            .expect("the page carries a CSRF token")
+            + marker.len();
+        let rest = &self.html[start..];
+        let end = rest.find('"').expect("the token is quoted");
+        rest[..end].to_string()
+    }
+}
+
+/// Visit a page as a browser would: keep the session cookie and the token.
+pub async fn visit(app: &Application, path: &str) -> Session {
+    let response = get(app, path).await;
+    assert_eq!(
+        response.status,
+        Status::OK,
+        "GET {path} returned {}:\n{}",
+        response.status,
+        response.body_string()
+    );
+    let cookie = response
+        .headers
+        .get("set-cookie")
+        .expect("the page starts a session")
+        .split(';')
+        .next()
+        .expect("the cookie has a value")
+        .to_string();
+    Session {
+        cookie,
+        html: response.body_string(),
+    }
+}
+
+/// Submit a form with the session's token and cookie.
+pub async fn submit(
+    app: &Application,
+    method: Method,
+    path: &str,
+    session: &Session,
+    fields: &str,
+) -> Response {
+    let body = format!("authenticity_token={}&{fields}", session.token());
+    app.call(
+        Request::new(method, path)
+            .header("cookie", &session.cookie)
+            .form(body),
+    )
+    .await
 }
