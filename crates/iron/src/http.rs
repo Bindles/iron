@@ -1825,6 +1825,18 @@ pub fn escape_html(input: &str) -> String {
 /// The template engine uses this to write an expression straight into the
 /// page, without allocating a temporary string for every value.
 pub fn escape_html_into(out: &mut String, input: &str) {
+    // Most values have nothing to escape. One scan decides that case and
+    // copies the whole value at once. The plain-text case measured faster than
+    // pushing every character; a value with escapes still takes the old loop,
+    // whose cost was within noise of the slice version.
+    if !input
+        .as_bytes()
+        .iter()
+        .any(|byte| matches!(byte, b'&' | b'<' | b'>' | b'"' | b'\''))
+    {
+        out.push_str(input);
+        return;
+    }
     for ch in input.chars() {
         match ch {
             '&' => out.push_str("&amp;"),
@@ -1945,6 +1957,16 @@ mod tests {
             escape_html(r#"<script>alert("x")&'</script>"#),
             "&lt;script&gt;alert(&quot;x&quot;)&amp;&#39;&lt;/script&gt;"
         );
+    }
+
+    #[test]
+    fn html_escaping_copies_plain_and_multibyte_text_whole() {
+        assert_eq!(escape_html("plain text"), "plain text");
+        assert_eq!(escape_html("Grüße — 日本語"), "Grüße — 日本語");
+        assert_eq!(escape_html("Grüße & <tag>"), "Grüße &amp; &lt;tag&gt;");
+        let mut out = String::from("prefix: ");
+        escape_html_into(&mut out, "Tom & Jerry");
+        assert_eq!(out, "prefix: Tom &amp; Jerry");
     }
 
     #[test]

@@ -343,6 +343,11 @@ impl ViewEngine {
     /// );
     /// ```
     pub fn render_source(&self, source: &str, assigns: &Assigns) -> Result<String> {
+        // Source without a tag cannot call a helper, read a translation or
+        // use an asset path, so it needs no render context and no template.
+        if !engine::has_tags(source) {
+            return Ok(engine::render_plain(source));
+        }
         self.with_render_context(|| {
             let template = Template::parse(source, "<inline>")?;
             template.render(assigns, None, self)
@@ -774,6 +779,39 @@ mod tests {
         ViewEngine::new(std::env::temp_dir(), false)
             .with_i18n(translations)
             .with_locale(locale)
+    }
+
+    #[test]
+    fn a_static_source_render_returns_the_text_and_leaves_no_captures() {
+        let engine = ViewEngine::new("views", false);
+        // A tagged page captures a block for its layout.
+        assert_eq!(
+            engine
+                .render_source(
+                    "<% content_for :head do %><meta><% end %>body",
+                    &Assigns::new()
+                )
+                .unwrap(),
+            "body"
+        );
+        // A static render leaves no captures from the page before it.
+        assert_eq!(
+            engine
+                .render_source("plain < text & more", &Assigns::new())
+                .unwrap(),
+            "plain < text & more"
+        );
+        let layout = Template::parse(
+            "<head><%= yield :head %></head><body><%= yield %></body>",
+            "layouts/application",
+        )
+        .unwrap();
+        assert_eq!(
+            layout
+                .render(&Assigns::new(), Some("content"), &engine)
+                .unwrap(),
+            "<head></head><body>content</body>"
+        );
     }
 
     #[test]

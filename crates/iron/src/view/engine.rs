@@ -211,6 +211,16 @@ impl Template {
     /// assert!(Template::parse("<%= %>", "broken").is_err());
     /// ```
     pub fn parse(source: &str, name: &str) -> Result<Template> {
+        // A source without a tag is the whole text as one node. Static files
+        // loaded by name, and direct callers, take this path, so they skip the
+        // token list and the parser entirely.
+        if !has_tags(source) {
+            return Ok(Template {
+                name: name.to_string(),
+                nodes: vec![Node::Text(source.to_string())],
+                render_hint: source.len(),
+            });
+        }
         let tokens = tokenize(source, name)?;
         let mut parser = Parser {
             tokens,
@@ -537,6 +547,23 @@ fn yielded_name(expression: &str) -> Option<&str> {
     } else {
         Some(name)
     }
+}
+
+/// Does this source contain a template tag?
+///
+/// `render_source` and `Template::parse` both use this one rule for the
+/// static fast path, so a new tag form has one place to change.
+pub(crate) fn has_tags(source: &str) -> bool {
+    source.contains("<%")
+}
+
+/// Render source with no template tags: copy it, with an empty capture frame
+/// so a later layout sees the same state a parsed static template leaves.
+pub(crate) fn render_plain(source: &str) -> String {
+    begin_render(false);
+    let out = source.to_string();
+    finish_render(false);
+    out
 }
 
 /// Start one template render: a new page, or the layout that wraps the page
@@ -1068,6 +1095,14 @@ pub fn evaluate(
         return Ok(Json::String(content.unwrap_or("").to_string()));
     }
 
+    // A bare path is the most common expression. Resolve it before the
+    // helper, filter and literal scans below.
+    if expression.starts_with('@') && is_bare_path(expression) {
+        return resolve_path(expression, assigns).ok_or_else(|| {
+            Error::template(format!("{template_name}: undefined value `{expression}`"))
+        });
+    }
+
     // A helper call: `pluralize(@count, "post")`.
     if let Some(open) = expression.find('(') {
         if expression.ends_with(')') {
@@ -1187,6 +1222,17 @@ pub fn evaluate_condition(
 ) -> Result<bool> {
     let expression = expression.trim();
 
+    // A bare path needs no boolean or comparison scan; only its truthiness.
+    if is_bare_path(expression) {
+        return Ok(truthy(&evaluate_condition_value(
+            expression,
+            assigns,
+            content,
+            loader,
+            template_name,
+        )?));
+    }
+
     if let Some(rest) = expression.strip_prefix('!') {
         if !rest.starts_with('=') {
             return Ok(!evaluate_condition(
@@ -1282,6 +1328,14 @@ fn looks_like_path(expression: &str) -> bool {
         && !trimmed.contains('<')
         && !trimmed.contains('>')
         && !trimmed.starts_with('!')
+}
+
+/// Is this a bare path with no boolean expression in it? These take the
+/// direct resolve fast path in `evaluate` and `evaluate_condition`; the `&`
+/// check keeps `a&&b` on the boolean path, and `looks_like_path` keeps its
+/// existing nil-suppression behavior for a malformed `a&b`.
+fn is_bare_path(expression: &str) -> bool {
+    !expression.contains('&') && looks_like_path(expression)
 }
 
 fn values_equal(left: &Json, right: &Json) -> bool {

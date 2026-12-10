@@ -4,10 +4,13 @@
 //! a regression visible on the machine that runs it, not to publish a
 //! performance claim. The default run prints a table; `--smoke` runs a tiny
 //! fixed workload so CI can prove the binary executes without spending
-//! benchmark time.
+//! benchmark time. `--filter TEXT` times only the rows whose name contains
+//! `TEXT`, so one hot path can be measured without the noise of the whole
+//! table.
 
 use std::collections::HashMap;
 use std::hint::black_box;
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use axum::body::Body as AxumBody;
@@ -33,7 +36,13 @@ impl Controller for BenchController {
 /// The median is used rather than the mean so one scheduling hiccup does not
 /// move the result; the loop itself is the only thing asserted on (by the
 /// compiler and the smoke run), never the timing.
+static FILTER: OnceLock<String> = OnceLock::new();
+
 fn measure(name: &str, iterations: usize, rounds: usize, mut work: impl FnMut()) -> f64 {
+    let filter = FILTER.get().map(String::as_str).unwrap_or("");
+    if !filter.is_empty() && !name.contains(filter) {
+        return 0.0;
+    }
     // Smoke runs divide the iteration count and can reach zero. One iteration
     // still exercises the workload and avoids printing an infinite time.
     let iterations = iterations.max(1);
@@ -58,7 +67,17 @@ fn measure(name: &str, iterations: usize, rounds: usize, mut work: impl FnMut())
 }
 
 fn main() {
-    let smoke = std::env::args().any(|argument| argument == "--smoke");
+    let mut smoke = false;
+    let mut filter = String::new();
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--smoke" => smoke = true,
+            "--filter" => filter = arguments.next().unwrap_or_default(),
+            _ => {}
+        }
+    }
+    let _ = FILTER.set(filter);
     // `scale` divides each benchmark's iteration count; smoke runs a tiny
     // fixed workload, while the default run is the real measurement.
     let (scale, rounds) = if smoke { (1_000, 1) } else { (1, 5) };
@@ -163,12 +182,34 @@ fn main() {
         black_box(Params::parse_query(black_box(body)));
     });
 
+    // Escaping is paid for every escaped `<%= %>` value. Measure the common
+    // plain string apart from one full of the five significant characters.
+    let plain = "A plain paragraph without any HTML-significant characters at all. ".repeat(8);
+    let escaped = "<p class=\"intro\">Tom & Jerry's <em>story</em></p>".repeat(4);
+    // One escape at the end: the scan cannot stop early and the whole value
+    // takes the character loop, the worst case for the fast path.
+    let trailing = format!("{}&", "text ".repeat(100));
+    measure("escape_html plain", 2_000_000 / scale, rounds, || {
+        black_box(escape_html(black_box(&plain)));
+    });
+    measure("escape_html escaped", 500_000 / scale, rounds, || {
+        black_box(escape_html(black_box(&escaped)));
+    });
+    measure("escape_html trailing", 500_000 / scale, rounds, || {
+        black_box(escape_html(black_box(&trailing)));
+    });
+
     // A small view with interpolation, an escaped value and a conditional.
     let engine = ViewEngine::new(std::env::temp_dir().join("iron-bench-views"), true);
     let template = concat!(
         "<h1><%= @title %></h1>\n",
         "<p><%= @body %></p>\n",
         "<% if @show %><em><%= @note %></em><% end %>\n"
+    );
+    let static_template = concat!(
+        "<h1>Benchmark</h1>\n",
+        "<p>A static page with no template tags at all.</p>\n",
+        "<footer>iron</footer>\n"
     );
     let mut assigns = Assigns::new();
     assigns.insert("title".into(), json!("Benchmark"));
@@ -183,6 +224,24 @@ fn main() {
             engine
                 .render_source(black_box(template), &assigns)
                 .expect("render"),
+        );
+    });
+    measure("view render_source static", 100_000 / scale, rounds, || {
+        black_box(
+            engine
+                .render_source(black_box(static_template), &assigns)
+                .expect("render"),
+        );
+    });
+    measure("view parse inline", 50_000 / scale, rounds, || {
+        black_box(
+            iron::view::engine::Template::parse(black_box(template), "<inline>").expect("parse"),
+        );
+    });
+    measure("view parse static", 200_000 / scale, rounds, || {
+        black_box(
+            iron::view::engine::Template::parse(black_box(static_template), "<inline>")
+                .expect("parse"),
         );
     });
 
