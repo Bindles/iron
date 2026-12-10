@@ -18,6 +18,7 @@ members = [
     "crates/rust-anything",
     "examples/blog",
     "examples/orm-axum",
+    "examples/axum-view",
     "examples/hot-reload/guest",
     "examples/hot-reload/host",
 ]
