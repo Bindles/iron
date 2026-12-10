@@ -55,6 +55,12 @@ async fn visit(app: &Application, path: &str) -> Session {
     }
 }
 
+/// One GET in an existing session.
+async fn visit_as(app: &Application, path: &str, cookie: &str) -> Response {
+    app.call(Request::get(path).header("cookie", format!("{COOKIE}={cookie}")))
+        .await
+}
+
 /// Submit a form with a valid token and session.
 async fn submit(
     app: &Application,
@@ -88,6 +94,109 @@ async fn home_page_renders_seeded_content() {
     assert!(page.html.contains("2 posts"));
     assert!(page.html.contains("1 comment"));
     assert!(page.html.contains("Rewriting Rails in Rust"));
+}
+
+#[tokio::test]
+async fn the_polish_locale_is_loaded_and_the_switch_sticks() {
+    let app = app().await;
+    // The boot loaded every file, and English stays the default.
+    assert_eq!(app.views().i18n().default_locale(), "en");
+    assert!(app.views().i18n().locales().any(|locale| locale == "pl"));
+
+    let english = visit(&app, "/").await;
+    assert!(english.html.contains("lang=\"en\""));
+    assert!(english.html.contains("Conventions, compiled."));
+    assert!(english.html.contains("2 posts"));
+    assert!(english.html.contains("1 comment"));
+
+    // The query parameter stores the choice in the session.
+    let polish = visit(&app, "/?locale=pl").await;
+    assert!(polish.html.contains("lang=\"pl\""));
+    assert!(polish.html.contains("Konwencje, skompilowane."));
+    // Polish selects one/few/many: 2 is few, 1 is one.
+    assert!(polish.html.contains("2 posty"));
+    assert!(polish.html.contains("1 komentarz"));
+    assert!(polish.html.contains("Wpisy"));
+    assert!(polish.html.contains("Nowy wpis"));
+    assert!(polish.html.contains("href=\"?locale=en\""));
+    assert!(
+        polish.html.contains("aria-current=\"true\""),
+        "the current locale is marked for assistive technology"
+    );
+    // The time helper reads the render's locale too.
+    assert!(
+        !polish.html.contains(" ago"),
+        "the Polish time is translated"
+    );
+    assert!(
+        polish.html.contains("przed chwilą")
+            || polish.html.contains("sekund")
+            || polish.html.contains("minut"),
+        "a Polish relative time is rendered"
+    );
+    assert!(
+        !polish.html.contains("Conventions, compiled."),
+        "the Polish page is not the English one"
+    );
+
+    // Every later page of the same visit is Polish, without the parameter.
+    let posts = visit_as(&app, "/posts", &polish.cookie).await;
+    assert_eq!(posts.status, Status::OK);
+    let html = posts.body_string();
+    assert!(html.contains("2 posty w bazie danych."));
+    assert!(html.contains("Opublikowany"));
+    assert!(!html.contains(" ago"));
+
+    // An unknown locale is ignored rather than clearing the session's choice.
+    let fallback = visit_as(&app, "/?locale=de", &polish.cookie).await;
+    assert!(fallback.body_string().contains("Konwencje, skompilowane."));
+
+    // A new visitor starts in English.
+    let fresh = visit(&app, "/").await;
+    assert!(fresh.html.contains("lang=\"en\""));
+    assert!(fresh.html.contains("Conventions, compiled."));
+}
+
+#[tokio::test]
+async fn a_polish_visit_translates_the_form_the_flash_and_the_show_page() {
+    let app = app().await;
+    let home = visit(&app, "/?locale=pl").await;
+
+    // The form's labels, placeholders and button are translated too, so the
+    // `t` helper works inside another helper's arguments and in an attribute.
+    let form = visit_as(&app, "/posts/new", &home.cookie).await;
+    assert_eq!(form.status, Status::OK);
+    let form_html = form.body_string();
+    assert!(form_html.contains("Tytuł"));
+    assert!(form_html.contains("Zapisz wpis"));
+    assert!(form_html.contains("Pierwszy komentarz (opcjonalnie)"));
+    assert!(form_html.contains("placeholder=\"Wyraźny nagłówek\""));
+
+    // A flash message is translated outside a render.
+    let session = Session {
+        cookie: home.cookie.clone(),
+        html: form_html,
+    };
+    let created = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=Po%20polsku&post[body]=Tre%C5%9B%C4%87&post[published]=1",
+    )
+    .await;
+    assert_eq!(created.status, Status::FOUND, "{}", created.body_string());
+    let location = created
+        .location()
+        .expect("the create redirected")
+        .to_string();
+    let follow = visit_as(&app, &location, &home.cookie).await;
+    let html = follow.body_string();
+    assert!(html.contains("Wpis został utworzony."), "{html}");
+    assert!(html.contains("Po polsku"));
+    assert!(html.contains("Dodaj komentarz"));
+    assert!(html.contains("Opublikuj komentarz"));
+    assert!(!html.contains(" ago"), "the comment time is translated");
 }
 
 #[tokio::test]

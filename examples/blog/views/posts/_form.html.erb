@@ -1,39 +1,39 @@
 <%- form_with_resource("posts", @post, "", "stack") do |form| %>
   <% if @errors.base %><p class="field-error"><%= @errors.base.first %></p><% end %>
 
-  <%- form.label("title", "Title") %>
-  <%- form.text_field("title", @post.title, "A clear headline") %>
+  <%- form.label("title", t("posts.form.title")) %>
+  <%- form.text_field("title", @post.title, t("posts.form.title_placeholder")) %>
   <% if @errors.title %><p class="field-error"><%= @errors.title.first %></p><% end %>
 
-  <%- form.label("body", "Body") %>
-  <%- form.text_area("body", @post.body, "Write the post", 10) %>
+  <%- form.label("body", t("posts.form.body")) %>
+  <%- form.text_area("body", @post.body, t("posts.form.body_placeholder"), 10) %>
   <% if @errors.body %><p class="field-error"><%= @errors.body.first %></p><% end %>
 
-  <%- form.label("cover", "Cover image") %>
+  <%- form.label("cover", t("posts.form.cover")) %>
   <%- form.file_field("cover", "image/png,image/jpeg,image/gif,image/webp") %>
   <% if @errors.cover %><p class="field-error"><%= @errors.cover.first %></p><% end %>
-  <p class="hint">Optional. Leaving this empty on an edit keeps the current cover.</p>
+  <p class="hint"><%= t("posts.form.cover_hint") %></p>
 
   <label class="checkbox">
     <%- form.check_box("published") %>
-    Publish immediately
+    <%= t("posts.form.publish") %>
   </label>
 
   <% unless @post.id %>
     <fieldset>
-      <legend>First comment (optional)</legend>
+      <legend><%= t("posts.form.first_comment") %></legend>
       <%- fields_for(form, "comments_attributes", 0, @nested_comment) do |comment| %>
-        <%- comment.label("author", "Name") %>
-        <%- comment.text_field("author", @nested_comment.author, "Anonymous") %>
-        <%- comment.label("body", "Comment") %>
-        <%- comment.text_area("body", @nested_comment.body, "Say something useful", 3) %>
+        <%- comment.label("author", t("comments.name")) %>
+        <%- comment.text_field("author", @nested_comment.author, t("comments.anonymous")) %>
+        <%- comment.label("body", t("comments.body")) %>
+        <%- comment.text_area("body", @nested_comment.body, t("comments.body_placeholder"), 3) %>
       <% end %>
     </fieldset>
   <% end %>
 
   <div class="actions">
-    <%- form.submit("Save post", "button") %>
-    <a class="button ghost" href="<%= urls.posts %>">Cancel</a>
+    <%- form.submit(t("posts.form.save"), "button") %>
+    <a class="button ghost" href="<%= urls.posts %>"><%= t("posts.form.cancel") %></a>
   </div>
 
 <% end %>

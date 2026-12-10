@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<%= @locale %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,8 +10,13 @@
   <header class="site-header">
     <a class="brand" href="/">iron<span>blog</span></a>
     <nav>
-      <a href="<%= urls.posts %>">Posts</a>
-      <a class="button" href="<%= urls.new_post %>">New post</a>
+      <a href="<%= urls.posts %>"><%= t("nav.posts") %></a>
+      <a class="button" href="<%= urls.new_post %>"><%= t("nav.new_post") %></a>
+      <span class="locales" role="group" aria-label="<%= t("nav.language") %>">
+        <% @locales.each do |locale| %>
+          <a href="?locale=<%= locale.code %>" lang="<%= locale.code %>"<% if locale.active %> class="active" aria-current="true"<% end %>><%= locale.label %></a>
+        <% end %>
+      </span>
     </nav>
   </header>
 
@@ -23,7 +28,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>Built with <strong>iron</strong> — Rails conventions on tokio and axum.</p>
+    <p><%= t("footer.tagline") %></p>
   </footer>
 </body>
 </html>

@@ -25,13 +25,18 @@ pub struct PostsController {
 impl Controller for PostsController {
     iron::controller_context!();
 
+    /// `before_action :set_locale` then
     /// `before_action :set_post, only: [:show, :edit, :update, :destroy]`
     fn filters(&self) -> Vec<Filter> {
-        vec![Filter::new("set_post").only(&["show", "edit", "update", "destroy"])]
+        vec![
+            Filter::new("set_locale"),
+            Filter::new("set_post").only(&["show", "edit", "update", "destroy"]),
+        ]
     }
 
     async fn run_filter(&mut self, name: &str) -> Result<()> {
         match name {
+            "set_locale" => crate::locale::apply(&mut self.ctx),
             "set_post" => {
                 let id = self.ctx.id()?;
                 let post = Post::find(self.ctx.db(), id).await?;
@@ -155,9 +160,8 @@ impl Controller for PostsController {
         // The row is written before the upload, so a failed upload leaves a
         // post without a cover rather than a cover without a post.
         self.store_cover(id, cover).await?;
-        self.ctx
-            .flash_mut()
-            .notice("Post was successfully created.");
+        let message = crate::locale::translate(&self.ctx, "flash.post_created");
+        self.ctx.flash_mut().notice(message);
         Ok(self.ctx.redirect_to(format!("/posts/{id}")))
     }
 
@@ -215,9 +219,8 @@ impl Controller for PostsController {
             return Err(error);
         }
         self.store_cover(id, cover).await?;
-        self.ctx
-            .flash_mut()
-            .notice("Post was successfully updated.");
+        let message = crate::locale::translate(&self.ctx, "flash.post_updated");
+        self.ctx.flash_mut().notice(message);
         Ok(self.ctx.redirect_to(format!("/posts/{id}")))
     }
 
@@ -232,7 +235,8 @@ impl Controller for PostsController {
             .await?;
         post.destroy(self.ctx.db()).await?;
         self.discard_cover(id).await;
-        self.ctx.flash_mut().notice("Post was deleted.");
+        let message = crate::locale::translate(&self.ctx, "flash.post_deleted");
+        self.ctx.flash_mut().notice(message);
         Ok(self.ctx.redirect_to("/posts"))
     }
 }

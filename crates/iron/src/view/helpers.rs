@@ -166,9 +166,7 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         }
 
         // ----- time ---------------------------------------------------------
-        "time_ago" => Json::String(time::time_ago_in_words(
-            &first.map(text).unwrap_or_default(),
-        )),
+        "time_ago" => Json::String(localized_time_ago(&first.map(text).unwrap_or_default())),
         "date" => {
             let timestamp = first.map(text).unwrap_or_default();
             let format = arguments
@@ -835,6 +833,31 @@ fn field_attributes(model: &Json, field: &Json) -> Option<(String, String)> {
         return None;
     }
     Some((format!("{model}[{field}]"), format!("{model}_{field}")))
+}
+
+/// `time_ago` in the render's locale, with English as the fallback.
+///
+/// The buckets come from [`crate::time::time_ago_parts`], so a locale only
+/// supplies `time.*` messages and its plural forms. A locale without them,
+/// or a caller outside a render, gets the English phrase.
+fn localized_time_ago(timestamp: &str) -> String {
+    use crate::time::TimeAgo;
+    let (key, count) = match time::time_ago_parts(timestamp) {
+        TimeAgo::JustNow => ("time.just_now", None),
+        TimeAgo::AboutAMinute => ("time.about_a_minute", None),
+        TimeAgo::AboutAnHour => ("time.about_an_hour", None),
+        TimeAgo::InTheFuture => ("time.in_the_future", None),
+        TimeAgo::Unknown => ("time.unknown", None),
+        TimeAgo::Seconds(count) => ("time.seconds", Some(count)),
+        TimeAgo::Minutes(count) => ("time.minutes", Some(count)),
+        TimeAgo::Hours(count) => ("time.hours", Some(count)),
+        TimeAgo::Days(count) => ("time.days", Some(count)),
+        TimeAgo::Months(count) => ("time.months", Some(count)),
+        TimeAgo::Years(count) => ("time.years", Some(count)),
+    };
+    let variables = JsonMap::new();
+    super::i18n::translate(key, count, &variables)
+        .unwrap_or_else(|_| time::time_ago_in_words(timestamp))
 }
 
 /// `t("posts.count", 3, @vars, "fr", "Posts")` — the translation helper.

@@ -1,20 +1,20 @@
 <section class="page-head">
   <div>
-    <h1>Posts</h1>
-    <p class="lede"><%= pluralize(@post_count, "post") %> in the database.</p>
+    <h1><%= t("posts.title") %></h1>
+    <p class="lede"><%= t("posts.count", @post_count) %> <%= t("posts.in_database") %></p>
   </div>
-  <a class="button" href="<%= urls.new_post %>">New post</a>
+  <a class="button" href="<%= urls.new_post %>"><%= t("nav.new_post") %></a>
 </section>
 
 <% if @posts.empty? %>
-  <p class="empty">No posts yet. <a href="<%= urls.new_post %>">Write the first one.</a></p>
+  <p class="empty"><%= t("posts.empty") %> <a href="<%= urls.new_post %>"><%= t("posts.write_first") %></a></p>
 <% else %>
   <ul class="post-list">
     <% @posts.each do |post| %>
       <li>
         <a class="post-link" href="<%= join_path(urls.posts, post.id) %>"><h2><%= post.title %></h2></a>
         <p class="meta">
-          <% if post.published %><span class="badge">Published</span><% else %><span class="badge draft">Draft</span><% end %>
+          <% if post.published %><span class="badge"><%= t("posts.published") %></span><% else %><span class="badge draft"><%= t("posts.draft") %></span><% end %>
           <%= time_ago(post.created_at) %>
         </p>
         <p class="excerpt"><%= truncate(post.body, 200) %></p>

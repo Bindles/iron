@@ -1,6 +1,6 @@
 <section class="page-head">
-  <h1>New post</h1>
-  <p class="lede">The form posts to <code>/posts</code>; iron does the rest.</p>
+  <h1><%= t("posts.new.title") %></h1>
+  <p class="lede"><%= t("posts.new.lede") %></p>
 </section>
 
 <%= render "form", post: @post, errors: @errors %>

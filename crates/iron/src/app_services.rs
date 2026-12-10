@@ -13,6 +13,7 @@ use crate::error::Error;
 use crate::error::Result;
 use crate::orm::{Database, Migration};
 use crate::session::SessionStore;
+use crate::view::i18n::Translations;
 use crate::view::ViewEngine;
 
 /// The services a host owns across application generations.
@@ -71,10 +72,16 @@ impl AppServices {
             (None, Some(path)) => Database::file(path)?,
             (None, None) => Database::memory(),
         };
-        let views = Arc::new(ViewEngine::new(
-            config.views_path.clone(),
-            config.eager_load_views,
-        ));
+        let mut views = ViewEngine::new(config.views_path.clone(), config.eager_load_views);
+        // `config/locales` is loaded once, at boot: a bad file fails the boot
+        // rather than a page, and every render reads the same translations.
+        // The default locale stays `en`.
+        if let Some(path) = &config.locales_path {
+            let mut translations = Translations::new("en");
+            translations.load_dir(path)?;
+            views = views.with_i18n(translations);
+        }
+        let views = Arc::new(views);
         let sessions = Arc::new(SessionStore::from_config(&config));
         Ok(AppServices {
             config,
@@ -88,5 +95,26 @@ impl AppServices {
     /// The application configuration.
     pub fn config(&self) -> &Config {
         &self.config
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Environment;
+
+    #[test]
+    fn a_missing_locale_directory_fails_the_boot() {
+        let config = Config::new("locale-test")
+            .with_environment(Environment::Test)
+            .with_locales("definitely/not/a/locale/directory");
+        let error = AppServices::new(config)
+            .err()
+            .expect("a missing locale directory is a boot error");
+        assert!(
+            error.message().contains("locale directory"),
+            "{}",
+            error.message()
+        );
     }
 }

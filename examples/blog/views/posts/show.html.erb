@@ -1,6 +1,6 @@
 <article class="post">
   <p class="meta">
-    <% if @post.published %><span class="badge">Published</span><% else %><span class="badge draft">Draft</span><% end %>
+    <% if @post.published %><span class="badge"><%= t("posts.published") %></span><% else %><span class="badge draft"><%= t("posts.draft") %></span><% end %>
     <%= time_ago(@post.created_at) %>
   </p>
   <h1><%= @post.title %></h1>
@@ -9,25 +9,25 @@
   <% if @cover %>
     <figure class="cover">
       <img src="<%= @cover.url %>" alt="<%= @cover.filename %>">
-      <figcaption><%= @cover.filename %> · <%= @cover.byte_size %> bytes</figcaption>
+      <figcaption><%= @cover.filename %> · <%= t("posts.cover_size", @cover.byte_size) %></figcaption>
     </figure>
   <% end %>
 
   <div class="actions">
-    <a class="button ghost" href="<%= urls.edit_post %>">Edit</a>
+    <a class="button ghost" href="<%= urls.edit_post %>"><%= t("posts.edit_action") %></a>
     <form method="post" action="<%= urls.post %>" class="inline">
       <input type="hidden" name="_method" value="delete">
       <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
-      <button class="button danger" type="submit">Delete</button>
+      <button class="button danger" type="submit"><%= t("posts.delete") %></button>
     </form>
   </div>
 </article>
 
 <section class="comments">
-  <h2><%= pluralize(@comments.len, "comment") %></h2>
+  <h2><%= t("comments.count", @comments.len) %></h2>
 
   <% if @comments.empty? %>
-    <p class="empty">No comments yet. Be the first.</p>
+    <p class="empty"><%= t("comments.empty") %></p>
   <% else %>
     <% @comments.each do |comment| %>
       <%= render "/comments/comment", comment: comment %>
@@ -35,11 +35,11 @@
   <% end %>
 
   <%- form_with(@comment, @comments_path, "", "stack") do |form| %>
-    <h3>Add a comment</h3>
-    <%- form.label("author", "Name") %>
-    <%- form.text_field("author", "", "Anonymous") %>
-    <%- form.label("body", "Comment") %>
-    <%- form.text_area("body", "", "Say something useful", 4) %>
-    <%- form.submit("Post comment", "button") %>
+    <h3><%= t("comments.add") %></h3>
+    <%- form.label("author", t("comments.name")) %>
+    <%- form.text_field("author", "", t("comments.anonymous")) %>
+    <%- form.label("body", t("comments.body")) %>
+    <%- form.text_area("body", "", t("comments.body_placeholder"), 4) %>
+    <%- form.submit(t("comments.submit"), "button") %>
   <% end %>
 </section>

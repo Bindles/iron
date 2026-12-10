@@ -10,6 +10,18 @@ pub struct HomeController {
 impl Controller for HomeController {
     iron::controller_context!();
 
+    /// The locale switch runs for the page, its partials and the layout.
+    fn filters(&self) -> Vec<Filter> {
+        vec![Filter::new("set_locale")]
+    }
+
+    async fn run_filter(&mut self, name: &str) -> Result<()> {
+        match name {
+            "set_locale" => crate::locale::apply(&mut self.ctx),
+            _ => Ok(()),
+        }
+    }
+
     async fn index(&mut self) -> Result<Response> {
         let db = self.ctx.db();
         let posts = Post::query(db).order_desc("created_at").all().await?;

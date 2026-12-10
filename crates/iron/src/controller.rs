@@ -277,6 +277,7 @@ pub struct Context {
     status: Status,
     layout: Option<String>,
     layout_explicit: bool,
+    locale: Option<String>,
 }
 
 impl Context {
@@ -328,6 +329,7 @@ impl Context {
             status: Status::OK,
             layout: None,
             layout_explicit: false,
+            locale: None,
         }
     }
 
@@ -881,9 +883,50 @@ impl Context {
         } else {
             self.state.config.default_layout.clone()
         };
-        self.state
-            .views
-            .render_layout(template, layout.as_deref(), &assigns)
+        self.state.views.render_layout_in(
+            self.locale.as_deref(),
+            template,
+            layout.as_deref(),
+            &assigns,
+        )
+    }
+
+    /// The locale `t` uses for this request.
+    ///
+    /// It is the engine's locale (`en` unless the application picks another)
+    /// until [`set_locale`](Context::set_locale) changes it.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn language(context: &Context) -> String {
+    ///     context.locale().to_string()
+    /// }
+    /// ```
+    pub fn locale(&self) -> &str {
+        self.locale
+            .as_deref()
+            .unwrap_or_else(|| self.state.views.locale())
+    }
+
+    /// Render this request's pages and layout in `locale`.
+    ///
+    /// A filter usually calls it from the session or a query parameter, so
+    /// the page, its partials and the layout all translate the same way.
+    /// The locale must be loaded already, or `t` renders its visible
+    /// missing-translation marker; the default locale stays the fallback.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn polish(context: &mut Context) {
+    ///     context.set_locale("pl");
+    /// }
+    /// ```
+    pub fn set_locale(&mut self, locale: impl Into<String>) {
+        self.locale = Some(locale.into());
     }
 
     /// Every variable a template can see, including the framework's own.
@@ -914,6 +957,12 @@ impl Context {
         assigns.insert(
             "current_path".to_string(),
             Json::String(self.request.path.clone()),
+        );
+        // One owner for the locale: `@locale`, `t` and the page's `lang`
+        // attribute cannot disagree.
+        assigns.insert(
+            "locale".to_string(),
+            Json::String(self.locale().to_string()),
         );
         assigns.insert("urls".to_string(), self.routes.url_map(&self.params));
         assigns
@@ -2484,6 +2533,7 @@ mod tests {
         assert!(assigns.contains_key("flash"));
         assert!(assigns.contains_key("urls"));
         assert_eq!(assigns["controller"], "posts");
+        assert_eq!(assigns["locale"], "en");
     }
 
     /// `rescue_from` for 404s only; any other error is left to the framework.

@@ -60,8 +60,27 @@ pretend otherwise.
   PNG, JPEG, GIF and WebP are accepted; the stored type is served with
   `nosniff`, and a refused upload re-renders the form without losing the typed
   post.
-- A layout with `content_for`, flash and path helpers.
+- A layout with `content_for`, flash, path helpers and a locale switch.
+- Two locale files loaded at boot: English is the default, and the header
+  switch or `?locale=pl` puts the visit in Polish for the rest of the
+  session. Numbers use Polish's one/few/many forms.
+- Flash messages translated outside a render, through the engine's
+  translations.
 - Migrations for posts, comments and iron-storage's `attachments` table.
+
+## Locales
+
+`config/locales/en.json` and `config/locales/pl.json` are read at boot into
+the view engine. English is the default. The header's **English / Polski**
+switch stores the choice in the session, and `?locale=pl` does the same from
+a link. The switch lists the files that loaded, so the catalog is the one
+owner of the supported set. An unknown locale is ignored, so a stale link
+cannot blank a page. A key that Polish does not have falls back to English.
+
+The translation covers what a visitor reads: navigation, headings, posts
+counts with Polish plural forms, relative timestamps, forms, buttons and
+flash messages. Model validation messages, the cover-type refusal and the
+framework's error pages stay English; they are not view strings.
 
 ## Tests
 
@@ -69,7 +88,7 @@ pretend otherwise.
 cargo test -p blog
 ```
 
-The 28 integration tests drive `Application::call`; the SQLite variant runs the whole
+The integration tests drive `Application::call`; the SQLite variant runs the whole
 application on a real SQL engine. To run only the end-to-end file:
 
 ```bash
@@ -82,6 +101,7 @@ cargo test -p blog --test blog
 examples/blog/
   src/            models, controllers, routes, migrations, seed
   views/          layouts, posts, comments, home
+  config/locales/ English and Polish messages, loaded at boot
   db/             the checked-in JSON database
   public/         the stylesheet and static assets
   tests/blog.rs   the end-to-end suite

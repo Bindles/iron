@@ -263,3 +263,18 @@ textarea { resize: vertical; }
 .cover img { max-width: 100%; height: auto; border-radius: 0.6rem; }
 .cover figcaption { margin-top: 0.5rem; font-size: 0.85rem; color: var(--muted); }
 .hint { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--muted); }
+
+/* The locale switch: two links, the current one marked. */
+.locales {
+  display: inline-flex;
+  gap: 0.35rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--line);
+}
+.locales a { font-family: var(--mono); font-size: 0.8rem; }
+.locales a.active {
+  color: var(--accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+}
+.locales a:not(.active) { color: var(--muted); }

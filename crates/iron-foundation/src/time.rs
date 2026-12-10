@@ -408,6 +408,79 @@ pub fn time_ago_in_words(timestamp: &str) -> String {
     time_ago_from(timestamp, now_unix())
 }
 
+/// The age of a timestamp, before a locale puts it into words.
+///
+/// [`time_ago_parts_from`] returns this, so a view can choose a message and
+/// its plural form; [`time_ago_from`] is the English rendering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeAgo {
+    /// The reference point, or up to one second after it.
+    JustNow,
+    /// 45 to 89 seconds.
+    AboutAMinute,
+    /// 45 to 89 minutes.
+    AboutAnHour,
+    /// The timestamp is later than the reference point.
+    InTheFuture,
+    /// The timestamp could not be parsed.
+    Unknown,
+    /// A count of seconds, 2 to 44.
+    Seconds(i64),
+    /// A count of minutes.
+    Minutes(i64),
+    /// A count of hours.
+    Hours(i64),
+    /// A count of days.
+    Days(i64),
+    /// A count of months.
+    Months(i64),
+    /// A count of years.
+    Years(i64),
+}
+
+/// The age of `timestamp` compared with now, in parts.
+///
+/// # Examples
+///
+/// ```
+/// # use iron_foundation::time::{time_ago_parts_from, TimeAgo, UtcTime};
+/// let stamp = UtcTime::from_unix(1_800_000_000 - 120).to_rfc3339();
+/// assert_eq!(time_ago_parts_from(&stamp, 1_800_000_000), TimeAgo::Minutes(2));
+/// ```
+pub fn time_ago_parts(timestamp: &str) -> TimeAgo {
+    time_ago_parts_from(timestamp, now_unix())
+}
+
+/// [`time_ago_parts`] with an explicit reference point, which makes it
+/// testable.
+///
+/// # Examples
+///
+/// ```
+/// # use iron_foundation::time::{time_ago_parts_from, TimeAgo};
+/// assert_eq!(time_ago_parts_from("not a date", 0), TimeAgo::Unknown);
+/// ```
+pub fn time_ago_parts_from(timestamp: &str, reference_unix: i64) -> TimeAgo {
+    let Some(then) = unix_from(timestamp) else {
+        return TimeAgo::Unknown;
+    };
+    let delta = reference_unix - then;
+    if delta < 0 {
+        return TimeAgo::InTheFuture;
+    }
+    match delta {
+        0..=1 => TimeAgo::JustNow,
+        2..=44 => TimeAgo::Seconds(delta),
+        45..=89 => TimeAgo::AboutAMinute,
+        90..=2699 => TimeAgo::Minutes((delta as f64 / 60.0).round() as i64),
+        2700..=5399 => TimeAgo::AboutAnHour,
+        5400..=86_399 => TimeAgo::Hours((delta as f64 / 3600.0).round() as i64),
+        86_400..=2_591_999 => TimeAgo::Days((delta as f64 / 86_400.0).round() as i64),
+        2_592_000..=31_535_999 => TimeAgo::Months((delta as f64 / 2_592_000.0).round() as i64),
+        _ => TimeAgo::Years((delta as f64 / 31_536_000.0).round() as i64),
+    }
+}
+
 /// `time_ago_in_words` with an explicit reference point, which makes it
 /// testable.
 ///
@@ -419,31 +492,49 @@ pub fn time_ago_in_words(timestamp: &str) -> String {
 /// assert_eq!(time_ago_from(&stamp, 1_800_000_000), "2 hours ago");
 /// ```
 pub fn time_ago_from(timestamp: &str, reference_unix: i64) -> String {
-    let Some(then) = unix_from(timestamp) else {
-        return "unknown".to_string();
-    };
-    let delta = reference_unix - then;
-    if delta < 0 {
-        return "in the future".to_string();
+    match time_ago_parts_from(timestamp, reference_unix) {
+        TimeAgo::JustNow => "just now".to_string(),
+        TimeAgo::AboutAMinute => "about a minute".to_string(),
+        TimeAgo::AboutAnHour => "about an hour".to_string(),
+        TimeAgo::InTheFuture => "in the future".to_string(),
+        TimeAgo::Unknown => "unknown".to_string(),
+        TimeAgo::Seconds(count) => ago(count, "second"),
+        TimeAgo::Minutes(count) => ago(count, "minute"),
+        TimeAgo::Hours(count) => ago(count, "hour"),
+        TimeAgo::Days(count) => ago(count, "day"),
+        TimeAgo::Months(count) => ago(count, "month"),
+        TimeAgo::Years(count) => ago(count, "year"),
     }
-    let (count, unit) = match delta {
-        0..=1 => return "just now".to_string(),
-        2..=44 => (delta, "second"),
-        45..=89 => return "about a minute".to_string(),
-        90..=2699 => ((delta as f64 / 60.0).round() as i64, "minute"),
-        2700..=5399 => return "about an hour".to_string(),
-        5400..=86_399 => ((delta as f64 / 3600.0).round() as i64, "hour"),
-        86_400..=2_591_999 => ((delta as f64 / 86_400.0).round() as i64, "day"),
-        2_592_000..=31_535_999 => ((delta as f64 / 2_592_000.0).round() as i64, "month"),
-        _ => ((delta as f64 / 31_536_000.0).round() as i64, "year"),
-    };
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural} ago")
+}
+
+/// One English relative-time phrase: `2 minutes ago`.
+fn ago(count: i64, unit: &str) -> String {
+    if count == 1 {
+        format!("1 {unit} ago")
+    } else {
+        format!("{count} {unit}s ago")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_choose_the_same_buckets_as_the_words() {
+        let stamp = UtcTime::from_unix(1_800_000_000 - 120).to_rfc3339();
+        assert_eq!(
+            time_ago_parts_from(&stamp, 1_800_000_000),
+            TimeAgo::Minutes(2)
+        );
+        assert_eq!(time_ago_from(&stamp, 1_800_000_000), "2 minutes ago");
+        assert_eq!(time_ago_parts_from("not a date", 0), TimeAgo::Unknown);
+        let future = UtcTime::from_unix(1_800_000_100).to_rfc3339();
+        assert_eq!(
+            time_ago_parts_from(&future, 1_800_000_000),
+            TimeAgo::InTheFuture
+        );
+    }
 
     #[test]
     fn epoch_is_a_thursday() {

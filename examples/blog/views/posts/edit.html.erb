@@ -1,6 +1,6 @@
 <section class="page-head">
-  <h1>Edit post</h1>
-  <p class="lede">Submitted with <code>_method=patch</code> from a plain HTML form.</p>
+  <h1><%= t("posts.edit.title") %></h1>
+  <p class="lede"><%= t("posts.edit.lede") %></p>
 </section>
 
 <%= render "form", post: @post, errors: @errors %>

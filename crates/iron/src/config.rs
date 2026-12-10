@@ -122,6 +122,12 @@ pub struct Config {
     pub environment: Environment,
     /// Root of the template tree (`views`).
     pub views_path: PathBuf,
+    /// Directory of locale files (`config/locales`), or `None` to load none.
+    ///
+    /// Each `<locale>.json` file in the directory is loaded at boot into the
+    /// view engine's translations, so `t` can use it. A configured directory
+    /// that is missing or holds a bad file is a boot error.
+    pub locales_path: Option<PathBuf>,
     /// Root of static files (`public`).
     pub public_path: PathBuf,
     /// Root for uploaded files (`storage`).
@@ -195,6 +201,7 @@ impl Config {
             app_name: app_name.clone(),
             environment,
             views_path: PathBuf::from("views"),
+            locales_path: None,
             public_path: PathBuf::from("public"),
             storage_path: PathBuf::from("storage"),
             database_path: None,
@@ -293,6 +300,27 @@ impl Config {
     /// ```
     pub fn with_views(mut self, path: impl Into<PathBuf>) -> Config {
         self.views_path = path.into();
+        self
+    }
+
+    /// Load every `<locale>.json` file in `path` at boot.
+    ///
+    /// The engine's default locale stays `en`; a render selects another
+    /// locale with [`crate::Context::set_locale`] or the `t` helper's fourth
+    /// argument.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_locales("config/locales");
+    /// assert_eq!(
+    ///     config.locales_path.as_deref(),
+    ///     Some(std::path::Path::new("config/locales"))
+    /// );
+    /// ```
+    pub fn with_locales(mut self, path: impl Into<PathBuf>) -> Config {
+        self.locales_path = Some(path.into());
         self
     }
 

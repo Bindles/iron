@@ -298,10 +298,37 @@ impl ViewEngine {
         layout: Option<&str>,
         assigns: &Assigns,
     ) -> Result<String> {
+        self.render_layout_in(None, name, layout, assigns)
+    }
+
+    /// Render a page and a layout in `locale` instead of the engine's.
+    ///
+    /// `None`, or an empty locale, uses [`locale`](ViewEngine::locale). A
+    /// controller sets one per request with [`crate::Context::set_locale`],
+    /// so the page, its partials and its layout all translate the same way.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::view::{assigns, ViewEngine};
+    /// # fn main() -> iron::Result<()> {
+    /// let engine = ViewEngine::new("views", true);
+    /// let html = engine.render_layout_in(Some("pl"), "posts/index", Some("application"), &assigns())?;
+    /// # let _ = html;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn render_layout_in(
+        &self,
+        locale: Option<&str>,
+        name: &str,
+        layout: Option<&str>,
+        assigns: &Assigns,
+    ) -> Result<String> {
         // One context for the page and the layout: the layout's `yield` and
         // its `content_for` blocks belong to the same render, and a nested
         // `render` call would restore the context too early.
-        self.with_render_context(|| {
+        self.with_render_context_in(locale, || {
             let template = self.load(name)?;
             let content = template.render(assigns, None, self)?;
             match layout {
@@ -346,8 +373,17 @@ impl ViewEngine {
     /// rendered inside this one sees the same roots and a failed render
     /// cannot leak them into the next request.
     fn with_render_context<R>(&self, work: impl FnOnce() -> R) -> R {
+        self.with_render_context_in(None, work)
+    }
+
+    /// [`with_render_context`] with an optional locale for this render.
+    fn with_render_context_in<R>(&self, locale: Option<&str>, work: impl FnOnce() -> R) -> R {
+        let locale = locale
+            .filter(|locale| !locale.is_empty())
+            .unwrap_or(&self.locale)
+            .to_string();
         assets::with_root(self.assets_root.clone(), || {
-            i18n::with_context(self.i18n.clone(), self.locale.clone(), work)
+            i18n::with_context(self.i18n.clone(), locale, work)
         })
     }
 
@@ -787,6 +823,26 @@ mod tests {
         assert_eq!(
             engine
                 .render_layout("posts/index", Some("application"), &Assigns::new())
+                .unwrap(),
+            "<body><h1>Bonjour</h1></body>"
+        );
+        // A render can pick another locale without rebuilding the engine; the
+        // page and the layout both use it.
+        assert_eq!(
+            engine
+                .render_layout_in(
+                    Some("en"),
+                    "posts/index",
+                    Some("application"),
+                    &Assigns::new()
+                )
+                .unwrap(),
+            "<body><h1>Hello</h1></body>"
+        );
+        // `None` keeps the engine's locale.
+        assert_eq!(
+            engine
+                .render_layout_in(None, "posts/index", Some("application"), &Assigns::new())
                 .unwrap(),
             "<body><h1>Bonjour</h1></body>"
         );

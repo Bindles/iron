@@ -14,6 +14,7 @@
 //! and open <http://127.0.0.1:3000>.
 
 pub mod controllers;
+pub mod locale;
 pub mod migrations;
 pub mod models;
 pub mod routes;
@@ -87,7 +88,13 @@ fn temporary_storage_root(label: &str) -> PathBuf {
 }
 
 /// Wire routes and migrations into any configuration.
-pub fn build_with(config: Config) -> Result<Application> {
+///
+/// `config/locales` is loaded here, at boot: English is the default and
+/// `?locale=pl` switches a visit to Polish.
+pub fn build_with(mut config: Config) -> Result<Application> {
+    if config.locales_path.is_none() {
+        config = config.with_locales(root().join("config/locales"));
+    }
     let mut app = Application::with_config(config)?;
     app.add_migrations(migrations::all());
     routes::draw(&mut app);

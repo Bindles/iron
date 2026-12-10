@@ -10,6 +10,17 @@ pub struct CommentsController {
 impl Controller for CommentsController {
     iron::controller_context!();
 
+    fn filters(&self) -> Vec<Filter> {
+        vec![Filter::new("set_locale")]
+    }
+
+    async fn run_filter(&mut self, name: &str) -> Result<()> {
+        match name {
+            "set_locale" => crate::locale::apply(&mut self.ctx),
+            _ => Ok(()),
+        }
+    }
+
     /// Comments are shown on the post page, so the collection route sends
     /// visitors there rather than duplicating the view.
     async fn index(&mut self) -> Result<Response> {
@@ -38,7 +49,8 @@ impl Controller for CommentsController {
         }
 
         comment.save(self.ctx.db()).await?;
-        self.ctx.flash_mut().notice("Comment was added.");
+        let message = crate::locale::translate(&self.ctx, "flash.comment_added");
+        self.ctx.flash_mut().notice(message);
         Ok(self.ctx.redirect_to(format!("/posts/{post_id}")))
     }
 
@@ -47,7 +59,8 @@ impl Controller for CommentsController {
         let id = self.ctx.id()?;
         let mut comment = Comment::find(self.ctx.db(), id).await?;
         comment.destroy(self.ctx.db()).await?;
-        self.ctx.flash_mut().notice("Comment was deleted.");
+        let message = crate::locale::translate(&self.ctx, "flash.comment_deleted");
+        self.ctx.flash_mut().notice(message);
         Ok(self.ctx.redirect_to(format!("/posts/{post_id}")))
     }
 }
