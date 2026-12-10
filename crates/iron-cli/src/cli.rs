@@ -125,6 +125,10 @@ pub enum Command {
         fields: Vec<Field>,
         force: bool,
     },
+    GenerateAdmin {
+        name: String,
+        force: bool,
+    },
     GenerateMigration {
         name: String,
         fields: Vec<Field>,
@@ -156,6 +160,8 @@ COMMANDS:
     generate model NAME field:type ...   Create src/models/<name>.rs and a migration
     generate controller NAME action ...  Create src/controllers/<name>_controller.rs and views
     generate scaffold NAME field:type ... Create model, controller, views and migration
+    generate admin NAME                   Create src/admin.rs and the /admin/NAME routes;
+                                         the model must exist first
     generate migration NAME [field:type ...]
                                          Create an empty or typed migration; typed
                                          names are add_X_to_TABLE / remove_X_from_TABLE
@@ -360,6 +366,10 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
                 force,
             })
         }
+        "admin" => {
+            let (name, force) = parse_named(rest, "admin")?;
+            Ok(Command::GenerateAdmin { name, force })
+        }
         "migration" => {
             let (name, fields, force) = parse_named_with_fields(rest, "migration")?;
             Ok(Command::GenerateMigration {
@@ -372,6 +382,30 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             "unknown generator `{other}`; expected model, controller, scaffold or migration"
         )),
     }
+}
+
+/// One name and `--force`, for `generate admin`.
+fn parse_named(args: &[String], generator: &str) -> Result<(String, bool), String> {
+    let mut name = None;
+    let mut force = false;
+
+    for arg in args {
+        if arg == "--force" {
+            force = true;
+        } else if arg.starts_with('-') {
+            return Err(format!("unknown flag `{arg}`"));
+        } else if name.is_none() {
+            name = Some(arg.clone());
+        } else {
+            return Err(format!(
+                "unexpected argument `{arg}`; `generate {generator}` takes one name"
+            ));
+        }
+    }
+
+    let name = name.ok_or_else(|| format!("`generate {generator}` needs a name"))?;
+    validate_resource_name(&name)?;
+    Ok((name, force))
 }
 
 fn parse_named_with_fields(
@@ -665,6 +699,34 @@ mod tests {
             Command::GenerateController { actions, .. } => assert_eq!(actions, vec!["index"]),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn parses_the_admin_generator() {
+        let command = parse(&args(&["generate", "admin", "posts"])).unwrap();
+        assert_eq!(
+            command,
+            Command::GenerateAdmin {
+                name: "posts".to_string(),
+                force: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["g", "admin", "post", "--force"])).unwrap(),
+            Command::GenerateAdmin {
+                name: "post".to_string(),
+                force: true,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_admin_arguments_that_are_not_a_name() {
+        assert!(parse(&args(&["generate", "admin"])).is_err());
+        assert!(parse(&args(&["generate", "admin", "posts", "title:string"])).is_err());
+        assert!(parse(&args(&["generate", "admin", "posts", "--unknown"])).is_err());
+        assert!(parse(&args(&["generate", "admin", "admin/posts"])).is_err());
+        assert!(HELP.contains("generate admin"));
     }
 
     #[test]

@@ -389,6 +389,49 @@ pub fn generate_controller(
     Ok(())
 }
 
+/// `iron generate admin`
+///
+/// The model has to exist first: the resource's `type Model` names it, and a
+/// generated impl that points at nothing would only fail at `cargo check`.
+pub fn generate_admin(root: &Path, name: &str, force: bool) -> Result<(), String> {
+    ensure_application(root)?;
+    let names = Names::new(name)?;
+    let model_path = names.model_path();
+    if !root.join(&model_path).exists() {
+        return Err(format!(
+            "`{model_path}` does not exist; run `iron generate model {} <field:type> ...` first",
+            names.singular
+        ));
+    }
+
+    let mut generator = Generator::new(root, force);
+    let admin_path = "src/admin.rs";
+    let admin = names.admin();
+    if !generator.path(admin_path).exists() {
+        generator.write(admin_path, &templates::admin_rs(&names))?;
+    } else {
+        let source = std::fs::read_to_string(generator.path(admin_path))
+            .map_err(|error| format!("could not read {admin_path}: {error}"))?;
+        if source.contains(&format!("impl AdminResource for {admin}")) {
+            println!("      exists  {admin_path} ({admin})");
+        } else {
+            generator.append_line(admin_path, &templates::admin_impl(&names))?;
+        }
+    }
+
+    generator.insert_after("src/main.rs", "mod routes;", "mod admin;")?;
+    generator.insert_after(
+        "src/routes.rs",
+        "// iron:routes",
+        &templates::admin_route(&names),
+    )?;
+
+    println!();
+    println!("Mounted /admin/{} behind no authentication.", names.plural);
+    println!("Guard the admin namespace before you deploy it.");
+    Ok(())
+}
+
 /// Which way a typed migration changes a table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MigrationChange {
@@ -703,6 +746,7 @@ mod tests {
 
         let manifest = std::fs::read_to_string(directory.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("iron = { path = \"/tmp/iron\" }"));
+        assert!(manifest.contains("iron-admin = { path = \"/tmp/iron-admin\" }"));
 
         let console = std::fs::read_to_string(directory.join("src/console.rs")).unwrap();
         assert!(console.contains("pub async fn start(app: Application)"));
@@ -750,6 +794,7 @@ mod tests {
             false,
         )
         .unwrap();
+        generate_admin(&app, "post", false).unwrap();
 
         assert_eq!(
             std::fs::read_to_string(&model_path).unwrap(),
@@ -787,7 +832,7 @@ mod tests {
             .expect("cargo should be available");
         assert!(
             status.success(),
-            "a generated application with a typed migration must compile"
+            "a generated application with a typed migration and admin must compile"
         );
 
         let _ = std::fs::remove_dir_all(root);
