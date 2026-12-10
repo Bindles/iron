@@ -121,6 +121,7 @@
               <li><a href="#authentication">Authentication</a></li>
               <li><a href="#pagination">Pagination</a></li>
               <li><a href="#authorization">Authorization</a></li>
+              <li><a href="#admin">Admin</a></li>
               <li><a href="#go-port">Go port</a></li>
               <li><a href="#static-files-and-the-server">Static files and the server</a></li>
               <li><a href="#logging-and-configuration">Logging and configuration</a></li>
@@ -179,7 +180,7 @@ impl PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 2,086 — 911 tests and 1,175 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
+<li><strong>Tests:</strong> 2,147 — 962 tests and 1,185 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -393,7 +394,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,086 (911 tests + 1,175 doc examples)
+cargo test  --workspace                       # 2,147 (962 tests + 1,185 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -743,6 +744,7 @@ drive form submissions, flash and redirects.</p>
   iron-storage/    uploads, disk/memory services and variants
   iron-pagination/ Kaminari-shaped pages, metadata and accessible navigation
   iron-policy/     Pundit-shaped policies, scopes and 403 denials
+  iron-admin/      ActiveAdmin-shaped CRUD screens, with no auth in the crate
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
   abi-fingerprint/      compiler/feature ABI identity for iron&#39;s dynamic adapter
   hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
@@ -2025,6 +2027,18 @@ Apply the visibility conditions to the query, then pass that query to
 of losing the action in a string; <code>?</code> converts it to <code>Error::forbidden</code>, so
 controllers keep their normal error rendering.</p>
 <hr>
+<h2 id="admin">Admin</h2>
+<p><code>crates/iron-admin</code> is an ActiveAdmin-shaped CRUD layer. One <code>AdminResource</code>
+impl describes one model; the controller gives it an index with search, sort
+and pagination, a show page, a form with the model&#39;s <code>Validate</code> errors, and
+create/update/delete. The HTML and stylesheet are built in, so an admin needs
+no view files.</p>
+<p>The crate has no authentication and no policy on purpose. Mount it behind the
+application&#39;s own guard; <code>Context::current_user()</code> from <code>iron::auth</code> is the
+usual check, and <code>iron-policy</code> supplies per-record decisions. The demo blog
+installs auth, gates <code>/admin/posts</code> on <code>IRON_ADMIN_EMAIL</code> (default
+<code>admin@example.com</code>), and exercises the admin on memory, JSON and SQLite in
+<code>examples/blog/tests/admin.rs</code>.</p>
 <h2 id="go-port">Go port</h2>
 <p>The same Devise-shaped auth surface ships for Go&#39;s <code>net/http</code> as a standalone
 module, <a href="https://github.com/Bindles/ironauth" target="_blank" rel="noreferrer"><code>github.com/Bindles/ironauth</code></a>,
@@ -2277,6 +2291,7 @@ cargo test -p iron view
 cargo test -p iron --test derive_model
 cargo test -p iron-cli
 cargo test -p blog
+cargo test -p iron-admin
 cargo test -p iron-mail
 cargo test -p iron-jobs
 cargo test -p iron-cable
@@ -2284,7 +2299,7 @@ cargo test -p iron-storage
 cargo test -p iron-pagination
 cargo test -p iron-policy
 </code></pre>
-<p>911 tests, plus 1,175 doc examples: 2,086 in the default gate. The tests include, among others:</p>
+<p>962 tests, plus 1,185 doc examples: 2,147 in the default gate. The tests include, among others:</p>
 <ul>
 <li><strong>568 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2297,11 +2312,15 @@ ranges, caps and deadlines), inflections and time formatting;</li>
 uses <code>find_by!</code> without passing a database (<code>crates/iron/tests/active_record.rs</code>);</li>
 <li><strong>8 tests</strong> for the code <code>#[derive(Model)]</code> generates
 (<code>crates/iron/tests/derive_model.rs</code>);</li>
-<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations) and <strong>29
-end-to-end tests</strong> through the real pipeline, one running the whole app on
-SQLite;</li>
-<li><strong>63 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, and one that generates a typed
-migration and builds the changed project;</li>
+<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations), <strong>29
+blog end-to-end tests</strong> through the real pipeline, one running the whole app
+on SQLite, and <strong>7 admin end-to-end tests</strong> on memory, JSON and SQLite;</li>
+<li><strong>41 tests</strong> for <code>iron-admin</code>: the index, search, sort and pagination; form
+resolution from <code>M::FIELDS</code>; validation errors; create, update and delete;
+CSRF; and the guard wrapper&#39;s context hand-back;</li>
+<li><strong>65 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, one that generates a typed
+migration and builds the changed project, and one that adds an admin and
+builds the result;</li>
 <li><strong>113 tests</strong> in the four layer-5 crates: 40 mail (implicit TLS, and a fake
 SMTP server in another OS process), 21 jobs (a queue file performed by
 another process), 26 cable (WebSockets and a file bus crossing an OS-process
@@ -3123,7 +3142,7 @@ checked by <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>, <a href="/
 benchmark suite and <a href="/docs/upgrading"><code>UPGRADING.md</code></a>. The remaining feature gaps
 are the list above, not undecided cards. The extracted <code>hotreload</code> crates are
 outside this five-crate criterion; their one runnable example and seven
-<code>ignore</code>d examples bring the workspace to 1,175 doc examples.</p>
+<code>ignore</code>d examples bring the workspace to 1,185 doc examples.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
 assets, formats and streaming, compression, ranges, caps and deadlines,
