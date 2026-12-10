@@ -141,6 +141,39 @@ async fn updates_merge_and_missing_rows_are_errors() {
 }
 
 #[tokio::test]
+async fn an_update_returns_the_complete_merged_row() {
+    let adapter = SqliteAdapter::memory().unwrap();
+    adapter.ensure_table(&schema()).await.unwrap();
+    adapter
+        .insert(
+            "posts",
+            row(&[
+                ("title", json!("before")),
+                ("body", json!("kept")),
+                ("published", json!(true)),
+                ("views", json!(3)),
+                ("metadata", json!({"draft": false})),
+            ]),
+        )
+        .await
+        .unwrap();
+
+    // `RETURNING *` returns the row the `UPDATE` wrote, with the untouched
+    // columns already merged in, not just the changed ones.
+    let updated = adapter
+        .update("posts", 1, row(&[("views", json!(9))]))
+        .await
+        .unwrap();
+
+    assert_eq!(updated.get("id"), Some(&json!(1)));
+    assert_eq!(updated.get("title"), Some(&json!("before")));
+    assert_eq!(updated.get("body"), Some(&json!("kept")));
+    assert_eq!(updated.get("published"), Some(&json!(true)));
+    assert_eq!(updated.get("views"), Some(&json!(9)));
+    assert_eq!(updated.get("metadata"), Some(&json!({"draft": false})));
+}
+
+#[tokio::test]
 async fn selects_with_filters_ordering_and_paging() {
     let adapter = SqliteAdapter::memory().unwrap();
     adapter.ensure_table(&schema()).await.unwrap();

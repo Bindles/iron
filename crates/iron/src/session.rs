@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Map as JsonMap, Value as Json};
 
@@ -92,7 +92,9 @@ pub struct Session {
     /// session only refreshes `last_seen` at commit instead of cloning and
     /// reinserting an identical entry.
     dirty: bool,
-    data: BTreeMap<String, String>,
+    /// Shared with the store's entry; a mutation copies it on write, so a
+    /// clean request never deep-clones the map.
+    data: Arc<BTreeMap<String, String>>,
     flash: Flash,
     csrf: CsrfToken,
 }
@@ -179,7 +181,7 @@ impl Session {
     /// assert_eq!(session.get("user_id"), Some("42"));
     /// ```
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.data.insert(key.into(), value.into());
+        Arc::make_mut(&mut self.data).insert(key.into(), value.into());
         self.touch();
     }
 
@@ -196,10 +198,11 @@ impl Session {
     /// assert_eq!(session.remove("user_id"), Some("42".to_string()));
     /// ```
     pub fn remove(&mut self, key: &str) -> Option<String> {
-        let removed = self.data.remove(key);
-        if removed.is_some() {
-            self.touch();
+        if !self.data.contains_key(key) {
+            return None;
         }
+        let removed = Arc::make_mut(&mut self.data).remove(key);
+        self.touch();
         removed
     }
 
@@ -219,7 +222,7 @@ impl Session {
     /// ```
     pub fn clear(&mut self) {
         if !self.data.is_empty() {
-            self.data.clear();
+            Arc::make_mut(&mut self.data).clear();
             self.touch();
         }
     }
@@ -329,7 +332,9 @@ impl Session {
     /// ```
     pub fn destroy(&mut self) {
         self.destroyed = true;
-        self.data.clear();
+        if !self.data.is_empty() {
+            Arc::make_mut(&mut self.data).clear();
+        }
     }
 
     /// The session's values as a JSON object, for diagnostics.
@@ -346,7 +351,7 @@ impl Session {
     /// ```
     pub fn to_json(&self) -> Json {
         let mut object = JsonMap::new();
-        for (key, value) in &self.data {
+        for (key, value) in self.data.iter() {
             object.insert(key.clone(), Json::String(value.clone()));
         }
         Json::Object(object)
@@ -421,7 +426,8 @@ impl CsrfToken {
 
 #[derive(Debug, Clone)]
 struct Entry {
-    data: BTreeMap<String, String>,
+    /// Shared with the request's `Session` until one side mutates it.
+    data: Arc<BTreeMap<String, String>>,
     flash: BTreeMap<String, String>,
     csrf: uuid::Uuid,
     last_seen: i64,
@@ -437,6 +443,16 @@ fn entry_for(session: &Session, now: i64) -> Entry {
 }
 
 /// Server-side session storage plus the cookie wiring.
+/// The number of session shards. Sixteen independent locks keep unrelated
+/// requests from serialising on one map under load.
+const SESSION_SHARDS: usize = 16;
+
+/// The shard a key belongs to. Session keys are random UUIDs, so the low bits
+/// are already well mixed and need no hash.
+fn shard_index(key: u128) -> usize {
+    (key as usize) & (SESSION_SHARDS - 1)
+}
+
 #[derive(Debug)]
 ///
 /// # Examples
@@ -452,7 +468,9 @@ pub struct SessionStore {
     max_age: i64,
     secure: bool,
     same_site: SameSite,
-    entries: Mutex<HashMap<u128, Entry>>,
+    /// Sessions split by key, so a request only locks one shard. `len` and
+    /// the idle sweep visit every shard.
+    entries: [Mutex<HashMap<u128, Entry>>; SESSION_SHARDS],
     /// Unix second of the last idle sweep. The sweep used to run on every
     /// commit once the store held 10,000 sessions, so every request scanned an
     /// ever-larger map. It now runs at most once every five minutes; a commit
@@ -477,7 +495,7 @@ impl SessionStore {
             max_age,
             secure: false,
             same_site: SameSite::Lax,
-            entries: Mutex::new(HashMap::new()),
+            entries: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             last_sweep: AtomicI64::new(0),
         }
     }
@@ -566,7 +584,15 @@ impl SessionStore {
     /// assert_eq!(store.len(), 1);
     /// ```
     pub fn len(&self) -> usize {
-        self.lock().len()
+        self.entries
+            .iter()
+            .map(|shard| {
+                shard
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .len()
+            })
+            .sum()
     }
 
     /// Whether the store holds no live session.
@@ -582,10 +608,14 @@ impl SessionStore {
         self.len() == 0
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u128, Entry>> {
+    fn shard(&self, key: u128) -> &Mutex<HashMap<u128, Entry>> {
+        &self.entries[shard_index(key)]
+    }
+
+    fn lock_shard(&self, key: u128) -> std::sync::MutexGuard<'_, HashMap<u128, Entry>> {
         // A poisoned mutex must not take the whole app down: sessions are
         // independent per request.
-        self.entries
+        self.shard(key)
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -614,8 +644,8 @@ impl SessionStore {
         let existing_id = request.cookie(&self.cookie_name);
         let existing_key = existing_id.as_deref().and_then(key_for);
 
-        let mut guard = self.lock();
         if let (Some(id), Some(key)) = (existing_id, existing_key) {
+            let mut guard = self.lock_shard(key);
             if let Some(entry) = guard.get_mut(&key) {
                 let now = time::now_unix();
                 if self.max_age > 0 && now - entry.last_seen > self.max_age {
@@ -647,10 +677,10 @@ impl SessionStore {
         // The token's bytes are random now; its hex text is only built if
         // this request renders a form or verifies one.
         let csrf = uuid::Uuid::new_v4();
-        guard.insert(
+        self.lock_shard(key).insert(
             key,
             Entry {
-                data: BTreeMap::new(),
+                data: Arc::new(BTreeMap::new()),
                 flash: BTreeMap::new(),
                 csrf,
                 last_seen: time::now_unix(),
@@ -663,7 +693,7 @@ impl SessionStore {
             created: true,
             destroyed: false,
             dirty: false,
-            data: BTreeMap::new(),
+            data: Arc::new(BTreeMap::new()),
             flash: Flash::new(),
             csrf: CsrfToken::from_uuid(csrf),
         }
@@ -683,13 +713,11 @@ impl SessionStore {
     /// assert!(response.headers.get("set-cookie").is_some());
     /// ```
     pub fn commit(&self, session: &mut Session, response: &mut Response) {
-        let mut guard = self.lock();
-
         for key in std::mem::take(&mut session.previous_ids) {
-            guard.remove(&key);
+            self.lock_shard(key).remove(&key);
         }
         if session.destroyed {
-            guard.remove(&session.key);
+            self.lock_shard(session.key).remove(&session.key);
             response
                 .headers
                 .append("set-cookie", self.cookie_header(""));
@@ -697,21 +725,25 @@ impl SessionStore {
         }
 
         let now = time::now_unix();
-        // Every clean session, newly minted or loaded, refreshes its idle
-        // clock. If a sweep dropped the entry during a very long request, put
-        // the view back rather than silently ending the session. A changed
-        // session rewrites its entry.
-        if session.dirty {
-            let entry = entry_for(session, now);
-            if let Some(current) = guard.get_mut(&session.key) {
-                *current = entry;
+        {
+            let mut guard = self.lock_shard(session.key);
+            // Every clean session, newly minted or loaded, refreshes its idle
+            // clock. If a sweep dropped the entry during a very long request,
+            // put the view back rather than silently ending the session. A
+            // changed session rewrites its entry; its data map is shared, not
+            // copied, until the next mutation copies it.
+            if session.dirty {
+                let entry = entry_for(session, now);
+                if let Some(current) = guard.get_mut(&session.key) {
+                    *current = entry;
+                } else {
+                    guard.insert(session.key, entry);
+                }
+            } else if let Some(entry) = guard.get_mut(&session.key) {
+                entry.last_seen = now;
             } else {
-                guard.insert(session.key, entry);
+                guard.insert(session.key, entry_for(session, now));
             }
-        } else if let Some(entry) = guard.get_mut(&session.key) {
-            entry.last_seen = now;
-        } else {
-            guard.insert(session.key, entry_for(session, now));
         }
 
         if session.created {
@@ -723,21 +755,37 @@ impl SessionStore {
             session.created = false;
         }
 
-        // Opportunistic garbage collection, so a long-running server does not
-        // accumulate abandoned sessions forever. A full scan is not part of
-        // every request: it runs at most once per five minutes, and only one
-        // thread wins the compare-exchange that starts it.
-        if guard.len() > SESSION_SWEEP_THRESHOLD {
-            let last_sweep = self.last_sweep.load(Ordering::Relaxed);
-            if should_sweep(guard.len(), now, last_sweep)
-                && self
-                    .last_sweep
-                    .compare_exchange(last_sweep, now, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_ok()
-            {
-                let max_age = self.max_age;
-                guard.retain(|_, entry| now - entry.last_seen < max_age.max(3600));
-            }
+        self.sweep_if_due(now);
+    }
+
+    /// Opportunistic garbage collection, so a long-running server does not
+    /// accumulate abandoned sessions forever. A full scan is not part of
+    /// every request: it runs at most once per five minutes, and only one
+    /// thread wins the compare-exchange that starts it.
+    fn sweep_if_due(&self, now: i64) {
+        let last_sweep = self.last_sweep.load(Ordering::Relaxed);
+        if now.saturating_sub(last_sweep) < SESSION_SWEEP_SECONDS {
+            return;
+        }
+        // Claim the check before counting: one thread per five minutes pays
+        // for the shard locks, not every commit.
+        if self
+            .last_sweep
+            .compare_exchange(last_sweep, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+        {
+            return;
+        }
+        let len = self.len();
+        if !should_sweep(len, now, last_sweep) {
+            return;
+        }
+        let max_age = self.max_age.max(3600);
+        for shard in &self.entries {
+            shard
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .retain(|_, entry| now - entry.last_seen < max_age);
         }
     }
 
@@ -756,7 +804,7 @@ impl SessionStore {
     /// ```
     pub fn drop_session(&self, id: &str) {
         if let Some(key) = key_for(id) {
-            self.lock().remove(&key);
+            self.lock_shard(key).remove(&key);
         }
     }
 
@@ -789,6 +837,15 @@ mod tests {
 
     fn store() -> SessionStore {
         SessionStore::new("_test_session", 3600)
+    }
+
+    fn entry(last_seen: i64) -> Entry {
+        Entry {
+            data: Arc::new(BTreeMap::new()),
+            flash: BTreeMap::new(),
+            csrf: uuid::Uuid::new_v4(),
+            last_seen,
+        }
     }
 
     #[test]
@@ -935,6 +992,7 @@ mod tests {
         let store = store();
         let mut session = store.load(&Request::get("/"));
         let old_id = session.id().to_string();
+        let old_key = key_for(&old_id).expect("the old id is a key");
         let old_token = session.csrf_token().to_string();
         let mut response = Response::ok();
         store.commit(&mut session, &mut response);
@@ -957,6 +1015,7 @@ mod tests {
             store.load(&Request::get("/").header("cookie", format!("_test_session={old_id}")));
         assert!(old.is_new());
         assert_ne!(old.id(), old_id);
+        assert!(store.lock_shard(old_key).get(&old_key).is_none());
     }
 
     #[test]
@@ -1049,7 +1108,7 @@ mod tests {
         // Age the entry past the idle timeout, as a paused server would.
         let key = key_for(&id).expect("the minted id is a key");
         {
-            let mut guard = store.lock();
+            let mut guard = store.lock_shard(key);
             guard.get_mut(&key).unwrap().last_seen = time::now_unix() - 3601;
         }
 
@@ -1058,7 +1117,7 @@ mod tests {
         assert_ne!(next.id(), id);
         assert_eq!(next.get("user_id"), None);
         // The stale entry is gone instead of waiting for garbage collection.
-        assert!(store.lock().get(&key).is_none());
+        assert!(store.lock_shard(key).get(&key).is_none());
     }
 
     #[test]
@@ -1103,5 +1162,78 @@ mod tests {
         let b = store.load(&Request::new(Method::Get, "/"));
         assert_ne!(a.id(), b.id());
         assert_ne!(a.csrf_token(), b.csrf_token());
+    }
+
+    #[test]
+    fn sessions_on_different_shards_share_one_store() {
+        let store = store();
+        let first_key = 1u128;
+        let second_key = 2u128;
+        assert_ne!(shard_index(first_key), shard_index(second_key));
+        for key in [first_key, second_key] {
+            store.lock_shard(key).insert(key, entry(time::now_unix()));
+        }
+        assert_eq!(store.len(), 2);
+        assert!(!store.is_empty());
+        store.drop_session(&format!("{first_key:032x}"));
+        assert_eq!(store.len(), 1);
+        assert!(store.lock_shard(second_key).contains_key(&second_key));
+    }
+
+    #[test]
+    fn expiry_works_across_shards() {
+        let store = store();
+        let stale = time::now_unix() - 3601;
+        let keys = [1u128, 2u128];
+        assert_ne!(shard_index(keys[0]), shard_index(keys[1]));
+        for key in keys {
+            store.lock_shard(key).insert(key, entry(stale));
+        }
+        for key in keys {
+            let id = format!("{key:032x}");
+            let session =
+                store.load(&Request::get("/").header("cookie", format!("_test_session={id}")));
+            assert!(session.is_new());
+            assert_ne!(session.id(), id);
+            assert!(store.lock_shard(key).get(&key).is_none());
+        }
+        // The two fresh sessions replace the stale entries.
+        assert_eq!(store.len(), 2);
+    }
+
+    #[test]
+    fn a_clean_load_shares_the_data_map_until_a_mutation() {
+        let store = store();
+        let mut first = store.load(&Request::get("/"));
+        first.set("user_id", "42");
+        let id = first.id().to_string();
+        let key = key_for(&id).expect("the minted id is a key");
+        let mut response = Response::ok();
+        store.commit(&mut first, &mut response);
+
+        let mut clean =
+            store.load(&Request::get("/").header("cookie", format!("_test_session={id}")));
+        let stored = store.lock_shard(key).get(&key).unwrap().data.clone();
+        assert!(Arc::ptr_eq(&clean.data, &stored));
+
+        // A mutator copies the map; the store keeps the old version until the
+        // next commit.
+        clean.set("user_id", "43");
+        let stored = store.lock_shard(key).get(&key).unwrap().data.clone();
+        assert!(!Arc::ptr_eq(&clean.data, &stored));
+        assert_eq!(stored.get("user_id").map(String::as_str), Some("42"));
+    }
+
+    #[test]
+    fn a_dirty_commit_shares_the_data_map() {
+        let store = store();
+        let mut session = store.load(&Request::get("/"));
+        session.set("user_id", "42");
+        let id = session.id().to_string();
+        let key = key_for(&id).expect("the minted id is a key");
+        let mut response = Response::ok();
+        store.commit(&mut session, &mut response);
+        let stored = store.lock_shard(key).get(&key).unwrap().data.clone();
+        assert!(Arc::ptr_eq(&session.data, &stored));
     }
 }

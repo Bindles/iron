@@ -24,8 +24,11 @@
 //! working set and peak, and the request log's lines and bytes.
 //!
 //! The default run sends 8 connections × 5,000 requests = 40,000 requests, the
-//! doctrine's floor of 10,000. A second phase repeats the load with request
-//! logging off; the difference is what logging costs on this machine.
+//! doctrine's floor of 10,000. Three phases repeat the load: the production
+//! terse log (one line per request), the verbose Rails log (three lines), and
+//! logging off. The differences are what each log mode costs on this machine.
+//! A terse phase exists because production defaults to one line; a verbose
+//! phase keeps the old three-line comparison.
 //! `--smoke` runs a tiny workload so CI can prove the binary executes.
 //!
 //! Every number is machine-dependent. The client and the server share one
@@ -148,8 +151,8 @@ fn print_help() {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--server") {
-        let (ready, threads, logging) = server_options(&args[1..]);
-        server_main(ready, threads, logging);
+        let (ready, threads, logging, verbose) = server_options(&args[1..]);
+        server_main(ready, threads, logging, verbose);
         return;
     }
 
@@ -157,10 +160,11 @@ fn main() {
     run_report(&options);
 }
 
-fn server_options(args: &[String]) -> (PathBuf, usize, bool) {
+fn server_options(args: &[String]) -> (PathBuf, usize, bool, bool) {
     let mut ready = None;
     let mut threads = 8;
     let mut logging = true;
+    let mut verbose = false;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -189,6 +193,17 @@ fn server_options(args: &[String]) -> (PathBuf, usize, bool) {
                     }
                 };
             }
+            "--log-verbose" => {
+                index += 1;
+                verbose = match args.get(index).map(String::as_str) {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => {
+                        eprintln!("--log-verbose expects on or off");
+                        std::process::exit(2);
+                    }
+                };
+            }
             other => {
                 eprintln!("unknown server argument {other:?}");
                 std::process::exit(2);
@@ -200,7 +215,7 @@ fn server_options(args: &[String]) -> (PathBuf, usize, bool) {
         eprintln!("--ready is required");
         std::process::exit(2);
     });
-    (ready, threads, logging)
+    (ready, threads, logging, verbose)
 }
 
 fn run_report(options: &Options) {
@@ -224,14 +239,16 @@ fn run_report(options: &Options) {
     println!("GET / with an HTML response; one session per connection; release build");
     println!("machine-dependent numbers; run with `--smoke` for a fast CI check\n");
 
-    let with_logging = run_phase(options, true);
-    let without_logging = run_phase(options, false);
+    let verbose = run_phase(options, true, true);
+    let terse = run_phase(options, true, false);
+    let without_logging = run_phase(options, false, false);
 
     println!(
         "\n{:<22} {:>9} {:>7} {:>11} {:>9} {:>9} {:>9} {:>9}",
         "workload", "requests", "errors", "req/s", "p50", "p99", "mean", "max"
     );
-    print_latency_row(&with_logging);
+    print_latency_row(&verbose);
+    print_latency_row(&terse);
     print_latency_row(&without_logging);
     println!("latency in microseconds, measured on the client per request");
 
@@ -240,7 +257,8 @@ fn run_report(options: &Options) {
         "{:<22} {:>9} {:>8} {:>9} {:>13} {:>12}",
         "workload", "cpu s", "cores", "cpu/req", "working MiB", "peak MiB"
     );
-    print_resource_row(&with_logging);
+    print_resource_row(&verbose);
+    print_resource_row(&terse);
     print_resource_row(&without_logging);
 
     println!("\nrequest log");
@@ -248,21 +266,24 @@ fn run_report(options: &Options) {
         "{:<22} {:>10} {:>12} {:>12}",
         "workload", "lines", "bytes", "lines/req"
     );
-    print_log_row(&with_logging);
+    print_log_row(&verbose);
+    print_log_row(&terse);
     print_log_row(&without_logging);
 
-    if !with_logging.log_sample.is_empty() {
+    if !terse.log_sample.is_empty() {
         println!("\nlog sample");
-        for line in &with_logging.log_sample {
+        for line in &terse.log_sample {
             println!("  {line}");
         }
     }
 
-    report_logging_cost(&with_logging, &without_logging);
-    report_errors(&with_logging);
+    report_logging_cost(&verbose, &without_logging);
+    report_logging_cost(&terse, &without_logging);
+    report_errors(&verbose);
+    report_errors(&terse);
     report_errors(&without_logging);
 
-    if with_logging.errors > 0 || without_logging.errors > 0 {
+    if verbose.errors > 0 || terse.errors > 0 || without_logging.errors > 0 {
         std::process::exit(1);
     }
 }
@@ -316,7 +337,8 @@ fn report_logging_cost(with_logging: &Run, without_logging: &Run) {
     let relative = delta / micros(off_p50) * 100.0;
     let throughput = (with_logging.throughput() / without_logging.throughput() - 1.0) * 100.0;
     println!(
-        "\nlogging cost (on - off): p50 {delta:+.1} µs ({relative:+.1}%), throughput {throughput:+.1}%"
+        "\nlogging cost ({} - off): p50 {delta:+.1} µs ({relative:+.1}%), throughput {throughput:+.1}%",
+        with_logging.label
     );
 }
 
@@ -396,19 +418,20 @@ fn percentile(sorted: &[u64], percent: f64) -> u64 {
     sorted[rank.min(sorted.len() - 1)]
 }
 
-fn run_phase(options: &Options, logging: bool) -> Run {
-    let label = if logging {
-        "logging on"
-    } else {
-        "logging off (control)"
+fn run_phase(options: &Options, logging: bool, verbose: bool) -> Run {
+    let label = match (logging, verbose) {
+        (true, true) => "logging on (verbose)",
+        (true, false) => "logging on (terse)",
+        (false, _) => "logging off (control)",
     };
     println!("running {label}: starting a server process ...");
 
-    let dir = std::env::temp_dir().join(format!(
-        "iron-load-bench-{}-{}",
-        std::process::id(),
-        if logging { "on" } else { "off" }
-    ));
+    let mode = match (logging, verbose) {
+        (true, true) => "verbose",
+        (true, false) => "terse",
+        (false, _) => "off",
+    };
+    let dir = std::env::temp_dir().join(format!("iron-load-bench-{}-{mode}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).expect("load benchmark directory");
     let ready = dir.join("ready");
@@ -423,6 +446,8 @@ fn run_phase(options: &Options, logging: bool) -> Run {
         .arg(options.threads.to_string())
         .arg("--log-requests")
         .arg(if logging { "on" } else { "off" })
+        .arg("--log-verbose")
+        .arg(if verbose { "on" } else { "off" })
         .stdin(Stdio::null())
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::piped())
@@ -792,7 +817,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 // ----- server child --------------------------------------------------------
 
-fn server_main(ready: PathBuf, threads: usize, logging: bool) {
+fn server_main(ready: PathBuf, threads: usize, logging: bool, verbose: bool) {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(threads)
         .enable_all()
@@ -805,6 +830,7 @@ fn server_main(ready: PathBuf, threads: usize, logging: bool) {
             .with_environment(Environment::Production)
             .without_csrf();
         config.log_requests = logging;
+        config.log_verbose_requests = verbose;
         let mut app = Application::with_config(config).expect("benchmark application");
         app.routes().root::<LoadController>("index");
         let router = app.build_router();

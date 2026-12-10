@@ -1378,9 +1378,10 @@ sizes it is the wrong tool, and the docs already say so.</p>
 whole file, computes a strong ETag with an FNV-1a hash over every byte, and
 returns the body. The canonical public root is remembered. A candidate path,
 its canonical target, the bytes and the ETag are cached for 500 ms after a
-containment check. A warm request pays a cache lookup and a body copy, not a
-read or a hash. The cache is capped at 64 files and 16 MiB, and files larger
-than 2 MiB are not cached. Compressed full bodies are memoised by canonical
+containment check. A warm request pays a cache lookup and a refcount bump, not
+a read, a hash or a body copy: a full response shares the cached <code>Arc&lt;[u8]&gt;</code>
+through <code>Bytes</code>, and a range is a slice of the same allocation. The cache is
+capped at 64 files and 16 MiB, and files larger than 2 MiB are not cached. Compressed full bodies are memoised by canonical
 path, strong ETag and coding in a separate bounded process cache. At every
 refresh the candidate is canonicalised again and checked against the root, so
 a file replaced by a symlink outside <code>public/</code> is refused. Within the 500 ms
@@ -1407,13 +1408,18 @@ blocking pool does not make it faster; it stops it blocking the reactor.</p>
 overhead, not by the cache; then the cache is fine. A large, always-changing
 file is where the whole-file read and hash become the problem.</p>
 <h4 id="logging">Logging</h4>
-<p><strong>What happens.</strong> The request pipeline formats &quot;Started&quot;, &quot;Processing&quot;,
-&quot;Parameters&quot; and &quot;Completed&quot; strings at the configured level. The test logger
-is disabled. The cost grows with the amount of request metadata and the log
+<p><strong>What happens.</strong> The request pipeline formats the enabled lines into one
+per-request buffer and writes that buffer with one stdout lock. Production
+defaults to one terse <code>Completed</code> line (method, path, status and duration);
+<code>log_verbose_requests</code> restores the Rails-style &quot;Started&quot;, &quot;Processing&quot;,
+&quot;Parameters&quot; and &quot;Completed&quot; lines. The test logger is disabled, so no line
+is formatted. The cost grows with the amount of request metadata and the log
 level.</p>
-<p><strong>Theoretical improvement.</strong> Check the level before formatting, and avoid
-allocating a string for a disabled log line. This is a small constant; it is
-not worth changing the logger&#39;s API.</p>
+<p><strong>Measured improvement.</strong> Buffering the lines and writing once cut the
+three-line path&#39;s p50 from 355.8 µs to 166.3–174.4 µs and doubled its
+throughput on the same host; the one-line production path is 164.7–170.7 µs
+at p50. The logging-off path stayed within host noise. See the README&#39;s load
+target.</p>
 <p><strong>Falsifier.</strong> A request-floor benchmark shows logging is noise; then leave it.</p>
 <h3 id="where-the-model-predicts-an-advantage">Where the model predicts an advantage</h3>
 <p>These are theoretical, not measured:</p>
@@ -1468,8 +1474,9 @@ hashed in full before the response; a streaming server can do less.</li>
 signs. A project that can only name advantages is not modelling; it is
 advertising.</p>
 <h3 id="the-experiment-cards">The experiment cards</h3>
-<p>No benchmark exists. These are the experiments that would turn the model into
-evidence. They are cards, not claims; each one has a falsifier.</p>
+<p>The committed <code>request</code>, <code>socket</code> and <code>load</code> benches now answer parts of this
+model; these cards name the experiments that go beyond them. They are cards,
+not claims; each one has a falsifier.</p>
 <p><strong>Method for every card.</strong> Release build, same machine and power profile, warm
 up, at least 30 seconds or 10,000 requests, report p50 and p99 latency,
 throughput, allocations, peak RSS and CPU profile, pin the dependency
@@ -1509,7 +1516,7 @@ cannot be reproduced is an anecdote.</p>
 <tr>
 <td><strong>B4 — ORM and SQLite</strong></td>
 <td>What do schema reads, statement preparation and the second <code>SELECT</code> cost?</td>
-<td>Warm connection; insert/find/update/select/count on 1, 1,000 and 100,000 rows; schema cache on and off; <code>RETURNING</code> on and off.</td>
+<td>Warm connection; insert/find/update/select/count on 1, 1,000 and 100,000 rows; schema cache on and off; the old second <code>SELECT</code> vs <code>RETURNING</code> (now the default).</td>
 <td>Queries/s, p50/p99, schema reads per operation, allocations.</td>
 <td>Schema reads and preparation are a small fraction; then cache them only for large schemas or many operations.</td>
 </tr>
@@ -1530,7 +1537,7 @@ cannot be reproduced is an anecdote.</p>
 <tr>
 <td><strong>B7 — Sessions</strong></td>
 <td>What does the session clone cost under concurrency?</td>
-<td>1 KiB and 100 KiB session data; 10 and 10,000 sessions; 1 and 64 concurrent clients; <code>BTreeMap</code> vs sharded prototype.</td>
+<td>1 KiB and 100 KiB session data; 10 and 10,000 sessions; 1 and 64 concurrent clients; the shared-map, 16-shard store (now the default) vs a single-lock prototype.</td>
 <td>Latency, throughput, lock wait, allocations, peak RSS.</td>
 <td>Session data is small relative to the action; then the clone is not the bottleneck.</td>
 </tr>

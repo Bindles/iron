@@ -1044,9 +1044,10 @@ sizes it is the wrong tool, and the docs already say so.
 whole file, computes a strong ETag with an FNV-1a hash over every byte, and
 returns the body. The canonical public root is remembered. A candidate path,
 its canonical target, the bytes and the ETag are cached for 500 ms after a
-containment check. A warm request pays a cache lookup and a body copy, not a
-read or a hash. The cache is capped at 64 files and 16 MiB, and files larger
-than 2 MiB are not cached. Compressed full bodies are memoised by canonical
+containment check. A warm request pays a cache lookup and a refcount bump, not
+a read, a hash or a body copy: a full response shares the cached `Arc<[u8]>`
+through `Bytes`, and a range is a slice of the same allocation. The cache is
+capped at 64 files and 16 MiB, and files larger than 2 MiB are not cached. Compressed full bodies are memoised by canonical
 path, strong ETag and coding in a separate bounded process cache. At every
 refresh the candidate is canonicalised again and checked against the root, so
 a file replaced by a symlink outside `public/` is refused. Within the 500 ms
@@ -1078,14 +1079,19 @@ file is where the whole-file read and hash become the problem.
 
 #### Logging
 
-**What happens.** The request pipeline formats "Started", "Processing",
-"Parameters" and "Completed" strings at the configured level. The test logger
-is disabled. The cost grows with the amount of request metadata and the log
+**What happens.** The request pipeline formats the enabled lines into one
+per-request buffer and writes that buffer with one stdout lock. Production
+defaults to one terse `Completed` line (method, path, status and duration);
+`log_verbose_requests` restores the Rails-style "Started", "Processing",
+"Parameters" and "Completed" lines. The test logger is disabled, so no line
+is formatted. The cost grows with the amount of request metadata and the log
 level.
 
-**Theoretical improvement.** Check the level before formatting, and avoid
-allocating a string for a disabled log line. This is a small constant; it is
-not worth changing the logger's API.
+**Measured improvement.** Buffering the lines and writing once cut the
+three-line path's p50 from 355.8 µs to 166.3–174.4 µs and doubled its
+throughput on the same host; the one-line production path is 164.7–170.7 µs
+at p50. The logging-off path stayed within host noise. See the README's load
+target.
 
 **Falsifier.** A request-floor benchmark shows logging is noise; then leave it.
 
@@ -1146,8 +1152,9 @@ advertising.
 
 ### The experiment cards
 
-No benchmark exists. These are the experiments that would turn the model into
-evidence. They are cards, not claims; each one has a falsifier.
+The committed `request`, `socket` and `load` benches now answer parts of this
+model; these cards name the experiments that go beyond them. They are cards,
+not claims; each one has a falsifier.
 
 **Method for every card.** Release build, same machine and power profile, warm
 up, at least 30 seconds or 10,000 requests, report p50 and p99 latency,
@@ -1160,10 +1167,10 @@ cannot be reproduced is an anecdote.
 | **B1 — Request floor** | How much fixed cost does the convention layer add to a request that does nothing? | Static text response from axum; a no-op iron controller; an iron controller that renders a tiny template; GET and HEAD. | Requests/s, p50/p99, allocations per request, CPU profile. | Iron's overhead is a small fraction of a real request; then endpoint/dispatch micro-optimisation is not worth it. |
 | **B2 — Params and body** | What does eager parsing cost as a request grows? | GET with 1 and 50 query parameters; POST with 1 KiB, 100 KiB and 1 MiB JSON; an action that reads one parameter and an action that reads all. | Latency, peak RSS, allocations, parse time. | The action's database or template work dominates; then lazy parsing is not the first optimisation. |
 | **B3 — Templates** | What do resolution probes and scope clones cost? | Warm and cold cache; 1, 100 and 10,000 rows; a loop with one assign and with 50 assigns; a partial per row and no partial. | Parse time, render time, allocations, peak RSS. | The filesystem probe is below noise; then cache resolution only for cold starts, not every render. |
-| **B4 — ORM and SQLite** | What do schema reads, statement preparation and the second `SELECT` cost? | Warm connection; insert/find/update/select/count on 1, 1,000 and 100,000 rows; schema cache on and off; `RETURNING` on and off. | Queries/s, p50/p99, schema reads per operation, allocations. | Schema reads and preparation are a small fraction; then cache them only for large schemas or many operations. |
+| **B4 — ORM and SQLite** | What do schema reads, statement preparation and the second `SELECT` cost? | Warm connection; insert/find/update/select/count on 1, 1,000 and 100,000 rows; schema cache on and off; the old second `SELECT` vs `RETURNING` (now the default). | Queries/s, p50/p99, schema reads per operation, allocations. | Schema reads and preparation are a small fraction; then cache them only for large schemas or many operations. |
 | **B5 — Transactions** | Where does a snapshot stop being acceptable? | 100, 10,000 and 1,000,000 rows; one writer and one reader; nested savepoints; snapshot vs a native SQLite `BEGIN IMMEDIATE` prototype. | Transaction latency, throughput, peak RSS, reader-observed consistency, writer wait time. | Snapshot cost is acceptable at the JSON adapter's intended size; then a native transaction is a card, not a release blocker. |
 | **B6 — Static files** | What do the whole-file read and content hash cost? | 1 KiB, 1 MiB and 100 MiB files; first request, `If-None-Match` 304, `HEAD`; precomputed ETag prototype. | Latency, throughput, peak RSS, reactor blocking time. | HTTP overhead dominates small files; then the content hash is fine for them and streaming matters only for large files. |
-| **B7 — Sessions** | What does the session clone cost under concurrency? | 1 KiB and 100 KiB session data; 10 and 10,000 sessions; 1 and 64 concurrent clients; `BTreeMap` vs sharded prototype. | Latency, throughput, lock wait, allocations, peak RSS. | Session data is small relative to the action; then the clone is not the bottleneck. |
+| **B7 — Sessions** | What does the session clone cost under concurrency? | 1 KiB and 100 KiB session data; 10 and 10,000 sessions; 1 and 64 concurrent clients; the shared-map, 16-shard store (now the default) vs a single-lock prototype. | Latency, throughput, lock wait, allocations, peak RSS. | Session data is small relative to the action; then the clone is not the bottleneck. |
 
 ### What would change the model
 

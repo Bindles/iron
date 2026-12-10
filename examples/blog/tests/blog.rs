@@ -744,7 +744,7 @@ async fn a_post_cover_upload_reaches_the_disk_service() {
         Some("nosniff"),
         "the served type is not sniffed into something else"
     );
-    assert_eq!(served.body, image);
+    assert_eq!(served.body.as_ref(), image.as_slice());
 }
 
 #[tokio::test]

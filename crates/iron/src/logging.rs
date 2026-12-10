@@ -10,7 +10,13 @@
 //! Logging is plain stdout so it works in a terminal, in a container and in a
 //! test capture without configuring a sink. Sensitive parameters are redacted
 //! using [`Config::should_filter`].
+//!
+//! One request builds its lines in a [`RequestLog`] buffer and writes that
+//! buffer with one stdout lock. `Logger::started` and the other methods remain
+//! for callers that log a line on its own; the request pipeline uses the
+//! buffer, so three lines cost one lock and one write.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::config::Config;
@@ -30,7 +36,10 @@ use crate::time::{self, UtcTime};
 /// ```
 pub struct Logger {
     enabled: bool,
-    filter_parameters: Vec<String>,
+    verbose: bool,
+    /// Shared between clones: a per-request logger clone must not copy the
+    /// redaction list.
+    filter_parameters: Arc<[String]>,
 }
 
 impl Logger {
@@ -48,7 +57,8 @@ impl Logger {
     pub fn new(config: &Config) -> Logger {
         Logger {
             enabled: config.log_requests,
-            filter_parameters: config.filter_parameters.clone(),
+            verbose: config.log_verbose_requests,
+            filter_parameters: Arc::from(config.filter_parameters.clone()),
         }
     }
 
@@ -64,7 +74,8 @@ impl Logger {
     pub fn enabled() -> Logger {
         Logger {
             enabled: true,
-            filter_parameters: vec!["password".to_string(), "token".to_string()],
+            verbose: true,
+            filter_parameters: Arc::from(vec!["password".to_string(), "token".to_string()]),
         }
     }
 
@@ -80,7 +91,8 @@ impl Logger {
     pub fn disabled() -> Logger {
         Logger {
             enabled: false,
-            filter_parameters: Vec::new(),
+            verbose: false,
+            filter_parameters: Arc::from(Vec::new()),
         }
     }
 
@@ -96,6 +108,17 @@ impl Logger {
         self.enabled
     }
 
+    /// Whether a request prints the full Rails-style lines. A terse logger
+    /// prints one `Completed` line per request.
+    pub(crate) fn is_verbose(&self) -> bool {
+        self.verbose
+    }
+
+    /// A per-request buffer. Drop it to write the buffer once.
+    pub(crate) fn request(&self) -> RequestLog {
+        RequestLog::new(self)
+    }
+
     /// `Started GET "/posts" for 127.0.0.1 at 2026-12-03 02:38:46 +0000`
     ///
     /// # Examples
@@ -107,21 +130,7 @@ impl Logger {
     /// logger.started(&Request::get("/posts"));
     /// ```
     pub fn started(&self, request: &Request) {
-        if !self.enabled {
-            return;
-        }
-        let target = if request.query_string.is_empty() {
-            request.path.clone()
-        } else {
-            format!("{}?{}", request.path, request.query_string)
-        };
-        println!(
-            "Started {} \"{}\" for {} at {}",
-            request.method,
-            target,
-            request.client_ip().unwrap_or_else(|| "unknown".to_string()),
-            UtcTime::from_unix(time::now_unix()).to_iso8601()
-        );
+        self.request().started(request);
     }
 
     /// `Processing by PostsController#index as HTML`
@@ -134,15 +143,7 @@ impl Logger {
     /// logger.processing("posts", "index", true);
     /// ```
     pub fn processing(&self, controller: &str, action: &str, wants_html: bool) {
-        if !self.enabled {
-            return;
-        }
-        let format = if wants_html { "HTML" } else { "JSON" };
-        println!(
-            "Processing by {}#{} as {format}",
-            class_name(controller),
-            action
-        );
+        self.request().processing(controller, action, wants_html);
     }
 
     /// `  Parameters: {"post" => {"title" => "Hi"}}`
@@ -156,10 +157,7 @@ impl Logger {
     /// logger.parameters(&Params::parse_query("page=2"));
     /// ```
     pub fn parameters(&self, params: &Params) {
-        if !self.enabled || params.is_empty() {
-            return;
-        }
-        println!("  Parameters: {}", self.format_params(params));
+        self.request().parameters(params);
     }
 
     /// `Completed 200 OK in 4.2ms`
@@ -177,15 +175,10 @@ impl Logger {
         if !self.enabled {
             return;
         }
-        println!(
-            "Completed {} {} in {:.1}ms",
-            status.code(),
-            status.canonical_reason().unwrap_or(""),
-            elapsed.as_secs_f64() * 1000.0
-        );
-        if status.is_server_error() {
-            println!("  (request: {method} {path})");
-        }
+        // The public method keeps its historical line, even when the request
+        // pipeline is running in terse mode.
+        self.request()
+            .completed_with_style(method, path, status, elapsed, true);
     }
 
     /// An application error, with the controller context that produced it.
@@ -198,10 +191,7 @@ impl Logger {
     /// logger.error("posts", "show", "template missing");
     /// ```
     pub fn error(&self, controller: &str, action: &str, message: &str) {
-        if !self.enabled {
-            return;
-        }
-        println!("Error in {}#{}: {message}", class_name(controller), action);
+        self.request().error(controller, action, message);
     }
 
     /// A free-form line, for the server's boot banner and CLI output.
@@ -275,6 +265,162 @@ impl Logger {
     }
 }
 
+/// The lines one request produced, held until the request finishes.
+///
+/// The request pipeline appends every line to this buffer and lets `Drop`
+/// write it once. A terse logger keeps only the `Completed` line, so the
+/// production path prints one line per request.
+pub(crate) struct RequestLog {
+    logger: Logger,
+    buffer: String,
+}
+
+impl RequestLog {
+    pub(crate) fn new(logger: &Logger) -> RequestLog {
+        RequestLog {
+            logger: logger.clone(),
+            buffer: String::new(),
+        }
+    }
+
+    pub(crate) fn is_verbose(&self) -> bool {
+        self.logger.is_verbose()
+    }
+
+    /// Append the `Started` line. The pipeline calls this only in verbose
+    /// mode; the public `Logger::started` calls it directly and keeps its old
+    /// output.
+    pub(crate) fn started(&mut self, request: &Request) {
+        if !self.logger.enabled {
+            return;
+        }
+        let target = if request.query_string.is_empty() {
+            request.path.clone()
+        } else {
+            format!("{}?{}", request.path, request.query_string)
+        };
+        let client = request.client_ip().unwrap_or_else(|| "unknown".to_string());
+        let at = UtcTime::from_unix(time::now_unix()).to_iso8601();
+        self.push(format_args!(
+            "Started {} \"{}\" for {} at {}",
+            request.method, target, client, at
+        ));
+    }
+
+    pub(crate) fn processing(&mut self, controller: &str, action: &str, wants_html: bool) {
+        if !self.logger.enabled {
+            return;
+        }
+        let format = if wants_html { "HTML" } else { "JSON" };
+        self.push(format_args!(
+            "Processing by {}#{} as {format}",
+            class_name(controller),
+            action
+        ));
+    }
+
+    pub(crate) fn parameters(&mut self, params: &Params) {
+        if !self.logger.enabled || params.is_empty() {
+            return;
+        }
+        let rendered = self.logger.format_params(params);
+        self.push(format_args!("  Parameters: {rendered}"));
+    }
+
+    pub(crate) fn completed(
+        &mut self,
+        method: Method,
+        path: &str,
+        status: Status,
+        elapsed: Duration,
+    ) {
+        let verbose = self.logger.verbose;
+        self.completed_with_style(method, path, status, elapsed, verbose);
+    }
+
+    fn completed_with_style(
+        &mut self,
+        method: Method,
+        path: &str,
+        status: Status,
+        elapsed: Duration,
+        verbose: bool,
+    ) {
+        if !self.logger.enabled {
+            return;
+        }
+        let millis = elapsed.as_secs_f64() * 1000.0;
+        if verbose {
+            self.push(format_args!(
+                "Completed {} {} in {:.1}ms",
+                status.code(),
+                status.canonical_reason().unwrap_or(""),
+                millis
+            ));
+        } else {
+            // Terse mode is one self-contained line: without the method and
+            // path it would not say what finished.
+            self.push(format_args!(
+                "Completed {method} {path} {} {} in {:.1}ms",
+                status.code(),
+                status.canonical_reason().unwrap_or(""),
+                millis
+            ));
+        }
+        if status.is_server_error() {
+            self.push(format_args!("  (request: {method} {path})"));
+        }
+    }
+
+    pub(crate) fn error(&mut self, controller: &str, action: &str, message: &str) {
+        if !self.logger.enabled {
+            return;
+        }
+        self.push(format_args!(
+            "Error in {}#{}: {message}",
+            class_name(controller),
+            action
+        ));
+    }
+
+    /// The buffered text, for tests and for a caller that wants to inspect a
+    /// request before it finishes.
+    #[cfg(test)]
+    pub(crate) fn render(&self) -> &str {
+        &self.buffer
+    }
+
+    /// Do not write this buffer. Test-only: a test that inspected `render`
+    /// keeps its assertions out of the captured stdout.
+    #[cfg(test)]
+    pub(crate) fn discard(mut self) {
+        self.buffer.clear();
+    }
+
+    fn push(&mut self, args: std::fmt::Arguments<'_>) {
+        let _ = std::fmt::write(&mut self.buffer, args);
+        self.buffer.push('\n');
+    }
+
+    fn flush(&mut self) {
+        if self.buffer.is_empty() {
+            return;
+        }
+        use std::io::Write as _;
+        let stdout = std::io::stdout();
+        let mut out = stdout.lock();
+        let _ = out.write_all(self.buffer.as_bytes());
+        let _ = out.flush();
+        self.buffer.clear();
+    }
+}
+
+impl Drop for RequestLog {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
 /// `posts` → `PostsController`.
 fn class_name(controller: &str) -> String {
     crate::inflect::controller_struct_name(controller)
@@ -283,6 +429,14 @@ fn class_name(controller: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn logger(verbose: bool) -> Logger {
+        Logger {
+            enabled: true,
+            verbose,
+            filter_parameters: Arc::from(Vec::new()),
+        }
+    }
 
     #[test]
     fn filters_sensitive_parameters() {
@@ -303,6 +457,44 @@ mod tests {
             rendered,
             r#"{"post" => {"tags" => ["a", "b"], "title" => "Hi"}}"#
         );
+    }
+
+    #[test]
+    fn terse_request_log_is_one_completed_line() {
+        let mut log = RequestLog::new(&logger(false));
+        log.completed(Method::Get, "/posts", Status::OK, Duration::from_millis(4));
+        assert_eq!(log.render(), "Completed GET /posts 200 OK in 4.0ms\n");
+        log.discard();
+    }
+
+    #[test]
+    fn verbose_request_log_keeps_the_rails_lines() {
+        let mut log = RequestLog::new(&logger(true));
+        log.started(&Request::get("/posts"));
+        log.processing("posts", "index", true);
+        log.parameters(&Params::parse_query("page=2"));
+        log.completed(Method::Get, "/posts", Status::OK, Duration::from_millis(4));
+        let rendered = log.render();
+        assert!(rendered.starts_with("Started GET \"/posts\" for "));
+        assert!(rendered.contains("Processing by PostsController#index as HTML\n"));
+        assert!(rendered.contains("  Parameters: {\"page\" => \"2\"}\n"));
+        assert!(rendered.ends_with("Completed 200 OK in 4.0ms\n"));
+        log.discard();
+    }
+
+    #[test]
+    fn a_server_error_keeps_the_request_line() {
+        let mut log = RequestLog::new(&logger(false));
+        log.completed(
+            Method::Get,
+            "/posts",
+            Status::INTERNAL_SERVER_ERROR,
+            Duration::from_millis(1),
+        );
+        let rendered = log.render();
+        assert!(rendered.contains("Completed GET /posts 500 Internal Server Error in 1.0ms\n"));
+        assert!(rendered.ends_with("  (request: GET /posts)\n"));
+        log.discard();
     }
 
     #[test]

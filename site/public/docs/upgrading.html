@@ -85,6 +85,7 @@
             <ol>
               <li><a href="#toolchain">Toolchain</a></li>
               <li><a href="#routes-and-controllers">Routes and controllers</a></li>
+              <li><a href="#server-and-responses">Server and responses</a></li>
               <li><a href="#storage">Storage</a></li>
               <li><a href="#nested-attributes">Nested attributes</a></li>
               <li><a href="#jobs">Jobs</a></li>
@@ -152,6 +153,48 @@ valid.</p>
 short alias for <code>Params::nested_rows</code>. Both macro forms keep the same filtering:
 unknown keys are dropped.</p>
 <p><strong>Action:</strong> none; the method forms remain available.</p>
+<h2 id="server-and-responses">Server and responses</h2>
+<h3 id="responsebody-is-now-bytes--breaking"><code>Response.body</code> is now <code>Bytes</code> — breaking</h3>
+<p>The buffered response body is an <code>axum::body::Bytes</code>, so a static file can
+share the cache&#39;s allocation and the server can hand it to axum without a copy.
+Code that read the field as a <code>Vec&lt;u8&gt;</code> or assigned a <code>Vec</code> to it needs one
+conversion:</p>
+<pre><code class="language-rust">let bytes: Vec&lt;u8&gt; = response.body.to_vec();
+response.body = vec.into();
+</code></pre>
+<p><code>Response::bytes</code> and <code>Response::with_body</code> accept <code>impl Into&lt;Bytes&gt;</code>, so
+<code>Response::bytes(vec![...])</code> still compiles. <code>Response::body_string()</code> is
+unchanged.</p>
+<p><strong>Action:</strong> call <code>.to_vec()</code> when you need an owned <code>Vec</code>; assign <code>Bytes</code> or use
+<code>.into()</code>.</p>
+<h3 id="production-request-logging-defaults-to-one-line--behaviour">Production request logging defaults to one line — behaviour</h3>
+<p><code>Config::log_verbose_requests</code> is false in production and true in development.
+A terse logger writes one <code>Completed GET /posts 200 OK in 4.2ms</code> line per
+request; the verbose setting restores <code>Started</code>, <code>Processing</code>, <code>Parameters</code>
+and <code>Completed</code>. The lines are buffered and written with one stdout lock in
+either mode.</p>
+<p><strong>Action:</strong> set <code>Config::with_log_verbose(true)</code> (or
+<code>config.log_verbose_requests = true</code>) to keep the three-line log in production.</p>
+<h3 id="a-zero-request_timeout-disables-the-deadline--behaviour">A zero <code>request_timeout</code> disables the deadline — behaviour</h3>
+<p><code>Duration::ZERO</code> previously armed a deadline that expired immediately; it now
+means no deadline, and the server skips the per-request timer. The 30-second
+default is unchanged.</p>
+<p><strong>Action:</strong> use a positive duration for a deadline; use zero only to disable it.</p>
+<h3 id="session-storage-is-sharded-and-shares-its-data-until-a-mutation--behaviour">Session storage is sharded and shares its data until a mutation — behaviour</h3>
+<p>The store now uses 16 locks and a copy-on-write <code>Arc&lt;BTreeMap&gt;</code>; the public
+<code>Session</code> methods, cookie format and CSRF token format are unchanged. A clean
+load or commit no longer deep-clones the data. No source change is needed.</p>
+<p><strong>Action:</strong> none.</p>
+<h3 id="sqlite-updates-use-returning--behaviour">SQLite updates use <code>RETURNING</code> — behaviour</h3>
+<p>An update returns its row from the <code>UPDATE</code> statement instead of running a
+second <code>SELECT</code>. The returned row and the missing-row error are unchanged. The
+bundled SQLite supports <code>RETURNING</code>.</p>
+<p><strong>Action:</strong> none.</p>
+<h3 id="static-responses-share-cached-bytes--behaviour">Static responses share cached bytes — behaviour</h3>
+<p>A full static response shares the cache&#39;s <code>Arc&lt;[u8]&gt;</code> through <code>Bytes</code>; a range
+is a slice of the same allocation. ETag, <code>Last-Modified</code>, 304, HEAD,
+<code>Content-Length</code>, compression and range semantics are unchanged.</p>
+<p><strong>Action:</strong> none.</p>
 <h2 id="storage">Storage</h2>
 <h3 id="databasepostgres--additive"><code>Database::postgres</code> — additive</h3>
 <p><code>Database::postgres(url).await</code> opens a <code>PostgresAdapter</code> behind the existing

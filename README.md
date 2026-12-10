@@ -2348,18 +2348,18 @@ score. Repeated runs measured:
 
 | Workload | Measured range |
 |---|---|
-| HTTP method parse | 2.8–2.9 ns |
-| Header lookup | 12.7–14.2 ns |
-| Nested form `Params` parse | 2.22–2.45 µs |
-| Cached named view render | 2.31–2.47 µs |
-| JSON response | 0.42–0.45 µs |
-| 64 KiB static file, warm cache | 6.33–6.95 µs |
-| SQLite find, one row, in memory | 1.54–1.61 µs |
-| In-process test `GET /`, cached router | 4.60–4.74 µs |
-| In-process routed `GET /`, prebuilt router | 4.10–4.18 µs |
-| Same route with an existing session | 4.01–4.16 µs |
-| Anonymous session mint + commit | 0.64–0.74 µs |
-| Bare axum route, same runtime | 1.29–1.37 µs |
+| HTTP method parse | 3.7–4.0 ns |
+| Header lookup | 19.2–19.6 ns |
+| Nested form `Params` parse | 2.83–2.88 µs |
+| Cached named view render | 2.82–2.93 µs |
+| JSON response | 0.60–0.65 µs |
+| 64 KiB static file, warm cache | 2.89–3.10 µs |
+| SQLite find, one row, in memory | 1.86–1.90 µs |
+| In-process test `GET /`, cached router | 5.63–5.71 µs |
+| In-process routed `GET /`, prebuilt router | 4.66–4.77 µs |
+| Same route with an existing session | 4.51–4.58 µs |
+| Anonymous session mint + commit | 0.89–0.95 µs |
+| Bare axum route, same runtime | 1.57–1.67 µs |
 
 The dispatch rows and the axum row are same-runtime comparisons, not a
 cross-framework ranking. The axum case is a lower bound: it has no controller,
@@ -2375,11 +2375,15 @@ database is private and its statements are short; a file-backed database still
 leaves the reactor for the blocking pool, so its latency is higher.
 
 The rows are the min–max of three runs on the same shared host, with the same
-bench file. Each range is machine-dependent, so compare values within a suite,
-not across periods. These are not a comparison with Rails or another
-full-stack framework, and the project does not claim to be the fastest. A
-winner's claim needs a same-conditions comparison across frameworks, which
-this suite does not run.
+bench file. The later runs above were made when that host was slower than in
+the earlier period: the previous commit's logging-off phase fell from 92.4–92.8k
+to 56.9k requests/s in the same session, and these rows moved with it. The
+static rows improved anyway; the rest are a current snapshot, not a regression
+claim. Each range is machine-dependent, so compare values within a suite, not
+across periods. These are not a comparison with Rails or another full-stack
+framework, and the project does not claim to be the fastest. A winner's claim
+needs a same-conditions comparison across frameworks, which this suite does not
+run.
 
 A second target, `cargo bench -p iron --bench socket`, sends the same work
 through a real TCP socket. It serves the router with `axum::serve` on
@@ -2404,59 +2408,91 @@ loopback round trip costs about 52–60 µs, so the transport dominates the
 framework's microseconds. iron's `GET /` is 8–15 µs slower than the bare route
 over the socket; in process the gap is about 3.5–5 µs. Part of the socket
 difference is the new session and its `Set-Cookie` header, which the bare route
-does not send; the rest is transport and scheduling on this host. The
-in-process column is from the same run as its socket column. The earlier
-table's ranges are from an earlier period, when this shared host ran slower:
+does not send; the rest is transport and scheduling on this host. The in-process column is from the same run as its socket column. The tables
+come from different periods, and the shared host's speed changes between them:
 each table is a same-run comparison, not one shared baseline. The socket target
 runs no TLS, proxy, external load generator or cross-framework comparison.
 
 A third target, `cargo bench -p iron --bench load`, runs the production
 picture: 8 keep-alive connections against a fresh server process, 8 worker
-threads, 40,000 `GET /` requests per phase, with request logging on and then
-off. The client and server share one host, and the log goes to a local file,
-which is faster than a container's stdout pipe. Logging on measured 31.8–32.2k
-requests/s, p50 240–242 µs, p99 501–510 µs, 86–91 µs of server CPU per request
-and an 8.2–8.4 MiB working set; logging off measured 92.4–92.8k requests/s, p50
-83.6–84.0 µs, p99 146–148 µs, 46.5–48.0 µs of CPU and 8.3–8.5 MiB. On this host
-the synchronous log cost 156–159 µs at p50 and about 65% of throughput. The
-load target runs no TLS, proxy or external generator either.
+threads, 40,000 `GET /` requests per phase. It now measures three phases: the
+verbose three-line log, the production one-line log, and logging off. The
+client and server share one host, and the log goes to a local file, which is
+faster than a container's stdout pipe. On a later, busier run of that shared
+host, the previous commit measured 20.3k requests/s at p50 355.8 µs with three
+log lines and 56.9k at p50 129.7 µs with logging off. The same bench on this
+pass measured 40.9–43.2k at p50 166.3–174.4 µs with three lines, 40.8–43.7k at
+p50 164.7–170.7 µs with the one-line production log, and 53.4–55.5k at p50
+131.2–135.7 µs with logging off. The host was slower than the earlier period
+(its logging-off rate fell from 92.4–92.8k to 56.9k), so compare these rows to
+each other: batching the three lines halves the logged p50 and doubles its
+throughput, and the logging-off path is within host noise. The load target runs
+no TLS, proxy or external generator either.
 
 ### What this pass made faster
 
+Request logging now formats a request's lines into one buffer and writes them
+with one stdout lock. The verbose Rails log (three lines) went from 20.3k
+requests/s and p50 355.8 µs on this host in the previous commit to 40.9–43.2k
+and p50 166.3–174.4 µs in three runs of this pass. Production now defaults to
+one `Completed GET / 200 OK in 0.2ms` line: 40.8–43.7k at p50 164.7–170.7 µs,
+1.00 line per request. Logging off stayed within host noise (53.4–55.5k at p50
+131.2–135.7 µs against 56.9k at p50 129.7 µs for the previous commit), so the
+gain is the log path, not a faster server overall. `Config::log_verbose_requests`
+restores the three-line log in production; development keeps it by default.
+
+A request's warning deadline is no longer armed when `Config::request_timeout`
+is zero: the handler skips the per-request timer as well as the deadline. The
+30-second default is unchanged.
+
 A bounded static-file cache now holds the bytes and ETag of up to 64 files (16
 MiB total, files up to 2 MiB). A warm 64 KiB asset fell from 0.51–0.57 ms to
-6.33–6.95 µs. The cache rechecks the canonical path, modification time and
-length at most every 500 ms, so a changed asset appears within half a second.
-Within that window it can serve the old inside bytes, never a file from outside
-the public root; a candidate replaced by an outside symlink is refused at the
-next refresh.
+6.33–6.95 µs. This pass removed the per-response copy: the cache stores
+`Arc<[u8]>`, a full response shares it through `Bytes`, and a range is a slice
+of the same allocation. The warm 64 KiB asset fell again, from 6.33–6.95 µs to
+2.89–3.10 µs; the gzip variant fell from 6.78–7.03 µs to 3.05–3.19 µs. The
+cache rechecks the canonical path, modification time and length at most every
+500 ms, so a changed asset appears within half a second. Within that window it
+can serve the old inside bytes, never a file from outside the public root; a
+candidate replaced by an outside symlink is refused at the next refresh.
+
+Header names and values now move between axum and iron as validated HTTP
+types, so a request no longer allocates a `String` per header. The request edge
+measured 752.6–790.3 ns in this period; it was 670–720 ns when the host was
+faster, so treat that as host movement, not a claim about the header change.
 
 The in-memory SQLite adapter no longer sends each statement through the
 blocking pool, and it skips `PRAGMA schema_version` because no other connection
 can change a private memory database. The parsed table schema is shared through
 an `Arc`, the find SQL is built once per schema generation, and a row becomes
-JSON in one pass without an intermediate value vector. A find is now 1.54–1.61
-µs. Against this pass's starting point of 5.2–6.6 µs that is about 3.2–4.3
-times faster; against the earlier 54–63 µs baseline it is about 34–41 times
-faster cumulatively. File-backed SQLite still checks the version and still
-leaves the reactor.
+JSON in one pass without an intermediate value vector. A find measured
+1.86–1.90 µs on the later, slower host (1.54–1.61 µs when the host was faster).
+Against this pass's starting point of 5.2–6.6 µs that is about 2.8–3.5 times
+faster; against the earlier 54–63 µs baseline it is about 28–34 times faster
+cumulatively. An update also returns its row from the same `UPDATE ... RETURNING`
+statement now, instead of running a second `SELECT`. File-backed SQLite still
+checks the version and still leaves the reactor.
 
 The earlier session pass stopped a clean commit from cloning its data and
 reinserting an identical entry; it now refreshes the idle clock in place. This
 pass cut the mint itself. Entries are keyed by the id's 128 bits, not by a second copy of the
 32-character string; the CSRF token keeps its 32-character hex UUID value but
 its text is built only when a form or the verifier asks for it; and the cookie
-header is built with one allocation. The public session API and the CSRF token's form are unchanged.
-Mint alone fell from 0.76–0.87 µs to 0.33–0.40 µs; mint plus commit fell from
-1.22–1.59 µs to 0.64–0.74 µs. Load plus commit for an existing session fell
-from 0.33–0.43 µs to 0.21–0.23 µs in the latest runs.
+header is built with one allocation. The store is now sharded 16 ways, and the
+data map is shared through an `Arc` until a mutation, so a clean load is a
+refcount bump instead of a clone. The public session API and the CSRF token's
+form are unchanged. On the later, slower host, mint alone measured 0.49–0.54
+µs, mint plus commit 0.89–0.95 µs, and load plus commit 0.24–0.28 µs; the
+earlier 0.33–0.40, 0.64–0.74 and 0.21–0.23 µs are from the faster period, so
+the absolute movement includes the host change.
 
 `Application::call` now caches the router it builds for tests. The helper fell
-from about 52 µs to 4.60–4.74 µs; every builder method invalidates the cache, so
-a route added after a call is still visible. Form parsing also stopped building
-a path vector for flat keys and one-level `post[title]` keys; the simple form
-fell from 1.6 µs to about 0.53–0.57 µs and the nested form from 7.2 µs to
-2.22–2.45 µs.
+from about 52 µs to 5.63–5.71 µs on the later, slower host (4.60–4.74 µs when
+the host was faster); every builder method invalidates the cache, so a route
+added after a call is still visible. Form parsing also stopped building a path
+vector for flat keys and one-level `post[title]` keys; the simple form fell
+from 1.6 µs to about 0.67–0.71 µs and the nested form from 7.2 µs to 2.83–2.88
+µs in the later runs.
 
 ### What the earlier pass removed
 
@@ -2466,12 +2502,12 @@ the request body instead of cloning it. The session store used to scan its
 entire map on every commit once it held 10,000 sessions; it now sweeps at most
 once every five minutes, so an anonymous or signed-in request does not pay for
 the whole session map. In the prebuilt-dispatch benchmark the anonymous case
-fell from 1.68 ms to 4.10–4.18 µs in the latest runs, once the sweep left the
-commit path; a map
-that keeps growing no longer slows every request that follows.
+fell from 1.68 ms to 4.66–4.77 µs in the later, slower runs (4.10–4.18 µs when
+the host was faster), once the sweep left the commit path; a map that keeps
+growing no longer slows every request that follows.
 
-The model below is a map of where work still goes, not a result: it has both
-signs, and a benchmark is the first deliverable for any speed claim.
+The model below is a map of where work still goes; the benches above are the
+evidence for the rows that have been measured.
 
 - The route table is built once. Each request now clones an `Arc<Route>`, not
   every route string; it still reads the whole body, parses every parameter,
@@ -2486,28 +2522,29 @@ signs, and a benchmark is the first deliverable for any speed claim.
 - In-memory SQLite runs inline; a file-backed database leaves the reactor for
   tokio's blocking pool. A connection shares table schemas by `Arc`, caches the
   fixed find SQL, invalidates both on adapter DDL, and uses a bounded prepared-
-  statement cache; an update still reads the row again with a second `SELECT`.
+  statement cache; an update returns its row from the same `UPDATE ... RETURNING`
+  statement.
 - Query aggregates read matching rows and compute in Rust; they do not use SQL
   aggregate functions.
 - A transaction copies the database. It is exact and O(database size), it
   serialises writers, and a reader can observe a restore.
 - A static file is still read and hashed in full, and a large file is not
-  streamed. The public root is canonicalised once, the full body is moved rather
-  than copied, and compressed variants are cached by strong ETag in a bounded
-  process cache.
+  streamed. The public root is canonicalised once, a warm full body shares the
+  cached allocation through `Bytes`, and compressed variants are cached by
+  strong ETag in a bounded process cache.
 
 | Cost | Why it is there | Theoretical improvement | What the improvement costs |
 |---|---|---|---|
 | Snapshot transactions | One contract for every adapter | A native `BEGIN`/`COMMIT` and savepoints | A bigger adapter contract and crash recovery |
 | Template resolution | A file can be added or renamed | Cache the resolved name (done for eager engines) | Invalidation, especially in development |
-| Schema reads and the second `SELECT` | The adapter reads its schema per row operation | Cache schemas and prepared statements (done); use `RETURNING` | Invalidation and a higher SQLite minimum |
-| Whole-file static reads | One simple response path | Stream the body; precompute the ETag (root cache and body move done) | A different response API and cache invalidation |
+| Schema reads and the second `SELECT` | The adapter reads its schema per row operation | Cache schemas and prepared statements (done); return the row from `RETURNING` (done) | Invalidation and a higher SQLite minimum (met) |
+| Whole-file static reads | One simple response path | Stream the body; precompute the ETag (root cache, shared body and ETag cache done) | A different response API and cache invalidation |
 | Eager body and params | One request object and one action-error edge | Stream the body; parse parameters lazily | A changed action contract and error timing |
 
 **Where the model predicts an advantage:** no interpreter, no runtime method
 lookup, a route table built once, and templates parsed once in production.
 **Where it predicts a disadvantage:** whole-body buffering, eager parameter
-parsing, a session clone, one boxed future per action, a filesystem probe per
+parsing, a session lookup, one boxed future per action, a filesystem probe per
 template render, schema reads per SQLite row operation, snapshot transactions,
 and whole-file static reads.
 

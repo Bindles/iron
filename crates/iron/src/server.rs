@@ -12,9 +12,8 @@ use std::time::SystemTime;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::Request as AxumRequest;
-use axum::http::{HeaderName, HeaderValue};
 
 use crate::controller::Format;
 use crate::error::{Error, Result};
@@ -148,12 +147,7 @@ pub async fn to_request_with_limit(
         bytes
     };
 
-    let mut headers = HeaderMap::with_capacity(parts.headers.len());
-    for (name, value) in parts.headers.iter() {
-        if let Ok(value) = value.to_str() {
-            headers.append(name.as_str(), value);
-        }
-    }
+    let headers = HeaderMap::from_axum(parts.headers);
 
     let method = Method::parse(parts.method.as_str())?;
     let request = Request {
@@ -198,41 +192,40 @@ pub fn to_response(response: Response) -> axum::response::Response {
         body,
         stream,
     } = response;
-    let mut builder = axum::http::Response::builder().status(status.code());
-    for (name, value) in headers.iter() {
-        if let (Ok(name), Ok(value)) = (
-            HeaderName::from_bytes(name.as_bytes()),
-            HeaderValue::from_str(value),
-        ) {
-            builder = builder.header(name, value);
-        }
-    }
     let buffered = stream.is_none();
     // A buffered body has a known length, so the in-process `Application::call`
     // answers with the same `content-length` a socket would. A streamed body
     // is framed by the transport instead. Bodies that must not have one (304,
     // 204) keep their absence.
+    let mut headers = headers;
     if buffered
         && !headers.contains("content-length")
         && status.code() != 304
         && status.code() != 204
     {
-        builder = builder.header("content-length", body.len().to_string());
+        headers.insert("content-length", body.len().to_string());
     }
     let body = match stream.and_then(|stream| stream.take()) {
         Some(stream) => Body::from_stream(futures_util::StreamExt::map(stream, |chunk| {
             chunk
-                .map(axum::body::Bytes::from)
+                .map(Bytes::from)
                 .map_err(|error| std::io::Error::other(error.message().to_string()))
         })),
         None => Body::from(body),
     };
-    builder.body(body).unwrap_or_else(|_| {
-        axum::http::Response::builder()
-            .status(500)
-            .body(Body::from("response could not be built"))
-            .expect("static response")
-    })
+    let mut response = axum::http::Response::builder()
+        .status(status.code())
+        .body(body)
+        .unwrap_or_else(|_| {
+            axum::http::Response::builder()
+                .status(500)
+                .body(Body::from("response could not be built"))
+                .expect("static response")
+        });
+    // The header map already holds validated names and values; move it in
+    // instead of parsing every name and value again.
+    *response.headers_mut() = headers.into_axum();
+    response
 }
 
 /// Serve a file from `public/`, refusing paths that escape the directory.
@@ -323,6 +316,10 @@ pub fn serve_public_with(
     let candidate = public.join(relative);
     let root = canonical_public_root(public)?;
     let (canonical, bytes, etag, modified) = cached_static_file(&root, &candidate)?;
+    // The cache and the response share one allocation from here on. A full
+    // body is a refcount bump, a range is a slice of the same bytes, and a
+    // 304 copies nothing.
+    let bytes = Bytes::from_owner(bytes);
 
     let validators = |mut response: Response| {
         response = response
@@ -361,19 +358,17 @@ pub fn serve_public_with(
             .headers
             .insert("content-length", response.body.len().to_string());
         if method == Method::Head {
-            response.body.clear();
+            response.body = Bytes::new();
         }
         return Some(response);
     }
 
     let byte_len = bytes.len();
     let (status, payload) = match requested {
-        RangeRequest::Valid { start, end } => {
-            (Status::PARTIAL_CONTENT, bytes[start..=end].to_vec())
-        }
-        // The cache shares its bytes between requests, so a full response
-        // copies them once here; a 304 copies nothing.
-        _ => (Status::OK, bytes.as_ref().clone()),
+        RangeRequest::Valid { start, end } => (Status::PARTIAL_CONTENT, bytes.slice(start..=end)),
+        // A full response shares the cache's allocation, so it costs a
+        // refcount bump, not a 64 KiB copy; a 304 copies nothing.
+        _ => (Status::OK, bytes.clone()),
     };
 
     let mut response = Response::bytes(payload).with_status(status);
@@ -407,7 +402,7 @@ pub fn serve_public_with(
         .insert("content-length", response.body.len().to_string());
 
     if method == Method::Head {
-        response.body.clear();
+        response.body = Bytes::new();
     }
     Some(response)
 }
@@ -481,16 +476,16 @@ fn negotiate_encoding(headers: &HeaderMap) -> Option<Encoding> {
 /// stylesheet for each request spends more CPU than reading it. The key is the
 /// canonical path, the strong ETag and the coding, so a changed file gets a new
 /// entry; the cache is bounded and never grows without limit.
-fn compress_cached(path: &Path, etag: &str, encoding: Encoding, bytes: &[u8]) -> Option<Vec<u8>> {
+fn compress_cached(path: &Path, etag: &str, encoding: Encoding, bytes: &[u8]) -> Option<Bytes> {
     use std::collections::{HashMap, VecDeque};
-    use std::sync::{Arc, Mutex, OnceLock};
+    use std::sync::{Mutex, OnceLock};
 
     const MAX_ENTRIES: usize = 64;
     const MAX_BYTES: usize = 8 * 1024 * 1024;
 
     type Key = (PathBuf, String, Encoding);
     struct Cache {
-        entries: HashMap<Key, Arc<Vec<u8>>>,
+        entries: HashMap<Key, Bytes>,
         order: VecDeque<Key>,
         bytes: usize,
     }
@@ -511,7 +506,7 @@ fn compress_cached(path: &Path, etag: &str, encoding: Encoding, bytes: &[u8]) ->
         .get(&key)
         .cloned()
     {
-        return Some(cached.as_ref().clone());
+        return Some(cached);
     }
 
     let compressed = compress(bytes, encoding)?;
@@ -529,21 +524,19 @@ fn compress_cached(path: &Path, etag: &str, encoding: Encoding, bytes: &[u8]) ->
                 }
             }
             guard.bytes += compressed.len();
-            guard
-                .entries
-                .insert(key.clone(), Arc::new(compressed.clone()));
+            guard.entries.insert(key.clone(), compressed.clone());
             guard.order.push_back(key);
         }
     }
     Some(compressed)
 }
 
-fn compress(bytes: &[u8], encoding: Encoding) -> Option<Vec<u8>> {
+fn compress(bytes: &[u8], encoding: Encoding) -> Option<Bytes> {
     match encoding {
         Encoding::Gzip => {
             let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
             encoder.write_all(bytes).ok()?;
-            encoder.finish().ok()
+            encoder.finish().ok().map(Bytes::from)
         }
         Encoding::Brotli => {
             let mut compressed = Vec::new();
@@ -552,7 +545,7 @@ fn compress(bytes: &[u8], encoding: Encoding) -> Option<Vec<u8>> {
                 encoder.write_all(bytes).ok()?;
                 encoder.flush().ok()?;
             }
-            Some(compressed)
+            Some(Bytes::from(compressed))
         }
     }
 }
@@ -800,7 +793,7 @@ struct CachedStatic {
     len: u64,
     checked: std::time::Instant,
     etag: String,
-    bytes: std::sync::Arc<Vec<u8>>,
+    bytes: std::sync::Arc<[u8]>,
 }
 
 /// Read a static file through a bounded cache keyed by candidate path,
@@ -812,7 +805,7 @@ struct CachedStatic {
 /// window it can serve the old inside bytes, never bytes from outside the
 /// public root. Files larger than 2 MiB are not cached; the whole cache is
 /// capped at 16 MiB and 64 entries.
-type StaticFile = (PathBuf, std::sync::Arc<Vec<u8>>, String, Option<SystemTime>);
+type StaticFile = (PathBuf, std::sync::Arc<[u8]>, String, Option<SystemTime>);
 
 fn cached_static_file(root: &Path, candidate: &Path) -> Option<StaticFile> {
     use std::collections::{HashMap, VecDeque};
@@ -885,7 +878,7 @@ fn cached_static_file(root: &Path, candidate: &Path) -> Option<StaticFile> {
 
     let (bytes, modified) = read_static_file(&canonical)?;
     let etag = etag_for(&bytes);
-    let bytes = Arc::new(bytes);
+    let bytes = Arc::<[u8]>::from(bytes);
 
     if let Some(modified) = modified {
         let len = bytes.len() as u64;
@@ -1875,7 +1868,7 @@ mod tests {
         );
 
         let bytes = body.as_bytes();
-        let text = String::from_utf8(response.body.clone()).unwrap();
+        let text = String::from_utf8(response.body.to_vec()).unwrap();
         for (start, end) in [(0usize, 3usize), (10, 13), (20, 24)] {
             let part = format!(
                 "--{boundary}\r\nContent-Type: text/css; charset=utf-8\r\nContent-Range: bytes {start}-{end}/{}\r\n\r\n{}",

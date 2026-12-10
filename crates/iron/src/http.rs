@@ -1,13 +1,15 @@
 //! The HTTP vocabulary shared by the server, the router and controllers.
 //!
-//! These are iron' own types — deliberately small and dependency free —
-//! so that application code never has to name a `hyper` type. The server
-//! translates between them at the edge.
+//! These are iron' own types — deliberately small — so that application code
+//! names iron types at the edge. The server translates between them and
+//! axum's HTTP types.
 
-use std::borrow::Cow;
 use std::fmt;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+
+use axum::body::Bytes;
+use axum::http::{HeaderName, HeaderValue};
 
 use crate::error::{Error, Result};
 
@@ -371,8 +373,10 @@ impl fmt::Display for Status {
 
 /// A small, case-insensitive header map.
 ///
-/// Header names are stored lowercased; values keep their original bytes as a
-/// `String` (iron only deals with text headers).
+/// Names and values are the HTTP crate's validated types, so a header can be
+/// moved into an axum response without parsing its text again. A value that
+/// is not visible text is not stored, which is the same set of headers the
+/// old string map could send.
 ///
 /// # Examples
 ///
@@ -385,9 +389,10 @@ impl fmt::Display for Status {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeaderMap {
-    // Static names and values stay borrowed. A response built from literals no
-    // longer allocates a String for every header; request headers are owned.
-    entries: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    // HeaderName interning and HeaderValue's Bytes keep a clone cheap; the
+    // server moves request headers in and response headers out without
+    // building a String per header.
+    entries: Vec<(HeaderName, HeaderValue)>,
 }
 
 impl HeaderMap {
@@ -417,9 +422,31 @@ impl HeaderMap {
     /// The names must be lowercase, as every stored name is.
     pub(crate) fn insert_static(&mut self, name: &'static str, value: &'static str) {
         debug_assert!(!name.bytes().any(|byte| byte.is_ascii_uppercase()));
-        self.entries.retain(|(key, _)| key.as_ref() != name);
-        self.entries
-            .push((Cow::Borrowed(name), Cow::Borrowed(value)));
+        let name = HeaderName::from_static(name);
+        self.entries.retain(|(key, _)| key != name);
+        self.entries.push((name, HeaderValue::from_static(value)));
+    }
+
+    /// Move an axum header map into this map. Header names and values are
+    /// already validated, so this is a move, not a re-parse; a value that is
+    /// not visible text is skipped, as the request edge always skipped it.
+    pub(crate) fn from_axum(headers: axum::http::HeaderMap) -> HeaderMap {
+        let mut map = HeaderMap::with_capacity(headers.len());
+        for (name, value) in headers.iter() {
+            if value.to_str().is_ok() {
+                map.entries.push((name.clone(), value.clone()));
+            }
+        }
+        map
+    }
+
+    /// Move this map into an axum header map without parsing the text again.
+    pub(crate) fn into_axum(self) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::with_capacity(self.entries.len());
+        for (name, value) in self.entries {
+            headers.append(name, value);
+        }
+        headers
     }
 
     /// Insert, replacing any existing values for this name.
@@ -435,10 +462,14 @@ impl HeaderMap {
     /// assert_eq!(headers.len(), 1);
     /// ```
     pub fn insert(&mut self, name: impl AsRef<str>, value: impl Into<String>) {
-        let name = name.as_ref().to_ascii_lowercase();
-        self.entries.retain(|(key, _)| key.as_ref() != name);
-        self.entries
-            .push((Cow::Owned(name), Cow::Owned(value.into())));
+        let Ok(name) = HeaderName::from_bytes(name.as_ref().as_bytes()) else {
+            return;
+        };
+        self.entries.retain(|(key, _)| key != name);
+        let value = value.into();
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            self.entries.push((name, value));
+        }
     }
 
     /// Append, keeping existing values (used for `Set-Cookie`).
@@ -454,10 +485,13 @@ impl HeaderMap {
     /// assert_eq!(headers.get_all("set-cookie"), vec!["a=1", "b=2"]);
     /// ```
     pub fn append(&mut self, name: impl AsRef<str>, value: impl Into<String>) {
-        self.entries.push((
-            Cow::Owned(name.as_ref().to_ascii_lowercase()),
-            Cow::Owned(value.into()),
-        ));
+        let Ok(name) = HeaderName::from_bytes(name.as_ref().as_bytes()) else {
+            return;
+        };
+        let value = value.into();
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            self.entries.push((name, value));
+        }
     }
 
     /// The first value for a header.
@@ -473,12 +507,10 @@ impl HeaderMap {
     /// assert_eq!(headers.get("accept"), None);
     /// ```
     pub fn get(&self, name: &str) -> Option<&str> {
-        // Stored names are lowercase; the query is not lowercased. Every
-        // header lookup used to allocate a String before comparing.
         self.entries
             .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_ref())
+            .find(|(key, _)| key.as_str().eq_ignore_ascii_case(name))
+            .and_then(|(_, value)| value.to_str().ok())
     }
 
     /// Every value for a header, in insertion order.
@@ -496,8 +528,8 @@ impl HeaderMap {
     pub fn get_all(&self, name: &str) -> Vec<&str> {
         self.entries
             .iter()
-            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_ref())
+            .filter(|(key, _)| key.as_str().eq_ignore_ascii_case(name))
+            .filter_map(|(_, value)| value.to_str().ok())
             .collect()
     }
 
@@ -533,8 +565,13 @@ impl HeaderMap {
         let index = self
             .entries
             .iter()
-            .position(|(key, _)| key.eq_ignore_ascii_case(name))?;
-        Some(self.entries.remove(index).1.into_owned())
+            .position(|(key, _)| key.as_str().eq_ignore_ascii_case(name))?;
+        self.entries
+            .remove(index)
+            .1
+            .to_str()
+            .ok()
+            .map(str::to_string)
     }
 
     /// Every header, in insertion order, names lowercased.
@@ -605,9 +642,12 @@ impl HeaderMap {
     pub fn cookies(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for (name, value) in self.entries.iter() {
-            if !name.eq_ignore_ascii_case("cookie") {
+            if !name.as_str().eq_ignore_ascii_case("cookie") {
                 continue;
             }
+            let Ok(value) = value.to_str() else {
+                continue;
+            };
             for pair in value.split(';') {
                 let pair = pair.trim();
                 if pair.is_empty() {
@@ -630,9 +670,12 @@ impl HeaderMap {
     /// cookie and allocating a pair for each was work with no reader.
     pub(crate) fn cookie(&self, name: &str) -> Option<&str> {
         for (header, value) in self.entries.iter() {
-            if !header.eq_ignore_ascii_case("cookie") {
+            if !header.as_str().eq_ignore_ascii_case("cookie") {
                 continue;
             }
+            let Ok(value) = value.to_str() else {
+                continue;
+            };
             for pair in value.split(';') {
                 let pair = pair.trim();
                 let Some((key, value)) = pair.split_once('=') else {
@@ -657,7 +700,7 @@ impl HeaderMap {
 /// The storage type is private, so a change to the owned/borrowed
 /// representation does not change the public iterator type.
 pub struct HeaderMapIter<'a> {
-    inner: std::slice::Iter<'a, (Cow<'static, str>, Cow<'static, str>)>,
+    inner: std::slice::Iter<'a, (HeaderName, HeaderValue)>,
 }
 
 impl<'a> Iterator for HeaderMapIter<'a> {
@@ -666,7 +709,7 @@ impl<'a> Iterator for HeaderMapIter<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         self.inner
             .next()
-            .map(|(key, value)| (key.as_ref(), value.as_ref()))
+            .map(|(name, value)| (name.as_str(), value.to_str().unwrap_or("")))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -1206,7 +1249,10 @@ pub struct Response {
     /// The response headers.
     pub headers: HeaderMap,
     /// The buffered response body; empty for a streamed response.
-    pub body: Vec<u8>,
+    ///
+    /// `Bytes` lets a static file share the cache's allocation instead of
+    /// copying it, and the server hands the same allocation to axum.
+    pub body: Bytes,
     pub(crate) stream: Option<SharedStream>,
 }
 
@@ -1226,7 +1272,7 @@ impl Default for Response {
         Response {
             status: Status::OK,
             headers: HeaderMap::new(),
-            body: Vec::new(),
+            body: Bytes::new(),
             stream: None,
         }
     }
@@ -1248,7 +1294,7 @@ impl Response {
         Response {
             status,
             headers: HeaderMap::new(),
-            body: Vec::new(),
+            body: Bytes::new(),
             stream: None,
         }
     }
@@ -1324,7 +1370,7 @@ impl Response {
         response
             .headers
             .insert_static("content-type", "text/html; charset=utf-8");
-        response.body = b"<html><body>You are being redirected.</body></html>".to_vec();
+        response.body = Bytes::from_static(b"<html><body>You are being redirected.</body></html>");
         response
     }
 
@@ -1344,7 +1390,7 @@ impl Response {
         response
             .headers
             .insert_static("content-type", "text/html; charset=utf-8");
-        response.body = body.into().into_bytes();
+        response.body = Bytes::from(body.into());
         response
     }
 
@@ -1364,7 +1410,7 @@ impl Response {
         response
             .headers
             .insert_static("content-type", "text/plain; charset=utf-8");
-        response.body = body.into().into_bytes();
+        response.body = Bytes::from(body.into());
         response
     }
 
@@ -1386,7 +1432,7 @@ impl Response {
         response
             .headers
             .insert_static("content-type", "application/json; charset=utf-8");
-        response.body = body;
+        response.body = Bytes::from(body);
         Ok(response)
     }
 
@@ -1399,9 +1445,9 @@ impl Response {
     ///
     /// let response = Response::bytes(vec![0x89, b'P', b'N', b'G']);
     /// assert_eq!(response.content_type(), Some("application/octet-stream"));
-    /// assert_eq!(response.body, vec![0x89, b'P', b'N', b'G']);
+    /// assert_eq!(response.body.to_vec(), vec![0x89, b'P', b'N', b'G']);
     /// ```
-    pub fn bytes(body: impl Into<Vec<u8>>) -> Self {
+    pub fn bytes(body: impl Into<Bytes>) -> Self {
         let mut response = Response::ok();
         response
             .headers
@@ -1430,7 +1476,7 @@ impl Response {
         response
             .headers
             .insert_static("content-type", "application/xml; charset=utf-8");
-        response.body = body.into().into_bytes();
+        response.body = Bytes::from(body.into());
         response
     }
 
@@ -1520,7 +1566,7 @@ impl Response {
     /// assert_eq!(response.body_string(), "new");
     /// assert!(!response.is_streaming());
     /// ```
-    pub fn with_body(mut self, body: impl Into<Vec<u8>>) -> Self {
+    pub fn with_body(mut self, body: impl Into<Bytes>) -> Self {
         self.body = body.into();
         self.stream = None;
         self

@@ -141,19 +141,20 @@ pub(super) fn update_sync(
 
     values.push(SqlValue::Integer(id));
     let sql = format!(
-        "UPDATE {} SET {} WHERE {} = ?",
+        "UPDATE {} SET {} WHERE {} = ? RETURNING *",
         quote_ident(table),
         assignments.join(", "),
         quote_ident("id")
     );
-    let updated = conn
-        .execute(&sql, params_from_iter(values))
-        .map_err(sqlite_error)?;
-    if updated == 0 {
-        return Err(Error::database(format!("row {id} does not exist")));
-    }
-    find_sync(conn, table, id, cache)?
-        .ok_or_else(|| Error::database(format!("row {id} disappeared during the update")))
+    use rusqlite::OptionalExtension as _;
+    // The updated row comes back from the same statement, so an update no
+    // longer prepares and runs a second `SELECT` for the row it just wrote.
+    conn.query_row(&sql, params_from_iter(values), |row| {
+        row_from_sql(row, &schema)
+    })
+    .optional()
+    .map_err(sqlite_error)?
+    .ok_or_else(|| Error::database(format!("row {id} does not exist")))
 }
 
 pub(super) fn select_sync(

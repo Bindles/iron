@@ -17,7 +17,7 @@ use crate::controller::{Action, AppState, Context, Controller, Format, SharedSta
 use crate::cors::Cors;
 use crate::error::{Error, Result};
 use crate::http::{Method, Request, Response, Status};
-use crate::logging::Logger;
+use crate::logging::{Logger, RequestLog};
 use crate::orm::{Database, Migration, Migrator};
 use crate::params::Params;
 use crate::router::{Handler, Route, RouteTable, Router};
@@ -972,15 +972,40 @@ async fn handle_fallback(
     let format = format_of(request.headers());
     let started = Instant::now();
     let timeout = state.config.request_timeout;
+    let mut log = RequestLog::new(&state.logger);
 
-    match tokio::time::timeout(
-        timeout,
-        server::to_request_with_limit(request, &HashMap::new(), state.config.max_body_bytes),
-    )
-    .await
-    {
-        Ok(Ok(request)) => {
-            state.logger.started(&request);
+    // A zero timeout disables the deadline, and the timer it needs. The same
+    // request conversion serves both paths; only the wrapper differs.
+    let converted = if timeout.is_zero() {
+        server::to_request_with_limit(request, &HashMap::new(), state.config.max_body_bytes).await
+    } else {
+        match tokio::time::timeout(
+            timeout,
+            server::to_request_with_limit(request, &HashMap::new(), state.config.max_body_bytes),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => {
+                let error = Error::request_timeout(format!(
+                    "request timed out after {}ms",
+                    timeout.as_millis()
+                ));
+                log.completed(method, &requested_path, error.status(), started.elapsed());
+                return server::to_response(server::error_response(
+                    &error,
+                    format,
+                    state.config.show_exceptions,
+                ));
+            }
+        }
+    };
+
+    match converted {
+        Ok(request) => {
+            if log.is_verbose() {
+                log.started(&request);
+            }
             let response = server::fallback_with_details(
                 &state.config.public_path,
                 request.method,
@@ -989,7 +1014,7 @@ async fn handle_fallback(
                 &request.headers,
                 state.config.show_exceptions,
             );
-            state.logger.completed(
+            log.completed(
                 request.method,
                 &request.path,
                 response.status,
@@ -997,24 +1022,8 @@ async fn handle_fallback(
             );
             server::to_response(response)
         }
-        Ok(Err(error)) => {
-            state
-                .logger
-                .completed(method, &requested_path, error.status(), started.elapsed());
-            server::to_response(server::error_response(
-                &error,
-                format,
-                state.config.show_exceptions,
-            ))
-        }
-        Err(_) => {
-            let error = Error::request_timeout(format!(
-                "request timed out after {}ms",
-                timeout.as_millis()
-            ));
-            state
-                .logger
-                .completed(method, &requested_path, error.status(), started.elapsed());
+        Err(error) => {
+            log.completed(method, &requested_path, error.status(), started.elapsed());
             server::to_response(server::error_response(
                 &error,
                 format,
@@ -1045,6 +1054,26 @@ async fn handle_request(
         .route
         .request_timeout
         .unwrap_or(state.config.request_timeout);
+    let mut log = RequestLog::new(&state.logger);
+
+    // A zero timeout means no deadline. Skipping the wrapper also skips the
+    // timer that the runtime would otherwise insert for every request.
+    if timeout.is_zero() {
+        return handle_request_inner(
+            state,
+            endpoint,
+            path_params,
+            request,
+            RequestFacts {
+                method,
+                path: &path,
+                format,
+                started,
+            },
+            &mut log,
+        )
+        .await;
+    }
 
     match tokio::time::timeout(
         timeout,
@@ -1059,6 +1088,7 @@ async fn handle_request(
                 format,
                 started,
             },
+            &mut log,
         ),
     )
     .await
@@ -1070,9 +1100,7 @@ async fn handle_request(
                 timeout.as_millis()
             ));
             let response = server::error_response(&error, format, state.config.show_exceptions);
-            state
-                .logger
-                .completed(method, &path, response.status, started.elapsed());
+            log.completed(method, &path, response.status, started.elapsed());
             server::to_response(response)
         }
     }
@@ -1101,12 +1129,23 @@ struct RequestFacts<'a> {
     started: Instant,
 }
 
+/// The parameters for a request, skipping the parser when there is nothing to
+/// parse. An empty query string and body produce the same empty tree the
+/// parser would, without walking the body.
+fn request_params(request: &Request) -> Result<(Params, Option<crate::multipart::MultipartForm>)> {
+    if request.query_string.is_empty() && request.body.is_empty() {
+        return Ok((Params::new(), None));
+    }
+    Params::from_request_parts(request)
+}
+
 async fn handle_request_inner(
     state: SharedState,
     endpoint: Endpoint,
     path_params: HashMap<String, String>,
     request: axum::extract::Request,
     facts: RequestFacts<'_>,
+    log: &mut RequestLog,
 ) -> axum::response::Response {
     let RequestFacts {
         method,
@@ -1127,9 +1166,7 @@ async fn handle_request_inner(
         Err(error) => {
             // A body that never became a request is still one completed
             // exchange; there is no `Started` line because no route ran.
-            state
-                .logger
-                .completed(method, path, error.status(), started.elapsed());
+            log.completed(method, path, error.status(), started.elapsed());
             return server::to_response(server::error_response(
                 &error,
                 format,
@@ -1143,29 +1180,29 @@ async fn handle_request_inner(
     // this route. The 404 is rendered in the negotiated format, like any
     // other miss.
     if route.failed_constraint(&path_params).is_some() {
-        state.logger.started(&request);
+        if log.is_verbose() {
+            log.started(&request);
+        }
         let response = server::error_response(
             &Error::not_found(format!("no route matches `{}`", request.path)),
             format,
             state.config.show_exceptions,
         );
-        state
-            .logger
-            .completed(request.method, path, response.status, started.elapsed());
+        log.completed(request.method, path, response.status, started.elapsed());
         return server::to_response(response);
     }
 
     // One parse of the body, for both the params and the action: a multipart
     // form is handed to the context below rather than read a second time.
-    let (mut params, multipart) = match Params::from_request_parts(&request) {
+    let (mut params, multipart) = match request_params(&request) {
         Ok(params) => params,
         Err(error) => {
-            state.logger.started(&request);
-            return server::to_response(server::error_response(
-                &error,
-                format,
-                state.config.show_exceptions,
-            ));
+            if log.is_verbose() {
+                log.started(&request);
+            }
+            let response = server::error_response(&error, format, state.config.show_exceptions);
+            log.completed(request.method, path, response.status, started.elapsed());
+            return server::to_response(response);
         }
     };
     // Path parameters take precedence, so `/posts/:id` always wins over a
@@ -1194,11 +1231,11 @@ async fn handle_request_inner(
     }
 
     let method = request.method;
-    state.logger.started(&request);
-    state
-        .logger
-        .processing(&controller, &action, format == Format::Html);
-    state.logger.parameters(&params);
+    if log.is_verbose() {
+        log.started(&request);
+        log.processing(&controller, &action, format == Format::Html);
+        log.parameters(&params);
+    }
 
     let session = state.sessions.load(&request);
     #[cfg(feature = "auth")]
@@ -1234,27 +1271,20 @@ async fn handle_request_inner(
             Err(error) => server::error_response(&error, format, state.config.show_exceptions),
         };
 
-    state
-        .logger
-        .completed(method, path, response.status, started.elapsed());
+    log.completed(method, path, response.status, started.elapsed());
     server::to_response(response)
 }
 
 async fn into_iron_response(response: axum::response::Response) -> Response {
     let status =
         Status::from_u16(response.status().as_u16()).unwrap_or(Status::INTERNAL_SERVER_ERROR);
-    let mut headers = crate::http::HeaderMap::new();
-    for (name, value) in response.headers().iter() {
-        if let Ok(value) = value.to_str() {
-            headers.append(name.as_str(), value);
-        }
-    }
+    let headers = crate::http::HeaderMap::from_axum(response.headers().clone());
     let body = axum::body::to_bytes(response.into_body(), server::MAX_BODY_BYTES)
         .await
         .unwrap_or_default();
     let mut iron = Response::new(status);
     iron.headers = headers;
-    iron.body = body.to_vec();
+    iron.body = body;
     iron
 }
 
@@ -1267,6 +1297,13 @@ mod tests {
     use crate::router::Constraint;
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn an_empty_request_has_empty_params_without_a_parse() {
+        let (params, multipart) = request_params(&Request::get("/")).unwrap();
+        assert!(params.is_empty());
+        assert!(multipart.is_none());
+    }
 
     /// The no-driver build must refuse a SQLite configuration at startup, not
     /// silently fall back to another adapter.
@@ -2291,6 +2328,18 @@ mod tests {
         let response = app.call(Request::get("/quick")).await;
         assert_eq!(response.status, Status::OK);
         assert_eq!(response.body_string(), "quick");
+    }
+
+    #[tokio::test]
+    async fn a_zero_deadline_disables_the_timer() {
+        TIMED_OUT_AFTER.store(false, Ordering::SeqCst);
+        let mut app = limited_app(8, std::time::Duration::ZERO);
+        app.routes().get::<Sleepy>("/slow", "show");
+
+        let response = app.call(Request::get("/slow")).await;
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.body_string(), "late");
+        assert!(TIMED_OUT_AFTER.load(Ordering::SeqCst));
     }
 
     #[tokio::test]

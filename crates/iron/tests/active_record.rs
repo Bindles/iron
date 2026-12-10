@@ -199,7 +199,10 @@ async fn a_controller_action_gets_the_application_database() -> Result<()> {
     app.root::<Finder>("index");
     let response = app.call(Request::get("/")).await;
     assert_eq!(response.status, Status::OK);
-    assert_eq!(String::from_utf8(response.body).unwrap(), "From the action");
+    assert_eq!(
+        String::from_utf8(response.body.to_vec()).unwrap(),
+        "From the action"
+    );
     Ok(())
 }
 

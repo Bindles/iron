@@ -147,8 +147,12 @@ pub struct Config {
     pub protect_from_forgery: bool,
     /// Render detailed error pages. Forced off in production.
     pub show_exceptions: bool,
-    /// Print a `Started`/`Completed` line per request.
+    /// Print request log lines.
     pub log_requests: bool,
+    /// Print the full request log: `Started`, `Processing`, `Parameters` and
+    /// `Completed`. When false, one `Completed` line carries the method, path,
+    /// status and duration. Off in production by default.
+    pub log_verbose_requests: bool,
     /// The address the server binds to; `127.0.0.1` by default.
     pub server_host: String,
     /// The port the server binds to; `3000` by default.
@@ -169,7 +173,7 @@ pub struct Config {
     pub max_body_bytes: usize,
     /// How long one request may take, body read included. A request that
     /// outlives it is answered with `408 Request Timeout`. Thirty seconds by
-    /// default.
+    /// default. A zero duration disables the deadline and the timer it needs.
     pub request_timeout: Duration,
 }
 
@@ -204,6 +208,7 @@ impl Config {
             protect_from_forgery: true,
             show_exceptions: !environment.is_production(),
             log_requests: !environment.is_test(),
+            log_verbose_requests: !environment.is_production(),
             server_host: "127.0.0.1".to_string(),
             server_port: 3000,
             default_layout: Some("application".to_string()),
@@ -234,6 +239,7 @@ impl Config {
         self.environment = environment;
         self.show_exceptions = !environment.is_production();
         self.log_requests = !environment.is_test();
+        self.log_verbose_requests = !environment.is_production();
         self.eager_load_views = environment.is_production();
         self.secure_session_cookie = environment.is_production();
         self
@@ -269,6 +275,9 @@ impl Config {
 
     /// Set the deadline for one request.
     ///
+    /// A zero duration disables the deadline, and the per-request timer it
+    /// needs. The default is thirty seconds.
+    ///
     /// # Examples
     ///
     /// ```rust
@@ -276,9 +285,25 @@ impl Config {
     /// # use std::time::Duration;
     /// let config = Config::new("blog").with_request_timeout(Duration::from_millis(250));
     /// assert_eq!(config.request_timeout, Duration::from_millis(250));
+    /// let config = config.with_request_timeout(Duration::ZERO);
+    /// assert!(config.request_timeout.is_zero());
     /// ```
     pub fn with_request_timeout(mut self, timeout: Duration) -> Config {
         self.request_timeout = timeout;
+        self
+    }
+
+    /// Print the full Rails-style request log, or only the completed line.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_log_verbose(false);
+    /// assert!(!config.log_verbose_requests);
+    /// ```
+    pub fn with_log_verbose(mut self, verbose: bool) -> Config {
+        self.log_verbose_requests = verbose;
         self
     }
 
@@ -755,6 +780,34 @@ mod tests {
             .with_request_timeout(Duration::from_millis(250));
         assert_eq!(config.max_body_bytes, 1024);
         assert_eq!(config.request_timeout, Duration::from_millis(250));
+
+        let config = config.with_request_timeout(Duration::ZERO);
+        assert!(config.request_timeout.is_zero());
+    }
+
+    #[test]
+    fn request_log_verbosity_follows_the_environment() {
+        assert!(
+            Config::new("blog")
+                .with_environment(Environment::Development)
+                .log_verbose_requests
+        );
+        assert!(
+            !Config::new("blog")
+                .with_environment(Environment::Production)
+                .log_verbose_requests
+        );
+        assert!(
+            !Config::new("blog")
+                .with_log_verbose(false)
+                .log_verbose_requests
+        );
+        assert!(
+            Config::new("blog")
+                .with_environment(Environment::Production)
+                .with_log_verbose(true)
+                .log_verbose_requests
+        );
     }
 
     #[test]

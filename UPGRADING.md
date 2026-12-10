@@ -71,6 +71,70 @@ unknown keys are dropped.
 
 **Action:** none; the method forms remain available.
 
+## Server and responses
+
+### `Response.body` is now `Bytes` — breaking
+
+The buffered response body is an `axum::body::Bytes`, so a static file can
+share the cache's allocation and the server can hand it to axum without a copy.
+Code that read the field as a `Vec<u8>` or assigned a `Vec` to it needs one
+conversion:
+
+```rust
+let bytes: Vec<u8> = response.body.to_vec();
+response.body = vec.into();
+```
+
+`Response::bytes` and `Response::with_body` accept `impl Into<Bytes>`, so
+`Response::bytes(vec![...])` still compiles. `Response::body_string()` is
+unchanged.
+
+**Action:** call `.to_vec()` when you need an owned `Vec`; assign `Bytes` or use
+`.into()`.
+
+### Production request logging defaults to one line — behaviour
+
+`Config::log_verbose_requests` is false in production and true in development.
+A terse logger writes one `Completed GET /posts 200 OK in 4.2ms` line per
+request; the verbose setting restores `Started`, `Processing`, `Parameters`
+and `Completed`. The lines are buffered and written with one stdout lock in
+either mode.
+
+**Action:** set `Config::with_log_verbose(true)` (or
+`config.log_verbose_requests = true`) to keep the three-line log in production.
+
+### A zero `request_timeout` disables the deadline — behaviour
+
+`Duration::ZERO` previously armed a deadline that expired immediately; it now
+means no deadline, and the server skips the per-request timer. The 30-second
+default is unchanged.
+
+**Action:** use a positive duration for a deadline; use zero only to disable it.
+
+### Session storage is sharded and shares its data until a mutation — behaviour
+
+The store now uses 16 locks and a copy-on-write `Arc<BTreeMap>`; the public
+`Session` methods, cookie format and CSRF token format are unchanged. A clean
+load or commit no longer deep-clones the data. No source change is needed.
+
+**Action:** none.
+
+### SQLite updates use `RETURNING` — behaviour
+
+An update returns its row from the `UPDATE` statement instead of running a
+second `SELECT`. The returned row and the missing-row error are unchanged. The
+bundled SQLite supports `RETURNING`.
+
+**Action:** none.
+
+### Static responses share cached bytes — behaviour
+
+A full static response shares the cache's `Arc<[u8]>` through `Bytes`; a range
+is a slice of the same allocation. ETag, `Last-Modified`, 304, HEAD,
+`Content-Length`, compression and range semantics are unchanged.
+
+**Action:** none.
+
 ## Storage
 
 ### `Database::postgres` — additive

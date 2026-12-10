@@ -855,7 +855,7 @@ fn render(reply: Reply) -> Response {
         "content-security-policy",
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     );
-    response.body = reply.body.into_bytes();
+    response.body = reply.body.into();
     if let Some(location) = reply.location {
         response.headers.insert("location", location);
     }
