@@ -872,6 +872,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-admin"
+version = "0.1.0"
+dependencies = [
+ "iron",
+ "iron-foundation",
+ "iron-orm",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "iron-cable"
 version = "0.1.0"
 dependencies = [

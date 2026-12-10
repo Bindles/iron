@@ -1,0 +1,57 @@
+#![deny(missing_docs)]
+
+//! An ActiveAdmin-shaped CRUD layer for iron.
+//!
+//! One [`AdminResource`] implementation describes one model. The controller
+//! then gives that model an index with search, sort and pagination, a show
+//! page, a form, and create/update/delete actions.
+//!
+//! ```
+//! use iron_admin::{AdminResource, Field};
+//!
+//! # struct PostsAdmin;
+//! # impl AdminResource for PostsAdmin {
+//! #     type Model = Post;
+//! #     fn resource_name() -> &'static str { "posts" }
+//! # }
+//! # use serde::{Deserialize, Serialize};
+//! # #[derive(Default, Serialize, Deserialize, iron_orm::Model)]
+//! # #[model(crate = "iron_orm")]
+//! # struct Post { id: Option<i64>, title: String }
+//! # impl iron_orm::Validate for Post {
+//! #     fn validate(&self) -> iron_orm::Validation { iron_orm::Validation::new() }
+//! # }
+//! let fields = PostsAdmin::fields();
+//! assert!(fields.is_empty());
+//! ```
+//!
+//! # There is no authentication in this crate
+//!
+//! The admin is a normal controller. It has no sign-in page, no roles and no
+//! policy. An application that mounts it without a guard has an open admin.
+//!
+//! Mount it behind the application's own filter:
+//!
+//! ```ignore
+//! routes.resources::<Guarded<AdminController<Post, PostsAdmin>>>("posts");
+//! ```
+//!
+//! The `Guarded` wrapper is the application's; see the crate README for a
+//! complete example.
+//!
+//! # The core builds without `iron`
+//!
+//! The default `iron` feature adds [`AdminController`]. With
+//! `--no-default-features` the crate contains the resource trait, field
+//! resolution and the HTML render functions only, so another adapter can use
+//! them.
+
+pub mod field;
+mod html;
+mod render;
+mod resource;
+
+pub use field::{Field, ResolvedField, Widget};
+pub use html::CSS;
+pub use render::{render_form, render_index, render_show, FormAction, Page, RenderContext};
+pub use resource::AdminResource;
