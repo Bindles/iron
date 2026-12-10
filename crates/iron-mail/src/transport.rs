@@ -52,7 +52,7 @@ pub trait Transport: Send + Sync {
     /// # Ok(())
     /// # }
     /// ```
-    async fn deliver(&self, mail: &Mail) -> Result<()>;
+    fn deliver(&self, mail: &Mail) -> impl std::future::Future<Output = Result<()>> + Send;
 }
 
 /// Messages captured by a test, in delivery order.

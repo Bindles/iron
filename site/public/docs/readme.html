@@ -179,7 +179,7 @@ impl PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 2,053 passing — 883 tests and 1,170 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional <code>oauth</code> feature adds 17 more auth tests.</li>
+<li><strong>Tests:</strong> 2,053 passing — 883 tests and 1,170 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -1912,10 +1912,10 @@ recognise is not silently treated as another method.</p>
 <p>Rails without Devise is a pile of authentication code with no shared shape.
 iron ships <code>iron::auth</code> as part of the framework: registration, Argon2id
 passwords, server-side sessions, password recovery, confirmation, lockout,
-remember-me, tracking and passwordless magic links. It is one <code>install_auth</code>
-call, and the same router works in a standalone axum service. Optional Google
-one-click auth is behind the non-default <code>oauth</code> feature, so the simple build
-pays nothing for it.</p>
+remember-me, tracking, passwordless magic links, account editing and TOTP with
+recovery codes. It is one <code>install_auth</code> call, and the same router works in a
+standalone axum service. Optional Google one-click auth is behind the
+non-default <code>oauth</code> feature, so the simple build pays nothing for it.</p>
 <pre><code class="language-rust">let mut app = Application::new(&quot;blog&quot;);
 let config = AuthConfig {
     base_url: &quot;https://blog.example&quot;.to_string(), // where mail links point
@@ -1925,7 +1925,8 @@ app.install_auth(config)?;   // adds the migration and /auth routes
 app.migrate().await?;
 </code></pre>
 <p>Use <code>install_auth_with_mailer</code> when recovery, confirmation or magic links need
-to deliver mail. <code>MemoryMailer</code> is available for tests and local development:</p>
+to deliver mail. <code>MemoryMailer</code> is available for tests and local development;
+<code>iron_mail::AuthMailer</code> reuses the application&#39;s SMTP transport in production:</p>
 <pre><code class="language-rust">use std::sync::Arc;
 let mailer = Arc::new(MemoryMailer::new());
 app.install_auth_with_mailer(AuthConfig::default(), mailer.clone())?;
@@ -1935,7 +1936,9 @@ unauthenticated request in the usual iron pipeline. The routes serve HTML forms
 and JSON from the same paths, so a browser and a mobile client use one auth
 implementation. Every state-changing form POST is CSRF-protected, one-time
 tokens are hashed and single-use, and a password reset revokes older sessions
-and remember cookies.</p>
+and remember cookies. The <code>/auth/account</code> page changes an email or password,
+manages the Google link, and turns on TOTP with recovery codes; the second
+factor gates password, magic-link and Google sign-in alike.</p>
 <p><code>AUTH.md</code> has the route table, the configuration defaults, the JSON shapes,
 the Devise mapping and the security model. Nothing else needs to be installed:
 the <code>auth</code> feature is on by default. For the optional Google flow,
@@ -3024,10 +3027,11 @@ framework you care about; this suite will not declare one.</p>
 <h2 id="not-implemented">Not implemented</h2>
 <p>Honest omissions, roughly in order of how much you would miss them:</p>
 <ul>
-<li><p><strong>Second factors and a multi-provider social table.</strong> <code>iron::auth</code> covers the
-Devise core (password, sessions, recovery, confirmation, lockout, remember-me,
-tracking and magic links) plus optional Google one-click auth. It deliberately
-does not ship WebAuthn/passkeys, TOTP, a multi-provider OAuth table or an
+<li><p><strong>A multi-provider social table and administrator UI.</strong> <code>iron::auth</code> covers
+the Devise core (password, sessions, recovery, confirmation, lockout,
+remember-me, tracking and magic links), account editing, TOTP with recovery
+codes and optional Google one-click auth. It deliberately does not ship
+WebAuthn/passkeys, a multi-provider OAuth table, SMS/push second factors or an
 administrator UI; <code>AUTH.md</code> records the seam.</p>
 </li>
 <li><p><strong>Database-level constraints, and MVCC.</strong> Foreign keys are application-level

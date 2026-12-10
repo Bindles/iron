@@ -58,6 +58,16 @@ enum Action {
     Magic,
     RequestMagic,
     Session,
+    Account,
+    ChangeEmail,
+    ChangePassword,
+    DisconnectGoogle,
+    StartTotp,
+    ConfirmTotp,
+    DisableTotp,
+    RegenerateRecovery,
+    TotpPage,
+    Totp,
     #[cfg(feature = "oauth")]
     OAuthStart,
     #[cfg(feature = "oauth")]
@@ -76,6 +86,14 @@ impl Action {
                 | Action::ResendConfirmation
                 | Action::RequestUnlock
                 | Action::RequestMagic
+                | Action::ChangeEmail
+                | Action::ChangePassword
+                | Action::DisconnectGoogle
+                | Action::StartTotp
+                | Action::ConfirmTotp
+                | Action::DisableTotp
+                | Action::RegenerateRecovery
+                | Action::Totp
         )
     }
 }
@@ -101,6 +119,16 @@ fn action(method: Method, path: &str) -> Result<Action, Status> {
         ("/magic", Get | Head) => Magic,
         ("/magic", Post) => RequestMagic,
         ("/session", Get | Head) => Session,
+        ("/account", Get | Head) => Account,
+        ("/account/email", Post) => ChangeEmail,
+        ("/account/password", Post) => ChangePassword,
+        ("/account/google/disconnect", Post) => DisconnectGoogle,
+        ("/account/totp/start", Post) => StartTotp,
+        ("/account/totp/confirm", Post) => ConfirmTotp,
+        ("/account/totp/disable", Post) => DisableTotp,
+        ("/account/totp/recovery", Post) => RegenerateRecovery,
+        ("/totp", Get | Head) => TotpPage,
+        ("/totp", Post) => Totp,
         #[cfg(feature = "oauth")]
         ("/oauth/google/start", Get | Head) => OAuthStart,
         #[cfg(feature = "oauth")]
@@ -114,7 +142,16 @@ fn action(method: Method, path: &str) -> Result<Action, Status> {
         | ("/confirmation", _)
         | ("/unlock", _)
         | ("/magic", _)
-        | ("/session", _) => return Err(Status::METHOD_NOT_ALLOWED),
+        | ("/session", _)
+        | ("/account", _)
+        | ("/account/email", _)
+        | ("/account/password", _)
+        | ("/account/google/disconnect", _)
+        | ("/account/totp/start", _)
+        | ("/account/totp/confirm", _)
+        | ("/account/totp/disable", _)
+        | ("/account/totp/recovery", _)
+        | ("/totp", _) => return Err(Status::METHOD_NOT_ALLOWED),
         #[cfg(feature = "oauth")]
         ("/oauth/google/start", _) | ("/oauth/google/callback", _) => {
             return Err(Status::METHOD_NOT_ALLOWED)
@@ -238,6 +275,16 @@ async fn dispatch(State(auth): State<Auth>, request: AxumRequest) -> axum::respo
             )
         }
         Action::Magic => magic(&auth, incoming).await,
+        Action::Account => account(&auth, incoming),
+        Action::ChangeEmail => change_email(&auth, incoming).await,
+        Action::ChangePassword => change_password(&auth, incoming).await,
+        Action::DisconnectGoogle => disconnect_google(&auth, incoming).await,
+        Action::StartTotp => start_totp(&auth, incoming).await,
+        Action::ConfirmTotp => confirm_totp(&auth, incoming).await,
+        Action::DisableTotp => disable_totp(&auth, incoming).await,
+        Action::RegenerateRecovery => regenerate_recovery(&auth, incoming).await,
+        Action::TotpPage => totp_page(&auth, incoming),
+        Action::Totp => totp(&auth, incoming).await,
         Action::RequestMagic => {
             let _ = auth.request_magic_link(&incoming.field("email")).await;
             inbox(
@@ -260,7 +307,7 @@ async fn dispatch(State(auth): State<Auth>, request: AxumRequest) -> axum::respo
             let code = incoming.field("code");
             let state = incoming.field("state");
             match auth
-                .google_callback(
+                .google_sign_in(
                     &code,
                     &state,
                     incoming.client_ip.as_deref(),
@@ -268,10 +315,7 @@ async fn dispatch(State(auth): State<Auth>, request: AxumRequest) -> axum::respo
                 )
                 .await
             {
-                Ok(_) => {
-                    settle_remember(&auth, &mut incoming, false).await;
-                    redirect_home(&auth, incoming)
-                }
+                Ok(sign_in) => complete_sign_in_reply(&auth, incoming, sign_in).await,
                 Err(error) if incoming.wants_json => finish_error(&auth, incoming, &error),
                 Err(error) => {
                     let target = if error.status() == Status::CONFLICT {
@@ -310,15 +354,8 @@ async fn dispatch(State(auth): State<Auth>, request: AxumRequest) -> axum::respo
                     }),
                 );
                 finish(&auth, incoming, reply)
-            } else if let Some(user) = incoming.user.as_ref() {
-                let body = page::account(auth.config(), user, incoming.session.csrf_token());
-                finish(&auth, incoming, Reply::html(Status::OK, body))
             } else {
-                finish(
-                    &auth,
-                    incoming,
-                    Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
-                )
+                account(&auth, incoming)
             }
         }
     }
@@ -330,6 +367,352 @@ fn redirect_home(auth: &Auth, incoming: Incoming) -> axum::response::Response {
         incoming,
         Reply::redirect(Status::SEE_OTHER, auth.config().after_sign_in_path.clone()),
     )
+}
+
+async fn complete_sign_in_reply(
+    auth: &Auth,
+    mut incoming: Incoming,
+    sign_in: SignIn,
+) -> axum::response::Response {
+    if sign_in.totp_required {
+        let reply = if incoming.wants_json {
+            Reply::json(Status::OK, &public_sign_in(&sign_in))
+        } else {
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/totp"))
+        };
+        return finish(auth, incoming, reply);
+    }
+    settle_remember(auth, &mut incoming, sign_in.remember_token.is_some()).await;
+    let reply = if incoming.wants_json {
+        Reply::json(Status::OK, &public_sign_in(&sign_in))
+    } else {
+        Reply::redirect(Status::SEE_OTHER, auth.config().after_sign_in_path.clone())
+    };
+    let reply = add_remember_cookie(auth, reply, &sign_in);
+    finish(auth, incoming, reply)
+}
+
+fn account(auth: &Auth, incoming: Incoming) -> axum::response::Response {
+    let Some(user) = incoming.user.clone() else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    if incoming.wants_json {
+        return finish(
+            auth,
+            incoming,
+            Reply::json(Status::OK, &serde_json::json!({ "user": user })),
+        );
+    }
+    let body = page::account(auth.config(), &user, incoming.session.csrf_token(), None);
+    finish(auth, incoming, Reply::html(Status::OK, body))
+}
+
+fn account_error(auth: &Auth, incoming: Incoming, error: &AuthError) -> axum::response::Response {
+    if incoming.wants_json {
+        return finish_error(auth, incoming, error);
+    }
+    let Some(user) = incoming.user.as_ref() else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    let detail = form_error(error);
+    let body = page::account(
+        auth.config(),
+        user,
+        incoming.session.csrf_token(),
+        Some(&detail),
+    );
+    finish(auth, incoming, Reply::html(error.status(), body))
+}
+
+fn account_user(incoming: &Incoming) -> Option<i64> {
+    incoming.user.as_ref().map(|user| user.id)
+}
+
+async fn change_email(auth: &Auth, incoming: Incoming) -> axum::response::Response {
+    let Some(user_id) = account_user(&incoming) else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    let email = incoming.field("email");
+    let password = incoming.field("current_password");
+    match auth.change_email(user_id, &email, &password).await {
+        Ok(user) => {
+            if auth.config().confirmable {
+                let mut incoming = incoming;
+                incoming.session.destroy();
+                return finish_message(
+                    auth,
+                    incoming,
+                    "Confirm your new email",
+                    "We sent a confirmation link. Sign in again after you use it.",
+                    Some((&auth.config().path("/login"), "Sign in")),
+                );
+            }
+            if incoming.wants_json {
+                return finish(
+                    auth,
+                    incoming,
+                    Reply::json(Status::OK, &serde_json::json!({ "user": user })),
+                );
+            }
+            finish(
+                auth,
+                incoming,
+                Reply::redirect(
+                    Status::SEE_OTHER,
+                    auth.config().path("/account?email=changed"),
+                ),
+            )
+        }
+        Err(error) => account_error(auth, incoming, &error),
+    }
+}
+
+async fn change_password(auth: &Auth, mut incoming: Incoming) -> axum::response::Response {
+    let Some(user_id) = account_user(&incoming) else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    let current = incoming.field("current_password");
+    let password = incoming.field("password");
+    let confirmation = incoming.field("password_confirmation");
+    match auth
+        .change_password(user_id, &current, &password, &confirmation)
+        .await
+    {
+        Ok(()) => {
+            incoming.session.destroy();
+            incoming.forget_remember = true;
+            if incoming.wants_json {
+                finish(
+                    auth,
+                    incoming,
+                    Reply::json(
+                        Status::OK,
+                        &serde_json::json!({ "changed": true, "signed_out": true }),
+                    ),
+                )
+            } else {
+                finish(
+                    auth,
+                    incoming,
+                    Reply::redirect(
+                        Status::SEE_OTHER,
+                        auth.config().path("/login?password=changed"),
+                    ),
+                )
+            }
+        }
+        Err(error) => account_error(auth, incoming, &error),
+    }
+}
+
+async fn disconnect_google(auth: &Auth, incoming: Incoming) -> axum::response::Response {
+    let Some(user_id) = account_user(&incoming) else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    match auth.disconnect_google(user_id).await {
+        Ok(()) if incoming.wants_json => finish(
+            auth,
+            incoming,
+            Reply::json(
+                Status::OK,
+                &serde_json::json!({ "google_connected": false }),
+            ),
+        ),
+        Ok(()) => finish(
+            auth,
+            incoming,
+            Reply::redirect(
+                Status::SEE_OTHER,
+                auth.config().path("/account?google=disconnected"),
+            ),
+        ),
+        Err(error) => account_error(auth, incoming, &error),
+    }
+}
+
+async fn start_totp(auth: &Auth, incoming: Incoming) -> axum::response::Response {
+    let Some(user_id) = account_user(&incoming) else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    match auth.begin_totp(user_id).await {
+        Ok((secret, uri)) => {
+            if incoming.wants_json {
+                return finish(
+                    auth,
+                    incoming,
+                    Reply::json(
+                        Status::OK,
+                        &serde_json::json!({ "secret": secret, "otpauth_uri": uri }),
+                    ),
+                );
+            }
+            let body = page::totp_setup(
+                auth.config(),
+                incoming.session.csrf_token(),
+                &secret,
+                &uri,
+                None,
+            );
+            finish(auth, incoming, Reply::html(Status::OK, body))
+        }
+        Err(error) => account_error(auth, incoming, &error),
+    }
+}
+
+async fn confirm_totp(auth: &Auth, incoming: Incoming) -> axum::response::Response {
+    let Some(user_id) = account_user(&incoming) else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    let code = incoming.field("code");
+    match auth.confirm_totp(user_id, &code).await {
+        Ok(codes) => {
+            if incoming.wants_json {
+                return finish(
+                    auth,
+                    incoming,
+                    Reply::json(
+                        Status::OK,
+                        &serde_json::json!({ "enabled": true, "recovery_codes": codes }),
+                    ),
+                );
+            }
+            let body = page::recovery_codes(
+                auth.config(),
+                "Two-factor authentication is on",
+                "Keep these codes somewhere safe. Each works once, and this is the only time they are shown.",
+                &codes,
+            );
+            finish(auth, incoming, Reply::html(Status::OK, body))
+        }
+        Err(error) => account_error(auth, incoming, &error),
+    }
+}
+
+async fn disable_totp(auth: &Auth, incoming: Incoming) -> axum::response::Response {
+    let Some(user_id) = account_user(&incoming) else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    let code = incoming.field("code");
+    match auth.disable_totp(user_id, &code).await {
+        Ok(()) if incoming.wants_json => finish(
+            auth,
+            incoming,
+            Reply::json(Status::OK, &serde_json::json!({ "enabled": false })),
+        ),
+        Ok(()) => finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/account?totp=off")),
+        ),
+        Err(error) => account_error(auth, incoming, &error),
+    }
+}
+
+async fn regenerate_recovery(auth: &Auth, incoming: Incoming) -> axum::response::Response {
+    let Some(user_id) = account_user(&incoming) else {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    };
+    let code = incoming.field("code");
+    match auth.regenerate_totp_recovery_codes(user_id, &code).await {
+        Ok(codes) => {
+            if incoming.wants_json {
+                return finish(
+                    auth,
+                    incoming,
+                    Reply::json(Status::OK, &serde_json::json!({ "recovery_codes": codes })),
+                );
+            }
+            let body = page::recovery_codes(
+                auth.config(),
+                "New recovery codes",
+                "The old codes no longer work. This is the only time the new codes are shown.",
+                &codes,
+            );
+            finish(auth, incoming, Reply::html(Status::OK, body))
+        }
+        Err(error) => account_error(auth, incoming, &error),
+    }
+}
+
+fn totp_page(auth: &Auth, incoming: Incoming) -> axum::response::Response {
+    if incoming.user.is_some() {
+        return redirect_home(auth, incoming);
+    }
+    if !crate::auth::totp::has_totp_challenge(&incoming.session) {
+        return finish(
+            auth,
+            incoming,
+            Reply::redirect(Status::SEE_OTHER, auth.config().path("/login")),
+        );
+    }
+    let body = page::totp_challenge(auth.config(), incoming.session.csrf_token(), None);
+    finish(auth, incoming, Reply::html(Status::OK, body))
+}
+
+async fn totp(auth: &Auth, mut incoming: Incoming) -> axum::response::Response {
+    let code = incoming.field("code");
+    match auth
+        .sign_in_totp(&code, incoming.client_ip.as_deref(), &mut incoming.session)
+        .await
+    {
+        Ok(sign_in) => complete_sign_in_reply(auth, incoming, sign_in).await,
+        Err(error) if incoming.wants_json => finish_error(auth, incoming, &error),
+        Err(error) => {
+            if error.status() == Status::UNPROCESSABLE_ENTITY {
+                let detail = form_error(&error);
+                let body = page::totp_challenge(
+                    auth.config(),
+                    incoming.session.csrf_token(),
+                    Some(&detail),
+                );
+                finish(auth, incoming, Reply::html(error.status(), body))
+            } else {
+                let body = page::message(
+                    auth.config(),
+                    "Sign in again",
+                    error.message(),
+                    Some((&auth.config().path("/login"), "Back to sign in")),
+                );
+                finish(auth, incoming, Reply::html(error.status(), body))
+            }
+        }
+    }
 }
 
 fn finish_message(
@@ -404,16 +787,7 @@ async fn login(auth: &Auth, mut incoming: Incoming) -> axum::response::Response 
         )
         .await
     {
-        Ok(sign_in) => {
-            settle_remember(auth, &mut incoming, sign_in.remember_token.is_some()).await;
-            let reply = if incoming.wants_json {
-                Reply::json(Status::OK, &public_sign_in(&sign_in))
-            } else {
-                Reply::redirect(Status::SEE_OTHER, auth.config().after_sign_in_path.clone())
-            };
-            let reply = add_remember_cookie(auth, reply, &sign_in);
-            finish(auth, incoming, reply)
-        }
+        Ok(sign_in) => complete_sign_in_reply(auth, incoming, sign_in).await,
         Err(error) if incoming.wants_json => finish_error(auth, incoming, &error),
         Err(error) => {
             let detail = form_error(&error);
@@ -509,9 +883,12 @@ async fn reset(auth: &Auth, mut incoming: Incoming) -> axum::response::Response 
         .reset_password(&token, &password, &confirmation, &mut incoming.session)
         .await
     {
-        Ok(_) => {
+        Ok(user) => {
             settle_remember(auth, &mut incoming, false).await;
-            let location = if auth.config().sign_in_after_reset {
+            let totp_required = auth.config().sign_in_after_reset && user.totp_enabled;
+            let location = if totp_required {
+                auth.config().path("/totp")
+            } else if auth.config().sign_in_after_reset {
                 auth.config().after_sign_in_path.clone()
             } else {
                 auth.config().path("/login?reset=1")
@@ -520,7 +897,10 @@ async fn reset(auth: &Auth, mut incoming: Incoming) -> axum::response::Response 
                 finish(
                     auth,
                     incoming,
-                    Reply::json(Status::OK, &serde_json::json!({ "reset": true })),
+                    Reply::json(
+                        Status::OK,
+                        &serde_json::json!({ "reset": true, "totp_required": totp_required }),
+                    ),
                 )
             } else {
                 finish(auth, incoming, Reply::redirect(Status::SEE_OTHER, location))
@@ -631,16 +1011,7 @@ async fn magic(auth: &Auth, mut incoming: Incoming) -> axum::response::Response 
         )
         .await
     {
-        Ok(sign_in) => {
-            settle_remember(auth, &mut incoming, sign_in.remember_token.is_some()).await;
-            let reply = if incoming.wants_json {
-                Reply::json(Status::OK, &public_sign_in(&sign_in))
-            } else {
-                Reply::redirect(Status::SEE_OTHER, auth.config().after_sign_in_path.clone())
-            };
-            let reply = add_remember_cookie(auth, reply, &sign_in);
-            finish(auth, incoming, reply)
-        }
+        Ok(sign_in) => complete_sign_in_reply(auth, incoming, sign_in).await,
         Err(error) if incoming.wants_json => finish_error(auth, incoming, &error),
         Err(error) => {
             let body = page::message(

@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use crate::auth::config::AuthConfig;
 use crate::auth::mailer::{Email, MemoryMailer};
-use crate::auth::migration;
 use crate::auth::service::Auth;
 use crate::auth::user::AuthUser;
+use crate::auth::{migration, migrations};
 use crate::http::{Request, Status};
 use crate::orm::{Database, Model};
 use crate::session::{Session, SessionStore};
@@ -17,7 +17,7 @@ async fn setup() -> (Auth, MemoryMailer) {
 
 async fn setup_with(config: AuthConfig) -> (Auth, MemoryMailer) {
     let db = Database::memory();
-    db.migrate(&[migration()]).await.unwrap();
+    db.migrate(&migrations()).await.unwrap();
     let mailer = MemoryMailer::new();
     let auth = Auth::new_with_mailer(
         db,
@@ -72,13 +72,26 @@ fn json_csrf(body: &str) -> String {
 
 const PASSWORD: &str = "correct horse battery staple";
 
+async fn enable_totp(auth: &Auth) -> (String, Vec<String>) {
+    let user = AuthUser::find_by(auth.database(), "email", "ada@example.com".to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    let (secret, _) = auth.begin_totp(user.id.unwrap()).await.unwrap();
+    let code = crate::auth::totp_code(&secret, crate::time::now_unix()).unwrap();
+    let codes = auth.confirm_totp(user.id.unwrap(), &code).await.unwrap();
+    (secret, codes)
+}
+
 #[tokio::test]
 async fn migration_creates_the_user_and_token_tables() {
     let db = Database::memory();
-    db.migrate(&[migration()]).await.unwrap();
+    db.migrate(&migrations()).await.unwrap();
     let tables = db.tables().await.unwrap();
     assert!(tables.contains(&"users".to_string()));
     assert!(tables.contains(&"auth_tokens".to_string()));
+    assert!(tables.contains(&"auth_totp".to_string()));
+    let _ = migration();
 }
 
 #[tokio::test]
@@ -690,6 +703,217 @@ async fn application_installs_a_mailer_for_recovery() {
     );
 }
 
+#[tokio::test]
+async fn totp_stops_password_and_magic_sign_in() {
+    let (auth, _) = setup().await;
+    register(&auth).await;
+    let (secret, codes) = enable_totp(&auth).await;
+    assert_eq!(codes.len(), 10);
+
+    let mut session = session(&auth);
+    let pending = auth
+        .sign_in("ada@example.com", PASSWORD, false, None, &mut session)
+        .await
+        .unwrap();
+    assert!(pending.totp_required);
+    assert!(pending.remember_token.is_none());
+    assert!(auth.current_user(&session).await.unwrap().is_none());
+    let code = crate::auth::totp_code(&secret, crate::time::now_unix()).unwrap();
+    let signed_in = auth.sign_in_totp(&code, None, &mut session).await.unwrap();
+    assert!(!signed_in.totp_required);
+    assert!(auth.current_user(&session).await.unwrap().is_some());
+
+    auth.sign_out(Some(&signed_in.user), &mut session)
+        .await
+        .unwrap();
+    let pending = auth
+        .sign_in("ada@example.com", PASSWORD, false, None, &mut session)
+        .await
+        .unwrap();
+    assert!(pending.totp_required);
+    let signed_in = auth
+        .sign_in_totp(&codes[0], None, &mut session)
+        .await
+        .unwrap();
+    assert!(!signed_in.totp_required);
+    auth.sign_out(Some(&signed_in.user), &mut session)
+        .await
+        .unwrap();
+    auth.sign_in("ada@example.com", PASSWORD, false, None, &mut session)
+        .await
+        .unwrap();
+    let reused = auth
+        .sign_in_totp(&codes[0], None, &mut session)
+        .await
+        .unwrap_err();
+    assert_eq!(reused.status(), Status::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn totp_magic_link_still_asks_for_the_second_factor() {
+    let (auth, mailer) = setup().await;
+    register(&auth).await;
+    let (secret, _) = enable_totp(&auth).await;
+    auth.request_magic_link("ada@example.com").await.unwrap();
+    let raw = token(&mailer.last_for("magic_link").expect("magic mail"));
+    let mut session = session(&auth);
+    let pending = auth
+        .magic_sign_in(&raw, false, None, &mut session)
+        .await
+        .unwrap();
+    assert!(pending.totp_required);
+    assert!(auth.current_user(&session).await.unwrap().is_none());
+    let code = crate::auth::totp_code(&secret, crate::time::now_unix()).unwrap();
+    auth.sign_in_totp(&code, None, &mut session).await.unwrap();
+    assert!(auth.current_user(&session).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn account_email_and_password_editing() {
+    let (auth, _) = setup().await;
+    register(&auth).await;
+    let user = AuthUser::find_by(auth.database(), "email", "ada@example.com".to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    let id = user.id.unwrap();
+
+    let wrong = auth
+        .change_email(id, "grace@example.com", "wrong")
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.status(), Status::UNPROCESSABLE_ENTITY);
+    let changed = auth
+        .change_email(id, "Grace@Example.com", PASSWORD)
+        .await
+        .unwrap();
+    assert_eq!(changed.email, "grace@example.com");
+    assert!(auth
+        .sign_in(
+            "ada@example.com",
+            PASSWORD,
+            false,
+            None,
+            &mut session(&auth)
+        )
+        .await
+        .is_err());
+
+    let wrong = auth
+        .change_password(id, "wrong", "a new long password", "a new long password")
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.status(), Status::UNPROCESSABLE_ENTITY);
+    auth.change_password(id, PASSWORD, "a new long password", "a new long password")
+        .await
+        .unwrap();
+    assert!(auth
+        .sign_in(
+            "grace@example.com",
+            PASSWORD,
+            false,
+            None,
+            &mut session(&auth)
+        )
+        .await
+        .is_err());
+    auth.sign_in(
+        "grace@example.com",
+        "a new long password",
+        false,
+        None,
+        &mut session(&auth),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_reset_with_totp_asks_for_the_second_factor() {
+    let config = AuthConfig {
+        sign_in_after_reset: true,
+        ..AuthConfig::default()
+    };
+    let (auth, mailer) = setup_with(config).await;
+    register(&auth).await;
+    let (secret, _) = enable_totp(&auth).await;
+    auth.request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+    let raw = token(&mailer.last_for("reset_password").expect("reset mail"));
+    let mut session = session(&auth);
+    let user = auth
+        .reset_password(
+            &raw,
+            "a new long password",
+            "a new long password",
+            &mut session,
+        )
+        .await
+        .unwrap();
+    assert!(user.totp_enabled);
+    assert!(auth.current_user(&session).await.unwrap().is_none());
+    let code = crate::auth::totp_code(&secret, crate::time::now_unix()).unwrap();
+    auth.sign_in_totp(&code, None, &mut session).await.unwrap();
+    assert!(auth.current_user(&session).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn totp_routes_ask_for_a_code_after_a_password() {
+    let mut app = Application::new("auth-totp-http-test");
+    app.install_auth(AuthConfig::default()).unwrap();
+    app.migrate().await.unwrap();
+    let auth = app.auth().unwrap().clone();
+    auth.register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let (secret, _) = enable_totp(&auth).await;
+
+    let cookie_name = app.sessions().cookie_name().to_string();
+    let page = app.call(Request::get("/auth/login")).await;
+    let cookie = page.cookie(&cookie_name).expect("anonymous cookie");
+    let token = csrf(&page.body_string());
+    let pending = app
+        .call(
+            Request::post("/auth/login")
+                .header("cookie", format!("{cookie_name}={cookie}"))
+                .form(format!(
+                    "authenticity_token={token}&email=ada%40example.com&password=correct+horse+battery+staple"
+                )),
+        )
+        .await;
+    assert_eq!(pending.status, Status::SEE_OTHER);
+    assert_eq!(pending.location(), Some("/auth/totp"));
+    let pending_cookie = pending.cookie(&cookie_name).expect("challenge cookie");
+    let page = app
+        .call(
+            Request::get("/auth/totp").header("cookie", format!("{cookie_name}={pending_cookie}")),
+        )
+        .await;
+    assert_eq!(page.status, Status::OK);
+    let code = crate::auth::totp_code(&secret, crate::time::now_unix()).unwrap();
+    let signed_in = app
+        .call(
+            Request::post("/auth/totp")
+                .header("cookie", format!("{cookie_name}={pending_cookie}"))
+                .form(format!(
+                    "authenticity_token={}&code={code}",
+                    csrf(&page.body_string())
+                )),
+        )
+        .await;
+    assert_eq!(signed_in.status, Status::SEE_OTHER);
+    let session_cookie = signed_in.cookie(&cookie_name).expect("session cookie");
+    let session = app
+        .call(
+            Request::get("/auth/session")
+                .header("cookie", format!("{cookie_name}={session_cookie}"))
+                .header("accept", "application/json"),
+        )
+        .await;
+    assert!(session.body_string().contains("ada@example.com"));
+}
+
 #[cfg(feature = "oauth")]
 mod google {
     use super::*;
@@ -748,6 +972,61 @@ mod google {
             .next()
             .unwrap()
             .to_string()
+    }
+
+    #[tokio::test]
+    async fn google_sign_in_stops_at_totp_and_a_google_account_can_set_a_password() {
+        let (auth, _) = setup(GoogleProfile {
+            subject: "google-totp".to_string(),
+            email: "ada@example.com".to_string(),
+            email_verified: true,
+        })
+        .await;
+        let mut first_session = session(&auth);
+        let url = auth.google_authorize_url(&mut first_session).await.unwrap();
+        let first = auth
+            .google_sign_in("code", &state(&url), None, &mut first_session)
+            .await
+            .unwrap();
+        assert!(!first.totp_required);
+        assert!(!first.user.password_set);
+        let (secret, _) = super::enable_totp(&auth).await;
+        auth.sign_out(Some(&first.user), &mut first_session)
+            .await
+            .unwrap();
+
+        let mut second = session(&auth);
+        let url = auth.google_authorize_url(&mut second).await.unwrap();
+        let pending = auth
+            .google_sign_in("code", &state(&url), None, &mut second)
+            .await
+            .unwrap();
+        assert!(pending.totp_required);
+        assert!(auth.current_user(&second).await.unwrap().is_none());
+        let code = crate::auth::totp_code(&secret, crate::time::now_unix()).unwrap();
+        auth.sign_in_totp(&code, None, &mut second).await.unwrap();
+        assert!(auth.current_user(&second).await.unwrap().is_some());
+
+        // A Google-created account has no local password; it can add one
+        // without an old password.
+        let id = pending.user.id;
+        auth.change_password(
+            id,
+            "",
+            "a google account password",
+            "a google account password",
+        )
+        .await
+        .unwrap();
+        auth.sign_in(
+            "ada@example.com",
+            "a google account password",
+            false,
+            None,
+            &mut session(&auth),
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -898,7 +1177,7 @@ mod google {
             .await
             .unwrap();
         let current = auth.current_user(&session).await.unwrap().unwrap();
-        let before = crate::auth::page::account(auth.config(), &current, "csrf");
+        let before = crate::auth::page::account(auth.config(), &current, "csrf", None);
         assert!(before.contains("Connect Google"));
         let url = auth.google_authorize_url(&mut session).await.unwrap();
         let user = auth
@@ -913,7 +1192,7 @@ mod google {
             .unwrap()
             .unwrap();
         assert_eq!(row.oauth_subject.as_deref(), Some("google-123"));
-        let page = crate::auth::page::account(auth.config(), &user, "csrf");
+        let page = crate::auth::page::account(auth.config(), &user, "csrf", None);
         assert!(page.contains("Google connected"));
     }
 

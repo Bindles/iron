@@ -13,6 +13,7 @@ iron = { path = "../iron" }
 # queue and the worker, so the mail crate does not grow one of its own.
 iron-jobs = { path = "../iron-jobs" }
 tokio.workspace = true
+async-trait.workspace = true
 # STARTTLS needs a TLS stack. rustls is pure Rust and webpki-roots supplies the
 # public roots, so the crate does not depend on a system OpenSSL.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

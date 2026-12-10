@@ -919,6 +919,7 @@ dependencies = [
  "brotli",
  "flate2",
  "futures-util",
+ "hmac",
  "iron-derive",
  "mysql_async",
  "percent-encoding",
@@ -926,6 +927,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.10.9",
  "tokio",
  "tokio-postgres",
@@ -975,6 +977,7 @@ dependencies = [
 name = "iron-mail"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "iron",
  "iron-jobs",
  "rcgen",

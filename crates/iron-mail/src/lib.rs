@@ -77,11 +77,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod auth_mailer;
 mod later;
 mod mail;
 mod mailer;
 mod transport;
 
+pub use auth_mailer::AuthMailer;
 pub use later::{deliver_later, DeliverLater};
 pub use mail::Mail;
 pub use mailer::Mailer;

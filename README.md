@@ -43,7 +43,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,053 passing — 883 tests and 1,170 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional `oauth` feature adds 17 more auth tests.
+- **Tests:** 2,053 passing — 883 tests and 1,170 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -1788,10 +1788,10 @@ recognise is not silently treated as another method.
 Rails without Devise is a pile of authentication code with no shared shape.
 iron ships `iron::auth` as part of the framework: registration, Argon2id
 passwords, server-side sessions, password recovery, confirmation, lockout,
-remember-me, tracking and passwordless magic links. It is one `install_auth`
-call, and the same router works in a standalone axum service. Optional Google
-one-click auth is behind the non-default `oauth` feature, so the simple build
-pays nothing for it.
+remember-me, tracking, passwordless magic links, account editing and TOTP with
+recovery codes. It is one `install_auth` call, and the same router works in a
+standalone axum service. Optional Google one-click auth is behind the
+non-default `oauth` feature, so the simple build pays nothing for it.
 
 ```rust
 let mut app = Application::new("blog");
@@ -1804,7 +1804,8 @@ app.migrate().await?;
 ```
 
 Use `install_auth_with_mailer` when recovery, confirmation or magic links need
-to deliver mail. `MemoryMailer` is available for tests and local development:
+to deliver mail. `MemoryMailer` is available for tests and local development;
+`iron_mail::AuthMailer` reuses the application's SMTP transport in production:
 
 ```rust
 use std::sync::Arc;
@@ -1817,7 +1818,9 @@ unauthenticated request in the usual iron pipeline. The routes serve HTML forms
 and JSON from the same paths, so a browser and a mobile client use one auth
 implementation. Every state-changing form POST is CSRF-protected, one-time
 tokens are hashed and single-use, and a password reset revokes older sessions
-and remember cookies.
+and remember cookies. The `/auth/account` page changes an email or password,
+manages the Google link, and turns on TOTP with recovery codes; the second
+factor gates password, magic-link and Google sign-in alike.
 
 `AUTH.md` has the route table, the configuration defaults, the JSON shapes,
 the Devise mapping and the security model. Nothing else needs to be installed:
@@ -2618,10 +2621,11 @@ framework you care about; this suite will not declare one.
 
 Honest omissions, roughly in order of how much you would miss them:
 
-- **Second factors and a multi-provider social table.** `iron::auth` covers the
-  Devise core (password, sessions, recovery, confirmation, lockout, remember-me,
-  tracking and magic links) plus optional Google one-click auth. It deliberately
-  does not ship WebAuthn/passkeys, TOTP, a multi-provider OAuth table or an
+- **A multi-provider social table and administrator UI.** `iron::auth` covers
+  the Devise core (password, sessions, recovery, confirmation, lockout,
+  remember-me, tracking and magic links), account editing, TOTP with recovery
+  codes and optional Google one-click auth. It deliberately does not ship
+  WebAuthn/passkeys, a multi-provider OAuth table, SMS/push second factors or an
   administrator UI; `AUTH.md` records the seam.
 
 - **Database-level constraints, and MVCC.** Foreign keys are application-level

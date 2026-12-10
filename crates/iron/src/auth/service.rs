@@ -50,6 +50,9 @@ pub struct SignIn {
     pub user: PublicUser,
     /// The remember-cookie value, when remember-me was requested.
     pub remember_token: Option<String>,
+    /// Whether a second-factor challenge is pending. When true, no
+    /// authenticated session exists yet.
+    pub totp_required: bool,
 }
 
 impl std::fmt::Debug for SignIn {
@@ -61,6 +64,7 @@ impl std::fmt::Debug for SignIn {
                 "remember_token",
                 &self.remember_token.as_ref().map(|_| "[redacted]"),
             )
+            .field("totp_required", &self.totp_required)
             .finish()
     }
 }
@@ -189,6 +193,11 @@ impl Auth {
         super::migration()
     }
 
+    /// Every migration auth needs: users, tokens and TOTP state.
+    pub fn migrations(&self) -> [crate::orm::Migration; 2] {
+        super::migrations()
+    }
+
     /// Register an account and return it.
     ///
     /// A confirmation link is issued when [`AuthConfig::confirmable`] is on;
@@ -235,7 +244,7 @@ impl Auth {
         if self.inner.config.confirmable {
             self.issue_confirmation(&user).await?;
         }
-        Ok(user.public())
+        self.public_user(&user).await
     }
 
     /// Verify an email and password, start a session and optionally issue a
@@ -280,7 +289,7 @@ impl Auth {
         }
 
         self.clear_throttle(&format!("login:{email}"));
-        self.complete_sign_in(user, remember, ip, session).await
+        self.finish_sign_in(user, remember, ip, session).await
     }
 
     /// The user for a request's session, enforcing the session version and
@@ -312,7 +321,7 @@ impl Auth {
         if self.timed_out(session) {
             return Ok(None);
         }
-        Ok(Some(user.public()))
+        Ok(Some(self.public_user(&user).await?))
     }
 
     /// Resume a remembered browser from its raw remember-cookie value.
@@ -338,7 +347,7 @@ impl Auth {
             return Ok(None);
         }
         self.start_session(&user, session);
-        Ok(Some(user.public()))
+        Ok(Some(self.public_user(&user).await?))
     }
 
     /// Revoke a remember token supplied by the browser. Called before a new
@@ -369,6 +378,7 @@ impl Auth {
         if let Some(user_id) = user_id {
             self.delete_tokens(user_id, TokenPurpose::Remember).await?;
         }
+        super::totp::clear_totp_challenge(session);
         session.destroy();
         Ok(())
     }
@@ -435,9 +445,18 @@ impl Auth {
             .await?;
         session.destroy();
         if self.inner.config.sign_in_after_reset {
-            self.start_session(&user, session);
+            if self
+                .find_totp(user.id.unwrap_or_default())
+                .await
+                .map_err(AuthError::from_iron)?
+                .is_some_and(|totp| totp.enabled())
+            {
+                self.start_totp_challenge(&user, false, None, session);
+            } else {
+                self.start_session(&user, session);
+            }
         }
-        Ok(user.public())
+        self.public_user(&user).await
     }
 
     /// Confirm an account from its raw confirmation token.
@@ -447,7 +466,7 @@ impl Auth {
         user.update_columns(&self.inner.db, &["confirmed_at"])
             .await
             .map_err(AuthError::from_iron)?;
-        Ok(user.public())
+        self.public_user(&user).await
     }
 
     /// Send another confirmation link, without revealing whether the account
@@ -499,7 +518,7 @@ impl Auth {
         user.update_columns(&self.inner.db, &["failed_attempts", "locked_at"])
             .await
             .map_err(AuthError::from_iron)?;
-        Ok(user.public())
+        self.public_user(&user).await
     }
 
     /// Send a passwordless sign-in link, without revealing whether the account
@@ -542,7 +561,7 @@ impl Auth {
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Err(AuthError::unconfirmed());
         }
-        self.complete_sign_in(user, remember, ip, session).await
+        self.finish_sign_in(user, remember, ip, session).await
     }
 
     pub(crate) async fn complete_sign_in(
@@ -584,8 +603,9 @@ impl Auth {
             None
         };
         Ok(SignIn {
-            user: user.public(),
+            user: self.public_user(&user).await?,
             remember_token,
+            totp_required: false,
         })
     }
 
@@ -668,7 +688,7 @@ impl Auth {
         Ok(())
     }
 
-    async fn issue_confirmation(&self, user: &AuthUser) -> AuthResult<()> {
+    pub(crate) async fn issue_confirmation(&self, user: &AuthUser) -> AuthResult<()> {
         self.send_link(
             user,
             TokenPurpose::Confirmation,
@@ -813,7 +833,6 @@ impl Auth {
     /// Revoke links that proved ownership of an address that is being
     /// replaced. A reset or magic link sent to the old address must not remain
     /// usable after the account moves to a new one.
-    #[cfg(feature = "oauth")]
     pub(crate) async fn revoke_tokens_after_email_change(&self, user_id: i64) -> AuthResult<()> {
         for purpose in [
             TokenPurpose::ResetPassword,
@@ -824,6 +843,10 @@ impl Auth {
             self.delete_tokens(user_id, purpose).await?;
         }
         Ok(())
+    }
+
+    pub(crate) async fn revoke_remember_tokens(&self, user_id: i64) -> AuthResult<()> {
+        self.delete_tokens(user_id, TokenPurpose::Remember).await
     }
 
     async fn delete_tokens(&self, user_id: i64, purpose: TokenPurpose) -> AuthResult<()> {
@@ -870,7 +893,11 @@ impl Auth {
     }
 }
 
-fn validate_password(config: &AuthConfig, password: &str, confirmation: &str) -> AuthResult<()> {
+pub(crate) fn validate_password(
+    config: &AuthConfig,
+    password: &str,
+    confirmation: &str,
+) -> AuthResult<()> {
     if password.chars().count() < config.minimum_password_length {
         return Err(AuthError::field(
             crate::http::Status::UNPROCESSABLE_ENTITY,
@@ -916,7 +943,7 @@ pub(crate) fn hash_password(password: &str) -> AuthResult<String> {
         .map_err(AuthError::internal)
 }
 
-fn verify_password(password: &str, hash: &str) -> bool {
+pub(crate) fn verify_password(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash).ok().is_some_and(|parsed| {
         Argon2::default()
             .verify_password(password.as_bytes(), &parsed)
@@ -960,5 +987,6 @@ pub(crate) fn public_sign_in(sign_in: &SignIn) -> serde_json::Value {
     serde_json::json!({
         "user": &sign_in.user,
         "remember": sign_in.remember_token.is_some(),
+        "totp_required": sign_in.totp_required,
     })
 }

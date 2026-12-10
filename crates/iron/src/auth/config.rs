@@ -61,6 +61,8 @@ pub struct AuthConfig {
     pub throttle_attempts: u32,
     /// The cool-down window for [`AuthConfig::throttle_attempts`].
     pub throttle_window: Duration,
+    /// Authenticator-app two-factor authentication.
+    pub totp: TotpConfig,
     /// Optional Google one-click sign-in. `None` keeps auth email/password-only.
     #[cfg(feature = "oauth")]
     pub google: Option<super::oauth::GoogleOAuth>,
@@ -90,8 +92,44 @@ impl Default for AuthConfig {
             after_sign_out_path: "/auth/login".to_string(),
             throttle_attempts: 10,
             throttle_window: Duration::from_secs(5 * 60),
+            totp: TotpConfig::default(),
             #[cfg(feature = "oauth")]
             google: None,
+        }
+    }
+}
+
+/// Authenticator-app two-factor authentication settings.
+///
+/// The issuer defaults to [`AuthConfig::app_name`]. A code changes every
+/// `period`; `skew` is the number of neighboring periods accepted on each side
+/// for clock drift. Recovery codes are generated once and stored as SHA-256
+/// digests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TotpConfig {
+    /// The name an authenticator app shows. Empty means the app name.
+    pub issuer: String,
+    /// How long each code remains valid.
+    pub period: Duration,
+    /// Neighboring periods accepted for clock drift.
+    pub skew: u32,
+    /// Code length, 6 to 8 digits.
+    pub digits: usize,
+    /// One-time recovery codes generated at enrollment, 0 to 32.
+    pub recovery_codes: usize,
+    /// How long a pending second-factor challenge listens.
+    pub challenge_ttl: Duration,
+}
+
+impl Default for TotpConfig {
+    fn default() -> Self {
+        TotpConfig {
+            issuer: String::new(),
+            period: Duration::from_secs(30),
+            skew: 1,
+            digits: 6,
+            recovery_codes: 10,
+            challenge_ttl: Duration::from_secs(5 * 60),
         }
     }
 }
@@ -145,6 +183,27 @@ impl AuthConfig {
             return Err(Error::internal(
                 "auth throttle_attempts must be greater than zero",
             ));
+        }
+        if self.totp.issuer.trim().is_empty() {
+            self.totp.issuer = self.app_name.clone();
+        }
+        if self.totp.period < Duration::from_secs(1)
+            || self.totp.period > Duration::from_secs(10 * 60)
+        {
+            return Err(Error::internal(
+                "auth totp period must be between 1s and 10m",
+            ));
+        }
+        if !(6..=8).contains(&self.totp.digits) {
+            return Err(Error::internal("auth totp digits must be 6, 7 or 8"));
+        }
+        if self.totp.recovery_codes > 32 {
+            return Err(Error::internal(
+                "auth totp recovery_codes must be between 0 and 32",
+            ));
+        }
+        if self.totp.challenge_ttl.is_zero() {
+            self.totp.challenge_ttl = Duration::from_secs(5 * 60);
         }
         if self.after_sign_out_path == "/auth/login" && self.path_prefix != "/auth" {
             self.after_sign_out_path = self.path("/login");

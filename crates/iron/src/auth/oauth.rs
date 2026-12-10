@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::auth::error::AuthError;
-use crate::auth::service::{hash_password, Auth, AuthResult};
+use crate::auth::service::{Auth, AuthResult, SignIn};
 use crate::auth::user::{AuthUser, PublicUser};
 use crate::http::Status;
 use crate::orm::Model;
@@ -174,14 +174,15 @@ impl Auth {
         ))
     }
 
-    /// Finish the Google flow and start a normal auth session.
-    pub async fn google_callback(
+    /// Finish the Google flow. A TOTP-enabled account gets a pending
+    /// second-factor challenge instead of a session.
+    pub async fn google_sign_in(
         &self,
         code: &str,
         state: &str,
         ip: Option<&str>,
         session: &mut Session,
-    ) -> AuthResult<PublicUser> {
+    ) -> AuthResult<SignIn> {
         let Some(google) = self.inner.google.as_ref() else {
             return Err(AuthError::new(
                 Status::NOT_FOUND,
@@ -272,7 +273,9 @@ impl Auth {
                 }
                 None => AuthUser {
                     email: email.clone(),
-                    encrypted_password: hash_password(&random_value())?,
+                    // No local password yet. The account page can set one
+                    // without an old password before Google is disconnected.
+                    encrypted_password: String::new(),
                     confirmed_at: time::now().to_db(),
                     ..AuthUser::default()
                 },
@@ -324,10 +327,7 @@ impl Auth {
             // signs into that winner instead of returning a 500.
             if is_new {
                 if let Some(existing) = self.find_by_oauth_subject(&profile.subject).await? {
-                    return self
-                        .complete_sign_in(existing, false, ip, session)
-                        .await
-                        .map(|sign_in| sign_in.user);
+                    return self.finish_sign_in(existing, false, ip, session).await;
                 }
             }
             if let Some(other) = self.find_by_email(&email).await? {
@@ -352,8 +352,21 @@ impl Auth {
             self.revoke_tokens_after_email_change(user.id.unwrap_or_default())
                 .await?;
         }
-        let sign_in = self.complete_sign_in(user, false, ip, session).await?;
-        Ok(sign_in.user)
+        self.finish_sign_in(user, false, ip, session).await
+    }
+
+    /// The compatibility wrapper that returns the account view. Use
+    /// [`Auth::google_sign_in`] when a pending TOTP challenge matters.
+    pub async fn google_callback(
+        &self,
+        code: &str,
+        state: &str,
+        ip: Option<&str>,
+        session: &mut Session,
+    ) -> AuthResult<PublicUser> {
+        self.google_sign_in(code, state, ip, session)
+            .await
+            .map(|sign_in| sign_in.user)
     }
 }
 

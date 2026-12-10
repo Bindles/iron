@@ -7,6 +7,11 @@
 //! it works in an iron application, a standalone axum service, or a
 //! hot-reloaded worker.
 //!
+//! Account editing, TOTP and recovery codes are included: an account can change
+//! its email and password, connect or disconnect Google, and add a second
+//! factor that password, magic-link and Google sign-in all respect. Recovery
+//! codes are one-use, and every code is stored as a digest.
+//!
 //! | Devise module | iron |
 //! |---|---|
 //! | `database_authenticatable` | [`Auth::sign_in`](crate::auth::Auth::sign_in) with Argon2id |
@@ -19,13 +24,17 @@
 //! | `lockable` | failed attempts, lockout, [`Auth::unlock`](crate::auth::Auth::unlock) |
 //! | `timeoutable` | [`AuthConfig::timeout`](crate::auth::AuthConfig::timeout) |
 //! | `omniauthable` | optional Google one-click flow (`oauth` feature) |
+//! | `two_factor_authenticatable` | `begin_totp`, `confirm_totp`, `sign_in_totp`, recovery codes |
+//! | account editing | `change_email`, `change_password`, `disconnect_google` |
 //!
-//! The module also adds two things a modern auth layer is expected to have:
-//! passwordless **magic links** ([`Auth::request_magic_link`](crate::auth::Auth::request_magic_link)) and a JSON
-//! session endpoint (`GET /session`) that returns the current user and the
+//! The module also adds three things a modern auth layer is expected to have:
+//! passwordless **magic links** ([`Auth::request_magic_link`](crate::auth::Auth::request_magic_link)), an account
+//! page (`GET /account`) for email, password and second-factor changes, and a
+//! JSON session endpoint (`GET /session`) that returns the current user and the
 //! CSRF token. All one-time tokens are stored as SHA-256 digests in a single
 //! `auth_tokens` table, so a database read cannot replay a reset, confirmation,
-//! unlock or remember link.
+//! unlock or remember link. TOTP lives in its own `auth_totp` table, so the
+//! application's `users` table stays application-owned.
 //!
 //! ## Mounting it
 //!
@@ -49,16 +58,20 @@
 //! * A password change increments `session_version` and revokes remember
 //!   tokens, so old sessions and old browsers stop working.
 //! * A per-email cool-down sits in front of password and magic-link attempts.
+//! * TOTP challenges expire, limit attempts, and re-check the account version
+//!   before a session is created. Recovery codes are single-use digests.
 //!
 //! ## What is not here
 //!
-//! There is no WebAuthn/passkey support, TOTP, multi-provider OAuth table or
+//! There is no WebAuthn/passkey support, multi-provider OAuth table or
 //! administrator UI. Google one-click auth is an optional first-class flow,
-//! off by default. Those are separate products, not defaults: adding a
-//! half-configured second factor would be worse than leaving the seam open.
-//! The [`Auth`](crate::auth::Auth) service and [`PublicUser`](crate::auth::PublicUser) are public, so an application can
+//! off by default. Those are separate products, not defaults. TOTP covers one
+//! authenticator factor and recovery codes; SMS, push and hardware keys are
+//! not part of it. The [`Auth`](crate::auth::Auth) service and
+//! [`PublicUser`](crate::auth::PublicUser) are public, so an application can
 //! build on them without changing this module.
 
+mod account;
 mod config;
 mod error;
 mod http;
@@ -71,14 +84,16 @@ mod service;
 #[cfg(test)]
 mod tests;
 mod token;
+mod totp;
 mod user;
 
-pub use config::AuthConfig;
+pub use config::{AuthConfig, TotpConfig};
 pub use error::AuthError;
 pub use http::router;
 pub use mailer::{Email, Mailer, MemoryMailer};
-pub use migration::migration;
+pub use migration::{migration, migrations};
 #[cfg(feature = "oauth")]
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
 pub use service::{Auth, AuthResult, SignIn};
+pub use totp::totp_code;
 pub use user::PublicUser;

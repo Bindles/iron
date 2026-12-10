@@ -201,26 +201,173 @@ pub(crate) fn message(
     )
 }
 
-pub(crate) fn account(config: &AuthConfig, user: &PublicUser, csrf: &str) -> String {
-    let mut links = Vec::new();
-    links.push(link(&config.after_sign_in_path, "Continue"));
+pub(crate) fn account(
+    config: &AuthConfig,
+    user: &PublicUser,
+    csrf: &str,
+    error: Option<&str>,
+) -> String {
+    let error = error
+        .map(|error| {
+            format!(
+                r#"<p class="error" role="alert">{}</p>"#,
+                escape_html(error)
+            )
+        })
+        .unwrap_or_default();
+    let current_password = if user.password_set {
+        password_input(
+            "Current password",
+            "current_password",
+            "current-password",
+            "",
+        )
+    } else {
+        String::new()
+    };
+    let email_form = if user.password_set {
+        format!(
+            r#"<form method="post" action="{}">{}<label>New email<input type="email" name="email" autocomplete="email" required></label>{}<button type="submit">Change email</button></form>"#,
+            escape_html(&config.path("/account/email")),
+            csrf_field(csrf),
+            current_password
+        )
+    } else {
+        r#"<p class="muted">Set a password before you change your email.</p>"#.to_string()
+    };
+    let password_note = if user.password_set {
+        String::new()
+    } else {
+        r#"<p class="muted">This account has no password yet. Set one here so you can sign in without Google.</p>"#.to_string()
+    };
+    let min = config.minimum_password_length;
+    let password_form = format!(
+        r#"<form method="post" action="{}">{}<label>New password<input type="password" name="password" autocomplete="new-password" minlength="{min}" required></label><label>Confirm new password<input type="password" name="password_confirmation" autocomplete="new-password" minlength="{min}" required></label><button type="submit">Change password</button></form>"#,
+        escape_html(&config.path("/account/password")),
+        csrf_field(csrf),
+    );
+    let totp = if user.totp_enabled {
+        format!(
+            r#"<p class="muted">Two-factor authentication is on. <strong>{count}</strong> recovery codes left.</p><form method="post" action="{recovery}">{}<label>Authenticator or recovery code<input type="text" name="code" autocomplete="one-time-code" required></label><button type="submit" class="secondary">New recovery codes</button></form><form method="post" action="{disable}">{}<label>Authenticator or recovery code<input type="text" name="code" autocomplete="one-time-code" required></label><button type="submit" class="secondary">Turn off two-factor authentication</button></form>"#,
+            csrf_field(csrf),
+            csrf_field(csrf),
+            count = user.totp_recovery_codes,
+            recovery = escape_html(&config.path("/account/totp/recovery")),
+            disable = escape_html(&config.path("/account/totp/disable")),
+        )
+    } else {
+        format!(
+            r#"<p class="muted">Authenticator-app codes add a second step after your password, a magic link or Google.</p><form method="post" action="{}">{}<button type="submit">Set up two-factor authentication</button></form>"#,
+            escape_html(&config.path("/account/totp/start")),
+            csrf_field(csrf),
+        )
+    };
+    #[allow(unused_mut)]
+    let mut google = String::new();
     #[cfg(feature = "oauth")]
     if config.google.is_some() {
-        links.push(if user.google_connected {
-            "<span class=\"muted\">Google connected</span>".to_string()
+        if user.google_connected {
+            google = r#"<p class="muted">Google connected.</p>"#.to_string();
+            if user.password_set {
+                google.push_str(&format!(
+                    r#"<form method="post" action="{}">{}<button type="submit" class="secondary">Disconnect Google</button></form>"#,
+                    escape_html(&config.path("/account/google/disconnect")),
+                    csrf_field(csrf),
+                ));
+            }
         } else {
-            link(&config.path("/oauth/google/start"), "Connect Google")
-        });
+            google = link(&config.path("/oauth/google/start"), "Connect Google");
+        }
     }
     page(
         config,
         "Your account",
         &format!(
-            "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
+            "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}<h2>Email</h2>{email_form}<h2>Password</h2>{password_note}{password_form}<h2>Two-factor authentication</h2>{totp}<h2>Google</h2>{google}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
             escape_html(&user.email),
-            config.path("/logout"),
+            escape_html(&config.path("/logout")),
             csrf_field(csrf),
-            links.join(" · ")
+            link(&config.after_sign_in_path, "Continue")
+        ),
+    )
+}
+
+pub(crate) fn totp_challenge(config: &AuthConfig, csrf: &str, error: Option<&str>) -> String {
+    let error = error
+        .map(|error| {
+            format!(
+                r#"<p class="error" role="alert">{}</p>"#,
+                escape_html(error)
+            )
+        })
+        .unwrap_or_default();
+    page(
+        config,
+        "Two-factor authentication",
+        &format!(
+            r#"<h1>Two-factor authentication</h1><p class="muted">Enter the six-digit code from your authenticator app, or one of your recovery codes.</p>{error}<form method="post" action="{}">{}<label>Code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label><button type="submit">Verify</button></form><p class="links">{}</p>"#,
+            escape_html(&config.path("/totp")),
+            csrf_field(csrf),
+            link(&config.path("/login"), "Back to sign in")
+        ),
+    )
+}
+
+pub(crate) fn totp_setup(
+    config: &AuthConfig,
+    csrf: &str,
+    secret: &str,
+    uri: &str,
+    error: Option<&str>,
+) -> String {
+    let error = error
+        .map(|error| {
+            format!(
+                r#"<p class="error" role="alert">{}</p>"#,
+                escape_html(error)
+            )
+        })
+        .unwrap_or_default();
+    page(
+        config,
+        "Set up two-factor authentication",
+        &format!(
+            r#"<h1>Set up two-factor authentication</h1><p class="muted">Add this secret to your authenticator app, then enter the code it shows.</p><p class="secret"><code>{}</code></p><p class="links"><a href="{}">Open in an authenticator app</a></p>{error}<form method="post" action="{}">{}<label>Authenticator code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label><button type="submit">Turn on two-factor authentication</button></form><p class="links">{}</p>"#,
+            escape_html(secret),
+            escape_html(uri),
+            escape_html(&config.path("/account/totp/confirm")),
+            csrf_field(csrf),
+            link(&config.path("/account"), "Cancel")
+        ),
+    )
+}
+
+pub(crate) fn recovery_codes(
+    config: &AuthConfig,
+    title: &str,
+    intro: &str,
+    codes: &[String],
+) -> String {
+    let list = if codes.is_empty() {
+        r#"<p class="muted">No recovery codes were generated. Raise the configured count and regenerate them.</p>"#.to_string()
+    } else {
+        format!(
+            r#"<pre class="codes">{}</pre>"#,
+            codes
+                .iter()
+                .map(|code| escape_html(code))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
+    page(
+        config,
+        title,
+        &format!(
+            "<h1>{}</h1><p class=\"muted\">{}</p>{list}<p class=\"links\">{}</p>",
+            escape_html(title),
+            escape_html(intro),
+            link(&config.path("/account"), "Back to your account")
         ),
     )
 }
@@ -289,7 +436,7 @@ fn csrf_field(token: &str) -> String {
 fn page(config: &AuthConfig, title: &str, content: &str) -> String {
     format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>{title} · {app}</title><style>
-:root{{color-scheme:light dark;--bg:#f4f1ea;--card:#fffdf8;--ink:#1f2528;--muted:#667075;--line:#d9d3c7;--accent:#155e63;--danger:#a33a32}}@media(prefers-color-scheme:dark){{:root{{--bg:#161a1b;--card:#202627;--ink:#eef0ec;--muted:#a2acab;--line:#394241;--accent:#7fc7c3;--danger:#ff8f86}}}}*{{box-sizing:border-box}}body{{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}}main{{width:min(100%,420px);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:32px;box-shadow:0 14px 40px rgb(0 0 0/.08)}}h1{{margin:0 0 6px;font-size:1.65rem;letter-spacing:-.03em}}p{{margin:0 0 18px}}.muted{{color:var(--muted)}}label{{display:block;margin:14px 0;font-size:.9rem;font-weight:600}}input[type=email],input[type=password]{{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}}.check{{display:flex;gap:8px;align-items:center;font-weight:400}}button{{width:100%;margin-top:8px;padding:12px 14px;border:0;border-radius:10px;background:var(--accent);color:var(--card);font:600 1rem/1 inherit;cursor:pointer}}button.secondary{{background:transparent;color:var(--ink);border:1px solid var(--line)}}.error{{color:var(--danger);border:1px solid var(--danger);border-radius:10px;padding:10px 12px;font-size:.9rem}}.links{{margin:16px 0 0;color:var(--muted);font-size:.9rem}}a{{color:var(--accent)}}.provider{{display:block;text-align:center;padding:11px 12px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);text-decoration:none}}
+:root{{color-scheme:light dark;--bg:#f4f1ea;--card:#fffdf8;--ink:#1f2528;--muted:#667075;--line:#d9d3c7;--accent:#155e63;--danger:#a33a32}}@media(prefers-color-scheme:dark){{:root{{--bg:#161a1b;--card:#202627;--ink:#eef0ec;--muted:#a2acab;--line:#394241;--accent:#7fc7c3;--danger:#ff8f86}}}}*{{box-sizing:border-box}}body{{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}}main{{width:min(100%,420px);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:32px;box-shadow:0 14px 40px rgb(0 0 0/.08)}}h1{{margin:0 0 6px;font-size:1.65rem;letter-spacing:-.03em}}h2{{margin:26px 0 8px;font-size:1.05rem;letter-spacing:-.01em}}p{{margin:0 0 18px}}.muted{{color:var(--muted)}}label{{display:block;margin:14px 0;font-size:.9rem;font-weight:600}}input[type=email],input[type=password],input[type=text]{{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}}.secret code{{display:block;word-break:break-all;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:.9rem}}pre.codes{{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:.95rem;line-height:1.7;white-space:pre-wrap}}.check{{display:flex;gap:8px;align-items:center;font-weight:400}}button{{width:100%;margin-top:8px;padding:12px 14px;border:0;border-radius:10px;background:var(--accent);color:var(--card);font:600 1rem/1 inherit;cursor:pointer}}button.secondary{{background:transparent;color:var(--ink);border:1px solid var(--line)}}.error{{color:var(--danger);border:1px solid var(--danger);border-radius:10px;padding:10px 12px;font-size:.9rem}}.links{{margin:16px 0 0;color:var(--muted);font-size:.9rem}}a{{color:var(--accent)}}.provider{{display:block;text-align:center;padding:11px 12px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);text-decoration:none}}
 </style></head><body><main>{content}</main></body></html>"#,
         title = escape_html(title),
         app = escape_html(&config.app_name),

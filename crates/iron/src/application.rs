@@ -272,7 +272,7 @@ impl Application {
         if self.auth.is_some() {
             return Err(Error::internal("authentication is already installed"));
         }
-        self.add_migrations([auth.migration()]);
+        self.add_migrations(auth.migrations());
         self.mount(auth.router());
         self.auth = Some(Arc::new(auth));
         Ok(())

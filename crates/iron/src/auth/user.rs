@@ -83,6 +83,9 @@ impl AuthUser {
             email: self.email.clone(),
             confirmed: self.confirmed(),
             google_connected: self.oauth_provider == "google" && self.oauth_subject.is_some(),
+            password_set: !self.encrypted_password.is_empty(),
+            totp_enabled: false,
+            totp_recovery_codes: 0,
             locked: self.locked(),
             created_at: self.created_at.clone(),
             sign_in_count: self.sign_in_count,
@@ -167,7 +170,8 @@ impl AuthUser {
 }
 
 /// The JSON-safe view of an account, without the password hash.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PublicUser {
     /// The user's id.
     pub id: i64,
@@ -177,6 +181,13 @@ pub struct PublicUser {
     pub confirmed: bool,
     /// Whether a Google account is linked.
     pub google_connected: bool,
+    /// Whether a local password is set. A Google-created account starts
+    /// without one and can set it from the account page.
+    pub password_set: bool,
+    /// Whether authenticator-app two-factor authentication is on.
+    pub totp_enabled: bool,
+    /// How many unused recovery codes remain.
+    pub totp_recovery_codes: usize,
     /// Whether a lockout is currently recorded.
     pub locked: bool,
     /// The creation timestamp.

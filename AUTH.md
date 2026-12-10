@@ -20,10 +20,11 @@ let mut app = Application::new("blog");
 app.install_auth(AuthConfig::default())?;
 ```
 
-`install_auth` adds the `create_auth` migration and mounts the router under
-`/auth`. `app.migrate().await?` creates the tables. The plain method uses a
-discarding mailer, so recovery, confirmation and magic-link messages are not
-delivered; for a real deployment use the mailer form:
+`install_auth` adds the two auth migrations, `create_auth` and
+`create_auth_totp`, and mounts the router under `/auth`. `app.migrate().await?`
+creates the tables. The plain method uses a discarding mailer, so recovery,
+confirmation and magic-link messages are not delivered; for a real deployment
+use the mailer form:
 
 ```rust
 use std::sync::Arc;
@@ -37,6 +38,23 @@ Any `Arc<dyn Mailer>` works. `Email` contains `to`, `subject`, a plain-text
 `body` with the action link, and a `purpose` (`reset_password`, `confirmation`,
 `unlock`, `magic_link`). Delivery failures are not account-existence signals,
 so the service answers the same way when a message cannot be sent.
+
+The `iron-mail` crate provides the transport bridge, so one SMTP setup serves
+application mail and auth mail:
+
+```rust
+use std::sync::Arc;
+use iron_mail::{AuthMailer, SmtpTransport};
+
+let transport = SmtpTransport::new("smtp.example.com:587")
+    .starttls()
+    .with_credentials("user", "secret");
+let mailer = Arc::new(AuthMailer::new(transport, "Notes <notes@example.com>"));
+app.install_auth_with_mailer(config, mailer)?;
+```
+
+`AuthMailer` accepts any `iron_mail::Transport`, including `MemoryTransport`
+in tests.
 
 ### Standalone axum
 
@@ -67,6 +85,15 @@ axum `Router` with its own state, or merge it into another application.
 | `GET`, `POST` | `/auth/login` | Sign-in page and action |
 | `GET`, `POST` | `/auth/register` | Registration page and action |
 | `POST` | `/auth/logout` | Destroy the session and revoke remember-me |
+| `GET`, `POST` | `/auth/totp` | Second-factor challenge after a password, magic or Google sign-in |
+| `GET` | `/auth/account` | Account page: email, password, Google link and TOTP |
+| `POST` | `/auth/account/email` | Change the address, with the current password |
+| `POST` | `/auth/account/password` | Change the password, with the current one |
+| `POST` | `/auth/account/google/disconnect` | Remove the linked Google subject |
+| `POST` | `/auth/account/totp/start` | Begin TOTP enrollment and show the secret |
+| `POST` | `/auth/account/totp/confirm` | Confirm a code and turn TOTP on |
+| `POST` | `/auth/account/totp/disable` | Turn TOTP off with a current code |
+| `POST` | `/auth/account/totp/recovery` | Replace the unused recovery codes |
 | `GET`, `POST` | `/auth/password/forgot` | Request a reset link |
 | `GET`, `POST` | `/auth/password/reset?token=…` | Choose a new password |
 | `GET`, `POST` | `/auth/confirmation?token=…` | Confirm an address; POST resends |
@@ -78,8 +105,10 @@ axum `Router` with its own state, or merge it into another application.
 
 Every page is self-contained HTML with no JavaScript or asset pipeline. Send
 `Accept: application/json` to use the same routes as a JSON API. Successful
-JSON sign-ins return `{ "user": …, "remember": true|false }`; the session is in
-the `Set-Cookie` header. Errors use one shape:
+JSON sign-ins return `{ "user": …, "remember": true|false, "totp_required":
+false }`; the session is in the `Set-Cookie` header. An account with TOTP on
+returns `totp_required: true` and no session until the second factor succeeds.
+Errors use one shape:
 
 ```json
 { "error": { "message": "Invalid email or password.", "fields": {} } }
@@ -115,6 +144,12 @@ Validation failures add a field map, for example
 | `after_sign_out_path` | `/auth/login` | HTML redirect after sign-out |
 | `throttle_attempts` | 10 | Attempts allowed per key in the window |
 | `throttle_window` | 5 minutes | Per-email cool-down window |
+| `totp.issuer` | app name | Name an authenticator app shows |
+| `totp.period` | 30 seconds | How long each code stays valid |
+| `totp.skew` | 1 | Neighboring periods accepted for clock drift |
+| `totp.digits` | 6 | Code length, 6 to 8 |
+| `totp.recovery_codes` | 8 | One-time recovery codes, 0 to 32 |
+| `totp.challenge_ttl` | 5 minutes | How long a pending second-factor challenge listens |
 | `google` | `None` | Optional Google OAuth client; only with the `oauth` feature |
 
 Set `base_url` to the public origin before deploying. The default is the local
@@ -135,6 +170,40 @@ let sign_in = auth.sign_in("ada@example.com", password, true, Some(ip), &mut ses
 let current = auth.current_user(&session).await?;
 auth.sign_out(current.as_ref(), &mut session).await?;
 ```
+
+`SignIn` has `user`, `remember_token` and `totp_required`. When TOTP is on,
+`sign_in`, `magic_sign_in` and Google sign-in store a short-lived challenge in
+the session and return `totp_required: true`; no user is signed in yet.
+`sign_in_totp(code, ip, &mut session)` accepts an authenticator code or an
+unused recovery code and finishes the sign-in. A password reset is also held at
+the challenge until the second factor is given.
+
+Account editing checks the current password, except that a Google-created
+account may set its first local password without one:
+
+```rust
+auth.change_email(user_id, "new@example.com", current_password).await?;
+auth.change_password(user_id, current_password, new_password, new_password).await?;
+auth.disconnect_google(user_id).await?; // refused without a password
+```
+
+A changed address must not belong to another account. Reset, confirmation,
+unlock and magic links for the old address are revoked, and a changed password
+revokes every older session and remember cookie.
+
+TOTP enrollment returns the secret and an `otpauth://` URI to show as a QR
+code. Nothing is enforced until a valid code is confirmed:
+
+```rust
+let (secret, uri) = auth.begin_totp(user_id).await?;
+let recovery_codes = auth.confirm_totp(user_id, &code).await?;
+auth.regenerate_totp_recovery_codes(user_id, &code).await?;
+auth.disable_totp(user_id, &code).await?;
+```
+
+The secret is shown once. Recovery codes are returned once and stored only as
+SHA-256 digests. Challenge attempts are limited, and a challenge whose account
+changed or expired is refused.
 
 Recovery and confirmation:
 
@@ -197,7 +266,9 @@ account creates a confirmed local account. When the subject matches but Google
 has changed the address, the local email is updated if no other account owns
 the new address; reset, confirmation, unlock and magic links issued for the old
 address are revoked. If another account owns the new address, the callback is
-refused. A locked account stays locked and never receives a session.
+refused. A locked account stays locked and never receives a session. A
+TOTP-enabled account receives a challenge after Google, the same as after a
+password or magic link; Google is not a second-factor bypass.
 
 To connect Google explicitly, a signed-in user opens
 `<path_prefix>/oauth/google/start`; the account page links it when Google is
@@ -224,6 +295,15 @@ free Google Cloud console steps. No paid Google API is involved.
   signed-in user can connect Google only to their own account with a matching
   address. A changed Google address rehomes the account only when the new
   address is unused.
+- **Second factor:** RFC 6238 TOTP over HMAC-SHA1, 30-second periods, one
+  period of clock skew and constant-time comparison. The secret is shown once
+  and stored on the `auth_totp` row; recovery codes are one-use SHA-256
+  digests. Enrollment is inert until a code confirms it, and disabling or
+  regenerating requires a current authenticator or recovery code.
+- **Account changes:** email and password changes require the current
+  password. A Google-only account has no password hash, so it may set its first
+  one; it cannot disconnect Google until it does. Changing the email revokes
+  one-time links for the old address and keeps the session version in step.
 - **CSRF:** state-changing POSTs require the session's `authenticity_token`
   in the body or `X-CSRF-Token`. HTML forms embed it; JSON clients read it from
   `GET /auth/session`. Comparison is constant-time. One-time confirmation,
@@ -263,16 +343,19 @@ free Google Cloud console steps. No paid Google API is involved.
 | `timeoutable` | `AuthConfig::timeout` |
 | `omniauthable` | optional Google one-click (`oauth` feature); other providers implement the `GoogleApi` seam |
 | magic links | `request_magic_link`, `magic_sign_in` (modern addition) |
+| `two_factor_authenticatable` | `begin_totp`, `confirm_totp`, `sign_in_totp`, `disable_totp`, recovery codes |
+| account editing | `change_email`, `change_password`, `disconnect_google`, `/auth/account` |
 
 ## What is not included
 
-No WebAuthn/passkeys, TOTP, a multi-provider OAuth table, administrator UI,
-account update/email-change flow, or background mail queue. Those are products
-or application policy, not defaults. Google one-click auth is an optional
+No WebAuthn/passkeys, a multi-provider OAuth table, administrator UI or a
+background mail queue in the framework itself. Those are products or
+application policy, not defaults. Google one-click auth is an optional
 first-class provider (`oauth` feature, off by default); the `GoogleApi` trait is
-the seam for another provider. The `Mailer` trait and the service API are the
-seams for the rest. `registerable` in the Devise mapping means account
-creation; editing an existing account is not shipped.
+the seam for another provider. `iron-mail`'s `AuthMailer` is the bridge to a
+real transport; the `Mailer` trait is the seam for anything else. TOTP covers
+one authenticator factor and recovery codes; SMS, push and hardware keys are
+not part of it.
 
 The shared `auth_tokens` table deliberately replaces Devise's per-purpose
 columns (`reset_password_token`, `confirmation_token`, `unlock_token`,
@@ -290,6 +373,9 @@ cargo run -p rust-anything -- prove crates/iron
 The auth tests cover registration, duplicate emails, sign-in tracking,
 credential enumeration, CSRF rejection, lockout and unlock, reset replay and
 expiry, session revocation, confirmation, remember-me, magic links, throttling,
-timeouts, the migration, the standalone router and `Application::install_auth`.
-With `--features oauth` they also cover the Google start URL, PKCE/state replay
-rejection, verified-email account creation and the conditional login button.
+timeouts, account email and password editing, TOTP enrollment and challenge,
+recovery codes, the migrations, the standalone router and
+`Application::install_auth`. With `--features oauth` they also cover the Google
+start URL, PKCE/state replay rejection, verified-email account creation, the
+conditional login button, Google sign-in through TOTP and setting a first
+password on a Google-created account.

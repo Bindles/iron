@@ -2,17 +2,26 @@ use crate::orm::{Migration, Schema};
 
 /// The schema for [`Auth`](super::Auth).
 ///
-/// It creates one `users` table with Devise's security columns and one
+/// It creates one `users` table with Devise's security columns, one
 /// `auth_tokens` table shared by password reset, confirmation, unlock,
-/// remember-me and magic links. The shared table is why the user row does not
-/// grow five token columns: every flow hashes its token, gives it a purpose
-/// and an expiry, and deletes the row when it is consumed.
+/// remember-me and magic links, and one `auth_totp` row per enrolled account.
+/// The shared token table is why the user row does not grow five token columns:
+/// every flow hashes its token, gives it a purpose and an expiry, and deletes
+/// the row when it is consumed.
 ///
-/// Add this to an application's migrations before calling
+/// Add these to an application's migrations before calling
 /// [`Application::install_auth`](crate::Application::install_auth), or let
-/// `install_auth` add it.
+/// `install_auth` add them.
 pub fn migration() -> Migration {
     Migration::new("20261208000001", "create_auth", create_auth)
+}
+
+/// Every migration auth needs, in order.
+pub fn migrations() -> [Migration; 2] {
+    [
+        migration(),
+        Migration::new("20261210000001", "create_auth_totp", create_auth_totp),
+    ]
 }
 
 fn create_auth(schema: &mut Schema) {
@@ -46,4 +55,15 @@ fn create_auth(schema: &mut Schema) {
     });
     schema.add_unique_index("auth_tokens", &["digest"]);
     schema.add_index("auth_tokens", &["user_id", "purpose"]);
+}
+
+fn create_auth_totp(schema: &mut Schema) {
+    schema.create_table("auth_totp", |table| {
+        table.references("user");
+        table.string("secret", 64);
+        table.timestamp("enabled_at");
+        table.text("recovery_hashes");
+        table.timestamps();
+    });
+    schema.add_unique_index("auth_totp", &["user_id"]);
 }
