@@ -2,9 +2,9 @@
 
 use std::marker::PhantomData;
 
+use iron::orm::{ColumnType, Database, Direction, Model, Validate};
 use iron::prelude::*;
 use iron::Params;
-use iron_orm::{ColumnType, Database, Direction, Model, Validate};
 use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::field::ResolvedField;
@@ -27,11 +27,11 @@ use crate::resource::AdminResource;
 /// use iron::prelude::*;
 /// use iron_admin::{AdminController, AdminResource};
 /// # use serde::{Deserialize, Serialize};
-/// # #[derive(Default, Serialize, Deserialize, iron_orm::Model)]
-/// # #[model(crate = "iron_orm")]
+/// # #[derive(Default, Serialize, Deserialize, iron::Model)]
+/// #
 /// # struct Post { id: Option<i64>, title: String }
-/// # impl iron_orm::Validate for Post {
-/// #     fn validate(&self) -> iron_orm::Validation { iron_orm::Validation::new() }
+/// # impl iron::orm::Validate for Post {
+/// #     fn validate(&self) -> iron::orm::Validation { iron::orm::Validation::new() }
 /// # }
 /// # struct PostsAdmin;
 /// # impl AdminResource for PostsAdmin {
@@ -336,7 +336,7 @@ async fn find<M: Model>(db: &Database, id: i64) -> Result<M> {
         .first()
         .await?
         .ok_or_else(|| {
-            let model = iron_foundation::inflect::demodulize(std::any::type_name::<M>());
+            let model = iron::inflect::demodulize(std::any::type_name::<M>());
             Error::not_found(format!("Couldn't find {model} with 'id'={id}"))
         })
 }

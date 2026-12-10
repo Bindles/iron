@@ -61,7 +61,12 @@ pretend otherwise.
   `nosniff`, and a refused upload re-renders the form without losing the typed
   post.
 - A layout with `content_for`, flash and path helpers.
-- Migrations for posts, comments and iron-storage's `attachments` table.
+- Migrations for posts, comments, iron-storage's `attachments` table and
+  `iron::auth`'s user/token tables.
+- Registration, sign-in, sign-out and the account pages from `iron::auth`.
+- A guarded `/admin/posts` CRUD screen from `iron-admin`: an anonymous request
+  and a signed-in reader both get a 403; `IRON_ADMIN_EMAIL` decides who is an
+  administrator.
 
 ## Tests
 
@@ -69,22 +74,25 @@ pretend otherwise.
 cargo test -p blog
 ```
 
-The 29 integration tests drive `Application::call`; the SQLite variant runs the whole
-application on a real SQL engine. To run only the end-to-end file:
+The 29 blog integration tests and 7 admin end-to-end tests drive
+`Application::call`; the SQLite variant runs the whole application on a real
+SQL engine. To run only one end-to-end file:
 
 ```bash
 cargo test -p blog --test blog
+cargo test -p blog --test admin
 ```
 
 ## Layout
 
 ```text
 examples/blog/
-  src/            models, controllers, routes, migrations, seed
+  src/            models, controllers, admin, routes, migrations, seed
   views/          layouts, posts, comments, home
   db/             the checked-in JSON database
   public/         the stylesheet and static assets
   tests/blog.rs   the end-to-end suite
+  tests/admin.rs  the guarded admin on memory, JSON and SQLite
 ```
 
 ## Configuration
@@ -95,6 +103,7 @@ examples/blog/
 | `PORT` / `HOST` | the listen address, `3000` on `127.0.0.1` by default |
 | `IRON_ENV` | `development`, `test` or `production` |
 | `IRON_MAX_BODY_BYTES` | the request-body cap (8 MiB by default) |
+| `IRON_ADMIN_EMAIL` | the account allowed into `/admin/posts` (default `admin@example.com`) |
 
 The framework-level variables and their defaults are in
 [`Config::from_env`](../../crates/iron/src/config.rs).

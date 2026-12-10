@@ -8,6 +8,7 @@
 //! - `created_at` / `updated_at` → maintained by `save`
 //! - `post_id` on `Comment` → foreign key for `db.has_many::<Comment>(...)`
 
+use iron::orm::Validate;
 use iron::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +38,12 @@ impl NestedAttributes for Post {
     /// a nested row cannot store what a direct comment would reject.
     fn validate_child(child: &Comment) -> Validation {
         child.validate()
+    }
+}
+
+impl Validate for Post {
+    fn validate(&self) -> Validation {
+        Post::validate(self)
     }
 }
 
@@ -83,6 +90,12 @@ pub struct Comment {
     pub body: String,
     pub created_at: String,
     pub updated_at: String,
+}
+
+impl Validate for Comment {
+    fn validate(&self) -> Validation {
+        Comment::validate(self)
+    }
 }
 
 impl Comment {

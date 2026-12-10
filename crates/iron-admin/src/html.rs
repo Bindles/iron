@@ -1,6 +1,6 @@
 //! The HTML scaffolding: escaping, query encoding and the page shell.
 
-use iron_foundation::http::escape_html;
+use iron::http::escape_html;
 use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
 
 /// The one stylesheet the admin ships.

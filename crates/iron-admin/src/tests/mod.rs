@@ -4,15 +4,15 @@ mod crud;
 mod index;
 mod pipeline;
 
+use iron::orm::{Column, TableSchema};
 use iron::prelude::*;
-use iron_orm::{Column, TableSchema};
 use serde::{Deserialize, Serialize};
 
 use crate::field::Field;
 use crate::{AdminController, AdminResource};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, iron_orm::Model)]
-#[model(crate = "iron_orm")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, iron::Model)]
+
 pub struct Post {
     pub id: Option<i64>,
     pub title: String,
@@ -23,9 +23,9 @@ pub struct Post {
     pub updated_at: String,
 }
 
-impl iron_orm::Validate for Post {
-    fn validate(&self) -> iron_orm::Validation {
-        iron_orm::Validation::new()
+impl iron::orm::Validate for Post {
+    fn validate(&self) -> iron::orm::Validation {
+        iron::orm::Validation::new()
             .presence("title", &self.title)
             .presence("body", &self.body)
     }

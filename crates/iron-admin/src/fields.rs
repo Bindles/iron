@@ -1,7 +1,7 @@
 //! Turn a model's compile-time metadata into the fields an admin shows.
 
-use iron_foundation::{Error, Result};
-use iron_orm::{ColumnType, FieldMeta, Model};
+use iron::orm::{ColumnType, FieldMeta, Model};
+use iron::{Error, Result};
 
 use crate::field::{Field, ResolvedField, Widget};
 use crate::resource::AdminResource;
@@ -17,17 +17,17 @@ use crate::resource::AdminResource;
 /// use iron_admin::{resolve_fields, AdminResource, Field, Widget};
 /// use serde::{Deserialize, Serialize};
 ///
-/// #[derive(Default, Serialize, Deserialize, iron_orm::Model)]
-/// #[model(crate = "iron_orm")]
+/// #[derive(Default, Serialize, Deserialize, iron::Model)]
+///
 /// struct Post {
 ///     id: Option<i64>,
 ///     title: String,
 ///     body: String,
 /// }
 ///
-/// impl iron_orm::Validate for Post {
-///     fn validate(&self) -> iron_orm::Validation {
-///         iron_orm::Validation::new()
+/// impl iron::orm::Validate for Post {
+///     fn validate(&self) -> iron::orm::Validation {
+///         iron::orm::Validation::new()
 ///     }
 /// }
 ///
@@ -59,7 +59,7 @@ where
     R: AdminResource<Model = M>,
 {
     if M::FIELDS.is_empty() {
-        let model = iron_foundation::inflect::demodulize(std::any::type_name::<M>());
+        let model = iron::inflect::demodulize(std::any::type_name::<M>());
         return Err(Error::internal(format!(
             "`{model}` has no field metadata; add `#[derive(Model)]` to `{model}` so the admin can read its columns"
         )));
@@ -142,12 +142,11 @@ pub(crate) fn default_widget(kind: ColumnType) -> Widget {
 mod tests {
     use super::*;
     use crate::render::{render_form, render_index, render_show, FormAction, Page, RenderContext};
-    use iron_orm::{Column, TableSchema, Validation};
+    use iron::orm::{Column, TableSchema, Validation};
     use serde::{Deserialize, Serialize};
     use serde_json::{json, Value as Json};
 
-    #[derive(Debug, Clone, Default, Serialize, Deserialize, iron_orm::Model)]
-    #[model(crate = "iron_orm")]
+    #[derive(Debug, Clone, Default, Serialize, Deserialize, iron::Model)]
     #[allow(dead_code)]
     struct Entry {
         id: Option<i64>,
@@ -163,7 +162,7 @@ mod tests {
         updated_at: String,
     }
 
-    impl iron_orm::Validate for Entry {
+    impl iron::orm::Validate for Entry {
         fn validate(&self) -> Validation {
             Validation::new().presence("title", &self.title)
         }
@@ -352,16 +351,16 @@ mod tests {
             self.id = Some(id);
         }
 
-        fn from_row(row: Json) -> iron_orm::Result<Self> {
+        fn from_row(row: Json) -> iron::Result<Self> {
             serde_json::from_value(row).map_err(|error| Error::database(error.to_string()))
         }
 
-        fn to_row(&self) -> iron_orm::Result<Json> {
+        fn to_row(&self) -> iron::Result<Json> {
             serde_json::to_value(self).map_err(|error| Error::database(error.to_string()))
         }
     }
 
-    impl iron_orm::Validate for Bare {
+    impl iron::orm::Validate for Bare {
         fn validate(&self) -> Validation {
             Validation::new()
         }
@@ -385,8 +384,7 @@ mod tests {
         assert!(message.contains("#[derive(Model)]"), "{message}");
     }
 
-    #[derive(Debug, Clone, Default, Serialize, Deserialize, iron_orm::Model)]
-    #[model(crate = "iron_orm")]
+    #[derive(Debug, Clone, Default, Serialize, Deserialize, iron::Model)]
     #[allow(dead_code)]
     struct Article {
         id: Option<i64>,
@@ -394,7 +392,7 @@ mod tests {
         slug: String,
     }
 
-    impl iron_orm::Validate for Article {
+    impl iron::orm::Validate for Article {
         fn validate(&self) -> Validation {
             Validation::new()
         }
@@ -458,8 +456,7 @@ mod tests {
         }
     }
 
-    #[derive(Debug, Clone, Default, Serialize, Deserialize, iron_orm::Model)]
-    #[model(crate = "iron_orm")]
+    #[derive(Debug, Clone, Default, Serialize, Deserialize, iron::Model)]
     #[allow(dead_code)]
     struct StoredArticle {
         id: Option<i64>,
@@ -474,7 +471,7 @@ mod tests {
         updated_at: String,
     }
 
-    impl iron_orm::Validate for StoredArticle {
+    impl iron::orm::Validate for StoredArticle {
         fn validate(&self) -> Validation {
             Validation::new()
         }
@@ -492,7 +489,7 @@ mod tests {
 
     #[tokio::test]
     async fn model_fields_match_the_sqlite_table() {
-        let db = iron_orm::Database::sqlite(":memory:").unwrap();
+        let db = iron::orm::Database::sqlite(":memory:").unwrap();
         // Build the table from the model's own declaration, then read it back
         // through SQLite. A difference means the metadata does not survive a
         // round trip through the adapter, which is the startup mismatch this

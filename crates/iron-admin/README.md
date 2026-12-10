@@ -59,8 +59,8 @@ from the model is a startup test failure, not a page that guesses.
 ```rust
 pub fn draw(app: &mut Application) {
     app.routes().namespace("admin", |routes| {
-        // TODO: put this namespace behind your sign-in guard.
-        routes.resources::<AdminController<Post, PostsAdmin>>("posts");
+        // The wrapper in "Guard it" runs the filter first.
+        routes.resources::<GuardedAdmin>("posts");
     });
 }
 ```
@@ -81,10 +81,11 @@ guard TODO. It refuses a missing model and names the path it looked for. A
 project from `iron new` already has this crate in `Cargo.toml`; add the
 dependency by hand to a project generated before the crate existed.
 
-The blog demo in `examples/blog` is the end-to-end example: a session filter
-around `AdminController<Post, PostsAdmin>`; its index and create requests run
-on memory, JSON and SQLite in `examples/blog/tests/admin.rs`, and the suite
-covers search, pagination, edit, delete, CSRF and the guard.
+The blog demo in `examples/blog` is the end-to-end example: an
+`iron::auth` filter around `AdminController<Post, PostsAdmin>`; its index and
+create requests run on memory, JSON and SQLite in
+`examples/blog/tests/admin.rs`, and the suite covers search, pagination, edit,
+delete, CSRF and the guard.
 
 ## Guard it
 
@@ -119,8 +120,13 @@ impl Controller for GuardedAdmin {
     }
 
     async fn run_filter(&mut self, name: &str) -> Result<()> {
-        if name == "require_user" && self.context().session().get("user_id").is_none() {
-            return Err(Error::forbidden("sign in first"));
+        if name == "require_user" {
+            // `current_user` is available when the app installs `iron::auth`
+            // and enables its `auth` feature.
+            let user = self.context().current_user().await?;
+            if !user.is_some_and(|user| user.email == ADMIN_EMAIL) {
+                return Err(Error::forbidden("sign in first"));
+            }
         }
         Ok(())
     }
@@ -160,9 +166,17 @@ plain button and there is no confirmation dialog.
 - Nested resources, inline editing or drag-and-drop ordering.
 - A JavaScript client, a SPA or a client-side router.
 
-## Building without iron
+## Works with the rest of iron
 
-The default `iron` feature adds `AdminController`. With
-`--no-default-features` the crate has the resource trait, field resolution and
-the three render functions only, so another adapter can reuse them. The core
-does not depend on `iron`, `tokio` or `axum`.
+The crate is an Iron package now: it depends on `iron` and reads the model's
+`FIELDS` metadata plus the app's `Validate` implementation. It adds no
+authentication and no policy. Pair it with:
+
+- `iron::auth` for sign-in and `Context::current_user()` in the guard;
+- `iron-policy` for per-record rules (the admin's guard decides who may enter;
+  a policy decides which posts a signed-in editor may change);
+- `iron-pagination` for the application's own pages. The admin keeps its own
+  pager because its HTML is self-contained and ships with the crate.
+
+`crates/iron-admin` has no needed dependency beyond iron, `serde_json` and
+`percent-encoding`, both already in iron's graph.

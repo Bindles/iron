@@ -9,6 +9,7 @@
 
 use iron::prelude::*;
 
+use crate::admin::GuardedPostsAdmin;
 use crate::controllers::{CommentsController, HomeController, PostsController};
 
 pub fn draw(app: &mut Application) {
@@ -17,7 +18,11 @@ pub fn draw(app: &mut Application) {
         .resources::<PostsController>("posts")
         // `get :cover, on: :member` — the stored image, served from the service.
         .member::<PostsController>("posts", "cover", "cover")
-        .nested::<CommentsController>("posts", "comments");
+        .nested::<CommentsController>("posts", "comments")
+        // The demo's guard is in admin.rs: without a signed-in administrator
+        // it returns 403 before the admin runs. `iron::auth` owns sign-in at
+        // `/auth/login`; this namespace owns only the CRUD screens.
+        .resources::<GuardedPostsAdmin>("admin/posts");
 }
 
 #[cfg(test)]

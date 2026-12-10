@@ -1,6 +1,6 @@
 //! The fields an admin shows and edits.
 
-use iron_orm::FieldMeta;
+use iron::orm::FieldMeta;
 
 /// The control a field uses in the form.
 ///
@@ -132,7 +132,7 @@ impl Field {
     pub fn label_text(&self) -> String {
         match self.label {
             Some(label) => label.to_string(),
-            None => iron_foundation::inflect::humanize(self.name),
+            None => iron::inflect::humanize(self.name),
         }
     }
 

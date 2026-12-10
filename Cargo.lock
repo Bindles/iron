@@ -201,6 +201,7 @@ name = "blog"
 version = "0.1.0"
 dependencies = [
  "iron",
+ "iron-admin",
  "iron-pagination",
  "iron-storage",
  "serde",
@@ -933,6 +934,17 @@ dependencies = [
  "tokio-postgres",
  "tower",
  "uuid",
+]
+
+[[package]]
+name = "iron-admin"
+version = "0.1.0"
+dependencies = [
+ "iron",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use blog::{build_in_memory, build_sqlite_in_memory, prepare};
 use iron::prelude::*;
 
-const COOKIE: &str = "_iron_blog_session";
-/// The demo password `AdminSignInController` uses when the environment does
-/// not set `IRON_ADMIN_PASSWORD`.
-const PASSWORD: &str = "demo";
+/// The email the demo's guard treats as an administrator.
+const ADMIN_EMAIL: &str = "admin@example.com";
+/// The test password, with form encoding, for the auth requests.
+const PASSWORD_FORM: &str = "correct+horse+battery+staple";
 
 async fn app() -> Application {
     let app = build_in_memory(Environment::Test).expect("app builds");
@@ -54,41 +54,53 @@ async fn id_by_title(app: &Application, title: &str) -> i64 {
 }
 
 fn cookie_header(cookie: &str) -> String {
-    format!("{COOKIE}={cookie}")
+    cookie.to_string()
 }
 
-/// Sign in with the demo password and return the session cookie.
+/// Register and sign in an account, returning the full session cookie header.
 ///
-/// The sign-in form is the first request: it starts the session and carries the
-/// CSRF token the POST needs.
-async fn sign_in(app: &Application) -> String {
-    let page = app.call(Request::get("/admin/sign_in")).await;
+/// The login page starts the session and carries the CSRF token the register
+/// POST needs. `iron::auth` rotates the session id on sign-in, so the cookie
+/// from the register response is the one the admin requests use.
+async fn sign_in_as(app: &Application, email: &str) -> String {
+    let cookie_name = app.sessions().cookie_name().to_string();
+    let page = app.call(Request::get("/auth/login")).await;
     assert_eq!(
         page.status,
         Status::OK,
-        "GET /admin/sign_in returned {}",
+        "GET /auth/login returned {}",
         page.status
     );
-    let cookie = page
-        .cookie(COOKIE)
-        .expect("the sign-in page starts a session");
+    let anonymous = page
+        .cookie(&cookie_name)
+        .expect("the login page starts a session");
     let token = csrf_token(&page.body_string());
+    let email = email.replace('@', "%40");
 
     let response = app
         .call(
-            Request::post("/admin/sign_in")
-                .header("cookie", cookie_header(&cookie))
-                .form(format!("authenticity_token={token}&password={PASSWORD}")),
+            Request::post("/auth/register")
+                .header("cookie", format!("{cookie_name}={anonymous}"))
+                .form(format!(
+                    "authenticity_token={token}&email={email}&password={PASSWORD_FORM}&password_confirmation={PASSWORD_FORM}"
+                )),
         )
         .await;
     assert_eq!(
         response.status,
-        Status::FOUND,
-        "sign in returned {}: {}",
+        Status::SEE_OTHER,
+        "register returned {}: {}",
         response.status,
         response.body_string()
     );
-    cookie
+    let signed_in = response
+        .cookie(&cookie_name)
+        .expect("register signs the account in");
+    format!("{cookie_name}={signed_in}")
+}
+
+async fn sign_in(app: &Application) -> String {
+    sign_in_as(app, ADMIN_EMAIL).await
 }
 
 async fn get_as(app: &Application, path: &str, cookie: &str) -> Response {
@@ -347,17 +359,13 @@ async fn the_admin_works_on_memory_json_and_sqlite() {
 }
 
 #[tokio::test]
-async fn a_wrong_demo_password_is_forbidden() {
+async fn a_signed_in_non_admin_is_forbidden() {
     let app = app().await;
-    let page = app.call(Request::get("/admin/sign_in")).await;
-    let cookie = page.cookie(COOKIE).expect("a session");
-    let token = csrf_token(&page.body_string());
-    let response = app
-        .call(
-            Request::post("/admin/sign_in")
-                .header("cookie", cookie_header(&cookie))
-                .form(format!("authenticity_token={token}&password=wrong")),
-        )
-        .await;
+    let cookie = sign_in_as(&app, "reader@example.com").await;
+    let response = get_as(&app, "/admin/posts", &cookie).await;
     assert_eq!(response.status, Status::FORBIDDEN);
+    assert!(
+        !response.body_string().contains("admin-header"),
+        "a reader never sees the admin"
+    );
 }

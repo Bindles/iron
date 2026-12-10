@@ -2,8 +2,8 @@
 //!
 //! This is the framework's demonstration application and its integration
 //! suite: posts with validation, nested comments, flash messages, CSRF,
-//! filters, migrations and layouts, all through the same pipeline a real app
-//! uses.
+//! filters, migrations and layouts, plus real authentication and a guarded
+//! admin, all through the same pipeline a real app uses.
 //!
 //! Run it with:
 //!
@@ -13,6 +13,7 @@
 //!
 //! and open <http://127.0.0.1:3000>.
 
+pub mod admin;
 pub mod controllers;
 pub mod migrations;
 pub mod models;
@@ -89,6 +90,13 @@ fn temporary_storage_root(label: &str) -> PathBuf {
 /// Wire routes and migrations into any configuration.
 pub fn build_with(config: Config) -> Result<Application> {
     let mut app = Application::with_config(config)?;
+    // The admin's guard reads this service's session user. The blog is the
+    // demonstration application, so it installs the framework's auth; the
+    // `iron-admin` crate itself does not depend on auth.
+    app.install_auth(AuthConfig {
+        app_name: "blog".to_string(),
+        ..Default::default()
+    })?;
     app.add_migrations(migrations::all());
     routes::draw(&mut app);
     Ok(app)

@@ -4,7 +4,7 @@
 //! types. The Iron adapter builds the context; a second adapter can build the
 //! same struct and reuse the output.
 
-use iron_orm::{FieldMeta, Model, Validation};
+use iron::orm::{FieldMeta, Model, Validation};
 use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::field::ResolvedField;
@@ -248,9 +248,7 @@ fn header<R: AdminResource>(ctx: &RenderContext) -> String {
 }
 
 pub(crate) fn singular_label<R: AdminResource>() -> String {
-    iron_foundation::inflect::titleize(&iron_foundation::inflect::singularize_last(
-        R::resource_name(),
-    ))
+    iron::inflect::titleize(&iron::inflect::singularize_last(R::resource_name()))
 }
 
 fn flash_messages(ctx: &RenderContext) -> String {
@@ -415,7 +413,7 @@ fn field_input<R: AdminResource>(
             )
         }
         crate::field::Widget::Number => {
-            let step = if resolved.meta.kind == iron_orm::ColumnType::Float {
+            let step = if resolved.meta.kind == iron::orm::ColumnType::Float {
                 "any"
             } else {
                 "1"
@@ -484,11 +482,10 @@ fn datetime_value(value: &str) -> String {
 mod tests {
     use super::*;
     use crate::field::Field;
-    use iron_orm::{ColumnType, FieldMeta};
+    use iron::orm::{ColumnType, FieldMeta};
     use serde::{Deserialize, Serialize};
 
-    #[derive(Debug, Clone, Default, Serialize, Deserialize, iron_orm::Model)]
-    #[model(crate = "iron_orm")]
+    #[derive(Debug, Clone, Default, Serialize, Deserialize, iron::Model)]
     #[allow(dead_code)]
     struct Post {
         id: Option<i64>,
@@ -502,7 +499,7 @@ mod tests {
         updated_at: String,
     }
 
-    impl iron_orm::Validate for Post {
+    impl iron::orm::Validate for Post {
         fn validate(&self) -> Validation {
             Validation::new().presence("title", &self.title)
         }

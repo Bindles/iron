@@ -2,10 +2,10 @@
 
 use super::*;
 use crate::AdminController;
-use iron::prelude::*;
-use iron_orm::{
+use iron::orm::{
     Column, ColumnType, Database, FieldMeta, Model, QueryBuilder, TableSchema, Validate, Validation,
 };
+use iron::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
@@ -256,11 +256,11 @@ impl Model for Rating {
         self.id = Some(id);
     }
 
-    fn from_row(row: Json) -> iron_orm::Result<Self> {
+    fn from_row(row: Json) -> iron::Result<Self> {
         serde_json::from_value(row).map_err(|error| iron::Error::database(error.to_string()))
     }
 
-    fn to_row(&self) -> iron_orm::Result<Json> {
+    fn to_row(&self) -> iron::Result<Json> {
         serde_json::to_value(self).map_err(|error| iron::Error::database(error.to_string()))
     }
 

@@ -10,17 +10,11 @@ repository.workspace = true
 readme = "README.md"
 
 [dependencies]
-iron-foundation = { path = "../iron-foundation" }
-iron-orm = { path = "../iron-orm" }
+iron = { path = "../iron", default-features = false }
 serde_json = { workspace = true }
 percent-encoding = { workspace = true }
-iron = { path = "../iron", optional = true }
-
-[features]
-default = ["iron"]
-iron = ["dep:iron"]
 
 [dev-dependencies]
-iron-orm = { path = "../iron-orm", features = ["sqlite"] }
+iron = { path = "../iron", default-features = false, features = ["sqlite"] }
 serde = { workspace = true }
 tokio = { workspace = true }

@@ -11,16 +11,16 @@ use crate::field::Field;
 /// use iron_admin::AdminResource;
 /// use serde::{Deserialize, Serialize};
 ///
-/// #[derive(Default, Serialize, Deserialize, iron_orm::Model)]
-/// #[model(crate = "iron_orm")]
+/// #[derive(Default, Serialize, Deserialize, iron::Model)]
+///
 /// struct Post {
 ///     id: Option<i64>,
 ///     title: String,
 /// }
 ///
-/// impl iron_orm::Validate for Post {
-///     fn validate(&self) -> iron_orm::Validation {
-///         iron_orm::Validation::new()
+/// impl iron::orm::Validate for Post {
+///     fn validate(&self) -> iron::orm::Validation {
+///         iron::orm::Validation::new()
 ///     }
 /// }
 ///
@@ -41,7 +41,7 @@ pub trait AdminResource: Send + Sync + 'static {
     ///
     /// `Validate` is required because create and update run the model's own
     /// validation before writing. `Default` builds the empty form.
-    type Model: iron_orm::Model + iron_orm::Validate + Default + Send + Sync + 'static;
+    type Model: iron::orm::Model + iron::orm::Validate + Default + Send + Sync + 'static;
 
     /// The resource's path segment and form namespace, such as `posts`.
     fn resource_name() -> &'static str;
@@ -49,7 +49,7 @@ pub trait AdminResource: Send + Sync + 'static {
     /// The heading and navigation label. Defaults to the titleized resource
     /// name.
     fn label() -> String {
-        iron_foundation::inflect::titleize(Self::resource_name())
+        iron::inflect::titleize(Self::resource_name())
     }
 
     /// Overrides for the model's fields. Left empty, every column in
