@@ -78,6 +78,80 @@ manual is [AUTH.md](AUTH.md).
 - Then the Axum adapter and the external API fixture.
 - Push this green commit and keep the build log current.
 
+## Day 2 — December 10, 2026
+
+**Status:** Week 1. The first vertical slice of Phase 1: core service, Axum
+adapter and a runnable demo.
+
+**Changed**
+
+- Added the neutral `Auth` service: registration, Argon2id hashing, sign-in,
+  sign-out, current-user reads, remember-me resume, session versioning,
+  lockout, throttling, absolute timeout and the shared HTTP state machine.
+- Added neutral `AuthConfig`, `TotpConfig`, `CookieConfig` and `AuthError`.
+- Added the shared HTML pages for sign-in, registration, account and errors.
+- Added `iron-auth-axum`: the router, `tower-sessions` bridge, persistent CSRF,
+  form/JSON parsing, the 64 KiB body cap, remember-cookie handling and response
+  mapping. `current_user(&Auth, &Session)` is the application-route helper.
+- Added `examples/auth-axum`, a memory-store demo on `127.0.0.1:3000` with a
+  dashboard and the six preview routes.
+- Made the core `Session` trait `Send + Sync`; the Axum handler future needs it.
+- Fixed the two issues the external flow tests exposed: JSON sign-in now sets
+  the remember cookie, and JSON error/status replies now carry the security
+  headers. `GET /session` now always returns JSON, including for browsers.
+- Bounded the in-memory throttle map so random-email floods cannot grow it
+  without limit.
+- Moved auth timestamps to the canonical `YYYY-MM-DD HH:MM:SS` UTC format that
+  iron writes, with an RFC 3339/Unix parser and a `auth_timestamp_parity` test.
+  Registration now sets `created_at` and `updated_at`; the memory store stamps
+  rows on insert and update.
+- Bound remember tokens to the session version, so a version bump stops a
+  remembered browser from resuming. `current_user` is now read-only on the Axum
+  side; it no longer creates a session just to read one.
+- Rejected `confirmable = true` until confirmation delivery exists, instead of
+  creating an account that cannot sign in.
+- Added the timeout and wrong-CSRF flow tests, and adapter JSON-registration
+  coverage.
+- Added `AUTH_AXUM.md`, the Axum docs page, the landing-page preview note, and
+  updated the core/Axum/iron design and the multi-framework map.
+
+**Checks**
+
+- `cargo test -p iron-auth-core` — 38 unit tests and 9 external flow tests
+  passed, 0 failed.
+- `cargo test -p iron-auth-axum` — 7 passed, 0 failed.
+- `cargo test -p iron --test auth_timestamp_parity` — 1 passed, 0 failed.
+- `cargo check -p auth-axum` — pass.
+- `cargo clippy -p iron-auth-core -p iron-auth-axum --all-targets -- -D warnings`
+  — clean.
+- `cargo fmt --all -- --check` — clean.
+- `cargo test -p iron --features auth,oauth auth::` — 45 passed, 0 failed.
+- `cargo test -p iron --features auth --test auth_schema_parity` — 1 passed.
+- `bun run docs` and `bun run check:docs` — current.
+- The demo ran at `http://127.0.0.1:3000`. I created an account, signed in,
+  opened the account page and signed out in the local browser. The dashboard
+  showed `ada@example.com` and `Sign-ins: 1`.
+- Full `cargo test --workspace` was not run. The package suites above are the
+  evidence; the README total remains package arithmetic.
+- Not checked: Actix-web, Poem and Rocket adapters, SQLx stores, the iron
+  compatibility wrapper, or any deployment.
+
+**Decisions**
+
+- Phase 1 ships the vertical before the breadth: one core, one host, one demo,
+  one set of tests. SQLx and the other hosts stay in their planned phases.
+- The session trait is `Send + Sync` because Axum's handler future is `Send`.
+- The core never knows about `tower-sessions`; the adapter owns the bridge.
+- Remember-token rotation is a follow-up. This preview sets, expires, revokes
+  and version-binds the token, but does not rotate it on resume.
+
+**Next**
+
+- Add the iron compatibility wrapper over `IronStore` and run the 45 tests
+  through it.
+- Add the HTTP parity fixture for the Axum and iron routers.
+- Then Phase 2: SQLx stores, SeaORM and the remaining hosts.
+
 ---
 
 <!--

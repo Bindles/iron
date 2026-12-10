@@ -77,6 +77,18 @@ const docs = [
       "The core, Axum and iron crate design: the store and session contracts, the shared HTTP state machine, migration ownership and the parity test matrix.",
   },
   {
+    key: "auth-axum",
+    source: "AUTH_AXUM.md",
+    out: "auth-axum.html",
+    url: "/docs/auth-axum",
+    label: "Axum adapter",
+    small: "Phase 1 preview",
+    kicker: "Documentation · Frameworks · Axum",
+    title: "Axum auth: the Phase 1 preview — iron",
+    description:
+      "Run the first neutral auth host: the Axum router, tower-sessions bridge, current-user helper, memory stores, CSRF, remember-me and a five-minute demo, with the preview limits named.",
+  },
+  {
     key: "auth-multi-framework",
     source: "AUTH_MULTI_FRAMEWORK.md",
     out: "auth-multi-framework.html",

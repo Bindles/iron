@@ -36,7 +36,7 @@ impl std::error::Error for SessionError {}
 /// `cycle_id` and writes a new CSRF token. The core keeps the rule that a
 /// sign-in rotates both.
 #[async_trait]
-pub trait Session: Send {
+pub trait Session: Send + Sync {
     /// Read a value.
     async fn get(&self, key: &str) -> Result<Option<String>, SessionError>;
     /// Write a value.

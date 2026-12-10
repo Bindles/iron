@@ -1,9 +1,11 @@
 # Auth crates: core, Axum and iron
 
-Status: **first slice landed**. The core models, contracts, schema data, memory
-store and core/iron schema parity test are in `crates/iron-auth-core`. The core
-`Auth` service and the iron refactor are next; no adapter is implemented yet.
-This page is the core/Axum/iron slice of
+Status: **Phase 1 preview**. The core `Auth` service, the `iron-auth-axum`
+adapter and the runnable `auth-axum` demo are in the tree. The preview covers
+registration, password sign-in/out, server-side sessions, remember-me, CSRF and
+the session JSON endpoint. The iron wrapper, SQLx stores, password-reset and
+confirmation delivery, magic links, TOTP and Google sign-in are next. This page
+is the core/Axum/iron slice of
 [the multi-framework product](AUTH_MULTI_FRAMEWORK.md). Read
 [the auth manual](AUTH.md) for the current behaviour.
 
@@ -11,9 +13,9 @@ The first three hosts are:
 
 | Host | Layer | What it adds |
 |---|---|---|
-| Any async Rust service | `iron-auth-core` | Rules, pages, tokens, TOTP, errors, traits |
-| Axum | `iron-auth-axum` | `axum::Router`, `tower-sessions` adapter, extractor |
-| iron | `iron::auth` module | `Database` store, `SessionStore` adapter, `install_auth` |
+| Any async Rust service | `iron-auth-core` | Rules, pages, hashing, errors, traits |
+| Axum | `iron-auth-axum` | `axum::Router`, `tower-sessions` bridge, current-user helper |
+| iron | `iron::auth` module | Existing layer; wrapper is next |
 
 `iron-auth-sqlx` is a fourth, optional crate. It gives the Axum path a real SQL
 store. Without it, an Axum app only has the core's in-memory store, which is for
@@ -165,7 +167,7 @@ The core does not own a session store. It receives one session per request.
 
 ```rust
 #[async_trait]
-pub trait Session: Send {
+pub trait Session: Send + Sync {
     async fn get(&self, key: &str) -> Result<Option<String>, SessionError>;
     async fn set(&mut self, key: &str, value: String) -> Result<(), SessionError>;
     async fn remove(&mut self, key: &str) -> Result<Option<String>, SessionError>;
@@ -200,32 +202,32 @@ The session keys stay the same:
 
 ### `Auth`
 
-The core service has no database or session store fields.
+The core service holds only the store trait object, policy and a throttle map; it has no concrete database or host session store.
 
 ```rust
 pub struct Auth { /* Arc<Inner> */ }
 
 impl Auth {
     pub fn new(store: Arc<dyn AuthStore>, config: AuthConfig,
-        cookies: CookieConfig) -> AuthResult<Auth>; // uses NoopMailer
-    pub fn new_with_mailer(
-        store: Arc<dyn AuthStore>,
-        config: AuthConfig,
-        cookies: CookieConfig,
-        mailer: Arc<dyn Mailer>,
-    ) -> AuthResult<Auth>;
+        cookies: CookieConfig) -> AuthResult<Auth>;
 
     pub fn config(&self) -> &AuthConfig;
+    pub fn cookies(&self) -> &CookieConfig;
     pub fn remember_cookie_name(&self) -> String;
 
-    // The current public service surface, with the same names.
+    // The Phase 1 public service surface.
     pub async fn register(&self, email: &str, password: &str,
         confirmation: &str) -> AuthResult<PublicUser>;
     pub async fn sign_in(&self, email: &str, password: &str, remember: bool,
         ip: Option<&str>, session: &mut dyn Session) -> AuthResult<SignIn>;
     pub async fn current_user(&self, session: &dyn Session)
         -> AuthResult<Option<PublicUser>>;
-    // ... reset, confirm, unlock, magic, TOTP, account edits, Google.
+    pub async fn resume(&self, raw: &str, session: &mut dyn Session)
+        -> AuthResult<Option<PublicUser>>;
+    pub async fn sign_out(
+        &self, user: Option<&PublicUser>, session: &mut dyn Session,
+    ) -> AuthResult<()>;
+    // Reset, confirmation, magic, TOTP and account edits are next.
 
     // One HTTP state machine for every adapter.
     pub async fn handle(&self, request: RequestData, session: &mut dyn Session)
@@ -277,8 +279,9 @@ session adapter; it is written after `handle` returns.
 
 ### Config and errors
 
-`AuthConfig` moves to the core unchanged. The session cookie name is a separate
-argument, so apps that build `AuthConfig` with a literal do not break:
+`AuthConfig` moves to the core, minus the optional Google field until the OAuth
+slice lands. The session cookie name is a separate argument, so apps that build
+`AuthConfig` with a literal do not break:
 
 ```rust
 pub struct CookieConfig {
@@ -306,8 +309,10 @@ survive a restart and do not share state between processes.
 ### The core service
 
 `Auth` is the adapter-facing service. It owns the rules and calls only the
-`AuthStore` and `Session` traits. It is the Week 2 deliverable; the first slice
-has the contracts, not the service.
+`AuthStore` and `Session` traits. The Phase 1 preview implements registration,
+password sign-in, sign-out, current-user reads, remember-me resume and the HTTP
+state machine. The reset, confirmation, magic-link, TOTP and account-editing
+methods in the product map are next.
 
 ```rust
 pub struct Auth { /* Arc<Inner> */ }
@@ -317,8 +322,7 @@ impl Auth {
         store: Arc<dyn AuthStore>,
         config: AuthConfig,
         cookies: CookieConfig,
-    ) -> Self;
-    pub fn with_mailer(self, mailer: Arc<dyn Mailer>) -> Self;
+    ) -> AuthResult<Auth>;
 
     pub async fn handle(&self, request: RequestData, session: &mut dyn Session)
         -> Reply;
@@ -329,116 +333,105 @@ impl Auth {
         &self, email: &str, password: &str, remember: bool,
         ip: Option<&str>, session: &mut dyn Session,
     ) -> AuthResult<SignIn>;
-    pub async fn sign_in_totp(
-        &self, code: &str, ip: Option<&str>, session: &mut dyn Session,
-    ) -> AuthResult<SignIn>;
     pub async fn current_user(&self, session: &dyn Session)
+        -> AuthResult<Option<PublicUser>>;
+    pub async fn resume(&self, raw: &str, session: &mut dyn Session)
         -> AuthResult<Option<PublicUser>>;
     pub async fn sign_out(
         &self, user: Option<&PublicUser>, session: &mut dyn Session,
     ) -> AuthResult<()>;
 
-    pub async fn request_password_reset(&self, email: &str) -> AuthResult<()>;
-    pub async fn reset_password(
-        &self, token: &str, password: &str, confirmation: &str,
-        session: &mut dyn Session,
-    ) -> AuthResult<PublicUser>;
-    pub async fn confirm(&self, token: &str) -> AuthResult<PublicUser>;
-    pub async fn resend_confirmation(&self, email: &str) -> AuthResult<()>;
-    pub async fn request_unlock(&self, email: &str) -> AuthResult<()>;
-    pub async fn unlock(&self, token: &str) -> AuthResult<PublicUser>;
-    pub async fn request_magic_link(&self, email: &str) -> AuthResult<()>;
-    pub async fn magic_sign_in(
-        &self, token: &str, remember: bool, ip: Option<&str>,
-        session: &mut dyn Session,
-    ) -> AuthResult<SignIn>;
-
-    pub async fn begin_totp(&self, user_id: i64) -> AuthResult<(String, String)>;
-    pub async fn confirm_totp(&self, user_id: i64, code: &str)
-        -> AuthResult<Vec<String>>;
-    pub async fn disable_totp(&self, user_id: i64, code: &str) -> AuthResult<()>;
-    pub async fn regenerate_totp_recovery_codes(
-        &self, user_id: i64, code: &str,
-    ) -> AuthResult<Vec<String>>;
-
-    pub async fn change_email(
-        &self, user_id: i64, email: &str, password: &str,
-    ) -> AuthResult<PublicUser>;
-    pub async fn change_password(
-        &self, user_id: i64, current: &str, password: &str,
-        confirmation: &str,
-    ) -> AuthResult<()>;
-    pub async fn disconnect_google(&self, user_id: i64) -> AuthResult<()>;
+    pub fn config(&self) -> &AuthConfig;
+    pub fn cookies(&self) -> &CookieConfig;
+    pub fn remember_cookie_name(&self) -> String;
 }
 ```
 
-The Google methods mirror the current iron signatures and are compiled only with
-the `oauth` feature. `AuthError` uses `http::StatusCode`, keeps a client-safe
-message and field errors, and exposes `internal_detail()` for logs only.
+`AuthError` uses `http::StatusCode`, keeps a client-safe message and field
+errors, and exposes `internal_detail()` for logs only. `SignIn` carries the
+public user, the raw remember token and a `totp_required` flag that is always
+false in this preview.
+
+Auth timestamps use `YYYY-MM-DD HH:MM:SS` in UTC, the same spelling as iron's
+`UtcTime::to_db`. The parser also accepts RFC 3339 and legacy Unix-second rows.
+`crates/iron/tests/auth_timestamp_parity.rs` is the cross-crate fixture.
+The preview rejects `confirmable = true`; there is no confirmation delivery
+yet, so creating an account that can never sign in would be a trap.
 
 `handle` is the route state machine. It parses the neutral `RequestData`, calls
 the service methods, and returns a `Reply`. It does not know which framework
-sent the request.
+sent the request. The preview serves `/`, `/login`, `/register`, `/logout`,
+`/session` and `/account` below the configured prefix.
 
 ## `iron-auth-axum`
 
-The crate is thin. It turns an `axum::Request` into `RequestData`, calls
-`Auth::handle`, and writes the `Reply`.
+The preview adapter is thin. It turns an `axum::Request` into `RequestData`,
+loads the `tower-sessions` session, calls `Auth::handle`, and writes the `Reply`.
 
 ```rust
 pub fn router(auth: Auth) -> axum::Router;
 
-pub struct CurrentUser(pub Option<PublicUser>);
+pub async fn current_user(
+    auth: &Auth,
+    session: &tower_sessions::Session,
+) -> Result<Option<PublicUser>, AuthError>;
 ```
 
-The host adds the session layer. The router needs a
-`tower_sessions::Session` in the request extensions.
+`current_user` is a convenience for application routes. There is no
+`CurrentUser` extractor in the preview yet; the helper proves the same state can
+be read without a second auth model.
+
+The host adds the session layer. The router needs a `tower_sessions::Session`
+in the request extensions.
 
 ```rust
-use axum::{routing::get, Router};
-use iron_auth_core::{Auth, AuthConfig, CookieConfig};
+use std::sync::Arc;
+
+use axum::Router;
+use iron_auth_core::{Auth, AuthConfig, CookieConfig, MemoryStore};
 use iron_auth_axum::router;
-use tower_sessions::SessionManagerLayer;
-use tower_sessions_sqlx_store::SqliteStore as SessionStore;
+use tower_sessions::{MemoryStore as SessionStore, SessionManagerLayer};
 
-// pool is the app's SQLx pool.
-let session_store = SessionStore::new(pool.clone());
-let sessions = SessionManagerLayer::new(session_store)
+let auth = Auth::new(
+    Arc::new(MemoryStore::new()),
+    AuthConfig::default(),
+    CookieConfig { session_name: "_app_session".to_string() },
+)?;
+let sessions = SessionManagerLayer::new(SessionStore::default())
     .with_name("_app_session")
-    .with_secure(true);
-
-// auth_store implements AuthStore; mailer implements Mailer.
-let config = AuthConfig::default();
-let cookies = CookieConfig { session_name: "_app_session".to_string() };
-let auth = Auth::new_with_mailer(auth_store, config, cookies, mailer)?;
+    .with_secure(false);
 
 let app = Router::new()
     .merge(router(auth))
-    .layer(sessions)
-    .route("/dashboard", get(dashboard)); // app route
+    .layer(sessions);
 ```
 
 Rules:
 
+- `CookieConfig::session_name` and the `SessionManagerLayer` name must match.
+  The remember cookie is derived from the session cookie name.
 - The router never creates a session layer. The host owns the store, the cookie
   flags and the expiry.
-- A missing session layer is a startup error in the example and a 500 in a
-  request. It is never a silent anonymous session.
-- The body cap is 64 KiB, as today. A larger body is `413`.
-- `ConnectInfo<SocketAddr>` supplies the client address. A forwarded header is
-  used only when the host configures it.
-- `CurrentUser` is an extractor over `Auth` state and `Session`. It calls
-  `Auth::current_user`. It is optional; a handler can call the service itself. It
-  works on routes that have `Auth` as state; the auth router does. An app route
-  can add the same state or call the service.
+- A missing session layer is an extractor rejection; it is never a silent
+  anonymous session.
+- The body cap is 64 KiB. A larger body is `413`.
+- The adapter reads `X-Forwarded-For` or `X-Real-IP` when present, for the
+  sign-in IP record. Trust those headers only behind a proxy that overwrites
+  them; a direct client can spoof them.
+- The preview uses `MemoryStore` for users and `tower_sessions::MemoryStore` for
+  sessions. Neither survives a restart.
 
-The crate re-exports `tower_sessions` so the host cannot mix two versions.
+The preview routes are `/`, `/login`, `/register`, `/logout`, `/session` and
+`/account` below the configured prefix. Password reset, confirmation, magic
+links, TOTP and Google are not wired yet.
 
-`axum-login` is not a dependency. It models "logged in or not"; the auth layer
-has a pending TOTP state and its own lockout, confirmation and session-version
-rules. A later feature can add an optional `axum-login` bridge.
+`axum-login` is not a dependency. The auth layer has its own lockout,
+session-version and CSRF rules. A later feature can add an optional
+`axum-login` bridge.
 
 ## `iron-auth-sqlx`
+
+Status: planned for Phase 2; this crate is not in the Phase 1 preview.
 
 The SQLx crate gives the Axum path a real store:
 
@@ -804,13 +797,13 @@ Run every case against both routers:
 16. A body over 64 KiB returns `413`.
 17. `HEAD` returns headers and no body.
 18. An unknown path returns `404`; a wrong method returns `405`.
-19. The session cookie is `HttpOnly` and `SameSite=Lax`; `Secure` when
-    configured.
-20. The remember cookie is set, rotated and cleared at the right times.
+19. The session cookie is `HttpOnly`; the host sets `SameSite` and `Secure`.
+20. The remember cookie is set and cleared at the right times. Rotation is a
+    follow-up with the remember-token hardening.
 21. Google start redirects with `state` and PKCE; the callback signs in; a bad
     `state` is rejected.
 22. A recovery code signs in once and cannot be reused.
-23. A JSON request with `X-CSRF-Token` succeeds; without it, `422`.
+23. A JSON request with `X-CSRF-Token` succeeds; without it, `403`.
 24. A remembered browser resumes after the session expires.
 25. A timed-out session is rejected on the next request.
 
@@ -818,12 +811,13 @@ The assertions come from one shared case table. The iron case uses
 `Application::call`; the axum case uses `tower::ServiceExt::oneshot`. Both see
 the real router, not a mock of it.
 
-### Feature matrix
+### Target feature matrix
+
+The commands for crates and features marked planned do not exist in the preview.
 
 ```bash
-cargo test -p iron-auth-core --all-features
+cargo test -p iron-auth-core
 cargo test -p iron-auth-axum
-cargo test -p iron-auth-axum --features oauth
 cargo test -p iron-auth-sqlx --features sqlite
 cargo test -p iron-auth-sqlx --features postgres   # CI service
 cargo test -p iron-auth-sqlx --features mysql      # CI service

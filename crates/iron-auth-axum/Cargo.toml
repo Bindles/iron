@@ -1,0 +1,23 @@
+[package]
+name = "iron-auth-axum"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Axum adapter for the framework-neutral iron auth core."
+repository.workspace = true
+
+[dependencies]
+iron-auth-core = { path = "../iron-auth-core" }
+axum = { version = "0.8", features = ["http1", "tokio", "query", "macros"] }
+http = "1"
+tower-sessions = "0.15"
+percent-encoding = "2"
+serde_json.workspace = true
+async-trait.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }
+tower = { version = "0.5", features = ["util"] }

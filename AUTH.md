@@ -116,9 +116,11 @@ A framework-agnostic version needs five pieces:
    service directly, and test the axum adapter separately. The iron adapter
    must keep the current tests.
 
-That is the `iron-auth-core` plus `iron-auth-axum` split. It is not implemented.
-This manual describes the current code. The work is in the store, session and
-HTTP interfaces, not in the route table or the pages.
+That is the `iron-auth-core` plus `iron-auth-axum` split. The Phase 1 preview
+now implements the core service and the Axum adapter; see
+[AUTH_AXUM.md](AUTH_AXUM.md). The iron compatibility wrapper and the remaining
+flows are still next. This manual describes the current iron code: the work is
+in the store, session and HTTP interfaces, not in the route table or the pages.
 
 ## Routes
 

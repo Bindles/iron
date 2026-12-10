@@ -1,0 +1,17 @@
+[package]
+name = "auth-axum"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "A five-minute Axum auth demo built on iron-auth-axum."
+repository.workspace = true
+publish = false
+
+[dependencies]
+iron-auth-core = { path = "../../crates/iron-auth-core" }
+iron-auth-axum = { path = "../../crates/iron-auth-axum" }
+axum = { version = "0.8", features = ["http1", "tokio"] }
+tokio = { workspace = true, features = ["full"] }
+tower-sessions = "0.15"

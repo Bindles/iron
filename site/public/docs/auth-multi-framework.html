@@ -56,6 +56,10 @@
             <span>Auth crates</span>
             <small>The design</small>
           </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
           <a href="/docs/auth-multi-framework" aria-current="page" class="is-active">
             <span>Multi-framework</span>
             <small>The map</small>
@@ -615,7 +619,7 @@ crate, because that would create a cycle.</li>
         -&gt; Result&lt;(), StoreError&gt;;
 }
 </code></pre>
-<pre><code class="language-rust">pub trait Session: Send {
+<pre><code class="language-rust">pub trait Session: Send + Sync {
     async fn get(&amp;self, key: &amp;str) -&gt; Result&lt;Option&lt;String&gt;, SessionError&gt;;
     async fn set(&amp;mut self, key: &amp;str, value: String) -&gt; Result&lt;(), SessionError&gt;;
     async fn remove(&amp;mut self, key: &amp;str) -&gt; Result&lt;Option&lt;String&gt;, SessionError&gt;;
@@ -696,8 +700,10 @@ Phase 1 is the signature gate. <code>SignIn</code> is:</p>
 <p>The pending TOTP challenge stays in the session, so <code>sign_in_totp</code> needs only
 the code, the address and the session. The remember token is returned once and
 is stored only as a digest.</p>
-<p>This service surface is the Week 2 deliverable. It is not implemented in the
-first slice; the contracts it needs are.</p>
+<p>The first slice of this surface is the Phase 1 preview: registration,
+password sign-in/out, current-user reads, remember-me resume and <code>handle</code>.
+Reset, confirmation, magic links, TOTP, account edits and Google are not
+implemented yet; the contracts and target signatures are in this map.</p>
 <p><code>Auth::handle</code> owns the route table, CSRF check, page HTML, JSON shapes,
 statuses, cookies and security headers. An adapter does five things:</p>
 <ol>
@@ -1595,6 +1601,12 @@ the docs and demos in parallel with the adapters.</p>
 <p>Exit check: <code>cargo test -p iron-auth-core</code> passes; <code>bun run check:docs</code> passes;
 the site pages exist; the current 45 auth tests are untouched.</p>
 <h3 id="phase-1--weeks-16-core-axum-iron">Phase 1 — Weeks 1–6: core, Axum, iron</h3>
+<p><strong>Preview landed:</strong> the core <code>Auth</code> service, the <code>iron-auth-axum</code> adapter and
+the runnable <code>auth-axum</code> demo are in the tree. They cover registration,
+password sign-in/out, sessions, CSRF, remember-me, the account page and the
+session JSON endpoint. The iron wrapper, SQLx, reset and confirmation delivery,
+magic links, TOTP, Google and the HTTP parity harness are still open. The weekly
+plan below stays the target.</p>
 <p>Week 1: store spike over the memory store and the iron <code>Database</code>. The 45 tests
 run unchanged. The core/iron schema parity test lands.</p>
 <p>Week 2: move config, errors, models, pages and the <code>Auth</code> service. The core
@@ -1606,7 +1618,7 @@ service tests run without iron.</p>
 draft. No SQLx yet: the preview is core, Axum and iron.</p>
 <p>Exit check:</p>
 <ul>
-<li><code>cargo test -p iron-auth-core</code> passes (26 today, more by Week 6).</li>
+<li><code>cargo test -p iron-auth-core</code> passes (38 unit tests and 9 external flow tests today; more by Week 6).</li>
 <li><code>cargo test -p iron-auth-axum</code> passes.</li>
 <li><code>cargo test -p iron --features auth,oauth</code> passes.</li>
 <li><code>cargo test -p iron --features auth --test auth_schema_parity</code> passes.</li>
@@ -1975,7 +1987,7 @@ that a sixth adapter with no framework?</li>
 <p>A &quot;yes&quot; to all twelve is the launch. A &quot;no&quot; is a known gap, not a hidden one.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-previous" href="/docs/auth-crates"><span>Previous</span>Auth crates</a>
+<a class="doc-pager-previous" href="/docs/auth-axum"><span>Previous</span>Axum adapter</a>
 <a class="doc-pager-next" href="/docs/auth-multi-framework-blog"><span>Next</span>Kickoff blog →</a>
         </nav>
       </article>

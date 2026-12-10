@@ -231,7 +231,7 @@ pub trait AuthStore: Send + Sync {
 ```
 
 ```rust
-pub trait Session: Send {
+pub trait Session: Send + Sync {
     async fn get(&self, key: &str) -> Result<Option<String>, SessionError>;
     async fn set(&mut self, key: &str, value: String) -> Result<(), SessionError>;
     async fn remove(&mut self, key: &str) -> Result<Option<String>, SessionError>;
@@ -289,8 +289,10 @@ The pending TOTP challenge stays in the session, so `sign_in_totp` needs only
 the code, the address and the session. The remember token is returned once and
 is stored only as a digest.
 
-This service surface is the Week 2 deliverable. It is not implemented in the
-first slice; the contracts it needs are.
+The first slice of this surface is the Phase 1 preview: registration,
+password sign-in/out, current-user reads, remember-me resume and `handle`.
+Reset, confirmation, magic links, TOTP, account edits and Google are not
+implemented yet; the contracts and target signatures are in this map.
 
 `Auth::handle` owns the route table, CSRF check, page HTML, JSON shapes,
 statuses, cookies and security headers. An adapter does five things:
@@ -833,6 +835,13 @@ the site pages exist; the current 45 auth tests are untouched.
 
 ### Phase 1 — Weeks 1–6: core, Axum, iron
 
+**Preview landed:** the core `Auth` service, the `iron-auth-axum` adapter and
+the runnable `auth-axum` demo are in the tree. They cover registration,
+password sign-in/out, sessions, CSRF, remember-me, the account page and the
+session JSON endpoint. The iron wrapper, SQLx, reset and confirmation delivery,
+magic links, TOTP, Google and the HTTP parity harness are still open. The weekly
+plan below stays the target.
+
 Week 1: store spike over the memory store and the iron `Database`. The 45 tests
 run unchanged. The core/iron schema parity test lands.
 
@@ -850,7 +859,7 @@ draft. No SQLx yet: the preview is core, Axum and iron.
 
 Exit check:
 
-- `cargo test -p iron-auth-core` passes (26 today, more by Week 6).
+- `cargo test -p iron-auth-core` passes (38 unit tests and 9 external flow tests today; more by Week 6).
 - `cargo test -p iron-auth-axum` passes.
 - `cargo test -p iron --features auth,oauth` passes.
 - `cargo test -p iron --features auth --test auth_schema_parity` passes.

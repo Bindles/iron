@@ -56,6 +56,10 @@
             <span>Auth crates</span>
             <small>The design</small>
           </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
           <a href="/docs/auth-multi-framework">
             <span>Multi-framework</span>
             <small>The map</small>
@@ -248,9 +252,11 @@ as SQL files or through a migrator it calls. It must not be an
 service directly, and test the axum adapter separately. The iron adapter
 must keep the current tests.</li>
 </ol>
-<p>That is the <code>iron-auth-core</code> plus <code>iron-auth-axum</code> split. It is not implemented.
-This manual describes the current code. The work is in the store, session and
-HTTP interfaces, not in the route table or the pages.</p>
+<p>That is the <code>iron-auth-core</code> plus <code>iron-auth-axum</code> split. The Phase 1 preview
+now implements the core service and the Axum adapter; see
+<a href="AUTH_AXUM.md">AUTH_AXUM.md</a>. The iron compatibility wrapper and the remaining
+flows are still next. This manual describes the current iron code: the work is
+in the store, session and HTTP interfaces, not in the route table or the pages.</p>
 <h2 id="routes">Routes</h2>
 <div class="table-wrap"><table>
 <thead>

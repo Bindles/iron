@@ -14,11 +14,13 @@ members = [
     "crates/iron-pagination",
     "crates/iron-policy",
     "crates/iron-auth-core",
+    "crates/iron-auth-axum",
     "crates/iron-cable",
     "crates/iron-storage",
     "crates/rust-anything",
     "examples/blog",
     "examples/auth-demo",
+    "examples/auth-axum",
     "examples/hot-reload/guest",
     "examples/hot-reload/host",
 ]

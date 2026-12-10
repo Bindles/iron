@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Axum auth: the Phase 1 preview — iron</title>
+  <meta name="description" content="Run the first neutral auth host: the Axum router, tower-sessions bridge, current-user helper, memory stores, CSRF, remember-me and a five-minute demo, with the preview limits named.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-axum">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Axum auth: the Phase 1 preview — iron">
+  <meta property="og:description" content="Run the first neutral auth host: the Axum router, tower-sessions bridge, current-user helper, memory stores, CSRF, remember-me and a five-minute demo, with the preview limits named.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-axum">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum" aria-current="page" class="is-active">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#run-the-demo">Run the demo</a></li>
+              <li><a href="#use-the-adapter">Use the adapter</a></li>
+              <li><a href="#routes">Routes</a></li>
+              <li><a href="#security-behavior">Security behavior</a></li>
+              <li><a href="#what-this-does-not-do">What this does not do</a></li>
+              <li><a href="#test-the-preview">Test the preview</a></li>
+              <li><a href="#next">Next</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Frameworks · Axum</p>
+<h1 id="axum-auth-the-phase-1-preview">Axum auth: the Phase 1 preview</h1>
+<p>Status: <strong>Phase 1 preview</strong>. The neutral <code>Auth</code> service, the
+<code>iron-auth-axum</code> adapter and the <code>auth-axum</code> demo are in the tree. This is the
+first runnable multi-framework host. It is not a release.</p>
+<p>The preview covers:</p>
+<ul>
+<li>registration with Argon2id password hashing;</li>
+<li>password sign-in and sign-out;</li>
+<li>server-side sessions with rotation;</li>
+<li>remember-me cookies;</li>
+<li>CSRF checks on every state-changing POST;</li>
+<li>the JSON session endpoint;</li>
+<li>a signed-in account page.</li>
+</ul>
+<p>It does <strong>not</strong> cover SQL stores, password-reset delivery, confirmation
+delivery, magic links, TOTP, Google sign-in, the iron compatibility wrapper or
+Actix-web, Poem and Rocket. Those are the next phases in
+<a href="/docs/auth-multi-framework">the product map</a>.</p>
+<h2 id="run-the-demo">Run the demo</h2>
+<p>From the repository root:</p>
+<pre><code class="language-bash">cargo run -p auth-axum
+</code></pre>
+<p>The demo prints its local URL. Open <code>/</code> and follow these steps:</p>
+<ol>
+<li>Select <strong>Create an account</strong>.</li>
+<li>Register with an email and a password of at least 12 characters.</li>
+<li>Sign in. The dashboard shows the account email.</li>
+<li>Open the account page.</li>
+<li>Sign out.</li>
+</ol>
+<p>Data lives in process memory. Restarting the demo creates a fresh database and a
+fresh session store. This is deliberate: it makes the first adapter easy to run
+without Docker or a database.</p>
+<h2 id="use-the-adapter">Use the adapter</h2>
+<pre><code class="language-toml">[dependencies]
+axum = &quot;0.8&quot;
+iron-auth-core = { path = &quot;../../crates/iron-auth-core&quot; }
+iron-auth-axum = { path = &quot;../../crates/iron-auth-axum&quot; }
+tower-sessions = &quot;0.15&quot;
+</code></pre>
+<pre><code class="language-rust">use std::sync::Arc;
+
+use axum::Router;
+use iron_auth_axum::router;
+use iron_auth_core::{
+    Auth, AuthConfig, CookieConfig, MemoryStore,
+};
+use tower_sessions::{MemoryStore as SessionStore, SessionManagerLayer};
+
+let auth = Auth::new(
+    Arc::new(MemoryStore::new()),
+    AuthConfig::default(),
+    CookieConfig {
+        session_name: &quot;_auth_session&quot;.to_string(),
+    },
+)?;
+
+let sessions = SessionManagerLayer::new(SessionStore::default())
+    .with_name(&quot;_auth_session&quot;)
+    .with_secure(false);
+
+let app = Router::new()
+    .merge(router(auth))
+    .layer(sessions);
+</code></pre>
+<p><code>router(auth)</code> returns a router with the configured <code>/auth</code> prefix already
+applied. Merge it at the root of the application. Do not nest it under <code>/auth</code> a
+second time.</p>
+<h3 id="the-cookie-name-is-one-contract">The cookie name is one contract</h3>
+<p><code>CookieConfig::session_name</code> and the <code>SessionManagerLayer</code> name must match. The
+core derives the remember cookie as <code>{session_name}_remember</code>. If the two names
+differ, the session works but the remember cookie is read and written under a
+name the session layer does not use.</p>
+<p>The demo uses <code>_auth_session</code> in both places.</p>
+<h3 id="read-the-current-user">Read the current user</h3>
+<p>The adapter exposes a helper for ordinary application routes:</p>
+<pre><code class="language-rust">use axum::extract::State;
+use axum::response::Html;
+use iron_auth_core::Auth;
+use iron_auth_axum::current_user;
+use tower_sessions::Session;
+
+async fn dashboard(
+    State(auth): State&lt;Auth&gt;,
+    session: Session,
+) -&gt; Html&lt;String&gt; {
+    match current_user(&amp;auth, &amp;session).await {
+        Ok(Some(user)) =&gt; Html(format!(&quot;&lt;h1&gt;{}&lt;/h1&gt;&quot;, user.email)),
+        Ok(None) =&gt; Html(&quot;&lt;p&gt;Not signed in.&lt;/p&gt;&quot;.to_string()),
+        Err(error) =&gt; Html(format!(&quot;&lt;p&gt;{}&lt;/p&gt;&quot;, error.message())),
+    }
+}
+</code></pre>
+<p>The helper reads the same session keys as <code>Auth::handle</code>. It is a read, not a
+second auth model. A route that needs <code>State&lt;Auth&gt;</code> must receive it from the
+application router. The auth router already carries its own clone.</p>
+<h2 id="routes">Routes</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GET</code></td>
+<td><code>/auth</code></td>
+<td><code>303</code> to the dashboard or the login page</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/login</code></td>
+<td>Sign-in HTML page</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/login</code></td>
+<td>Sign in with form or JSON</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/register</code></td>
+<td>Registration HTML page</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/register</code></td>
+<td>Create an account</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/logout</code></td>
+<td>Destroy the session and revoke remember tokens</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/session</code></td>
+<td>JSON <code>{user, csrf_token}</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/account</code></td>
+<td>Signed-in account page</td>
+</tr>
+</tbody></table></div>
+<p>Unknown paths are <code>404</code>. A known path with the wrong method is <code>405</code>.</p>
+<h3 id="forms-json-and-csrf">Forms, JSON and CSRF</h3>
+<p>The adapter accepts:</p>
+<ul>
+<li><code>application/x-www-form-urlencoded</code>;</li>
+<li>a flat JSON object with the same field names.</li>
+</ul>
+<p>HTML forms send the CSRF token in the <code>authenticity_token</code> field. A JSON client
+may send the same value in that field or in the <code>X-CSRF-Token</code> header.</p>
+<p>Fields:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Login</td>
+<td><code>email</code>, <code>password</code>, optional <code>remember_me</code></td>
+</tr>
+<tr>
+<td>Registration</td>
+<td><code>email</code>, <code>password</code>, <code>password_confirmation</code></td>
+</tr>
+</tbody></table></div>
+<p>A request body over 64 KiB is <code>413</code>. A missing or wrong CSRF token is <code>403</code>.
+Missing or invalid credentials return the same message for an unknown email and
+a wrong password, so the response cannot enumerate accounts.</p>
+<p>The JSON session response is:</p>
+<pre><code class="language-json">{
+  &quot;user&quot;: {
+    &quot;id&quot;: 1,
+    &quot;email&quot;: &quot;ada@example.com&quot;,
+    &quot;confirmed&quot;: true
+  },
+  &quot;csrf_token&quot;: &quot;…&quot;
+}
+</code></pre>
+<p><code>user</code> is <code>null</code> when no one is signed in.</p>
+<h2 id="security-behavior">Security behavior</h2>
+<ul>
+<li>Passwords use Argon2id with a random salt.</li>
+<li>A successful sign-in rotates the session id and the CSRF token.</li>
+<li>A session carries the user id, the session version and the sign-in time.
+Remember tokens carry the version too, so a version change also stops a
+remembered browser from resuming. Account editing will increment it when it
+lands.</li>
+<li>Five bad passwords lock the account for the configured unlock window.</li>
+<li>Login attempts are throttled before the lockout counter.</li>
+<li>Remember tokens are random and expiring, and are stored only as SHA-256
+digests. Sign-out revokes them. Password-change revocation lands with account
+editing.</li>
+<li>The remember cookie is separate from the session cookie, so a host can revoke
+it without destroying the current session.</li>
+<li>Client IPs come from <code>X-Forwarded-For</code> or <code>X-Real-IP</code> when the adapter sees
+them. Trust those headers only behind a proxy that overwrites them; a direct
+client can spoof the stored IP.</li>
+<li>Responses set <code>Cache-Control: no-store</code>, <code>X-Content-Type-Options: nosniff</code>,
+<code>X-Frame-Options: DENY</code> and <code>Referrer-Policy: same-origin</code>.</li>
+</ul>
+<p>The demo uses <code>secure_cookies = false</code> because it runs on plain localhost. Set
+<code>secure_cookies = true</code> and use HTTPS outside local development.</p>
+<h2 id="what-this-does-not-do">What this does not do</h2>
+<ul>
+<li>It does not persist users, tokens or sessions across a restart.</li>
+<li>It does not ship a SQL store.</li>
+<li>It does not send email. Reset, confirmation, unlock and magic-link flows are
+not part of this preview. <code>confirmable = true</code> is rejected by <code>Auth::new</code>
+until confirmation delivery exists.</li>
+<li>Remember tokens are not rotated on resume yet. They are version-bound,
+expiring, and revoked by sign-out, password change and lockout.</li>
+<li>It does not implement TOTP or Google sign-in.</li>
+<li>It does not provide an app-route <code>CurrentUser</code> extractor yet. Use
+<code>current_user(&amp;auth, &amp;session)</code> for now.</li>
+<li>It does not migrate the iron module or the iron database.</li>
+<li>The adapter API is a preview and may change before the first release.</li>
+</ul>
+<h2 id="test-the-preview">Test the preview</h2>
+<pre><code class="language-bash">cargo test -p iron-auth-core
+cargo test -p iron-auth-axum
+cargo check -p auth-axum
+</code></pre>
+<p>The core tests cover registration, sign-in, session versioning, lockout, CSRF,
+remember-me and the HTTP state machine. The adapter tests cover the router,
+session bridge, form/JSON parsing and response mapping. Run
+<code>cargo run -p auth-axum</code> for the browser check.</p>
+<h2 id="next">Next</h2>
+<p>The next Phase 1 work is the iron wrapper and the external API fixture. SQLx
+stores and the remaining hosts stay in Phase 2 and Phase 3, as the map says.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/auth-crates"><span>Previous</span>Auth crates</a>
+<a class="doc-pager-next" href="/docs/auth-multi-framework"><span>Next</span>Multi-framework →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

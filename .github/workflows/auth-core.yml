@@ -18,12 +18,20 @@ jobs:
           workspaces: ". -> target"
       - name: Format
         run: cargo fmt --all -- --check
-      - name: Clippy the neutral core
-        run: cargo clippy -p iron-auth-core --all-targets -- -D warnings
+      - name: Clippy the neutral core and Axum adapter
+        run: cargo clippy -p iron-auth-core -p iron-auth-axum --all-targets -- -D warnings
       - name: Test the neutral core
         run: cargo test -p iron-auth-core
+      - name: Test the Axum adapter
+        run: cargo test -p iron-auth-axum
+      - name: Check the Axum demo
+        run: cargo check -p auth-axum
       - name: Test the iron auth surface
         run: "cargo test -p iron --features auth,oauth auth::"
+      - name: Test schema parity
+        run: cargo test -p iron --features auth --test auth_schema_parity
+      - name: Test timestamp parity
+        run: cargo test -p iron --test auth_timestamp_parity
       - uses: oven-sh/setup-bun@v2
       - name: Install site dependencies
         run: bun install

@@ -56,6 +56,10 @@
             <span>Auth crates</span>
             <small>The design</small>
           </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
           <a href="/docs/auth-multi-framework">
             <span>Multi-framework</span>
             <small>The map</small>
@@ -214,7 +218,7 @@ impl PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 2,183 — 997 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, the new <code>iron-auth-core</code> and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
+<li><strong>Tests:</strong> 2,212 — 1,026 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, <code>iron-auth-core</code>, <code>iron-auth-axum</code> and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -428,7 +432,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,183 (997 tests + 1,186 doc examples)
+cargo test  --workspace                       # 2,212 (1,026 tests + 1,186 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -2412,7 +2416,7 @@ cargo test -p iron-storage
 cargo test -p iron-pagination
 cargo test -p iron-policy
 </code></pre>
-<p>997 tests, plus 1,186 doc examples: 2,183 in the default gate. The tests include, among others:</p>
+<p>1,026 tests, plus 1,186 doc examples: 2,212 in the default gate. The tests include, among others:</p>
 <ul>
 <li><strong>568 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,

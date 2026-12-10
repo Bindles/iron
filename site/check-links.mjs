@@ -20,6 +20,7 @@ const extraStarts =
         "/docs/readme",
         "/docs/auth",
         "/docs/auth-crates",
+        "/docs/auth-axum",
         "/docs/auth-multi-framework",
         "/docs/auth-multi-framework-blog",
         "/docs/auth-build-log",

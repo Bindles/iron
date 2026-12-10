@@ -45,7 +45,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,183 — 997 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, the new `iron-auth-core` and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,212 — 1,026 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum` and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -226,7 +226,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,183 (997 tests + 1,186 doc examples)
+cargo test  --workspace                       # 2,212 (1,026 tests + 1,186 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -2220,7 +2220,7 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-997 tests, plus 1,186 doc examples: 2,183 in the default gate. The tests include, among others:
+1,026 tests, plus 1,186 doc examples: 2,212 in the default gate. The tests include, among others:
 
 - **568 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,

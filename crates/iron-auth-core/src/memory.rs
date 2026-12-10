@@ -12,6 +12,7 @@ use async_trait::async_trait;
 
 use crate::model::{AuthToken, AuthUser, Patch, TokenPurpose, Totp, UserPatch};
 use crate::store::{AuthStore, StoreError, StoreResult};
+use crate::time;
 
 /// A process-local auth store.
 #[derive(Debug, Default)]
@@ -71,7 +72,7 @@ impl AuthStore for MemoryStore {
         let mut inner = self.lock()?;
         validate_identity(&inner, &user, None)?;
         let id = next_id(&mut inner.next_user_id);
-        let mut user = user;
+        let mut user = touch_user(user);
         user.id = Some(id);
         inner.users.insert(id, user.clone());
         Ok(user)
@@ -84,7 +85,7 @@ impl AuthStore for MemoryStore {
             .get(&id)
             .cloned()
             .ok_or(StoreError::Conflict("user not found"))?;
-        let user = apply_patch(user, patch);
+        let user = touch_user(apply_patch(user, patch));
         validate_identity(&inner, &user, Some(id))?;
         inner.users.insert(id, user);
         Ok(())
@@ -97,7 +98,7 @@ impl AuthStore for MemoryStore {
             .get(&id)
             .cloned()
             .ok_or(StoreError::Conflict("user not found"))?;
-        let user = apply_patch(user, patch);
+        let user = touch_user(apply_patch(user, patch));
         validate_identity(&inner, &user, Some(id))?;
         inner.users.insert(id, user);
         for purpose in [
@@ -234,7 +235,7 @@ impl AuthStore for MemoryStore {
             .get(&id)
             .cloned()
             .ok_or(StoreError::Conflict("user not found"))?;
-        let user = apply_patch(user, patch);
+        let user = touch_user(apply_patch(user, patch));
         validate_identity(&inner, &user, Some(id))?;
 
         if let Some(token) = &remember {
@@ -263,7 +264,7 @@ impl AuthStore for MemoryStore {
             .get(&id)
             .cloned()
             .ok_or(StoreError::Conflict("user not found"))?;
-        let user = apply_patch(user, patch);
+        let user = touch_user(apply_patch(user, patch));
         validate_identity(&inner, &user, Some(id))?;
         inner.users.insert(id, user);
         remove_tokens(&mut inner, id, TokenPurpose::Remember);
@@ -277,7 +278,7 @@ impl AuthStore for MemoryStore {
             .get(&id)
             .cloned()
             .ok_or(StoreError::Conflict("user not found"))?;
-        let user = apply_patch(user, patch);
+        let user = touch_user(apply_patch(user, patch));
         validate_identity(&inner, &user, Some(id))?;
         inner.users.insert(id, user);
         remove_tokens(&mut inner, id, TokenPurpose::Remember);
@@ -288,6 +289,15 @@ impl AuthStore for MemoryStore {
 fn next_id(counter: &mut i64) -> i64 {
     *counter += 1;
     *counter
+}
+
+fn touch_user(mut user: AuthUser) -> AuthUser {
+    let now = time::now();
+    if user.created_at.is_empty() {
+        user.created_at = now.clone();
+    }
+    user.updated_at = now;
+    user
 }
 
 fn apply_patch(mut user: AuthUser, patch: UserPatch) -> AuthUser {

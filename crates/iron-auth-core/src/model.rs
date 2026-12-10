@@ -1,8 +1,9 @@
 //! Auth models shared by every store and adapter.
 //!
 //! The fields match the current `iron::auth` tables. Timestamps are strings
-//! because the existing schema stores them that way and the application owns
-//! the clock. The store never invents a timestamp.
+//! because the existing schema stores them that way. The canonical spelling is
+//! `YYYY-MM-DD HH:MM:SS` in UTC, the same as iron's `UtcTime::to_db`; the core
+//! also reads RFC 3339 and legacy Unix-second rows.
 
 use std::fmt;
 use std::str::FromStr;
@@ -191,9 +192,17 @@ impl AuthToken {
             purpose,
             digest,
             expires_at,
-            created_at: String::new(),
-            updated_at: String::new(),
+            created_at: crate::time::now(),
+            updated_at: crate::time::now(),
         }
+    }
+
+    /// Whether the token's stored expiry has passed.
+    pub fn expired(&self) -> bool {
+        let now = crate::time::now_unix();
+        crate::time::parse(&self.expires_at)
+            .map(|expires| expires <= now)
+            .unwrap_or(true)
     }
 }
 

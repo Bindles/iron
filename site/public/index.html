@@ -54,13 +54,14 @@
         </p>
         <div class="actions">
           <a class="btn" href="/docs/auth-demo">Try the auth demo</a>
+          <a class="btn btn-ghost" href="/docs/auth-axum">Axum preview</a>
           <a class="btn btn-ghost" href="/docs/auth-multi-framework">Multi-framework plan</a>
           <a class="btn btn-ghost" href="/docs/auth-ports">Rust vs Go</a>
         </div>
         <p class="hero-note">
-          2,183 tests and doc examples across iron, the extracted hotreload
-          crates, the CLI, demo app, the admin, the new auth core and prover.
-          On tokio and axum. No hidden magic.
+          2,212 tests and doc examples across iron, the extracted hotreload
+          crates, the CLI, demo app, the admin, the auth core and Axum adapter,
+          and prover. On tokio and axum. No hidden magic.
         </p>
       </div>
 
@@ -86,7 +87,7 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>2,183</strong><span>tests and doc examples</span></div>
+      <div><strong>2,212</strong><span>tests and doc examples</span></div>
       <div><strong>5</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
@@ -148,15 +149,15 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
       <p class="kicker">The next move — one auth layer</p>
       <div class="section-head">
         <h2>Five Rust hosts.<br>One auth contract.</h2>
-        <p>The auth layer is moving to a framework-neutral core: Axum, Actix-web, Poem, Rocket and iron. The host keeps its router, session and database. The core keeps the rules. The first slice is the store, session contract and schema parity; the core service and adapters are next.</p>
+        <p>The auth layer is moving to a framework-neutral core: Axum, Actix-web, Poem, Rocket and iron. The host keeps its router, session and database. The core keeps the rules. The core service and a runnable Axum preview are in the tree; SQLx, the other hosts and the iron wrapper are next.</p>
       </div>
 
       <div class="grid cards">
         <article class="card">
           <span class="num">Axum</span>
           <h3>The first adapter</h3>
-          <p>One merged router and a <code>tower-sessions</code> layer. The current router is already Axum, so this is the shortest move.</p>
-          <p class="tagline">Next · Phase 1</p>
+          <p>One merged router and a <code>tower-sessions</code> layer. Register, sign in, open the account page and sign out in the runnable preview.</p>
+          <p class="tagline">Preview · Phase 1</p>
         </article>
         <article class="card">
           <span class="num">Actix</span>
@@ -185,9 +186,11 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
       </div>
 
       <p class="hero-note">
-        Week 1: the core contracts, memory store and schema parity test are landed.
-        No adapter or SQL store is released yet; the core service is next.
-        <a href="/docs/auth-multi-framework">Read the 26-week map</a>
+        Phase 1 preview: the core service, Axum adapter and runnable
+        <code>auth-axum</code> demo are in the tree. SQLx, the other hosts and
+        the iron wrapper are next.
+        <a href="/docs/auth-axum">Run the Axum preview</a>
+        · <a href="/docs/auth-multi-framework">Read the 26-week map</a>
         · <a href="/docs/auth-multi-framework-blog">Read the kickoff story</a>
         · <a href="/docs/auth-build-log">Follow the build log</a>
       </p>

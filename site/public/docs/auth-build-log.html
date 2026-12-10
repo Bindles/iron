@@ -56,6 +56,10 @@
             <span>Auth crates</span>
             <small>The design</small>
           </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
           <a href="/docs/auth-multi-framework">
             <span>Multi-framework</span>
             <small>The map</small>
@@ -138,6 +142,7 @@
             <ol>
               <li><a href="#rules">Rules</a></li>
               <li><a href="#day-1--december-10-2026">Day 1 — December 10, 2026</a></li>
+              <li><a href="#day-2--december-10-2026">Day 2 — December 10, 2026</a></li>
             </ol>
           </details>
       </aside>
@@ -218,6 +223,78 @@ a window where an old reset link still works.</li>
 <code>MemoryStore</code> + <code>MemorySession</code>.</li>
 <li>Then the Axum adapter and the external API fixture.</li>
 <li>Push this green commit and keep the build log current.</li>
+</ul>
+<h2 id="day-2--december-10-2026">Day 2 — December 10, 2026</h2>
+<p><strong>Status:</strong> Week 1. The first vertical slice of Phase 1: core service, Axum
+adapter and a runnable demo.</p>
+<p><strong>Changed</strong></p>
+<ul>
+<li>Added the neutral <code>Auth</code> service: registration, Argon2id hashing, sign-in,
+sign-out, current-user reads, remember-me resume, session versioning,
+lockout, throttling, absolute timeout and the shared HTTP state machine.</li>
+<li>Added neutral <code>AuthConfig</code>, <code>TotpConfig</code>, <code>CookieConfig</code> and <code>AuthError</code>.</li>
+<li>Added the shared HTML pages for sign-in, registration, account and errors.</li>
+<li>Added <code>iron-auth-axum</code>: the router, <code>tower-sessions</code> bridge, persistent CSRF,
+form/JSON parsing, the 64 KiB body cap, remember-cookie handling and response
+mapping. <code>current_user(&amp;Auth, &amp;Session)</code> is the application-route helper.</li>
+<li>Added <code>examples/auth-axum</code>, a memory-store demo on <code>127.0.0.1:3000</code> with a
+dashboard and the six preview routes.</li>
+<li>Made the core <code>Session</code> trait <code>Send + Sync</code>; the Axum handler future needs it.</li>
+<li>Fixed the two issues the external flow tests exposed: JSON sign-in now sets
+the remember cookie, and JSON error/status replies now carry the security
+headers. <code>GET /session</code> now always returns JSON, including for browsers.</li>
+<li>Bounded the in-memory throttle map so random-email floods cannot grow it
+without limit.</li>
+<li>Moved auth timestamps to the canonical <code>YYYY-MM-DD HH:MM:SS</code> UTC format that
+iron writes, with an RFC 3339/Unix parser and a <code>auth_timestamp_parity</code> test.
+Registration now sets <code>created_at</code> and <code>updated_at</code>; the memory store stamps
+rows on insert and update.</li>
+<li>Bound remember tokens to the session version, so a version bump stops a
+remembered browser from resuming. <code>current_user</code> is now read-only on the Axum
+side; it no longer creates a session just to read one.</li>
+<li>Rejected <code>confirmable = true</code> until confirmation delivery exists, instead of
+creating an account that cannot sign in.</li>
+<li>Added the timeout and wrong-CSRF flow tests, and adapter JSON-registration
+coverage.</li>
+<li>Added <code>AUTH_AXUM.md</code>, the Axum docs page, the landing-page preview note, and
+updated the core/Axum/iron design and the multi-framework map.</li>
+</ul>
+<p><strong>Checks</strong></p>
+<ul>
+<li><code>cargo test -p iron-auth-core</code> — 38 unit tests and 9 external flow tests
+passed, 0 failed.</li>
+<li><code>cargo test -p iron-auth-axum</code> — 7 passed, 0 failed.</li>
+<li><code>cargo test -p iron --test auth_timestamp_parity</code> — 1 passed, 0 failed.</li>
+<li><code>cargo check -p auth-axum</code> — pass.</li>
+<li><code>cargo clippy -p iron-auth-core -p iron-auth-axum --all-targets -- -D warnings</code>
+— clean.</li>
+<li><code>cargo fmt --all -- --check</code> — clean.</li>
+<li><code>cargo test -p iron --features auth,oauth auth::</code> — 45 passed, 0 failed.</li>
+<li><code>cargo test -p iron --features auth --test auth_schema_parity</code> — 1 passed.</li>
+<li><code>bun run docs</code> and <code>bun run check:docs</code> — current.</li>
+<li>The demo ran at <code>http://127.0.0.1:3000</code>. I created an account, signed in,
+opened the account page and signed out in the local browser. The dashboard
+showed <code>ada@example.com</code> and <code>Sign-ins: 1</code>.</li>
+<li>Full <code>cargo test --workspace</code> was not run. The package suites above are the
+evidence; the README total remains package arithmetic.</li>
+<li>Not checked: Actix-web, Poem and Rocket adapters, SQLx stores, the iron
+compatibility wrapper, or any deployment.</li>
+</ul>
+<p><strong>Decisions</strong></p>
+<ul>
+<li>Phase 1 ships the vertical before the breadth: one core, one host, one demo,
+one set of tests. SQLx and the other hosts stay in their planned phases.</li>
+<li>The session trait is <code>Send + Sync</code> because Axum&#39;s handler future is <code>Send</code>.</li>
+<li>The core never knows about <code>tower-sessions</code>; the adapter owns the bridge.</li>
+<li>Remember-token rotation is a follow-up. This preview sets, expires, revokes
+and version-binds the token, but does not rotate it on resume.</li>
+</ul>
+<p><strong>Next</strong></p>
+<ul>
+<li>Add the iron compatibility wrapper over <code>IronStore</code> and run the 45 tests
+through it.</li>
+<li>Add the HTTP parity fixture for the Axum and iron routers.</li>
+<li>Then Phase 2: SQLx stores, SeaORM and the remaining hosts.</li>
 </ul>
 <hr>
 <!--
