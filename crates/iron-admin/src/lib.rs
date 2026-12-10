@@ -46,14 +46,22 @@
 //! resolution and the HTML render functions only, so another adapter can use
 //! them.
 
+/// The Iron adapter: [`AdminController`] and its actions.
+#[cfg(feature = "iron")]
+pub mod controller;
 pub mod field;
 mod fields;
 mod html;
 mod render;
 mod resource;
 
+#[cfg(feature = "iron")]
+pub use controller::AdminController;
 pub use field::{Field, ResolvedField, Widget};
 pub use fields::resolve_fields;
 pub use html::CSS;
 pub use render::{render_form, render_index, render_show, FormAction, Page, RenderContext};
 pub use resource::AdminResource;
+
+#[cfg(all(test, feature = "iron"))]
+mod tests;
