@@ -353,7 +353,7 @@ not-promised list and the full falsifiers, are in
 </tbody></table></div>
 <p>The full ledger has ten promises, each with its cost and falsifier, and a
 separate list of what is <strong>not</strong> promised: production readiness, MVCC, durable
-file writes, streaming uploads, a security audit, 1.0 and performance. See
+file writes, a security audit, 1.0 and performance. See
 <a href="/docs/doctrine#the-promise-ledger">the promise ledger</a> and
 <a href="/docs/doctrine#what-is-not-promised">what is not promised</a>.</p>
 <hr>
@@ -1138,6 +1138,30 @@ set the matching content type, and an error gets the negotiated error body.</p>
 action-shaped helper. A buffered <code>Response</code> keeps its <code>body: Vec&lt;u8&gt;</code> and its
 old equality; a clone of a streamed response shares the one stream, which can
 only be consumed once. Buffered and streamed responses are not equal.</p>
+<p>A request body is buffered by default. A route registered inside
+<code>stream_bodies</code> does not read it; the action takes a <code>RequestBodyStream</code> and
+pulls chunks with <code>next_chunk().await</code>:</p>
+<pre><code class="language-rust">app.routes().stream_bodies(|routes| {
+    routes.post::&lt;UploadsController&gt;(&quot;/uploads&quot;, &quot;create&quot;);
+});
+
+// in the action
+let mut body = self
+    .ctx
+    .take_body_stream()
+    .ok_or_else(|| Error::bad_request(&quot;this route buffers its body&quot;))?;
+while let Some(chunk) = body.next_chunk().await {
+    let bytes = chunk?;
+    // write, hash or forward `bytes`
+}
+</code></pre>
+<p>The route&#39;s body cap is enforced as chunks arrive: the chunk that would cross
+it becomes a 413. Query and path params still parse, but a form, JSON or
+multipart body is not parsed into <code>Params</code>; read those from the stream if the
+action needs them. For a state-changing streaming route, send the CSRF token
+in the <code>X-CSRF-Token</code> header, because the form field is not read. The
+hot-reload envelope still carries a complete body, so true streaming is for
+the normal server path.</p>
 <h3 id="live-updates-api-errors-and-cors">Live updates, API errors and CORS</h3>
 <p>Three opt-in pieces cover the modern browser and API edges. They add no
 dependency and are off until an action or the application uses them.</p>
@@ -2828,9 +2852,12 @@ cache rechecks the canonical path, modification time and length at most every
 can serve the old inside bytes, never a file from outside the public root; a
 candidate replaced by an outside symlink is refused at the next refresh.</p>
 <p>Header names and values now move between axum and iron as validated HTTP
-types, so a request no longer allocates a <code>String</code> per header. The request edge
-measured 752.6–790.3 ns in this period; it was 670–720 ns when the host was
-faster, so treat that as host movement, not a claim about the header change.</p>
+types, so a request no longer allocates a <code>String</code> per header or copies the
+map entry by entry. The request edge measured 1.08–1.23 µs in three runs at
+the end of this pass; the earlier commit measured 752.6–790.3 ns when the host
+was faster, so treat the difference as host movement, not a claim about the
+header change. The move removes per-header allocations and a per-entry copy;
+it has no measured latency win on this host.</p>
 <p>The in-memory SQLite adapter no longer sends each statement through the
 blocking pool, and it skips <code>PRAGMA schema_version</code> because no other connection
 can change a private memory database. The parsed table schema is shared through
@@ -2921,8 +2948,8 @@ strong ETag in a bounded process cache.</li>
 </tr>
 <tr>
 <td>Schema reads and the second <code>SELECT</code></td>
-<td>The adapter reads its schema per row operation</td>
-<td>Cache schemas and prepared statements (done); return the row from <code>RETURNING</code> (done)</td>
+<td>The adapter caches its schema per connection; an update decodes <code>RETURNING</code> in one statement (done)</td>
+<td>A <code>schema_version</code> check remains for a file database</td>
 <td>Invalidation and a higher SQLite minimum (met)</td>
 </tr>
 <tr>
@@ -2934,16 +2961,16 @@ strong ETag in a bounded process cache.</li>
 <tr>
 <td>Eager body and params</td>
 <td>One request object and one action-error edge</td>
-<td>Stream the body; parse parameters lazily</td>
+<td>Stream the body on opt-in routes (done); parse parameters lazily</td>
 <td>A changed action contract and error timing</td>
 </tr>
 </tbody></table></div>
 <p><strong>Where the model predicts an advantage:</strong> no interpreter, no runtime method
 lookup, a route table built once, and templates parsed once in production.
-<strong>Where it predicts a disadvantage:</strong> whole-body buffering, eager parameter
-parsing, a session lookup, one boxed future per action, a filesystem probe per
-template render, schema reads per SQLite row operation, snapshot transactions,
-and whole-file static reads.</p>
+<strong>Where it predicts a disadvantage:</strong> whole-body buffering by default (streaming
+is opt-in), eager parameter parsing, a session lookup, one boxed future per
+action, a filesystem probe per template render, schema reads per SQLite row
+operation, snapshot transactions, and whole-file static reads.</p>
 <p>The long version, including the request equation, the layer-by-layer analysis
 and the seven benchmark cards that would falsify it, is <a href="/docs/doctrine#the-performance-model">the performance
 model</a>.</p>

@@ -130,6 +130,18 @@ return <code>&amp;mut Application</code>, so the common routes read as one chain
 </code></pre>
 <p>The full router DSL remains on <code>app.routes()</code>.</p>
 <p><strong>Action:</strong> none; <code>app.routes().resources::&lt;C&gt;(&quot;posts&quot;)</code> still compiles.</p>
+<h3 id="streaming-request-bodies--additive-for-router-users">Streaming request bodies — additive for router users</h3>
+<p><code>Router::stream_bodies</code> registers the routes in its block with an unread
+request body. The action takes <code>ctx.take_body_stream()</code> and reads
+<code>RequestBodyStream</code> chunks with <code>next_chunk().await</code>; the route&#39;s cap (from
+<code>limits</code> or the application) is enforced per chunk. Query and path params still
+parse. A form, JSON or multipart body does not reach <code>Params</code>, and a POST
+should carry <code>X-CSRF-Token</code> when CSRF is on. Routes outside the block keep
+buffering and their params are unchanged.</p>
+<p><strong>Breaking for hand-built routes:</strong> <code>Route</code> gained a public
+<code>stream_request_body</code> field. A <code>Route { ... }</code> literal must set it (usually
+<code>false</code>); routes built through <code>Router</code> are unaffected.</p>
+<p><strong>Action:</strong> router users need none; a hand-built <code>Route</code> literal adds the field.</p>
 <h3 id="ironcontroller--additive"><code>#[iron::controller]</code> — additive</h3>
 <p>Put the attribute on a controller&#39;s inherent <code>impl</code> and it writes the
 <code>Controller</code> trait implementation, including the async-trait wrapper:</p>

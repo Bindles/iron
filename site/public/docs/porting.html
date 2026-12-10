@@ -895,7 +895,7 @@ original locales.</p>
 <h3 id="stage-4--the-request-edge">Stage 4 — the request edge</h3>
 <ul>
 <li>Multiple byte ranges, and <code>If-Range</code>.</li>
-<li>Streaming uploads, so a large body is bounded without being buffered.</li>
+<li>Streaming uploads for routes registered with <code>stream_bodies</code>, so a large body is bounded without being buffered.</li>
 <li>A per-route deadline and body cap, not only the application-wide ones.</li>
 <li><code>HEAD</code> derived from every route, not only from the static handler.</li>
 </ul>

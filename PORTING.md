@@ -740,7 +740,7 @@ original locales.
 ### Stage 4 — the request edge
 
 - Multiple byte ranges, and `If-Range`.
-- Streaming uploads, so a large body is bounded without being buffered.
+- Streaming uploads for routes registered with `stream_bodies`, so a large body is bounded without being buffered.
 - A per-route deadline and body cap, not only the application-wide ones.
 - `HEAD` derived from every route, not only from the static handler.
 

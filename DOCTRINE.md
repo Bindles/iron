@@ -589,10 +589,11 @@ The hierarchy is not a scorecard. It is a set of questions, in order:
 - **Explicitness vs performance.** Reading the whole body and parsing every
   parameter is explicit: the action receives one request object and one params
   map, and action errors happen at one dispatch edge (request errors at
-  entry). Streaming would be theoretically faster
-  for a large upload, but it changes when errors happen and what the action can
-  see. Explicitness wins until a benchmark and a streaming API exist; the
-  performance cost is named in [The performance model](#the-performance-model).
+  entry). Streaming a large upload is faster because it does not hold the body,
+  but it changes when errors happen and what the action can see. `stream_bodies`
+  is the explicit opt-in; buffered routes keep the one-request/one-params shape.
+  The performance cost is named in
+  [The performance model](#the-performance-model).
 - **One obvious way vs porting the shape.** A second template engine would
   make helper blocks easier to port. It loses: one template engine with one
   capture owner is the promise, and `form_with` is a builder on that engine,
@@ -658,7 +659,7 @@ sentence in the README that implies it exists.
 | **Durable file writes across power loss** | The file adapter writes a temporary file and renames it, but does not `fsync` the file or the directory. | `fsync`, a directory sync, and a crash test. |
 | **SQLite WAL mode and busy timeout** | The adapter requests both but ignores the results; if SQLite refuses either, the database continues with its default journal mode or timeout. | Return both errors, or prove the settings with tests. |
 | **Multi-process access to the file adapter** | The write lock is in memory; two processes do not coordinate. | An OS file lock and a concurrency test. |
-| **Streaming uploads** | The request body is fully buffered with an 8 MiB limit. | A streaming body type and a changed action contract. |
+| **Streaming for every route** | Buffered bodies are the default and keep the 8 MiB cap. A route registered inside `stream_bodies` reads a `RequestBodyStream`; the action contract changes. | Making streaming the default, or applying it to form/JSON/multipart routes without a parse. |
 | **Row-level isolation / MVCC** | Transactions are snapshots. | A real transactional adapter contract; that is an adapter project. |
 | **Referential integrity and uniqueness at the database level** | Uniqueness and foreign keys are application-level; column types and lengths are enforced. | Database constraints in the adapter contract, with migration support. |
 | **Encrypted or signed session payloads** | The server-side store holds data; the cookie is an opaque random ID. The ID is a bearer token. | Encryption at rest, a key-management story and a threat model. |
@@ -795,15 +796,15 @@ map of where the work goes:
 | Term | What happens in this implementation | Grows with | Theoretical opportunity |
 |---|---|---|---|
 | `T_route` | axum matches the method and path; the route's `Endpoint` is cloned; path parameters are extracted. | Number of routes (match), length of controller/action strings (clone), number of path parameters. | Store an `Arc<Route>` or `Arc<str>` in the endpoint; the clone becomes a refcount bump. O(1) with a constant factor; no asymptotic change. |
-| `T_build` | The full body is read into a `Vec`, headers are copied, the path is normalised, the query string is copied. | Request body size and header count. | Stream the body, or skip it for methods whose action cannot read it. O(body) → O(buffer), but changes the action contract and error timing. |
+| `T_build` | A buffered route reads the full body into a `Vec`; a streaming route leaves it unread. Validated headers move in, the path is normalised, the query string is copied, path parameters are sorted (an empty map skips the sort). | Request body size (buffered route), header count. | Streaming (done, opt-in); lazy params remain. O(body) → O(buffer), but changes the action contract and error timing. |
 | `T_params` | Query, form and JSON parameters are parsed eagerly into a `BTreeMap`; path parameters are inserted over them. | Parameter bytes, number of parameters, nesting depth. | Lazy parsing, or a borrowed param view. O(bytes) → O(accessed), but errors move from one edge to the action and the API changes. |
-| `T_session` | The cookie is read; the session entry is locked; its data and pending flash are cloned into the request. At commit, a changed session writes its data and flash back; a clean one only refreshes `last_seen`. | Session data size, number of concurrent requests, lock contention. | Copy-on-write session data, sharded locks, or in-place mutation with a well-defined commit. O(session) → O(changes); more complexity and a concurrency contract. |
+| `T_session` | The cookie is read; one of 16 shards is locked; the data map is shared through an `Arc` and copied only when the session changes. At commit, a changed session replaces the map; a clean one only refreshes `last_seen`. | Session data size (on a write), number of concurrent requests, shard contention. | In-place mutation with a well-defined commit remains. COW and sharding are done; O(session) → O(1) on a clean request. |
 | `T_dispatch` | One boxed future is created through `async_trait`; the handler is called through `Arc<dyn Fn>`; CSRF is checked; filters are collected and matched by name. | Number of filters, number of parameters in CSRF lookup. | Static dispatch would remove the box and the indirect call, but the route table is type-erased; monomorphising every route would grow compile time and binary size. |
 | `T_action` | The application's code, including database and template work. | The application. | Not the framework's to optimise, except through `T_db` and `T_render`. |
 | `T_render` | An eager engine serves a requested name from an alias cache and a resolved file from the parsed-template cache; development resolves and re-reads every render. Rendering walks the nodes, clones the assigns map per loop and per partial scope, and appends to a `String`. | Template size, loop iterations, assigns size, output size, filesystem probes. | Cache the resolution; reuse a loop scope instead of cloning; preallocate the output. The first two are O(candidates) and O(assigns × iterations), not micro-optimisations. |
-| `T_db` | SQLite prepares a statement, reads the cached schema, executes, and decodes rows; an update runs the `UPDATE` then a second `SELECT` to return the row. | Rows, columns, schema size, statement preparation. | Cache the schema, fixed SQL and prepared statements (done); use `RETURNING` to avoid the second read on update; compute aggregates in SQL. O(rows) → O(1) for aggregates; O(schema) → O(1) with a cache. |
+| `T_db` | SQLite prepares a statement, reads the cached schema, executes, and decodes rows; an update runs `UPDATE ... RETURNING` and decodes the returned row in one statement. | Rows, columns, schema size, statement preparation. | Cache the schema, fixed SQL and prepared statements (done); `RETURNING` is done; compute aggregates in SQL. O(rows) → O(1) for aggregates; O(schema) → O(1) with a cache. |
 | `T_response` | Headers and body are built; the session is committed; the response is converted. | Output size, session size. | Avoid copying the body where the types allow; stream the body. Changes the response API. |
-| `T_log` | The request is logged with formatted strings; the test logger is disabled. | Log level, request metadata. | Check the level before formatting. Small, and only if measured. |
+| `T_log` | A request formats its lines into one buffer and makes one write; production keeps one terse `Completed` line, plus an error line on a 5xx. | Log volume, request metadata. | The level check and buffer are done; the remaining cost is formatting. Small, and only if measured. |
 
 ### Fixed and variable costs
 
@@ -847,11 +848,13 @@ for them unless a benchmark shows it.
 
 #### Request body and parameters
 
-**What happens.** `server::to_request` reads the whole body into a `Vec` and
-refuses bodies over 8 MiB. It copies the headers, normalises the path, copies
-the query string, and sorts the path parameters. `Params::from_request`
-parses the query and the body eagerly, so every parameter is parsed even when
-the action reads one.
+**What happens.** A buffered route reads the whole body into a `Vec` and
+refuses bodies over 8 MiB; it moves the validated headers, normalises the path,
+copies the query string, and sorts the path parameters (an empty map skips the
+sort). `Params::from_request` parses the query and the body eagerly, so every
+parameter is parsed even when the action reads one. A route registered inside
+`stream_bodies` leaves the body unread; the action reads it from
+`RequestBodyStream` in chunks.
 
 **What is implemented.** Percent and `+` decoding now happens in one pass into
 a byte buffer, nested keys borrow their slices instead of building a
@@ -859,10 +862,15 @@ a byte buffer, nested keys borrow their slices instead of building a
 its keys and values instead of cloning them. The request format is read from
 the axum headers once, without building a probe request.
 
-**Theoretical improvement.** For an action that does not read the body, skip
-the body or expose a streaming body. For parameters, parse lazily on access.
-The first removes O(body) work and memory from a GET; the second removes
-O(all parameters) work from every request.
+**Streaming is opt-in.** A route registered inside `stream_bodies` leaves the
+body unread and the action reads a `RequestBodyStream`; the route cap is
+enforced per chunk, and an over-cap chunk becomes a 413. Buffered routes still
+assemble the body and parse it eagerly.
+
+**Theoretical improvement.** For a buffered route, parse parameters lazily on
+access. `stream_bodies` already removes O(body) work and memory for the actions
+that opt in; it is not the default because it changes the action contract,
+error timing and CSRF form handling.
 
 **Cost and risk.** Streaming changes what an action can do, when a parse error
 is reported, and how a middleware sees the request. Lazy parsing moves a
@@ -875,22 +883,20 @@ optimise.
 
 #### Session
 
-**What happens.** `SessionStore::load` reads the cookie, locks the store,
-clones the stored data and pending flash into a `Session`. `commit` locks the
-store again; a session this request changed writes its data and pending flash
-into an `Entry`, while a clean one only refreshes `last_seen`. The store is a
-`HashMap` under a `Mutex`; the commit performs opportunistic garbage collection
-only when the map exceeds 10,000 entries.
+**What happens.** `SessionStore::load` reads the cookie, locks one of 16
+shards, and shares the stored data map through an `Arc`; a write copies the
+map once (copy-on-write) and takes the pending flash into the `Session`.
+`commit` locks the shard again; a changed session replaces the map, while a
+clean one only refreshes `last_seen`. The commit performs opportunistic
+garbage collection only when the map exceeds 10,000 entries.
 
-**Theoretical improvement.** Copy-on-write session data, a sharded map, or
-in-place mutation with a commit barrier. The first two reduce lock contention
-and the session-sized clone; the third removes the clone at the cost of a more
-complicated concurrency contract.
+**Theoretical improvement.** In-place mutation with a commit barrier would
+remove the copy-on-write clone; the shards and COW are implemented.
 
 **Cost and risk.** A session is mutable state shared by concurrent requests
 from the same client. In-place mutation needs a defined conflict rule; the
-current clone makes a last-commit-wins rule implicit. A sharded map changes
-the GC's view and the iteration order.
+current copy-on-write map makes a last-commit-wins rule implicit. A sharded
+map changes the GC's view of the total and the iteration order.
 
 **Falsifier.** A session benchmark with realistic payloads shows the clone is
 small relative to the action; then the complexity is not justified.
@@ -942,8 +948,8 @@ cache is not the first place to optimise.
 now keeps a table-schema memo and uses a bounded prepared-statement cache.
 `insert`, `find`, `select` and `update` read the schema from the memo instead
 of running `table_exists` plus `PRAGMA table_info` for every operation. An
-`update` still runs the `UPDATE`, then calls `find_sync` for the returned row,
-which is a second `SELECT`. File-backed work runs on tokio's blocking pool; an
+`update` runs the `UPDATE` with `RETURNING` and decodes the returned row in
+one statement. File-backed work runs on tokio's blocking pool; an
 in-memory database runs its short statements inline, because the scheduling
 cost of another thread is larger than the statement.
 
@@ -1125,23 +1131,21 @@ These are theoretical, not measured:
 These are also theoretical, and they are the reason the project does not say
 "fast":
 
-- **Whole-body buffering.** A request body is read before the action, so a
-  large upload costs memory and time up front. A streaming framework can start
-  the action earlier.
+- **Whole-body buffering by default.** A buffered request body is read before
+  the action, so a large upload costs memory and time up front. A route can opt
+  into `stream_bodies` to start the action earlier; the default still buffers.
 - **Eager parameter parsing.** Every parameter is parsed, even if the action
   reads one. A lazy framework can defer the work.
-- **A session clone.** The session data is cloned into the request and back
-  into the store. A framework that mutates a request-local session and writes
-  only changes can do less work.
+- **A session copy-on-write.** A request locks a shard and a changed session
+  copies its data map. A framework that mutates in place does less work.
 - **A boxed future and dynamic dispatch.** The route table is type-erased; each
   request pays for one boxed future and one indirect call.
 - **A filesystem probe per template render.** The eager cache still resolves
   the template name by probing the filesystem. A framework with a precomputed
   map does not.
-- **Schema reads per SQLite operation.** The adapter reads the schema on each
-  operation; a cached-schema adapter does not.
-- **A second `SELECT` after an update.** The update path reads the row again;
-  a `RETURNING` adapter does not.
+- **A schema-version check on file databases.** The schema memo removes
+  `PRAGMA table_info`; a file database still reads `PRAGMA schema_version`
+  before a hit so out-of-process DDL is seen.
 - **Snapshot transactions.** A transaction copies the whole database; a native
   transaction does not.
 - **Whole-file static reads and hashes.** A large static file is read and

@@ -1161,17 +1161,31 @@ async fn handle_request_inner(
     let (controller, action) = (route.controller.clone(), route.action.clone());
     let body_limit = route.max_body_bytes.unwrap_or(state.config.max_body_bytes);
 
-    let request = match server::to_request_with_limit(request, &path_params, body_limit).await {
-        Ok(request) => request,
-        Err(error) => {
-            // A body that never became a request is still one completed
-            // exchange; there is no `Started` line because no route ran.
-            log.completed(method, path, error.status(), started.elapsed());
-            return server::to_response(server::error_response(
-                &error,
-                format,
-                state.config.show_exceptions,
-            ));
+    let (request, body_stream) = if route.stream_request_body {
+        match server::to_request_streaming(request, &path_params, body_limit) {
+            Ok((request, body_stream)) => (request, Some(body_stream)),
+            Err(error) => {
+                log.completed(method, path, error.status(), started.elapsed());
+                return server::to_response(server::error_response(
+                    &error,
+                    format,
+                    state.config.show_exceptions,
+                ));
+            }
+        }
+    } else {
+        match server::to_request_with_limit(request, &path_params, body_limit).await {
+            Ok(request) => (request, None),
+            Err(error) => {
+                // A body that never became a request is still one completed
+                // exchange; there is no `Started` line because no route ran.
+                log.completed(method, path, error.status(), started.elapsed());
+                return server::to_response(server::error_response(
+                    &error,
+                    format,
+                    state.config.show_exceptions,
+                ));
+            }
         }
     };
 
@@ -1259,6 +1273,9 @@ async fn handle_request_inner(
         Action::new(controller, action),
     );
     context.attach_request_log(log.handle());
+    if let Some(body_stream) = body_stream {
+        context.attach_body_stream(body_stream);
+    }
     if let Some(form) = multipart {
         context.attach_multipart(form);
     }
@@ -1506,6 +1523,68 @@ mod tests {
         }
     }
 
+    struct Streamed {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Streamed {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            if !self.ctx.request.body.is_empty() {
+                return Err(Error::internal("a streaming route buffered its body"));
+            }
+            let Some(mut body) = self.ctx.take_body_stream() else {
+                return Err(Error::internal("the route did not stream its body"));
+            };
+            let mut total = 0;
+            while let Some(chunk) = body.next_chunk().await {
+                total += chunk?.len();
+            }
+            Ok(Response::text(format!(
+                "{}:{total}",
+                self.ctx.string("name")
+            )))
+        }
+    }
+
+    struct UploadPost {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for UploadPost {
+        crate::controller_context!();
+
+        async fn create(&mut self) -> Result<Response> {
+            if !self.ctx.request.body.is_empty() {
+                return Err(Error::internal("a streaming route buffered its body"));
+            }
+            let Some(mut body) = self.ctx.take_body_stream() else {
+                return Err(Error::internal("the route did not stream its body"));
+            };
+            let mut total = 0;
+            while let Some(chunk) = body.next_chunk().await {
+                total += chunk?.len();
+            }
+            Ok(Response::text(total.to_string()))
+        }
+    }
+
+    struct TokenPage {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for TokenPage {
+        crate::controller_context!();
+
+        async fn index(&mut self) -> Result<Response> {
+            Ok(Response::text(self.ctx.csrf_token().to_string()))
+        }
+    }
+
     fn views_fixture() -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("iron-app-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(root.join("layouts")).unwrap();
@@ -1639,6 +1718,105 @@ mod tests {
         assert_eq!(response.status, Status::OK);
         assert_eq!(response.body_string(), "onetwo");
         assert_eq!(response.content_type(), Some("text/plain; charset=utf-8"));
+    }
+
+    #[tokio::test]
+    async fn a_streaming_route_reads_the_body_without_parsing_it_into_params() {
+        let mut app = app();
+        app.routes().stream_bodies(|routes| {
+            routes.get::<Streamed>("/upload", "show");
+        });
+
+        // GET avoids CSRF; the form body must not become a param. Only the
+        // query string is parsed, and the action reads all nine body bytes.
+        let response = app
+            .call(Request::get("/upload?name=query").form("name=body"))
+            .await;
+        assert_eq!(response.status, Status::OK);
+        assert_eq!(response.body_string(), "query:9");
+    }
+
+    #[tokio::test]
+    async fn a_streaming_route_enforces_its_cap_as_chunks_arrive() {
+        let mut app = app();
+        app.routes()
+            .limits(std::time::Duration::from_secs(5), 5, |routes| {
+                routes.stream_bodies(|routes| {
+                    routes.get::<Streamed>("/upload", "show");
+                });
+            });
+
+        let response = app.call(Request::get("/upload").body(vec![b'x'; 6])).await;
+        assert_eq!(response.status.code(), 413);
+    }
+
+    #[tokio::test]
+    async fn a_streaming_post_accepts_the_csrf_header_and_refuses_a_missing_token() {
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .with_views(views_fixture());
+        let mut app = Application::with_config(config).unwrap();
+        app.routes().get::<TokenPage>("/token", "index");
+        app.routes().stream_bodies(|routes| {
+            routes.post::<UploadPost>("/upload", "create");
+        });
+
+        let page = app.call(Request::get("/token")).await;
+        let token = page.body_string();
+        let cookie = page.cookie("_iron_test_session").expect("session cookie");
+        let accepted = app
+            .call(
+                Request::post("/upload")
+                    .header("cookie", format!("_iron_test_session={cookie}"))
+                    .header("x-csrf-token", &token)
+                    .body(vec![1; 7]),
+            )
+            .await;
+        assert_eq!(accepted.status, Status::OK);
+        assert_eq!(accepted.body_string(), "7");
+
+        let refused = app
+            .call(
+                Request::post("/upload")
+                    .header("cookie", format!("_iron_test_session={cookie}"))
+                    .body(vec![1; 7]),
+            )
+            .await;
+        assert_eq!(refused.status, Status::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn a_streaming_upload_crosses_a_real_socket() {
+        let mut app = app();
+        app.routes().stream_bodies(|routes| {
+            routes.post::<UploadPost>("/upload", "create");
+        });
+
+        let (status, _headers, body) = over_a_socket(
+            &app,
+            "POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 7\r\nConnection: close\r\n\r\n1234567",
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(body, b"7");
+    }
+
+    #[tokio::test]
+    async fn a_streaming_upload_cap_is_a_413_over_a_socket() {
+        let mut app = app();
+        app.routes()
+            .limits(std::time::Duration::from_secs(5), 5, |routes| {
+                routes.stream_bodies(|routes| {
+                    routes.post::<UploadPost>("/upload", "create");
+                });
+            });
+
+        let (status, _headers, _body) = over_a_socket(
+            &app,
+            "POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 6\r\nConnection: close\r\n\r\n123456",
+        )
+        .await;
+        assert_eq!(status, 413);
     }
 
     #[tokio::test]

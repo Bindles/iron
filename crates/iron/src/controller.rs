@@ -281,6 +281,9 @@ impl Action {
 pub struct Context {
     /// The inbound request, including its headers and body.
     pub request: Request,
+    /// The unread body, when the route streams it. A buffered route has
+    /// already read the body into `request.body` and leaves this `None`.
+    body_stream: Option<crate::http::RequestBodyStream>,
     /// The parsed parameters, including the captured path segments.
     pub params: Params,
     /// The session loaded for this request.
@@ -340,6 +343,7 @@ impl Context {
         let format = Format::detect(&request);
         Context {
             request,
+            body_stream: None,
             params,
             session,
             target,
@@ -427,6 +431,37 @@ impl Context {
     /// ```
     pub fn routes(&self) -> &RouteTable {
         &self.routes
+    }
+
+    /// Take the unread request body, when the route streams it.
+    ///
+    /// A route registered with
+    /// [`Router::stream_bodies`](crate::router::Router::stream_bodies) does
+    /// not buffer its body. The action calls this once and reads
+    /// [`RequestBodyStream::next_chunk`](crate::http::RequestBodyStream::next_chunk); the
+    /// route's byte cap is enforced as chunks arrive. A buffered route has
+    /// already read the body into `request.body`, so this returns `None`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::prelude::*;
+    /// # async fn read(context: &mut Context) -> iron::Result<()> {
+    /// let Some(mut body) = context.take_body_stream() else {
+    ///     return Err(Error::bad_request("this route buffers its body"));
+    /// };
+    /// while let Some(chunk) = body.next_chunk().await {
+    ///     let _chunk = chunk?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn take_body_stream(&mut self) -> Option<crate::http::RequestBodyStream> {
+        self.body_stream.take()
+    }
+
+    pub(crate) fn attach_body_stream(&mut self, body: crate::http::RequestBodyStream) {
+        self.body_stream = Some(body);
     }
 
     // ----- params ---------------------------------------------------------

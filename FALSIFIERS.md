@@ -213,7 +213,7 @@ The ledger's boundary list, checked against the tree:
 | **Durable file writes across power loss** | Yes. The ORM file adapter renames but does not `fsync`; the new jobs `FileAdapter` has the same boundary and says so. |
 | **SQLite WAL mode and busy timeout** | Yes. The adapter requests both and ignores the results. |
 | **Multi-process access to the file adapter** | Yes for the ORM file adapter (in-memory lock). The jobs `FileAdapter` is also documented single-host; the cable `FileBus` is multi-process but single-host and at-least-once. |
-| **Streaming uploads** | Yes. Stage 4 reads the body in chunks so the cap is checked before buffering beyond it, but the body is still assembled in memory; there is no disk spool. |
+| **Streaming for every route** | Partly. A route registered with `stream_bodies` reads a `RequestBodyStream` and its cap is checked per chunk, with no disk spool. Buffered routes still assemble the body with the 8 MiB cap. |
 | **Row-level isolation / MVCC** | Yes. Transactions are snapshots. |
 | **Referential integrity and uniqueness at the database level** | Yes. Application-level only. |
 | **Encrypted or signed session payloads** | Yes. The cookie is an opaque bearer ID. |

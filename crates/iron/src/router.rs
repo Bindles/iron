@@ -119,6 +119,9 @@ pub struct Route {
     /// A body cap for this route, overriding
     /// [`Config::max_body_bytes`](crate::config::Config::max_body_bytes).
     pub max_body_bytes: Option<usize>,
+    /// Whether the action reads the body as a stream instead of the
+    /// dispatcher buffering it. Set by [`Router::stream_bodies`].
+    pub stream_request_body: bool,
 }
 
 impl std::fmt::Debug for Route {
@@ -133,6 +136,7 @@ impl std::fmt::Debug for Route {
             .field("constraints", &self.constraints)
             .field("request_timeout", &self.request_timeout)
             .field("max_body_bytes", &self.max_body_bytes)
+            .field("stream_request_body", &self.stream_request_body)
             .finish()
     }
 }
@@ -620,6 +624,9 @@ pub struct Router {
     /// Limits applied to every route registered inside `limits`, innermost
     /// last. `None` on a route means the application's defaults.
     limits: Vec<(Duration, usize)>,
+    /// Whether routes registered now leave the request body unread; set
+    /// inside `stream_bodies`.
+    stream_body: bool,
 }
 
 impl std::fmt::Debug for Router {
@@ -866,6 +873,38 @@ impl Router {
         self.limits.push((timeout, max_body_bytes));
         body(self);
         self.limits.pop();
+        self
+    }
+
+    /// Register the routes in the block as streaming-body routes.
+    ///
+    /// The dispatcher does not read the body. The action takes it with
+    /// [`Context::take_body_stream`](crate::controller::Context::take_body_stream)
+    /// and reads it in chunks; the route's body cap (from `limits` or the
+    /// application) is enforced per chunk. Query and path parameters still
+    /// parse, but a form, JSON or multipart body is not parsed into `Params`.
+    /// Nested blocks restore the outer setting, like `limits`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn uploads<C: Controller>(router: &mut Router) {
+    ///     router.limits(std::time::Duration::from_secs(5), 64 * 1024 * 1024, |routes| {
+    ///         routes.stream_bodies(|routes| {
+    ///             routes.post::<C>("/uploads", "create");
+    ///         });
+    ///     });
+    /// }
+    /// ```
+    pub fn stream_bodies<F>(&mut self, body: F) -> &mut Self
+    where
+        F: FnOnce(&mut Router),
+    {
+        let previous = self.stream_body;
+        self.stream_body = true;
+        body(self);
+        self.stream_body = previous;
         self
     }
 
@@ -1347,6 +1386,7 @@ impl Router {
             constraints: Vec::new(),
             request_timeout: self.limits.last().map(|(timeout, _)| *timeout),
             max_body_bytes: self.limits.last().map(|(_, bytes)| *bytes),
+            stream_request_body: false,
         });
         self
     }
@@ -1451,6 +1491,7 @@ impl Router {
             constraints,
             request_timeout: self.limits.last().map(|(timeout, _)| *timeout),
             max_body_bytes: self.limits.last().map(|(_, bytes)| *bytes),
+            stream_request_body: self.stream_body,
         });
         if let Some(helper) = helper {
             self.table.helpers.insert(helper.to_string(), pattern);
@@ -1553,6 +1594,18 @@ mod tests {
         // POST on the member path carries `_method` for HTML forms.
         assert!(paths.contains(&(String::new(), "POST".into(), "/posts/:id".into())));
         assert_eq!(table.len(), 9);
+    }
+
+    #[test]
+    fn stream_bodies_marks_only_the_routes_in_the_block() {
+        let mut router = Router::new();
+        router.stream_bodies(|routes| {
+            routes.post::<Posts>("/uploads", "create");
+        });
+        router.get::<Posts>("/plain", "index");
+
+        assert!(router.routes()[0].stream_request_body);
+        assert!(!router.routes()[1].stream_request_body);
     }
 
     #[test]

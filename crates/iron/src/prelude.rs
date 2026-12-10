@@ -16,7 +16,9 @@ pub use crate::controller::{
 pub use crate::cors::Cors;
 pub use crate::error::{Error, Result};
 pub use crate::flash::Flash;
-pub use crate::http::{escape_html, HeaderMap, Method, Request, Response, Status};
+pub use crate::http::{
+    escape_html, HeaderMap, Method, Request, RequestBodyStream, Response, Status,
+};
 pub use crate::inflect;
 pub use crate::multipart::MultipartForm;
 pub use crate::orm::{

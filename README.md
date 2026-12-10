@@ -192,7 +192,7 @@ not-promised list and the full falsifiers, are in
 
 The full ledger has ten promises, each with its cost and falsifier, and a
 separate list of what is **not** promised: production readiness, MVCC, durable
-file writes, streaming uploads, a security audit, 1.0 and performance. See
+file writes, a security audit, 1.0 and performance. See
 [the promise ledger](DOCTRINE.md#the-promise-ledger) and
 [what is not promised](DOCTRINE.md#what-is-not-promised).
 
@@ -982,6 +982,34 @@ A body can be buffered or streamed. `Response::stream` takes a
 action-shaped helper. A buffered `Response` keeps its `body: Vec<u8>` and its
 old equality; a clone of a streamed response shares the one stream, which can
 only be consumed once. Buffered and streamed responses are not equal.
+
+A request body is buffered by default. A route registered inside
+`stream_bodies` does not read it; the action takes a `RequestBodyStream` and
+pulls chunks with `next_chunk().await`:
+
+```rust
+app.routes().stream_bodies(|routes| {
+    routes.post::<UploadsController>("/uploads", "create");
+});
+
+// in the action
+let mut body = self
+    .ctx
+    .take_body_stream()
+    .ok_or_else(|| Error::bad_request("this route buffers its body"))?;
+while let Some(chunk) = body.next_chunk().await {
+    let bytes = chunk?;
+    // write, hash or forward `bytes`
+}
+```
+
+The route's body cap is enforced as chunks arrive: the chunk that would cross
+it becomes a 413. Query and path params still parse, but a form, JSON or
+multipart body is not parsed into `Params`; read those from the stream if the
+action needs them. For a state-changing streaming route, send the CSRF token
+in the `X-CSRF-Token` header, because the form field is not read. The
+hot-reload envelope still carries a complete body, so true streaming is for
+the normal server path.
 
 ### Live updates, API errors and CORS
 
@@ -2458,9 +2486,12 @@ can serve the old inside bytes, never a file from outside the public root; a
 candidate replaced by an outside symlink is refused at the next refresh.
 
 Header names and values now move between axum and iron as validated HTTP
-types, so a request no longer allocates a `String` per header. The request edge
-measured 752.6–790.3 ns in this period; it was 670–720 ns when the host was
-faster, so treat that as host movement, not a claim about the header change.
+types, so a request no longer allocates a `String` per header or copies the
+map entry by entry. The request edge measured 1.08–1.23 µs in three runs at
+the end of this pass; the earlier commit measured 752.6–790.3 ns when the host
+was faster, so treat the difference as host movement, not a claim about the
+header change. The move removes per-header allocations and a per-entry copy;
+it has no measured latency win on this host.
 
 The in-memory SQLite adapter no longer sends each statement through the
 blocking pool, and it skips `PRAGMA schema_version` because no other connection
@@ -2538,16 +2569,16 @@ evidence for the rows that have been measured.
 |---|---|---|---|
 | Snapshot transactions | One contract for every adapter | A native `BEGIN`/`COMMIT` and savepoints | A bigger adapter contract and crash recovery |
 | Template resolution | A file can be added or renamed | Cache the resolved name (done for eager engines) | Invalidation, especially in development |
-| Schema reads and the second `SELECT` | The adapter reads its schema per row operation | Cache schemas and prepared statements (done); return the row from `RETURNING` (done) | Invalidation and a higher SQLite minimum (met) |
+| Schema reads and the second `SELECT` | The adapter caches its schema per connection; an update decodes `RETURNING` in one statement (done) | A `schema_version` check remains for a file database | Invalidation and a higher SQLite minimum (met) |
 | Whole-file static reads | One simple response path | Stream the body; precompute the ETag (root cache, shared body and ETag cache done) | A different response API and cache invalidation |
-| Eager body and params | One request object and one action-error edge | Stream the body; parse parameters lazily | A changed action contract and error timing |
+| Eager body and params | One request object and one action-error edge | Stream the body on opt-in routes (done); parse parameters lazily | A changed action contract and error timing |
 
 **Where the model predicts an advantage:** no interpreter, no runtime method
 lookup, a route table built once, and templates parsed once in production.
-**Where it predicts a disadvantage:** whole-body buffering, eager parameter
-parsing, a session lookup, one boxed future per action, a filesystem probe per
-template render, schema reads per SQLite row operation, snapshot transactions,
-and whole-file static reads.
+**Where it predicts a disadvantage:** whole-body buffering by default (streaming
+is opt-in), eager parameter parsing, a session lookup, one boxed future per
+action, a filesystem probe per template render, schema reads per SQLite row
+operation, snapshot transactions, and whole-file static reads.
 
 The long version, including the request equation, the layer-by-layer analysis
 and the seven benchmark cards that would falsify it, is [the performance

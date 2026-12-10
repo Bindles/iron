@@ -39,6 +39,22 @@ The full router DSL remains on `app.routes()`.
 
 **Action:** none; `app.routes().resources::<C>("posts")` still compiles.
 
+### Streaming request bodies — additive for router users
+
+`Router::stream_bodies` registers the routes in its block with an unread
+request body. The action takes `ctx.take_body_stream()` and reads
+`RequestBodyStream` chunks with `next_chunk().await`; the route's cap (from
+`limits` or the application) is enforced per chunk. Query and path params still
+parse. A form, JSON or multipart body does not reach `Params`, and a POST
+should carry `X-CSRF-Token` when CSRF is on. Routes outside the block keep
+buffering and their params are unchanged.
+
+**Breaking for hand-built routes:** `Route` gained a public
+`stream_request_body` field. A `Route { ... }` literal must set it (usually
+`false`); routes built through `Router` are unaffected.
+
+**Action:** router users need none; a hand-built `Route` literal adds the field.
+
 ### `#[iron::controller]` — additive
 
 Put the attribute on a controller's inherent `impl` and it writes the

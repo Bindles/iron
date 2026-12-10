@@ -9,7 +9,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
-use axum::http::{HeaderName, HeaderValue};
+use axum::http::{HeaderMap as AxumHeaderMap, HeaderName, HeaderValue};
+use futures_util::StreamExt as _;
 
 use crate::error::{Error, Result};
 
@@ -387,12 +388,11 @@ impl fmt::Display for Status {
 /// headers.insert("Content-Type", "text/html");
 /// assert_eq!(headers.get("content-type"), Some("text/html"));
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct HeaderMap {
-    // HeaderName interning and HeaderValue's Bytes keep a clone cheap; the
-    // server moves request headers in and response headers out without
-    // building a String per header.
-    entries: Vec<(HeaderName, HeaderValue)>,
+    // The HTTP crate's map owns validated names and values. Moving it in or
+    // out costs a pointer, not one allocation per header.
+    entries: AxumHeaderMap,
 }
 
 impl HeaderMap {
@@ -410,44 +410,26 @@ impl HeaderMap {
         Self::default()
     }
 
-    /// An empty map with room for `capacity` headers.
-    pub(crate) fn with_capacity(capacity: usize) -> Self {
-        Self {
-            entries: Vec::with_capacity(capacity),
-        }
-    }
-
     /// Insert a header from static text, without copying either string.
     ///
     /// The names must be lowercase, as every stored name is.
     pub(crate) fn insert_static(&mut self, name: &'static str, value: &'static str) {
         debug_assert!(!name.bytes().any(|byte| byte.is_ascii_uppercase()));
         let name = HeaderName::from_static(name);
-        self.entries.retain(|(key, _)| key != name);
-        self.entries.push((name, HeaderValue::from_static(value)));
+        self.entries.insert(name, HeaderValue::from_static(value));
     }
 
-    /// Copy an axum header map into this map. Header names and values are
-    /// already validated, so this is a cheap clone, not a re-parse; a value
-    /// that is not visible text is skipped, as the request edge always
-    /// skipped it. The clone keeps duplicate `set-cookie` order.
-    pub(crate) fn from_axum(headers: axum::http::HeaderMap) -> HeaderMap {
-        let mut map = HeaderMap::with_capacity(headers.len());
-        for (name, value) in headers.iter() {
-            if value.to_str().is_ok() {
-                map.entries.push((name.clone(), value.clone()));
-            }
-        }
-        map
+    /// Move an axum header map into this map, keeping only values that are
+    /// visible text. Header names and values are already validated, so the
+    /// move costs no per-header allocation. Repeated values keep their order.
+    pub(crate) fn from_axum(mut headers: AxumHeaderMap) -> HeaderMap {
+        headers.retain(|_, value| value.to_str().is_ok());
+        HeaderMap { entries: headers }
     }
 
     /// Move this map into an axum header map without parsing the text again.
-    pub(crate) fn into_axum(self) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::with_capacity(self.entries.len());
-        for (name, value) in self.entries {
-            headers.append(name, value);
-        }
-        headers
+    pub(crate) fn into_axum(self) -> AxumHeaderMap {
+        self.entries
     }
 
     /// Insert, replacing any existing values for this name.
@@ -466,10 +448,9 @@ impl HeaderMap {
         let Ok(name) = HeaderName::from_bytes(name.as_ref().as_bytes()) else {
             return;
         };
-        self.entries.retain(|(key, _)| key != name);
         let value = value.into();
         if let Ok(value) = HeaderValue::from_str(&value) {
-            self.entries.push((name, value));
+            self.entries.insert(name, value);
         }
     }
 
@@ -491,7 +472,7 @@ impl HeaderMap {
         };
         let value = value.into();
         if let Ok(value) = HeaderValue::from_str(&value) {
-            self.entries.push((name, value));
+            self.entries.append(name, value);
         }
     }
 
@@ -508,10 +489,7 @@ impl HeaderMap {
     /// assert_eq!(headers.get("accept"), None);
     /// ```
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.entries
-            .iter()
-            .find(|(key, _)| key.as_str().eq_ignore_ascii_case(name))
-            .and_then(|(_, value)| value.to_str().ok())
+        self.entries.get(name).and_then(|value| value.to_str().ok())
     }
 
     /// Every value for a header, in insertion order.
@@ -528,9 +506,9 @@ impl HeaderMap {
     /// ```
     pub fn get_all(&self, name: &str) -> Vec<&str> {
         self.entries
+            .get_all(name)
             .iter()
-            .filter(|(key, _)| key.as_str().eq_ignore_ascii_case(name))
-            .filter_map(|(_, value)| value.to_str().ok())
+            .filter_map(|value| value.to_str().ok())
             .collect()
     }
 
@@ -563,19 +541,22 @@ impl HeaderMap {
     /// assert!(headers.remove("x-test").is_none());
     /// ```
     pub fn remove(&mut self, name: &str) -> Option<String> {
-        let index = self
+        let name = HeaderName::from_bytes(name.as_bytes()).ok()?;
+        let values: Vec<HeaderValue> = self
             .entries
+            .get_all(name.as_str())
             .iter()
-            .position(|(key, _)| key.as_str().eq_ignore_ascii_case(name))?;
-        self.entries
-            .remove(index)
-            .1
-            .to_str()
-            .ok()
-            .map(str::to_string)
+            .cloned()
+            .collect();
+        let first = values.first()?.to_str().ok()?.to_string();
+        self.entries.remove(name.as_str());
+        for value in values.into_iter().skip(1) {
+            self.entries.append(name.clone(), value);
+        }
+        Some(first)
     }
 
-    /// Every header, in insertion order, names lowercased.
+    /// Every header, in the HTTP map's order, names lowercased.
     ///
     /// # Examples
     ///
@@ -585,8 +566,9 @@ impl HeaderMap {
     /// let mut headers = HeaderMap::new();
     /// headers.insert("B", "2");
     /// headers.insert("a", "1");
-    /// let pairs: Vec<(&str, &str)> = headers.iter().collect();
-    /// assert_eq!(pairs, vec![("b", "2"), ("a", "1")]);
+    /// let mut pairs: Vec<(&str, &str)> = headers.iter().collect();
+    /// pairs.sort_unstable();
+    /// assert_eq!(pairs, vec![("a", "1"), ("b", "2")]);
     /// ```
     pub fn iter(&self) -> HeaderMapIter<'_> {
         HeaderMapIter {
@@ -642,10 +624,7 @@ impl HeaderMap {
     /// ```
     pub fn cookies(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        for (name, value) in self.entries.iter() {
-            if !name.as_str().eq_ignore_ascii_case("cookie") {
-                continue;
-            }
+        for value in self.entries.get_all("cookie") {
             let Ok(value) = value.to_str() else {
                 continue;
             };
@@ -670,10 +649,7 @@ impl HeaderMap {
     /// The session store asks for one cookie on every request; parsing every
     /// cookie and allocating a pair for each was work with no reader.
     pub(crate) fn cookie(&self, name: &str) -> Option<&str> {
-        for (header, value) in self.entries.iter() {
-            if !header.as_str().eq_ignore_ascii_case("cookie") {
-                continue;
-            }
+        for value in self.entries.get_all("cookie") {
             let Ok(value) = value.to_str() else {
                 continue;
             };
@@ -701,7 +677,7 @@ impl HeaderMap {
 /// The storage type is private, so a change to the owned/borrowed
 /// representation does not change the public iterator type.
 pub struct HeaderMapIter<'a> {
-    inner: std::slice::Iter<'a, (HeaderName, HeaderValue)>,
+    inner: axum::http::header::Iter<'a, HeaderValue>,
 }
 
 impl<'a> Iterator for HeaderMapIter<'a> {
@@ -729,6 +705,109 @@ impl<'a> IntoIterator for &'a HeaderMap {
     }
 }
 
+type ChunkStream =
+    Pin<Box<dyn futures_util::Stream<Item = std::result::Result<Bytes, axum::Error>> + Send>>;
+
+/// A request body read as chunks, for a route registered with
+/// [`Router::stream_bodies`](crate::router::Router::stream_bodies).
+///
+/// [`RequestBodyStream::next_chunk`] yields the body as it arrives and enforces
+/// the route's byte cap: the chunk that would cross the cap becomes a `413`
+/// error instead of being kept, so a client cannot make the server hold the
+/// whole body. A buffered route has no `RequestBodyStream`; its body is in
+/// [`Request::body`].
+pub struct RequestBodyStream {
+    // The stream is only reachable through `&mut self`, but a controller may
+    // hold `&self` across an await. The async mutex makes the type `Sync`
+    // without sharing the stream itself.
+    chunks: tokio::sync::Mutex<ChunkStream>,
+    limit: usize,
+    seen: usize,
+    done: bool,
+}
+
+impl RequestBodyStream {
+    pub(crate) fn new(body: axum::body::Body, limit: usize) -> Self {
+        RequestBodyStream {
+            chunks: tokio::sync::Mutex::new(Box::pin(body.into_data_stream())),
+            limit,
+            seen: 0,
+            done: false,
+        }
+    }
+
+    /// The next chunk, or `None` at the end.
+    ///
+    /// An over-cap body yields one `413` error and then ends. A transport
+    /// error yields a `400` and then ends.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::prelude::*;
+    /// # async fn drain(context: &mut Context) -> iron::Result<()> {
+    /// let Some(mut body) = context.take_body_stream() else {
+    ///     return Err(Error::bad_request("this route buffers its body"));
+    /// };
+    /// while let Some(chunk) = body.next_chunk().await {
+    ///     let _chunk = chunk?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn next_chunk(&mut self) -> Option<Result<Bytes>> {
+        if self.done {
+            return None;
+        }
+        let mut chunks = self.chunks.lock().await;
+        match chunks.next().await {
+            None => {
+                self.done = true;
+                None
+            }
+            Some(Err(error)) => {
+                self.done = true;
+                Some(Err(Error::bad_request(format!(
+                    "could not read the request body: {error}"
+                ))))
+            }
+            Some(Ok(chunk)) => {
+                if self.seen.saturating_add(chunk.len()) > self.limit {
+                    self.done = true;
+                    Some(Err(Error::payload_too_large("request body is too large")))
+                } else {
+                    self.seen += chunk.len();
+                    Some(Ok(chunk))
+                }
+            }
+        }
+    }
+
+    /// The number of accepted bytes so far.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use iron::prelude::*;
+    /// fn read(context: &mut Context) -> usize {
+    ///     context.take_body_stream().map_or(0, |body| body.bytes_read())
+    /// }
+    /// ```
+    pub fn bytes_read(&self) -> usize {
+        self.seen
+    }
+}
+
+impl fmt::Debug for RequestBodyStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RequestBodyStream")
+            .field("limit", &self.limit)
+            .field("seen", &self.seen)
+            .field("done", &self.done)
+            .finish()
+    }
+}
+
 /// An inbound HTTP request.
 ///
 /// # Examples
@@ -752,6 +831,9 @@ pub struct Request {
     /// The request headers, names case-insensitive.
     pub headers: HeaderMap,
     /// The request body, exactly as it arrived.
+    ///
+    /// A streaming route leaves this empty; its body is read through
+    /// [`Context::take_body_stream`](crate::controller::Context::take_body_stream).
     pub body: Vec<u8>,
     /// Path parameters captured by the router, in pattern order.
     /// Path parameters captured by the router, in pattern order.
@@ -1758,6 +1840,31 @@ pub fn escape_html_into(out: &mut String, input: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_streamed_body_cap_counts_across_chunks() {
+        let body = axum::body::Body::from_stream(futures_util::stream::iter(vec![
+            Ok::<_, std::io::Error>(Bytes::from_static(b"abc")),
+            Ok(Bytes::from_static(b"def")),
+        ]));
+        let mut stream = RequestBodyStream::new(body, 5);
+
+        assert_eq!(
+            stream.next_chunk().await.unwrap().unwrap(),
+            Bytes::from_static(b"abc")
+        );
+        assert_eq!(
+            stream
+                .next_chunk()
+                .await
+                .unwrap()
+                .unwrap_err()
+                .status()
+                .code(),
+            413
+        );
+        assert!(stream.next_chunk().await.is_none());
+    }
 
     #[test]
     fn method_round_trips() {

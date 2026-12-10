@@ -285,8 +285,8 @@ into a speed claim. <code>DOCTRINE.md</code>&#39;s P10 row now says the same.</p
 <td>Yes for the ORM file adapter (in-memory lock). The jobs <code>FileAdapter</code> is also documented single-host; the cable <code>FileBus</code> is multi-process but single-host and at-least-once.</td>
 </tr>
 <tr>
-<td><strong>Streaming uploads</strong></td>
-<td>Yes. Stage 4 reads the body in chunks so the cap is checked before buffering beyond it, but the body is still assembled in memory; there is no disk spool.</td>
+<td><strong>Streaming for every route</strong></td>
+<td>Partly. A route registered with <code>stream_bodies</code> reads a <code>RequestBodyStream</code> and its cap is checked per chunk, with no disk spool. Buffered routes still assemble the body with the 8 MiB cap.</td>
 </tr>
 <tr>
 <td><strong>Row-level isolation / MVCC</strong></td>

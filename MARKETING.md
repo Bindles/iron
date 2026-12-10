@@ -137,7 +137,7 @@ explicit call, and see what survives.
 
 The project is not finished, and the gaps are not a secret. The README has a
 "Not implemented" section that names database-level constraints,
-MVCC, the rest of the query language, streaming uploads, brokers and a
+MVCC, the rest of the query language, brokers and a
 cross-framework benchmark ranking. That section is part of the pitch, not an apology: a limitation
 read before adoption is a decision, and a limitation discovered in production
 is a bug report. Mail, jobs, websockets and uploads are in, but mostly
@@ -370,7 +370,7 @@ trade-offs
 >   skipped stage as skipped.
 >
 > **Not in this release:** MVCC, database-level constraints,
-> the rest of the query language, streaming uploads, a broker-backed cable,
+> the rest of the query language, a broker-backed cable,
 > a built-in upload endpoint, and a cross-framework benchmark ranking. The README's
 > "Not implemented" section is the complete list.
 >
@@ -409,8 +409,8 @@ hierarchy, a promise ledger, the porting test, and a measured performance
 model.
 
 **Edges section:** What is not here, said plainly. Database-level
-constraints, MVCC, the rest of the query language, streaming uploads, brokers,
-Redis, in-place hot swapping, a cross-framework benchmark ranking.
+constraints, MVCC, the rest of the query language, brokers, Redis, in-place hot
+swapping, a cross-framework benchmark ranking.
 
 **Final CTA:** Read the code. Argue with the doctrine. MIT, 883 tests and 1,170 doc examples, a demo
 blog that runs on JSON, memory or SQLite.
@@ -530,7 +530,7 @@ delay T-0.**
 > Status: 0.1.0, 883 tests and 1,170 doc examples, five database adapters (memory, JSON file,
 > SQLite, PostgreSQL and MySQL), a demo blog that runs on JSON, memory or SQLite, and four in-process layer-5
 > crates (mail, jobs, cable, storage). No database-level constraints, no MVCC,
-> no streaming uploads, no broker or Redis, no cross-framework benchmark ranking. The README's "Not implemented" section is accurate.
+> streaming uploads are opt-in, no broker or Redis, no cross-framework benchmark ranking. The README's "Not implemented" section is accurate.
 >
 > Repo: https://github.com/bindles/iron
 > Doctrine: https://github.com/bindles/iron/blob/main/DOCTRINE.md
@@ -657,7 +657,7 @@ comparison. A demand that Rails maintainers respond.
 >    a rejected write is a line you can point at.
 >
 > The README lists what is missing (database-level constraints, MVCC,
-> streaming uploads, brokers) rather than implying it exists. There is a
+> brokers) rather than implying it exists. There is a
 > machine-dependent benchmark suite with a bare-axum baseline; it is measured,
 > not ranked, so there is no "fastest" claim.
 

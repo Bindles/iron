@@ -17,7 +17,7 @@ use axum::extract::Request as AxumRequest;
 
 use crate::controller::Format;
 use crate::error::{Error, Result};
-use crate::http::{escape_html, HeaderMap, Method, Request, Response, Status};
+use crate::http::{escape_html, HeaderMap, Method, Request, RequestBodyStream, Response, Status};
 use crate::time::{days_from_civil, month_number, unix_seconds, UtcTime};
 
 /// Requests larger than this are rejected with 413.
@@ -89,7 +89,9 @@ pub async fn to_request(
 /// refused without reading the rest: the first chunk that would cross the
 /// limit is the last one pulled. The accepted chunks are still assembled in
 /// memory, because [`Request::body`] is a `Vec<u8>` and `Params` parses it as
-/// text; there is no disk-spooled body here.
+/// text; there is no disk-spooled body here. A route registered with
+/// [`Router::stream_bodies`](crate::router::Router::stream_bodies) uses
+/// [`to_request_streaming`] instead and leaves the body unread.
 /// # Examples
 ///
 /// ```
@@ -147,26 +149,58 @@ pub async fn to_request_with_limit(
         bytes
     };
 
-    let headers = HeaderMap::from_axum(parts.headers);
+    request_from_parts(parts, path_params, bytes)
+}
 
+fn request_from_parts(
+    parts: axum::http::request::Parts,
+    path_params: &HashMap<String, String>,
+    body: Vec<u8>,
+) -> Result<Request> {
     let method = Method::parse(parts.method.as_str())?;
-    let request = Request {
+    let path = crate::http::normalize_path(parts.uri.path());
+    let query_string = parts.uri.query().unwrap_or("").to_string();
+    Ok(Request {
         method,
-        path: crate::http::normalize_path(parts.uri.path()),
-        query_string: parts.uri.query().unwrap_or("").to_string(),
-        headers,
-        body: bytes,
-        path_params: {
-            let mut params: Vec<(String, String)> = path_params
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect();
-            params.sort();
-            params
-        },
+        path,
+        query_string,
+        headers: HeaderMap::from_axum(parts.headers),
+        body,
+        path_params: request_path_params(path_params),
         remote_addr: None,
+    })
+}
+
+fn request_path_params(path_params: &HashMap<String, String>) -> Vec<(String, String)> {
+    if path_params.is_empty() {
+        return Vec::new();
+    }
+    let mut params: Vec<(String, String)> = path_params
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    params.sort();
+    params
+}
+
+/// Convert an axum request without reading its body, for a streaming route.
+///
+/// The returned [`RequestBodyStream`] enforces `limit` as the action reads.
+/// The request's `body` is empty, so `Params` sees only the query and path;
+/// the action reads the body from the context. An in-process test body becomes
+/// a one-chunk stream here too.
+pub(crate) fn to_request_streaming(
+    request: AxumRequest,
+    path_params: &HashMap<String, String>,
+    limit: usize,
+) -> Result<(Request, RequestBodyStream)> {
+    let (mut parts, body) = request.into_parts();
+    let body = match parts.extensions.remove::<InProcessBody>() {
+        Some(in_process) => Body::from(in_process.0),
+        None => body,
     };
-    Ok(request)
+    let request = request_from_parts(parts, path_params, Vec::new())?;
+    Ok((request, RequestBodyStream::new(body, limit)))
 }
 
 /// Convert an iron response into an axum response.
