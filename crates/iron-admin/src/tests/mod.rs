@@ -2,6 +2,7 @@
 
 mod crud;
 mod index;
+mod pipeline;
 
 use iron::prelude::*;
 use iron_orm::{Column, TableSchema};

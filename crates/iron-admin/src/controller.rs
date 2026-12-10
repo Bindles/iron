@@ -211,6 +211,26 @@ where
     }
 }
 
+impl<M, R> AdminController<M, R> {
+    /// Take the request context back after the controller has run.
+    ///
+    /// An application that guards the admin wraps it in its own controller:
+    /// the wrapper takes the context, forwards the action to
+    /// [`AdminController`], and puts the context back so the rest of Iron's
+    /// pipeline — session commit above all — still runs. Without that, the
+    /// flash message from create, update or destroy would be lost.
+    ///
+    /// ```ignore
+    /// let context = self.ctx.take().expect("the context is present");
+    /// let mut admin = AdminController::<Post, PostsAdmin>::new(context);
+    /// let result = admin.index().await;
+    /// self.ctx = Some(admin.into_context());
+    /// ```
+    pub fn into_context(self) -> Context {
+        self.ctx
+    }
+}
+
 impl<M, R> AdminController<M, R>
 where
     M: Model + Validate + Default + Send + Sync + 'static,
