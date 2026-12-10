@@ -300,6 +300,57 @@ async fn exercise(adapter: &dyn Adapter) -> Vec<String> {
         "searched {}",
         adapter.select("posts", &searched).await.unwrap().len()
     ));
+
+    // One statement on every adapter, the same rows and count. `update_all`
+    // reaches this method only when the query has no limit or offset.
+    // A base clause AND an OR group: the placeholder order of two SET
+    // columns, a comparison and a group must agree on every renderer.
+    let bulk = Query {
+        wheres: vec![Where::new("views", WhereOp::Gt, json!(0))],
+        and_or_groups: vec![vec![
+            Where::new("title", WhereOp::Eq, json!("Rust")),
+            Where::new("title", WhereOp::Eq, json!("Both")),
+        ]],
+        ..Query::new()
+    };
+    lines.push(format!(
+        "bulk updated {}",
+        adapter
+            .update_where("posts", &bulk, row(&[("views", json!(9))]))
+            .await
+            .unwrap()
+    ));
+    let after = adapter
+        .select(
+            "posts",
+            &Query {
+                orders: vec![Order {
+                    column: "id".to_string(),
+                    direction: Direction::Asc,
+                }],
+                ..Query::new()
+            },
+        )
+        .await
+        .unwrap();
+    lines.push(format!(
+        "bulk views {:?}",
+        after
+            .iter()
+            .map(|post| (
+                post.get("title").unwrap().as_str().unwrap().to_string(),
+                post.get("views").unwrap().as_i64().unwrap()
+            ))
+            .collect::<Vec<_>>()
+    ));
+    // An empty change set writes nothing and reports no rows.
+    lines.push(format!(
+        "bulk empty {}",
+        adapter
+            .update_where("posts", &Query::new(), JsonMap::new())
+            .await
+            .unwrap()
+    ));
     lines.push(format!(
         "deleted {}",
         adapter.delete_where("posts", &published).await.unwrap()
@@ -485,6 +536,22 @@ async fn check_update_order_and_paging(mysql: &MysqlAdapter) {
                 .update("posts", 99, row(&[("title", json!("x"))]))
                 .await
                 .is_err()
+        ));
+        // A no-op bulk update reports the matched row. MySQL asks the server
+        // for found rows, not only rows whose values changed.
+        lines.push(format!(
+            "bulk no-op {}",
+            adapter
+                .update_where(
+                    "posts",
+                    &Query {
+                        wheres: vec![Where::new("views", WhereOp::Eq, json!(1))],
+                        ..Query::new()
+                    },
+                    row(&[("views", json!(1))]),
+                )
+                .await
+                .unwrap()
         ));
         lines.push(format!(
             "delete {}",

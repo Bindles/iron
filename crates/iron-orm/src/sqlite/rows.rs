@@ -180,6 +180,11 @@ pub(super) fn update_where_sync(
     if changes.is_empty() {
         return Ok(0);
     }
+    if !query.joins.is_empty() {
+        return Err(Error::database(
+            "update_where does not accept a joined query: update the rows a read selects",
+        ));
+    }
     let schema = schema_sync(conn, table)?
         .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
 

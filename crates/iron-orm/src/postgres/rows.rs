@@ -157,6 +157,62 @@ pub(super) async fn update(
     }
 }
 
+/// Update every matching row in one statement.
+///
+/// The query is rendered by the same `WHERE` builder a read uses, so `IN`,
+/// `LIKE`, `and_or_groups` and null handling behave identically. A joined
+/// query is refused: `UPDATE ... FROM` would make the argument order of the
+/// join columns matter, and `update_all` never sends one.
+pub(super) async fn update_where(
+    client: &Client,
+    table: &str,
+    query: &Query,
+    changes: JsonMap<String, Json>,
+) -> Result<u64> {
+    if changes.is_empty() {
+        return Ok(0);
+    }
+    if !query.joins.is_empty() {
+        return Err(Error::database(
+            "update_where does not accept a joined query: update the rows a read selects",
+        ));
+    }
+    let schema = schema_of(client, table)
+        .await?
+        .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
+
+    let mut assignments: Vec<String> = Vec::new();
+    let mut params: Params = Vec::new();
+    let mut stored = JsonMap::new();
+    for (name, value) in &changes {
+        if name == "id" {
+            continue;
+        }
+        let column = schema
+            .column(name)
+            .ok_or_else(|| Error::database(format!("unknown column `{name}` on `{table}`")))?;
+        let coerced = column.kind.coerce(value.clone())?;
+        stored.insert(name.clone(), coerced.clone());
+        let placeholder = sql::push_param(&mut params, &coerced, Some(column.kind))?;
+        assignments.push(format!("{} = {placeholder}", quote_ident(name)));
+    }
+    enforce_limits(&schema, &stored)?;
+    if assignments.is_empty() {
+        return Ok(0);
+    }
+
+    let wheres = sql::query_where_clause(query, None, &schema, &mut params)?;
+    let sql = format!(
+        "UPDATE {} SET {}{wheres}",
+        quote_ident(table),
+        assignments.join(", ")
+    );
+    client
+        .execute(&sql, &param_refs(&params))
+        .await
+        .map_err(pg_error)
+}
+
 pub(super) async fn select(
     client: &Client,
     table: &str,

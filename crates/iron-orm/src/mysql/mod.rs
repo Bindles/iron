@@ -140,6 +140,13 @@ impl MysqlAdapter {
             Error::database(format!("mysql: invalid connection string: {error}"))
         })?;
         let description = format!("mysql:{}", options.db_name().unwrap_or("unknown"));
+        // `update_all` returns the rows a statement matched, as SQLite and
+        // PostgreSQL do. MySQL counts only rows whose values changed unless
+        // this capability is on, so a no-op update would answer 0 here and N
+        // on the other adapters.
+        let options: mysql_async::Opts = mysql_async::OptsBuilder::from_opts(options)
+            .client_found_rows(true)
+            .into();
         let conn = Conn::new(options).await.map_err(sql::mysql_error)?;
         Ok(MysqlAdapter {
             conn: tokio::sync::Mutex::new(conn),
@@ -192,6 +199,16 @@ impl Adapter for MysqlAdapter {
     ) -> Result<JsonMap<String, Json>> {
         let mut conn = self.conn.lock().await;
         rows::update(&mut conn, table, id, changes).await
+    }
+
+    async fn update_where(
+        &self,
+        table: &str,
+        query: &Query,
+        changes: JsonMap<String, Json>,
+    ) -> Result<u64> {
+        let mut conn = self.conn.lock().await;
+        rows::update_where(&mut conn, table, query, changes).await
     }
 
     async fn delete(&self, table: &str, id: i64) -> Result<bool> {

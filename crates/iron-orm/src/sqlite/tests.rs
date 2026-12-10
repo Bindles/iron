@@ -68,6 +68,18 @@ async fn update_where_writes_every_match_in_one_statement() {
         .await
         .unwrap_err();
     assert!(error.message().contains("nope"), "{}", error.message());
+
+    // A joined query is refused on every adapter: `update_all` refuses one
+    // first, and a bulk statement cannot tell which table a clause belongs to.
+    let joined = Query {
+        joins: vec![Join::new("comments", "id", "post_id")],
+        ..Query::new()
+    };
+    let error = adapter
+        .update_where("posts", &joined, row(&[("views", json!(1))]))
+        .await
+        .unwrap_err();
+    assert!(error.message().contains("joined"), "{}", error.message());
 }
 
 #[tokio::test]

@@ -71,8 +71,8 @@ client. `iron` turns all three on for its own default feature set.
 - PostgreSQL and MySQL are not tested on this host: there is no server here.
   Their SQL is rendered and compiled. The live tests take
   `IRON_POSTGRES_URL` or `IRON_MYSQL_URL` and are `--ignored` by default.
-- `update_all` uses one statement on SQLite. The other adapters use a correct
-  row loop.
+- `update_all` uses one statement on SQLite, PostgreSQL and MySQL. The memory
+  and JSON file adapters use a correct row loop.
 - No polymorphic associations, counter cache, single-table inheritance,
   optimistic locking, enums or association proxy.
 - `uniqueness` is not a validation: declare a unique index.

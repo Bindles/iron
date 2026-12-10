@@ -660,7 +660,10 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// correct on every adapter. A SQL adapter overrides it with one
     /// statement; `QueryBuilder::update_all` uses the bulk path only when the
     /// query has no limit and no offset. The adapter method itself is defined
-    /// as "every match", so it ignores paging on every backend.
+    /// as "every match", so it ignores paging on every backend. A joined
+    /// query is an error, because `update_all` refuses one before it reaches
+    /// an adapter and the SQL adapters would otherwise guess which table the
+    /// clauses belong to.
     async fn update_where(
         &self,
         table: &str,
@@ -669,6 +672,11 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     ) -> Result<u64> {
         if changes.is_empty() {
             return Ok(0);
+        }
+        if !query.joins.is_empty() {
+            return Err(Error::database(
+                "update_where does not accept a joined query: update the rows a read selects",
+            ));
         }
         let mut query = query.clone();
         query.limit = None;

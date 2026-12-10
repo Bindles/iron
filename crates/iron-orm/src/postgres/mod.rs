@@ -188,6 +188,15 @@ impl Adapter for PostgresAdapter {
         rows::update(&self.client, table, id, changes).await
     }
 
+    async fn update_where(
+        &self,
+        table: &str,
+        query: &Query,
+        changes: JsonMap<String, Json>,
+    ) -> Result<u64> {
+        rows::update_where(&self.client, table, query, changes).await
+    }
+
     async fn delete(&self, table: &str, id: i64) -> Result<bool> {
         let sql = format!(
             "DELETE FROM {} WHERE {} = $1",

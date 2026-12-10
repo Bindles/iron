@@ -135,12 +135,67 @@ pub(super) async fn update(
         quote_ident("id")
     );
     conn.exec_drop(&sql, params).await.map_err(mysql_error)?;
-    // MySQL reports zero affected rows when the new values are the old ones,
-    // so a zero is not proof the row is missing; read it back to decide.
+    // Read the row back: the adapter returns the stored values, and `find`
+    // distinguishes a missing row from a successful write without depending
+    // on the driver's affected count.
     match find(conn, table, id).await? {
         Some(row) => Ok(row),
         None => Err(Error::database(format!("row {id} does not exist"))),
     }
+}
+
+/// Update every matching row in one statement.
+///
+/// The query is rendered by the same `WHERE` builder a read uses, so `IN`,
+/// `LIKE`, `and_or_groups` and null handling behave identically. A joined
+/// query is refused: MySQL's `UPDATE ... JOIN` would make the argument order
+/// of the join columns matter, and `update_all` never sends one.
+pub(super) async fn update_where(
+    conn: &mut Conn,
+    table: &str,
+    query: &Query,
+    changes: JsonMap<String, Json>,
+) -> Result<u64> {
+    if changes.is_empty() {
+        return Ok(0);
+    }
+    if !query.joins.is_empty() {
+        return Err(Error::database(
+            "update_where does not accept a joined query: update the rows a read selects",
+        ));
+    }
+    let schema = schema_of(conn, table)
+        .await?
+        .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
+
+    let mut assignments: Vec<String> = Vec::new();
+    let mut params: Params = Vec::new();
+    let mut stored = JsonMap::new();
+    for (name, value) in &changes {
+        if name == "id" {
+            continue;
+        }
+        let column = schema
+            .column(name)
+            .ok_or_else(|| Error::database(format!("unknown column `{name}` on `{table}`")))?;
+        let coerced = column.kind.coerce(value.clone())?;
+        stored.insert(name.clone(), coerced.clone());
+        let placeholder = sql::push_param(&mut params, &coerced, Some(column.kind))?;
+        assignments.push(format!("{} = {placeholder}", quote_ident(name)));
+    }
+    enforce_limits(&schema, &stored)?;
+    if assignments.is_empty() {
+        return Ok(0);
+    }
+
+    let wheres = sql::query_where_clause(query, None, &schema, &mut params)?;
+    let sql = format!(
+        "UPDATE {} SET {}{wheres}",
+        quote_ident(table),
+        assignments.join(", ")
+    );
+    conn.exec_drop(&sql, params).await.map_err(mysql_error)?;
+    Ok(conn.affected_rows())
 }
 
 pub(super) async fn select(
