@@ -9,6 +9,7 @@
 
 use iron::prelude::*;
 
+use crate::admin::{AdminSignInController, GuardedPostsAdmin};
 use crate::controllers::{CommentsController, HomeController, PostsController};
 
 pub fn draw(app: &mut Application) {
@@ -19,6 +20,14 @@ pub fn draw(app: &mut Application) {
         .member_route::<PostsController>("posts", "cover", "cover");
     app.routes()
         .nested_resources::<CommentsController>("posts", "comments");
+    // The demo's guard is in admin.rs: without the session, 403 before the
+    // admin runs. In a real app this namespace sits behind your sign-in.
+    app.routes().namespace("admin", |routes| {
+        routes.resources::<GuardedPostsAdmin>("posts");
+    });
+    app.routes()
+        .get::<AdminSignInController>("/admin/sign_in", "index")
+        .post::<AdminSignInController>("/admin/sign_in", "create");
 }
 
 #[cfg(test)]
@@ -67,6 +76,28 @@ mod tests {
             .routes()
             .iter()
             .any(|route| route.pattern == "/posts/:post_id/comments/:id"));
+    }
+
+    #[test]
+    fn the_admin_is_namespaced_under_admin() {
+        let table = table();
+        let admin: Vec<_> = table
+            .routes()
+            .iter()
+            .filter(|route| route.pattern.starts_with("/admin/posts"))
+            .collect();
+        // Seven actions, plus PUT and the POST route that carries `_method`.
+        assert_eq!(admin.len(), 9, "the admin actions are mounted");
+        assert!(admin
+            .iter()
+            .all(|route| route.pattern.starts_with("/admin/")));
+        assert!(
+            table
+                .routes()
+                .iter()
+                .any(|route| route.pattern == "/admin/sign_in" && route.action == "create"),
+            "the demo sign-in can post"
+        );
     }
 
     #[test]

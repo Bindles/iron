@@ -1,8 +1,8 @@
-# iron-admin
-
 > **No authentication.** This crate has no sign-in page, no roles and no
 > policy. An application that mounts the admin without its own guard has an
 > open admin. The last section shows the guard.
+
+# iron-admin
 
 `iron-admin` is an ActiveAdmin-shaped CRUD layer for iron. One implementation
 of `AdminResource` describes one model; `AdminController<M, R>` then answers
@@ -68,6 +68,21 @@ pub fn draw(app: &mut Application) {
 The router gives the controller the name `admin/posts` and the paths
 `/admin/posts`. The controller name decides the log label and the base path;
 the admin builds its own HTML, so no view files are needed.
+
+## Generate it
+
+```sh
+iron generate admin posts
+```
+
+The model must exist first. The generator writes `src/admin.rs` (or appends one
+resource to it), adds `mod admin;`, inserts the namespace block with the guard
+TODO, and adds this crate to `Cargo.toml`. It refuses a missing model and names
+the path it looked for.
+
+The blog demo in `examples/blog` is the end-to-end example: a session filter
+around `AdminController<Post, PostsAdmin>`, with search, pagination and CRUD
+proven on memory, JSON and SQLite in `examples/blog/tests/admin.rs`.
 
 ## Guard it
 

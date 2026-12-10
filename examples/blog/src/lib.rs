@@ -13,6 +13,7 @@
 //!
 //! and open <http://127.0.0.1:3000>.
 
+pub mod admin;
 pub mod controllers;
 pub mod locale;
 pub mod migrations;

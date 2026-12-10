@@ -44,7 +44,7 @@ impl Controller for PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 1,884 passing — 810 tests and 1,074 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.
+- **Tests:** 2,010 passing — 910 tests and 1,100 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.
 - **License:** MIT.
 
 ---
@@ -219,7 +219,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 1,884 passing (810 tests + 1,074 doc examples)
+cargo test  --workspace                       # 2,010 passing (910 tests + 1,100 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -578,6 +578,7 @@ crates/
     src/flash.rs         messages that survive one redirect
   iron-derive/     `#[derive(Model)]`
   iron-cli/        `new`, `generate`, `routes`, `db:*`, `console`
+  iron-admin/      ActiveAdmin-shaped CRUD; the app owns the guard
   iron-mail/       mailers, SMTP delivery and captured test delivery
   iron-jobs/       jobs, queues, retries and the inline test adapter
   iron-cable/      channels over WebSockets and broadcasting
@@ -1727,10 +1728,13 @@ test:
   form with the message rather than losing the typed post:
 - a layout with `content_for`, flash and path helpers;
 - migrations for posts, comments and iron-storage's `attachments` table;
-- a JSON-file database by default, and one end-to-end test that runs the
-  whole app on SQLite.
+- a guarded admin at `/admin/posts` from `iron-admin`: a demo session password
+  stands in for real authentication, the guard refuses before any query, and
+  create, edit, search and pagination work without JavaScript;
+- a JSON-file database by default, and end-to-end tests that run the whole app
+  on SQLite and JSON.
 
-Its 28 end-to-end tests drive `Application::call`: routing → params → CSRF →
+Its 35 end-to-end tests drive `Application::call`: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 `cargo run -p blog`, or its tests with `cargo test -p blog`. The demo has its
 own guide: [`examples/blog/README.md`](examples/blog/README.md).
@@ -1755,7 +1759,7 @@ cargo test -p iron-cable
 cargo test -p iron-storage
 ```
 
-810 tests, plus 1,074 doc examples: 1,884 passing in the default gate. The tests include:
+910 tests, plus 1,100 doc examples: 2,010 passing in the default gate. The tests include:
 
 - **493 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -1766,12 +1770,14 @@ cargo test -p iron-storage
   ranges, caps and deadlines), inflections and time formatting;
 - **8 tests** for the code `#[derive(Model)]` generates
   (`crates/iron/tests/derive_model.rs`);
-- **8 unit tests** inside the demo app (models, routes, migrations) and **28
-  end-to-end tests** through the real pipeline, one running the whole app on
-  SQLite;
-- **60 CLI tests**, one of which generates a project with `new` + `generate
-  scaffold` and runs `cargo check` on it, and one that generates a typed
-  migration and builds the changed project;
+- **10 unit tests** inside the demo app (models, routes, migrations) and **35
+  end-to-end tests** through the real pipeline; the admin suite runs the same
+  form submission on memory, JSON and SQLite;
+- **65 CLI tests**, one of which generates a project with `new` + `generate
+  scaffold`, generates its admin, and runs `cargo check` on it, and one that
+  generates a typed migration and builds the changed project;
+- **41 tests** in `iron-admin`: field resolution against SQLite, search and
+  pagination, CRUD, CSRF, the guard contract and a schema check;
 - **113 tests** in the four layer-5 crates: 40 mail (implicit TLS, and a fake
   SMTP server in another OS process), 21 jobs (a queue file performed by
   another process), 26 cable (WebSockets and a file bus crossing an OS-process
@@ -2109,7 +2115,7 @@ checked by [`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md), the
 benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards. The extracted `hotreload` crates are
 outside this five-crate criterion; their one runnable example and seven
-`ignore`d examples bring the workspace to 1,074 doc examples.
+`ignore`d examples bring the workspace to 1,100 doc examples.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
