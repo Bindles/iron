@@ -71,6 +71,33 @@ fn a_date_field_refuses_a_value_that_is_not_a_date() {
 }
 
 #[test]
+fn a_date_field_checks_the_calendar() {
+    let accepted = builder(json!({ "id": 7, "published_on": "2024-02-29" }));
+    assert_eq!(
+        call_method(&accepted, "date_field", &[json!("published_on")])
+            .unwrap()
+            .unwrap(),
+        "<input type=\"date\" name=\"post[published_on]\" id=\"post_published_on\" value=\"2024-02-29\">"
+    );
+
+    for date in [
+        "2026-13-01",
+        "2026-02-30",
+        "2025-02-29",
+        "2026-00-10",
+        "2026-01-32",
+    ] {
+        let form = builder(json!({ "id": 7, "published_on": date }));
+        let error = call_method(&form, "date_field", &[json!("published_on")]).unwrap_err();
+        assert!(
+            error.message().contains("published_on"),
+            "{date}: {}",
+            error.message()
+        );
+    }
+}
+
+#[test]
 fn a_radio_is_checked_for_the_matching_value() {
     let form = builder(json!({ "id": 7, "status": "draft" }));
 

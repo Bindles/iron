@@ -27,6 +27,7 @@ let html = engine.render_layout("posts/index", Some("application"), &data)?;
 | `<% unless %>` | negated conditional |
 | `<% item in collection do %> … <% end %>` | loop |
 | `<%= render "partial", key: value %>` | partial |
+| `<% helper(...) do \|value\| %> … <% end %>` | block helper: the form builder and `fields_for` |
 | `<% content_for :name do %> … <% end %>` | capture a block for the layout |
 | `<%= yield %>` | the page inside a layout |
 

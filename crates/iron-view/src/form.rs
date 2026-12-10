@@ -814,6 +814,22 @@ fn date_value(field: &str, value: &Json) -> Result<String> {
             "`form.date_field` for `{field}` needs a date as `YYYY-MM-DD`, not `{raw}`"
         )));
     }
+    let year: u32 = date[..4].parse().unwrap_or(0);
+    let month: u32 = date[5..7].parse().unwrap_or(0);
+    let day: u32 = date[8..10].parse().unwrap_or(0);
+    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let last_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    if day < 1 || day > last_day {
+        return Err(Error::template(format!(
+            "`form.date_field` for `{field}` needs a real calendar date, not `{raw}`"
+        )));
+    }
     Ok(date.to_string())
 }
 

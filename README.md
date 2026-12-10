@@ -564,8 +564,10 @@ drive form submissions, flash and redirects.
 
 ```text
 crates/
+  iron-foundation/ shared vocabulary: Error, HTTP types, inflect, time
+  iron-orm/        Model, query builder, associations, migrations, 5 adapters
+  iron-view/       template engine (ERB subset), helpers, forms, assets, i18n
   iron/            the framework
-    src/http.rs          Method/Status/HeaderMap/Request/Response
     src/params.rs        nested params (`post[tags][]`), strong parameters
     src/multipart.rs     multipart/form-data parts, file uploads
     src/router.rs        the `resources` DSL → axum routes, path helpers
@@ -574,44 +576,6 @@ crates/
     src/server.rs        axum ↔ iron bridge, static files, compression, ranges
     src/session.rs       server-side sessions + CSRF tokens
     src/flash.rs         messages that survive one redirect
-    src/view/            template engine (ERB subset), helper blocks, helpers
-      engine.rs          parser, renderer and the one capture owner
-      helpers.rs         formatting/markup helpers, assets and i18n dispatch
-      form.rs            `form_with` and the form builder
-      assets.rs          fingerprinting, the manifest, `asset_path`
-      i18n.rs            translations and per-locale plural rules
-    src/orm/             Model, query builder, adapters, migrations
-      mod.rs             module docs and the public re-exports
-      model.rs           the `Model` trait: save, find, query, destroy
-      database.rs        the handle: one adapter, one writer at a time
-      associations.rs    `has_many`, `has_one`, `belongs_to`, `through`,
-                         conditioned `has_many`, `preload`, `preload_belongs_to`,
-                         `preload_through`
-      callbacks.rs       Rails' callback order around a write
-      dirty.rs           `Tracked<M>`: changes, direct updates, reload
-      nested.rs          `accepts_nested_attributes_for`, blank-row rejection
-      transaction.rs     snapshot transactions and savepoints
-      validation.rs      collected validation failures, with its tests
-      adapter.rs         the storage contract, and the JSON row semantics
-      memory.rs          in-memory adapter (tests)
-      file.rs            JSON-file adapter, atomic rewrites
-      sqlite/            SQLite adapter: real SQL, schema from PRAGMA
-        sql.rs           quoting, declared types, bound values, clauses
-        schema.rs        `PRAGMA table_info`, `CREATE TABLE`, inference
-        rows.rs          insert/find/update/select/count/delete/restore
-        tests.rs          CRUD, schema round-trips, adapter agreement
-      postgres/          PostgreSQL adapter: network SQL, catalogue schema
-        sql.rs           quoting, declared types, bound values, clauses
-        schema.rs        `information_schema`, CREATE/ALTER TABLE, indexes
-        rows.rs          insert/find/update/select/count/delete/restore
-      mysql/             MySQL/MariaDB adapter: network SQL, information_schema
-        sql.rs           backtick quoting, declared types, bound values, clauses
-        schema.rs        catalogue schema, CREATE/ALTER TABLE, indexes
-        rows.rs          insert/find/update/select/count/delete/restore
-      testing.rs         models, counting adapter and seed data for the tests
-      tests.rs           the ORM's own tests, one file per subject
-    src/inflect.rs       pluralize/singularize/camelize/underscore
-    src/time.rs          RFC 3339 timestamps and strftime, no date crate
   iron-derive/     `#[derive(Model)]`
   iron-cli/        `new`, `generate`, `routes`, `db:*`, `console`
   iron-mail/       mailers, SMTP delivery and captured test delivery
@@ -624,6 +588,7 @@ crates/
   hotreload-axum/        Axum fallback service and worker `export!` macro
   hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
 examples/
+  axum-view/            a plain Axum page rendered by `iron-view`
   blog/                 the demo application and its end-to-end tests
   hot-reload/           host + reloadable Axum guest, verified without a restart
 ```
