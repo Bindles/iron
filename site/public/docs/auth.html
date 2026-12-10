@@ -52,6 +52,22 @@
             <span>Auth manual</span>
             <small>The complete layer</small>
           </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -139,10 +155,20 @@
 <p>Rails without Devise means writing registration, password hashing, sessions,
 password recovery, confirmation, lockout and remember-me yourself. iron ships
 those as <code>iron::auth</code>, a Devise-shaped layer that works in an iron application
-and in a standalone axum service.</p>
+and in an axum service that mounts its router. It is not standalone: the service
+still uses iron&#39;s database and session store.</p>
 <p>It is a Rust implementation, not a Ruby compatibility layer. Passwords use
 Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
 digests, and every mutation is CSRF-protected.</p>
+<blockquote>
+<p><strong>Build status, December 10, 2026.</strong> The multi-framework core has started.
+The first slice is <code>crates/iron-auth-core</code>: models, store and session
+contracts, schema data and a memory store. No adapter or SQL store is
+released yet. This manual describes the current iron and Axum product. Read
+<a href="/docs/auth-multi-framework">the product map</a>,
+<a href="/docs/auth-multi-framework-blog">the kickoff story</a> and
+<a href="/docs/auth-build-log">the build log</a>.</p>
+</blockquote>
 <p>Start with the <a href="/docs/auth-demo">five-minute demo</a> if you want the running product
 first. The <a href="/docs/auth-ports">Rust vs Go comparison</a> explains the second
 implementation, and the <a href="/docs/auth-blog">auth blog</a> records why both exist.</p>
@@ -180,9 +206,9 @@ let mailer = Arc::new(AuthMailer::new(transport, &quot;Notes &lt;notes@example.c
 app.install_auth_with_mailer(config, mailer)?;
 </code></pre>
 <p><code>AuthMailer</code> accepts any <code>iron_mail::Transport</code>, including <code>MemoryTransport</code>
-in tests.</p>
-<h3 id="standalone-axum">Standalone axum</h3>
-<p>The same router works without iron&#39;s <code>Application</code>:</p>
+in tests. <a id="standalone-axum"></a></p>
+<h3 id="axum-without-the-application-layer">Axum without the application layer</h3>
+<p>The router is axum, so an axum service can mount it without <code>Application</code>:</p>
 <pre><code class="language-rust">use std::sync::Arc;
 use iron::auth::{Auth, AuthConfig};
 use iron::orm::Database;
@@ -195,8 +221,36 @@ let auth = Auth::new(
 )?;
 let router = auth.router(); // already nested under /auth
 </code></pre>
-<p>The service owns no socket and starts no task: mount <code>auth.router()</code> in an
-axum <code>Router</code> with its own state, or merge it into another application.</p>
+<p>This is router-only use, not a standalone auth crate. <code>Auth::new</code> takes an
+<code>iron::orm::Database</code> and an <code>Arc&lt;iron::session::SessionStore&gt;</code>. The handlers
+read and write iron&#39;s <code>Session</code>, use iron&#39;s <code>Request</code>, <code>Response</code> and <code>Status</code>
+types, and the two migrations are iron migrations. You skip the controller
+pipeline and the <code>Application</code> container. You do not skip iron&#39;s storage or
+session layer.</p>
+<h4 id="what-true-standalone-support-would-require">What true standalone support would require</h4>
+<p>A framework-agnostic version needs five pieces:</p>
+<ol>
+<li><strong>A store interface.</strong> <code>AuthStore</code> for users, one-time tokens and TOTP rows.
+iron&#39;s ORM implements it today. A SQLx implementation would let an axum app
+use its own database. <code>consume_token</code> must stay one atomic operation.</li>
+<li><strong>A session interface.</strong> A small trait with get, set, remove, regenerate and
+destroy. iron&#39;s <code>SessionStore</code> implements it. <code>tower-sessions</code> implements it
+for axum. The core keeps the CSRF rotation and the TOTP challenge keys.</li>
+<li><strong>A neutral HTTP layer.</strong> The core needs its own error and status type, for
+example <code>http::StatusCode</code>. An axum adapter must parse forms, read cookies,
+set headers and map errors. Today <code>http.rs</code> uses iron&#39;s request and response
+types throughout.</li>
+<li><strong>Host-owned migrations.</strong> The schema must be a migration the host can run,
+as SQL files or through a migrator it calls. It must not be an
+<code>iron::orm::Migration</code>. The tables stay <code>users</code>, <code>auth_tokens</code> and
+<code>auth_totp</code>.</li>
+<li><strong>Tests without iron.</strong> The 45 auth tests must run without iron. Test the
+service directly, and test the axum adapter separately. The iron adapter
+must keep the current tests.</li>
+</ol>
+<p>That is the <code>iron-auth-core</code> plus <code>iron-auth-axum</code> split. It is not implemented.
+This manual describes the current code. The work is in the store, session and
+HTTP interfaces, not in the route table or the pages.</p>
 <h2 id="routes">Routes</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -710,7 +764,7 @@ credential enumeration, CSRF rejection, lockout and unlock, reset replay and
 expiry, session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, account email and password editing, TOTP enrollment and challenge,
 recovery codes, concurrent recovery-code use, remember-cookie refusal when TOTP
-is on, the migrations, the standalone router and
+is on, the migrations, the router mounted directly in axum, and
 <code>Application::install_auth</code>. With <code>--features oauth</code> they also cover the Google
 start URL, PKCE/state replay rejection, verified-email account creation, the
 conditional login button, Google sign-in through TOTP and setting a first
@@ -718,7 +772,7 @@ password on a Google-created account.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/readme"><span>Previous</span>README</a>
-<a class="doc-pager-next" href="/docs/auth-demo"><span>Next</span>Try auth →</a>
+<a class="doc-pager-next" href="/docs/auth-crates"><span>Next</span>Auth crates →</a>
         </nav>
       </article>
     </div>

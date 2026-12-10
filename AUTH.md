@@ -3,11 +3,20 @@
 Rails without Devise means writing registration, password hashing, sessions,
 password recovery, confirmation, lockout and remember-me yourself. iron ships
 those as `iron::auth`, a Devise-shaped layer that works in an iron application
-and in a standalone axum service.
+and in an axum service that mounts its router. It is not standalone: the service
+still uses iron's database and session store.
 
 It is a Rust implementation, not a Ruby compatibility layer. Passwords use
 Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
 digests, and every mutation is CSRF-protected.
+
+> **Build status, December 10, 2026.** The multi-framework core has started.
+> The first slice is `crates/iron-auth-core`: models, store and session
+> contracts, schema data and a memory store. No adapter or SQL store is
+> released yet. This manual describes the current iron and Axum product. Read
+> [the product map](AUTH_MULTI_FRAMEWORK.md),
+> [the kickoff story](AUTH_MULTI_FRAMEWORK_BLOG.md) and
+> [the build log](AUTH_BUILD_LOG.md).
 
 Start with the [five-minute demo](AUTH_DEMO.md) if you want the running product
 first. The [Rust vs Go comparison](AUTH_PORTS.md) explains the second
@@ -58,11 +67,11 @@ app.install_auth_with_mailer(config, mailer)?;
 ```
 
 `AuthMailer` accepts any `iron_mail::Transport`, including `MemoryTransport`
-in tests.
+in tests. <a id="standalone-axum"></a>
 
-### Standalone axum
+### Axum without the application layer
 
-The same router works without iron's `Application`:
+The router is axum, so an axum service can mount it without `Application`:
 
 ```rust
 use std::sync::Arc;
@@ -78,8 +87,38 @@ let auth = Auth::new(
 let router = auth.router(); // already nested under /auth
 ```
 
-The service owns no socket and starts no task: mount `auth.router()` in an
-axum `Router` with its own state, or merge it into another application.
+This is router-only use, not a standalone auth crate. `Auth::new` takes an
+`iron::orm::Database` and an `Arc<iron::session::SessionStore>`. The handlers
+read and write iron's `Session`, use iron's `Request`, `Response` and `Status`
+types, and the two migrations are iron migrations. You skip the controller
+pipeline and the `Application` container. You do not skip iron's storage or
+session layer.
+
+#### What true standalone support would require
+
+A framework-agnostic version needs five pieces:
+
+1. **A store interface.** `AuthStore` for users, one-time tokens and TOTP rows.
+   iron's ORM implements it today. A SQLx implementation would let an axum app
+   use its own database. `consume_token` must stay one atomic operation.
+2. **A session interface.** A small trait with get, set, remove, regenerate and
+   destroy. iron's `SessionStore` implements it. `tower-sessions` implements it
+   for axum. The core keeps the CSRF rotation and the TOTP challenge keys.
+3. **A neutral HTTP layer.** The core needs its own error and status type, for
+   example `http::StatusCode`. An axum adapter must parse forms, read cookies,
+   set headers and map errors. Today `http.rs` uses iron's request and response
+   types throughout.
+4. **Host-owned migrations.** The schema must be a migration the host can run,
+   as SQL files or through a migrator it calls. It must not be an
+   `iron::orm::Migration`. The tables stay `users`, `auth_tokens` and
+   `auth_totp`.
+5. **Tests without iron.** The 45 auth tests must run without iron. Test the
+   service directly, and test the axum adapter separately. The iron adapter
+   must keep the current tests.
+
+That is the `iron-auth-core` plus `iron-auth-axum` split. It is not implemented.
+This manual describes the current code. The work is in the store, session and
+HTTP interfaces, not in the route table or the pages.
 
 ## Routes
 
@@ -388,7 +427,7 @@ credential enumeration, CSRF rejection, lockout and unlock, reset replay and
 expiry, session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, account email and password editing, TOTP enrollment and challenge,
 recovery codes, concurrent recovery-code use, remember-cookie refusal when TOTP
-is on, the migrations, the standalone router and
+is on, the migrations, the router mounted directly in axum, and
 `Application::install_auth`. With `--features oauth` they also cover the Google
 start URL, PKCE/state replay rejection, verified-email account creation, the
 conditional login button, Google sign-in through TOTP and setting a first

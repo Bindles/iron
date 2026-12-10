@@ -96,10 +96,11 @@ pub mod application;
 /// Devise-shaped authentication: registration, sessions, password recovery,
 /// confirmation, lockout, remember-me, tracking, timeouts and magic links.
 ///
-/// This is iron's batteries-included auth layer. [`auth::Auth`] serves a
-/// standalone axum router and [`application::Application::install_auth`]
-/// mounts that same router beside iron's controllers, so there is one auth
-/// implementation rather than a framework adapter per server.
+/// This is iron's batteries-included auth layer. [`auth::Auth`] serves an axum
+/// router, and [`application::Application::install_auth`] mounts that same router
+/// beside iron's controllers, so there is one auth implementation rather than a
+/// framework adapter per server. The router needs iron's database and session
+/// store; it is not a standalone auth crate.
 ///
 /// ```
 /// # use iron::auth::{Auth, AuthConfig};

@@ -15,10 +15,11 @@ const MAX_AUTH_BODY: usize = 64 * 1024;
 /// The axum router for the auth module.
 ///
 /// The router is mounted under [`AuthConfig::path_prefix`](super::AuthConfig::path_prefix)
-/// and works both standalone and through
+/// and works when mounted directly and through
 /// [`Application::install_auth`](crate::Application::install_auth). It serves
 /// HTML forms and JSON from the same routes, choosing by `Accept` or by a JSON
-/// request body.
+/// request body. The router is axum, but it uses the `Auth` service's iron
+/// database and session store; it is not a standalone auth crate.
 pub fn router(auth: &Auth) -> Router {
     let inner = Router::new()
         .route("/", any(dispatch))

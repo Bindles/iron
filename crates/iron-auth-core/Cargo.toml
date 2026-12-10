@@ -1,0 +1,19 @@
+[package]
+name = "iron-auth-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Framework-neutral authentication rules for the iron-auth crates."
+repository.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+http = "1"
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }

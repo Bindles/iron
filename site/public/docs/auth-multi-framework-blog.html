@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One auth layer, five hosts — iron</title>
+  <meta name="description" content="Why iron auth is moving to one framework-neutral core, what stays the same, how the five hosts differ, and what the 4-6 month build will and will not claim.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-multi-framework-blog">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="One auth layer, five hosts — iron">
+  <meta property="og:description" content="Why iron auth is moving to one framework-neutral core, what stays the same, how the five hosts differ, and what the 4-6 month build will and will not claim.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-multi-framework-blog">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog" aria-current="page" class="is-active">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#the-shape-we-want">The shape we want</a></li>
+              <li><a href="#what-stays-the-same">What stays the same</a></li>
+              <li><a href="#what-has-to-change">What has to change</a></li>
+              <li><a href="#why-the-iron-layer-is-a-module">Why the iron layer is a module</a></li>
+              <li><a href="#the-five-hosts">The five hosts</a></li>
+              <li><a href="#more-stores">More stores</a></li>
+              <li><a href="#the-test-table">The test table</a></li>
+              <li><a href="#the-docs-are-part-of-the-product">The docs are part of the product</a></li>
+              <li><a href="#the-schedule">The schedule</a></li>
+              <li><a href="#what-we-will-not-claim">What we will not claim</a></li>
+              <li><a href="#how-to-follow">How to follow</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Blog · Five hosts</p>
+<h1 id="one-auth-layer-five-hosts">One auth layer, five hosts</h1>
+<p><em>December 10, 2026 · 6 minute read</em></p>
+<p>Auth is the part of a product that looks finished before it is. A login form
+takes an afternoon. The reset link that works twice, the session that survives
+a password change, the second factor that a remembered browser skips — those
+are the weeks after the demo.</p>
+<p>iron has a complete auth layer. It has registration, Argon2id passwords,
+server-side sessions, recovery, confirmation, lockout, remember-me, tracking,
+magic links, account editing and TOTP with recovery codes. It has 45 tests. The
+router is Axum, so it mounts in an Axum service today.</p>
+<p>But the service is still iron&#39;s. <code>Auth::new</code> takes iron&#39;s <code>Database</code> and iron&#39;s
+<code>SessionStore</code>. A team on Axum, Actix-web, Poem or Rocket cannot use the layer
+without adopting iron&#39;s storage and session model. That is the limit this
+project removes.</p>
+<p>The plan is in <a href="/docs/auth-multi-framework">the multi-framework spec</a>. This page is
+the story of why it exists and how it will be built.</p>
+<h2 id="the-shape-we-want">The shape we want</h2>
+<p>One auth core. Five hosts. The host keeps its router, its session store and its
+database. The auth layer keeps the rules.</p>
+<pre><code class="language-text">Axum   ─┐
+Actix  ─┤
+Poem   ─┼─ iron-auth-core ─ one set of rules
+Rocket ─┤
+iron   ─┘
+</code></pre>
+<p>The host writes one mount and one session layer. A store implements one trait.
+The core calls that store and that session. Every adapter calls the same
+<code>Auth::handle</code>.</p>
+<p>That last sentence is the whole design. If each framework gets its own auth
+logic, the product is five implementations with one name. If each framework
+gets a translator around one state machine, the product is one implementation
+with five doors.</p>
+<h2 id="what-stays-the-same">What stays the same</h2>
+<p>The user-visible contract does not move:</p>
+<ul>
+<li>the same route names under <code>/auth</code>;</li>
+<li>the same HTML pages and JSON responses;</li>
+<li>the same session and remember-cookie pattern;</li>
+<li>the same Argon2id rules;</li>
+<li>the same one-time token rules: random, expiring, single-use, hashed at rest;</li>
+<li>the same CSRF rule on every state-changing POST;</li>
+<li>the same account-enumeration answers;</li>
+<li>the same TOTP flow after a password, a magic link or Google;</li>
+<li>the same Google linking rules;</li>
+<li>the same 45 tests on the iron host.</li>
+</ul>
+<p>A browser should not know which framework served the page. A JSON client should
+not need a different field. An operator should read the same events in the same
+order.</p>
+<h2 id="what-has-to-change">What has to change</h2>
+<p>The host boundary moves. Today the auth service owns a database handle and a
+session store. In the new shape it owns two traits:</p>
+<pre><code class="language-rust">pub trait AuthStore { /* users, tokens, TOTP */ }
+pub trait Session { /* get, set, rotate, destroy */ }
+</code></pre>
+<p>The core owns the rules. The adapter owns the translation. The store owns the
+SQL. The host owns the migration.</p>
+<p>That is a smaller core, not a bigger one. The current <code>http.rs</code> is about 1,300
+lines because it does both the auth state machine and the Axum glue. The split
+puts the state machine in the core and leaves a few hundred lines of glue in
+each adapter.</p>
+<p>The split also makes the bugs visible. A token race is a store bug. A cookie
+flag is a session bug. A wrong status is an adapter bug. The test suite can name
+the layer that failed.</p>
+<h2 id="why-the-iron-layer-is-a-module">Why the iron layer is a module</h2>
+<p>A separate <code>iron-auth-iron</code> crate would depend on <code>iron</code> for <code>Database</code> and
+<code>SessionStore</code>. <code>iron</code> would then depend on that crate for <code>install_auth</code> and
+<code>ctx.current_user()</code>. That is a dependency cycle.</p>
+<p>The compatibility layer stays in <code>crates/iron/src/auth/</code>. It depends on the
+core. The core does not depend on iron. The current paths, the current
+signatures and the 45 tests stay.</p>
+<p>This is the same reason the Go port is a separate implementation, not a wrapper.
+A host boundary that is hidden becomes a tangle. A host boundary that is named
+can be tested.</p>
+<h2 id="the-five-hosts">The five hosts</h2>
+<p><strong>Axum</strong> is first because the current router is already Axum. The adapter is
+mostly the old glue moved behind the core. <code>tower-sessions</code> supplies the
+session. The host merges one router.</p>
+<p><strong>Actix-web</strong> has its own request and response types and its own session
+middleware. The adapter maps them. It does not force Actix to adopt <code>http</code> 1.x.</p>
+<p><strong>Poem</strong> is the smallest host. It proves the core does not need a tower stack.</p>
+<p><strong>Rocket</strong> has guards and fairings. It has no single official server-side
+session crate. The adapter ships a small session bridge, or uses a maintained
+crate that passes the session contract. This is the one place where the product
+may add storage code, and the reason is named.</p>
+<p><strong>iron</strong> keeps the current module. <code>install_auth</code>, <code>ctx.current_user()</code> and the
+45 tests stay. The iron app does not have to move to get the new core.</p>
+<h2 id="more-stores">More stores</h2>
+<p>The first store is memory. It is for tests and demos. The real stores are SQL.</p>
+<ul>
+<li>SQLx: SQLite, PostgreSQL and MySQL.</li>
+<li>SeaORM: the same three backends.</li>
+<li>Diesel: the same three, with a go/no-go decision in Week 20.</li>
+<li>Redis: sessions, not users. Users and one-time tokens stay in the database.</li>
+</ul>
+<p>One canonical SQL file per backend. One store contract. The same 12 cases
+against every store. A store that passes CRUD but loses a token race is not
+done.</p>
+<p>The store contract is where the product earns trust. <code>consume_token</code> must
+delete and return one row in one operation. <code>record_sign_in</code> must update the
+tracking columns and insert the remember token together. <code>set_password</code> must
+change the hash and revoke old sessions together. These are not convenience
+methods. They are the security boundary.</p>
+<h2 id="the-test-table">The test table</h2>
+<p>Five adapters times 25 HTTP cases is 125 checks. That is not five times the
+work if the cases are one table and the harnesses are thin. It is five times the
+confidence.</p>
+<p>The same idea applies to stores: one table, five stores. The SQLite case is
+fast and local. PostgreSQL and MySQL run in CI services. The memory store runs
+in every unit test.</p>
+<p>The current 45 auth tests stay. They are the compatibility gate. The external
+API fixture is the signature gate. The conformance suites are the new gates.</p>
+<h2 id="the-docs-are-part-of-the-product">The docs are part of the product</h2>
+<p>A multi-framework auth layer without a page for each framework is a promise
+with no door. The plan includes:</p>
+<ul>
+<li>a framework page for Axum, Actix, Poem, Rocket and iron;</li>
+<li>a store page for SQLx, SeaORM, Diesel, Redis and memory;</li>
+<li>a session page with the cookie rules and the supported backends;</li>
+<li>a security page with the threat model and the tests;</li>
+<li>a migration page with the schema and the upgrade path;</li>
+<li>a demo page for every adapter and store;</li>
+<li>a build log with a green entry for each working day;</li>
+<li>six blog posts, from the kickoff to the honest retrospective.</li>
+</ul>
+<p>The site is built from the Markdown. <code>bun run check:docs</code> fails when the HTML
+drifts. <code>bun run check:links</code> fails when a link breaks. A page that is not in
+the renderer is not published.</p>
+<h2 id="the-schedule">The schedule</h2>
+<p>The committed scope is about six months for one full-time engineer. Two
+engineers can take a four-month fast path; that path drops Diesel and runs the
+docs and demos in parallel.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Weeks</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>Week 0</td>
+<td>Spec, blog, build log, core skeleton</td>
+</tr>
+<tr>
+<td>1</td>
+<td>1–5</td>
+<td>Core, Axum, iron, SQLx, two demos</td>
+</tr>
+<tr>
+<td>2</td>
+<td>6–10</td>
+<td>Actix, Poem, session matrix</td>
+</tr>
+<tr>
+<td>3</td>
+<td>11–15</td>
+<td>Rocket, SeaORM, Redis, security suite</td>
+</tr>
+<tr>
+<td>4</td>
+<td>16–19</td>
+<td>Diesel decision, upgrade path, beta</td>
+</tr>
+<tr>
+<td>5</td>
+<td>20–22</td>
+<td>Hardening, API freeze, release candidate</td>
+</tr>
+<tr>
+<td>6</td>
+<td>23–24</td>
+<td>Launch and support</td>
+</tr>
+</tbody></table></div>
+<p>The dates are real: December 10, 2026 to June 10, 2027. The fast path ends in
+April. The plan is a map, not a promise that no bug will appear.</p>
+<h2 id="what-we-will-not-claim">What we will not claim</h2>
+<p>No passkeys. No administrator UI. No provider table beyond optional Google. No
+SMS or push factor. No hosted service. No automatic migrations. No security
+audit until one happens. No performance ranking.</p>
+<p>The product says these things on the first page. A limit that is named is not a
+surprise. A limit that is hidden is a bug in the product.</p>
+<h2 id="how-to-follow">How to follow</h2>
+<ul>
+<li>Read <a href="/docs/auth-multi-framework">the spec</a> for the full map.</li>
+<li>Read <a href="/docs/auth-build-log">the build log</a> for the daily record.</li>
+<li>Read <a href="/docs/auth">the current manual</a> for what ships today.</li>
+<li>Run the current demo: <code>cargo run -p auth-demo</code>.</li>
+</ul>
+<p>The first code is the core skeleton: models, the store trait, the session
+trait, the schema and a memory store. The service and the first adapter come
+next. The build log will say what passed and what did not.</p>
+<p>One auth layer. Five hosts. The work is to make the boundary real, not to hide
+it.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/auth-multi-framework"><span>Previous</span>Multi-framework</a>
+<a class="doc-pager-next" href="/docs/auth-build-log"><span>Next</span>Build log →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

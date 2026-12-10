@@ -3,9 +3,10 @@
 //! Devise is the gem that turns Rails from a web framework into an application
 //! framework: registration, password hashing, sessions, recovery,
 //! confirmation, lockout, remember-me and tracking arrive together. This
-//! module is that layer for iron. It is ordinary Rust and axum underneath, so
-//! it works in an iron application, a standalone axum service, or a
-//! hot-reloaded worker.
+//! module is that layer for iron. The router is ordinary axum, so it mounts in
+//! an iron application, an axum service, or a hot-reloaded worker. In every
+//! case the service is built with iron's `Database` and `SessionStore`; the
+//! router is axum, but the storage and sessions are iron's.
 //!
 //! Account editing, TOTP and recovery codes are included: an account can change
 //! its email and password, connect or disconnect Google, and add a second
@@ -39,8 +40,17 @@
 //! ## Mounting it
 //!
 //! An iron application adds the migration and the router together with
-//! [`Application::install_auth`](crate::Application::install_auth); a
-//! standalone axum service mounts [`Auth::router`](crate::auth::Auth::router). See `AUTH.md` for both.
+//! [`Application::install_auth`](crate::Application::install_auth). An axum
+//! service mounts [`Auth::router`](crate::auth::Auth::router), but it still
+//! constructs `Auth` with iron's `Database` and `SessionStore`. See `AUTH.md`
+//! for both and for what true standalone support would require.
+//!
+//! ## Standalone support
+//!
+//! This is not a standalone auth crate. A framework-agnostic version needs an
+//! `AuthStore` interface, a `Session` interface, a neutral HTTP adapter,
+//! host-owned migrations and tests that do not link iron. `AUTH.md` explains
+//! each one.
 //!
 //! The HTML pages are deliberately self-contained: no application view, no
 //! asset pipeline, no JavaScript. A JSON client gets the same operations and

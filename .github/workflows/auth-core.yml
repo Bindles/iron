@@ -1,0 +1,33 @@
+name: auth-core
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  auth-core:
+    name: Auth core and iron gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy the neutral core
+        run: cargo clippy -p iron-auth-core --all-targets -- -D warnings
+      - name: Test the neutral core
+        run: cargo test -p iron-auth-core
+      - name: Test the iron auth surface
+        run: cargo test -p iron --features auth,oauth auth::
+      - uses: oven-sh/setup-bun@v2
+      - name: Install site dependencies
+        run: bun install
+        working-directory: site
+      - name: Check generated docs
+        run: bun run check:docs
+        working-directory: site

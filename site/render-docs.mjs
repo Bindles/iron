@@ -65,6 +65,54 @@ const docs = [
       "The complete iron auth surface: install it, the route table, configuration defaults, service API, TOTP and recovery codes, Google one-click, the security model and the Devise mapping.",
   },
   {
+    key: "auth-crates",
+    source: "AUTH_CRATES.md",
+    out: "auth-crates.html",
+    url: "/docs/auth-crates",
+    label: "Auth crates",
+    small: "The design",
+    kicker: "Documentation · Auth · Crates",
+    title: "Auth crates: core, Axum and iron — iron",
+    description:
+      "The core, Axum and iron crate design: the store and session contracts, the shared HTTP state machine, migration ownership and the parity test matrix.",
+  },
+  {
+    key: "auth-multi-framework",
+    source: "AUTH_MULTI_FRAMEWORK.md",
+    out: "auth-multi-framework.html",
+    url: "/docs/auth-multi-framework",
+    label: "Multi-framework",
+    small: "The map",
+    kicker: "Documentation · Auth · Multi-framework",
+    title: "One auth layer, every Rust host — iron",
+    description:
+      "The multi-framework auth product: Axum, Actix-web, Poem, Rocket and iron adapters, SQLx, SeaORM and Diesel stores, docs, demos, blogs and the 26-week build map.",
+  },
+  {
+    key: "auth-multi-framework-blog",
+    source: "AUTH_MULTI_FRAMEWORK_BLOG.md",
+    out: "auth-multi-framework-blog.html",
+    url: "/docs/auth-multi-framework-blog",
+    label: "Kickoff blog",
+    small: "The story",
+    kicker: "Documentation · Blog · Five hosts",
+    title: "One auth layer, five hosts — iron",
+    description:
+      "Why iron auth is moving to one framework-neutral core, what stays the same, how the five hosts differ, and what the 4-6 month build will and will not claim.",
+  },
+  {
+    key: "auth-build-log",
+    source: "AUTH_BUILD_LOG.md",
+    out: "auth-build-log.html",
+    url: "/docs/auth-build-log",
+    label: "Build log",
+    small: "Daily record",
+    kicker: "Documentation · Auth · Build log",
+    title: "Auth build log — iron",
+    description:
+      "The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.",
+  },
+  {
     key: "auth-demo",
     source: "AUTH_DEMO.md",
     out: "auth-demo.html",
@@ -275,6 +323,26 @@ authDocs["AUTH_GOOGLE_SETUP.md"] =
 
 const rewriteLinks = (markdown, page) => {
   let out = markdown
+    .replaceAll(
+      "(AUTH_CRATES.md#http-parity-cases)",
+      `(${authDocs["AUTH_CRATES.md"]}#http-parity-cases)`,
+    )
+    .replaceAll(
+      "(AUTH_CRATES.md)",
+      `(${authDocs["AUTH_CRATES.md"]})`,
+    )
+    .replaceAll(
+      "(AUTH_MULTI_FRAMEWORK_BLOG.md)",
+      `(${authDocs["AUTH_MULTI_FRAMEWORK_BLOG.md"]})`,
+    )
+    .replaceAll(
+      "(AUTH_MULTI_FRAMEWORK.md)",
+      `(${authDocs["AUTH_MULTI_FRAMEWORK.md"]})`,
+    )
+    .replaceAll(
+      "(AUTH_BUILD_LOG.md)",
+      `(${authDocs["AUTH_BUILD_LOG.md"]})`,
+    )
     .replace(
       /\(go\/(README|TUTORIAL|GUIDES|PORTING|BLOG)\.md(#[^)]*)?\)/g,
       (_match, name, anchor = "") => `(${goDocs[`${name}.md`]}${anchor})`,

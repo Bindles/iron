@@ -45,7 +45,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,156 — 970 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,183 — 997 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, the new `iron-auth-core` and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -226,7 +226,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,156 (970 tests + 1,186 doc examples)
+cargo test  --workspace                       # 2,183 (997 tests + 1,186 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -1792,9 +1792,19 @@ Rails without Devise is a pile of authentication code with no shared shape.
 iron ships `iron::auth` as part of the framework: registration, Argon2id
 passwords, server-side sessions, password recovery, confirmation, lockout,
 remember-me, tracking, passwordless magic links, account editing and TOTP with
-recovery codes. It is one `install_auth` call, and the same router works in a
-standalone axum service. Optional Google one-click auth is behind the
-non-default `oauth` feature, so the simple build pays nothing for it.
+recovery codes. It is one `install_auth` call, and the same router mounts in an
+axum service. That service still uses iron's database and session store; the
+auth layer is not a standalone crate. Optional Google one-click auth is behind
+the non-default `oauth` feature, so the simple build pays nothing for it.
+
+**Build status, December 10, 2026.** The multi-framework product has started.
+The first slice is `crates/iron-auth-core`: neutral models, the `AuthStore` and
+`Session` contracts, schema data and a memory store. No adapter or SQL store is
+released yet. The committed plan covers Axum, Actix-web, Poem, Rocket and iron,
+with SQLx, SeaORM and a Diesel go/no-go. Read
+[the product map](AUTH_MULTI_FRAMEWORK.md),
+[the kickoff story](AUTH_MULTI_FRAMEWORK_BLOG.md) and
+[the build log](AUTH_BUILD_LOG.md).
 
 ```rust
 let mut app = Application::new("blog");
@@ -1993,7 +2003,8 @@ The two versions share a behaviour contract, not a database or source code:
 |---|---|---|
 | Lives in | The `iron` crate, on by default | A standalone module |
 | Storage | `Database` with five adapters, plus migrations | `Store` interface; SQL schema is application code |
-| Host | iron controllers or standalone axum | `net/http` with `a.Handler()` |
+| Host | iron controllers, or axum with iron's database and session store | `net/http` with `a.Handler()` |
+| Standalone use | Router-only: `auth.router()` mounts in axum, but `Auth` needs iron's `Database` and `SessionStore` | Yes: a module with no framework, ORM or Rust toolchain |
 | Recovery codes | One `auth_tokens` row each, atomic delete | User-row digests plus optional `TOTPRecoveryConsumer` |
 | Tests | 45 auth tests with `oauth` | 39 tests |
 
@@ -2209,7 +2220,7 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-970 tests, plus 1,186 doc examples: 2,156 in the default gate. The tests include, among others:
+997 tests, plus 1,186 doc examples: 2,183 in the default gate. The tests include, among others:
 
 - **568 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,

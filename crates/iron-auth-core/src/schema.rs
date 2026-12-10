@@ -1,0 +1,223 @@
+//! The canonical auth schema.
+//!
+//! The core defines the tables as data. It does not use `iron::orm::Schema` and
+//! it does not open a connection. The iron adapter renders this data into
+//! `orm::Migration` values. The SQL stores ship the same tables as SQL files
+//! and compare them in a test.
+//!
+//! The columns mirror the current iron auth migration exactly, including its
+//! nullable business columns. The service enforces presence and format; a later
+//! migration can tighten the SQL columns without changing the trait.
+
+/// A column's storage class, before a backend maps it to a SQL type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnKind {
+    /// A 64-bit integer.
+    BigInt,
+    /// A 32-bit integer.
+    Integer,
+    /// Variable-length text.
+    Text,
+    /// A timestamp stored as text by the current schema.
+    Timestamp,
+}
+
+/// One column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Column {
+    /// The column name.
+    pub name: &'static str,
+    /// The storage class.
+    pub kind: ColumnKind,
+    /// Whether the column accepts NULL.
+    pub nullable: bool,
+    /// Whether the column is the primary key.
+    pub primary_key: bool,
+}
+
+/// One index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Index {
+    /// The index name.
+    pub name: &'static str,
+    /// The columns, in order.
+    pub columns: &'static [&'static str],
+    /// Whether the index is unique.
+    pub unique: bool,
+}
+
+/// One table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Table {
+    /// The table name.
+    pub name: &'static str,
+    /// The columns.
+    pub columns: &'static [Column],
+    /// The indexes.
+    pub indexes: &'static [Index],
+}
+
+impl Table {
+    /// Find a column by name.
+    pub fn column(&self, name: &str) -> Option<&'static Column> {
+        self.columns.iter().find(|column| column.name == name)
+    }
+
+    /// Find an index by name.
+    pub fn index(&self, name: &str) -> Option<&'static Index> {
+        self.indexes.iter().find(|index| index.name == name)
+    }
+}
+
+const fn column(name: &'static str, kind: ColumnKind, nullable: bool, primary_key: bool) -> Column {
+    Column {
+        name,
+        kind,
+        nullable,
+        primary_key,
+    }
+}
+
+/// The `users` columns, in schema order.
+///
+/// The nullable business columns are the current iron migration's shape. The
+/// service validates them on every write; the store does not guess.
+pub const USERS_COLUMNS: &[Column] = &[
+    column("id", ColumnKind::BigInt, false, true),
+    column("email", ColumnKind::Text, true, false),
+    column("encrypted_password", ColumnKind::Text, true, false),
+    column("confirmed_at", ColumnKind::Timestamp, true, false),
+    column("failed_attempts", ColumnKind::Integer, true, false),
+    column("locked_at", ColumnKind::Timestamp, true, false),
+    column("sign_in_count", ColumnKind::Integer, true, false),
+    column("current_sign_in_at", ColumnKind::Timestamp, true, false),
+    column("last_sign_in_at", ColumnKind::Timestamp, true, false),
+    column("current_sign_in_ip", ColumnKind::Text, true, false),
+    column("last_sign_in_ip", ColumnKind::Text, true, false),
+    column("session_version", ColumnKind::Integer, true, false),
+    column("oauth_provider", ColumnKind::Text, true, false),
+    column("oauth_subject", ColumnKind::Text, true, false),
+    column("created_at", ColumnKind::Timestamp, false, false),
+    column("updated_at", ColumnKind::Timestamp, false, false),
+];
+
+/// The `auth_tokens` columns, in schema order.
+pub const AUTH_TOKENS_COLUMNS: &[Column] = &[
+    column("id", ColumnKind::BigInt, false, true),
+    column("user_id", ColumnKind::BigInt, true, false),
+    column("purpose", ColumnKind::Text, true, false),
+    column("digest", ColumnKind::Text, true, false),
+    column("expires_at", ColumnKind::Timestamp, true, false),
+    column("created_at", ColumnKind::Timestamp, false, false),
+    column("updated_at", ColumnKind::Timestamp, false, false),
+];
+
+/// The `auth_totp` columns, in schema order.
+pub const AUTH_TOTP_COLUMNS: &[Column] = &[
+    column("id", ColumnKind::BigInt, false, true),
+    column("user_id", ColumnKind::BigInt, true, false),
+    column("secret", ColumnKind::Text, true, false),
+    column("enabled_at", ColumnKind::Timestamp, true, false),
+    column("created_at", ColumnKind::Timestamp, false, false),
+    column("updated_at", ColumnKind::Timestamp, false, false),
+];
+
+const USERS_INDEXES: &[Index] = &[
+    Index {
+        name: "index_users_on_email",
+        columns: &["email"],
+        unique: true,
+    },
+    Index {
+        name: "index_users_on_oauth_subject",
+        columns: &["oauth_subject"],
+        unique: true,
+    },
+];
+
+const AUTH_TOKENS_INDEXES: &[Index] = &[
+    Index {
+        name: "index_auth_tokens_on_digest",
+        columns: &["digest"],
+        unique: true,
+    },
+    Index {
+        name: "index_auth_tokens_on_user_id_and_purpose",
+        columns: &["user_id", "purpose"],
+        unique: false,
+    },
+];
+
+const AUTH_TOTP_INDEXES: &[Index] = &[Index {
+    name: "index_auth_totp_on_user_id",
+    columns: &["user_id"],
+    unique: true,
+}];
+
+/// The full auth schema.
+pub const SCHEMA: &[Table] = &[
+    Table {
+        name: "users",
+        columns: USERS_COLUMNS,
+        indexes: USERS_INDEXES,
+    },
+    Table {
+        name: "auth_tokens",
+        columns: AUTH_TOKENS_COLUMNS,
+        indexes: AUTH_TOKENS_INDEXES,
+    },
+    Table {
+        name: "auth_totp",
+        columns: AUTH_TOTP_COLUMNS,
+        indexes: AUTH_TOTP_INDEXES,
+    },
+];
+
+/// Find a table by name.
+pub fn table(name: &str) -> Option<&'static Table> {
+    SCHEMA.iter().find(|table| table.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_has_the_three_auth_tables() {
+        let names: Vec<&str> = SCHEMA.iter().map(|table| table.name).collect();
+        assert_eq!(names, ["users", "auth_tokens", "auth_totp"]);
+    }
+
+    #[test]
+    fn users_keeps_the_devise_security_columns() {
+        let users = table("users").unwrap();
+        assert_eq!(users.columns.len(), 16);
+        assert!(users.column("id").unwrap().primary_key);
+        assert!(users.column("oauth_subject").unwrap().nullable);
+        assert!(users.column("email").unwrap().nullable);
+        assert!(users.index("index_users_on_email").unwrap().unique);
+        assert!(users.index("index_users_on_oauth_subject").unwrap().unique);
+    }
+
+    #[test]
+    fn tokens_have_a_unique_digest_and_a_user_purpose_index() {
+        let tokens = table("auth_tokens").unwrap();
+        assert_eq!(tokens.columns.len(), 7);
+        assert!(tokens.column("digest").is_some());
+        assert!(tokens.index("index_auth_tokens_on_digest").unwrap().unique);
+        assert_eq!(
+            tokens
+                .index("index_auth_tokens_on_user_id_and_purpose")
+                .unwrap()
+                .columns,
+            &["user_id", "purpose"]
+        );
+    }
+
+    #[test]
+    fn the_first_cut_has_no_last_used_step() {
+        let totp = table("auth_totp").unwrap();
+        assert!(totp.column("last_used_step").is_none());
+        assert!(totp.index("index_auth_totp_on_user_id").unwrap().unique);
+    }
+}

@@ -13,7 +13,7 @@ This page is the long answer. The short one:
 
 | You have | Use | Why |
 |---|---|---|
-| An iron or axum application in Rust | `iron::auth` | It reuses the application's database, session store and router. One install call, two migrations. |
+| An iron or axum application in Rust | `iron::auth` | The router mounts in axum, but `Auth` still takes iron's `Database` and `SessionStore`. One install call in iron, two migrations. |
 | A Go service on `net/http` | `github.com/Bindles/ironauth/auth` | It is a standalone module with a `Store` seam. No framework, ORM or Rust toolchain. |
 | Both, in separate services | Both | They implement the same behaviour. They do **not** share a database schema or a wire protocol. |
 
@@ -173,7 +173,7 @@ sign in also stops at the challenge.
 
 | Area | Rust | Go | Why it differs |
 |---|---|---|---|
-| Distribution | Module in the `iron` crate | Standalone Go module | Rust uses the framework's database and router; Go must stand alone. |
+| Distribution | Module in the `iron` crate | Standalone Go module | Rust's router is axum, but `Auth` still takes iron's database and session store; Go must stand alone. |
 | Persistence | `Database` with memory, JSON, SQLite, PostgreSQL or MySQL | `Store` interface; `MemoryStore` is included | Rust's host already has adapters; Go applications often own their SQL layer. |
 | Schema | Two migrations create `users`, `auth_tokens`, `auth_totp` | No migrations; guide supplies `auth_users` and `auth_tokens` | The framework can install tables; a library should not silently migrate an application. |
 | Async | `async fn` plus `.await` | Blocking methods plus `context.Context` | Each host's normal concurrency model. |

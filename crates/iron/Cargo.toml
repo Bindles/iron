@@ -74,6 +74,7 @@ base64 = { version = "0.22", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }
+iron-auth-core = { path = "../iron-auth-core" }
 
 [build-dependencies]
 abi-fingerprint = { path = "../abi-fingerprint" }
