@@ -52,6 +52,22 @@
             <span>Auth manual</span>
             <small>The complete layer</small>
           </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -158,7 +174,7 @@ different hosts.</p>
 <tbody><tr>
 <td>An iron or axum application in Rust</td>
 <td><code>iron::auth</code></td>
-<td>It reuses the application&#39;s database, session store and router. One install call, two migrations.</td>
+<td>The router mounts in axum, but <code>Auth</code> still takes iron&#39;s <code>Database</code> and <code>SessionStore</code>. One install call in iron, two migrations.</td>
 </tr>
 <tr>
 <td>A Go service on <code>net/http</code></td>
@@ -346,7 +362,7 @@ sign in also stops at the challenge.</p>
 <td>Distribution</td>
 <td>Module in the <code>iron</code> crate</td>
 <td>Standalone Go module</td>
-<td>Rust uses the framework&#39;s database and router; Go must stand alone.</td>
+<td>Rust&#39;s router is axum, but <code>Auth</code> still takes iron&#39;s database and session store; Go must stand alone.</td>
 </tr>
 <tr>
 <td>Persistence</td>

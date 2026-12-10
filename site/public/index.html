@@ -29,6 +29,7 @@
     </a>
     <nav aria-label="Sections">
       <a href="#auth">Auth</a>
+      <a href="#multi-framework">Frameworks</a>
       <a href="#wager">The wager</a>
       <a href="#promises">Promises</a>
       <a href="#works">What works</a>
@@ -53,12 +54,13 @@
         </p>
         <div class="actions">
           <a class="btn" href="/docs/auth-demo">Try the auth demo</a>
+          <a class="btn btn-ghost" href="/docs/auth-multi-framework">Multi-framework plan</a>
           <a class="btn btn-ghost" href="/docs/auth-ports">Rust vs Go</a>
         </div>
         <p class="hero-note">
-          2,156 tests and doc examples across iron, the extracted hotreload
-          crates, the CLI, demo app and prover. On tokio and axum. No hidden
-          magic.
+          2,183 tests and doc examples across iron, the extracted hotreload
+          crates, the CLI, demo app, the admin, the new auth core and prover.
+          On tokio and axum. No hidden magic.
         </p>
       </div>
 
@@ -84,7 +86,7 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>2,156</strong><span>tests and doc examples</span></div>
+      <div><strong>2,183</strong><span>tests and doc examples</span></div>
       <div><strong>5</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
@@ -140,6 +142,55 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <a class="text-link" href="/docs/auth-ports">Compare Rust and Go →</a>
         <a class="text-link" href="/docs/auth-blog">Read why there are two ports →</a>
       </div>
+    </section>
+
+    <section class="section" id="multi-framework">
+      <p class="kicker">The next move — one auth layer</p>
+      <div class="section-head">
+        <h2>Five Rust hosts.<br>One auth contract.</h2>
+        <p>The auth layer is moving to a framework-neutral core: Axum, Actix-web, Poem, Rocket and iron. The host keeps its router, session and database. The core keeps the rules. The first slice is the store, session contract and schema parity; the core service and adapters are next.</p>
+      </div>
+
+      <div class="grid cards">
+        <article class="card">
+          <span class="num">Axum</span>
+          <h3>The first adapter</h3>
+          <p>One merged router and a <code>tower-sessions</code> layer. The current router is already Axum, so this is the shortest move.</p>
+          <p class="tagline">Next · Phase 1</p>
+        </article>
+        <article class="card">
+          <span class="num">Actix</span>
+          <h3>Keep Actix</h3>
+          <p>One <code>scope</code>, one <code>actix-session</code> middleware and a <code>CurrentUser</code> extractor. Actix keeps its own request and response types.</p>
+          <p class="tagline">Planned · Phase 2</p>
+        </article>
+        <article class="card">
+          <span class="num">Poem</span>
+          <h3>The small host</h3>
+          <p>One <code>nest</code> and a <code>poem-session</code> layer. No tower stack required.</p>
+          <p class="tagline">Planned · Phase 2</p>
+        </article>
+        <article class="card">
+          <span class="num">Rocket</span>
+          <h3>Guards and fairings</h3>
+          <p>One <code>mount</code>, one fairing and a request guard. The session bridge is the one place the product may add a small store.</p>
+          <p class="tagline">Planned · Phase 3</p>
+        </article>
+        <article class="card">
+          <span class="num">iron</span>
+          <h3>No break</h3>
+          <p><code>install_auth</code>, <code>ctx.current_user()</code> and the 45 tests stay. The compatibility layer is a module, not a new dependency cycle.</p>
+          <p class="tagline">Compatibility gate</p>
+        </article>
+      </div>
+
+      <p class="hero-note">
+        Week 1: the core contracts, memory store and schema parity test are landed.
+        No adapter or SQL store is released yet; the core service is next.
+        <a href="/docs/auth-multi-framework">Read the 26-week map</a>
+        · <a href="/docs/auth-multi-framework-blog">Read the kickoff story</a>
+        · <a href="/docs/auth-build-log">Follow the build log</a>
+      </p>
     </section>
 
     <section class="section split">

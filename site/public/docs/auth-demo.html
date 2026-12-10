@@ -52,6 +52,22 @@
             <span>Auth manual</span>
             <small>The complete layer</small>
           </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
           <a href="/docs/auth-demo" aria-current="page" class="is-active">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -228,8 +244,10 @@ app.install_auth_with_mailer(AuthConfig::default(), mailer)?;
 </code></pre>
 <p>A controller reads the current user with <code>self.ctx.current_user().await?</code>. The
 same auth service is available from <code>self.ctx.auth()</code>.</p>
-<p>For a standalone axum service, build <code>Auth</code> directly and mount <code>auth.router()</code>.
-The <a href="/docs/auth#standalone-axum">manual</a> has that setup.</p>
+<p>To mount the router in an axum service, build <code>Auth</code> directly and mount
+<code>auth.router()</code>. It still needs iron&#39;s database and session store; this is not a
+standalone auth crate. The <a href="/docs/auth#standalone-axum">manual</a> has that setup and
+lists what true standalone support would require.</p>
 <h2 id="run-the-go-demo-instead">Run the Go demo instead</h2>
 <p>The Go package has its own 15-minute tutorial:</p>
 <pre><code class="language-bash">go get github.com/Bindles/ironauth/auth@v0.2.2
@@ -254,7 +272,7 @@ choose.</p>
 </ul>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-previous" href="/docs/auth"><span>Previous</span>Auth manual</a>
+<a class="doc-pager-previous" href="/docs/auth-build-log"><span>Previous</span>Build log</a>
 <a class="doc-pager-next" href="/docs/auth-ports"><span>Next</span>Rust vs Go →</a>
         </nav>
       </article>

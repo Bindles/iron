@@ -111,8 +111,10 @@ app.install_auth_with_mailer(AuthConfig::default(), mailer)?;
 A controller reads the current user with `self.ctx.current_user().await?`. The
 same auth service is available from `self.ctx.auth()`.
 
-For a standalone axum service, build `Auth` directly and mount `auth.router()`.
-The [manual](AUTH.md#standalone-axum) has that setup.
+To mount the router in an axum service, build `Auth` directly and mount
+`auth.router()`. It still needs iron's database and session store; this is not a
+standalone auth crate. The [manual](AUTH.md#standalone-axum) has that setup and
+lists what true standalone support would require.
 
 ## Run the Go demo instead
 

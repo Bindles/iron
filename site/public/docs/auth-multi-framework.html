@@ -1,0 +1,1997 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One auth layer, every Rust host — iron</title>
+  <meta name="description" content="The multi-framework auth product: Axum, Actix-web, Poem, Rocket and iron adapters, SQLx, SeaORM and Diesel stores, docs, demos, blogs and the 26-week build map.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-multi-framework">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="One auth layer, every Rust host — iron">
+  <meta property="og:description" content="The multi-framework auth product: Axum, Actix-web, Poem, Rocket and iron adapters, SQLx, SeaORM and Diesel stores, docs, demos, blogs and the 26-week build map.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-multi-framework">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-multi-framework" aria-current="page" class="is-active">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#the-product-in-one-page">The product in one page</a></li>
+              <li><a href="#why-this-product">Why this product</a></li>
+              <li><a href="#who-it-is-for">Who it is for</a></li>
+              <li><a href="#scope">Scope</a></li>
+              <li><a href="#product-promises">Product promises</a></li>
+              <li><a href="#architecture">Architecture</a></li>
+              <li><a href="#the-adapter-contract">The adapter contract</a></li>
+              <li><a href="#framework-adapters">Framework adapters</a></li>
+              <li><a href="#stores">Stores</a></li>
+              <li><a href="#the-http-contract">The HTTP contract</a></li>
+              <li><a href="#security">Security</a></li>
+              <li><a href="#compatibility-with-ironauth">Compatibility with iron::auth</a></li>
+              <li><a href="#documentation-map">Documentation map</a></li>
+              <li><a href="#website-map">Website map</a></li>
+              <li><a href="#blog-series">Blog series</a></li>
+              <li><a href="#demo-matrix">Demo matrix</a></li>
+              <li><a href="#build-map">Build map</a></li>
+              <li><a href="#four-month-fast-path">Four-month fast path</a></li>
+              <li><a href="#daily-github-cadence">Daily GitHub cadence</a></li>
+              <li><a href="#test-matrix">Test matrix</a></li>
+              <li><a href="#release-plan">Release plan</a></li>
+              <li><a href="#risks">Risks</a></li>
+              <li><a href="#open-questions">Open questions</a></li>
+              <li><a href="#definition-of-done">Definition of done</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Auth · Multi-framework</p>
+<h1 id="one-auth-layer-every-rust-host">One auth layer. Every Rust host.</h1>
+<p>Status: <strong>build started, Week 1</strong>. This page is the product spec and the build
+map. The first slice is <code>crates/iron-auth-core</code>: models, the store contract, the
+session contract, the schema data, neutral HTTP values and a memory store. The
+service, the adapters and the SQL stores are next. This is not a released
+product.</p>
+<p>Date: December 10, 2026. Six-month window: June 10, 2027. Four-month fast path:
+April 10, 2027.</p>
+<p>Read <a href="/docs/auth">the current auth manual</a> for what ships today.
+<a href="/docs/auth-crates">AUTH_CRATES.md</a> is the first design of the core, Axum and iron
+split. This page widens that design to Actix-web, Poem, Rocket, more stores,
+docs, site pages, blogs and demos.</p>
+<h2 id="the-product-in-one-page">The product in one page</h2>
+<p>One authentication implementation. Five Rust hosts.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Host</th>
+<th>Adapter</th>
+<th>What the host writes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Axum</td>
+<td><code>iron-auth-axum</code></td>
+<td><code>merge(router(auth))</code>, one session layer</td>
+</tr>
+<tr>
+<td>Actix-web</td>
+<td><code>iron-auth-actix</code></td>
+<td>one <code>scope</code>, one session middleware</td>
+</tr>
+<tr>
+<td>Poem</td>
+<td><code>iron-auth-poem</code></td>
+<td>one <code>nest</code>, one session middleware</td>
+</tr>
+<tr>
+<td>Rocket</td>
+<td><code>iron-auth-rocket</code></td>
+<td>one <code>mount</code>, one fairing</td>
+</tr>
+<tr>
+<td>iron</td>
+<td><code>iron::auth</code> module</td>
+<td><code>install_auth(config)</code></td>
+</tr>
+</tbody></table></div>
+<p>The host supplies three things:</p>
+<ol>
+<li>A store for users, one-time tokens and TOTP rows.</li>
+<li>A per-request session.</li>
+<li>A mailer, if it wants recovery, confirmation, unlock or magic links.</li>
+</ol>
+<p>The product supplies the rules, routes, pages, JSON, tokens, TOTP, errors,
+schema and the test contracts.</p>
+<pre><code class="language-text">                    iron-auth-core
+                   /      |      \
+        iron-auth-axum  iron-auth-actix  iron-auth-poem
+             |               |               |
+        iron-auth-rocket   iron::auth   iron-auth-stores
+                                                    |
+                                  sqlx / sea-orm / diesel
+</code></pre>
+<p>The fourth line is the point: every adapter calls the same <code>Auth::handle</code>.
+Every store implements the same <code>AuthStore</code>. Every session implements the same
+<code>Session</code>. A bug fixed in the core is fixed on every host.</p>
+<h2 id="why-this-product">Why this product</h2>
+<p>The current <code>iron::auth</code> is a complete Devise-shaped layer. It has registration,
+Argon2id passwords, server-side sessions, recovery, confirmation, lockout,
+remember-me, tracking, magic links, account editing, TOTP with recovery codes
+and optional Google. It has 45 tests. It works in iron, and its router mounts in
+Axum, but <code>Auth</code> still needs iron&#39;s <code>Database</code> and <code>SessionStore</code>. It is not
+standalone.</p>
+<p>That is a product limit, not a bug. A team on Axum, Actix, Poem or Rocket should
+not need iron&#39;s controller pipeline to get the same auth surface. A team on iron
+should not lose its current API. A team on SQLx should not need iron&#39;s ORM.</p>
+<p>The market gap is narrow and real:</p>
+<ul>
+<li>Axum has <code>axum-login</code>, but it models &quot;logged in or not&quot;. It does not ship
+recovery, confirmation, lockout, TOTP, magic links or a one-time-token store.</li>
+<li>Actix has <code>actix-session</code>, <code>actix-web-httpauth</code> and examples. Not one complete
+auth product with the same rule set.</li>
+<li>Poem has a small middleware ecosystem. Rocket has guards and cookies, but no
+complete auth layer with recovery and TOTP.</li>
+<li>Auth0, Clerk and WorkOS are hosted services. They move users and sessions out
+of the application and add a network hop. Some teams want the library.</li>
+<li>The Go port proves that one behaviour contract can live in two runtimes. This
+product proves that one contract can live in five Rust hosts.</li>
+</ul>
+<p>The promise is not &quot;auth is easy&quot;. The promise is &quot;the boring auth surface is
+already written, tested and documented, and it fits the host you have&quot;.</p>
+<h2 id="who-it-is-for">Who it is for</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>User</th>
+<th>Job</th>
+<th>What success looks like</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Axum product team</td>
+<td>Add auth without adopting iron</td>
+<td><code>iron-auth-axum</code> and <code>iron-auth-sqlx</code> in <code>Cargo.toml</code>; one router and one migration set</td>
+</tr>
+<tr>
+<td>Actix product team</td>
+<td>Keep Actix and get the full flow</td>
+<td>One <code>scope</code>, one session middleware, the same pages</td>
+</tr>
+<tr>
+<td>Poem product team</td>
+<td>Keep Poem&#39;s small core</td>
+<td>One <code>nest</code>, one session middleware, the same JSON</td>
+</tr>
+<tr>
+<td>Rocket product team</td>
+<td>Keep Rocket&#39;s guards and fairings</td>
+<td>One <code>mount</code>, one fairing, a <code>CurrentUser</code> guard</td>
+</tr>
+<tr>
+<td>iron application</td>
+<td>Keep the current API</td>
+<td><code>install_auth</code> still works; 45 tests still pass</td>
+</tr>
+<tr>
+<td>Library author</td>
+<td>Build a store or adapter</td>
+<td>Two traits, one conformance suite, one guide</td>
+</tr>
+<tr>
+<td>Operator</td>
+<td>Run it in production</td>
+<td>Named limits, no silent migrations, a security checklist</td>
+</tr>
+<tr>
+<td>Evaluator</td>
+<td>See it work in five minutes</td>
+<td>A runnable demo for every adapter and store</td>
+</tr>
+</tbody></table></div>
+<p>The product is for teams that want users in their database, sessions in their
+stack, and the auth surface in their code. It is not for teams that want a
+hosted identity provider.</p>
+<h2 id="scope">Scope</h2>
+<h3 id="committed">Committed</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Work</th>
+<th>Why it is committed</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Core extraction</td>
+<td>One implementation, five hosts</td>
+</tr>
+<tr>
+<td>iron compatibility</td>
+<td>The current API and 45 tests are the gate</td>
+</tr>
+<tr>
+<td>Axum adapter</td>
+<td>The first host, and the current router</td>
+</tr>
+<tr>
+<td>Actix-web adapter</td>
+<td>The second largest Rust web framework</td>
+</tr>
+<tr>
+<td>Poem adapter</td>
+<td>A small, modern host with its own session crate</td>
+</tr>
+<tr>
+<td>Rocket adapter</td>
+<td>A distinct guard and fairing model; proves the core is neutral</td>
+</tr>
+<tr>
+<td>SQLx stores</td>
+<td>SQLite, PostgreSQL and MySQL</td>
+</tr>
+<tr>
+<td>SeaORM stores</td>
+<td>SQLite, PostgreSQL and MySQL</td>
+</tr>
+<tr>
+<td>Redis session store</td>
+<td>A shared server-side session store for more than one host</td>
+</tr>
+<tr>
+<td>Docs, site, blogs, build log</td>
+<td>The product is not real if it is not readable</td>
+</tr>
+<tr>
+<td>One demo per adapter</td>
+<td>Every host has a five-minute path</td>
+</tr>
+<tr>
+<td>One demo per committed store family</td>
+<td>The store contract is visible</td>
+</tr>
+<tr>
+<td>One HTTP parity suite</td>
+<td>Every adapter answers the same 25 cases</td>
+</tr>
+<tr>
+<td>One store conformance suite</td>
+<td>Every store answers the same 12 cases</td>
+</tr>
+</tbody></table></div>
+<h3 id="staged-with-a-gono-go">Staged with a go/no-go</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Work</th>
+<th>Decision point</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Diesel stores</td>
+<td>End of Week 20; keep if the async wrapper and the contract are clean, drop if it needs a second query model</td>
+</tr>
+<tr>
+<td><code>iron-auth-session</code> for Rocket</td>
+<td>Week 10; use a maintained Rocket session crate if it passes the session contract, otherwise ship the small store</td>
+</tr>
+<tr>
+<td>PostgreSQL/MySQL in the demo stack</td>
+<td>Week 8; Docker Compose only if CI and local runs share one file</td>
+</tr>
+<tr>
+<td>A hosted demo instance</td>
+<td>Week 23; static docs first, one live Axum demo if the deploy is boring</td>
+</tr>
+</tbody></table></div>
+<h3 id="not-in-this-product">Not in this product</h3>
+<ul>
+<li>Passkeys and WebAuthn.</li>
+<li>An administrator UI.</li>
+<li>A provider table beyond optional Google.</li>
+<li>SMS, push or hardware keys.</li>
+<li>A hosted auth service.</li>
+<li>A background mail queue inside the auth crates.</li>
+<li>Automatic migrations.</li>
+<li>A cross-framework performance ranking.</li>
+<li>A security audit claim.</li>
+</ul>
+<p>The product can add passkeys later. It must not pretend to have them now.</p>
+<h2 id="product-promises">Product promises</h2>
+<p>Each promise has a check. A promise without a check is marketing.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Promise</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P1</td>
+<td>The same user-visible flow on every adapter</td>
+<td>One 25-case HTTP parity suite runs against five routers</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>The same store rules on every store</td>
+<td>One 12-case store contract runs against every committed store</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>The host owns the session</td>
+<td>A missing session layer is a startup error or a 500, never a silent anonymous session</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>The host owns the migration</td>
+<td>No store or adapter runs a migration on construction</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>The current iron API stays</td>
+<td>The 45 auth tests and the external API fixture pass</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>One security rule set</td>
+<td>One security suite runs on every adapter and store</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>Docs match code</td>
+<td><code>bun run check:docs</code> and <code>bun run check:links</code> pass</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>Demos run</td>
+<td>Each demo has a CI smoke test: start, <code>GET /auth/login</code> 200, register, sign in</td>
+</tr>
+<tr>
+<td>P9</td>
+<td>Limits are named</td>
+<td>Every adapter and store page has a &quot;what it does not do&quot; section</td>
+</tr>
+<tr>
+<td>P10</td>
+<td>The build is visible</td>
+<td>A green commit and push each working day, with a build-log entry</td>
+</tr>
+</tbody></table></div>
+<h2 id="architecture">Architecture</h2>
+<h3 id="crates">Crates</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Crate</th>
+<th>Role</th>
+<th>Framework</th>
+<th>Database</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron-auth-core</code></td>
+<td>Rules, pages, tokens, TOTP, errors, <code>AuthStore</code>, <code>Session</code>, schema data, memory store</td>
+<td>No</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>iron-auth-migrations</code></td>
+<td>Canonical SQL files per backend, migration metadata, schema checks</td>
+<td>No</td>
+<td>No driver</td>
+</tr>
+<tr>
+<td><code>iron-auth-axum</code></td>
+<td>Axum router, <code>tower-sessions</code> adapter, <code>CurrentUser</code></td>
+<td>Axum</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>iron-auth-actix</code></td>
+<td>Actix scope, <code>actix-session</code> adapter, extractor</td>
+<td>Actix</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>iron-auth-poem</code></td>
+<td>Poem route, <code>poem-session</code> adapter, extractor</td>
+<td>Poem</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>iron-auth-rocket</code></td>
+<td>Rocket mount, fairing, request guard, session bridge</td>
+<td>Rocket</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>iron-auth-sqlx</code></td>
+<td>SQLx stores for SQLite, PostgreSQL and MySQL</td>
+<td>No</td>
+<td>SQLx</td>
+</tr>
+<tr>
+<td><code>iron-auth-sea-orm</code></td>
+<td>SeaORM stores for SQLite, PostgreSQL and MySQL</td>
+<td>No</td>
+<td>SeaORM</td>
+</tr>
+<tr>
+<td><code>iron-auth-diesel</code></td>
+<td>Diesel stores, staged</td>
+<td>No</td>
+<td>Diesel</td>
+</tr>
+<tr>
+<td><code>iron-auth-session-sqlx</code></td>
+<td>Server-side session store over SQLx, shared by adapters</td>
+<td>No</td>
+<td>SQLx</td>
+</tr>
+<tr>
+<td><code>iron-auth-session-redis</code></td>
+<td>Server-side session store over Redis</td>
+<td>No</td>
+<td>Redis</td>
+</tr>
+<tr>
+<td><code>iron-auth-conformance</code></td>
+<td>Shared store, session and HTTP test harnesses; dev only</td>
+<td>All</td>
+<td>All</td>
+</tr>
+<tr>
+<td><code>iron::auth</code></td>
+<td>Compatibility module; current paths and 45 tests</td>
+<td>iron</td>
+<td>iron ORM</td>
+</tr>
+</tbody></table></div>
+<p>The first three columns are the dependency rule:</p>
+<ul>
+<li>Core depends on no framework, no SQL driver and no iron type.</li>
+<li>An adapter depends on core, never on another adapter.</li>
+<li>A store depends on core and migrations, never on an adapter.</li>
+<li>The iron module depends on core and iron. <code>iron</code> never depends on an adapter
+crate, because that would create a cycle.</li>
+<li>Conformance may depend on everything, because it is a test crate.</li>
+</ul>
+<p><code>cargo tree -p iron-auth-core</code> must show no <code>axum</code>, <code>actix-web</code>, <code>poem</code>,
+<code>rocket</code>, <code>iron</code>, <code>sqlx</code>, <code>sea-orm</code>, <code>diesel</code>, <code>tower-sessions</code> or <code>redis</code>.</p>
+<h3 id="the-core-contract">The core contract</h3>
+<p>The core is one state machine, one store trait and one session trait.</p>
+<pre><code class="language-rust">pub trait AuthStore: Send + Sync {
+    // Users
+    async fn find_user_by_id(&amp;self, id: i64) -&gt; Result&lt;Option&lt;AuthUser&gt;, StoreError&gt;;
+    async fn find_user_by_email(&amp;self, email: &amp;str) -&gt; Result&lt;Option&lt;AuthUser&gt;, StoreError&gt;;
+    async fn find_user_by_oauth_subject(&amp;self, subject: &amp;str)
+        -&gt; Result&lt;Option&lt;AuthUser&gt;, StoreError&gt;;
+    async fn insert_user(&amp;self, user: AuthUser) -&gt; Result&lt;AuthUser, StoreError&gt;;
+    async fn update_user(&amp;self, id: i64, patch: UserPatch) -&gt; Result&lt;(), StoreError&gt;;
+    async fn change_email(&amp;self, id: i64, patch: UserPatch)
+        -&gt; Result&lt;(), StoreError&gt;;
+
+    // One-time tokens
+    async fn find_token(&amp;self, digest: &amp;str, purpose: TokenPurpose)
+        -&gt; Result&lt;Option&lt;AuthToken&gt;, StoreError&gt;;
+    async fn consume_token(&amp;self, digest: &amp;str, purpose: TokenPurpose)
+        -&gt; Result&lt;Option&lt;AuthToken&gt;, StoreError&gt;;
+    async fn replace_tokens(&amp;self, user_id: i64, purpose: TokenPurpose,
+        tokens: &amp;[AuthToken]) -&gt; Result&lt;(), StoreError&gt;;
+    async fn delete_tokens(&amp;self, user_id: i64, purpose: TokenPurpose)
+        -&gt; Result&lt;u64, StoreError&gt;;
+    async fn count_tokens(&amp;self, user_id: i64, purpose: TokenPurpose)
+        -&gt; Result&lt;u64, StoreError&gt;;
+
+    // TOTP
+    async fn find_totp(&amp;self, user_id: i64) -&gt; Result&lt;Option&lt;Totp&gt;, StoreError&gt;;
+    async fn upsert_totp(&amp;self, totp: Totp) -&gt; Result&lt;(), StoreError&gt;;
+
+    // Compound writes; each one is a transaction
+    async fn record_sign_in(&amp;self, id: i64, patch: UserPatch,
+        remember: Option&lt;AuthToken&gt;) -&gt; Result&lt;(), StoreError&gt;;
+    async fn set_password(&amp;self, id: i64, patch: UserPatch)
+        -&gt; Result&lt;(), StoreError&gt;;
+    async fn lock_account(&amp;self, id: i64, patch: UserPatch)
+        -&gt; Result&lt;(), StoreError&gt;;
+}
+</code></pre>
+<pre><code class="language-rust">pub trait Session: Send {
+    async fn get(&amp;self, key: &amp;str) -&gt; Result&lt;Option&lt;String&gt;, SessionError&gt;;
+    async fn set(&amp;mut self, key: &amp;str, value: String) -&gt; Result&lt;(), SessionError&gt;;
+    async fn remove(&amp;mut self, key: &amp;str) -&gt; Result&lt;Option&lt;String&gt;, SessionError&gt;;
+    async fn regenerate(&amp;mut self) -&gt; Result&lt;(), SessionError&gt;;
+    async fn destroy(&amp;mut self) -&gt; Result&lt;(), SessionError&gt;;
+    fn csrf_token(&amp;self) -&gt; &amp;str;
+}
+</code></pre>
+<pre><code class="language-rust">impl Auth {
+    pub fn new(
+        store: Arc&lt;dyn AuthStore&gt;,
+        config: AuthConfig,
+        cookies: CookieConfig,
+    ) -&gt; Self;
+    pub fn with_mailer(self, mailer: Arc&lt;dyn Mailer&gt;) -&gt; Self;
+    pub async fn handle(&amp;self, request: RequestData, session: &amp;mut dyn Session)
+        -&gt; Reply;
+}
+</code></pre>
+<p><code>Auth</code> is cheap to clone: the clone shares one <code>Arc</code>-backed inner value. The
+adapter holds one clone as state and passes another to application routes.</p>
+<p><code>handle</code> is the one route every adapter calls. The service methods below are the
+API that adapters, demos and application routes use directly. They return
+<code>AuthResult&lt;T&gt;</code>; the error carries a neutral status, a client message and
+optional field errors.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Methods</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Registration</td>
+<td><code>register(email, password, confirmation)</code></td>
+</tr>
+<tr>
+<td>Sign-in and out</td>
+<td><code>sign_in(email, password, remember, ip, session) -&gt; SignIn</code>; <code>sign_in_totp(code, ip, session) -&gt; SignIn</code>; <code>current_user(session) -&gt; Option&lt;PublicUser&gt;</code>; <code>sign_out(user, session)</code></td>
+</tr>
+<tr>
+<td>Recovery</td>
+<td><code>request_password_reset(email)</code>; <code>reset_password(token, password, confirmation, session)</code></td>
+</tr>
+<tr>
+<td>Confirmation</td>
+<td><code>confirm(token)</code>; <code>resend_confirmation(email)</code></td>
+</tr>
+<tr>
+<td>Unlock</td>
+<td><code>request_unlock(email)</code>; <code>unlock(token)</code></td>
+</tr>
+<tr>
+<td>Magic links</td>
+<td><code>request_magic_link(email)</code>; <code>magic_sign_in(token, remember, ip, session) -&gt; SignIn</code></td>
+</tr>
+<tr>
+<td>TOTP</td>
+<td><code>begin_totp(user_id) -&gt; (secret, otpauth_url)</code>; <code>confirm_totp(user_id, code) -&gt; Vec&lt;String&gt;</code>; <code>disable_totp(user_id, code)</code>; <code>regenerate_totp_recovery_codes(user_id, code)</code></td>
+</tr>
+<tr>
+<td>Account</td>
+<td><code>change_email(user_id, email, password) -&gt; PublicUser</code>; <code>change_password(user_id, current, new, confirmation)</code>; <code>disconnect_google(user_id)</code></td>
+</tr>
+<tr>
+<td>Google (<code>oauth</code>)</td>
+<td><code>google_authorize_url(...)</code>; <code>google_sign_in(...)</code>; <code>google_callback(...)</code></td>
+</tr>
+</tbody></table></div>
+<p>The exact parameter types are in <code>AUTH_CRATES.md</code>; the external API fixture in
+Phase 1 is the signature gate. <code>SignIn</code> is:</p>
+<pre><code class="language-rust">pub struct SignIn {
+    pub user: PublicUser,
+    pub remember_token: Option&lt;String&gt;,
+    pub totp_required: bool,
+}
+</code></pre>
+<p>The pending TOTP challenge stays in the session, so <code>sign_in_totp</code> needs only
+the code, the address and the session. The remember token is returned once and
+is stored only as a digest.</p>
+<p>This service surface is the Week 2 deliverable. It is not implemented in the
+first slice; the contracts it needs are.</p>
+<p><code>Auth::handle</code> owns the route table, CSRF check, page HTML, JSON shapes,
+statuses, cookies and security headers. An adapter does five things:</p>
+<ol>
+<li>Read the request.</li>
+<li>Enforce the 64 KiB body cap.</li>
+<li>Load the session.</li>
+<li>Call <code>handle</code>.</li>
+<li>Write the reply and commit the session.</li>
+</ol>
+<p>The adapter never decides who is signed in. The core does. That rule is what
+keeps five hosts honest.</p>
+<p><code>RequestData</code>, <code>Reply</code>, <code>Cookie</code>, <code>Body</code> and <code>Params</code> are neutral values. They
+use <code>http</code> types where a type is standard, and plain Rust everywhere else.
+<code>CookieConfig { session_name }</code> is separate from <code>AuthConfig</code>, so adding the
+session cookie name does not break an exhaustive <code>AuthConfig</code> literal.</p>
+<p>The full first design is in <a href="/docs/auth-crates">AUTH_CRATES.md</a>. This page adds the
+multi-framework rules; it does not replace that document. When the two pages
+disagree on a core signature, <code>AUTH_CRATES.md</code> wins; when they disagree on
+scope, adapters or the schedule, this page wins. The schema parity test and the
+docs check catch the rest.</p>
+<h3 id="the-schema">The schema</h3>
+<p>Three tables, owned by the auth layer:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>users</code></td>
+<td>The auth user row; the application may add columns</td>
+</tr>
+<tr>
+<td><code>auth_tokens</code></td>
+<td>Reset, confirmation, unlock, remember, magic and recovery tokens</td>
+</tr>
+<tr>
+<td><code>auth_totp</code></td>
+<td>The authenticator secret and enrollment time</td>
+</tr>
+</tbody></table></div>
+<p><code>SCHEMA</code> is data in <code>iron-auth-core</code>: tables, columns, types, nullability,
+primary keys and indexes. <code>iron-auth-migrations</code> ships one SQL file per backend.
+The iron module renders the same data into <code>orm::Migration</code> values.
+<code>crates/iron/tests/auth_schema_parity.rs</code> renders both and compares every table,
+column, type, nullability, key and index. The SQLx comparison lands with the
+SQLx store. A schema change is a change in one place and a failing test
+everywhere else.</p>
+<p>The refactor keeps the current schema and <code>migrations() -&gt; [Migration; 2]</code>. The
+TOTP replay fix (<code>last_used_step</code>, <code>claim_totp_step</code>, a third migration) is a
+separate follow-up. It does not block the split. It ships with <code>all_migrations()</code>
+and <code>0002_totp_step.sql</code>.</p>
+<p>The SQLx SQL, the SeaORM entities and the Diesel schema must agree. The store
+contract&#39;s schema case runs against every backend.</p>
+<h3 id="migration-ownership">Migration ownership</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Owner</th>
+<th>Format</th>
+<th>Who runs it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron-auth-core</code></td>
+<td><code>SCHEMA</code> data</td>
+<td>Nobody</td>
+</tr>
+<tr>
+<td><code>iron-auth-migrations</code></td>
+<td>SQL files per backend</td>
+<td>The application</td>
+</tr>
+<tr>
+<td><code>iron-auth-sqlx</code></td>
+<td><code>sqlx::migrate::Migrator</code> over those files</td>
+<td>The application</td>
+</tr>
+<tr>
+<td><code>iron-auth-sea-orm</code></td>
+<td><code>sea-orm-migration</code> over the same SQL</td>
+<td>The application</td>
+</tr>
+<tr>
+<td><code>iron-auth-diesel</code></td>
+<td><code>diesel_migrations</code> over the same SQL</td>
+<td>The application</td>
+</tr>
+<tr>
+<td><code>iron</code> module</td>
+<td><code>orm::Migration</code> values</td>
+<td><code>Application::migrate()</code></td>
+</tr>
+<tr>
+<td>Adapters</td>
+<td>No schema</td>
+<td>Nobody</td>
+</tr>
+</tbody></table></div>
+<p>Rules:</p>
+<ol>
+<li>No library runs a migration when it is constructed.</li>
+<li>One migration owner per database. Run the iron set or the SQL set, not both.</li>
+<li>Moving an existing iron database to a SQL store means keeping the tables and
+recording the SQL migration as already applied.</li>
+<li>An existing <code>users</code> table works if it has the auth columns and an <code>id</code> key.
+The app adds the columns with its own migration. A different table name or
+key needs a custom <code>AuthStore</code>.</li>
+<li><code>auth_tokens</code> and <code>auth_totp</code> are auth-owned. The app must not edit them.</li>
+<li>Every new column is additive and versioned.</li>
+</ol>
+<h2 id="the-adapter-contract">The adapter contract</h2>
+<p>An adapter is a thin translation layer. It is about 200 to 350 lines, plus
+tests. It must do all of these:</p>
+<ol>
+<li>Mount the auth surface under <code>AuthConfig::path_prefix</code> (default <code>/auth</code>).</li>
+<li>Accept <code>GET</code>, <code>HEAD</code>, <code>POST</code> and the other methods the core knows; return
+<code>404</code> for an unknown path and <code>405</code> for a wrong method.</li>
+<li>Read a form body (<code>application/x-www-form-urlencoded</code>) or a JSON body.</li>
+<li>Reject a body over 64 KiB with <code>413</code> before the core sees it.</li>
+<li>Read the CSRF field or <code>X-CSRF-Token</code> header.</li>
+<li>Read the remember cookie by its configured name.</li>
+<li>Load the session; a missing session layer is a startup error in the demo and
+a 500 at request time, never a silent anonymous session.</li>
+<li>Call <code>Auth::handle</code>.</li>
+<li>Commit or destroy the session after the call; write the session cookie.</li>
+<li>Map the neutral <code>Reply</code> to the framework response: status, headers,
+<code>Set-Cookie</code>, body, and no body for <code>HEAD</code>.</li>
+</ol>
+<p>The adapter also exposes one convenience for application routes:</p>
+<pre><code class="language-rust">let user: Option&lt;PublicUser&gt; = current_user(&amp;session).await?;
+</code></pre>
+<p>It is optional. A handler can call the service directly. The extractor is not a
+second auth model.</p>
+<h3 id="exact-adapter-exports">Exact adapter exports</h3>
+<p>Each adapter mounts the full path from <code>AuthConfig::path_prefix</code>; the host
+mounts the returned router or scope at <code>/</code>. <code>CurrentUser</code> is a convenience over
+<code>Auth::current_user</code>, not a second session model.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Adapter</th>
+<th>Public entry points</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Axum</td>
+<td><code>pub fn router(auth: Auth) -&gt; axum::Router;</code> <code>pub struct CurrentUser(pub Option&lt;PublicUser&gt;);</code></td>
+</tr>
+<tr>
+<td>Actix-web</td>
+<td><code>pub fn scope(auth: Auth) -&gt; actix_web::Scope;</code> <code>pub struct CurrentUser(pub Option&lt;PublicUser&gt;);</code></td>
+</tr>
+<tr>
+<td>Poem</td>
+<td><code>pub fn route(auth: Auth) -&gt; poem::Route;</code> <code>pub struct CurrentUser(pub Option&lt;PublicUser&gt;);</code></td>
+</tr>
+<tr>
+<td>Rocket</td>
+<td><code>pub fn routes(auth: Auth) -&gt; Vec&lt;rocket::Route&gt;;</code> <code>pub struct Fairing;</code> <code>pub struct CurrentUser(pub Option&lt;PublicUser&gt;);</code></td>
+</tr>
+<tr>
+<td>iron</td>
+<td>Existing <code>Auth::router()</code>, <code>install_auth</code>, <code>ctx.current_user()</code>; no new public entry point</td>
+</tr>
+</tbody></table></div>
+<h3 id="adapter-matrix">Adapter matrix</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Adapter</th>
+<th>Mount</th>
+<th>Session source</th>
+<th>Extractor</th>
+<th>Demo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Axum</td>
+<td><code>router(auth)</code> merged into <code>Router</code></td>
+<td><code>tower-sessions</code> layer</td>
+<td><code>CurrentUser</code></td>
+<td><code>examples/auth-axum</code></td>
+</tr>
+<tr>
+<td>Actix-web</td>
+<td><code>service(scope(auth))</code></td>
+<td><code>actix-session</code> middleware</td>
+<td><code>CurrentUser</code> extractor</td>
+<td><code>examples/auth-actix</code></td>
+</tr>
+<tr>
+<td>Poem</td>
+<td><code>nest(&quot;/&quot;, route(auth))</code></td>
+<td><code>poem-session</code> middleware</td>
+<td><code>CurrentUser</code> extractor</td>
+<td><code>examples/auth-poem</code></td>
+</tr>
+<tr>
+<td>Rocket</td>
+<td><code>mount(&quot;/&quot;, routes(auth))</code></td>
+<td>Rocket fairing and a server-side store</td>
+<td><code>CurrentUser</code> request guard</td>
+<td><code>examples/auth-rocket</code></td>
+</tr>
+<tr>
+<td>iron</td>
+<td><code>install_auth(config)</code></td>
+<td>iron <code>SessionStore</code></td>
+<td><code>ctx.current_user()</code></td>
+<td><code>examples/auth-demo</code></td>
+</tr>
+</tbody></table></div>
+<p>Session backends are the host&#39;s choice. The adapter documents the supported
+ones and refuses to start without one. A cookie-only session is a demo, not a
+production auth session, because it cannot be revoked on the server.</p>
+<h2 id="framework-adapters">Framework adapters</h2>
+<h3 id="axum">Axum</h3>
+<pre><code class="language-rust">use axum::{routing::get, Router};
+use iron_auth_axum::router;
+use tower_sessions::SessionManagerLayer;
+
+let app = Router::new()
+    .merge(router(auth))
+    .layer(SessionManagerLayer::new(session_store).with_name(&quot;_app_session&quot;))
+    .route(&quot;/dashboard&quot;, get(dashboard));
+</code></pre>
+<ul>
+<li>Router state: <code>Auth</code>.</li>
+<li>Session: <code>tower-sessions</code>; the host owns the layer and the store.</li>
+<li>Extractor: <code>CurrentUser</code> from <code>Auth</code> state and the session.</li>
+<li>Body: <code>axum::body::Bytes</code>, with a 64 KiB cap.</li>
+<li>Response: <code>axum::response::Response</code>.</li>
+<li>Tests: <code>tower::ServiceExt::oneshot</code> against the real router.</li>
+</ul>
+<p>Axum is the first adapter because the current router is already Axum. The
+adapter moves the existing <code>http.rs</code> glue behind the core <code>handle</code>.</p>
+<h3 id="actix-web">Actix-web</h3>
+<pre><code class="language-rust">App::new()
+    .app_data(web::Data::new(auth.clone()))
+    .wrap(SessionMiddleware::new(session_store, secret))
+    .service(iron_auth_actix::scope(auth));
+</code></pre>
+<ul>
+<li>App state: <code>web::Data&lt;Auth&gt;</code>.</li>
+<li>Session: <code>actix-session</code>; a server-side store is required for auth.</li>
+<li>Extractor: <code>CurrentUser</code> implements <code>FromRequest</code>.</li>
+<li>Body: <code>web::Bytes</code>, with a 64 KiB cap.</li>
+<li>Response: <code>HttpResponse</code>.</li>
+<li>Tests: <code>actix_web::test::init_service</code> and <code>call_service</code>.</li>
+</ul>
+<p>Actix has its own <code>http</code> types. The adapter maps them to the neutral values; it
+does not force Actix to depend on <code>http</code> 1.x.</p>
+<h3 id="poem">Poem</h3>
+<pre><code class="language-rust">Route::new()
+    .nest(&quot;/&quot;, iron_auth_poem::route(auth))
+    .with(SessionMiddleware::new(storage, secret));
+</code></pre>
+<ul>
+<li>State: <code>poem::web::Data&lt;Auth&gt;</code>.</li>
+<li>Session: <code>poem-session</code>; the host owns the storage.</li>
+<li>Extractor: <code>CurrentUser</code> implements <code>FromRequest</code>.</li>
+<li>Body: <code>poem::web::Bytes</code>, with a 64 KiB cap.</li>
+<li>Response: <code>poem::Response</code>.</li>
+<li>Tests: <code>poem::test::TestClient</code>.</li>
+</ul>
+<p>Poem is the smallest adapter. It proves the core does not need a tower stack.</p>
+<h3 id="rocket">Rocket</h3>
+<pre><code class="language-rust">rocket::build()
+    .manage(auth)
+    .attach(iron_auth_rocket::Fairing)
+    .mount(&quot;/&quot;, iron_auth_rocket::routes(auth));
+</code></pre>
+<ul>
+<li>State: <code>&amp;State&lt;Auth&gt;</code>.</li>
+<li>Session: a Rocket fairing and a server-side store. The adapter ships a small
+session bridge if no maintained crate passes the session contract.</li>
+<li>Guard: <code>CurrentUser</code> implements <code>FromRequest</code>.</li>
+<li>Body: <code>rocket::data::Data</code>, with a 64 KiB cap.</li>
+<li>Response: <code>rocket::Response</code>.</li>
+<li>Tests: <code>rocket::local::blocking::Client</code> and the async client.</li>
+</ul>
+<p>Rocket has no single official server-side session crate. The adapter&#39;s session
+bridge is the one place where the product may add a small storage layer. It
+still implements the core <code>Session</code> trait; it is not a second auth model.</p>
+<h3 id="iron">iron</h3>
+<p>The current module stays:</p>
+<pre><code class="language-rust">let mut app = Application::new(&quot;blog&quot;);
+app.install_auth(AuthConfig::default())?;
+app.migrate().await?;
+</code></pre>
+<ul>
+<li><code>Auth::new(db, sessions, config)</code> and <code>auth.router()</code> stay.</li>
+<li><code>install_auth</code> adds the migrations and mounts the router.</li>
+<li><code>ctx.current_user()</code> stays.</li>
+<li>The 45 tests stay green.</li>
+<li>The iron module wraps the core <code>AuthError</code> and maps the status.</li>
+</ul>
+<p>The module is not a separate crate. A <code>iron-auth-iron</code> crate would depend on
+iron, and iron would depend on it for <code>install_auth</code>, which is a cycle. The
+compatibility layer lives in <code>crates/iron/src/auth/</code>.</p>
+<h2 id="stores">Stores</h2>
+<h3 id="auth-stores">Auth stores</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Store</th>
+<th>Backends</th>
+<th>Status</th>
+<th>SQL</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>MemoryStore</code></td>
+<td>Process memory</td>
+<td>Core</td>
+<td>None</td>
+</tr>
+<tr>
+<td><code>iron-auth-sqlx</code></td>
+<td>SQLite, PostgreSQL, MySQL</td>
+<td>Committed</td>
+<td>Same three files</td>
+</tr>
+<tr>
+<td><code>iron-auth-sea-orm</code></td>
+<td>SQLite, PostgreSQL, MySQL</td>
+<td>Committed</td>
+<td>Same three files</td>
+</tr>
+<tr>
+<td><code>iron-auth-diesel</code></td>
+<td>SQLite, PostgreSQL, MySQL</td>
+<td>Go/no-go</td>
+<td>Same three files</td>
+</tr>
+</tbody></table></div>
+<p>The store is the only place that reads or writes auth rows. The core never
+opens a connection. The SQL stores bind every value; they never build a query
+with string interpolation.</p>
+<p>The compound methods are the hard part:</p>
+<ul>
+<li><code>consume_token</code> deletes and returns one row in one operation.</li>
+<li><code>replace_tokens</code> deletes the old set and inserts the new set in one
+transaction.</li>
+<li><code>record_sign_in</code> updates tracking and inserts the remember token together.</li>
+<li><code>change_email</code> updates the address and revokes reset, confirmation, unlock
+and magic-link tokens together; remember tokens stay.</li>
+<li><code>set_password</code> updates the hash and version and deletes remember tokens.</li>
+<li><code>lock_account</code> records the lock and deletes remember tokens.</li>
+</ul>
+<p>A store that gets these wrong can pass CRUD tests and still lose a race. The
+conformance suite runs a two-task barrier for consume and a failure injection
+for the compound writes.</p>
+<h3 id="session-stores">Session stores</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Store</th>
+<th>Backends</th>
+<th>Used by</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Framework native</td>
+<td><code>tower-sessions</code>, <code>actix-session</code>, <code>poem-session</code></td>
+<td>Their adapters</td>
+</tr>
+<tr>
+<td><code>iron-auth-session-sqlx</code></td>
+<td>SQLite, PostgreSQL, MySQL</td>
+<td>Rocket, shared demos, apps that want one session table</td>
+</tr>
+<tr>
+<td><code>iron-auth-session-redis</code></td>
+<td>Redis</td>
+<td>Multi-process deployments</td>
+</tr>
+<tr>
+<td><code>MemorySession</code></td>
+<td>Process memory</td>
+<td>Core tests and demos</td>
+</tr>
+</tbody></table></div>
+<p>The session store holds an opaque id, a CSRF token and the auth keys. It never
+holds a password hash or a plaintext one-time token. The session cookie is
+<code>HttpOnly</code>, <code>SameSite=Lax</code>, and <code>Secure</code> when configured. A sign-in rotates the
+id and the CSRF token.</p>
+<p>Redis is a session store, not an auth store. Users and one-time tokens stay in
+the application&#39;s database. A Redis user store would make the auth data a cache
+with no transaction story.</p>
+<h3 id="store-contract">Store contract</h3>
+<p>Run the same 12 cases against every store:</p>
+<ol>
+<li>Insert a user, then find by id, email and OAuth subject.</li>
+<li>A second user with the same email returns <code>DuplicateEmail</code>.</li>
+<li><code>update_user</code> changes only the fields in the patch.</li>
+<li><code>replace_tokens</code> removes the old token and inserts the new one.</li>
+<li><code>find_token</code> returns the row; <code>consume_token</code> returns it once, then <code>None</code>.</li>
+<li>Two concurrent <code>consume_token</code> calls: exactly one gets the row.</li>
+<li><code>delete_tokens</code> returns the count; <code>count_tokens</code> matches.</li>
+<li><code>record_sign_in</code> updates tracking and inserts the remember token in one
+transaction.</li>
+<li><code>set_password</code> changes the hash and version and deletes remember tokens;
+<code>change_email</code> moves the address and revokes reset, confirmation, unlock and
+magic-link tokens in one transaction, while remember tokens stay.</li>
+<li><code>lock_account</code> records the lock and deletes remember tokens.</li>
+<li>A failure in the second write of a compound method rolls back the first.</li>
+<li>The schema has the expected tables, columns, types, keys and indexes.</li>
+</ol>
+<p>The SQLx, SeaORM and Diesel stores use the same canonical SQL. The store
+contract is the compatibility proof, not the ORM&#39;s type system.</p>
+<h2 id="the-http-contract">The HTTP contract</h2>
+<p>Every adapter passes the same cases. The full list is in
+<a href="/docs/auth-crates#http-parity-cases">AUTH_CRATES.md</a>; the product adds these
+framework-specific checks:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A route under the prefix is not swallowed by another framework route</td>
+<td>Mount order</td>
+</tr>
+<tr>
+<td>The framework&#39;s own 404 stays a 404</td>
+<td>No catch-all leak</td>
+</tr>
+<tr>
+<td>A <code>HEAD</code> request returns the same headers and no body</td>
+<td>Adapter mapping</td>
+</tr>
+<tr>
+<td>A body over 64 KiB is <code>413</code> before the core</td>
+<td>Body cap</td>
+</tr>
+<tr>
+<td>The session cookie is written after the handler, not before</td>
+<td>Commit order</td>
+</tr>
+<tr>
+<td>A missing session layer is a startup error or a 500</td>
+<td>No silent anonymous session</td>
+</tr>
+<tr>
+<td>A framework JSON extractor error becomes <code>422</code>, not a panic</td>
+<td>Error mapping</td>
+</tr>
+<tr>
+<td>The response has no duplicate <code>Set-Cookie</code> headers</td>
+<td>Cookie mapping</td>
+</tr>
+</tbody></table></div>
+<p>The 25 core parity cases cover:</p>
+<ol>
+<li><code>/auth</code> redirect.</li>
+<li>Login page and CSRF.</li>
+<li>Registration.</li>
+<li>Duplicate email.</li>
+<li>Bad password.</li>
+<li>Missing CSRF.</li>
+<li>Logout.</li>
+<li>Reset request enumeration.</li>
+<li>Bad reset token.</li>
+<li>Confirmation, unlock and magic links.</li>
+<li>JSON session.</li>
+<li>TOTP challenge.</li>
+<li>Account requires a session.</li>
+<li>Account edits.</li>
+<li>Security headers.</li>
+<li>Body cap.</li>
+<li><code>HEAD</code>.</li>
+<li><code>404</code>/<code>405</code>.</li>
+<li>Session cookie flags.</li>
+<li>Remember cookie.</li>
+<li>Google start and callback.</li>
+<li>Recovery code once.</li>
+<li>JSON CSRF header.</li>
+<li>Remember resume.</li>
+<li>Session timeout.</li>
+</ol>
+<p>The parity suite uses one case table and one assertion format. The iron case
+uses <code>Application::call</code>; Axum uses <code>oneshot</code>; Actix uses <code>call_service</code>; Poem
+uses <code>TestClient</code>; Rocket uses its local client. A case that cannot run because
+a host lacks a feature is marked &quot;not supported&quot; in the adapter&#39;s page, not
+silently skipped.</p>
+<h2 id="security">Security</h2>
+<p>The security model stays the current one. The product adds coverage, not new
+factors.</p>
+<h3 id="invariants">Invariants</h3>
+<ul>
+<li>Argon2id, 12-character minimum, no composition rules.</li>
+<li>Session id and CSRF token rotate on sign-in.</li>
+<li>Credential failures are indistinguishable from unknown accounts.</li>
+<li>Reset, confirmation, unlock and magic links are random, expiring, single-use
+and stored as SHA-256 digests.</li>
+<li>A password change bumps <code>session_version</code> and revokes remember tokens.</li>
+<li>TOTP gates password, magic-link and Google sign-in.</li>
+<li>A remember cookie never skips TOTP.</li>
+<li>Every state-changing POST checks CSRF.</li>
+<li>Every SQL value is bound.</li>
+<li>Every response sets <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>, <code>X-Frame-Options: DENY</code> and the CSP.</li>
+<li>The auth cookie is <code>HttpOnly</code>, <code>SameSite=Lax</code>, and <code>Secure</code> when configured.</li>
+</ul>
+<h3 id="tests">Tests</h3>
+<ul>
+<li>Session fixation: old id fails after sign-in.</li>
+<li>CSRF: missing and wrong tokens fail.</li>
+<li>Enumeration: known and unknown reset/confirmation answers match.</li>
+<li>Token replay: each one-time token works once.</li>
+<li>TOTP replay: the follow-up <code>last_used_step</code> suite.</li>
+<li>Concurrent recovery code: exactly one winner.</li>
+<li>Open redirect: an external <code>next</code> value is not followed.</li>
+<li>Header injection: a cookie value with a newline is refused.</li>
+<li>Body cap: 64 KiB plus one byte is <code>413</code>.</li>
+<li>Cookie flags: <code>HttpOnly</code>, <code>SameSite</code>, <code>Secure</code>.</li>
+<li>Session timeout: an expired session is anonymous.</li>
+<li>Password change: old sessions and remember tokens fail.</li>
+<li>Account lock: the lock expires and the unlock link works once.</li>
+<li>Google state/PKCE: a bad state is rejected.</li>
+<li>SQL injection: a quote in every string field is data, not SQL.</li>
+</ul>
+<p>No security audit is promised. The product says what it tests and what it does
+not. An external review is a later gate, not a marketing line.</p>
+<h2 id="compatibility-with-ironauth">Compatibility with <code>iron::auth</code></h2>
+<p>This is the gate. If the current API breaks, the product is not done.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron::auth</code> paths</td>
+<td>Every current path stays</td>
+</tr>
+<tr>
+<td><code>Auth::new(db, sessions, config)</code></td>
+<td>Same signature</td>
+</tr>
+<tr>
+<td><code>Auth::new_with_mailer</code></td>
+<td>Same signature</td>
+</tr>
+<tr>
+<td><code>Auth::new_with_google</code></td>
+<td>Same signature</td>
+</tr>
+<tr>
+<td><code>Auth::router()</code></td>
+<td>Same return type</td>
+</tr>
+<tr>
+<td><code>Auth::migration()</code> / <code>migrations()</code></td>
+<td>Same shape; two migrations</td>
+</tr>
+<tr>
+<td><code>Application::install_auth</code></td>
+<td>Same call</td>
+</tr>
+<tr>
+<td><code>ctx.current_user()</code></td>
+<td>Same call</td>
+</tr>
+<tr>
+<td><code>AuthConfig</code></td>
+<td>Same fields; <code>CookieConfig</code> is separate</td>
+</tr>
+<tr>
+<td><code>AuthError</code></td>
+<td>Same methods, mapped status</td>
+</tr>
+<tr>
+<td><code>Mailer</code> / <code>Email</code></td>
+<td>Same signature</td>
+</tr>
+<tr>
+<td>45 auth tests</td>
+<td>Same cases and assertions</td>
+</tr>
+</tbody></table></div>
+<p>The external API fixture is a separate crate. It uses <code>iron::auth</code> as an
+external user, destructures <code>Auth::migrations()</code>, builds an exhaustive
+<code>AuthConfig</code> and calls each method group. The in-crate 45 tests cannot catch a
+public type change; the fixture can.</p>
+<p>The new core is additive. An iron app does not have to move. A new Axum app can
+start on <code>iron-auth-core</code> without iron.</p>
+<h2 id="documentation-map">Documentation map</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Status</th>
+<th>Audience</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>AUTH.md</code></td>
+<td>Current manual; add a multi-framework status note</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code>AUTH_CRATES.md</code></td>
+<td>Core/Axum/iron design</td>
+<td>Implementers</td>
+</tr>
+<tr>
+<td><code>AUTH_MULTI_FRAMEWORK.md</code></td>
+<td>This spec</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code>AUTH_BUILD_LOG.md</code></td>
+<td>Running creation record</td>
+<td>Evaluators</td>
+</tr>
+<tr>
+<td><code>AUTH_MULTI_FRAMEWORK_BLOG.md</code></td>
+<td>Kickoff story</td>
+<td>Readers</td>
+</tr>
+<tr>
+<td><code>AUTH_ADAPTERS.md</code></td>
+<td>How to write an adapter</td>
+<td>Contributors</td>
+</tr>
+<tr>
+<td><code>AUTH_STORES.md</code></td>
+<td>Store guide and SQL</td>
+<td>Operators</td>
+</tr>
+<tr>
+<td><code>AUTH_SESSIONS.md</code></td>
+<td>Session matrix and cookie rules</td>
+<td>Operators</td>
+</tr>
+<tr>
+<td><code>AUTH_MIGRATIONS.md</code></td>
+<td>Schema, ownership and upgrades</td>
+<td>Operators</td>
+</tr>
+<tr>
+<td><code>AUTH_SECURITY.md</code></td>
+<td>Threat model and checks</td>
+<td>Security reviewers</td>
+</tr>
+<tr>
+<td><code>AUTH_TESTING.md</code></td>
+<td>Conformance suites and fixtures</td>
+<td>Contributors</td>
+</tr>
+<tr>
+<td><code>AUTH_UPGRADING.md</code></td>
+<td>Moving from <code>iron::auth</code> to core</td>
+<td>Existing users</td>
+</tr>
+<tr>
+<td><code>AUTH_DEMO.md</code></td>
+<td>Five-minute demo index</td>
+<td>Evaluators</td>
+</tr>
+<tr>
+<td><code>examples/auth-*/README.md</code></td>
+<td>One per adapter and store</td>
+<td>Evaluators</td>
+</tr>
+</tbody></table></div>
+<p>The first five exist now. The rest land with the phase that needs them.</p>
+<h2 id="website-map">Website map</h2>
+<p>The site is the public face. It must show the product, not only the plan.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Page</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>/</code></td>
+<td>Hero: one auth layer, five hosts; framework chips; a live status line</td>
+</tr>
+<tr>
+<td><code>/docs/auth</code></td>
+<td>The manual, with a framework selector</td>
+</tr>
+<tr>
+<td><code>/docs/auth-multi-framework</code></td>
+<td>This spec and roadmap</td>
+</tr>
+<tr>
+<td><code>/docs/auth-multi-framework-blog</code></td>
+<td>The kickoff story</td>
+</tr>
+<tr>
+<td><code>/docs/auth-build-log</code></td>
+<td>Daily record and test counts</td>
+</tr>
+<tr>
+<td><code>/docs/auth-axum</code></td>
+<td>Axum install, session, demo</td>
+</tr>
+<tr>
+<td><code>/docs/auth-actix</code></td>
+<td>Actix install, session, demo</td>
+</tr>
+<tr>
+<td><code>/docs/auth-poem</code></td>
+<td>Poem install, session, demo</td>
+</tr>
+<tr>
+<td><code>/docs/auth-rocket</code></td>
+<td>Rocket install, session, demo</td>
+</tr>
+<tr>
+<td><code>/docs/auth-stores</code></td>
+<td>SQLx, SeaORM, Diesel, memory</td>
+</tr>
+<tr>
+<td><code>/docs/auth-sessions</code></td>
+<td>Session backends and cookie rules</td>
+</tr>
+<tr>
+<td><code>/docs/auth-security</code></td>
+<td>Threat model and tests</td>
+</tr>
+<tr>
+<td><code>/docs/auth-testing</code></td>
+<td>How to run the contract suites</td>
+</tr>
+<tr>
+<td><code>/docs/auth-upgrading</code></td>
+<td>iron to core, version by version</td>
+</tr>
+</tbody></table></div>
+<p>The site build is <code>bun run docs</code>; the drift check is <code>bun run check:docs</code>. A
+page that is not in <code>site/render-docs.mjs</code> is not published. The sidebar gets
+groups when the adapter pages land: Start, Frameworks, Stores, Security, Build.</p>
+<h2 id="blog-series">Blog series</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Post</th>
+<th>When</th>
+<th>Job</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>One auth layer, five hosts</td>
+<td>Week 1</td>
+<td>The product and the plan</td>
+</tr>
+<tr>
+<td>The store is the contract</td>
+<td>Week 7</td>
+<td>Atomic tokens, three stores, one suite</td>
+</tr>
+<tr>
+<td>Sessions without a framework</td>
+<td>Week 11</td>
+<td>The session trait and the host boundary</td>
+</tr>
+<tr>
+<td>Five routers, one test table</td>
+<td>Week 16</td>
+<td>HTTP parity and adapter bugs</td>
+</tr>
+<tr>
+<td>Writing an adapter in a day</td>
+<td>Week 20</td>
+<td>The adapter guide, with a real adapter</td>
+</tr>
+<tr>
+<td>What shipped, what did not</td>
+<td>Week 26</td>
+<td>The honest launch retrospective</td>
+</tr>
+</tbody></table></div>
+<p>Each post is a real Markdown file, rendered on the site. Each post links to a
+running demo and the test command. A post without a check is not published.</p>
+<h2 id="demo-matrix">Demo matrix</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Demo</th>
+<th>Adapter</th>
+<th>Store</th>
+<th>Run</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>auth-demo</code></td>
+<td>iron</td>
+<td>Memory</td>
+<td><code>cargo run -p auth-demo</code></td>
+</tr>
+<tr>
+<td><code>auth-axum</code></td>
+<td>Axum</td>
+<td>Memory</td>
+<td><code>cargo run -p auth-axum</code></td>
+</tr>
+<tr>
+<td><code>auth-actix</code></td>
+<td>Actix</td>
+<td>Memory</td>
+<td><code>cargo run -p auth-actix</code></td>
+</tr>
+<tr>
+<td><code>auth-poem</code></td>
+<td>Poem</td>
+<td>Memory</td>
+<td><code>cargo run -p auth-poem</code></td>
+</tr>
+<tr>
+<td><code>auth-rocket</code></td>
+<td>Rocket</td>
+<td>Memory</td>
+<td><code>cargo run -p auth-rocket</code></td>
+</tr>
+<tr>
+<td><code>auth-axum-sqlx</code></td>
+<td>Axum</td>
+<td>SQLx SQLite</td>
+<td><code>cargo run -p auth-axum-sqlx</code></td>
+</tr>
+<tr>
+<td><code>auth-axum-postgres</code></td>
+<td>Axum</td>
+<td>SQLx PostgreSQL</td>
+<td><code>docker compose up auth-axum-postgres</code></td>
+</tr>
+<tr>
+<td><code>auth-axum-mysql</code></td>
+<td>Axum</td>
+<td>SQLx MySQL</td>
+<td><code>docker compose up auth-axum-mysql</code></td>
+</tr>
+<tr>
+<td><code>auth-axum-sea-orm</code></td>
+<td>Axum</td>
+<td>SeaORM SQLite, PostgreSQL or MySQL</td>
+<td><code>DATABASE_URL=... cargo run -p auth-axum-sea-orm</code></td>
+</tr>
+<tr>
+<td><code>auth-axum-redis-session</code></td>
+<td>Axum</td>
+<td>SQLx + Redis session</td>
+<td><code>docker compose up auth-axum-redis-session</code></td>
+</tr>
+<tr>
+<td><code>auth-actix-redis</code></td>
+<td>Actix</td>
+<td>actix-session + Redis</td>
+<td><code>docker compose up auth-actix-redis</code></td>
+</tr>
+</tbody></table></div>
+<p>Every committed store family has a runnable demo. The SQLx and SeaORM demos
+accept all three <code>DATABASE_URL</code> schemes. A Diesel row is added only if the
+go/no-go keeps Diesel.</p>
+<p>Every demo has:</p>
+<ul>
+<li>a <code>README.md</code> with a five-minute script;</li>
+<li>a home page that links to <code>/auth</code>;</li>
+<li>a dashboard that shows the signed-in user;</li>
+<li>a development mailbox for action links;</li>
+<li>a smoke test that registers and signs in;</li>
+<li>a screenshot in the docs page;</li>
+<li>a &quot;what this does not show&quot; section.</li>
+</ul>
+<p>A demo is not a screenshot of a local run. It is a command that a reader can
+run.</p>
+<h2 id="build-map">Build map</h2>
+<p>The plan is 26 working weeks: six months. One full-time engineer lands the
+committed scope in about six months. Two engineers can take the fast path in
+about four months.
+The difference is parallelism, not scope: the fast path drops Diesel and runs
+the docs and demos in parallel with the adapters.</p>
+<h3 id="phase-0--week-0-the-map-and-the-first-slice">Phase 0 — Week 0: the map and the first slice</h3>
+<p>Deliverables:</p>
+<ul>
+<li>This spec.</li>
+<li>The kickoff blog.</li>
+<li>The build log.</li>
+<li>The core skeleton: models, <code>AuthStore</code>, <code>Session</code>, <code>SCHEMA</code>, <code>RequestData</code>,
+<code>Reply</code>, <code>MemoryStore</code>.</li>
+<li>The site entries for the spec, blog and build log.</li>
+<li>The README status note.</li>
+<li>A green commit and push.</li>
+</ul>
+<p>Exit check: <code>cargo test -p iron-auth-core</code> passes; <code>bun run check:docs</code> passes;
+the site pages exist; the current 45 auth tests are untouched.</p>
+<h3 id="phase-1--weeks-16-core-axum-iron">Phase 1 — Weeks 1–6: core, Axum, iron</h3>
+<p>Week 1: store spike over the memory store and the iron <code>Database</code>. The 45 tests
+run unchanged. The core/iron schema parity test lands.</p>
+<p>Week 2: move config, errors, models, pages and the <code>Auth</code> service. The core
+service tests run without iron.</p>
+<p>Week 3: Axum adapter, <code>tower-sessions</code>, <code>CurrentUser</code>, HTTP parity harness.</p>
+<p>Week 4: Axum demo; API fixture; body cap and cookie tests.</p>
+<p>Week 5: iron wrapper over <code>IronStore</code>; 45 tests; Axum demo; docs v1.</p>
+<p>Week 6: buffer for adapter edge cases and the API fixture; release notes
+draft. No SQLx yet: the preview is core, Axum and iron.</p>
+<p>Exit check:</p>
+<ul>
+<li><code>cargo test -p iron-auth-core</code> passes (26 today, more by Week 6).</li>
+<li><code>cargo test -p iron-auth-axum</code> passes.</li>
+<li><code>cargo test -p iron --features auth,oauth</code> passes.</li>
+<li><code>cargo test -p iron --features auth --test auth_schema_parity</code> passes.</li>
+<li>The 45 auth tests pass.</li>
+<li>The Axum demo registers, signs in and signs out.</li>
+<li><code>AUTH.md</code>, <code>AUTH_CRATES.md</code>, <code>AUTH_DEMO.md</code> and the site match.</li>
+</ul>
+<h3 id="phase-2--weeks-711-sqlx-and-actix">Phase 2 — Weeks 7–11: SQLx and Actix</h3>
+<p>Week 7: SQLx SQLite and PostgreSQL; store contract; schema comparison.</p>
+<p>Week 8: SQLx MySQL; SQLx demos; <code>0.1.0-preview.1</code>; docs v1.</p>
+<p>Week 9: Actix adapter; <code>actix-session</code>; extractor; 25-case parity.</p>
+<p>Week 10: Actix demo; session matrix; cookie flags; Rocket session decision.</p>
+<p>Week 11: docs v2; connector and session CI; buffer.</p>
+<p>Exit check:</p>
+<ul>
+<li>SQLx passes the store contract on SQLite, PostgreSQL and MySQL.</li>
+<li>Actix passes the 25 parity cases.</li>
+<li>The SQLx and Actix demos start and sign in.</li>
+<li>The session matrix names every supported backend.</li>
+<li>A missing session layer is a startup error in each demo.</li>
+<li>The store contract still passes on every committed store.</li>
+</ul>
+<h3 id="phase-3--weeks-1216-poem-and-rocket">Phase 3 — Weeks 12–16: Poem and Rocket</h3>
+<p>Week 12: Poem adapter; <code>poem-session</code>; 25-case parity.</p>
+<p>Week 13: Poem demo; shared session tests; docs page.</p>
+<p>Week 14: Rocket adapter; fairing; guard; 25-case parity.</p>
+<p>Week 15: Rocket demo; session bridge; docs page.</p>
+<p>Week 16: security suite; fuzz targets; docs v3; blog #3;
+<code>0.1.0-preview.2</code>.</p>
+<p>Exit check:</p>
+<ul>
+<li>Poem and Rocket pass the 25 parity cases.</li>
+<li>Each demo starts and signs in.</li>
+<li>The session bridge passes the session contract.</li>
+<li>The security suite passes on every adapter and store.</li>
+<li>The demo matrix has a runnable command for every committed row.</li>
+</ul>
+<h3 id="phase-4--weeks-1721-seaorm-redis-diesel-decision-beta">Phase 4 — Weeks 17–21: SeaORM, Redis, Diesel decision, beta</h3>
+<p>Week 17: SeaORM SQLite and PostgreSQL; store contract.</p>
+<p>Week 18: SeaORM MySQL; SeaORM demo; Redis session store; session tests.</p>
+<p>Week 19: Redis demo; Diesel spike; docs v4; blog #4.</p>
+<p>Week 20: Diesel go/no-go; <code>0.1.0-preview.3</code>; SQL/store docs freeze.</p>
+<p>Week 21: <code>0.1.0-beta.1</code>; migration and upgrade tooling; existing <code>users</code>
+table; API fixture rerun; buffer.</p>
+<p>Exit check:</p>
+<ul>
+<li>SeaORM passes the store contract on three backends.</li>
+<li>Redis passes the session contract.</li>
+<li>The Diesel decision is written down.</li>
+<li>An existing iron database upgrades without data loss.</li>
+<li>The API fixture passes.</li>
+<li>A beta user can follow one page from install to sign-in.</li>
+<li><code>cargo test --workspace</code> passes.</li>
+</ul>
+<h3 id="phase-5--weeks-2224-hardening-and-release-candidate">Phase 5 — Weeks 22–24: hardening and release candidate</h3>
+<p>Week 22: Fuzz, timing, header and cookie edge cases; external review.</p>
+<p>Week 23: API freeze; deprecations; release notes; docs freeze; hosted demo
+decision.</p>
+<p>Week 24: <code>0.1.0-rc.1</code>; 1.0 docs; demo screenshots; site deploy.</p>
+<p>Exit check:</p>
+<ul>
+<li>No open P1 security issue.</li>
+<li>Every committed store and adapter passes.</li>
+<li>The docs site has no broken links.</li>
+<li>The demos run from a clean checkout.</li>
+<li>The release notes name every limit.</li>
+</ul>
+<h3 id="phase-6--weeks-2526-launch-and-support">Phase 6 — Weeks 25–26: launch and support</h3>
+<p>Week 25: Launch blog, site, README, package metadata, examples; tag
+<code>0.1.0</code>.</p>
+<p>Week 26: Support window, issue triage, retrospective, next map.</p>
+<p>Exit check:</p>
+<ul>
+<li>The release is tagged.</li>
+<li>The site is live.</li>
+<li>The build log has a final entry.</li>
+<li>The next decisions are written, not implied.</li>
+</ul>
+<h2 id="four-month-fast-path">Four-month fast path</h2>
+<p>Two engineers, starting together:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Month</th>
+<th>Engineer A</th>
+<th>Engineer B</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>Core, iron compatibility, Axum</td>
+<td>SQLx, schema, store contract</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Actix, Poem</td>
+<td>Docs, demos, HTTP parity</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Rocket, SeaORM</td>
+<td>Redis sessions, security suite</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Beta, API fixture, release</td>
+<td>Site, blogs, launch</td>
+</tr>
+</tbody></table></div>
+<p>The fast path drops Diesel and the four-month plan has no slack for a framework
+rewrite. If a framework&#39;s session model needs a new crate, the six-month plan is
+the honest estimate.</p>
+<h2 id="daily-github-cadence">Daily GitHub cadence</h2>
+<p>The user asked for a push at least roughly once a day. The rule is:</p>
+<ul>
+<li>One green commit and push per working day.</li>
+<li>A build-log entry with what changed, what passed, what is next.</li>
+<li>A weekly tag or release note.</li>
+<li>No uncommitted work at the end of a session.</li>
+<li>A day with no code still gets a docs, test or build-log commit.</li>
+<li>A red check is fixed or reverted before the next push.</li>
+</ul>
+<p>Commands:</p>
+<pre><code class="language-bash">cargo fmt --all -- --check
+cargo clippy -p iron-auth-core --all-targets -- -D warnings
+cargo test -p iron-auth-core
+cargo test -p iron --features auth,oauth auth::
+cargo test -p iron --features auth --test auth_schema_parity
+cargo test --workspace
+cd site &amp;&amp; bun run check:docs
+git add &lt;files&gt;
+git commit -m &quot;…&quot;
+git push
+</code></pre>
+<p>The GitHub workflow <code>.github/workflows/auth-core.yml</code> runs the core, iron auth
+and docs checks on every push. A green local run and a green workflow are the
+gate. A push is not proof by itself; the build log names the command and the
+result.</p>
+<h2 id="test-matrix">Test matrix</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Suite</th>
+<th>Runs against</th>
+<th>What it proves</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Core unit</td>
+<td>No I/O</td>
+<td>Password rules, email normalization, token digests, TOTP RFC vector, config, page HTML</td>
+</tr>
+<tr>
+<td>Core service</td>
+<td><code>MemoryStore</code> + <code>MemorySession</code></td>
+<td>The 45 behaviours with no framework</td>
+</tr>
+<tr>
+<td>Store contract</td>
+<td>Memory, SQLx, SeaORM, Diesel</td>
+<td>Atomic consume, replace, rollback, schema</td>
+</tr>
+<tr>
+<td>Session contract</td>
+<td>Every adapter and store</td>
+<td>Load, save, rotate, destroy, cookie flags</td>
+</tr>
+<tr>
+<td>HTTP parity</td>
+<td>Five routers</td>
+<td>Same statuses, cookies, JSON, CSRF, headers, body cap</td>
+</tr>
+<tr>
+<td>Iron compatibility</td>
+<td><code>Application</code> + iron DB + session</td>
+<td><code>install_auth</code>, <code>ctx.current_user</code>, 45 tests</td>
+</tr>
+<tr>
+<td>Schema parity</td>
+<td>Core <code>SCHEMA</code> + iron migrations</td>
+<td>Table, column, type, nullability, key and index agreement</td>
+</tr>
+<tr>
+<td>Framework smoke</td>
+<td>Each demo</td>
+<td>Start, login page, register, sign in, sign out</td>
+</tr>
+<tr>
+<td>Security</td>
+<td>Every adapter and store</td>
+<td>Fixation, CSRF, enumeration, replay, timeout</td>
+</tr>
+<tr>
+<td>Feature matrix</td>
+<td>Every feature combination</td>
+<td>Core has no host; iron works without SQL drivers</td>
+</tr>
+<tr>
+<td>Build matrix</td>
+<td>Rust 1.89 and stable</td>
+<td>MSRV holds</td>
+</tr>
+<tr>
+<td>Docs</td>
+<td>Markdown and rendered HTML</td>
+<td>No drift, no broken internal links</td>
+</tr>
+<tr>
+<td>Public API fixture</td>
+<td>A crate outside iron</td>
+<td>Every public path and signature</td>
+</tr>
+<tr>
+<td>Fuzz</td>
+<td>Form, JSON, cookie, token, TOTP parsers</td>
+<td>No panic, no hang</td>
+</tr>
+<tr>
+<td>Migration upgrade</td>
+<td>Current iron schema to core</td>
+<td>No data loss</td>
+</tr>
+</tbody></table></div>
+<h2 id="release-plan">Release plan</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Version</th>
+<th>When</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0.1.0-preview.1</code></td>
+<td>Week 8</td>
+<td>Core, Axum, iron, SQLx; docs v1; two demos</td>
+</tr>
+<tr>
+<td><code>0.1.0-preview.2</code></td>
+<td>Week 16</td>
+<td>Actix, Poem, Rocket; session matrix; security suite</td>
+</tr>
+<tr>
+<td><code>0.1.0-preview.3</code></td>
+<td>Week 20</td>
+<td>SeaORM, Redis; store matrix</td>
+</tr>
+<tr>
+<td><code>0.1.0-beta.1</code></td>
+<td>Week 21</td>
+<td>Diesel decision, upgrade path, API fixture</td>
+</tr>
+<tr>
+<td><code>0.1.0-rc.1</code></td>
+<td>Week 24</td>
+<td>API freeze, docs freeze, release candidate</td>
+</tr>
+<tr>
+<td><code>0.1.0</code></td>
+<td>Week 26</td>
+<td>Launch</td>
+</tr>
+</tbody></table></div>
+<p>The version stays 0.x because the adapter APIs are new. The iron API stays
+0.1.0-compatible. A 1.0 is a later decision, after real users run it.</p>
+<h2 id="risks">Risks</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Likelihood</th>
+<th>Cost</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Framework session models differ more than expected</td>
+<td>High</td>
+<td>2–3 weeks</td>
+<td>Session contract, adapter matrix, ship a small bridge only where needed</td>
+</tr>
+<tr>
+<td>Rocket has no maintained server-side session crate</td>
+<td>Medium</td>
+<td>1–2 weeks</td>
+<td>Decide in Week 10; use a maintained crate or the small bridge</td>
+</tr>
+<tr>
+<td>Diesel adds a second query model</td>
+<td>Medium</td>
+<td>2 weeks</td>
+<td>Go/no-go in Week 20; drop it</td>
+</tr>
+<tr>
+<td>The core is not neutral enough</td>
+<td>Medium</td>
+<td>2 weeks</td>
+<td><code>cargo tree</code> check; no framework types in core</td>
+</tr>
+<tr>
+<td>The 45 tests hide a public API break</td>
+<td>Medium</td>
+<td>1 week</td>
+<td>External API fixture in Week 6</td>
+</tr>
+<tr>
+<td>SQL dialects diverge</td>
+<td>High</td>
+<td>2 weeks</td>
+<td>One SQL file per backend; contract in CI</td>
+</tr>
+<tr>
+<td>Docs drift from code</td>
+<td>High</td>
+<td>Continuous</td>
+<td>Generated docs check; every PR updates the page</td>
+</tr>
+<tr>
+<td>Scope grows</td>
+<td>High</td>
+<td>4+ weeks</td>
+<td>Committed versus staged table; drop Diesel first</td>
+</tr>
+<tr>
+<td>Daily push becomes noisy</td>
+<td>Medium</td>
+<td>Low</td>
+<td>Green check and a build-log entry; no empty commits</td>
+</tr>
+<tr>
+<td>Security review finds a gap</td>
+<td>Medium</td>
+<td>2–4 weeks</td>
+<td>Fix before launch; no &quot;audited&quot; claim</td>
+</tr>
+</tbody></table></div>
+<h2 id="open-questions">Open questions</h2>
+<ol>
+<li>Does <code>poem-session</code> have a server-side SQLx store that passes the session
+contract, or do we ship <code>iron-auth-session-sqlx</code> for Poem too?</li>
+<li>Does the Rocket session bridge need a new crate, or can a maintained crate
+pass the contract?</li>
+<li>Should <code>iron-auth-diesel</code> use <code>diesel-async</code> or <code>spawn_blocking</code>?</li>
+<li>Does the site need a live hosted demo, or are local demos enough for launch?</li>
+<li>Should the core ship a tiny <code>Auth::router()</code> for <code>http</code>-only services, or is
+that a sixth adapter with no framework?</li>
+<li>What is the minimum external review before the <code>0.1.0</code> tag?</li>
+</ol>
+<p>These are decision points, not blockers. Each one has a week and a check.</p>
+<h2 id="definition-of-done">Definition of done</h2>
+<p>The product is done for this map when:</p>
+<ol>
+<li><code>iron-auth-core</code> passes its unit and service tests.</li>
+<li>Axum, Actix, Poem, Rocket and iron pass the 25-case parity suite.</li>
+<li>Memory, SQLx, SeaORM and (if kept) Diesel pass the 12-case store contract.</li>
+<li>The session contract passes on every documented backend.</li>
+<li>The security suite passes on every adapter and store.</li>
+<li>The 45 current auth tests pass unchanged.</li>
+<li>The external API fixture passes.</li>
+<li>The migration upgrade test passes without data loss.</li>
+<li>Every demo in the matrix starts and signs in from a clean checkout.</li>
+<li><code>bun run check:docs</code> and <code>bun run check:links</code> pass on the live site.</li>
+<li>The build log has a green entry for every working day.</li>
+<li>The final post names what shipped, what did not, and what is next.</li>
+</ol>
+<p>A &quot;yes&quot; to all twelve is the launch. A &quot;no&quot; is a known gap, not a hidden one.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/auth-crates"><span>Previous</span>Auth crates</a>
+<a class="doc-pager-next" href="/docs/auth-multi-framework-blog"><span>Next</span>Kickoff blog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

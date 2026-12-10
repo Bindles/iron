@@ -1,0 +1,146 @@
+//! The store contract.
+//!
+//! A store is the only place that reads or writes auth rows. The core never
+//! opens a connection. Every method is async because a SQL store is async.
+
+use std::fmt;
+
+use async_trait::async_trait;
+
+use crate::model::{AuthToken, AuthUser, TokenPurpose, Totp, UserPatch};
+
+/// The result of a store operation.
+pub type StoreResult<T> = Result<T, StoreError>;
+
+/// A store failure that the core can explain to a client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreError {
+    /// The email is already used by another account.
+    DuplicateEmail,
+    /// A row or unique value conflicts with the current state.
+    Conflict(&'static str),
+    /// The backend failed. The detail is for logs, never for a client.
+    Backend(String),
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreError::DuplicateEmail => formatter.write_str("email is already in use"),
+            StoreError::Conflict(detail) => write!(formatter, "store conflict: {detail}"),
+            StoreError::Backend(detail) => write!(formatter, "store backend: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+/// Reads and writes auth rows.
+///
+/// The compound methods are not convenience wrappers. They make the atomic
+/// rules explicit:
+///
+/// * [`AuthStore::consume_token`] deletes the row and returns it in one
+///   operation. Two requests cannot both spend a reset link or a recovery code.
+/// * [`AuthStore::replace_tokens`] deletes the old set and inserts the new set
+///   in one transaction.
+/// * [`AuthStore::change_email`] moves the account to a new address and revokes
+///   every token that proved ownership of the old one in one transaction.
+/// * [`AuthStore::record_sign_in`] updates the tracking columns and inserts the
+///   remember token together.
+/// * [`AuthStore::set_password`] updates the hash and version, and deletes
+///   remember tokens, in one transaction.
+/// * [`AuthStore::lock_account`] records the lock and deletes remember tokens
+///   together.
+///
+/// A store that cannot meet these rules is not an auth store. It is a CRUD
+/// layer with a security bug.
+#[async_trait]
+pub trait AuthStore: Send + Sync {
+    /// Find an account by primary key.
+    async fn find_user_by_id(&self, id: i64) -> StoreResult<Option<AuthUser>>;
+
+    /// Find an account by normalized email.
+    async fn find_user_by_email(&self, email: &str) -> StoreResult<Option<AuthUser>>;
+
+    /// Find an account by provider subject.
+    async fn find_user_by_oauth_subject(&self, subject: &str) -> StoreResult<Option<AuthUser>>;
+
+    /// Insert an account and return it with its assigned id.
+    ///
+    /// A duplicate email is [`StoreError::DuplicateEmail`]. A duplicate OAuth
+    /// subject is [`StoreError::Conflict`].
+    async fn insert_user(&self, user: AuthUser) -> StoreResult<AuthUser>;
+
+    /// Update only the columns in the patch.
+    ///
+    /// This must not update a password. Use [`AuthStore::set_password`] so the
+    /// remember tokens are revoked in the same transaction.
+    async fn update_user(&self, id: i64, patch: UserPatch) -> StoreResult<()>;
+
+    /// Move the account to a new email and revoke every token that proved
+    /// ownership of the old address, in one transaction.
+    ///
+    /// The revoked purposes are reset, confirmation, unlock and magic link.
+    /// Remember tokens are not address proofs and stay. The patch must carry
+    /// the new email; an empty email is the service's validation error, not a
+    /// store error.
+    async fn change_email(&self, id: i64, patch: UserPatch) -> StoreResult<()>;
+
+    /// Find a token by digest and purpose.
+    async fn find_token(
+        &self,
+        digest: &str,
+        purpose: TokenPurpose,
+    ) -> StoreResult<Option<AuthToken>>;
+
+    /// Delete a token and return it, in one atomic operation.
+    ///
+    /// The digest is unique, so the purpose is a check, not a second key.
+    async fn consume_token(
+        &self,
+        digest: &str,
+        purpose: TokenPurpose,
+    ) -> StoreResult<Option<AuthToken>>;
+
+    /// Replace every token for one user and purpose.
+    ///
+    /// The delete and every insert are one transaction. An empty `tokens` slice
+    /// removes the old set.
+    async fn replace_tokens(
+        &self,
+        user_id: i64,
+        purpose: TokenPurpose,
+        tokens: &[AuthToken],
+    ) -> StoreResult<()>;
+
+    /// Delete every token for one user and purpose; return the count.
+    async fn delete_tokens(&self, user_id: i64, purpose: TokenPurpose) -> StoreResult<u64>;
+
+    /// Count the tokens for one user and purpose.
+    async fn count_tokens(&self, user_id: i64, purpose: TokenPurpose) -> StoreResult<u64>;
+
+    /// Find the TOTP row for an account.
+    async fn find_totp(&self, user_id: i64) -> StoreResult<Option<Totp>>;
+
+    /// Insert or replace the TOTP row for an account.
+    async fn upsert_totp(&self, totp: Totp) -> StoreResult<()>;
+
+    /// Update the sign-in tracking columns and insert the remember token.
+    ///
+    /// Both writes commit together. A failed insert must not leave a
+    /// signed-in session behind.
+    async fn record_sign_in(
+        &self,
+        id: i64,
+        patch: UserPatch,
+        remember: Option<AuthToken>,
+    ) -> StoreResult<()>;
+
+    /// Update the password hash and session version, and delete remember
+    /// tokens, in one transaction.
+    async fn set_password(&self, id: i64, patch: UserPatch) -> StoreResult<()>;
+
+    /// Record a lockout and delete remember tokens in one transaction.
+    async fn lock_account(&self, id: i64, patch: UserPatch) -> StoreResult<()>;
+}

@@ -929,6 +929,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hmac",
+ "iron-auth-core",
  "iron-derive",
  "mysql_async",
  "percent-encoding",
@@ -954,6 +955,18 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "iron-auth-core"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "http",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auth build log — iron</title>
+  <meta name="description" content="The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-build-log">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Auth build log — iron">
+  <meta property="og:description" content="The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-build-log">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log" aria-current="page" class="is-active">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#rules">Rules</a></li>
+              <li><a href="#day-1--december-10-2026">Day 1 — December 10, 2026</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Auth · Build log</p>
+<h1 id="auth-build-log">Auth build log</h1>
+<p>The public creation record for the multi-framework auth product. One entry per
+working day. Each entry names what changed, what passed and what is next. A day
+with no code still gets an entry.</p>
+<p>The plan is <a href="/docs/auth-multi-framework">AUTH_MULTI_FRAMEWORK.md</a>. The current
+manual is <a href="/docs/auth">AUTH.md</a>.</p>
+<h2 id="rules">Rules</h2>
+<ul>
+<li>A green commit and push each working day.</li>
+<li>No empty commit. Docs, tests or a build-log entry count.</li>
+<li>A red check is fixed or reverted before the next push.</li>
+<li>The entry names the exact command and result.</li>
+<li>A &quot;not checked&quot; item stays &quot;not checked&quot;; it does not become a claim.</li>
+</ul>
+<h2 id="day-1--december-10-2026">Day 1 — December 10, 2026</h2>
+<p><strong>Status:</strong> Week 0. Spec, first core slice and review corrections.</p>
+<p><strong>Changed</strong></p>
+<ul>
+<li>Added the product spec and 26-week map.</li>
+<li>Added the kickoff blog.</li>
+<li>Added this log.</li>
+<li>Added <code>crates/iron-auth-core</code> as the first slice: models, the <code>AuthStore</code>
+contract, the <code>Session</code> contract, schema data, neutral HTTP values and an
+in-memory store.</li>
+<li>Added atomic <code>change_email</code>: the address update and the revocation of reset,
+confirmation, unlock and magic-link tokens happen in one store operation.</li>
+<li>Aligned the core schema with the iron migrations: Rails index names and the
+current nullable columns. Added <code>crates/iron/tests/auth_schema_parity.rs</code> to
+compare every table, column, type, key and index.</li>
+<li>Added the <code>.github/workflows/auth-core.yml</code> CI gate for fmt, clippy, core
+tests, the 45 iron auth tests and generated docs.</li>
+<li>Added the spec, kickoff blog and build log to the site; updated the landing
+page and the docs status.</li>
+</ul>
+<p><strong>Checks</strong></p>
+<ul>
+<li><code>cargo test -p iron-auth-core</code> — 26 passed, 0 failed.</li>
+<li><code>cargo test -p iron --features auth --test auth_schema_parity</code> — 1 passed,
+0 failed.</li>
+<li><code>cargo clippy -p iron-auth-core --all-targets -- -D warnings</code> — clean.</li>
+<li><code>cargo fmt --all -- --check</code> — clean.</li>
+<li><code>cargo test -p iron --features auth,oauth auth::</code> — 45 passed, 0 failed.</li>
+<li><code>cargo test -p iron --no-default-features --features auth auth::tests</code> —
+25 passed, 0 failed.</li>
+<li><code>bun run docs</code> and <code>bun run check:docs</code> — current.</li>
+<li>The landing page and <code>/docs/auth-multi-framework</code> rendered in the local
+preview.</li>
+<li>The current 45 auth tests were not modified.</li>
+<li>Full <code>cargo test --workspace</code> was not run in this slice; the package suites
+above are the evidence. The README total is package arithmetic, not a new
+full-workspace run.</li>
+</ul>
+<p><strong>Push</strong></p>
+<ul>
+<li>The first push was rejected because <code>origin/main</code> had newer admin work. I
+rebased the auth slice on top, resolved the combined docs and lockfile, and
+reran the targeted checks. Both products&#39; changes are in the tree.</li>
+<li>Pushed to <code>origin/main</code>. The new CI workflow was not watched in this session.</li>
+</ul>
+<p><strong>Decisions</strong></p>
+<ul>
+<li>Phase 1 is six weeks: core, Axum and iron. SQLx moves to Phase 2, where the
+schema and store contract can be tested against real backends.</li>
+<li>The core schema uses the iron/Rails index names. The parity test, not a second
+naming convention, is the contract.</li>
+<li><code>change_email</code> is one store operation. A loop of single-purpose deletes leaves
+a window where an old reset link still works.</li>
+</ul>
+<p><strong>Next</strong></p>
+<ul>
+<li>Phase 1 Week 1: implement <code>Auth</code> and the core service tests over
+<code>MemoryStore</code> + <code>MemorySession</code>.</li>
+<li>Then the Axum adapter and the external API fixture.</li>
+<li>Push this green commit and keep the build log current.</li>
+</ul>
+<hr>
+<!--
+Template:
+
+## Day N — Month DD, YYYY
+
+**Status:** Week N. Phase N.
+
+**Changed**
+
+- ...
+
+**Checks**
+
+- `command` — pass/fail, N tests.
+
+**Decisions**
+
+- ...
+
+**Next**
+
+- ...
+-->
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/auth-multi-framework-blog"><span>Previous</span>Kickoff blog</a>
+<a class="doc-pager-next" href="/docs/auth-demo"><span>Next</span>Try auth →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>
