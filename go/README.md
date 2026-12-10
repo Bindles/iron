@@ -1,5 +1,11 @@
 # iron auth for Go
 
+> **Standalone release:** this port now has its own repository at
+> [github.com/Bindles/ironauth](https://github.com/Bindles/ironauth) and a
+> documentation site at <https://ironauth-oa2pif.freebuff.site/>. New projects
+> should use `github.com/Bindles/ironauth/auth@v0.1.0`. The copy in this
+> repository remains available at `go/v0.1.0` for existing users.
+
 **A Devise-shaped authentication layer for `net/http`.**
 
 Registration, Argon2id passwords, server-side sessions, CSRF, password
@@ -414,13 +420,18 @@ layer.
   the Rust implementation.
 - [`BLOG.md`](BLOG.md) — a blog post on why the port exists and what it costs.
 
-## Not implemented
+## Scope for v1.0
 
-WebAuthn/passkeys, TOTP, an administrator UI, account/email editing, a provider
-table beyond Google, durable SQL or session adapters, background mail queues and
-a built-in mail transport. The interfaces and `Config` are the seams for those.
-The HTML pages are deliberately plain; they are a working surface, not a design
-system.
+v1.0 is the core Devise surface for one application: registration, password
+sign-in, shared server-side sessions, CSRF, password recovery, confirmation,
+lockout, throttling, remember-me, tracking, magic links and optional Google.
+
+These are deliberately out of scope, not unfinished: WebAuthn/passkeys, TOTP,
+an administrator UI, account email editing, a provider table beyond Google,
+durable SQL or session adapters, background mail queues and a built-in mail
+transport. The `Store`, `Mailer`, `GoogleExchanger` and `SessionStore` seams are
+where an application adds them. The HTML pages are deliberately plain; they are
+a working surface, not a design system.
 
 ## License
 

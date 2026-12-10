@@ -116,7 +116,7 @@
               <li><a href="#security-model">Security model</a></li>
               <li><a href="#tests">Tests</a></li>
               <li><a href="#documentation">Documentation</a></li>
-              <li><a href="#not-implemented">Not implemented</a></li>
+              <li><a href="#scope-for-v10">Scope for v1.0</a></li>
               <li><a href="#license">License</a></li>
             </ol>
           </details>
@@ -125,6 +125,13 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Go port · v0.1.0</p>
 <h1 id="iron-auth-for-go">iron auth for Go</h1>
+<blockquote>
+<p><strong>Standalone release:</strong> this port now has its own repository at
+<a href="https://github.com/Bindles/ironauth" target="_blank" rel="noreferrer">github.com/Bindles/ironauth</a> and a
+documentation site at <a href="https://ironauth-oa2pif.freebuff.site/" target="_blank" rel="noreferrer">https://ironauth-oa2pif.freebuff.site/</a>. New projects
+should use <code>github.com/Bindles/ironauth/auth@v0.1.0</code>. The copy in this
+repository remains available at <code>go/v0.1.0</code> for existing users.</p>
+</blockquote>
 <p><strong>A Devise-shaped authentication layer for <code>net/http</code>.</strong></p>
 <p>Registration, Argon2id passwords, server-side sessions, CSRF, password
 recovery, confirmation, lockout, throttling, remember-me, tracking and magic
@@ -645,12 +652,16 @@ guides.</li>
 the Rust implementation.</li>
 <li><a href="/docs/go-blog"><code>BLOG.md</code></a> — a blog post on why the port exists and what it costs.</li>
 </ul>
-<h2 id="not-implemented">Not implemented</h2>
-<p>WebAuthn/passkeys, TOTP, an administrator UI, account/email editing, a provider
-table beyond Google, durable SQL or session adapters, background mail queues and
-a built-in mail transport. The interfaces and <code>Config</code> are the seams for those.
-The HTML pages are deliberately plain; they are a working surface, not a design
-system.</p>
+<h2 id="scope-for-v10">Scope for v1.0</h2>
+<p>v1.0 is the core Devise surface for one application: registration, password
+sign-in, shared server-side sessions, CSRF, password recovery, confirmation,
+lockout, throttling, remember-me, tracking, magic links and optional Google.</p>
+<p>These are deliberately out of scope, not unfinished: WebAuthn/passkeys, TOTP,
+an administrator UI, account email editing, a provider table beyond Google,
+durable SQL or session adapters, background mail queues and a built-in mail
+transport. The <code>Store</code>, <code>Mailer</code>, <code>GoogleExchanger</code> and <code>SessionStore</code> seams are
+where an application adds them. The HTML pages are deliberately plain; they are
+a working surface, not a design system.</p>
 <h2 id="license">License</h2>
 <p>MIT. See the repository&#39;s <a href="/docs/license"><code>LICENSE</code></a>.</p>
 

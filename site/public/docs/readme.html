@@ -2022,10 +2022,11 @@ of losing the action in a string; <code>?</code> converts it to <code>Error::for
 controllers keep their normal error rendering.</p>
 <hr>
 <h2 id="go-port">Go port</h2>
-<p>The same Devise-shaped auth surface ships for Go&#39;s <code>net/http</code> as its own module,
-<a href="/docs/go"><code>github.com/Bindles/iron/go</code></a>. One command adds it to another
-project:</p>
-<pre><code class="language-bash">go get github.com/Bindles/iron/go/auth@v0.1.0
+<p>The same Devise-shaped auth surface ships for Go&#39;s <code>net/http</code> as a standalone
+module, <a href="https://github.com/Bindles/ironauth" target="_blank" rel="noreferrer"><code>github.com/Bindles/ironauth</code></a>,
+with its own <a href="https://ironauth-oa2pif.freebuff.site/" target="_blank" rel="noreferrer">documentation site</a>. One
+command adds it to another project:</p>
+<pre><code class="language-bash">go get github.com/Bindles/ironauth/auth@v0.1.0
 </code></pre>
 <p>It has Argon2id passwords, server-side sessions, CSRF, recovery, confirmation,
 lockout, throttling, remember-me and magic links; Google one-click is optional
@@ -2033,14 +2034,12 @@ and off by default. A <code>Store</code>/<code>Mailer</code> seam replaces the O
 normal <code>http.Handler</code> stack. The module has 30 tests and no framework
 dependency.</p>
 <ul>
-<li><a href="/docs/go-tutorial">Tutorial</a> — a working app in 15 minutes.</li>
-<li><a href="/docs/go-guides">Guides</a> — SQL store, mailer, proxies, sessions and testing.</li>
-<li><a href="/docs/go-porting">How it was made</a> — the mapping from the Rust implementation.</li>
-<li><a href="/docs/go-blog">Blog</a> — why the port exists.</li>
+<li><a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">Manual</a> — every route, field and rule.</li>
+<li><a href="https://ironauth-oa2pif.freebuff.site/docs/tutorial" target="_blank" rel="noreferrer">Tutorial</a> — a working app in 15 minutes.</li>
+<li><a href="https://ironauth-oa2pif.freebuff.site/docs/guides" target="_blank" rel="noreferrer">Guides</a> — SQL store, mailer, proxies, sessions and testing.</li>
+<li><a href="https://ironauth-oa2pif.freebuff.site/docs/porting" target="_blank" rel="noreferrer">How it was made</a> — the mapping from the Rust implementation.</li>
+<li><a href="https://ironauth-oa2pif.freebuff.site/docs/rust" target="_blank" rel="noreferrer">Rust port</a> — where <code>iron::auth</code> lives.</li>
 </ul>
-<pre><code class="language-bash">cd go
-go test ./...
-</code></pre>
 <hr>
 <h2 id="static-files-and-the-server">Static files and the server</h2>
 <p>Anything in <code>public/</code> is served as-is, with the content type inferred from the

@@ -1921,12 +1921,13 @@ controllers keep their normal error rendering.
 
 ## Go port
 
-The same Devise-shaped auth surface ships for Go's `net/http` as its own module,
-[`github.com/Bindles/iron/go`](go/README.md). One command adds it to another
-project:
+The same Devise-shaped auth surface ships for Go's `net/http` as a standalone
+module, [`github.com/Bindles/ironauth`](https://github.com/Bindles/ironauth),
+with its own [documentation site](https://ironauth-oa2pif.freebuff.site/). One
+command adds it to another project:
 
 ```bash
-go get github.com/Bindles/iron/go/auth@v0.1.0
+go get github.com/Bindles/ironauth/auth@v0.1.0
 ```
 
 It has Argon2id passwords, server-side sessions, CSRF, recovery, confirmation,
@@ -1935,15 +1936,11 @@ and off by default. A `Store`/`Mailer` seam replaces the ORM, so it drops into a
 normal `http.Handler` stack. The module has 30 tests and no framework
 dependency.
 
-- [Tutorial](go/TUTORIAL.md) — a working app in 15 minutes.
-- [Guides](go/GUIDES.md) — SQL store, mailer, proxies, sessions and testing.
-- [How it was made](go/PORTING.md) — the mapping from the Rust implementation.
-- [Blog](go/BLOG.md) — why the port exists.
-
-```bash
-cd go
-go test ./...
-```
+- [Manual](https://ironauth-oa2pif.freebuff.site/docs/readme) — every route, field and rule.
+- [Tutorial](https://ironauth-oa2pif.freebuff.site/docs/tutorial) — a working app in 15 minutes.
+- [Guides](https://ironauth-oa2pif.freebuff.site/docs/guides) — SQL store, mailer, proxies, sessions and testing.
+- [How it was made](https://ironauth-oa2pif.freebuff.site/docs/porting) — the mapping from the Rust implementation.
+- [Rust port](https://ironauth-oa2pif.freebuff.site/docs/rust) — where `iron::auth` lives.
 
 ---
 
