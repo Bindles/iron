@@ -52,6 +52,7 @@ pub(crate) enum TokenPurpose {
     Unlock,
     Remember,
     MagicLink,
+    TOTPRecovery,
 }
 
 impl TokenPurpose {
@@ -62,6 +63,7 @@ impl TokenPurpose {
             TokenPurpose::Unlock => "unlock",
             TokenPurpose::Remember => "remember",
             TokenPurpose::MagicLink => "magic_link",
+            TokenPurpose::TOTPRecovery => "totp_recovery",
         }
     }
 }

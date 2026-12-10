@@ -43,7 +43,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,063 passing — 892 tests and 1,171 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,086 — 911 tests and 1,175 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -224,7 +224,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,063 passing (892 tests + 1,171 doc examples)
+cargo test  --workspace                       # 2,086 (911 tests + 1,175 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -1820,7 +1820,8 @@ implementation. Every state-changing form POST is CSRF-protected, one-time
 tokens are hashed and single-use, and a password reset revokes older sessions
 and remember cookies. The `/auth/account` page changes an email or password,
 manages the Google link, and turns on TOTP with recovery codes; the second
-factor gates password, magic-link and Google sign-in alike.
+factor gates password, magic-link and Google sign-in alike. A remember cookie
+never skips it: a remembered browser must sign in again and pass the challenge.
 
 `AUTH.md` has the route table, the configuration defaults, the JSON shapes,
 the Devise mapping and the security model. Nothing else needs to be installed:
@@ -1930,14 +1931,14 @@ with its own [documentation site](https://ironauth-oa2pif.freebuff.site/). One
 command adds it to another project:
 
 ```bash
-go get github.com/Bindles/ironauth/auth@v0.1.1
+go get github.com/Bindles/ironauth/auth@v0.2.2
 ```
 
 It has Argon2id passwords, server-side sessions, CSRF, recovery, confirmation,
-lockout, throttling, remember-me and magic links; Google one-click is optional
-and off by default. A `Store`/`Mailer` seam replaces the ORM, so it drops into a
-normal `http.Handler` stack. The module has 30 tests and no framework
-dependency.
+lockout, throttling, remember-me, magic links, account editing, TOTP with
+recovery codes, and SMTP or queued mail; Google one-click is optional and off
+by default. A `Store`/`Mailer` seam replaces the ORM, so it drops into a normal
+`http.Handler` stack. The module has 39 tests and no framework dependency.
 
 - [Manual](https://ironauth-oa2pif.freebuff.site/docs/readme) — every route, field and rule.
 - [Tutorial](https://ironauth-oa2pif.freebuff.site/docs/tutorial) — a working app in 15 minutes.
@@ -2144,9 +2145,9 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-892 tests, plus 1,171 doc examples: 2,063 passing in the default gate. The tests include, among others:
+911 tests, plus 1,175 doc examples: 2,086 in the default gate. The tests include, among others:
 
-- **531 unit tests** across params, routing (including shallow nesting,
+- **568 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -2708,7 +2709,7 @@ checked by [`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md), the
 benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards. The extracted `hotreload` crates are
 outside this five-crate criterion; their one runnable example and seven
-`ignore`d examples bring the workspace to 1,171 doc examples.
+`ignore`d examples bring the workspace to 1,175 doc examples.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

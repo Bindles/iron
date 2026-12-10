@@ -179,7 +179,7 @@ impl PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 2,063 passing — 892 tests and 1,171 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
+<li><strong>Tests:</strong> 2,086 — 911 tests and 1,175 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -393,7 +393,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,063 passing (892 tests + 1,171 doc examples)
+cargo test  --workspace                       # 2,086 (911 tests + 1,175 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -1938,7 +1938,8 @@ implementation. Every state-changing form POST is CSRF-protected, one-time
 tokens are hashed and single-use, and a password reset revokes older sessions
 and remember cookies. The <code>/auth/account</code> page changes an email or password,
 manages the Google link, and turns on TOTP with recovery codes; the second
-factor gates password, magic-link and Google sign-in alike.</p>
+factor gates password, magic-link and Google sign-in alike. A remember cookie
+never skips it: a remembered browser must sign in again and pass the challenge.</p>
 <p><code>AUTH.md</code> has the route table, the configuration defaults, the JSON shapes,
 the Devise mapping and the security model. Nothing else needs to be installed:
 the <code>auth</code> feature is on by default. For the optional Google flow,
@@ -2029,13 +2030,13 @@ controllers keep their normal error rendering.</p>
 module, <a href="https://github.com/Bindles/ironauth" target="_blank" rel="noreferrer"><code>github.com/Bindles/ironauth</code></a>,
 with its own <a href="https://ironauth-oa2pif.freebuff.site/" target="_blank" rel="noreferrer">documentation site</a>. One
 command adds it to another project:</p>
-<pre><code class="language-bash">go get github.com/Bindles/ironauth/auth@v0.1.1
+<pre><code class="language-bash">go get github.com/Bindles/ironauth/auth@v0.2.2
 </code></pre>
 <p>It has Argon2id passwords, server-side sessions, CSRF, recovery, confirmation,
-lockout, throttling, remember-me and magic links; Google one-click is optional
-and off by default. A <code>Store</code>/<code>Mailer</code> seam replaces the ORM, so it drops into a
-normal <code>http.Handler</code> stack. The module has 30 tests and no framework
-dependency.</p>
+lockout, throttling, remember-me, magic links, account editing, TOTP with
+recovery codes, and SMTP or queued mail; Google one-click is optional and off
+by default. A <code>Store</code>/<code>Mailer</code> seam replaces the ORM, so it drops into a normal
+<code>http.Handler</code> stack. The module has 39 tests and no framework dependency.</p>
 <ul>
 <li><a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">Manual</a> — every route, field and rule.</li>
 <li><a href="https://ironauth-oa2pif.freebuff.site/docs/tutorial" target="_blank" rel="noreferrer">Tutorial</a> — a working app in 15 minutes.</li>
@@ -2283,9 +2284,9 @@ cargo test -p iron-storage
 cargo test -p iron-pagination
 cargo test -p iron-policy
 </code></pre>
-<p>892 tests, plus 1,171 doc examples: 2,063 passing in the default gate. The tests include, among others:</p>
+<p>911 tests, plus 1,175 doc examples: 2,086 in the default gate. The tests include, among others:</p>
 <ul>
-<li><strong>531 unit tests</strong> across params, routing (including shallow nesting,
+<li><strong>568 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
 formats and streaming), the ORM (associations and conditions, nested
 attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -3122,7 +3123,7 @@ checked by <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>, <a href="/
 benchmark suite and <a href="/docs/upgrading"><code>UPGRADING.md</code></a>. The remaining feature gaps
 are the list above, not undecided cards. The extracted <code>hotreload</code> crates are
 outside this five-crate criterion; their one runnable example and seven
-<code>ignore</code>d examples bring the workspace to 1,171 doc examples.</p>
+<code>ignore</code>d examples bring the workspace to 1,175 doc examples.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
 assets, formats and streaming, compression, ranges, caps and deadlines,

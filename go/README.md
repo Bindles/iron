@@ -3,7 +3,7 @@
 > **Legacy manual:** the port now lives at
 > [github.com/Bindles/ironauth](https://github.com/Bindles/ironauth) with a
 > [documentation site](https://ironauth-oa2pif.freebuff.site/). New projects
-> should use `github.com/Bindles/ironauth/auth@v0.2.0`, which adds account
+> should use `github.com/Bindles/ironauth/auth@v0.2.2`, which adds account
 > editing, TOTP and SMTP or queued mail. This page documents the `go/` copy at
 > tag `go/v0.1.0`, which remains available for existing users.
 

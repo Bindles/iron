@@ -747,6 +747,24 @@ async fn totp_stops_password_and_magic_sign_in() {
         .await
         .unwrap_err();
     assert_eq!(reused.status(), Status::UNPROCESSABLE_ENTITY);
+
+    // Two concurrent challenges cannot spend the same unused code twice.
+    let mut first = self::session(&auth);
+    auth.sign_in("ada@example.com", PASSWORD, false, None, &mut first)
+        .await
+        .unwrap();
+    let mut second = self::session(&auth);
+    auth.sign_in("ada@example.com", PASSWORD, false, None, &mut second)
+        .await
+        .unwrap();
+    let (one, two) = tokio::join!(
+        auth.sign_in_totp(&codes[1], None, &mut first),
+        auth.sign_in_totp(&codes[1], None, &mut second),
+    );
+    let successes = usize::from(one.is_ok()) + usize::from(two.is_ok());
+    assert_eq!(successes, 1, "one recovery code produced two sessions");
+    let rejected = one.err().or(two.err()).expect("one attempt fails");
+    assert_eq!(rejected.status(), Status::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]

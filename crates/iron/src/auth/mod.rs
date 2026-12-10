@@ -33,8 +33,8 @@
 //! JSON session endpoint (`GET /session`) that returns the current user and the
 //! CSRF token. All one-time tokens are stored as SHA-256 digests in a single
 //! `auth_tokens` table, so a database read cannot replay a reset, confirmation,
-//! unlock or remember link. TOTP lives in its own `auth_totp` table, so the
-//! application's `users` table stays application-owned.
+//! unlock, remember link or recovery code. TOTP lives in its own `auth_totp`
+//! table, so the application's `users` table stays application-owned.
 //!
 //! ## Mounting it
 //!

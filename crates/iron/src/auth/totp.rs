@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::auth::config::TotpConfig;
 use crate::auth::error::AuthError;
 use crate::auth::service::{Auth, SignIn};
+use crate::auth::token::{AuthToken, TokenPurpose};
 use crate::auth::user::{AuthUser, PublicUser};
 use crate::http::Status;
 use crate::orm::{Database, Model};
@@ -26,10 +27,12 @@ const SESSION_TOTP_IP: &str = "auth.totp_ip";
 const SESSION_TOTP_ATTEMPTS: &str = "auth.totp_attempts";
 const MAX_TOTP_ATTEMPTS: u32 = 5;
 
-/// The per-account authenticator secret and recovery-code digests.
+/// The per-account authenticator secret.
 ///
-/// This is a separate table instead of new columns on `users`, because the
-/// application owns that table and may already have a migration behind it.
+/// Recovery-code digests are `auth_tokens` rows with the `totp_recovery`
+/// purpose, so consuming one is an atomic delete. This table is separate from
+/// `users`, because the application owns that table and may already have a
+/// migration behind it.
 #[derive(Clone, Default, Serialize, Deserialize, Model)]
 #[model(table = "auth_totp")]
 #[serde(default)]
@@ -38,8 +41,6 @@ pub(crate) struct AuthTotp {
     pub user_id: i64,
     pub secret: String,
     pub enabled_at: String,
-    /// Newline-separated SHA-256 digests of unused recovery codes.
-    pub recovery_hashes: String,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -92,7 +93,13 @@ impl Auth {
         if let Some(id) = user.id {
             if let Some(totp) = self.find_totp(id).await.map_err(AuthError::from_iron)? {
                 public.totp_enabled = totp.enabled();
-                public.totp_recovery_codes = recovery_count(&totp.recovery_hashes);
+                public.totp_recovery_codes = AuthToken::query(&self.inner.db)
+                    .where_eq("user_id", id)
+                    .where_eq("purpose", TokenPurpose::TOTPRecovery.as_str())
+                    .count()
+                    .await
+                    .map_err(AuthError::from_iron)?
+                    as usize;
             }
         }
         Ok(public)
@@ -179,7 +186,7 @@ impl Auth {
             clear_totp_challenge(session);
             return Err(totp_expired());
         };
-        let Some(mut totp) = self.find_totp(id).await.map_err(AuthError::from_iron)? else {
+        let Some(totp) = self.find_totp(id).await.map_err(AuthError::from_iron)? else {
             clear_totp_challenge(session);
             return Err(totp_expired());
         };
@@ -203,11 +210,10 @@ impl Auth {
             clear_totp_challenge(session);
             return Ok(sign_in);
         }
-        if let Some((remaining, true)) = consume_recovery(&totp.recovery_hashes, code) {
-            totp.recovery_hashes = remaining;
-            self.update_totp(&mut totp, &["recovery_hashes"])
-                .await
-                .map_err(AuthError::from_iron)?;
+        if self
+            .consume_recovery_token(user.id.unwrap_or_default(), code)
+            .await?
+        {
             let sign_in = self.complete_sign_in(user, remember, ip, session).await?;
             clear_totp_challenge(session);
             return Ok(sign_in);
@@ -242,35 +248,31 @@ impl Auth {
                 "That account is no longer available.",
             ));
         };
-        if let Some(existing) = self
+        let mut row = match self
             .find_totp(user_id)
             .await
             .map_err(AuthError::from_iron)?
         {
-            if existing.enabled() {
+            Some(row) if row.enabled() => {
                 return Err(AuthError::new(
                     Status::CONFLICT,
                     "Two-factor authentication is already on.",
                 ));
             }
-        }
+            Some(row) => row,
+            None => AuthTotp::default(),
+        };
         let secret = generate_secret();
         let uri = totp_uri(&self.inner.config.totp, &user.email, &secret);
-        let mut row = self
-            .find_totp(user_id)
-            .await
-            .map_err(AuthError::from_iron)?
-            .unwrap_or_default();
         row.user_id = user_id;
         row.secret = secret.clone();
         row.enabled_at.clear();
-        row.recovery_hashes.clear();
         if row.id.is_none() {
             row.save(&self.inner.db)
                 .await
                 .map_err(AuthError::from_iron)?;
         } else {
-            self.update_totp(&mut row, &["secret", "enabled_at", "recovery_hashes"])
+            self.update_totp(&mut row, &["secret", "enabled_at"])
                 .await
                 .map_err(AuthError::from_iron)?;
         }
@@ -311,11 +313,14 @@ impl Auth {
             ));
         }
         let (codes, hashes) = generate_recovery(self.inner.config.totp.recovery_codes);
+        self.store_recovery_tokens(user_id, &hashes).await?;
         row.enabled_at = time::now().to_db();
-        row.recovery_hashes = hashes;
-        self.update_totp(&mut row, &["enabled_at", "recovery_hashes"])
-            .await
-            .map_err(AuthError::from_iron)?;
+        if let Err(err) = self.update_totp(&mut row, &["enabled_at"]).await {
+            let _ = self
+                .delete_tokens(user_id, TokenPurpose::TOTPRecovery)
+                .await;
+            return Err(AuthError::from_iron(err));
+        }
         // A browser remembered before enrollment must not skip the new factor.
         self.delete_tokens(user_id, crate::auth::token::TokenPurpose::Remember)
             .await?;
@@ -342,9 +347,7 @@ impl Auth {
             ));
         }
         if !totp_verify(&row.secret, code, time::now_unix(), &self.inner.config.totp)
-            && !consume_recovery(&row.recovery_hashes, code)
-                .map(|(_, matched)| matched)
-                .unwrap_or(false)
+            && !self.consume_recovery_token(user_id, code).await?
         {
             return Err(AuthError::field(
                 Status::UNPROCESSABLE_ENTITY,
@@ -355,10 +358,11 @@ impl Auth {
         }
         row.secret.clear();
         row.enabled_at.clear();
-        row.recovery_hashes.clear();
-        self.update_totp(&mut row, &["secret", "enabled_at", "recovery_hashes"])
+        self.update_totp(&mut row, &["secret", "enabled_at"])
             .await
             .map_err(AuthError::from_iron)?;
+        self.delete_tokens(user_id, TokenPurpose::TOTPRecovery)
+            .await?;
         Ok(())
     }
 
@@ -368,7 +372,7 @@ impl Auth {
         user_id: i64,
         code: &str,
     ) -> crate::auth::AuthResult<Vec<String>> {
-        let Some(mut row) = self
+        let Some(row) = self
             .find_totp(user_id)
             .await
             .map_err(AuthError::from_iron)?
@@ -380,9 +384,7 @@ impl Auth {
         };
         if !row.enabled()
             || (!totp_verify(&row.secret, code, time::now_unix(), &self.inner.config.totp)
-                && !consume_recovery(&row.recovery_hashes, code)
-                    .map(|(_, matched)| matched)
-                    .unwrap_or(false))
+                && !self.consume_recovery_token(user_id, code).await?)
         {
             return Err(AuthError::field(
                 Status::UNPROCESSABLE_ENTITY,
@@ -392,11 +394,51 @@ impl Auth {
             ));
         }
         let (codes, hashes) = generate_recovery(self.inner.config.totp.recovery_codes);
-        row.recovery_hashes = hashes;
-        self.update_totp(&mut row, &["recovery_hashes"])
+        self.store_recovery_tokens(user_id, &hashes).await?;
+        Ok(codes)
+    }
+
+    /// Replace the account's unused recovery-code rows. Each digest gets its
+    /// own token row, so consuming one is a single atomic delete.
+    async fn store_recovery_tokens(
+        &self,
+        user_id: i64,
+        hashes: &[String],
+    ) -> crate::auth::AuthResult<()> {
+        self.delete_tokens(user_id, TokenPurpose::TOTPRecovery)
+            .await?;
+        let expires_at =
+            time::UtcTime::from_unix(time::now_unix() + 100 * 365 * 24 * 60 * 60).to_db();
+        for hash in hashes {
+            let mut token = AuthToken::new(
+                user_id,
+                TokenPurpose::TOTPRecovery,
+                hash.clone(),
+                expires_at.clone(),
+            );
+            token
+                .save(&self.inner.db)
+                .await
+                .map_err(AuthError::from_iron)?;
+        }
+        Ok(())
+    }
+
+    /// Remove one recovery-code digest. The adapter's delete is atomic, so two
+    /// concurrent requests cannot both consume the same code.
+    async fn consume_recovery_token(
+        &self,
+        user_id: i64,
+        code: &str,
+    ) -> crate::auth::AuthResult<bool> {
+        let removed = AuthToken::query(&self.inner.db)
+            .where_eq("user_id", user_id)
+            .where_eq("purpose", TokenPurpose::TOTPRecovery.as_str())
+            .where_eq("digest", hash_recovery(code))
+            .delete_all()
             .await
             .map_err(AuthError::from_iron)?;
-        Ok(codes)
+        Ok(removed == 1)
     }
 
     async fn update_totp(&self, row: &mut AuthTotp, columns: &[&str]) -> crate::Result<()> {
@@ -477,7 +519,7 @@ fn generate_secret() -> String {
     base32_encode(&bytes)
 }
 
-fn generate_recovery(count: usize) -> (Vec<String>, String) {
+fn generate_recovery(count: usize) -> (Vec<String>, Vec<String>) {
     let mut codes = Vec::with_capacity(count);
     let mut hashes = Vec::with_capacity(count);
     for _ in 0..count {
@@ -493,11 +535,7 @@ fn generate_recovery(count: usize) -> (Vec<String>, String) {
         hashes.push(hash_recovery(&code));
         codes.push(code);
     }
-    (codes, hashes.join("\n"))
-}
-
-fn recovery_count(raw: &str) -> usize {
-    raw.lines().filter(|line| !line.trim().is_empty()).count()
+    (codes, hashes)
 }
 
 fn normalize_recovery(code: &str) -> String {
@@ -515,23 +553,6 @@ fn hash_recovery(code: &str) -> String {
         let _ = write!(hex, "{byte:02x}");
     }
     hex
-}
-
-fn consume_recovery(raw: &str, code: &str) -> Option<(String, bool)> {
-    if raw.trim().is_empty() {
-        return None;
-    }
-    let want = hash_recovery(code);
-    let mut remaining = Vec::new();
-    let mut matched = false;
-    for hash in raw.lines().filter(|line| !line.trim().is_empty()) {
-        if !matched && crate::auth::http::constant_time_eq(hash.as_bytes(), want.as_bytes()) {
-            matched = true;
-            continue;
-        }
-        remaining.push(hash);
-    }
-    Some((remaining.join("\n"), matched))
 }
 
 fn totp_uri(config: &TotpConfig, account: &str, secret: &str) -> String {
@@ -601,14 +622,12 @@ mod tests {
     }
 
     #[test]
-    fn recovery_codes_work_once() {
+    fn recovery_codes_are_unique_and_hashed() {
         let (codes, hashes) = generate_recovery(2);
         assert_eq!(codes.len(), 2);
-        let (remaining, matched) = consume_recovery(&hashes, &codes[0].to_lowercase()).unwrap();
-        assert!(matched);
-        assert_eq!(recovery_count(&remaining), 1);
-        let (_, again) = consume_recovery(&remaining, &codes[0]).unwrap();
-        assert!(!again);
-        assert!(consume_recovery(&remaining, &codes[1]).unwrap().1);
+        assert_eq!(hashes.len(), 2);
+        assert_ne!(codes[0], codes[1]);
+        assert_eq!(hashes[0], hash_recovery(&codes[0]));
+        assert_eq!(hashes[1], hash_recovery(&codes[1]));
     }
 }

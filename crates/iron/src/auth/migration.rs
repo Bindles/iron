@@ -3,10 +3,10 @@ use crate::orm::{Migration, Schema};
 /// The first auth migration: `users` and `auth_tokens`.
 ///
 /// The `users` table has Devise's security columns. The shared token table is
-/// used by password reset, confirmation, unlock, remember-me and magic links;
-/// it is why the user row does not grow five token columns. Every flow hashes
-/// its token, gives it a purpose and an expiry, and deletes the row when it is
-/// consumed.
+/// used by password reset, confirmation, unlock, remember-me, magic links and
+/// TOTP recovery codes; it is why the user row does not grow six token columns.
+/// Every flow hashes its token, gives it a purpose and an expiry, and deletes
+/// the row when it is consumed.
 ///
 /// This migration alone does not create `auth_totp`. Use [`migrations`] (or
 /// [`Application::install_auth`](crate::Application::install_auth), which adds
@@ -16,7 +16,7 @@ pub fn migration() -> Migration {
 }
 
 /// Every migration auth needs, in order: the users and token tables, then the
-/// TOTP table.
+/// TOTP secret table. Recovery codes use the token table.
 pub fn migrations() -> [Migration; 2] {
     [
         migration(),
@@ -62,7 +62,6 @@ fn create_auth_totp(schema: &mut Schema) {
         table.references("user");
         table.string("secret", 64);
         table.timestamp("enabled_at");
-        table.text("recovery_hashes");
         table.timestamps();
     });
     schema.add_unique_index("auth_totp", &["user_id"]);

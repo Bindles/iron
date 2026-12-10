@@ -202,8 +202,10 @@ auth.disable_totp(user_id, &code).await?;
 ```
 
 The secret is shown once. Recovery codes are returned once and stored only as
-SHA-256 digests. Challenge attempts are limited, and a challenge whose account
-changed or expired is refused.
+SHA-256 digests in individual `totp_recovery` token rows. Consuming one is a
+single atomic delete, so concurrent requests cannot both spend it. Challenge
+attempts are limited, and a challenge whose account changed or expired is
+refused.
 
 Recovery and confirmation:
 
@@ -297,9 +299,13 @@ free Google Cloud console steps. No paid Google API is involved.
   address is unused.
 - **Second factor:** RFC 6238 TOTP over HMAC-SHA1, 30-second periods, one
   period of clock skew and constant-time comparison. The secret is shown once
-  and stored on the `auth_totp` row; recovery codes are one-use SHA-256
-  digests. Enrollment is inert until a code confirms it, and disabling or
-  regenerating requires a current authenticator or recovery code.
+  and stored on the `auth_totp` row. Each recovery code is a SHA-256 digest in
+  its own `auth_tokens` row with the `totp_recovery` purpose; consuming one is
+  an atomic delete, so two requests cannot spend the same code. Enrollment is
+  inert until a code confirms it, and disabling or regenerating requires a
+  current authenticator or recovery code. A remember cookie is one factor only:
+  when TOTP is on, `resume` refuses it, revokes the account's remember tokens,
+  and requires a new sign-in and challenge.
 - **Account changes:** email and password changes require the current
   password. A Google-only account has no password hash, so it may set its first
   one; it cannot disconnect Google until it does. Changing the email revokes
@@ -360,7 +366,8 @@ not part of it.
 The shared `auth_tokens` table deliberately replaces Devise's per-purpose
 columns (`reset_password_token`, `confirmation_token`, `unlock_token`,
 `remember_created_at`): one table hashes every token, records its purpose and
-expiry, and deletes it on use.
+expiry, and deletes it on use. TOTP recovery codes use the same table with the
+`totp_recovery` purpose, so their one-use rule comes from one atomic delete.
 
 ## Prove it
 
@@ -374,8 +381,8 @@ The auth tests cover registration, duplicate emails, sign-in tracking,
 credential enumeration, CSRF rejection, lockout and unlock, reset replay and
 expiry, session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, account email and password editing, TOTP enrollment and challenge,
-recovery codes, remember-cookie refusal when TOTP is on, the migrations, the
-standalone router and
+recovery codes, concurrent recovery-code use, remember-cookie refusal when TOTP
+is on, the migrations, the standalone router and
 `Application::install_auth`. With `--features oauth` they also cover the Google
 start URL, PKCE/state replay rejection, verified-email account creation, the
 conditional login button, Google sign-in through TOTP and setting a first
