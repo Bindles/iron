@@ -45,14 +45,14 @@
 //! ```
 //!
 //! The count and the variables are positional because the engine has no
-//! keyword arguments; [`crate::view::i18n`] documents the shape and the
+//! keyword arguments; [`crate::i18n`] documents the shape and the
 //! per-locale plural rules.
 
 use serde_json::{Map as JsonMap, Value as Json};
 
 use super::engine::{display, truthy};
-use crate::inflect;
-use crate::time;
+use iron_foundation::inflect;
+use iron_foundation::time;
 
 /// Call a helper by name with positional arguments.
 ///
@@ -69,7 +69,7 @@ use crate::time;
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::call_with;
+/// # use iron_view::helpers::call_with;
 /// # use serde_json::json;
 /// let opening = call_with("form_tag", &[json!("/posts")], Some("token")).unwrap();
 /// assert!(opening.as_str().unwrap().contains("authenticity_token"));
@@ -87,7 +87,7 @@ pub fn call_with(name: &str, arguments: &[Json], csrf_token: Option<&str>) -> Op
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::call;
+/// # use iron_view::helpers::call;
 /// # use serde_json::json;
 /// assert_eq!(call("upcase", &[json!("rust")]).unwrap(), json!("RUST"));
 /// assert!(call("no_such_helper", &[]).is_none());
@@ -141,7 +141,7 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         "titleize" => Json::String(inflect::titleize(&first.map(text).unwrap_or_default())),
         "humanize" => Json::String(inflect::humanize(&first.map(text).unwrap_or_default())),
         "slugify" => Json::String(inflect::slugify(&first.map(text).unwrap_or_default())),
-        "escape" => Json::String(crate::http::escape_html(
+        "escape" => Json::String(iron_foundation::http::escape_html(
             &first.map(text).unwrap_or_default(),
         )),
         "default" => {
@@ -189,12 +189,12 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
             let class = if class.is_empty() {
                 String::new()
             } else {
-                format!(" class=\"{}\"", crate::http::escape_html(&class))
+                format!(" class=\"{}\"", iron_foundation::http::escape_html(&class))
             };
             Json::String(format!(
                 "<a href=\"{}\"{class}>{}</a>",
-                crate::http::escape_html(&href),
-                crate::http::escape_html(&label)
+                iron_foundation::http::escape_html(&href),
+                iron_foundation::http::escape_html(&label)
             ))
         }
         "tag" => {
@@ -202,7 +202,7 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
             let content = arguments.get(1).map(text).unwrap_or_default();
             Json::String(format!(
                 "<{tag}>{}</{tag}>",
-                crate::http::escape_html(&content)
+                iron_foundation::http::escape_html(&content)
             ))
         }
         "t" | "translate" => translate_helper(arguments)?,
@@ -239,7 +239,7 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::filter;
+/// # use iron_view::helpers::filter;
 /// # use serde_json::json;
 /// assert_eq!(
 ///     filter("truncate", json!("abcdefghij"), Some("6")).unwrap(),
@@ -296,7 +296,7 @@ pub fn filter(name: &str, value: Json, argument: Option<&str>) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::button_to;
+/// # use iron_view::helpers::button_to;
 /// # use serde_json::json;
 /// let html = button_to(
 ///     &[json!("Delete"), json!("/posts/1"), json!("delete")],
@@ -326,7 +326,7 @@ pub fn button_to(arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
     let class = if class.is_empty() {
         String::new()
     } else {
-        format!(" class=\"{}\"", crate::http::escape_html(&class))
+        format!(" class=\"{}\"", iron_foundation::http::escape_html(&class))
     };
 
     let mut fields = String::new();
@@ -334,21 +334,21 @@ pub fn button_to(arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
         if let Some(token) = csrf_token.filter(|token| !token.is_empty()) {
             fields.push_str(&format!(
                 "<input type=\"hidden\" name=\"authenticity_token\" value=\"{}\">",
-                crate::http::escape_html(token)
+                iron_foundation::http::escape_html(token)
             ));
         }
         if method != "post" {
             fields.push_str(&format!(
                 "<input type=\"hidden\" name=\"_method\" value=\"{}\">",
-                crate::http::escape_html(&method)
+                iron_foundation::http::escape_html(&method)
             ));
         }
     }
 
     Some(Json::String(format!(
         "<form method=\"{form_method}\" action=\"{}\"{class}>{fields}<button type=\"submit\">{}</button></form>",
-        crate::http::escape_html(&action),
-        crate::http::escape_html(&label)
+        iron_foundation::http::escape_html(&action),
+        iron_foundation::http::escape_html(&label)
     )))
 }
 
@@ -371,7 +371,7 @@ pub fn button_to(arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::form_tag;
+/// # use iron_view::helpers::form_tag;
 /// # use serde_json::json;
 /// let html = form_tag(
 ///     &[json!("/posts"), json!("patch"), json!("stack")],
@@ -433,7 +433,7 @@ pub fn form_tag(arguments: &[Json], csrf_token: Option<&str>) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::form_end;
+/// # use iron_view::helpers::form_end;
 /// # use serde_json::json;
 /// assert_eq!(form_end(), json!("</form>"));
 /// ```
@@ -450,7 +450,7 @@ pub fn form_end() -> Json {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::text_field;
+/// # use iron_view::helpers::text_field;
 /// # use serde_json::json;
 /// assert_eq!(
 ///     text_field(&[json!("post"), json!("title"), json!("Hello")]).unwrap(),
@@ -485,7 +485,7 @@ pub fn text_field(arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::text_area;
+/// # use iron_view::helpers::text_area;
 /// # use serde_json::json;
 /// assert_eq!(
 ///     text_area(&[json!("post"), json!("body"), json!("Hello"), json!("Write"), json!(4)])
@@ -522,7 +522,7 @@ pub fn text_area(arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::hidden_field;
+/// # use iron_view::helpers::hidden_field;
 /// # use serde_json::json;
 /// assert_eq!(
 ///     hidden_field(&[json!("post"), json!("id"), json!(7)]).unwrap(),
@@ -547,7 +547,7 @@ pub fn hidden_field(arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::label;
+/// # use iron_view::helpers::label;
 /// # use serde_json::json;
 /// assert_eq!(
 ///     label(&[json!("post"), json!("title"), json!("Title")]).unwrap(),
@@ -576,7 +576,7 @@ pub fn label(arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::check_box;
+/// # use iron_view::helpers::check_box;
 /// # use serde_json::json;
 /// let checked = check_box(&[json!("post"), json!("published"), json!(true)]).unwrap();
 /// assert!(checked.as_str().unwrap().ends_with("value=\"1\" checked>"));
@@ -605,7 +605,7 @@ pub fn check_box(arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::select;
+/// # use iron_view::helpers::select;
 /// # use serde_json::json;
 /// let options = json!([["draft", "Draft"], ["published", "Published"]]);
 /// let html = select(&[json!("post"), json!("status"), options, json!("published")]).unwrap();
@@ -671,7 +671,7 @@ pub(crate) fn render_options(options: &[Json], selected: &str) -> String {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::submit;
+/// # use iron_view::helpers::submit;
 /// # use serde_json::json;
 /// assert_eq!(
 ///     submit(&[json!("Save post"), json!("button")]).unwrap(),
@@ -707,7 +707,7 @@ pub fn submit(arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::number_to_currency;
+/// # use iron_view::helpers::number_to_currency;
 /// # use serde_json::json;
 /// assert_eq!(
 ///     number_to_currency(&[json!(1234.5)]),
@@ -744,7 +744,7 @@ enum IncludeTag {
 
 /// `<%= asset_path("app.css") %>` — the path of a compiled asset.
 ///
-/// The manifest written by [`crate::view::assets::fingerprint`] is read under
+/// The manifest written by [`crate::assets::fingerprint`] is read under
 /// the current render's public root; an uncompiled asset falls back to
 /// `/<name>` in development. An invalid name is `None`, so the template
 /// reports an unknown helper rather than an `<img src="../">` that names the
@@ -753,8 +753,8 @@ enum IncludeTag {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::assets::with_root;
-/// # use iron::view::helpers::asset_path;
+/// # use iron_view::assets::with_root;
+/// # use iron_view::helpers::asset_path;
 /// # use serde_json::json;
 /// // With nothing compiled, the development path is used.
 /// let path = with_root(std::env::temp_dir(), || asset_path(&[json!("app.css")]));
@@ -770,8 +770,8 @@ pub fn asset_path(arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::assets::with_root;
-/// # use iron::view::helpers::javascript_include_tag;
+/// # use iron_view::assets::with_root;
+/// # use iron_view::helpers::javascript_include_tag;
 /// # use serde_json::json;
 /// let tag = with_root(std::env::temp_dir(), || {
 ///     javascript_include_tag(&[json!("app.js")])
@@ -791,8 +791,8 @@ pub fn javascript_include_tag(arguments: &[Json]) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::assets::with_root;
-/// # use iron::view::helpers::stylesheet_link_tag;
+/// # use iron_view::assets::with_root;
+/// # use iron_view::helpers::stylesheet_link_tag;
 /// # use serde_json::json;
 /// let tag = with_root(std::env::temp_dir(), || {
 ///     stylesheet_link_tag(&[json!("app.css")])
@@ -837,11 +837,11 @@ fn field_attributes(model: &Json, field: &Json) -> Option<(String, String)> {
 
 /// `time_ago` in the render's locale, with English as the fallback.
 ///
-/// The buckets come from [`crate::time::time_ago_parts`], so a locale only
+/// The buckets come from [`iron_foundation::time::time_ago_parts`], so a locale only
 /// supplies `time.*` messages and its plural forms. A locale without them,
 /// or a caller outside a render, gets the English phrase.
 fn localized_time_ago(timestamp: &str) -> String {
-    use crate::time::TimeAgo;
+    use iron_foundation::time::TimeAgo;
     let (key, count) = match time::time_ago_parts(timestamp) {
         TimeAgo::JustNow => ("time.just_now", None),
         TimeAgo::AboutAMinute => ("time.about_a_minute", None),
@@ -866,7 +866,7 @@ fn localized_time_ago(timestamp: &str) -> String {
 /// variables the optional third (a JSON object, `@vars`), a per-call locale
 /// the optional fourth and a fallback the optional fifth. The engine passes
 /// positional arguments, so named variables are one object rather than
-/// Rails' keyword arguments; that is documented in [`crate::view::i18n`].
+/// Rails' keyword arguments; that is documented in [`crate::i18n`].
 /// An empty fourth argument means the render's locale. A missing message is
 /// Rails' visible `translation missing: locale.key` marker rather than an
 /// empty string or a failed page; the module function returns the error for
@@ -900,7 +900,7 @@ fn translate_helper(arguments: &[Json]) -> Option<Json> {
 /// write goes through this: a helper returns markup, so this is the only thing
 /// between a user's value and the page.
 fn escaped(value: &str) -> String {
-    crate::http::escape_html(value)
+    iron_foundation::http::escape_html(value)
 }
 
 /// Append a path segment: `join_path(urls.posts, @post.id)` → `/posts/1`.
@@ -908,7 +908,7 @@ fn escaped(value: &str) -> String {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::join_path;
+/// # use iron_view::helpers::join_path;
 /// assert_eq!(join_path("/posts/", "/1"), "/posts/1");
 /// assert_eq!(join_path("/posts", ""), "/posts");
 /// ```
@@ -927,7 +927,7 @@ pub fn join_path(base: &str, segment: &str) -> String {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::with_delimiter;
+/// # use iron_view::helpers::with_delimiter;
 /// assert_eq!(with_delimiter("1234567", ','), "1,234,567");
 /// assert_eq!(with_delimiter("-1000.50", ','), "-1,000.50");
 /// ```
@@ -1127,11 +1127,11 @@ mod tests {
         std::fs::create_dir_all(&source).unwrap();
         std::fs::write(source.join("app.css"), "body {}").unwrap();
         let compiled = {
-            crate::view::assets::fingerprint(&public, &source).unwrap();
-            crate::view::assets::manifest_entries(&public)["app.css"].clone()
+            crate::assets::fingerprint(&public, &source).unwrap();
+            crate::assets::manifest_entries(&public)["app.css"].clone()
         };
 
-        crate::view::assets::with_root(&public, || {
+        crate::assets::with_root(&public, || {
             assert_eq!(
                 call("asset_path", &[json!("app.css")]).unwrap(),
                 json!(compiled)
@@ -1155,7 +1155,7 @@ mod tests {
 
     #[test]
     fn include_tags_escape_paths_and_refuse_traversal() {
-        crate::view::assets::with_root(std::env::temp_dir(), || {
+        crate::assets::with_root(std::env::temp_dir(), || {
             assert_eq!(
                 call("stylesheet_link_tag", &[json!("a&b.css")]).unwrap(),
                 json!("<link rel=\"stylesheet\" href=\"/a&amp;b.css\">")
@@ -1315,40 +1315,6 @@ mod tests {
     }
 
     #[test]
-    fn check_box_sends_one_value_and_no_hidden_companion() {
-        assert_eq!(
-            call(
-                "check_box",
-                &[json!("post"), json!("published"), json!(true)]
-            )
-            .unwrap(),
-            json!(
-                "<input type=\"checkbox\" name=\"post[published]\" id=\"post_published\" \
-                 value=\"1\" checked>"
-            )
-        );
-        assert_eq!(
-            call(
-                "check_box",
-                &[json!("post"), json!("published"), json!(false)]
-            )
-            .unwrap(),
-            json!(
-                "<input type=\"checkbox\" name=\"post[published]\" id=\"post_published\" \
-                 value=\"1\">"
-            )
-        );
-
-        // Why there is no hidden `0`: a repeated key becomes a list here, and
-        // a list is not a scalar, so the companion would turn a checked box
-        // into `false`.
-        let duplicate = crate::params::Params::parse_query("post[published]=0&post[published]=1");
-        assert!(!duplicate.nested("post").unwrap().bool("published"));
-        let alone = crate::params::Params::parse_query("post[published]=1");
-        assert!(alone.nested("post").unwrap().bool("published"));
-    }
-
-    #[test]
     fn select_marks_the_selected_option() {
         let options = json!([["draft", "Draft"], ["published", "Published"]]);
         assert_eq!(
@@ -1438,7 +1404,7 @@ mod tests {
     fn t_and_translate_use_the_current_locale_and_count() {
         use std::sync::Arc;
 
-        let mut translations = crate::view::i18n::Translations::new("en");
+        let mut translations = crate::i18n::Translations::new("en");
         translations
             .load_str(
                 "en",
@@ -1450,7 +1416,7 @@ mod tests {
             .unwrap();
         let translations = Arc::new(translations);
 
-        crate::view::i18n::with_context(translations, "en", || {
+        crate::i18n::with_context(translations, "en", || {
             assert_eq!(
                 call("t", &[json!("posts.count"), json!(3)]).unwrap(),
                 json!("3 posts")

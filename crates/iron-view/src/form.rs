@@ -122,7 +122,7 @@
 //! # Examples
 //!
 //! ```
-//! # use iron::view::form::call_block;
+//! # use iron_view::form::call_block;
 //! # use serde_json::json;
 //! let markup = call_block(
 //!     "form_with",
@@ -142,8 +142,8 @@
 
 use serde_json::{Map as JsonMap, Value as Json};
 
-use crate::error::{Error, Result};
-use crate::http::escape_html;
+use iron_foundation::error::{Error, Result};
+use iron_foundation::http::escape_html;
 
 use super::engine::{display, truthy};
 use super::helpers::render_options;
@@ -170,7 +170,7 @@ const FORM_MARKER: &str = "__iron_form__";
 /// # Examples
 ///
 /// ```
-/// # use iron::view::form::call_block;
+/// # use iron_view::form::call_block;
 /// # use serde_json::json;
 /// let markup = call_block(
 ///     "form_with",
@@ -289,7 +289,7 @@ fn form_with_resource(
     } else {
         format!("/{resource}")
     };
-    let model_name = crate::inflect::singularize_last(resource);
+    let model_name = iron_foundation::inflect::singularize_last(resource);
     finish_form(model, action, model_name, arguments, csrf_token, render)
 }
 
@@ -505,7 +505,7 @@ fn builder_of(receiver: &Json) -> Option<Builder> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::form::{call_block, call_method};
+/// # use iron_view::form::{call_block, call_method};
 /// # use serde_json::json;
 /// let mut builder = json!(null);
 /// call_block(
@@ -775,7 +775,7 @@ fn model_name(action: &str) -> Result<String> {
                 && *segment != "new"
         });
     match resource {
-        Some(resource) => Ok(crate::inflect::singularize_last(resource)),
+        Some(resource) => Ok(iron_foundation::inflect::singularize_last(resource)),
         None => Err(Error::template(format!(
             "`form_with` cannot infer a model name from `{action}`; \
              put the resource in the URL, as in `/posts`"
@@ -785,7 +785,7 @@ fn model_name(action: &str) -> Result<String> {
 
 /// `title` → `Title`, the label text Rails humanises a missing label to.
 fn humanize(field: &str) -> String {
-    crate::inflect::humanize(field)
+    iron_foundation::inflect::humanize(field)
 }
 
 /// HTML-escape one value. Every attribute and text node this builder

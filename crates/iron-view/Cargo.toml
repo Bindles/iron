@@ -1,0 +1,19 @@
+[package]
+name = "iron-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The ERB-style view engine iron uses, without the web framework."
+
+[lib]
+name = "iron_view"
+path = "src/mod.rs"
+
+[dependencies]
+iron-foundation = { path = "../iron-foundation" }
+serde_json.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

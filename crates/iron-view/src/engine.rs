@@ -61,7 +61,7 @@
 //! # Examples
 //!
 //! ```
-//! # use iron::view::{assigns, engine::Template, ViewEngine};
+//! # use iron_view::{assigns, engine::Template, ViewEngine};
 //! let engine = ViewEngine::new("views", false);
 //! let mut vars = assigns();
 //! vars.insert("title".to_string(), serde_json::json!("Posts"));
@@ -78,8 +78,8 @@ use std::sync::Arc;
 
 use serde_json::{Map as JsonMap, Value as Json};
 
-use crate::error::{Error, Result};
-use crate::http::escape_html;
+use iron_foundation::error::{Error, Result};
+use iron_foundation::http::escape_html;
 
 use super::helpers;
 
@@ -88,7 +88,7 @@ use super::helpers;
 /// # Examples
 ///
 /// ```
-/// # use iron::view::engine::Assigns;
+/// # use iron_view::engine::Assigns;
 /// # use serde_json::json;
 /// let mut assigns = Assigns::new();
 /// assigns.insert("title".to_string(), json!("Posts"));
@@ -102,12 +102,12 @@ pub type Assigns = JsonMap<String, Json>;
 ///
 /// ```
 /// # use std::sync::Arc;
-/// # use iron::view::engine::{Template, TemplateLoader};
+/// # use iron_view::engine::{Template, TemplateLoader};
 /// struct NoPartials;
 ///
 /// impl TemplateLoader for NoPartials {
-///     fn load(&self, name: &str) -> iron::Result<Arc<Template>> {
-///         Err(iron::Error::template(format!("no partial `{name}`")))
+///     fn load(&self, name: &str) -> iron_view::Result<Arc<Template>> {
+///         Err(iron_view::Error::template(format!("no partial `{name}`")))
 ///     }
 /// }
 ///
@@ -119,8 +119,8 @@ pub trait TemplateLoader {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
-    /// # use iron::view::engine::TemplateLoader;
+    /// # use iron_view::ViewEngine;
+    /// # use iron_view::engine::TemplateLoader;
     /// let engine = ViewEngine::new("views", false);
     /// let loaded = TemplateLoader::load(&engine, "posts/index");
     /// // The file does not exist here, so the failure names it.
@@ -134,7 +134,7 @@ pub trait TemplateLoader {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::engine::Template;
+/// # use iron_view::engine::Template;
 /// let template = Template::parse("<p>Hello</p>", "pages/home").unwrap();
 /// assert_eq!(template.name(), "pages/home");
 /// ```
@@ -201,7 +201,7 @@ impl Template {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::engine::Template;
+    /// # use iron_view::engine::Template;
     /// let template = Template::parse("<%= @title %>", "posts/index").unwrap();
     /// assert_eq!(template.name(), "posts/index");
     /// assert!(Template::parse("<%= %>", "broken").is_err());
@@ -230,7 +230,7 @@ impl Template {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::engine::Template;
+    /// # use iron_view::engine::Template;
     /// let template = Template::parse("static", "pages/about").unwrap();
     /// assert_eq!(template.name(), "pages/about");
     /// ```
@@ -244,7 +244,7 @@ impl Template {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::{assigns, engine::Template, ViewEngine};
+    /// # use iron_view::{assigns, engine::Template, ViewEngine};
     /// let engine = ViewEngine::new("views", false);
     /// let mut vars = assigns();
     /// vars.insert("title".to_string(), serde_json::json!("Posts"));
@@ -938,7 +938,7 @@ fn parse_render(expression: &str) -> Option<Result<Node>> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::engine::resolve_partial;
+/// # use iron_view::engine::resolve_partial;
 /// assert_eq!(resolve_partial("posts/new", "form"), "posts/form");
 /// assert_eq!(resolve_partial("posts/new", "shared/form"), "shared/form");
 /// assert_eq!(resolve_partial("posts/new", "/shared/nav"), "shared/nav");
@@ -961,7 +961,7 @@ pub fn resolve_partial(current: &str, requested: &str) -> String {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::engine::display;
+/// # use iron_view::engine::display;
 /// # use serde_json::json;
 /// assert_eq!(display(&json!("text")), "text");
 /// assert_eq!(display(&json!(null)), "");
@@ -983,7 +983,7 @@ pub fn display(value: &Json) -> String {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::engine::truthy;
+/// # use iron_view::engine::truthy;
 /// # use serde_json::json;
 /// assert!(truthy(&json!(0)));
 /// assert!(truthy(&json!("")));
@@ -1004,7 +1004,7 @@ pub fn truthy(value: &Json) -> bool {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::{assigns, engine::evaluate, ViewEngine};
+/// # use iron_view::{assigns, engine::evaluate, ViewEngine};
 /// let engine = ViewEngine::new("views", false);
 /// let mut vars = assigns();
 /// vars.insert("name".to_string(), serde_json::json!("Grace"));
@@ -1128,7 +1128,7 @@ pub fn evaluate(
 /// # Examples
 ///
 /// ```
-/// # use iron::view::{assigns, engine::evaluate_condition, ViewEngine};
+/// # use iron_view::{assigns, engine::evaluate_condition, ViewEngine};
 /// let engine = ViewEngine::new("views", false);
 /// let mut vars = assigns();
 /// vars.insert("count".to_string(), serde_json::json!(3));
@@ -1423,7 +1423,7 @@ fn split_operator<'a>(expression: &'a str, operator: &str) -> Option<(&'a str, &
 /// # Examples
 ///
 /// ```
-/// # use iron::view::{assigns, engine::resolve_path};
+/// # use iron_view::{assigns, engine::resolve_path};
 /// let mut vars = assigns();
 /// vars.insert(
 ///     "post".to_string(),
@@ -1485,7 +1485,7 @@ pub fn resolve_path(path: &str, assigns: &Assigns) -> Option<Json> {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::engine::split_arguments;
+/// # use iron_view::engine::split_arguments;
 /// let parts = split_arguments("1, \"a,b\", @post.title");
 /// assert_eq!(parts, ["1", "\"a,b\"", "@post.title"]);
 /// ```

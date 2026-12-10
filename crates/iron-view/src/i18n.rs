@@ -57,7 +57,7 @@
 //! # Examples
 //!
 //! ```
-//! # use iron::view::i18n::Translations;
+//! # use iron_view::i18n::Translations;
 //! let mut translations = Translations::new("en");
 //! translations
 //!     .load_str("en", r#"{"greeting": "Hello, %{name}"}"#)
@@ -80,7 +80,7 @@ use std::sync::Arc;
 use serde_json::{Map as JsonMap, Value as Json};
 
 use super::engine::display;
-use crate::error::{Error, Result};
+use iron_foundation::error::{Error, Result};
 
 /// The plural rule a locale uses.
 ///
@@ -95,7 +95,7 @@ use crate::error::{Error, Result};
 /// # Examples
 ///
 /// ```
-/// # use iron::view::i18n::PluralRule;
+/// # use iron_view::i18n::PluralRule;
 /// let rule = PluralRule::Russian;
 /// assert_eq!(rule, PluralRule::for_locale("ru"));
 /// ```
@@ -134,7 +134,7 @@ impl PluralRule {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::PluralRule;
+    /// # use iron_view::i18n::PluralRule;
     /// assert_eq!(PluralRule::for_locale("en-US"), PluralRule::English);
     /// // An unsupported language falls back to English rather than guessing.
     /// assert_eq!(PluralRule::for_locale("de"), PluralRule::English);
@@ -163,7 +163,7 @@ impl PluralRule {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::PluralRule;
+    /// # use iron_view::i18n::PluralRule;
     /// assert_eq!(PluralRule::English.form(1), "one");
     /// assert_eq!(PluralRule::English.form(0), "other");
     /// assert_eq!(PluralRule::Russian.form(21), "one");
@@ -237,7 +237,7 @@ impl PluralRule {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::i18n::Translations;
+/// # use iron_view::i18n::Translations;
 /// let translations = Translations::new("en");
 /// assert_eq!(translations.default_locale(), "en");
 /// ```
@@ -259,7 +259,7 @@ impl Translations {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// assert_eq!(Translations::new("fr").default_locale(), "fr");
     /// // An empty locale is not a fallback anyone can use.
     /// assert_eq!(Translations::new("").default_locale(), "en");
@@ -281,7 +281,7 @@ impl Translations {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// assert_eq!(Translations::new("fr").default_locale(), "fr");
     /// ```
     pub fn default_locale(&self) -> &str {
@@ -293,7 +293,7 @@ impl Translations {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// let mut translations = Translations::new("en");
     /// translations.insert("en", "greeting", "Hello");
     /// assert!(translations.locale("en").is_some());
@@ -308,7 +308,7 @@ impl Translations {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// let mut translations = Translations::new("en");
     /// translations.insert("en", "greeting", "Hello");
     /// translations.insert("fr", "greeting", "Bonjour");
@@ -328,8 +328,8 @@ impl Translations {
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::i18n::Translations;
-    /// # fn main() -> iron::Result<()> {
+    /// # use iron_view::i18n::Translations;
+    /// # fn main() -> iron_view::Result<()> {
     /// let mut translations = Translations::new("en");
     /// translations.load_file("fr", "config/locales/fr.json")?;
     /// # Ok(())
@@ -359,11 +359,11 @@ impl Translations {
     /// bad file is an error. The count is the number of files read.
     ///
     /// ```no_run
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// let mut translations = Translations::new("en");
     /// let loaded = translations.load_dir("config/locales")?;
     /// println!("loaded {loaded} locale files");
-    /// # Ok::<(), iron::Error>(())
+    /// # Ok::<(), iron_view::Error>(())
     /// ```
     pub fn load_dir(&mut self, directory: impl AsRef<Path>) -> Result<usize> {
         let directory = directory.as_ref();
@@ -413,7 +413,7 @@ impl Translations {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// let mut translations = Translations::new("en");
     /// translations.load_str("en", r#"{"greeting": "Hello"}"#).unwrap();
     /// assert_eq!(
@@ -453,7 +453,7 @@ impl Translations {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// let mut translations = Translations::new("en");
     /// translations.insert("en", "posts.title", "Posts");
     /// assert!(translations.locale("en").unwrap().get("posts").is_some());
@@ -481,7 +481,7 @@ impl Translations {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// let mut translations = Translations::new("en");
     /// translations
     ///     .load_str(
@@ -519,7 +519,7 @@ impl Translations {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
+    /// # use iron_view::i18n::Translations;
     /// let translations = Translations::new("en");
     /// let empty = serde_json::Map::new();
     /// // Both locales miss, so the per-call default is the message.
@@ -591,7 +591,7 @@ impl Translations {
 ///
 /// ```
 /// # use std::sync::Arc;
-/// # use iron::view::i18n::{translate, with_context, Translations};
+/// # use iron_view::i18n::{translate, with_context, Translations};
 /// let mut translations = Translations::new("en");
 /// translations.insert("en", "greeting", "Hello");
 /// let translations = Arc::new(translations);
@@ -605,7 +605,7 @@ impl Translations {
 /// Outside a render there is no locale, so the call is an error:
 ///
 /// ```
-/// # use iron::view::i18n::translate;
+/// # use iron_view::i18n::translate;
 /// assert!(translate("greeting", None, &serde_json::Map::new()).is_err());
 /// ```
 pub fn translate(
@@ -626,7 +626,7 @@ pub fn translate(
 ///
 /// ```
 /// # use std::sync::Arc;
-/// # use iron::view::i18n::{translate_in, with_context, Translations};
+/// # use iron_view::i18n::{translate_in, with_context, Translations};
 /// let translations = Arc::new(Translations::new("en"));
 /// let word = with_context(translations, "en", || {
 ///     translate_in(
@@ -668,7 +668,7 @@ pub fn translate_in(
 /// # Examples
 ///
 /// ```
-/// # use iron::view::i18n::missing_marker;
+/// # use iron_view::i18n::missing_marker;
 /// // Outside a render there is no locale to name.
 /// assert_eq!(
 ///     missing_marker("posts.title"),
@@ -688,7 +688,7 @@ pub fn missing_marker(key: &str) -> String {
 /// # Examples
 ///
 /// ```
-/// # use iron::view::i18n::missing_marker_in;
+/// # use iron_view::i18n::missing_marker_in;
 /// assert_eq!(
 ///     missing_marker_in("fr", "posts.title"),
 ///     "translation missing: fr.posts.title"
@@ -719,7 +719,7 @@ fn current() -> Option<(Arc<Translations>, String)> {
 ///
 /// ```
 /// # use std::sync::Arc;
-/// # use iron::view::i18n::{translate, with_context, Translations};
+/// # use iron_view::i18n::{translate, with_context, Translations};
 /// let translations = Arc::new(Translations::new("en"));
 /// let missing = with_context(translations, "en", || {
 ///     translate("missing", None, &serde_json::Map::new()).is_err()

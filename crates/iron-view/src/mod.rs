@@ -1,3 +1,5 @@
+#![deny(missing_docs)]
+
 //! ERB-style views.
 //!
 //! Templates live under `views/` and are named by controller and action:
@@ -16,7 +18,7 @@
 //! # Examples
 //!
 //! ```
-//! # use iron::view::{assigns, ViewEngine};
+//! # use iron_view::{assigns, ViewEngine};
 //! let engine = ViewEngine::new("views", false);
 //! let mut assigns = assigns();
 //! assigns.insert("title".to_string(), serde_json::json!("Posts"));
@@ -29,7 +31,7 @@
 /// # Examples
 ///
 /// ```
-/// # use iron::view::assets::{asset_path, with_root};
+/// # use iron_view::assets::{asset_path, with_root};
 /// let path = with_root(std::env::temp_dir(), || asset_path("app.css"));
 /// assert_eq!(path.as_deref(), Some("/app.css"));
 /// ```
@@ -37,7 +39,7 @@ pub mod assets;
 /// # Examples
 ///
 /// ```
-/// # use iron::view::engine::Template;
+/// # use iron_view::engine::Template;
 /// let template = Template::parse("<p>Hello</p>", "inline").unwrap();
 /// assert_eq!(template.name(), "inline");
 /// ```
@@ -45,7 +47,7 @@ pub mod engine;
 /// # Examples
 ///
 /// ```
-/// # use iron::view::form::call_method;
+/// # use iron_view::form::call_method;
 /// # use serde_json::json;
 /// // An ordinary value is not a form builder.
 /// assert!(call_method(&json!({}), "text_field", &[json!("title")])
@@ -56,7 +58,7 @@ pub mod form;
 /// # Examples
 ///
 /// ```
-/// # use iron::view::helpers::call;
+/// # use iron_view::helpers::call;
 /// # use serde_json::json;
 /// assert_eq!(call("upcase", &[json!("rust")]).unwrap(), json!("RUST"));
 /// ```
@@ -64,7 +66,7 @@ pub mod helpers;
 /// # Examples
 ///
 /// ```
-/// # use iron::view::i18n::Translations;
+/// # use iron_view::i18n::Translations;
 /// assert_eq!(Translations::new("en").default_locale(), "en");
 /// ```
 pub mod i18n;
@@ -75,16 +77,16 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Map as JsonMap, Value as Json};
 
-use crate::error::{Error, Result};
 use engine::{Template, TemplateLoader};
 use i18n::Translations;
+pub use iron_foundation::error::{Error, Result};
 
 /// The variables a template can see: `@post.title` reads `assigns["post"]["title"]`.
 ///
 /// # Examples
 ///
 /// ```
-/// # use iron::view::Assigns;
+/// # use iron_view::Assigns;
 /// # use serde_json::json;
 /// let mut assigns = Assigns::new();
 /// assigns.insert("title".to_string(), json!("Posts"));
@@ -97,7 +99,7 @@ pub type Assigns = JsonMap<String, Json>;
 /// # Examples
 ///
 /// ```
-/// # use iron::view::ViewEngine;
+/// # use iron_view::ViewEngine;
 /// let engine = ViewEngine::new("app/views", false);
 /// assert_eq!(engine.root(), std::path::Path::new("app/views"));
 /// ```
@@ -121,7 +123,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// let cached = ViewEngine::new("app/views", true);
     /// assert_eq!(cached.cached_count(), 0);
     /// ```
@@ -152,7 +154,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// assert_eq!(
     ///     ViewEngine::new("app/views", false).root(),
     ///     std::path::Path::new("app/views")
@@ -166,13 +168,13 @@ impl ViewEngine {
     ///
     /// Defaults to the sibling of [`root`](ViewEngine::root), as
     /// `app/views` and `public` are laid out in Rails. A render sets it
-    /// for [`crate::view::assets::asset_path`], so a helper sees the
+    /// for [`crate::assets::asset_path`], so a helper sees the
     /// same directory in a page, a partial and a layout.
     ///
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// // `app/views` and `app/public` sit side by side.
     /// let engine = ViewEngine::new("app/views", false);
     /// assert_eq!(engine.assets_root(), std::path::Path::new("app/public"));
@@ -186,7 +188,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// let engine = ViewEngine::new("app/views", false).with_assets_root("static");
     /// assert_eq!(engine.assets_root(), std::path::Path::new("static"));
     /// ```
@@ -204,7 +206,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// let engine = ViewEngine::new("views", false);
     /// assert_eq!(engine.i18n().default_locale(), "en");
     /// ```
@@ -217,7 +219,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// assert_eq!(ViewEngine::new("views", false).locale(), "en");
     /// ```
     pub fn locale(&self) -> &str {
@@ -232,8 +234,8 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::i18n::Translations;
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::i18n::Translations;
+    /// # use iron_view::ViewEngine;
     /// let mut translations = Translations::new("fr");
     /// translations.insert("fr", "greeting", "Bonjour");
     /// let engine = ViewEngine::new("views", false).with_i18n(translations);
@@ -250,7 +252,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// let engine = ViewEngine::new("views", false).with_locale("fr");
     /// assert_eq!(engine.locale(), "fr");
     /// ```
@@ -264,8 +266,8 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::{assigns, ViewEngine};
-    /// # fn main() -> iron::Result<()> {
+    /// # use iron_view::{assigns, ViewEngine};
+    /// # fn main() -> iron_view::Result<()> {
     /// let engine = ViewEngine::new("views", true);
     /// let html = engine.render("posts/index", &assigns())?;
     /// # let _ = html;
@@ -284,8 +286,8 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::{assigns, ViewEngine};
-    /// # fn main() -> iron::Result<()> {
+    /// # use iron_view::{assigns, ViewEngine};
+    /// # fn main() -> iron_view::Result<()> {
     /// let engine = ViewEngine::new("views", true);
     /// let html = engine.render_layout("posts/index", Some("application"), &assigns())?;
     /// # let _ = html;
@@ -304,14 +306,14 @@ impl ViewEngine {
     /// Render a page and a layout in `locale` instead of the engine's.
     ///
     /// `None`, or an empty locale, uses [`locale`](ViewEngine::locale). A
-    /// controller sets one per request with [`crate::Context::set_locale`],
-    /// so the page, its partials and its layout all translate the same way.
+    /// controller sets one per request on its context, so the page, its
+    /// partials and its layout all translate the same way.
     ///
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::{assigns, ViewEngine};
-    /// # fn main() -> iron::Result<()> {
+    /// # use iron_view::{assigns, ViewEngine};
+    /// # fn main() -> iron_view::Result<()> {
     /// let engine = ViewEngine::new("views", true);
     /// let html = engine.render_layout_in(Some("pl"), "posts/index", Some("application"), &assigns())?;
     /// # let _ = html;
@@ -351,7 +353,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::{assigns, ViewEngine};
+    /// # use iron_view::{assigns, ViewEngine};
     /// let mut assigns = assigns();
     /// assigns.insert("title".to_string(), serde_json::json!("Posts"));
     /// let engine = ViewEngine::new("views", false);
@@ -392,7 +394,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// let engine = ViewEngine::new("views", false);
     /// assert!(engine.exists("posts/index"));
     /// assert!(!engine.exists("posts/missing"));
@@ -406,7 +408,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// let engine = ViewEngine::new("views", false);
     /// assert_eq!(
     ///     engine.template_path("posts/index"),
@@ -425,7 +427,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// let engine = ViewEngine::new("views", false);
     /// assert_eq!(
     ///     engine.find_template("posts/index").as_deref(),
@@ -446,8 +448,8 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::ViewEngine;
-    /// # fn main() -> iron::Result<()> {
+    /// # use iron_view::ViewEngine;
+    /// # fn main() -> iron_view::Result<()> {
     /// let engine = ViewEngine::new("views", true);
     /// let count = engine.preload()?;
     /// # let _ = count;
@@ -470,8 +472,8 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```no_run
-    /// # use iron::view::ViewEngine;
-    /// # fn main() -> iron::Result<()> {
+    /// # use iron_view::ViewEngine;
+    /// # fn main() -> iron_view::Result<()> {
     /// let engine = ViewEngine::new("views", false);
     /// let names = engine.list_templates()?;
     /// assert!(names.contains(&"posts/index".to_string()));
@@ -531,7 +533,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// let engine = ViewEngine::new("views", true);
     /// engine.clear_cache();
     /// assert_eq!(engine.cached_count(), 0);
@@ -548,7 +550,7 @@ impl ViewEngine {
     /// # Examples
     ///
     /// ```
-    /// # use iron::view::ViewEngine;
+    /// # use iron_view::ViewEngine;
     /// // Nothing has been rendered yet, so the cache is empty.
     /// assert_eq!(ViewEngine::new("views", true).cached_count(), 0);
     /// ```
@@ -622,15 +624,12 @@ fn collect_templates(root: &Path, directory: &Path, found: &mut Vec<String>) -> 
 /// # Examples
 ///
 /// ```
-/// # use iron::view::assigns;
+/// # use iron_view::assigns;
 /// assert!(assigns().is_empty());
 /// ```
 pub fn assigns() -> Assigns {
     JsonMap::new()
 }
-
-#[cfg(test)]
-mod stage_three;
 
 #[cfg(test)]
 mod tests {

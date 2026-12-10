@@ -1,6 +1,6 @@
 //! Stage 3's exit test: the form builder and i18n, through the real engine.
 //!
-//! The unit tests in [`super::form`] and [`super::i18n`] cover each helper.
+//! The unit tests in [`crate::view::form`] and [`crate::view::i18n`] cover each helper.
 //! This test does what the plan asks of a stage: it renders a template with
 //! the engine, reads the names a browser would submit, parses them with
 //! [`crate::params::Params`], and checks that a nested form comes back as the
@@ -9,8 +9,10 @@
 
 use serde_json::json;
 
-use super::*;
 use crate::params::Params;
+use crate::view::helpers::call;
+use crate::view::i18n::Translations;
+use crate::view::{assigns, ViewEngine};
 
 /// The `(name, value)` pairs a browser would submit for the inputs and
 /// textareas in `html`.
@@ -195,6 +197,40 @@ fn a_nested_form_round_trips_through_params() {
     );
 
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn check_box_sends_one_value_and_no_hidden_companion() {
+    assert_eq!(
+        call(
+            "check_box",
+            &[json!("post"), json!("published"), json!(true)]
+        )
+        .unwrap(),
+        json!(
+            "<input type=\"checkbox\" name=\"post[published]\" id=\"post_published\" \
+             value=\"1\" checked>"
+        )
+    );
+    assert_eq!(
+        call(
+            "check_box",
+            &[json!("post"), json!("published"), json!(false)]
+        )
+        .unwrap(),
+        json!(
+            "<input type=\"checkbox\" name=\"post[published]\" id=\"post_published\" \
+             value=\"1\">"
+        )
+    );
+
+    // Why there is no hidden `0`: a repeated key becomes a list here, and a
+    // list is not a scalar, so the companion would turn a checked box into
+    // `false`.
+    let duplicate = Params::parse_query("post[published]=0&post[published]=1");
+    assert!(!duplicate.nested("post").unwrap().bool("published"));
+    let alone = Params::parse_query("post[published]=1");
+    assert!(alone.nested("post").unwrap().bool("published"));
 }
 
 #[test]

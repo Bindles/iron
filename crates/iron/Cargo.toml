@@ -26,6 +26,7 @@ mysql = ["iron-orm/mysql"]
 abi-fingerprint = { path = "../abi-fingerprint" }
 iron-foundation = { path = "../iron-foundation" }
 iron-orm = { path = "../iron-orm" }
+iron-view = { path = "../iron-view" }
 iron-derive = { path = "../iron-derive" }
 serde.workspace = true
 serde_json.workspace = true

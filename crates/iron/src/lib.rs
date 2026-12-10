@@ -214,12 +214,15 @@ pub mod session;
 pub use iron_foundation::time;
 /// The ERB-style template engine, helpers, forms, assets and i18n.
 ///
+/// This is the [`iron_view`] crate, re-exported under the path Iron
+/// applications already use.
+///
 /// ```
 /// # use iron::view::ViewEngine;
 /// let engine = ViewEngine::new("views", false);
 /// assert!(engine.root().ends_with("views"));
 /// ```
-pub mod view;
+pub use iron_view as view;
 
 pub use application::Application;
 pub use config::Config;
@@ -231,3 +234,8 @@ pub use params::{ParamValue, Params};
 
 /// Re-exported so applications do not need to depend on `async-trait`.
 pub use async_trait::async_trait;
+
+#[cfg(test)]
+mod prepare_assets_tests;
+#[cfg(test)]
+mod view_stage_three;

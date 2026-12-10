@@ -851,6 +851,7 @@ dependencies = [
  "iron-derive",
  "iron-foundation",
  "iron-orm",
+ "iron-view",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -944,6 +945,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "iron-view"
+version = "0.1.0"
+dependencies = [
+ "iron-foundation",
+ "serde_json",
  "uuid",
 ]
 
