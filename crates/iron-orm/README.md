@@ -41,6 +41,37 @@ The example needs `tokio` with the `macros` and `rt-multi-thread` features.
 derive where to find `Model`, `FieldMeta` and the error types. Inside `iron`,
 `#[derive(Model)]` uses the default path.
 
+## Plain Axum
+
+`iron-orm` has no `iron` dependency, so an ordinary Axum app can use it. With
+the `Post` model above, the database is normal Axum state and the handler calls
+the model directly:
+
+```rust
+use axum::extract::State;
+use axum::routing::get;
+use axum::{Json, Router};
+use iron_orm::{Database, Model};
+
+pub fn app(db: Database) -> Router {
+    Router::new().route("/posts", get(list)).with_state(db)
+}
+
+async fn list(State(db): State<Database>) -> Json<Vec<Post>> {
+    let posts = Post::query(&db)
+        .order_desc("id")
+        .all()
+        .await
+        .expect("the memory adapter does not fail a read");
+    Json(posts)
+}
+```
+
+The complete app, with its own `pub` model, `main` and a test, is in
+`examples/orm-axum`. The test calls the router with `tower::ServiceExt::oneshot`,
+so it opens no socket. Run it with `cargo test -p orm-axum`, or serve it with
+`cargo run -p orm-axum`.
+
 ## Features
 
 | Feature | Adapter | Notes |
@@ -62,15 +93,19 @@ client. `iron` turns all three on for its own default feature set.
 - Migrations: `create_table`, column changes, `add_index`, `remove_index`,
   named and unique indexes, rollback.
 - Transactions: `save_with_nested` writes a parent and its children together.
-- Validation is a separate `Validate` trait, called by the controller.
+- Validation is a separate `Validate` trait: `save` does not run it, so the
+  caller checks `validate()` first.
 
 ## Limits
 
 - The memory and file adapters scan every row for a query. They are not a
   database replacement.
-- PostgreSQL and MySQL are not tested on this host: there is no server here.
-  Their SQL is rendered and compiled. The live tests take
-  `IRON_POSTGRES_URL` or `IRON_MYSQL_URL` and are `--ignored` by default.
+- `save` does not validate. With `Validate` in scope, call `post.validate()`
+  and check `Validation::is_empty()` before saving untrusted input.
+- PostgreSQL and MySQL do not negotiate TLS. Put the server behind a tunnel or
+  a proxy that terminates TLS when the network is not trusted.
+- The PostgreSQL and MySQL live tests need a server. Set `IRON_POSTGRES_URL` or
+  `IRON_MYSQL_URL`; the tests are `--ignored` by default.
 - `update_all` uses one statement on SQLite, PostgreSQL and MySQL. The memory
   and JSON file adapters use a correct row loop.
 - No polymorphic associations, counter cache, single-table inheritance,
@@ -81,6 +116,5 @@ client. `iron` turns all three on for its own default feature set.
 
 ## Workspace
 
-- `examples/orm-axum` is a plain Axum app with no `iron` dependency.
 - `cargo test -p iron-orm --features sqlite` runs the SQL suite.
 - `cargo test -p iron-orm --no-default-features` runs memory and file only.
