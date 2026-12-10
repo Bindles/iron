@@ -47,11 +47,13 @@
 //! them.
 
 pub mod field;
+mod fields;
 mod html;
 mod render;
 mod resource;
 
 pub use field::{Field, ResolvedField, Widget};
+pub use fields::resolve_fields;
 pub use html::CSS;
 pub use render::{render_form, render_index, render_show, FormAction, Page, RenderContext};
 pub use resource::AdminResource;
