@@ -26,16 +26,24 @@ type Session struct {
 	csrf        string
 }
 
+// Get returns a session value, or "" when the key is absent.
 func (s *Session) Get(key string) string { return s.data[key] }
 
+// Set stores a session value. The value is committed at the end of the
+// request.
 func (s *Session) Set(key, value string) { s.data[key] = value }
 
+// Remove deletes a session value.
 func (s *Session) Remove(key string) { delete(s.data, key) }
 
+// CSRF returns the authenticity token bound to this session.
 func (s *Session) CSRF() string { return s.csrf }
 
+// Created reports whether this request created a session, which is when the
+// browser receives the cookie.
 func (s *Session) Created() bool { return s.created }
 
+// Destroyed reports whether the session is scheduled for deletion.
 func (s *Session) Destroyed() bool { return s.destroyed }
 
 // Regenerate rotates both the session id and the CSRF token. The old ids are
@@ -77,6 +85,10 @@ type SessionStore struct {
 	entries map[string]*sessionEntry
 }
 
+// NewSessionStore returns an empty in-memory session store. A zero maxAge
+// makes the browser cookie a session cookie and disables expiry of the
+// server-side entry. Auth state still times out after Config.Timeout; values
+// an application stores in a zero-age session live until the process exits.
 func NewSessionStore(cookieName string, maxAge time.Duration) *SessionStore {
 	return &SessionStore{
 		CookieName: cookieName,

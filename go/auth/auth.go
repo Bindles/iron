@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -117,7 +118,9 @@ func New(cfg Config) (*Auth, error) {
 	if cfg.Sessions == nil {
 		cfg.Sessions = NewSessionStore("_iron_session", cfg.Timeout)
 	}
-	cfg.Sessions.MaxAge = cfg.Timeout
+	// SecureCookies upgrades the shared session cookie as well as the separate
+	// remember cookie. MaxAge belongs to the store the caller supplied, so an
+	// application cookie policy is not overwritten here.
 	if cfg.SecureCookies {
 		cfg.Sessions.Secure = true
 	}
@@ -382,16 +385,19 @@ func (a *Auth) completeSignIn(ctx context.Context, u *User, remember bool, ip st
 	}); err != nil {
 		return nil, internalError(err)
 	}
-	a.startSession(u, sess)
-	signIn := &SignIn{User: u.public()}
+	// Issue the remember token before the session starts. A token-store
+	// failure must not leave an authenticated session behind for `finish` to
+	// commit on an error response.
+	rememberToken := ""
 	if remember {
 		raw, err := a.issueToken(ctx, u.ID, PurposeRemember, a.cfg.RememberFor)
 		if err != nil {
 			return nil, err
 		}
-		signIn.RememberToken = raw
+		rememberToken = raw
 	}
-	return signIn, nil
+	a.startSession(u, sess)
+	return &SignIn{User: u.public(), RememberToken: rememberToken}, nil
 }
 
 // ensureCurrentCredentials refuses to overwrite a password reset or other
@@ -429,8 +435,8 @@ func (a *Auth) CurrentUser(ctx context.Context, sess *Session) (*PublicUser, err
 	if idText == "" {
 		return nil, nil
 	}
-	var id int64
-	if _, err := fmt.Sscanf(idText, "%d", &id); err != nil {
+	id, err := strconv.ParseInt(idText, 10, 64)
+	if err != nil {
 		return nil, nil
 	}
 	u, err := a.store.UserByID(ctx, id)
@@ -458,8 +464,8 @@ func (a *Auth) CurrentUser(ctx context.Context, sess *Session) (*PublicUser, err
 }
 
 func parseUnix(s string) (time.Time, bool) {
-	var n int64
-	if _, err := fmt.Sscanf(s, "%d", &n); err != nil {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
 		return time.Time{}, false
 	}
 	return time.Unix(n, 0), true
@@ -491,7 +497,6 @@ func (a *Auth) Resume(ctx context.Context, raw string, sess *Session) (*PublicUs
 	return &p, nil
 }
 
-// SignOut destroys the session and revokes remember tokens for the account.
 // RevokeRemember deletes a remember token supplied by the browser. It is
 // exported so a handler can dispose of a stale cookie before replacing it with
 // a new sign-in. Unknown or already-used tokens are ignored.
@@ -509,12 +514,16 @@ func (a *Auth) RevokeRemember(ctx context.Context, raw string) error {
 	return nil
 }
 
+// SignOut destroys the session and revokes every remember token for the
+// account.
 func (a *Auth) SignOut(ctx context.Context, user *PublicUser, sess *Session) error {
 	id := int64(0)
 	if user != nil {
 		id = user.ID
 	} else if sess != nil {
-		fmt.Sscanf(sess.Get(sessionUserID), "%d", &id)
+		if parsed, err := strconv.ParseInt(sess.Get(sessionUserID), 10, 64); err == nil {
+			id = parsed
+		}
 	}
 	if id != 0 {
 		if err := a.store.DeleteTokens(ctx, id, PurposeRemember); err != nil {
@@ -527,6 +536,8 @@ func (a *Auth) SignOut(ctx context.Context, user *PublicUser, sess *Session) err
 	return nil
 }
 
+// RequestPasswordReset emails a single-use reset link when the address has an
+// account. It answers the same way for an unknown address.
 func (a *Auth) RequestPasswordReset(ctx context.Context, email string) error {
 	email = NormalizeEmail(email)
 	if !a.allowAttempt("reset:" + email) {
@@ -542,6 +553,8 @@ func (a *Auth) RequestPasswordReset(ctx context.Context, email string) error {
 	return a.sendLink(ctx, u, PurposeReset, a.cfg.ResetWithin, PurposeReset, "Reset your password", "Use this link to choose a new password for", "/password/reset")
 }
 
+// ResetPassword consumes a reset token, changes the password, revokes every
+// older session and remember token, and optionally starts a new session.
 func (a *Auth) ResetPassword(ctx context.Context, raw, password, confirmation string, sess *Session) (PublicUser, error) {
 	if err := a.validatePassword(password, confirmation); err != nil {
 		return PublicUser{}, err
@@ -580,6 +593,7 @@ func (a *Auth) sendConfirmation(ctx context.Context, u *User) error {
 	return a.sendLink(ctx, u, PurposeConfirmation, a.cfg.ConfirmationWithin, PurposeConfirmation, "Confirm your email", "Confirm your email with this link for", "/confirmation")
 }
 
+// Confirm consumes a confirmation token and marks the address confirmed.
 func (a *Auth) Confirm(ctx context.Context, raw string) (PublicUser, error) {
 	u, err := a.consumeUser(ctx, raw, PurposeConfirmation)
 	if err != nil {
@@ -592,6 +606,8 @@ func (a *Auth) Confirm(ctx context.Context, raw string) (PublicUser, error) {
 	return u.public(), nil
 }
 
+// ResendConfirmation sends another confirmation link to an unconfirmed
+// account. A confirmed or unknown address is a silent no-op.
 func (a *Auth) ResendConfirmation(ctx context.Context, email string) error {
 	email = NormalizeEmail(email)
 	if !a.allowAttempt("confirmation:" + email) {
@@ -610,6 +626,8 @@ func (a *Auth) ResendConfirmation(ctx context.Context, email string) error {
 	return a.sendConfirmation(ctx, u)
 }
 
+// RequestUnlock emails an unlock link for a locked account. An unknown or
+// unlocked address is a silent no-op.
 func (a *Auth) RequestUnlock(ctx context.Context, email string) error {
 	email = NormalizeEmail(email)
 	if !a.allowAttempt("unlock:" + email) {
@@ -628,6 +646,7 @@ func (a *Auth) RequestUnlock(ctx context.Context, email string) error {
 	return a.sendLink(ctx, u, PurposeUnlock, a.cfg.UnlockIn, PurposeUnlock, "Unlock your account", "Use this link to unlock your account for", "/unlock")
 }
 
+// Unlock consumes an unlock token and clears the lockout counters.
 func (a *Auth) Unlock(ctx context.Context, raw string) (PublicUser, error) {
 	u, err := a.consumeUser(ctx, raw, PurposeUnlock)
 	if err != nil {
@@ -644,6 +663,7 @@ func (a *Auth) Unlock(ctx context.Context, raw string) (PublicUser, error) {
 	return u.public(), nil
 }
 
+// RequestMagicLink emails a single-use passwordless sign-in link.
 func (a *Auth) RequestMagicLink(ctx context.Context, email string) error {
 	email = NormalizeEmail(email)
 	if !a.allowAttempt("magic:" + email) {
@@ -662,6 +682,7 @@ func (a *Auth) RequestMagicLink(ctx context.Context, email string) error {
 	return a.sendLink(ctx, u, PurposeMagic, a.cfg.MagicWithin, PurposeMagic, "Sign in to your account", "Use this link to sign in to", "/magic")
 }
 
+// MagicSignIn consumes a magic-link token and starts a session.
 func (a *Auth) MagicSignIn(ctx context.Context, raw string, sess *Session) (*SignIn, error) {
 	u, err := a.consumeUser(ctx, raw, PurposeMagic)
 	if err != nil {

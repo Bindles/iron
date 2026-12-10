@@ -21,6 +21,11 @@ const extraStarts =
         "/docs/audit",
         "/docs/upgrading",
         "/docs/blog",
+        "/docs/go",
+        "/docs/go-tutorial",
+        "/docs/go-guides",
+        "/docs/go-porting",
+        "/docs/go-blog",
         "/docs/license",
       ];
 

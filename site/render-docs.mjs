@@ -137,6 +137,66 @@ const docs = [
       "The complete demo application: routes, controllers, models, migrations, views and the end-to-end tests that drive the real pipeline.",
   },
   {
+    key: "go",
+    source: "go/README.md",
+    out: "go.html",
+    url: "/docs/go",
+    label: "Go port",
+    small: "The port",
+    kicker: "Documentation · Go port · v0.1.0",
+    title: "iron auth for Go — iron",
+    description:
+      "The Devise-shaped Go auth port: registration, Argon2id, server-side sessions, CSRF, recovery, confirmation, lockout, remember-me, magic links and optional Google one-click.",
+  },
+  {
+    key: "go-tutorial",
+    source: "go/TUTORIAL.md",
+    out: "go-tutorial.html",
+    url: "/docs/go-tutorial",
+    label: "Go tutorial",
+    small: "First 15 minutes",
+    kicker: "Documentation · Go tutorial",
+    title: "Add authentication to a Go app — iron",
+    description:
+      "A hands-on tutorial: create a Go module, mount the iron auth handler, protect a page, reset a password and call the JSON API.",
+  },
+  {
+    key: "go-guides",
+    source: "go/GUIDES.md",
+    out: "go-guides.html",
+    url: "/docs/go-guides",
+    label: "Go guides",
+    small: "Production",
+    kicker: "Documentation · Go guides",
+    title: "Go auth guides — iron",
+    description:
+      "Production guides for the Go port: a PostgreSQL store, transaction-safe token consumption, mail delivery, proxies, sessions, JSON clients, testing and the Devise mapping.",
+  },
+  {
+    key: "go-porting",
+    source: "go/PORTING.md",
+    out: "go-porting.html",
+    url: "/docs/go-porting",
+    label: "Go creation",
+    small: "How it was made",
+    kicker: "Documentation · Go creation record",
+    title: "How the Go port was made — iron",
+    description:
+      "The creation record for the Go auth port: the Rust modules it came from, the mapping, the invariants kept, the deliberate differences and the test strategy.",
+  },
+  {
+    key: "go-blog",
+    source: "go/BLOG.md",
+    out: "go-blog.html",
+    url: "/docs/go-blog",
+    label: "Go blog",
+    small: "The story",
+    kicker: "Documentation · Blog",
+    title: "Devise without Ruby — iron",
+    description:
+      "Why the Devise-shaped auth surface was ported to Go, the decisions worth keeping, and what the port refuses to do.",
+  },
+  {
     key: "license",
     source: "LICENSE",
     out: "license.html",
@@ -150,8 +210,38 @@ const docs = [
   },
 ];
 
-const rewriteLinks = (markdown) =>
-  markdown
+const goDocs = Object.fromEntries(
+  docs
+    .filter((doc) => doc.key === "go" || doc.key.startsWith("go-"))
+    .map((doc) => [doc.source.split("/").pop(), doc.url]),
+);
+
+const rewriteLinks = (markdown, page) => {
+  let out = markdown
+    .replace(
+      /\(go\/(README|TUTORIAL|GUIDES|PORTING|BLOG)\.md(#[^)]*)?\)/g,
+      (_match, name, anchor = "") => `(${goDocs[`${name}.md`]}${anchor})`,
+    );
+  if (page.key.startsWith("go")) {
+    out = out
+      .replace(
+        /\((?:\\.\/)?(README|TUTORIAL|GUIDES|PORTING|BLOG)\.md(#[^)]*)?\)/g,
+        (_match, name, anchor = "") => `(${goDocs[`${name}.md`]}${anchor})`,
+      )
+      .replace(
+        /\(GOOGLE_SETUP\.md\)/g,
+        "(https://github.com/Bindles/iron/blob/main/go/GOOGLE_SETUP.md)",
+      )
+      .replace(
+        /\(\.\.\/AUTH_GOOGLE_SETUP\.md\)/g,
+        "(https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md)",
+      )
+      .replace(/\(\.\.\/AUTH\.md(#[^)]*)?\)/g, "(/docs/readme#authentication)")
+      .replace(/\(\.\.\/LICENSE\)/g, "(/docs/license)")
+      .replace(/\(\.\.\/README\.md\)/g, "(/docs/readme)")
+      .replace(/\(\.\.\/PORTING\.md\)/g, "(/docs/porting)");
+  }
+  return out
     .replace(/\[`hotreload`\]\(HOT_RELOAD\.md\)/g, "[`hotreload`](/docs/hot-reload)")
     .replace(/\[`HOT_RELOAD\.md`\]\(HOT_RELOAD\.md\)/g, "`HOT_RELOAD.md`")
     .replace(
@@ -169,6 +259,7 @@ const rewriteLinks = (markdown) =>
     )
     .replace(/\(LICENSE\)/g, "(/docs/license)")
     .replace(/\[`MARKETING\.md`\]\(MARKETING\.md\)/g, "`MARKETING.md`");
+};
 
 const pageShell = ({ page, article, toc }) => {
   const docLinks = docs
@@ -302,7 +393,7 @@ for (const page of docs) {
     article = `<h1>License</h1>
 <pre class="license-text">${escapeHtml(source.trimEnd())}</pre>`;
   } else {
-    const markdown = rewriteLinks(source);
+    const markdown = rewriteLinks(source, page);
     const html = prepareHtml(await marked.parse(markdown));
     const headings = getHeadingList();
     const entries = headings.filter(

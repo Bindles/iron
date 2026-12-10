@@ -76,7 +76,7 @@ func DefaultConfig() Config {
 		MaxPasswordLength:         128,
 		ProtectFromForgery:        true,
 		AfterSignInPath:           "/",
-		AfterSignOutPath:          "/auth/login",
+		AfterSignOutPath:          "", // New derives it from PathPrefix.
 		ThrottleAttempts:          10,
 		ThrottleWindow:            5 * time.Minute,
 		AllowUnconfirmedAccessFor: 0,
@@ -198,6 +198,8 @@ type MemoryStore struct {
 	nextID int64
 }
 
+// NewMemoryStore returns an empty store. Values are copied on every boundary,
+// so a caller cannot mutate a stored row by holding a pointer.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{users: map[int64]*User{}, byMail: map[string]int64{}, tokens: map[string]*Token{}}
 }
@@ -437,8 +439,10 @@ type MemoryMailer struct {
 	messages []Email
 }
 
+// NewMemoryMailer returns a mailer that records every message in memory.
 func NewMemoryMailer() *MemoryMailer { return &MemoryMailer{} }
 
+// Deliver records a message. It never sends it.
 func (m *MemoryMailer) Deliver(_ context.Context, e Email) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -446,6 +450,7 @@ func (m *MemoryMailer) Deliver(_ context.Context, e Email) error {
 	return nil
 }
 
+// Messages returns a copy of every recorded message, oldest first.
 func (m *MemoryMailer) Messages() []Email {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -454,6 +459,7 @@ func (m *MemoryMailer) Messages() []Email {
 	return out
 }
 
+// Last returns the most recent message for a purpose, such as PurposeReset.
 func (m *MemoryMailer) Last(purpose string) (Email, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -477,6 +483,8 @@ type Error struct {
 	Internal error
 }
 
+// Error returns the user-facing message. Internal cause text is appended for
+// logs, but that text is never rendered by the HTML or JSON adapters.
 func (e *Error) Error() string {
 	if e.Internal != nil {
 		return e.Message + ": " + e.Internal.Error()
@@ -484,6 +492,7 @@ func (e *Error) Error() string {
 	return e.Message
 }
 
+// Unwrap exposes the internal cause to errors.Is and errors.As.
 func (e *Error) Unwrap() error { return e.Internal }
 
 func invalidCredentials() *Error {
@@ -526,8 +535,8 @@ func ValidEmail(email string) bool {
 	if len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
 		return false
 	}
-	at := strings.LastIndexByte(email, '@')
-	if at <= 0 || at == len(email)-1 {
+	at := strings.IndexByte(email, '@')
+	if at <= 0 || at != strings.LastIndexByte(email, '@') || at == len(email)-1 {
 		return false
 	}
 	return strings.Contains(email[at+1:], ".") && !strings.HasPrefix(email[at+1:], ".") && !strings.HasSuffix(email[at+1:], ".")

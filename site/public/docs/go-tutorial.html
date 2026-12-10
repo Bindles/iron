@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add authentication to a Go app — iron</title>
+  <meta name="description" content="A hands-on tutorial: create a Go module, mount the iron auth handler, protect a page, reset a password and call the JSON API.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-tutorial">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Add authentication to a Go app — iron">
+  <meta property="og:description" content="A hands-on tutorial: create a Go module, mount the iron auth handler, protect a page, reset a password and call the JSON API.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-tutorial">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial" aria-current="page" class="is-active">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#what-you-need">What you need</a></li>
+              <li><a href="#1-create-the-module">1. Create the module</a></li>
+              <li><a href="#2-write-the-program">2. Write the program</a></li>
+              <li><a href="#3-run-it">3. Run it</a></li>
+              <li><a href="#4-reset-a-password">4. Reset a password</a></li>
+              <li><a href="#5-call-the-json-api">5. Call the JSON API</a></li>
+              <li><a href="#6-test-the-handler">6. Test the handler</a></li>
+              <li><a href="#7-choose-production-settings">7. Choose production settings</a></li>
+              <li><a href="#where-next">Where next</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Go tutorial</p>
+<h1 id="add-authentication-to-a-go-app-in-15-minutes">Add authentication to a Go app in 15 minutes</h1>
+<p>This tutorial builds a small <code>net/http</code> application called <strong>notes</strong> and puts
+the iron auth handler in front of it. You will register, sign in, protect a
+page, sign out and request a password reset. The whole program is one file.</p>
+<h2 id="what-you-need">What you need</h2>
+<ul>
+<li>Go 1.23 or newer.</li>
+<li>A terminal.</li>
+<li>A browser.</li>
+</ul>
+<p>The example stores users and sessions in memory. That is fine for learning and
+for tests; the <a href="/docs/go-guides">guides</a> show the production seams.</p>
+<h2 id="1-create-the-module">1. Create the module</h2>
+<pre><code class="language-bash">mkdir notes
+cd notes
+go mod init notes
+go get github.com/Bindles/iron/go/auth@v0.1.0
+</code></pre>
+<p>The last command adds the module to <code>go.mod</code> and <code>go.sum</code>. The package is
+<code>github.com/Bindles/iron/go/auth</code>.</p>
+<h2 id="2-write-the-program">2. Write the program</h2>
+<p>Create <code>main.go</code>:</p>
+<pre><code class="language-go">package main
+
+import (
+	&quot;context&quot;
+	&quot;fmt&quot;
+	&quot;html&quot;
+	&quot;log&quot;
+	&quot;net/http&quot;
+	&quot;os&quot;
+
+	&quot;github.com/Bindles/iron/go/auth&quot;
+)
+
+type server struct {
+	auth *auth.Auth
+}
+
+func main() {
+	cfg := auth.DefaultConfig()
+	cfg.AppName = &quot;notes&quot;
+	cfg.BaseURL = env(&quot;BASE_URL&quot;, &quot;http://localhost:3000&quot;)
+	cfg.Mailer = devMailer{}
+
+	a, err := auth.New(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	s := &amp;server{auth: a}
+	mux := http.NewServeMux()
+	mux.Handle(&quot;/auth&quot;, a.Handler())
+	mux.Handle(&quot;/auth/&quot;, a.Handler())
+	mux.Handle(&quot;/&quot;, s.requireUser(http.HandlerFunc(s.home)))
+
+	addr := env(&quot;ADDR&quot;, &quot;:3000&quot;)
+	log.Printf(&quot;notes on http://localhost%s&quot;, addr)
+	log.Fatal(http.ListenAndServe(addr, mux))
+}
+
+func env(key, fallback string) string {
+	if value := os.Getenv(key); value != &quot;&quot; {
+		return value
+	}
+	return fallback
+}
+
+// requireUser loads the shared session and sends an anonymous visitor to the
+// sign-in page. Commit happens before the handler writes a response.
+func (s *server) requireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess := s.auth.Sessions().Load(r)
+		user, err := s.auth.CurrentUser(r.Context(), sess)
+		if err != nil {
+			log.Printf(&quot;auth: %v&quot;, err)
+			http.Error(w, &quot;authentication is unavailable&quot;, http.StatusServiceUnavailable)
+			return
+		}
+		if user == nil {
+			s.auth.Sessions().Commit(sess, w)
+			http.Redirect(w, r, &quot;/auth/login&quot;, http.StatusSeeOther)
+			return
+		}
+		s.auth.Sessions().Commit(sess, w)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) home(w http.ResponseWriter, r *http.Request) {
+	sess := s.auth.Sessions().Load(r)
+	user, err := s.auth.CurrentUser(r.Context(), sess)
+	if err != nil || user == nil {
+		http.Redirect(w, r, &quot;/auth/login&quot;, http.StatusSeeOther)
+		return
+	}
+	w.Header().Set(&quot;Content-Type&quot;, &quot;text/html; charset=utf-8&quot;)
+	_, _ = fmt.Fprintf(w, `&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;title&gt;notes&lt;/title&gt;
+&lt;h1&gt;Hello, %s&lt;/h1&gt;
+&lt;p&gt;This page is behind the shared session.&lt;/p&gt;
+&lt;form method=&quot;post&quot; action=&quot;/auth/logout&quot;&gt;
+  &lt;input type=&quot;hidden&quot; name=&quot;authenticity_token&quot; value=&quot;%s&quot;&gt;
+  &lt;button type=&quot;submit&quot;&gt;Sign out&lt;/button&gt;
+&lt;/form&gt;`, html.EscapeString(user.Email), html.EscapeString(sess.CSRF()))
+}
+
+// devMailer prints auth mail to the terminal. Never use it with real users:
+// every reset and magic link is a credential.
+type devMailer struct{}
+
+func (devMailer) Deliver(_ context.Context, mail auth.Email) error {
+	log.Printf(&quot;mail to %s: %s\n%s&quot;, mail.To, mail.Subject, mail.Body)
+	return nil
+}
+</code></pre>
+<p>Two details matter:</p>
+<ul>
+<li><code>a.Handler()</code> already owns every route under <code>/auth</code>. Register both <code>/auth</code>
+and <code>/auth/</code> so the exact path and the subtree both reach it.</li>
+<li><code>requireUser</code> calls <code>Commit</code> before writing a response. <code>http.SetCookie</code>
+cannot add a header after <code>WriteHeader</code> has run.</li>
+</ul>
+<h2 id="3-run-it">3. Run it</h2>
+<pre><code class="language-bash">go run .
+</code></pre>
+<p>Open <a href="http://localhost:3000/" target="_blank" rel="noreferrer">http://localhost:3000/</a>. The root page redirects to
+<a href="http://localhost:3000/auth/login" target="_blank" rel="noreferrer">http://localhost:3000/auth/login</a>.</p>
+<ol>
+<li>Choose <strong>Create an account</strong>.</li>
+<li>Enter <code>ada@example.com</code> and a password of 12 characters or more.</li>
+<li>Submit. The handler creates the account, signs it in and redirects to <code>/</code>.</li>
+<li>The page greets you and shows a <strong>Sign out</strong> button.</li>
+<li>Sign out, then sign in again with the same address and password.</li>
+</ol>
+<p>The session cookie is <code>HttpOnly</code> and <code>SameSite=Lax</code>. The server keeps the
+session values; the browser only carries the opaque id.</p>
+<h2 id="4-reset-a-password">4. Reset a password</h2>
+<ol>
+<li>Open <a href="http://localhost:3000/auth/password/forgot" target="_blank" rel="noreferrer">http://localhost:3000/auth/password/forgot</a>.</li>
+<li>Submit the address.</li>
+<li>Read the terminal. <code>devMailer</code> prints a message with a reset link.</li>
+<li>Open the link, choose a new password and submit.</li>
+<li>Sign in with the new password.</li>
+</ol>
+<p>The reset link works once and expires after <code>ResetWithin</code> (15 minutes by
+default). The old password stops working and every older session is signed out.</p>
+<p>If the address has no account, the page answers the same way and no mail is
+sent. That is deliberate: the response must not reveal which addresses exist.</p>
+<h2 id="5-call-the-json-api">5. Call the JSON API</h2>
+<p>The same routes answer JSON. A mutation needs a session cookie and its CSRF
+token:</p>
+<pre><code class="language-bash"># 1. Get a session cookie and a CSRF token.
+curl -s -c /tmp/notes.cookies -H &#39;Accept: application/json&#39; \
+  http://localhost:3000/auth/session
+# {&quot;csrf_token&quot;:&quot;…&quot;,&quot;user&quot;:null}
+
+# 2. Register. Put the token from step 1 in X-CSRF-Token.
+curl -s -b /tmp/notes.cookies -c /tmp/notes.cookies \
+  -H &#39;Accept: application/json&#39; -H &#39;Content-Type: application/json&#39; \
+  -H &#39;X-CSRF-Token: &lt;token&gt;&#39; \
+  -d &#39;{&quot;email&quot;:&quot;grace@example.com&quot;,&quot;password&quot;:&quot;correct horse battery staple&quot;,&quot;password_confirmation&quot;:&quot;correct horse battery staple&quot;}&#39; \
+  http://localhost:3000/auth/register
+
+# 3. Read the signed-in session.
+curl -s -b /tmp/notes.cookies -H &#39;Accept: application/json&#39; \
+  http://localhost:3000/auth/session
+</code></pre>
+<p>A successful registration returns <code>201</code> with the user. A sign-in returns
+<code>200</code> with the user and <code>remember</code>. Errors return
+<code>{&quot;error&quot;:{&quot;message&quot;:&quot;…&quot;,&quot;fields&quot;:{…}}}</code>.</p>
+<p>To make an API route return JSON on an anonymous request, do not reuse the
+redirecting middleware. Check <code>CurrentUser</code> and answer <code>401</code> yourself; the
+session is already available from <code>Sessions().Load(r)</code>.</p>
+<h2 id="6-test-the-handler">6. Test the handler</h2>
+<p>Go&#39;s <code>httptest</code> package runs the real handler without a socket:</p>
+<pre><code class="language-go">func TestLoginPage(t *testing.T) {
+	cfg := auth.DefaultConfig()
+	cfg.Mailer = auth.NewMemoryMailer()
+	a, err := auth.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + &quot;/auth/login&quot;)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf(&quot;login page: %s&quot;, resp.Status)
+	}
+}
+</code></pre>
+<p><code>MemoryMailer</code> records every message, so a test can read the reset link with
+<code>mailer.Last(auth.PurposeReset)</code> and post it back. Set <code>Config.Now</code> to a fixed
+clock to test expiry without sleeping.</p>
+<h2 id="7-choose-production-settings">7. Choose production settings</h2>
+<p>Before real users:</p>
+<ul>
+<li>Set <code>BaseURL</code> to the public <code>https://</code> origin.</li>
+<li>Set <code>SecureCookies: true</code>, or set <code>Sessions.Secure</code> yourself.</li>
+<li>Plug in a durable <code>Store</code>; <code>MemoryStore</code> loses every account on restart.</li>
+<li>Plug in a real <code>Mailer</code>; the no-op mailer drops reset and confirmation mail.</li>
+<li>Read the <a href="/docs/go-guides">production guides</a> and the <a href="/docs/go#security-model">security model</a>.</li>
+</ul>
+<h2 id="where-next">Where next</h2>
+<ul>
+<li><a href="/docs/go">The complete Go port manual</a> — every route, field and seam.</li>
+<li><a href="/docs/go-guides">Guides</a> — a SQL store, mail delivery, proxies, testing and a
+security checklist.</li>
+<li><a href="/docs/go-porting">How the port was made</a> — the Rust source it came from and the
+decisions behind it.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/go"><span>Previous</span>Go port</a>
+<a class="doc-pager-next" href="/docs/go-guides"><span>Next</span>Go guides →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

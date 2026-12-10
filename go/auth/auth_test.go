@@ -941,3 +941,158 @@ func TestValidationAndPasswordConfirmation(t *testing.T) {
 		t.Fatalf("duplicate registration page hid its field error: %s %s", resp.Status, text)
 	}
 }
+
+func TestValidEmailRejectsMultipleAtSigns(t *testing.T) {
+	for _, email := range []string{"ada@example.com", "ada.lovelace+iron@sub.example.co.uk"} {
+		if !ValidEmail(email) {
+			t.Errorf("ValidEmail(%q) = false, want true", email)
+		}
+	}
+	for _, email := range []string{
+		"ada@@example.com", "ada@one@example.com", "ada", "@example.com",
+		"ada@example", "ada@.example.com", "ada@example.com.", "ada @example.com",
+	} {
+		if ValidEmail(email) {
+			t.Errorf("ValidEmail(%q) = true, want false", email)
+		}
+	}
+}
+
+func TestCurrentUserRejectsTrailingJunkInSessionValues(t *testing.T) {
+	ctx := context.Background()
+	a, err := New(DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := a.Register(ctx, "ada@example.com", password, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := serviceSession(a)
+	sess.Set(sessionUserID, fmt.Sprintf("%d", user.ID))
+	sess.Set(sessionVersion, "0")
+	sess.Set(sessionSignedIn, fmt.Sprintf("%d", time.Now().Unix()))
+	got, err := a.CurrentUser(ctx, sess)
+	if err != nil || got == nil || got.ID != user.ID {
+		t.Fatalf("valid session: user=%+v err=%v", got, err)
+	}
+
+	sess.Set(sessionUserID, fmt.Sprintf("%djunk", user.ID))
+	got, err = a.CurrentUser(ctx, sess)
+	if err != nil || got != nil {
+		t.Fatalf("trailing junk in the user id was accepted: user=%+v err=%v", got, err)
+	}
+
+	sess.Set(sessionUserID, fmt.Sprintf("%d", user.ID))
+	sess.Set(sessionSignedIn, "123junk")
+	got, err = a.CurrentUser(ctx, sess)
+	if err != nil || got != nil {
+		t.Fatalf("trailing junk in the sign-in time was accepted: user=%+v err=%v", got, err)
+	}
+}
+
+func TestNewKeepsTheCallersSessionPolicy(t *testing.T) {
+	store := NewSessionStore("_app_session", 2*time.Hour)
+	cfg := DefaultConfig()
+	cfg.Timeout = 30 * time.Minute
+	cfg.Sessions = store
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Sessions() != store {
+		t.Fatal("New replaced the caller's session store")
+	}
+	if a.Sessions().MaxAge != 2*time.Hour || a.Sessions().CookieName != "_app_session" {
+		t.Fatalf("New changed the caller's session policy: %+v", a.Sessions())
+	}
+
+	secure := DefaultConfig()
+	secure.SecureCookies = true
+	secure.Sessions = NewSessionStore("_secure", time.Hour)
+	s, err := New(secure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Sessions().Secure {
+		t.Fatal("SecureCookies did not mark the shared session cookie Secure")
+	}
+}
+
+func TestSessionTimeoutIsAbsolute(t *testing.T) {
+	now := time.Now()
+	e := newEnv(t, func(c *Config) {
+		c.Now = func() time.Time { return now }
+		c.Timeout = time.Minute
+	})
+	defer e.close()
+	e.register(t, "ada@example.com")
+	if got := jsonSessionUser(t, e); got == nil || got.Email != "ada@example.com" {
+		t.Fatalf("fresh session: %+v", got)
+	}
+	now = now.Add(2 * time.Minute)
+	if got := jsonSessionUser(t, e); got != nil {
+		t.Fatalf("expired session still returned %+v", got)
+	}
+}
+
+func jsonSessionUser(t *testing.T, e *testEnv) *PublicUser {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, e.server.URL+"/auth/session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var payload struct {
+		User *PublicUser `json:"user"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	return payload.User
+}
+
+type failingTokenStore struct {
+	*MemoryStore
+}
+
+func (failingTokenStore) CreateToken(context.Context, *Token) error {
+	return errors.New("token store unavailable")
+}
+
+func TestRememberTokenFailureLeavesAnAnonymousSession(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Store = failingTokenStore{MemoryStore: NewMemoryStore()}
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := a.Register(ctx, "ada@example.com", password, password); err != nil {
+		t.Fatal(err)
+	}
+	sess := serviceSession(a)
+	if _, err := a.SignIn(ctx, "ada@example.com", password, true, "", sess); err == nil {
+		t.Fatal("sign-in with a failing token store succeeded")
+	}
+	if sess.Get(sessionUserID) != "" {
+		t.Fatal("a failed sign-in left an authenticated session behind")
+	}
+}
+
+func TestDefaultSignOutPathFollowsAPathPrefix(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.PathPrefix = "/account"
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Config().AfterSignOutPath != "/account/login" {
+		t.Fatalf("AfterSignOutPath = %q, want /account/login", a.Config().AfterSignOutPath)
+	}
+}

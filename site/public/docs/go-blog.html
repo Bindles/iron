@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Devise without Ruby — iron</title>
+  <meta name="description" content="Why the Devise-shaped auth surface was ported to Go, the decisions worth keeping, and what the port refuses to do.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-blog">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Devise without Ruby — iron">
+  <meta property="og:description" content="Why the Devise-shaped auth surface was ported to Go, the decisions worth keeping, and what the port refuses to do.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-blog">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog" aria-current="page" class="is-active">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#what-the-port-is">What the port is</a></li>
+              <li><a href="#the-parts-worth-keeping">The parts worth keeping</a></li>
+              <li><a href="#the-parts-that-had-to-change">The parts that had to change</a></li>
+              <li><a href="#why-not-just-use-an-existing-go-auth-library">Why not just use an existing Go auth library?</a></li>
+              <li><a href="#what-it-refuses-to-do">What it refuses to do</a></li>
+              <li><a href="#try-it">Try it</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Blog</p>
+<h1 id="devise-without-ruby-a-go-auth-port">Devise without Ruby: a Go auth port</h1>
+<p><em>December 10, 2026 · 6 minute read</em></p>
+<p>Every Go web application eventually grows the same five files: a user table, a
+password hash, a session cookie, a reset flow and a CSRF check. They are not
+hard to write. They are hard to write <strong>again</strong>, correctly, under deadline,
+after the first version shipped with a token that never expired.</p>
+<p>Rails solved this with Devise. You add a gem, run two generators and get
+registration, confirmation, recovery, remember-me, lockout and tracking. It is
+opinionated, occasionally magic, and it is one of the reasons Rails
+applications get to their first user so quickly.</p>
+<p>iron, the Rails-shaped framework in this repository, ported that surface to
+Rust as <code>iron::auth</code>. The Go port is the second translation: the same
+behaviour, for <code>net/http</code>, with no framework and no ORM. It is in
+<a href="/docs/go"><code>go/auth</code></a>.</p>
+<h2 id="what-the-port-is">What the port is</h2>
+<p><code>go/auth</code> is a package, not a platform. <code>auth.New</code> takes a config and returns a
+service. Mount <code>a.Handler()</code> under <code>/auth</code>, or call the service methods from
+your own handlers. Users come from a <code>Store</code>; mail goes through a <code>Mailer</code>;
+sessions live in a <code>SessionStore</code>. The package imports <code>net/http</code>, the
+standard library and <code>golang.org/x/crypto/argon2</code>. That is the whole dependency
+list.</p>
+<p>The default configuration is password auth with no provider dependency. Set
+<code>Config.Google</code> and two OAuth routes appear. Leave it nil and they do not
+exist. There is no admin UI, no provider table and no background mail queue.</p>
+<h2 id="the-parts-worth-keeping">The parts worth keeping</h2>
+<p>A port is only useful if it keeps the decisions that made the original safe.</p>
+<p>Passwords use Argon2id with a fresh salt. An unknown email still verifies a
+dummy hash, so &quot;no such user&quot; and &quot;wrong password&quot; take roughly the same time.</p>
+<p>Sessions are opaque and live on the server. The browser gets a random id in an
+<code>HttpOnly</code>, <code>SameSite=Lax</code> cookie. Sign-in and password reset rotate the id and
+the CSRF token, and the old store entry is retired. A pre-login cookie cannot
+become an authenticated session.</p>
+<p>Reset, confirmation, unlock and magic links are random, expiring and
+single-use. Only their SHA-256 digests are stored. The database never holds a
+usable link.</p>
+<p>CSRF is checked on every state-changing route, from the form body or
+<code>X-CSRF-Token</code>, in constant time. The JSON API reads the token from
+<code>GET /auth/session</code>.</p>
+<p>Lockout increments a session version and revokes remember tokens, so an
+attacker who guesses the password after a lockout still does not inherit the
+victim&#39;s sessions. Credential errors are generic. Reset requests answer the
+same way for an address with an account and one without.</p>
+<p>Google is optional, but the linking rules are not an afterthought. The provider
+subject is the identity, not the email address. An anonymous Google callback
+never adopts an existing password account with a matching address; it returns
+409 and tells the user to sign in with the password, or reset it, and connect
+Google from there. A signed-in user can connect Google only when the addresses
+match. A changed Google address rehomes the account only when the new address
+is unused, and old links stop working.</p>
+<h2 id="the-parts-that-had-to-change">The parts that had to change</h2>
+<p>Rust has traits, async and a typed ORM. Go has interfaces, <code>context</code> and
+<code>net/http</code>. The port keeps the behaviour and changes the shape.</p>
+<p>The Rust service writes through iron&#39;s database handle. The Go service writes
+through a <code>Store</code> interface and ships a memory store. A production application
+implements <code>Store</code> with its own SQL layer; the guides include a PostgreSQL
+schema, a whitelist for field-only updates, and an atomic <code>ConsumeToken</code> that
+cannot be replayed by two requests.</p>
+<p>The Rust HTTP layer uses iron&#39;s router and templates. The Go layer is a
+<code>*http.ServeMux</code> and a set of self-contained HTML strings. No JavaScript, no
+asset pipeline, no template engine. The pages are plain on purpose. They are a
+working surface, not a design system.</p>
+<p>The Rust crate gates Google behind an <code>oauth</code> Cargo feature. Go has no build
+tags here: a nil <code>Config.Google</code> removes the routes and the button.</p>
+<p>There is also one honest limitation. The session store is in memory. One
+process is fine; several processes need sticky sessions or a shared
+implementation, which this package does not ship. The guides say so before the
+first load balancer does.</p>
+<h2 id="why-not-just-use-an-existing-go-auth-library">Why not just use an existing Go auth library?</h2>
+<p>There are good ones. Most are either a framework (they own your routes,
+templates and database), a hosted service (they own your users), or a small
+toolkit that leaves the hard parts — token replay, session fixation, account
+enumeration, lockout versus denial of service — to the application.</p>
+<p>This port is for the application that wants the Devise shape: a complete,
+boring, local surface with named seams. It is not trying to be the fastest, the
+smallest or the most extensible. It is trying to make the secure path the
+default path, and to write down the edges.</p>
+<h2 id="what-it-refuses-to-do">What it refuses to do</h2>
+<p>No WebAuthn or passkeys. No TOTP. No administrator UI. No account editing. No
+provider table beyond Google. No built-in SMTP client. No background queue. No
+&quot;remember me on ten devices&quot; — issuing a new remember token retires the old
+one, matching Devise.</p>
+<p>Those are not omissions by accident. Each one is a product decision, an
+application policy or a larger surface than an auth core should own. The
+<code>Store</code>, <code>Mailer</code> and <code>GoogleExchanger</code> seams are where an application adds
+them.</p>
+<h2 id="try-it">Try it</h2>
+<pre><code class="language-bash">go get github.com/Bindles/iron/go/auth@v0.1.0
+</code></pre>
+<p>The <a href="/docs/go-tutorial">tutorial</a> builds a working <code>net/http</code> app in 15 minutes. The
+<a href="/docs/go">manual</a> lists every route, field and rule. The
+<a href="/docs/go-porting">creation record</a> maps each Go file back to the Rust module it came
+from.</p>
+<p>Devise made Rails applications feel finished sooner. The wager here is that the
+same shape, moved into a language with explicit interfaces and a real type
+system, can make Go applications feel finished sooner too — without a framework
+holding the keys.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/go-porting"><span>Previous</span>Go creation</a>
+<a class="doc-pager-next" href="/docs/license"><span>Next</span>License →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

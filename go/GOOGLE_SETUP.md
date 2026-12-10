@@ -10,7 +10,7 @@ signed in, or tell the human exactly what to click.
 ## Brief for the agent
 
 > You are helping a developer enable optional Google sign-in for the Go
-> `iron.dev/iron/auth` package. Do not ask for or print the client secret.
+> `github.com/Bindles/iron/go/auth` package. Do not ask for or print the client secret.
 > Work with the human in a browser on `console.cloud.google.com`. Create or
 > reuse a project, configure an External OAuth consent screen in Testing mode,
 > add the developer as a test user, create a **Web application** OAuth client,

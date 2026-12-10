@@ -75,6 +75,26 @@
             <span>Demo</span>
             <small>The blog</small>
           </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
           <a href="/docs/license">
             <span>License</span>
             <small>MIT</small>
@@ -2002,11 +2022,22 @@ of losing the action in a string; <code>?</code> converts it to <code>Error::for
 controllers keep their normal error rendering.</p>
 <hr>
 <h2 id="go-port">Go port</h2>
-<p>The same Devise-shaped auth surface is available for Go&#39;s <code>net/http</code> under
-<a href="go/README.md"><code>go/</code></a>: Argon2id, server-side sessions, CSRF, recovery,
-confirmation, lockout, throttling, remember-me and magic links, with optional
-Google one-click auth disabled by default. It is a <code>Store</code>/<code>Mailer</code> seam rather
-than a port of iron&#39;s ORM, so it drops into a normal <code>http.Handler</code> stack.</p>
+<p>The same Devise-shaped auth surface ships for Go&#39;s <code>net/http</code> as its own module,
+<a href="/docs/go"><code>github.com/Bindles/iron/go</code></a>. One command adds it to another
+project:</p>
+<pre><code class="language-bash">go get github.com/Bindles/iron/go/auth@v0.1.0
+</code></pre>
+<p>It has Argon2id passwords, server-side sessions, CSRF, recovery, confirmation,
+lockout, throttling, remember-me and magic links; Google one-click is optional
+and off by default. A <code>Store</code>/<code>Mailer</code> seam replaces the ORM, so it drops into a
+normal <code>http.Handler</code> stack. The module has 30 tests and no framework
+dependency.</p>
+<ul>
+<li><a href="/docs/go-tutorial">Tutorial</a> — a working app in 15 minutes.</li>
+<li><a href="/docs/go-guides">Guides</a> — SQL store, mailer, proxies, sessions and testing.</li>
+<li><a href="/docs/go-porting">How it was made</a> — the mapping from the Rust implementation.</li>
+<li><a href="/docs/go-blog">Blog</a> — why the port exists.</li>
+</ul>
 <pre><code class="language-bash">cd go
 go test ./...
 </code></pre>

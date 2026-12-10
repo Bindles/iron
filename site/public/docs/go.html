@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iron auth for Go — iron</title>
+  <meta name="description" content="The Devise-shaped Go auth port: registration, Argon2id, server-side sessions, CSRF, recovery, confirmation, lockout, remember-me, magic links and optional Google one-click.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/go">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="iron auth for Go — iron">
+  <meta property="og:description" content="The Devise-shaped Go auth port: registration, Argon2id, server-side sessions, CSRF, recovery, confirmation, lockout, remember-me, magic links and optional Google one-click.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/go">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go" aria-current="page" class="is-active">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#install-it">Install it</a></li>
+              <li><a href="#quick-start">Quick start</a></li>
+              <li><a href="#share-the-session">Share the session</a></li>
+              <li><a href="#what-the-handler-does">What the handler does</a></li>
+              <li><a href="#service-api">Service API</a></li>
+              <li><a href="#routes">Routes</a></li>
+              <li><a href="#configuration">Configuration</a></li>
+              <li><a href="#store-and-mailer-seams">Store and Mailer seams</a></li>
+              <li><a href="#sessions-and-csrf">Sessions and CSRF</a></li>
+              <li><a href="#optional-one-click-google-auth">Optional one-click Google auth</a></li>
+              <li><a href="#security-model">Security model</a></li>
+              <li><a href="#tests">Tests</a></li>
+              <li><a href="#documentation">Documentation</a></li>
+              <li><a href="#not-implemented">Not implemented</a></li>
+              <li><a href="#license">License</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Go port · v0.1.0</p>
+<h1 id="iron-auth-for-go">iron auth for Go</h1>
+<p><strong>A Devise-shaped authentication layer for <code>net/http</code>.</strong></p>
+<p>Registration, Argon2id passwords, server-side sessions, CSRF, password
+recovery, confirmation, lockout, throttling, remember-me, tracking and magic
+links. Optional Google one-click auth is off by default. The package depends on
+<code>net/http</code>, the standard library and <code>golang.org/x/crypto/argon2</code>; it does not
+import a web framework, an ORM or a template engine.</p>
+<ul>
+<li><strong>Version:</strong> v0.1.0</li>
+<li><strong>Go:</strong> 1.23 or newer</li>
+<li><strong>Tests:</strong> 30, all passing (<code>go test ./...</code>); <code>go test -race ./...</code> passes</li>
+<li><strong>License:</strong> MIT</li>
+</ul>
+<h2 id="install-it">Install it</h2>
+<p>In another Go project:</p>
+<pre><code class="language-bash">go get github.com/Bindles/iron/go/auth@v0.1.0
+</code></pre>
+<p>The repository is public and the module lives in the <code>go/</code> directory. The
+module path is <code>github.com/Bindles/iron/go</code>; the package is
+<code>github.com/Bindles/iron/go/auth</code>. The tag is <code>go/v0.1.0</code> (Go&#39;s convention for
+a module in a subdirectory).</p>
+<p>To work from a checkout of this repository instead:</p>
+<pre><code class="language-bash">cd go
+go test ./...
+</code></pre>
+<p>Use a <code>replace</code> when the other project should track the checkout:</p>
+<pre><code class="language-bash">go mod edit -replace github.com/Bindles/iron/go=../iron/go
+</code></pre>
+<h2 id="quick-start">Quick start</h2>
+<pre><code class="language-go">package main
+
+import (
+	&quot;log&quot;
+	&quot;net/http&quot;
+
+	&quot;github.com/Bindles/iron/go/auth&quot;
+)
+
+func main() {
+	cfg := auth.DefaultConfig()
+	cfg.AppName = &quot;notes&quot;
+	cfg.BaseURL = &quot;http://localhost:3000&quot; // the public origin in production
+	cfg.Mailer = auth.NewMemoryMailer()   // replace with a real delivery adapter
+
+	a, err := auth.New(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle(&quot;/auth&quot;, a.Handler())  // the handler owns PathPrefix
+	mux.Handle(&quot;/auth/&quot;, a.Handler())
+	mux.Handle(&quot;/&quot;, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess := a.Sessions().Load(r)
+		user, err := a.CurrentUser(r.Context(), sess)
+		if err != nil {
+			http.Error(w, &quot;authentication is unavailable&quot;, http.StatusServiceUnavailable)
+			return
+		}
+		a.Sessions().Commit(sess, w)
+		if user == nil {
+			http.Redirect(w, r, &quot;/auth/login&quot;, http.StatusSeeOther)
+			return
+		}
+		w.Header().Set(&quot;Content-Type&quot;, &quot;text/plain; charset=utf-8&quot;)
+		w.Write([]byte(&quot;Hello, &quot; + user.Email + &quot;\n&quot;))
+	}))
+
+	log.Fatal(http.ListenAndServe(&quot;:3000&quot;, mux))
+}
+</code></pre>
+<p>Open <a href="http://localhost:3000/auth/login" target="_blank" rel="noreferrer">http://localhost:3000/auth/login</a>. Create an account; the handler signs
+it in unless <code>Confirmable</code> is on. The rest of the application shares the same
+session store.</p>
+<p>The handler writes an <code>HttpOnly</code>, <code>SameSite=Lax</code> session cookie. The default
+store keeps sessions in memory, which is correct for one process and tests; a
+restart signs everyone out.</p>
+<h2 id="share-the-session">Share the session</h2>
+<pre><code class="language-go">sess := a.Sessions().Load(r)
+user, err := a.CurrentUser(r.Context(), sess)
+// ... render, authorize ...
+a.Sessions().Commit(sess, w)
+</code></pre>
+<p><code>Session</code> is explicit so one request can carry application state and auth state
+through one cookie. <code>Load</code> creates an empty session when the cookie is absent
+or expired; <code>Commit</code> saves the values and writes the cookie when the session is
+new. Values are strings. The auth keys are private to the package; use your own
+prefix for application keys.</p>
+<p>Load and commit the session before writing the response body: <code>http.SetCookie</code>
+cannot add a header after <code>WriteHeader</code> has run. A loaded session that already
+has a cookie usually needs no new <code>Set-Cookie</code>, but committing before the first
+write keeps the rule simple.</p>
+<h2 id="what-the-handler-does">What the handler does</h2>
+<p><code>Handler()</code> returns a <code>*http.ServeMux</code> with every route under <code>Config.PathPrefix</code>
+(default <code>/auth</code>). It serves self-contained HTML and the same routes as JSON
+when the client sends <code>Accept: application/json</code>, or sends a JSON body with
+<code>Content-Type: application/json</code>.</p>
+<p>The handler:</p>
+<ul>
+<li>loads the session and the current user on every request;</li>
+<li>resumes a remembered browser from its hashed remember token;</li>
+<li>verifies CSRF on every state-changing route;</li>
+<li>commits the session and remember cookie after the action;</li>
+<li>sets <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>,
+<code>X-Frame-Options: DENY</code> and a restrictive CSP.</li>
+</ul>
+<p>Request bodies are capped at 64 KiB. The HTML pages use no JavaScript and no
+external assets.</p>
+<h2 id="service-api">Service API</h2>
+<p>The HTTP layer is a thin adapter over these methods. <code>ctx</code> is a
+<code>context.Context</code>; <code>sess</code> is <code>*Session</code> from <code>a.Sessions().Load(r)</code>.</p>
+<pre><code class="language-go">a.Register(ctx, email, password, confirmation) (PublicUser, error)
+a.SignIn(ctx, email, password, remember, ip, sess) (*SignIn, error)
+a.CurrentUser(ctx, sess) (*PublicUser, error)
+a.Resume(ctx, rememberToken, sess) (*PublicUser, error)
+a.SignOut(ctx, user, sess) error
+a.RequestPasswordReset(ctx, email) error
+a.ResetPassword(ctx, token, password, confirmation, sess) (PublicUser, error)
+a.Confirm(ctx, token) (PublicUser, error)
+a.ResendConfirmation(ctx, email) error
+a.RequestUnlock(ctx, email) error
+a.Unlock(ctx, token) (PublicUser, error)
+a.RequestMagicLink(ctx, email) error
+a.MagicSignIn(ctx, token, sess) (*SignIn, error)
+a.GoogleStart(sess) (string, error)          // only when Google is configured
+a.GoogleCallback(ctx, code, state, ip, sess) (*SignIn, error)
+</code></pre>
+<p><code>SignIn</code> returns the user and, when <code>remember</code> is true, a raw remember token
+exactly once. Only its SHA-256 digest is stored. <code>SignOut</code> destroys the session
+and revokes every remember token for the account. <code>RevokeRemember</code> disposes of
+one token without ending the session.</p>
+<p>Errors are <code>*auth.Error</code> values with an HTTP <code>Status</code>, a user-facing <code>Message</code>
+and optional field errors:</p>
+<pre><code class="language-go">var authErr *auth.Error
+if errors.As(err, &amp;authErr) {
+	// authErr.Status, authErr.Message, authErr.Fields
+}
+</code></pre>
+<h2 id="routes">Routes</h2>
+<p>Routes live under <code>Config.PathPrefix</code> (default <code>/auth</code>). Send
+<code>Accept: application/json</code>, or a JSON body with <code>Content-Type: application/json</code>, for JSON.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Methods</th>
+<th>Path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GET</code></td>
+<td><code>/auth</code></td>
+<td>Redirect to sign-in or home</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/login</code></td>
+<td>Sign-in page and action</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/register</code></td>
+<td>Registration page and action</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/logout</code></td>
+<td>Revoke the session and remember token</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/password/forgot</code></td>
+<td>Request a reset link</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/password/reset</code></td>
+<td>Reset page and action</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/confirmation</code></td>
+<td>Confirm with <code>?token=</code>, resend without</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/unlock</code></td>
+<td>Unlock with <code>?token=</code>, request without</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/auth/magic</code></td>
+<td>Magic-link page, request and sign-in</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/session</code></td>
+<td>Current user and CSRF token</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/oauth/google/start</code></td>
+<td>Optional Google consent redirect</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/oauth/google/callback</code></td>
+<td>Optional Google callback</td>
+</tr>
+</tbody></table></div>
+<p>The two OAuth routes are registered <strong>only</strong> when <code>Config.Google</code> is non-nil.
+Unknown paths under the prefix get the handler&#39;s 404 page.</p>
+<p>JSON session response:</p>
+<pre><code class="language-json">{&quot;user&quot;:{&quot;id&quot;:1,&quot;email&quot;:&quot;ada@example.com&quot;,&quot;confirmed&quot;:true,&quot;locked&quot;:false},&quot;csrf_token&quot;:&quot;…&quot;}
+</code></pre>
+<p>Errors use <code>{&quot;error&quot;:{&quot;message&quot;:&quot;…&quot;,&quot;fields&quot;:{&quot;email&quot;:&quot;…&quot;}}}</code>. Mutations require
+<code>authenticity_token</code> in the form or <code>X-CSRF-Token</code> in the header. A JSON client
+should call <code>GET /auth/session</code> first to get the cookie and the token.</p>
+<h2 id="configuration">Configuration</h2>
+<p><code>DefaultConfig()</code> is the simple, safe profile. <code>New</code> validates it and fills
+empty fields.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>AppName</code></td>
+<td><code>&quot;iron&quot;</code></td>
+<td>Name in pages and mail</td>
+</tr>
+<tr>
+<td><code>BaseURL</code></td>
+<td><code>http://localhost:3000</code></td>
+<td>Absolute origin for mail links; set the public origin in production</td>
+</tr>
+<tr>
+<td><code>PathPrefix</code></td>
+<td><code>/auth</code></td>
+<td>Mount point; must start with <code>/</code> and must not end with <code>/</code></td>
+</tr>
+<tr>
+<td><code>Confirmable</code></td>
+<td><code>false</code></td>
+<td>Require email confirmation before sign-in</td>
+</tr>
+<tr>
+<td><code>AllowUnconfirmedAccessFor</code></td>
+<td><code>0</code></td>
+<td>Grace period for an unconfirmed account</td>
+</tr>
+<tr>
+<td><code>ResetWithin</code></td>
+<td>15 minutes</td>
+<td>Reset-link lifetime</td>
+</tr>
+<tr>
+<td><code>ConfirmationWithin</code></td>
+<td>3 days</td>
+<td>Confirmation-link lifetime</td>
+</tr>
+<tr>
+<td><code>UnlockIn</code></td>
+<td>1 hour</td>
+<td>Unlock-link lifetime and lockout duration</td>
+</tr>
+<tr>
+<td><code>MagicWithin</code></td>
+<td>15 minutes</td>
+<td>Magic-link lifetime</td>
+</tr>
+<tr>
+<td><code>RememberFor</code></td>
+<td>30 days</td>
+<td>Remember-cookie lifetime</td>
+</tr>
+<tr>
+<td><code>Timeout</code></td>
+<td>30 minutes</td>
+<td>Absolute server-side session lifetime</td>
+</tr>
+<tr>
+<td><code>MaxAttempts</code></td>
+<td>5</td>
+<td>Bad passwords before lockout</td>
+</tr>
+<tr>
+<td><code>MinPasswordLength</code></td>
+<td>12</td>
+<td>Minimum, in Unicode code points</td>
+</tr>
+<tr>
+<td><code>MaxPasswordLength</code></td>
+<td>128</td>
+<td>Maximum, in Unicode code points</td>
+</tr>
+<tr>
+<td><code>SecureCookies</code></td>
+<td><code>false</code></td>
+<td><code>Secure</code> on the session and remember cookies</td>
+</tr>
+<tr>
+<td><code>ProtectFromForgery</code></td>
+<td><code>true</code></td>
+<td>Verify the session authenticity token</td>
+</tr>
+<tr>
+<td><code>SignInAfterReset</code></td>
+<td><code>false</code></td>
+<td>Start a session after a reset</td>
+</tr>
+<tr>
+<td><code>AfterSignInPath</code></td>
+<td><code>/</code></td>
+<td>HTML redirect after sign-in</td>
+</tr>
+<tr>
+<td><code>AfterSignOutPath</code></td>
+<td>derived</td>
+<td>HTML redirect after sign-out; defaults to <code>&lt;PathPrefix&gt;/login</code></td>
+</tr>
+<tr>
+<td><code>ThrottleAttempts</code></td>
+<td>10</td>
+<td>Attempts allowed per key in the window</td>
+</tr>
+<tr>
+<td><code>ThrottleWindow</code></td>
+<td>5 minutes</td>
+<td>Per-email cool-down window</td>
+</tr>
+<tr>
+<td><code>Google</code></td>
+<td><code>nil</code></td>
+<td>Optional Google OAuth client</td>
+</tr>
+<tr>
+<td><code>Store</code></td>
+<td><code>NewMemoryStore()</code></td>
+<td>Persistence seam</td>
+</tr>
+<tr>
+<td><code>Mailer</code></td>
+<td>no-op</td>
+<td>Delivery seam</td>
+</tr>
+<tr>
+<td><code>Sessions</code></td>
+<td><code>NewSessionStore(&quot;_iron_session&quot;, Timeout)</code></td>
+<td>Shared session store</td>
+</tr>
+<tr>
+<td><code>Now</code></td>
+<td><code>time.Now</code></td>
+<td>Injectable clock for tests</td>
+</tr>
+</tbody></table></div>
+<p>Several fields need a sentence:</p>
+<ul>
+<li><strong><code>BaseURL</code></strong> must be the public origin in production. The default points at
+localhost, so reset, confirmation, unlock and magic links would otherwise
+send users to their own machine.</li>
+<li><strong><code>Sessions.MaxAge</code></strong> belongs to the store you pass in. <code>New</code> does not
+overwrite it. A zero value makes the browser cookie a session cookie and
+disables expiry of the server-side entry. Auth state still times out after
+<code>Timeout</code> in <code>CurrentUser</code>, but application values stored in a zero-age
+session live until the process exits. Use a positive age for a bounded
+store.</li>
+<li><strong><code>SecureCookies</code></strong> marks both the shared session cookie and the separate
+remember cookie <code>Secure</code> when true. It never clears an existing <code>Secure</code>.</li>
+<li><strong><code>AfterSignOutPath</code></strong> is derived from <code>PathPrefix</code> when it is empty. Set it
+explicitly to send users somewhere else.</li>
+</ul>
+<h2 id="store-and-mailer-seams">Store and Mailer seams</h2>
+<pre><code class="language-go">type Store interface {
+	CreateUser(context.Context, *User) error
+	UpdateUser(context.Context, *User) error
+	UpdateUserFields(context.Context, int64, map[string]any) error
+	UserByID(context.Context, int64) (*User, error)
+	UserByEmail(context.Context, string) (*User, error)
+	UserByOAuthSubject(context.Context, string, string) (*User, error)
+	CreateToken(context.Context, *Token) error
+	Token(context.Context, string, string) (*Token, error)
+	ConsumeToken(context.Context, string, string) (*Token, error)
+	DeleteToken(context.Context, string) error
+	DeleteTokens(context.Context, int64, string) error
+}
+</code></pre>
+<p>The contract matters as much as the method names:</p>
+<ul>
+<li><code>UpdateUserFields</code> must update only the named columns and apply the same
+unique-email and unique-subject checks as <code>UpdateUser</code>. Auth uses it so a
+concurrent reset or sign-in counter is not overwritten by a whole-row save.
+Field names are the snake_case user columns: <code>email</code>, <code>password_hash</code>,
+<code>failed_attempts</code>, <code>locked_at</code>, <code>session_version</code>, <code>confirmed_at</code>,
+<code>sign_in_count</code>, <code>current_sign_in_at</code>, <code>current_sign_in_ip</code>,
+<code>last_sign_in_at</code>, <code>last_sign_in_ip</code>, <code>oauth_provider</code>, <code>oauth_subject</code>.</li>
+<li><code>ConsumeToken</code> must atomically look up and delete, so a reset link cannot be
+replayed by two concurrent requests. Return <code>ErrNotFound</code> for an unknown
+digest or a digest issued for another purpose.</li>
+<li><code>UserByOAuthSubject</code> finds a linked provider identity by its stable subject,
+not the address the provider currently reports.</li>
+<li><code>CreateUser</code> and <code>UpdateUser</code> must reject a duplicate normalized email and a
+duplicate provider subject with <code>ErrConflict</code>.</li>
+<li>Store times in UTC. Normalize email with <code>auth.NormalizeEmail</code> before a
+lookup or a write; the service already does this for its own calls.</li>
+</ul>
+<p><code>MemoryStore</code> is included for tests and prototypes and enforces the same rules.
+<code>GUIDES.md</code> has a PostgreSQL schema and the concurrency checklist.</p>
+<p><code>Mailer</code> has one method, <code>Deliver(context.Context, Email) error</code>.
+<code>MemoryMailer</code> records messages for tests; production applications plug in
+their own provider. A delivery failure is not an account-existence signal: the
+service deliberately discards the error and answers the same way. A production
+mailer should log or record its own failures; it cannot rely on the auth
+service to surface them.</p>
+<h2 id="sessions-and-csrf">Sessions and CSRF</h2>
+<ul>
+<li>Sessions are opaque, server-side and keyed by a random 128-bit id.</li>
+<li>The id and CSRF token rotate on sign-in, reset and explicit regeneration.
+The old store entry is retired on commit, so a fixed pre-login cookie never
+becomes authenticated.</li>
+<li>A password reset increments <code>session_version</code>; every older session then
+fails <code>CurrentUser</code>.</li>
+<li>The session store is in memory. Every process has its own sessions, so a
+multi-process deployment needs sticky sessions or a shared session
+implementation, which this package does not ship.</li>
+<li>Two concurrent requests that load the same session both save their own copy;
+the last commit wins. Keep per-request session writes independent, or use an
+application-level lock when two writes must be ordered.</li>
+</ul>
+<h2 id="optional-one-click-google-auth">Optional one-click Google auth</h2>
+<p>Google auth costs nothing beyond a Google account. OAuth consent and web client
+creation are free; the API calls used here are Google&#39;s OpenID userinfo and
+token endpoints, not a paid API.</p>
+<ol>
+<li>Create a Google Cloud project and configure the OAuth consent screen
+(External, Testing is fine for development; add yourself as a test user).</li>
+<li>Create an OAuth client of type <strong>Web application</strong>.</li>
+<li>Add <code>http://localhost:3000/auth/oauth/google/callback</code> and your production
+<code>https://your-app.example/auth/oauth/google/callback</code> as authorized redirect
+URIs.</li>
+<li>Set the credentials in the environment and enable the provider:</li>
+</ol>
+<pre><code class="language-go">cfg.Google = &amp;auth.GoogleConfig{
+	ClientID:     os.Getenv(&quot;GOOGLE_CLIENT_ID&quot;),
+	ClientSecret: os.Getenv(&quot;GOOGLE_CLIENT_SECRET&quot;),
+	// RedirectURL can be omitted; it defaults to BaseURL + PathPrefix +
+	// &quot;/oauth/google/callback&quot;.
+}
+</code></pre>
+<p>The login page then shows <strong>Continue with Google</strong>. The flow uses OAuth 2.0
+authorization code + PKCE S256, keeps state and the verifier in the server-side
+session, verifies <code>email_verified</code>, and stores the Google subject as the stable
+identity. It does not adopt an existing password account from a matching
+address: an anonymous callback whose verified email already belongs to a local
+account is refused (409) and the user is told to sign in with the password, or
+reset it if unknown, and connect Google from that account. A signed-in user may
+connect Google only when the Google address matches the current account. A new
+address creates a confirmed account. If Google changes the address of a linked
+account, the local email moves to the new address when it is unused and reset,
+confirmation, unlock and magic links for the old address are revoked; a
+collision with another account is refused. Google&#39;s verified email satisfies
+confirmation; a locked account never receives a session. If Google returns
+<code>email_verified: false</code>, sign-in is refused.</p>
+<p>To connect Google explicitly, a signed-in user opens
+<code>{PathPrefix}/oauth/google/start</code>; the account page shows <strong>Connect Google</strong>
+when the provider is configured and the account is not linked, and shows when
+it is connected. A refused anonymous callback&#39;s error page links to password
+reset, because a victim of email pre-registration may not know the password.</p>
+<p>See <code>GOOGLE_SETUP.md</code> for a copy-paste brief for a free coding agent to walk a
+human through the console and verify the callback.</p>
+<h2 id="security-model">Security model</h2>
+<ul>
+<li>Argon2id (19 MiB, 2 iterations), random salt, 12-character minimum.</li>
+<li>Opaque server-side sessions; id and CSRF token rotate on sign-in and reset.
+Regeneration retires the old store entry.</li>
+<li>CSRF on every state-changing route, in the form body or <code>X-CSRF-Token</code>.
+Comparison is constant-time.</li>
+<li>One-time tokens are random, expiring, single-use and stored as SHA-256
+digests. Remember tokens are hashed, reusable until expiry, and revoked by
+sign-out, password reset and lockout. Issuing a new remember token revokes
+the account&#39;s previous one, so only the most recent device stays remembered.</li>
+<li>Generic credential errors, dummy-hash verification for unknown emails, and
+generic reset/confirmation/unlock/magic responses. Google&#39;s stable subject is
+the identity; an anonymous Google callback never adopts a password account
+from a matching email. Explicit linking requires a signed-in account and a
+matching address; an unknown subject still creates a new account.</li>
+<li>Per-email throttling and account lockout. Lockout increments the session
+version and revokes remember tokens, so existing sessions stop working.
+The throttle map is capped at 4,096 keys and fails closed.</li>
+<li>HTML responses set <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>,
+<code>X-Frame-Options: DENY</code> and a restrictive CSP.</li>
+<li>IP tracking uses <code>X-Forwarded-For</code>, <code>X-Real-IP</code> or the socket peer. Only trust
+forwarding headers behind a proxy that overwrites them.</li>
+<li>The password hash, OAuth subject and session version are not in the JSON
+user view.</li>
+</ul>
+<h2 id="tests">Tests</h2>
+<pre><code class="language-bash">cd go
+go test ./...
+go test -race ./...
+go vet ./...
+</code></pre>
+<p>The 30 tests cover registration, duplicate emails, sign-in tracking, credential
+enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
+session revocation, confirmation, remember-me, magic links, throttling,
+timeouts, the memory store, the HTTP surface, session regeneration and the
+Google link rules. They use <code>httptest</code> and a cookie jar, not mocks of the HTTP
+layer.</p>
+<h2 id="documentation">Documentation</h2>
+<ul>
+<li><a href="/docs/go-tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>
+<li><a href="/docs/go-guides"><code>GUIDES.md</code></a> — production store, mailer, proxy, API and testing
+guides.</li>
+<li><a href="/docs/go-porting"><code>PORTING.md</code></a> — how the Go port was made and what it keeps from
+the Rust implementation.</li>
+<li><a href="/docs/go-blog"><code>BLOG.md</code></a> — a blog post on why the port exists and what it costs.</li>
+</ul>
+<h2 id="not-implemented">Not implemented</h2>
+<p>WebAuthn/passkeys, TOTP, an administrator UI, account/email editing, a provider
+table beyond Google, durable SQL or session adapters, background mail queues and
+a built-in mail transport. The interfaces and <code>Config</code> are the seams for those.
+The HTML pages are deliberately plain; they are a working surface, not a design
+system.</p>
+<h2 id="license">License</h2>
+<p>MIT. See the repository&#39;s <a href="/docs/license"><code>LICENSE</code></a>.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/blog"><span>Previous</span>Demo</a>
+<a class="doc-pager-next" href="/docs/go-tutorial"><span>Next</span>Go tutorial →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

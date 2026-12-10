@@ -1,4 +1,4 @@
-module iron.dev/iron
+module github.com/Bindles/iron/go
 
 go 1.23
 

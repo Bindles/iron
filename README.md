@@ -1921,11 +1921,24 @@ controllers keep their normal error rendering.
 
 ## Go port
 
-The same Devise-shaped auth surface is available for Go's `net/http` under
-[`go/`](go/README.md): Argon2id, server-side sessions, CSRF, recovery,
-confirmation, lockout, throttling, remember-me and magic links, with optional
-Google one-click auth disabled by default. It is a `Store`/`Mailer` seam rather
-than a port of iron's ORM, so it drops into a normal `http.Handler` stack.
+The same Devise-shaped auth surface ships for Go's `net/http` as its own module,
+[`github.com/Bindles/iron/go`](go/README.md). One command adds it to another
+project:
+
+```bash
+go get github.com/Bindles/iron/go/auth@v0.1.0
+```
+
+It has Argon2id passwords, server-side sessions, CSRF, recovery, confirmation,
+lockout, throttling, remember-me and magic links; Google one-click is optional
+and off by default. A `Store`/`Mailer` seam replaces the ORM, so it drops into a
+normal `http.Handler` stack. The module has 30 tests and no framework
+dependency.
+
+- [Tutorial](go/TUTORIAL.md) — a working app in 15 minutes.
+- [Guides](go/GUIDES.md) — SQL store, mailer, proxies, sessions and testing.
+- [How it was made](go/PORTING.md) — the mapping from the Rust implementation.
+- [Blog](go/BLOG.md) — why the port exists.
 
 ```bash
 cd go

@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the Go port was made — iron</title>
+  <meta name="description" content="The creation record for the Go auth port: the Rust modules it came from, the mapping, the invariants kept, the deliberate differences and the test strategy.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-porting">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="How the Go port was made — iron">
+  <meta property="og:description" content="The creation record for the Go auth port: the Rust modules it came from, the mapping, the invariants kept, the deliberate differences and the test strategy.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-porting">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting" aria-current="page" class="is-active">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#where-it-came-from">Where it came from</a></li>
+              <li><a href="#the-mapping">The mapping</a></li>
+              <li><a href="#what-was-kept">What was kept</a></li>
+              <li><a href="#what-changed-on-purpose">What changed on purpose</a></li>
+              <li><a href="#the-test-port">The test port</a></li>
+              <li><a href="#what-the-port-does-not-do">What the port does not do</a></li>
+              <li><a href="#how-to-extend-it">How to extend it</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Go creation record</p>
+<h1 id="how-the-go-port-was-made">How the Go port was made</h1>
+<p>This is the creation record for <code>go/auth</code>. It explains where the code came
+from, how the Rust implementation was mapped to Go, what was kept on purpose
+and what was left behind.</p>
+<p>The port is not a line-by-line translation. Rust and Go solve different parts
+of the problem in different ways: Rust has traits, async and a typed ORM; Go has
+interfaces, <code>context</code> and <code>net/http</code>. The goal was to keep the <strong>auth
+behaviour</strong> and let each language hold it in its own shape.</p>
+<h2 id="where-it-came-from">Where it came from</h2>
+<p>The source of truth is the Rust auth module in
+<a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>crates/iron/src/auth/</code></a>:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rust module</th>
+<th>What it owns</th>
+<th>Go file</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>config.rs</code></td>
+<td>policy, defaults, Google client</td>
+<td><code>types.go</code> (<code>Config</code>, <code>GoogleConfig</code>)</td>
+</tr>
+<tr>
+<td><code>error.rs</code></td>
+<td>user-facing failures</td>
+<td><code>types.go</code> (<code>Error</code>)</td>
+</tr>
+<tr>
+<td><code>user.rs</code></td>
+<td>account row and public view</td>
+<td><code>types.go</code> (<code>User</code>, <code>PublicUser</code>)</td>
+</tr>
+<tr>
+<td><code>token.rs</code></td>
+<td>purpose-scoped token values</td>
+<td><code>types.go</code>, <code>auth.go</code></td>
+</tr>
+<tr>
+<td><code>mailer.rs</code></td>
+<td>delivery seam and memory mailer</td>
+<td><code>types.go</code> (<code>Mailer</code>, <code>MemoryMailer</code>)</td>
+</tr>
+<tr>
+<td><code>service.rs</code></td>
+<td>register, sign in, reset, confirm, lockout, magic links</td>
+<td><code>auth.go</code></td>
+</tr>
+<tr>
+<td><code>http.rs</code></td>
+<td>routes, CSRF, JSON/HTML replies, cookies</td>
+<td><code>http.go</code></td>
+</tr>
+<tr>
+<td><code>page.rs</code></td>
+<td>self-contained HTML pages</td>
+<td><code>http.go</code></td>
+</tr>
+<tr>
+<td><code>oauth.rs</code></td>
+<td>Google authorization code + PKCE</td>
+<td><code>oauth.go</code></td>
+</tr>
+<tr>
+<td><code>migration.rs</code></td>
+<td>the <code>auth_tokens</code> table</td>
+<td>not ported; see <a href="/docs/go-guides">GUIDES.md</a></td>
+</tr>
+<tr>
+<td><code>tests.rs</code></td>
+<td>36 Rust tests</td>
+<td><code>auth_test.go</code> (30 Go tests)</td>
+</tr>
+</tbody></table></div>
+<p>The Go port lives in its own Go module, <code>github.com/Bindles/iron/go</code>, so an
+application can fetch the package without a Rust toolchain or the rest of the
+iron framework. It was landed with the framework snapshot commit that added
+the <code>go/</code> directory; this document is the design record, not a day-by-day
+diary.</p>
+<h2 id="the-mapping">The mapping</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rust</th>
+<th>Go</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>AuthConfig</code> struct</td>
+<td><code>Config</code> struct</td>
+</tr>
+<tr>
+<td><code>Auth::new(db, sessions, config)</code></td>
+<td><code>auth.New(config)</code></td>
+</tr>
+<tr>
+<td><code>Arc&lt;dyn Mailer&gt;</code></td>
+<td><code>Mailer</code> interface</td>
+</tr>
+<tr>
+<td><code>Adapter</code>/ORM user table</td>
+<td><code>Store</code> interface</td>
+</tr>
+<tr>
+<td><code>SessionStore</code></td>
+<td><code>SessionStore</code></td>
+</tr>
+<tr>
+<td><code>Session</code> + <code>authenticity_token</code></td>
+<td><code>Session</code> + <code>CSRF()</code></td>
+</tr>
+<tr>
+<td><code>async fn</code> + <code>.await</code></td>
+<td>synchronous methods + <code>context.Context</code></td>
+</tr>
+<tr>
+<td><code>Result&lt;T, AuthError&gt;</code></td>
+<td><code>(T, error)</code> with <code>*auth.Error</code></td>
+</tr>
+<tr>
+<td><code>serde</code> JSON errors</td>
+<td><code>map[string]any</code> / <code>jsonReply</code></td>
+</tr>
+<tr>
+<td>ERB-like pages</td>
+<td>Go string templates in <code>http.go</code></td>
+</tr>
+<tr>
+<td><code>println!</code>/tracing</td>
+<td>caller&#39;s logger; no package logging</td>
+</tr>
+</tbody></table></div>
+<p>The service methods keep the same names in spirit: <code>Register</code>, <code>SignIn</code>,
+<code>CurrentUser</code>, <code>Resume</code>, <code>SignOut</code>, <code>RequestPasswordReset</code>, <code>ResetPassword</code>,
+<code>Confirm</code>, <code>ResendConfirmation</code>, <code>RequestUnlock</code>, <code>Unlock</code>,
+<code>RequestMagicLink</code>, <code>MagicSignIn</code>, <code>GoogleStart</code>, <code>GoogleCallback</code>.</p>
+<h2 id="what-was-kept">What was kept</h2>
+<p>These invariants are the reason the port exists. They are enforced in Go and
+covered by tests:</p>
+<ul>
+<li><strong>Argon2id</strong>, 19 MiB, 2 iterations, 32-byte key, random 16-byte salt, encoded
+as a PHC string.</li>
+<li><strong>Dummy hash verification</strong> for an unknown email, so the unknown-email and
+wrong-password paths cost roughly the same.</li>
+<li><strong>Opaque server-side sessions</strong>. The id and CSRF token rotate on sign-in and
+reset; the old store entry is retired.</li>
+<li><strong>Generic credential errors</strong>, generic reset/confirmation/unlock/magic
+answers, and no account-existence signal from mail delivery.</li>
+<li><strong>Hashed one-time tokens</strong>: SHA-256 digests at rest, a purpose on every
+token, single use, expiry checked on consume.</li>
+<li><strong>CSRF</strong> on every state-changing route, in the form or <code>X-CSRF-Token</code>,
+compared in constant time.</li>
+<li><strong>Lockout</strong>: <code>MaxAttempts</code> failures lock the account, increment
+<code>session_version</code>, and revoke remember tokens.</li>
+<li><strong>Trackable</strong>: sign-in count, current/last time and IP.</li>
+<li><strong>Remember-me</strong>: a hashed, expiring, reusable token in a separate cookie;
+signing in without remember retires the presented cookie.</li>
+<li><strong>Google rules</strong>: the provider subject wins over the address; an anonymous
+callback never adopts an existing password account; explicit linking needs a
+signed-in account with a matching address; a changed address rehomes only to
+an unused address and revokes links sent to the old one; a locked account
+never receives a session; <code>email_verified</code> is required.</li>
+<li><strong>Headers</strong>: <code>no-store</code>, <code>no-referrer</code>, <code>X-Frame-Options: DENY</code>, a
+restrictive CSP, <code>HttpOnly</code>, <code>SameSite=Lax</code>.</li>
+</ul>
+<h2 id="what-changed-on-purpose">What changed on purpose</h2>
+<ul>
+<li><strong>No ORM.</strong> The Rust service uses iron&#39;s database handle. The Go port takes a
+<code>Store</code> interface and ships a memory store. A SQL adapter is application
+code; <a href="/docs/go-guides">GUIDES.md</a> has the schema and the concurrency contract.</li>
+<li><strong>No framework.</strong> The HTTP surface is a <code>*http.ServeMux</code>. The pages are
+strings, not a template engine. The package imports only <code>net/http</code>, the
+standard library and <code>golang.org/x/crypto/argon2</code>.</li>
+<li><strong>No build tags.</strong> Google is enabled by setting <code>Config.Google</code>; a nil value
+removes the two OAuth routes. Rust uses an <code>oauth</code> Cargo feature.</li>
+<li><strong>No async runtime.</strong> Methods take <code>context.Context</code> and block. The caller&#39;s
+server owns concurrency.</li>
+<li><strong>No package-level logging.</strong> Delivery errors are returned; the caller
+decides what to log. Auth mail bodies never go through a logger.</li>
+<li><strong>One remember token per account.</strong> Issuing a new one deletes the previous
+one. This matches the Rust port and Devise&#39;s single remembered device
+behaviour, and it is stated in the README.</li>
+<li><strong><code>Timeout</code> cannot be disabled with zero.</strong> <code>New</code> fills zero durations with
+defaults. Rust uses <code>Duration::ZERO</code> to disable the session timeout; the Go
+port always has a timeout. Set a very large value if an application needs
+effectively no timeout, and understand the trade-off.</li>
+<li><strong><code>Sessions.MaxAge</code> stays the caller&#39;s value.</strong> The first Go draft overwrote
+it with <code>Timeout</code>. That silently changed an application&#39;s cookie policy, so
+the final code respects the store the caller passes. <code>SecureCookies</code> still
+upgrades the store&#39;s <code>Secure</code> flag.</li>
+<li><strong><code>AfterSignOutPath</code> derives from <code>PathPrefix</code>.</strong> The first draft hard-coded
+<code>/auth/login</code>, so a custom prefix sent users to the wrong page after sign-out.</li>
+<li><strong>Strict session parsing.</strong> <code>CurrentUser</code> uses <code>strconv.ParseInt</code>, not
+<code>fmt.Sscanf</code>, so <code>12junk</code> is not a user id.</li>
+</ul>
+<h2 id="the-test-port">The test port</h2>
+<p>The Rust suite has 36 tests across the service, HTTP layer, OAuth and the
+migration. The Go suite has 30, organised around the same risks:</p>
+<ul>
+<li>HTTP flows with <code>httptest</code> and a real cookie jar: register, sign in, session,
+logout, CSRF rejection.</li>
+<li>JSON bodies, the Google button, and the absence of Google routes by default.</li>
+<li>Reset single use and expiry, confirmation, lockout, unlock and throttling.</li>
+<li>Stale credential snapshots and session revocation.</li>
+<li>Remember-me resume and the stale-cookie case.</li>
+<li>Every Google linking rule: new account, existing password account, mismatched
+address, another account&#39;s subject, an address change, a first-login race.</li>
+<li>Memory-store uniqueness and field-only updates.</li>
+<li>Session regeneration, throttle-map capacity, validation and the session
+policy.</li>
+</ul>
+<p>The tests use a fake Google exchanger and <code>MemoryMailer</code>; nothing in the unit
+suite needs a network or a database. The package&#39;s <code>go test -race ./...</code> run is
+part of the release check.</p>
+<h2 id="what-the-port-does-not-do">What the port does not do</h2>
+<p>It does not port the ORM, migrations, templates, the Rust <code>Auth</code> middleware for
+iron controllers, or the <code>oauth</code> Cargo feature boundary. It does not add
+WebAuthn, TOTP, an admin UI or a multi-provider table. Those are application
+products or policy, not auth core.</p>
+<h2 id="how-to-extend-it">How to extend it</h2>
+<ul>
+<li><strong>Another database:</strong> implement <code>Store</code>. Follow the four concurrency rules in
+<a href="/docs/go-guides">GUIDES.md</a>.</li>
+<li><strong>Another mail provider:</strong> implement <code>Mailer</code>, or wrap a function with
+<code>MailerFunc</code> from the guides.</li>
+<li><strong>Another OAuth provider:</strong> implement <code>GoogleExchanger</code> for tests, or add a
+provider-specific exchanger and a second callback route. The current service
+is deliberately Google-shaped; a provider table is a larger change.</li>
+<li><strong>A shared session store:</strong> <code>Config.Sessions</code> is a concrete <code>*SessionStore</code>.
+Changing it to an interface is the source change to make first.</li>
+<li><strong>Another page design:</strong> the HTML builders are in <code>http.go</code>; keep the CSRF
+field and the <code>no-store</code> headers.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/go-guides"><span>Previous</span>Go guides</a>
+<a class="doc-pager-next" href="/docs/go-blog"><span>Next</span>Go blog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>
