@@ -1761,18 +1761,19 @@ cargo test -p iron-storage
 
 912 tests, plus 1,100 doc examples: 2,012 passing in the default gate. The tests include:
 
-- **493 unit tests** across params, routing (including shallow nesting,
-  constraints, defaults and wildcards), controllers (around/skip filters,
-  formats and streaming), the ORM (associations and conditions, nested
-  attributes, callbacks, dirty tracking), all five adapters, transactions,
-  eager loading, migrations, the template engine and its helper blocks, the
-  form builder, assets, i18n, sessions, flash, static files (compression,
-  ranges, caps and deadlines), inflections and time formatting;
+- **530 unit tests** across the four library crates that have them: 194 in `iron` (params,
+  routing including shallow nesting, constraints, defaults and wildcards,
+  controllers, formats, sessions, flash, static files, inflections and time),
+  31 in `iron-foundation`, 161 in `iron-orm` (associations, nested attributes,
+  callbacks, dirty tracking, transactions, eager loading, migrations and all
+  five adapters) and 144 in `iron-view` (the template engine, helper blocks,
+  forms, assets and i18n);
 - **8 tests** for the code `#[derive(Model)]` generates
-  (`crates/iron/tests/derive_model.rs`);
-- **10 unit tests** inside the demo app (models, routes, migrations) and **35
-  end-to-end tests** through the real pipeline; the admin suite runs the same
-  form submission on memory, JSON and SQLite;
+  (`crates/iron/tests/derive_model.rs`), plus **5** other integration tests in
+  the framework;
+- **10 unit tests** inside the demo app and **37 end-to-end tests** through the
+  real pipeline (30 blog, 7 admin); the admin suite runs the same form
+  submission on memory, JSON and SQLite;
 - **66 CLI tests**, one of which generates a project with `new` + `generate
   scaffold`, generates its admin, and runs `cargo check` on it, and one that
   generates a typed migration and builds the changed project;
@@ -1783,7 +1784,9 @@ cargo test -p iron-storage
   another process), 26 cable (WebSockets and a file bus crossing an OS-process
   boundary) and 26 storage (signed URLs, direct uploads, and a blob written
   and read across a process boundary);
-- **58 tests** for the prover described below.
+- **58 tests** for the prover described below;
+- **44 tests** in the extracted hotreload crates and small examples: 39
+  hotreload, 3 abi-fingerprint, 1 axum-view and 1 orm-axum.
 
 The 1.0 criteria are tracked by [FALSIFIERS.md](FALSIFIERS.md) (one
 falsifier per promise), [`AUDIT.md`](AUDIT.md) (the review record and the
@@ -2105,8 +2108,8 @@ lifting it would be a different storage engine.
 The plan in [`PORTING.md`](PORTING.md#a-plan-to-a-finished-port) is landed
 through Stage 6, and all seven Stage 7 criteria are met. Criterion 1 is the
 per-item doc examples: 926 public declarations and 110 trait methods across
-the five original library crates, and 1,073 doc tests, 27 `ignore`d with a stated reason;
-the only exceptions are
+the five original library crates, and 1,100 passing doc examples, 36 `ignore`d
+with a stated reason; the only exceptions are
 macro-generated status constants, module re-exports documented in their module
 files, and `#[doc(hidden)]` test helpers. Criterion 2 is the PostgreSQL and
 MySQL adapters' four-way contract tests, which need `IRON_POSTGRES_URL` or
@@ -2114,8 +2117,8 @@ MySQL adapters' four-way contract tests, which need `IRON_POSTGRES_URL` or
 checked by [`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md), the
 benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards. The extracted `hotreload` crates are
-outside this five-crate criterion; their one runnable example and seven
-`ignore`d examples bring the workspace to 1,100 doc examples.
+outside this five-crate criterion; their one runnable example is included in
+the workspace total above.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

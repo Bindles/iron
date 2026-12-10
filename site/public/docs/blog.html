@@ -85,6 +85,7 @@
             <ol>
               <li><a href="#run-it">Run it</a></li>
               <li><a href="#what-it-exercises">What it exercises</a></li>
+              <li><a href="#locales">Locales</a></li>
               <li><a href="#tests">Tests</a></li>
               <li><a href="#layout">Layout</a></li>
               <li><a href="#configuration">Configuration</a></li>
@@ -106,6 +107,11 @@ CSRF → filters → controller → ORM → template → session. Nothing is moc
 </code></pre>
 <p>Open <a href="http://127.0.0.1:3000" target="_blank" rel="noreferrer">http://127.0.0.1:3000</a>. Startup runs the migrations and seeds two
 published posts and a comment; the seed is idempotent.</p>
+<p>The demo also has an admin at <a href="http://127.0.0.1:3000/admin/posts" target="_blank" rel="noreferrer">http://127.0.0.1:3000/admin/posts</a>. It is behind
+a shared password (<code>IRON_ADMIN_PASSWORD</code>, default <code>demo</code>) entered at
+<code>/admin/sign_in</code>. That is a demo gate, not authentication: replace it with the
+application&#39;s own sign-in before deploying, because the <code>iron-admin</code> crate has
+exactly none.</p>
 <p>The default database is the checked-in JSON file,
 <code>examples/blog/db/development.json</code>. Migrate it explicitly, as a deployment
 task would, with:</p>
@@ -121,12 +127,11 @@ IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog migr
 IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog
 </code></pre>
 <p>The integration tests also build the same application on the in-memory
-adapter (<code>build_in_memory</code>) and on SQLite (<code>build_sqlite_in_memory</code>), so the
-demo is exercised on two of the framework&#39;s adapters. The checked-in JSON file
-is what <code>cargo run -p blog</code> uses, but the suite does not build a separate JSON
-variant. PostgreSQL and MySQL are framework adapters with their own contract
-tests; this demo&#39;s <code>Config</code> does not select them, and its README does not
-pretend otherwise.</p>
+adapter (<code>build_in_memory</code>) and on SQLite (<code>build_sqlite_in_memory</code>), and the
+admin suite builds the JSON-file variant in a temporary directory. Those three
+adapters therefore run the whole demo, not only the ORM&#39;s own contract tests.
+PostgreSQL and MySQL are framework adapters with their own contract tests; this
+demo&#39;s <code>Config</code> does not select them, and its README does not pretend otherwise.</p>
 <h2 id="what-it-exercises">What it exercises</h2>
 <ul>
 <li><code>home#index</code> with counts and recent posts.</li>
@@ -141,23 +146,47 @@ end-to-end suite rather than only by a unit test.</li>
 PNG, JPEG, GIF and WebP are accepted; the stored type is served with
 <code>nosniff</code>, and a refused upload re-renders the form without losing the typed
 post.</li>
-<li>A layout with <code>content_for</code>, flash and path helpers.</li>
+<li>A layout with <code>content_for</code>, flash, path helpers and a locale switch.</li>
+<li>Two locale files loaded at boot: English is the default, and the header
+switch or <code>?locale=pl</code> puts the visit in Polish for the rest of the
+session. Numbers use Polish&#39;s one/few/many forms.</li>
+<li>Flash messages translated outside a render, through the engine&#39;s
+translations.</li>
 <li>Migrations for posts, comments and iron-storage&#39;s <code>attachments</code> table.</li>
+<li>A CRUD admin from <code>iron-admin</code> at <code>/admin/posts</code>: search, sort, pagination,
+show, forms, validation and delete, all server-rendered. A demo session
+filter guards it; the same create request is exercised on memory, JSON and
+SQLite in <code>tests/admin.rs</code>.</li>
 </ul>
+<h2 id="locales">Locales</h2>
+<p><code>config/locales/en.json</code> and <code>config/locales/pl.json</code> are read at boot into
+the view engine. English is the default. The header&#39;s <strong>English / Polski</strong>
+switch stores the choice in the session, and <code>?locale=pl</code> does the same from
+a link. The switch lists the files that loaded, so the catalog is the one
+owner of the supported set. An unknown locale is ignored, so a stale link
+cannot blank a page. A key that Polish does not have falls back to English.</p>
+<p>The translation covers what a visitor reads: navigation, headings, posts
+counts with Polish plural forms, relative timestamps, forms, buttons and
+flash messages. Model validation messages, the cover-type refusal and the
+framework&#39;s error pages stay English; they are not view strings.</p>
 <h2 id="tests">Tests</h2>
 <pre><code class="language-bash">cargo test -p blog
 </code></pre>
-<p>The 28 integration tests drive <code>Application::call</code>; the SQLite variant runs the whole
+<p>The integration tests drive <code>Application::call</code>; the SQLite variant runs the whole
 application on a real SQL engine. To run only the end-to-end file:</p>
 <pre><code class="language-bash">cargo test -p blog --test blog
+# the admin&#39;s own end-to-end suite:
+cargo test -p blog --test admin
 </code></pre>
 <h2 id="layout">Layout</h2>
 <pre><code class="language-text">examples/blog/
-  src/            models, controllers, routes, migrations, seed
+  src/            models, controllers, routes, admin, migrations, seed
   views/          layouts, posts, comments, home
+  config/locales/ English and Polish messages, loaded at boot
   db/             the checked-in JSON database
   public/         the stylesheet and static assets
   tests/blog.rs   the end-to-end suite
+  tests/admin.rs  the admin&#39;s pipeline and three-adapter suite
 </code></pre>
 <h2 id="configuration">Configuration</h2>
 <div class="table-wrap"><table>
@@ -178,6 +207,10 @@ application on a real SQL engine. To run only the end-to-end file:</p>
 <tr>
 <td><code>IRON_ENV</code></td>
 <td><code>development</code>, <code>test</code> or <code>production</code></td>
+</tr>
+<tr>
+<td><code>IRON_ADMIN_PASSWORD</code></td>
+<td>the demo admin&#39;s shared password; <code>demo</code> when unset</td>
 </tr>
 <tr>
 <td><code>IRON_MAX_BODY_BYTES</code></td>

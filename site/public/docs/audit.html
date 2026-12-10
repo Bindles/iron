@@ -451,7 +451,7 @@ in PORTING, and a stale build-script explanation; all are corrected. The site
 generator now renders the Falsifiers, Audit, Upgrading and demo pages instead
 of leaving the README&#39;s links to them as 404s, rewrites the demo&#39;s relative
 links, and does not treat a loopback example URL as an external dependency.</p>
-<p>Current gate: fmt and clippy clean; 1,884 passing (810 tests and 1,074 doc
+<p>Current gate: fmt and clippy clean; 2,012 passing (912 tests and 1,100 doc
 examples), 36 ignored; no-default 377; sqlite-only 493 lib tests and 862 doc
 examples. The ABI mismatch path is exercised by the host harness with its
 comparator; building two differently-featured workers remains an external
@@ -485,7 +485,7 @@ deliberately broken build kept the old generation serving, and a fixed build
 recovered. The generic <code>hotreload</code> CLI was run separately against the same
 worker and swapped it too. Both used the shipped <code>CargoBuilder</code> and <code>Watcher</code>,
 not a test-only shortcut.</p>
-<p>Current gate: 1,884 passing (810 tests and 1,074 doc examples), 36 ignored;
+<p>Current gate: 2,012 passing (912 tests and 1,100 doc examples), 36 ignored;
 <code>cargo test -p iron --no-default-features --lib</code> remains 377. The Linux and
 macOS dynamic loader paths are not executed by this gate, and arbitrary live
 state is still not transferred across a reload; both are stated in

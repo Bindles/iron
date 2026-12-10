@@ -156,7 +156,7 @@ impl Controller for PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 1,884 passing — 810 tests and 1,074 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.</li>
+<li><strong>Tests:</strong> 2,012 passing — 912 tests and 1,100 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -364,7 +364,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 1,884 passing (810 tests + 1,074 doc examples)
+cargo test  --workspace                       # 2,012 passing (912 tests + 1,100 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -660,8 +660,10 @@ router, same controller, no socket. That is how the demo&#39;s integration tests
 drive form submissions, flash and redirects.</p>
 <h3 id="crates">Crates</h3>
 <pre><code class="language-text">crates/
+  iron-foundation/ shared vocabulary: Error, HTTP types, inflect, time
+  iron-orm/        Model, query builder, associations, migrations, 5 adapters
+  iron-view/       template engine (ERB subset), helpers, forms, assets, i18n
   iron/            the framework
-    src/http.rs          Method/Status/HeaderMap/Request/Response
     src/params.rs        nested params (`post[tags][]`), strong parameters
     src/multipart.rs     multipart/form-data parts, file uploads
     src/router.rs        the `resources` DSL → axum routes, path helpers
@@ -670,46 +672,9 @@ drive form submissions, flash and redirects.</p>
     src/server.rs        axum ↔ iron bridge, static files, compression, ranges
     src/session.rs       server-side sessions + CSRF tokens
     src/flash.rs         messages that survive one redirect
-    src/view/            template engine (ERB subset), helper blocks, helpers
-      engine.rs          parser, renderer and the one capture owner
-      helpers.rs         formatting/markup helpers, assets and i18n dispatch
-      form.rs            `form_with` and the form builder
-      assets.rs          fingerprinting, the manifest, `asset_path`
-      i18n.rs            translations and per-locale plural rules
-    src/orm/             Model, query builder, adapters, migrations
-      mod.rs             module docs and the public re-exports
-      model.rs           the `Model` trait: save, find, query, destroy
-      database.rs        the handle: one adapter, one writer at a time
-      associations.rs    `has_many`, `has_one`, `belongs_to`, `through`,
-                         conditioned `has_many`, `preload`, `preload_belongs_to`,
-                         `preload_through`
-      callbacks.rs       Rails&#39; callback order around a write
-      dirty.rs           `Tracked&lt;M&gt;`: changes, direct updates, reload
-      nested.rs          `accepts_nested_attributes_for`, blank-row rejection
-      transaction.rs     snapshot transactions and savepoints
-      validation.rs      collected validation failures, with its tests
-      adapter.rs         the storage contract, and the JSON row semantics
-      memory.rs          in-memory adapter (tests)
-      file.rs            JSON-file adapter, atomic rewrites
-      sqlite/            SQLite adapter: real SQL, schema from PRAGMA
-        sql.rs           quoting, declared types, bound values, clauses
-        schema.rs        `PRAGMA table_info`, `CREATE TABLE`, inference
-        rows.rs          insert/find/update/select/count/delete/restore
-        tests.rs          CRUD, schema round-trips, adapter agreement
-      postgres/          PostgreSQL adapter: network SQL, catalogue schema
-        sql.rs           quoting, declared types, bound values, clauses
-        schema.rs        `information_schema`, CREATE/ALTER TABLE, indexes
-        rows.rs          insert/find/update/select/count/delete/restore
-      mysql/             MySQL/MariaDB adapter: network SQL, information_schema
-        sql.rs           backtick quoting, declared types, bound values, clauses
-        schema.rs        catalogue schema, CREATE/ALTER TABLE, indexes
-        rows.rs          insert/find/update/select/count/delete/restore
-      testing.rs         models, counting adapter and seed data for the tests
-      tests.rs           the ORM&#39;s own tests, one file per subject
-    src/inflect.rs       pluralize/singularize/camelize/underscore
-    src/time.rs          RFC 3339 timestamps and strftime, no date crate
   iron-derive/     `#[derive(Model)]`
   iron-cli/        `new`, `generate`, `routes`, `db:*`, `console`
+  iron-admin/      ActiveAdmin-shaped CRUD; the app owns the guard
   iron-mail/       mailers, SMTP delivery and captured test delivery
   iron-jobs/       jobs, queues, retries and the inline test adapter
   iron-cable/      channels over WebSockets and broadcasting
@@ -720,6 +685,7 @@ drive form submissions, flash and redirects.</p>
   hotreload-axum/        Axum fallback service and worker `export!` macro
   hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
 examples/
+  axum-view/            a plain Axum page rendered by `iron-view`
   blog/                 the demo application and its end-to-end tests
   hot-reload/           host + reloadable Axum guest, verified without a restart
 </code></pre>
@@ -1944,10 +1910,13 @@ The file field offers exactly those four, and a refused upload re-renders the
 form with the message rather than losing the typed post:</li>
 <li>a layout with <code>content_for</code>, flash and path helpers;</li>
 <li>migrations for posts, comments and iron-storage&#39;s <code>attachments</code> table;</li>
-<li>a JSON-file database by default, and one end-to-end test that runs the
-whole app on SQLite.</li>
+<li>a guarded admin at <code>/admin/posts</code> from <code>iron-admin</code>: a demo session password
+stands in for real authentication, the guard refuses before any query, and
+create, edit, search and pagination work without JavaScript;</li>
+<li>a JSON-file database by default, and end-to-end tests that run the whole app
+on SQLite and JSON.</li>
 </ul>
-<p>Its 28 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
+<p>Its 35 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 <code>cargo run -p blog</code>, or its tests with <code>cargo test -p blog</code>. The demo has its
 own guide: <a href="/docs/blog"><code>examples/blog/README.md</code></a>.</p>
@@ -1967,28 +1936,33 @@ cargo test -p iron-jobs
 cargo test -p iron-cable
 cargo test -p iron-storage
 </code></pre>
-<p>810 tests, plus 1,074 doc examples: 1,884 passing in the default gate. The tests include:</p>
+<p>912 tests, plus 1,100 doc examples: 2,012 passing in the default gate. The tests include:</p>
 <ul>
-<li><strong>493 unit tests</strong> across params, routing (including shallow nesting,
-constraints, defaults and wildcards), controllers (around/skip filters,
-formats and streaming), the ORM (associations and conditions, nested
-attributes, callbacks, dirty tracking), all five adapters, transactions,
-eager loading, migrations, the template engine and its helper blocks, the
-form builder, assets, i18n, sessions, flash, static files (compression,
-ranges, caps and deadlines), inflections and time formatting;</li>
+<li><strong>530 unit tests</strong> across the four library crates that have them: 194 in <code>iron</code> (params,
+routing including shallow nesting, constraints, defaults and wildcards,
+controllers, formats, sessions, flash, static files, inflections and time),
+31 in <code>iron-foundation</code>, 161 in <code>iron-orm</code> (associations, nested attributes,
+callbacks, dirty tracking, transactions, eager loading, migrations and all
+five adapters) and 144 in <code>iron-view</code> (the template engine, helper blocks,
+forms, assets and i18n);</li>
 <li><strong>8 tests</strong> for the code <code>#[derive(Model)]</code> generates
-(<code>crates/iron/tests/derive_model.rs</code>);</li>
-<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations) and <strong>28
-end-to-end tests</strong> through the real pipeline, one running the whole app on
-SQLite;</li>
-<li><strong>60 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, and one that generates a typed
-migration and builds the changed project;</li>
+(<code>crates/iron/tests/derive_model.rs</code>), plus <strong>5</strong> other integration tests in
+the framework;</li>
+<li><strong>10 unit tests</strong> inside the demo app and <strong>37 end-to-end tests</strong> through the
+real pipeline (30 blog, 7 admin); the admin suite runs the same form
+submission on memory, JSON and SQLite;</li>
+<li><strong>66 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code>, generates its admin, and runs <code>cargo check</code> on it, and one that
+generates a typed migration and builds the changed project;</li>
+<li><strong>41 tests</strong> in <code>iron-admin</code>: field resolution against SQLite, search and
+pagination, CRUD, CSRF, the guard contract and a schema check;</li>
 <li><strong>113 tests</strong> in the four layer-5 crates: 40 mail (implicit TLS, and a fake
 SMTP server in another OS process), 21 jobs (a queue file performed by
 another process), 26 cable (WebSockets and a file bus crossing an OS-process
 boundary) and 26 storage (signed URLs, direct uploads, and a blob written
 and read across a process boundary);</li>
-<li><strong>58 tests</strong> for the prover described below.</li>
+<li><strong>58 tests</strong> for the prover described below;</li>
+<li><strong>44 tests</strong> in the extracted hotreload crates and small examples: 39
+hotreload, 3 abi-fingerprint, 1 axum-view and 1 orm-axum.</li>
 </ul>
 <p>The 1.0 criteria are tracked by <a href="/docs/falsifiers">FALSIFIERS.md</a> (one
 falsifier per promise), <a href="/docs/audit"><code>AUDIT.md</code></a> (the review record and the
@@ -2515,8 +2489,8 @@ lifting it would be a different storage engine.</p>
 <p>The plan in <a href="/docs/porting#a-plan-to-a-finished-port"><code>PORTING.md</code></a> is landed
 through Stage 6, and all seven Stage 7 criteria are met. Criterion 1 is the
 per-item doc examples: 926 public declarations and 110 trait methods across
-the five original library crates, and 1,073 doc tests, 27 <code>ignore</code>d with a stated reason;
-the only exceptions are
+the five original library crates, and 1,100 passing doc examples, 36 <code>ignore</code>d
+with a stated reason; the only exceptions are
 macro-generated status constants, module re-exports documented in their module
 files, and <code>#[doc(hidden)]</code> test helpers. Criterion 2 is the PostgreSQL and
 MySQL adapters&#39; four-way contract tests, which need <code>IRON_POSTGRES_URL</code> or
@@ -2524,8 +2498,8 @@ MySQL adapters&#39; four-way contract tests, which need <code>IRON_POSTGRES_URL<
 checked by <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>, <a href="/docs/audit"><code>AUDIT.md</code></a>, the
 benchmark suite and <a href="/docs/upgrading"><code>UPGRADING.md</code></a>. The remaining feature gaps
 are the list above, not undecided cards. The extracted <code>hotreload</code> crates are
-outside this five-crate criterion; their one runnable example and seven
-<code>ignore</code>d examples bring the workspace to 1,074 doc examples.</p>
+outside this five-crate criterion; their one runnable example is included in
+the workspace total above.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
 assets, formats and streaming, compression, ranges, caps and deadlines,
