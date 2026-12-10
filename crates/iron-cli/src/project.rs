@@ -81,6 +81,12 @@ const ROUTE_METHODS: &[&str] = &[
 /// Extract the route calls from route source.
 pub fn scan(source: &str) -> Vec<RouteRow> {
     let mut rows = Vec::new();
+    let mut namespaces: Vec<String> = Vec::new();
+    // The brace depth at which each namespace's body begins. A namespace ends
+    // when the depth drops below it, so `});` is enough and a brace in a string
+    // only matters if it changes the count (the scan is static, not a parser).
+    let mut namespace_depths: Vec<usize> = Vec::new();
+    let mut depth = 0usize;
 
     for line in source.lines() {
         let line = line.trim();
@@ -88,6 +94,13 @@ pub fn scan(source: &str) -> Vec<RouteRow> {
             continue;
         }
 
+        let (opens, closes) = brace_counts(line);
+        if let Some(name) = namespace_name(line) {
+            namespaces.push(name);
+            namespace_depths.push(depth + opens.max(1));
+        }
+
+        let start = rows.len();
         for call in route_calls(line) {
             let args = &call.args;
             match call.method {
@@ -169,9 +182,86 @@ pub fn scan(source: &str) -> Vec<RouteRow> {
                 _ => {}
             }
         }
+        with_namespace(&mut rows[start..], &namespaces);
+
+        depth = depth.saturating_add(opens).saturating_sub(closes);
+        pop_closed_namespaces(&mut namespaces, &mut namespace_depths, depth);
     }
 
     rows
+}
+
+/// Count braces outside string literals.
+///
+/// A path such as `"/docs/{slug}"` must not move the namespace depth. A raw
+/// string can still confuse the count; the common case is handled.
+fn brace_counts(line: &str) -> (usize, usize) {
+    let mut opens = 0;
+    let mut closes = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in line.chars() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' => opens += 1,
+            '}' => closes += 1,
+            _ => {}
+        }
+    }
+    (opens, closes)
+}
+
+/// The name in `namespace("admin", |routes| {`.
+///
+/// The opening brace has to share the line with the call: the scan is
+/// line-oriented, and a namespace whose body is found would otherwise swallow
+/// the rest of the file.
+fn namespace_name(line: &str) -> Option<String> {
+    if !line.contains('{') {
+        return None;
+    }
+    let marker = "namespace(\"";
+    let start = line.find(marker)? + marker.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+fn pop_closed_namespaces(
+    namespaces: &mut Vec<String>,
+    namespace_depths: &mut Vec<usize>,
+    depth: usize,
+) {
+    while namespace_depths.last().is_some_and(|at| depth < *at) {
+        namespace_depths.pop();
+        namespaces.pop();
+    }
+}
+
+/// Prefix a route with the namespaces around it, Rails-style: `admin_posts`
+/// and `/admin/posts`.
+fn with_namespace(rows: &mut [RouteRow], namespaces: &[String]) {
+    if namespaces.is_empty() {
+        return;
+    }
+    let path_prefix: String = namespaces.iter().map(|name| format!("/{name}")).collect();
+    let helper_prefix = format!("{}_", namespaces.join("_"));
+    for row in rows {
+        row.path = format!("{path_prefix}{}", row.path);
+        if !row.helper.is_empty() {
+            row.helper = format!("{helper_prefix}{}", row.helper);
+        }
+    }
 }
 
 /// Every route call on a line, including calls chained after `).`.
@@ -467,6 +557,56 @@ pub fn draw(app: &mut Application) {
 
         assert!(rows.contains(&RouteRow::new("archives", "GET", "/archives")));
         assert!(!rows.contains(&RouteRow::new("", "DELETE", "/archives/:id")));
+    }
+
+    #[test]
+    fn scans_namespaced_routes_with_the_prefix_and_helper() {
+        let rows = scan(
+            r#"pub fn draw(app: &mut Application) {
+    app.routes().namespace("admin", |routes| {
+        routes.resources::<AdminController<Post, PostsAdmin>>("posts");
+    });
+    app.resources::<PostsController>("posts");
+}"#,
+        );
+        assert!(rows.contains(&RouteRow::new("admin_posts", "GET", "/admin/posts")));
+        assert!(rows.contains(&RouteRow::new("admin_new_post", "GET", "/admin/posts/new")));
+        assert!(rows.contains(&RouteRow::new("admin_post", "GET", "/admin/posts/:id")));
+        // The unprefixed resource after the namespace is not swallowed.
+        assert!(rows.contains(&RouteRow::new("posts", "GET", "/posts")));
+    }
+
+    #[test]
+    fn scans_nested_namespaces_and_closes_them() {
+        let rows = scan(
+            r#"pub fn draw(app: &mut Application) {
+    app.routes().namespace("admin", |routes| {
+        routes.namespace("v2", |routes| {
+            routes.resources::<PostsController>("posts");
+        });
+        routes.resources::<UsersController>("users");
+    });
+    app.resources::<PagesController>("pages");
+}"#,
+        );
+        assert!(rows.contains(&RouteRow::new("admin_v2_posts", "GET", "/admin/v2/posts")));
+        assert!(rows.contains(&RouteRow::new("admin_users", "GET", "/admin/users")));
+        // The routes after the namespace are not swallowed.
+        assert!(rows.contains(&RouteRow::new("pages", "GET", "/pages")));
+    }
+
+    #[test]
+    fn a_brace_in_a_string_does_not_keep_a_namespace_open() {
+        let rows = scan(
+            r#"pub fn draw(app: &mut Application) {
+    app.routes().namespace("admin", |routes| {
+        routes.get::<DocsController>("/docs/{slug}", "docs");
+    });
+    app.resources::<PagesController>("pages");
+}"#,
+        );
+        assert!(rows.contains(&RouteRow::new("", "GET", "/admin/docs/{slug}")));
+        assert!(rows.contains(&RouteRow::new("pages", "GET", "/pages")));
     }
 
     #[test]

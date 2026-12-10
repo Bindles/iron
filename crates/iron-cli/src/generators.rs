@@ -927,6 +927,110 @@ mod tests {
     }
 
     #[test]
+    fn admin_generator_writes_the_impl_and_the_route() {
+        let root = temp_dir("admin");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[
+                Field::parse("title:string").unwrap(),
+                Field::parse("body:text").unwrap(),
+            ],
+            false,
+        )
+        .unwrap();
+
+        generate_admin(&root, "post", false).unwrap();
+
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert!(admin.contains("pub struct PostsAdmin;"));
+        assert!(admin.contains("impl AdminResource for PostsAdmin"));
+        assert!(admin.contains("type Model = crate::models::Post;"));
+        assert!(admin.contains("fn resource_name() -> &'static str"));
+        assert!(admin.contains("\"posts\""));
+        assert!(
+            admin.contains("There is no authentication here"),
+            "the generated module says it has no policy: {admin}"
+        );
+
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert!(routes.contains("namespace(\"admin\""));
+        assert!(routes.contains("TODO: put the admin namespace behind your sign-in guard."));
+        assert!(routes.contains(
+            "iron_admin::AdminController<crate::models::Post, crate::admin::PostsAdmin>"
+        ));
+        // The CLI's static report must say /admin/posts, not /posts.
+        assert!(
+            crate::project::scan(&routes)
+                .iter()
+                .any(|row| row.helper == "admin_posts"
+                    && row.method == "GET"
+                    && row.path == "/admin/posts"),
+            "the route report sees the admin namespace"
+        );
+
+        let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+        assert!(main.contains("mod admin;"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_second_admin_appends_without_duplicating_the_module() {
+        let root = temp_dir("admin-two");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+        generate_model(
+            &root,
+            "comment",
+            &[Field::parse("body:text").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        generate_admin(&root, "post", false).unwrap();
+        generate_admin(&root, "comment", false).unwrap();
+
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert_eq!(
+            admin.matches("//! Admin resources").count(),
+            1,
+            "the header is written once: {admin}"
+        );
+        assert!(admin.contains("pub struct PostsAdmin;"));
+        assert!(admin.contains("pub struct CommentsAdmin;"));
+
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert_eq!(routes.matches("namespace(\"admin\"").count(), 2);
+        assert!(routes.contains("crate::admin::CommentsAdmin"));
+
+        let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+        assert_eq!(main.matches("mod admin;").count(), 1);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_admin_for_a_missing_model_is_refused() {
+        let root = temp_dir("admin-missing");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+
+        let error = generate_admin(&root, "post", false).unwrap_err();
+        assert!(error.contains("src/models/post.rs"), "{error}");
+        assert!(error.contains("iron generate model"), "{error}");
+        assert!(!root.join("src/admin.rs").exists());
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn new_refuses_a_non_empty_directory_without_force() {
         let root = temp_dir("occupied");
         std::fs::write(root.join("keep.txt"), "hello").unwrap();

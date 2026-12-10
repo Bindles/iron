@@ -43,7 +43,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,150 — 964 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,156 — 970 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -224,7 +224,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,150 (964 tests + 1,186 doc examples)
+cargo test  --workspace                       # 2,156 (970 tests + 1,186 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -2162,7 +2162,7 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-964 tests, plus 1,186 doc examples: 2,150 in the default gate. The tests include, among others:
+970 tests, plus 1,186 doc examples: 2,156 in the default gate. The tests include, among others:
 
 - **568 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2181,7 +2181,7 @@ cargo test -p iron-policy
 - **41 tests** for `iron-admin`: the index, search, sort and pagination; form
   resolution from `M::FIELDS`; validation errors; create, update and delete;
   CSRF; and the guard wrapper's context hand-back;
-- **65 CLI tests**, one of which generates a project with `new` + `generate
+- **71 CLI tests**, one of which generates a project with `new` + `generate
   scaffold` and runs `cargo check` on it, one that generates a typed
   migration and builds the changed project, and one that adds an admin and
   builds the result;
