@@ -1,34 +1,15 @@
 //! The three HTML render functions.
 //!
-//! They take a model, rows and a [`RenderContext`], and they have no HTTP
-//! types. The Iron adapter builds the context; a second adapter can build the
-//! same struct and reuse the output.
+//! They take a model, a paginator and a [`RenderContext`], and they have no
+//! HTTP types. The Iron adapter builds the context and the paginator.
 
 use iron::orm::{FieldMeta, Model, Validation};
+use iron_pagination::Paginator;
 use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::field::ResolvedField;
 use crate::html::{document, encode, escape};
 use crate::resource::AdminResource;
-
-/// One page of an index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Page {
-    /// The 1-based page number.
-    pub number: u32,
-    /// How many rows one page holds.
-    pub per_page: u32,
-    /// How many rows match the query, before pagination.
-    pub total: u64,
-}
-
-impl Page {
-    /// The last page number, or 1 when there are no rows.
-    pub fn last(&self) -> u32 {
-        let per_page = u64::from(self.per_page.max(1));
-        self.total.div_ceil(per_page).max(1) as u32
-    }
-}
 
 /// Whether the form creates a row or updates one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,12 +40,13 @@ pub struct RenderContext<'a> {
 }
 
 /// Render the index: search, a sortable table, row actions and pagination.
-pub fn render_index<M, R>(rows: &[M], page: Page, ctx: &RenderContext) -> String
+pub fn render_index<M, R>(paginator: &Paginator<M>, ctx: &RenderContext) -> String
 where
     M: Model,
     R: AdminResource<Model = M>,
 {
     let label = R::label();
+    let rows = paginator.items();
     let mut body = header::<R>(ctx);
     body.push_str("<main>\n");
     body.push_str(&flash_messages(ctx));
@@ -112,7 +94,7 @@ where
         body.push_str("</tr>\n");
     }
     body.push_str("</tbody>\n</table>\n");
-    body.push_str(&pagination(ctx, page));
+    body.push_str(&pagination(ctx, paginator));
     body.push_str("</main>\n");
     document(&format!("{label} · Admin"), &body)
 }
@@ -326,39 +308,8 @@ fn sort_marker(ctx: &RenderContext, name: &str) -> &'static str {
     }
 }
 
-fn pagination(ctx: &RenderContext, page: Page) -> String {
-    let last = page.last();
-    if last <= 1 {
-        return String::new();
-    }
-    let current = page.number.clamp(1, last);
-    let mut out = String::from("<nav class=\"pagination\" aria-label=\"Pagination\">\n");
-    if current > 1 {
-        out.push_str(&format!(
-            "<a href=\"{}\" rel=\"prev\">Previous</a>\n",
-            page_link(ctx, current - 1)
-        ));
-    }
-    for number in 1..=last {
-        if number == current {
-            out.push_str(&format!(
-                "<span class=\"current\" aria-current=\"page\">{number}</span>\n"
-            ));
-        } else {
-            out.push_str(&format!(
-                "<a href=\"{}\">{number}</a>\n",
-                page_link(ctx, number)
-            ));
-        }
-    }
-    if current < last {
-        out.push_str(&format!(
-            "<a href=\"{}\" rel=\"next\">Next</a>\n",
-            page_link(ctx, current + 1)
-        ));
-    }
-    out.push_str("</nav>\n");
-    out
+fn pagination<M>(ctx: &RenderContext, paginator: &Paginator<M>) -> String {
+    paginator.render(|number| page_link(ctx, number))
 }
 
 fn page_link(ctx: &RenderContext, page: u32) -> String {
@@ -373,7 +324,7 @@ fn page_link(ctx: &RenderContext, page: u32) -> String {
         pairs.push(format!("dir={}", encode(ctx.dir)));
     }
     pairs.push(format!("page={page}"));
-    format!("{}?{}", escape(ctx.base_path), pairs.join("&amp;"))
+    format!("{}?{}", escape(ctx.base_path), pairs.join("&"))
 }
 
 fn field_input<R: AdminResource>(
@@ -483,6 +434,7 @@ mod tests {
     use super::*;
     use crate::field::Field;
     use iron::orm::{ColumnType, FieldMeta};
+    use iron_pagination::Page;
     use serde::{Deserialize, Serialize};
 
     #[derive(Debug, Clone, Default, Serialize, Deserialize, iron::Model)]
@@ -585,12 +537,8 @@ mod tests {
         }
     }
 
-    fn page(number: u32, total: u64) -> Page {
-        Page {
-            number,
-            per_page: 2,
-            total,
-        }
+    fn paginator(rows: Vec<Post>, number: u32, total: u64) -> Paginator<Post> {
+        Paginator::new(rows, total, Page::new(number, 2))
     }
 
     #[test]
@@ -598,7 +546,8 @@ mod tests {
         let mut post = post();
         post.title = "<script>alert(1)</script>".to_string();
         let fields = fields();
-        let html = render_index::<Post, PostsAdmin>(&[post], page(1, 1), &context(&fields));
+        let html =
+            render_index::<Post, PostsAdmin>(&paginator(vec![post], 1, 1), &context(&fields));
         assert!(
             html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
             "the title is escaped: {html}"
@@ -650,7 +599,8 @@ mod tests {
     #[test]
     fn a_hidden_field_is_absent_from_index_show_and_form() {
         let fields = fields();
-        let index = render_index::<Post, PostsAdmin>(&[post()], page(1, 1), &context(&fields));
+        let index =
+            render_index::<Post, PostsAdmin>(&paginator(vec![post()], 1, 1), &context(&fields));
         let show = render_show::<Post, PostsAdmin>(&post(), &context(&fields));
         let form = render_form::<Post, PostsAdmin>(
             &post(),
@@ -674,7 +624,7 @@ mod tests {
         ctx.query = "a b&c";
         ctx.sort = Some("title");
         ctx.dir = "asc";
-        let html = render_index::<Post, PostsAdmin>(&[post()], page(1, 3), &ctx);
+        let html = render_index::<Post, PostsAdmin>(&paginator(vec![post()], 1, 3), &ctx);
         assert!(
             html.contains(
                 "href=\"/admin/posts?q=a%20b%26c&amp;sort=title&amp;dir=asc&amp;page=2\""

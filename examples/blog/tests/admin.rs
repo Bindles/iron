@@ -11,8 +11,8 @@ use iron::prelude::*;
 
 /// The email the demo's guard treats as an administrator.
 const ADMIN_EMAIL: &str = "admin@example.com";
-/// The test password, with form encoding, for the auth requests.
-const PASSWORD_FORM: &str = "correct+horse+battery+staple";
+/// The seeded admin's password, with form encoding, for the login request.
+const PASSWORD_FORM: &str = "admin-password";
 
 async fn app() -> Application {
     let app = build_in_memory(Environment::Test).expect("app builds");
@@ -57,12 +57,8 @@ fn cookie_header(cookie: &str) -> String {
     cookie.to_string()
 }
 
-/// Register and sign in an account, returning the full session cookie header.
-///
-/// The login page starts the session and carries the CSRF token the register
-/// POST needs. `iron::auth` rotates the session id on sign-in, so the cookie
-/// from the register response is the one the admin requests use.
-async fn sign_in_as(app: &Application, email: &str) -> String {
+/// Fetch the login page's session cookie and CSRF token.
+async fn auth_page(app: &Application) -> (String, String, String) {
     let cookie_name = app.sessions().cookie_name().to_string();
     let page = app.call(Request::get("/auth/login")).await;
     assert_eq!(
@@ -75,14 +71,42 @@ async fn sign_in_as(app: &Application, email: &str) -> String {
         .cookie(&cookie_name)
         .expect("the login page starts a session");
     let token = csrf_token(&page.body_string());
-    let email = email.replace('@', "%40");
+    let header = format!("{cookie_name}={anonymous}");
+    (cookie_name, header, token)
+}
 
+async fn sign_in(app: &Application) -> String {
+    let (cookie_name, cookie, token) = auth_page(app).await;
+    let response = app
+        .call(
+            Request::post("/auth/login")
+                .header("cookie", cookie)
+                .form(format!(
+                    "authenticity_token={token}&email={ADMIN_EMAIL}&password={PASSWORD_FORM}"
+                )),
+        )
+        .await;
+    assert_eq!(
+        response.status,
+        Status::SEE_OTHER,
+        "login returned {}: {}",
+        response.status,
+        response.body_string()
+    );
+    let signed_in = response.cookie(&cookie_name).expect("login signs in");
+    format!("{cookie_name}={signed_in}")
+}
+
+/// Register a reader and return the full session cookie header.
+async fn register_reader(app: &Application, email: &str) -> String {
+    let (cookie_name, cookie, token) = auth_page(app).await;
+    let email = email.replace('@', "%40");
     let response = app
         .call(
             Request::post("/auth/register")
-                .header("cookie", format!("{cookie_name}={anonymous}"))
+                .header("cookie", cookie)
                 .form(format!(
-                    "authenticity_token={token}&email={email}&password={PASSWORD_FORM}&password_confirmation={PASSWORD_FORM}"
+                    "authenticity_token={token}&email={email}&password=reader-password&password_confirmation=reader-password"
                 )),
         )
         .await;
@@ -93,14 +117,8 @@ async fn sign_in_as(app: &Application, email: &str) -> String {
         response.status,
         response.body_string()
     );
-    let signed_in = response
-        .cookie(&cookie_name)
-        .expect("register signs the account in");
+    let signed_in = response.cookie(&cookie_name).expect("register signs in");
     format!("{cookie_name}={signed_in}")
-}
-
-async fn sign_in(app: &Application) -> String {
-    sign_in_as(app, ADMIN_EMAIL).await
 }
 
 async fn get_as(app: &Application, path: &str, cookie: &str) -> Response {
@@ -359,9 +377,33 @@ async fn the_admin_works_on_memory_json_and_sqlite() {
 }
 
 #[tokio::test]
+async fn a_visitor_cannot_register_the_admin_email() {
+    let app = app().await;
+    let (_, cookie, token) = auth_page(&app).await;
+    let response = app
+        .call(
+            Request::post("/auth/register")
+                .header("cookie", cookie)
+                .form(format!(
+                    "authenticity_token={token}&email=admin%40example.com&password=attacker-password&password_confirmation=attacker-password"
+                )),
+        )
+        .await;
+    assert_eq!(
+        response.status,
+        Status::UNPROCESSABLE_ENTITY,
+        "the seeded admin's email cannot be taken: {}",
+        response.body_string()
+    );
+    assert!(response.body_string().contains("has already been taken"));
+    // The seeded password still works; the attacker's does not replace it.
+    let _ = sign_in(&app).await;
+}
+
+#[tokio::test]
 async fn a_signed_in_non_admin_is_forbidden() {
     let app = app().await;
-    let cookie = sign_in_as(&app, "reader@example.com").await;
+    let cookie = register_reader(&app, "reader@example.com").await;
     let response = get_as(&app, "/admin/posts", &cookie).await;
     assert_eq!(response.status, Status::FORBIDDEN);
     assert!(

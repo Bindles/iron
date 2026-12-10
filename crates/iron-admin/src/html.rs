@@ -38,7 +38,7 @@ form.inline { display: inline; }
 .actions { text-align: right; white-space: nowrap; }
 .pagination { display: flex; gap: .4rem; margin-top: 1rem; }
 .pagination a, .pagination span { padding: .3rem .55rem; border: 1px solid #cbd2d9; border-radius: .25rem; text-decoration: none; background: #fff; }
-.pagination .current { background: #1f2933; color: #fff; border-color: #1f2933; }
+.pagination .pagination-current { background: #1f2933; color: #fff; border-color: #1f2933; }
 dl { display: grid; grid-template-columns: 10rem 1fr; gap: .4rem 1rem; background: #fff; padding: 1rem; border: 1px solid #e4e7eb; }
 dt { font-weight: 600; }
 dd { margin: 0; overflow-wrap: anywhere; }

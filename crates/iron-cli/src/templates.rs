@@ -80,18 +80,7 @@ pub fn cargo_toml(package: &str, iron_path: &str) -> String {
     // TOML basic strings treat `\` as an escape, so a Windows path has to be
     // written with forward slashes (which Windows accepts everywhere).
     let iron_path = iron_path.replace('\\', "/");
-    let admin_path = std::path::Path::new(&iron_path)
-        .parent()
-        .map(|parent| parent.join("iron-admin"))
-        .unwrap_or_else(|| std::path::PathBuf::from("iron-admin"))
-        .display()
-        .to_string()
-        .replace('\\', "/");
-    let pairs = [
-        ("%%PACKAGE%%", package),
-        ("%%IRON%%", iron_path.as_str()),
-        ("%%IRON_ADMIN%%", admin_path.as_str()),
-    ];
+    let pairs = [("%%PACKAGE%%", package), ("%%IRON%%", iron_path.as_str())];
     fill(
         r#"[package]
 name = "%%PACKAGE%%"
@@ -103,7 +92,6 @@ edition = "2021"
 
 [dependencies]
 iron = { path = "%%IRON%%" }
-iron-admin = { path = "%%IRON_ADMIN%%" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }

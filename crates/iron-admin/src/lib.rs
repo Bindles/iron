@@ -68,7 +68,8 @@ pub use controller::AdminController;
 pub use field::{Field, ResolvedField, Widget};
 pub use fields::resolve_fields;
 pub use html::CSS;
-pub use render::{render_form, render_index, render_show, FormAction, Page, RenderContext};
+pub use iron_pagination::{Page, Paginator};
+pub use render::{render_form, render_index, render_show, FormAction, RenderContext};
 pub use resource::AdminResource;
 
 #[cfg(test)]

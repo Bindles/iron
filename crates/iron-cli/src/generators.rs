@@ -403,6 +403,7 @@ pub fn generate_admin(root: &Path, name: &str, force: bool) -> Result<(), String
             names.singular
         ));
     }
+    ensure_admin_dependency(root)?;
 
     let mut generator = Generator::new(root, force);
     let admin_path = "src/admin.rs";
@@ -429,6 +430,53 @@ pub fn generate_admin(root: &Path, name: &str, force: bool) -> Result<(), String
     println!();
     println!("Mounted /admin/{} behind no authentication.", names.plural);
     println!("Guard the admin namespace before you deploy it.");
+    Ok(())
+}
+
+/// Add the sibling `iron-admin` path to an application's manifest.
+///
+/// New projects do not depend on the admin until they generate one. The
+/// dependency is derived from the existing `iron` path, so a checkout and a
+/// published path behave the same way.
+fn ensure_admin_dependency(root: &Path) -> Result<(), String> {
+    let path = root.join("Cargo.toml");
+    let manifest = std::fs::read_to_string(&path)
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?
+        .replace("\r\n", "\n");
+    if manifest
+        .lines()
+        .any(|line| line.trim_start().starts_with("iron-admin"))
+    {
+        return Ok(());
+    }
+    let iron_line = manifest
+        .lines()
+        .find(|line| line.trim_start().starts_with("iron = { path ="))
+        .ok_or_else(|| {
+            "Cargo.toml has no `iron = { path = ... }` dependency to build the admin path from"
+                .to_string()
+        })?;
+    let marker = "path = \"";
+    let start = iron_line
+        .find(marker)
+        .ok_or_else(|| "the `iron` dependency has no `path` string".to_string())?
+        + marker.len();
+    let end = iron_line[start..]
+        .find('"')
+        .map(|end| start + end)
+        .ok_or_else(|| "the `iron` dependency path is not closed".to_string())?;
+    let iron_path = &iron_line[start..end];
+    let parent = Path::new(iron_path)
+        .parent()
+        .unwrap_or_else(|| Path::new(""));
+    let admin_path = parent
+        .join("iron-admin")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let replacement = format!("{iron_line}\niron-admin = {{ path = \"{admin_path}\" }}");
+    std::fs::write(&path, manifest.replacen(iron_line, &replacement, 1))
+        .map_err(|error| format!("could not write {}: {error}", path.display()))?;
     Ok(())
 }
 
@@ -746,7 +794,10 @@ mod tests {
 
         let manifest = std::fs::read_to_string(directory.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("iron = { path = \"/tmp/iron\" }"));
-        assert!(manifest.contains("iron-admin = { path = \"/tmp/iron-admin\" }"));
+        assert!(
+            !manifest.contains("iron-admin"),
+            "the admin dependency is added only when an admin is generated"
+        );
 
         let console = std::fs::read_to_string(directory.join("src/console.rs")).unwrap();
         assert!(console.contains("pub async fn start(app: Application)"));

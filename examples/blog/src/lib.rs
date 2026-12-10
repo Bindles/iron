@@ -102,10 +102,40 @@ pub fn build_with(config: Config) -> Result<Application> {
     Ok(app)
 }
 
-/// Apply migrations and insert sample content once. Idempotent.
+/// Apply migrations, seed the admin account and insert sample content once.
+/// Idempotent.
 pub async fn prepare(app: &Application) -> Result<()> {
     app.migrate().await?;
+    seed_admin(app).await?;
     seed(app).await
+}
+
+/// The password the demo gives the seeded admin account.
+///
+/// This is a demo credential. Production applications create the first
+/// administrator themselves; the guard still decides who may enter.
+pub fn admin_password() -> String {
+    std::env::var("IRON_ADMIN_PASSWORD").unwrap_or_else(|_| "admin-password".to_string())
+}
+
+/// Create the demo administrator before the server starts.
+///
+/// Seeding closes the obvious takeover: on an empty database, the first
+/// visitor could otherwise register the email the guard trusts. An existing
+/// account is expected on the second boot.
+async fn seed_admin(app: &Application) -> Result<()> {
+    let Some(auth) = app.auth() else {
+        return Ok(());
+    };
+    let email = admin::admin_email();
+    let password = admin_password();
+    match auth.register(&email, &password, &password).await {
+        Ok(_) => Ok(()),
+        Err(error) if error.field_error("email") == Some("has already been taken") => Ok(()),
+        Err(error) => Err(Error::internal(format!(
+            "could not seed the admin account: {error}"
+        ))),
+    }
 }
 
 /// Two published posts and one comment, so a fresh checkout shows something.

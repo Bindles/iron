@@ -141,8 +141,9 @@ pub(crate) fn default_widget(kind: ColumnType) -> Widget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::{render_form, render_index, render_show, FormAction, Page, RenderContext};
+    use crate::render::{render_form, render_index, render_show, FormAction, RenderContext};
     use iron::orm::{Column, TableSchema, Validation};
+    use iron_pagination::{Page, Paginator};
     use serde::{Deserialize, Serialize};
     use serde_json::{json, Value as Json};
 
@@ -276,8 +277,10 @@ mod tests {
         assert!(field(&fields, "secret").field.is_hidden());
         let entry = entry();
         let context = context(&fields);
-        let index =
-            render_index::<Entry, EntriesAdmin>(std::slice::from_ref(&entry), page(), &context);
+        let index = render_index::<Entry, EntriesAdmin>(
+            &Paginator::new(vec![entry.clone()], 1, Page::new(1, 25)),
+            &context,
+        );
         let show = render_show::<Entry, EntriesAdmin>(&entry, &context);
         let form = render_form::<Entry, EntriesAdmin>(
             &entry,
@@ -433,14 +436,6 @@ mod tests {
             secret: "shh".to_string(),
             created_at: "2026-12-06T01:02:03Z".to_string(),
             updated_at: "2026-12-06T01:02:03Z".to_string(),
-        }
-    }
-
-    fn page() -> Page {
-        Page {
-            number: 1,
-            per_page: 25,
-            total: 1,
         }
     }
 

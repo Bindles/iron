@@ -5,11 +5,12 @@ use std::marker::PhantomData;
 use iron::orm::{ColumnType, Database, Direction, Model, Validate};
 use iron::prelude::*;
 use iron::Params;
+use iron_pagination::{Page, Paginator};
 use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::field::ResolvedField;
 use crate::render::{
-    render_form, render_index, render_show, singular_label, FormAction, Page, RenderContext,
+    render_form, render_index, render_show, singular_label, FormAction, RenderContext,
 };
 use crate::resolve_fields;
 use crate::resource::AdminResource;
@@ -122,28 +123,21 @@ where
         // Count first, then fetch one page: two statements even when the
         // requested page is past the end. Counting and fetching together would
         // pay for the rows on a page that is about to be clamped away.
-        let total = builder.clone().page(requested, per_page).count().await?;
-        let page = Page {
-            number: requested,
-            per_page,
-            total,
-        };
-        // A page past the end is the last page, so the client sees rows rather
-        // than an empty table.
-        let current = page.number.max(1).min(page.last());
-        let rows = builder.page(current, per_page).all().await?;
-        let page = Page {
-            number: current,
-            per_page,
-            total,
-        };
+        let mut paginator =
+            Paginator::load(builder.clone(), Page::new(requested, per_page)).await?;
+        // A page past the end still shows the last page, so a client sees rows
+        // rather than an empty table. The fallback is rare; it costs one more
+        // count and rows query.
+        if paginator.is_out_of_range() {
+            let last = Page::new(paginator.total_pages().max(1), per_page);
+            paginator = Paginator::load(builder, last).await?;
+        }
 
         let flash = self.flash_messages();
         let base_path = format!("/{}", self.ctx.target.controller);
         let effective_sort = sort.as_deref().filter(|name| sortable.contains(name));
         let html = render_index::<M, R>(
-            &rows,
-            page,
+            &paginator,
             &RenderContext {
                 base_path: &base_path,
                 csrf_token: self.ctx.csrf_token(),

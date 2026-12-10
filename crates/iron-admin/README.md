@@ -51,8 +51,9 @@ impl AdminResource for PostsAdmin {
 The fields start from the model's compile-time `M::FIELDS`. `id`,
 `created_at` and `updated_at` are read-only by default. A `Field` override
 wins: it can change the widget, add a label, or hide the column. The admin
-never reads the live table schema at request time, so a migration that drifts
-from the model is a startup test failure, not a page that guesses.
+never reads the live table schema at request time, so a field override has to
+name a column the model actually has. The form calls `M::validate`; implement
+`iron::orm::Validate` for the model (the generated model already does).
 
 ## Mount it
 
@@ -77,9 +78,10 @@ iron generate admin posts
 
 The model must exist first. The generator writes `src/admin.rs` (or appends one
 resource to it), adds `mod admin;`, and inserts the namespace block with the
-guard TODO. It refuses a missing model and names the path it looked for. A
-project from `iron new` already has this crate in `Cargo.toml`; add the
-dependency by hand to a project generated before the crate existed.
+guard TODO. It refuses a missing model and names the path it looked for. It
+also adds the sibling `iron-admin` path to `Cargo.toml`, next to the existing
+`iron` dependency; a project from `iron new` gets that dependency only when it
+generates an admin.
 
 The blog demo in `examples/blog` is the end-to-end example: an
 `iron::auth` filter around `AdminController<Post, PostsAdmin>`; its index and
@@ -175,8 +177,8 @@ authentication and no policy. Pair it with:
 - `iron::auth` for sign-in and `Context::current_user()` in the guard;
 - `iron-policy` for per-record rules (the admin's guard decides who may enter;
   a policy decides which posts a signed-in editor may change);
-- `iron-pagination` for the application's own pages. The admin keeps its own
-  pager because its HTML is self-contained and ships with the crate.
+- `iron-pagination` for the application's own pages; the admin index uses it
+  too, with a bounded page window.
 
-`crates/iron-admin` has no needed dependency beyond iron, `serde_json` and
-`percent-encoding`, both already in iron's graph.
+`crates/iron-admin` has no dependency beyond `iron`, `iron-pagination`,
+`serde_json` and `percent-encoding`, all already in the workspace.

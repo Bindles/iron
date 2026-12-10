@@ -66,7 +66,8 @@ pretend otherwise.
 - Registration, sign-in, sign-out and the account pages from `iron::auth`.
 - A guarded `/admin/posts` CRUD screen from `iron-admin`: an anonymous request
   and a signed-in reader both get a 403; `IRON_ADMIN_EMAIL` decides who is an
-  administrator.
+  administrator. `prepare` seeds that account with `IRON_ADMIN_PASSWORD`, so a
+  visitor cannot register the address first.
 
 ## Tests
 
@@ -74,7 +75,7 @@ pretend otherwise.
 cargo test -p blog
 ```
 
-The 29 blog integration tests and 7 admin end-to-end tests drive
+The 29 blog integration tests and 8 admin end-to-end tests drive
 `Application::call`; the SQLite variant runs the whole application on a real
 SQL engine. To run only one end-to-end file:
 
@@ -104,6 +105,7 @@ examples/blog/
 | `IRON_ENV` | `development`, `test` or `production` |
 | `IRON_MAX_BODY_BYTES` | the request-body cap (8 MiB by default) |
 | `IRON_ADMIN_EMAIL` | the account allowed into `/admin/posts` (default `admin@example.com`) |
+| `IRON_ADMIN_PASSWORD` | the password `prepare` gives the seeded admin (default `admin-password`; change it outside the demo) |
 
 The framework-level variables and their defaults are in
 [`Config::from_env`](../../crates/iron/src/config.rs).
