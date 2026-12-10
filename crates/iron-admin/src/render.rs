@@ -385,6 +385,7 @@ fn field_input<R: AdminResource>(
 ) -> String {
     let name = resolved.field.name();
     let input_name = format!("{}[{name}]", R::resource_name());
+    let input_id = format!("field-{}", resolved.meta.name);
     let label = escape(&resolved.field.label_text());
     let value = raw_value(values, &resolved.meta);
     let error = errors
@@ -393,19 +394,22 @@ fn field_input<R: AdminResource>(
         .unwrap_or_default();
     let input = match resolved.field.widget() {
         crate::field::Widget::Text => format!(
-            "<input type=\"text\" name=\"{}\" value=\"{}\">",
+            "<input type=\"text\" id=\"{}\" name=\"{}\" value=\"{}\">",
+            escape(&input_id),
             escape(&input_name),
             escape(&value)
         ),
         crate::field::Widget::Textarea => format!(
-            "<textarea name=\"{}\">{}</textarea>",
+            "<textarea id=\"{}\" name=\"{}\">{}</textarea>",
+            escape(&input_id),
             escape(&input_name),
             escape(&value)
         ),
         crate::field::Widget::Checkbox => {
             let checked = is_truthy(values.and_then(|values| values.get(name)));
             format!(
-                "<input type=\"checkbox\" name=\"{}\" value=\"1\"{}>",
+                "<input type=\"checkbox\" id=\"{}\" name=\"{}\" value=\"1\"{}>",
+                escape(&input_id),
                 escape(&input_name),
                 if checked { " checked" } else { "" }
             )
@@ -417,18 +421,23 @@ fn field_input<R: AdminResource>(
                 "1"
             };
             format!(
-                "<input type=\"number\" step=\"{step}\" name=\"{}\" value=\"{}\">",
+                "<input type=\"number\" step=\"{step}\" id=\"{}\" name=\"{}\" value=\"{}\">",
+                escape(&input_id),
                 escape(&input_name),
                 escape(&value)
             )
         }
         crate::field::Widget::Datetime => format!(
-            "<input type=\"datetime-local\" name=\"{}\" value=\"{}\">",
+            "<input type=\"datetime-local\" id=\"{}\" name=\"{}\" value=\"{}\">",
+            escape(&input_id),
             escape(&input_name),
             escape(&datetime_value(&value))
         ),
     };
-    format!("<div class=\"field\"><label for=\"\">{label}</label>{input}\n{error}</div>\n")
+    format!(
+        "<div class=\"field\"><label for=\"{}\">{label}</label>{input}\n{error}</div>\n",
+        escape(&input_id)
+    )
 }
 
 fn display_value(values: Option<&JsonMap<String, Json>>, meta: &FieldMeta) -> String {
@@ -613,11 +622,12 @@ mod tests {
             &context(&fields),
         );
         for expected in [
-            "type=\"text\" name=\"posts[title]\"",
-            "<textarea name=\"posts[body]\"",
-            "type=\"checkbox\" name=\"posts[published]\"",
-            "type=\"number\" step=\"any\" name=\"posts[rating]\"",
-            "type=\"datetime-local\" name=\"posts[published_at]\"",
+            "type=\"text\" id=\"field-title\" name=\"posts[title]\"",
+            "<textarea id=\"field-body\" name=\"posts[body]\"",
+            "type=\"checkbox\" id=\"field-published\" name=\"posts[published]\"",
+            "type=\"number\" step=\"any\" id=\"field-rating\" name=\"posts[rating]\"",
+            "type=\"datetime-local\" id=\"field-published_at\" name=\"posts[published_at]\"",
+            "<label for=\"field-title\">Title</label>",
         ] {
             assert!(html.contains(expected), "missing `{expected}` in {html}");
         }

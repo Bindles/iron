@@ -910,6 +910,15 @@ mod tests {
         assert!(routes.contains("namespace(\"admin\""));
         assert!(routes.contains("TODO: put the admin namespace behind your sign-in guard."));
         assert!(routes.contains("AdminController<crate::models::Post, crate::admin::PostsAdmin>"));
+        // The CLI's static report must say /admin/posts, not /posts.
+        assert!(
+            crate::project::scan(&routes)
+                .iter()
+                .any(|row| row.helper == "admin_posts"
+                    && row.method == "GET"
+                    && row.path == "/admin/posts"),
+            "the route report sees the admin namespace"
+        );
 
         let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
         assert!(main.contains("mod admin;"));

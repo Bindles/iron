@@ -44,7 +44,7 @@ impl Controller for PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,010 passing — 910 tests and 1,100 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.
+- **Tests:** 2,012 passing — 912 tests and 1,100 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.
 - **License:** MIT.
 
 ---
@@ -219,7 +219,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,010 passing (910 tests + 1,100 doc examples)
+cargo test  --workspace                       # 2,012 passing (912 tests + 1,100 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -1759,7 +1759,7 @@ cargo test -p iron-cable
 cargo test -p iron-storage
 ```
 
-910 tests, plus 1,100 doc examples: 2,010 passing in the default gate. The tests include:
+912 tests, plus 1,100 doc examples: 2,012 passing in the default gate. The tests include:
 
 - **493 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -1773,7 +1773,7 @@ cargo test -p iron-storage
 - **10 unit tests** inside the demo app (models, routes, migrations) and **35
   end-to-end tests** through the real pipeline; the admin suite runs the same
   form submission on memory, JSON and SQLite;
-- **65 CLI tests**, one of which generates a project with `new` + `generate
+- **66 CLI tests**, one of which generates a project with `new` + `generate
   scaffold`, generates its admin, and runs `cargo check` on it, and one that
   generates a typed migration and builds the changed project;
 - **41 tests** in `iron-admin`: field resolution against SQLite, search and

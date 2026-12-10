@@ -30,14 +30,24 @@
 //! The admin is a normal controller. It has no sign-in page, no roles and no
 //! policy. An application that mounts it without a guard has an open admin.
 //!
-//! Mount it behind the application's own filter:
+//! Mount it behind the application's own filter. The controller is wrapped so
+//! the filter runs first; a refusal is `Error::forbidden`:
 //!
 //! ```ignore
-//! routes.resources::<Guarded<AdminController<Post, PostsAdmin>>>("posts");
+//! fn filters(&self) -> Vec<Filter> {
+//!     vec![Filter::new("require_admin")]
+//! }
+//!
+//! async fn run_filter(&mut self, name: &str) -> Result<()> {
+//!     if name == "require_admin" && self.context().session().get("user_id").is_none() {
+//!         return Err(Error::forbidden("sign in first"));
+//!     }
+//!     Ok(())
+//! }
 //! ```
 //!
-//! The `Guarded` wrapper is the application's; see the crate README for a
-//! complete example.
+//! The wrapper itself is the application's; see the crate README for the
+//! forwarding actions and [`AdminController::into_context`].
 //!
 //! # The core builds without `iron`
 //!

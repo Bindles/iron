@@ -55,6 +55,12 @@ impl RouteRow {
 /// Extract the route calls from route source.
 pub fn scan(source: &str) -> Vec<RouteRow> {
     let mut rows = Vec::new();
+    let mut namespaces: Vec<String> = Vec::new();
+    // The brace depth at which each namespace's body begins. A namespace ends
+    // when the depth drops below it, so `});` is enough and a brace in a string
+    // only matters if it changes the count (the scan is static, not a parser).
+    let mut namespace_depths: Vec<usize> = Vec::new();
+    let mut depth = 0usize;
 
     for line in source.lines() {
         let line = line.trim();
@@ -62,37 +68,56 @@ pub fn scan(source: &str) -> Vec<RouteRow> {
             continue;
         }
 
+        let opens = line.matches('{').count();
+        let closes = line.matches('}').count();
+        if let Some(name) = namespace_name(line) {
+            namespaces.push(name);
+            namespace_depths.push(depth + opens.max(1));
+        }
+
         if let Some((controller, args)) = find_call(line, "nested_resources") {
             let _ = controller;
             if args.len() >= 2 {
                 let parent = &args[0];
                 let child = &args[1];
-                rows.extend(nested_rows(parent, child));
+                rows.extend(with_namespace(nested_rows(parent, child), &namespaces));
             }
+            depth = depth.saturating_add(opens).saturating_sub(closes);
+            pop_closed_namespaces(&mut namespaces, &mut namespace_depths, depth);
             continue;
         }
 
         if let Some((_controller, args)) = find_call(line, "resources") {
             if let Some(resource) = args.first() {
-                rows.extend(resource_rows(resource));
+                rows.extend(with_namespace(resource_rows(resource), &namespaces));
             }
+            depth = depth.saturating_add(opens).saturating_sub(closes);
+            pop_closed_namespaces(&mut namespaces, &mut namespace_depths, depth);
             continue;
         }
 
         if let Some((_controller, args)) = find_call(line, "get_named") {
+            let mut found = Vec::new();
             if args.len() >= 3 {
-                rows.push(RouteRow::new(&args[2], "GET", &args[0]));
+                found.push(RouteRow::new(&args[2], "GET", &args[0]));
             } else if args.len() >= 2 {
-                rows.push(RouteRow::new("", "GET", &args[0]));
+                found.push(RouteRow::new("", "GET", &args[0]));
             }
+            rows.extend(with_namespace(found, &namespaces));
+            depth = depth.saturating_add(opens).saturating_sub(closes);
+            pop_closed_namespaces(&mut namespaces, &mut namespace_depths, depth);
             continue;
         }
 
         if let Some((_controller, args)) = find_call(line, "root") {
-            if let Some(action) = args.first() {
-                let _ = action;
-                rows.push(RouteRow::new("root", "GET", "/"));
+            if !args.is_empty() {
+                rows.extend(with_namespace(
+                    vec![RouteRow::new("root", "GET", "/")],
+                    &namespaces,
+                ));
             }
+            depth = depth.saturating_add(opens).saturating_sub(closes);
+            pop_closed_namespaces(&mut namespaces, &mut namespace_depths, depth);
             continue;
         }
 
@@ -106,13 +131,63 @@ pub fn scan(source: &str) -> Vec<RouteRow> {
             if let Some((_controller, args)) = find_call(line, method) {
                 if let (Some(path), Some(action)) = (args.first(), args.get(1)) {
                     let _ = action;
-                    rows.push(RouteRow::new("", verb, path));
+                    rows.extend(with_namespace(
+                        vec![RouteRow::new("", verb, path)],
+                        &namespaces,
+                    ));
                     break;
                 }
             }
         }
+
+        depth = depth.saturating_add(opens).saturating_sub(closes);
+        pop_closed_namespaces(&mut namespaces, &mut namespace_depths, depth);
     }
 
+    rows
+}
+
+/// The name in `namespace("admin", |routes| {`.
+///
+/// The opening brace has to share the line with the call: the scan is
+/// line-oriented, and a namespace whose body is found would otherwise swallow
+/// the rest of the file.
+fn namespace_name(line: &str) -> Option<String> {
+    if !line.contains('{') {
+        return None;
+    }
+    let marker = "namespace(\"";
+    let start = line.find(marker)? + marker.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+fn pop_closed_namespaces(
+    namespaces: &mut Vec<String>,
+    namespace_depths: &mut Vec<usize>,
+    depth: usize,
+) {
+    while namespace_depths.last().is_some_and(|at| depth < *at) {
+        namespace_depths.pop();
+        namespaces.pop();
+    }
+}
+
+/// Prefix a route with the namespaces around it, Rails-style: `admin_posts`
+/// and `/admin/posts`.
+fn with_namespace(mut rows: Vec<RouteRow>, namespaces: &[String]) -> Vec<RouteRow> {
+    if namespaces.is_empty() {
+        return rows;
+    }
+    let path_prefix: String = namespaces.iter().map(|name| format!("/{name}")).collect();
+    let helper_prefix = format!("{}_", namespaces.join("_"));
+    for row in &mut rows {
+        row.path = format!("{path_prefix}{}", row.path);
+        if !row.helper.is_empty() {
+            row.helper = format!("{helper_prefix}{}", row.helper);
+        }
+    }
     rows
 }
 
@@ -312,6 +387,30 @@ pub fn draw(app: &mut Application) {
             "GET",
             "/posts/:post_id/comments/:id"
         )));
+    }
+
+    const NAMESPACED: &str = r#"
+pub fn draw(app: &mut Application) {
+    app.routes().namespace("admin", |routes| {
+        routes.resources::<AdminController<Post, PostsAdmin>>("posts");
+    });
+    app.routes().resources::<PostsController>("posts");
+}
+"#;
+
+    #[test]
+    fn namespaced_routes_get_the_prefix_and_helper() {
+        let rows = scan(NAMESPACED);
+        assert!(rows
+            .iter()
+            .any(|row| row.helper == "admin_posts" && row.path == "/admin/posts"));
+        assert!(rows
+            .iter()
+            .any(|row| row.helper == "admin_new_post" && row.path == "/admin/posts/new"));
+        // The unprefixed resource after the namespace is not swallowed.
+        assert!(rows
+            .iter()
+            .any(|row| row.helper == "posts" && row.path == "/posts"));
     }
 
     #[test]

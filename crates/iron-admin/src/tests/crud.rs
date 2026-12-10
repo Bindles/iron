@@ -1,8 +1,13 @@
 //! Show, form, create, update and destroy through the real pipeline.
 
 use super::*;
+use crate::AdminController;
 use iron::prelude::*;
-use iron_orm::Model;
+use iron_orm::{
+    Column, ColumnType, Database, FieldMeta, Model, QueryBuilder, TableSchema, Validate, Validation,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
 
 async fn create_post(app: &Application, title: &str, body: &str) -> Post {
     let mut post = Post {
@@ -210,4 +215,115 @@ async fn show_and_edit_render_the_stored_row() {
     let edit = visit(&app, &format!("/admin/posts/{id}/edit")).await;
     assert!(edit.html.contains("value=\"Shown\""), "{}", edit.html);
     assert!(edit.html.contains("_method\" value=\"patch\""));
+}
+
+/// A model with a number, for the coercion-error regression.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Rating {
+    id: Option<i64>,
+    title: String,
+    stars: i64,
+}
+
+impl Model for Rating {
+    const COLUMNS: &'static [&'static str] = &["id", "title", "stars"];
+    const FIELDS: &'static [FieldMeta] = &[
+        FieldMeta {
+            name: "id",
+            kind: ColumnType::BigInt,
+            nullable: false,
+            primary_key: true,
+        },
+        FieldMeta {
+            name: "title",
+            kind: ColumnType::Text,
+            nullable: false,
+            primary_key: false,
+        },
+        FieldMeta {
+            name: "stars",
+            kind: ColumnType::BigInt,
+            nullable: false,
+            primary_key: false,
+        },
+    ];
+
+    fn id(&self) -> Option<i64> {
+        self.id
+    }
+
+    fn set_id(&mut self, id: i64) {
+        self.id = Some(id);
+    }
+
+    fn from_row(row: Json) -> iron_orm::Result<Self> {
+        serde_json::from_value(row).map_err(|error| iron::Error::database(error.to_string()))
+    }
+
+    fn to_row(&self) -> iron_orm::Result<Json> {
+        serde_json::to_value(self).map_err(|error| iron::Error::database(error.to_string()))
+    }
+
+    fn query(db: &Database) -> QueryBuilder<Self> {
+        QueryBuilder::new(db.clone())
+    }
+}
+
+impl Validate for Rating {
+    fn validate(&self) -> Validation {
+        Validation::new()
+    }
+}
+
+struct RatingsAdmin;
+
+impl crate::AdminResource for RatingsAdmin {
+    type Model = Rating;
+
+    fn resource_name() -> &'static str {
+        "ratings"
+    }
+}
+
+async fn ratings_app() -> Application {
+    let mut app = Application::new("ratings-admin");
+    let mut table = TableSchema::new("ratings");
+    for meta in Rating::FIELDS {
+        table.push(Column {
+            name: meta.name.to_string(),
+            kind: meta.kind,
+            nullable: meta.nullable,
+            primary_key: meta.primary_key,
+            limit: None,
+        });
+    }
+    app.database().adapter().ensure_table(&table).await.unwrap();
+    app.routes().namespace("admin", |routes| {
+        routes.resources::<AdminController<Rating, RatingsAdmin>>("ratings");
+    });
+    app
+}
+
+#[tokio::test]
+async fn a_coercion_error_keeps_the_typed_values() {
+    let app = ratings_app().await;
+    let page = visit(&app, "/admin/ratings/new").await;
+    let response = submit(
+        &app,
+        Method::Post,
+        "/admin/ratings",
+        &page,
+        "ratings[title]=Keep%20me&ratings[stars]=abc",
+    )
+    .await;
+    assert_eq!(
+        response.status,
+        Status::UNPROCESSABLE_ENTITY,
+        "{}",
+        response.body_string()
+    );
+    let html = response.body_string();
+    assert!(html.contains("Keep me"), "the typed title survives: {html}");
+    assert!(html.contains("is not a number"), "{html}");
+    assert_eq!(Rating::count(app.database()).await.unwrap(), 0);
 }

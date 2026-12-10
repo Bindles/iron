@@ -119,34 +119,26 @@ where
         };
         builder = builder.reorder(column, direction);
 
-        let (mut total, mut rows) = builder
-            .clone()
-            .page(requested, per_page)
-            .count_and_all()
-            .await?;
+        // Count first, then fetch one page: two statements even when the
+        // requested page is past the end. Counting and fetching together would
+        // pay for the rows on a page that is about to be clamped away.
+        let total = builder.clone().page(requested, per_page).count().await?;
         let page = Page {
             number: requested,
             per_page,
             total,
         };
+        // A page past the end is the last page, so the client sees rows rather
+        // than an empty table.
         let current = page.number.max(1).min(page.last());
-        if current != requested {
-            // A page past the end is the last page, so the client sees rows
-            // rather than an empty table.
-            (total, rows) = builder.page(current, per_page).count_and_all().await?;
-        }
+        let rows = builder.page(current, per_page).all().await?;
         let page = Page {
             number: current,
             per_page,
             total,
         };
 
-        let flash: Vec<(String, String)> = self
-            .ctx
-            .flash()
-            .iter()
-            .map(|(kind, message)| (kind.to_string(), message.to_string()))
-            .collect();
+        let flash = self.flash_messages();
         let base_path = format!("/{}", self.ctx.target.controller);
         let effective_sort = sort.as_deref().filter(|name| sortable.contains(name));
         let html = render_index::<M, R>(
@@ -301,7 +293,12 @@ where
         let mut record = existing.to_row()?.as_object().cloned().unwrap_or_default();
         let errors = apply_params(&mut record, &fields, &params);
         if !errors.is_empty() {
-            return self.form_page(&existing, action, &errors, Status::UNPROCESSABLE_ENTITY);
+            // A coercion error must not throw away what the user typed: the
+            // other fields in `record` are already updated, so re-render the
+            // typed row (falling back to the existing one only when the whole
+            // document cannot be deserialized).
+            let typed = M::from_row(Json::Object(record)).unwrap_or(existing);
+            return self.form_page(&typed, action, &errors, Status::UNPROCESSABLE_ENTITY);
         }
 
         let mut row = match M::from_row(Json::Object(record)) {

@@ -1,6 +1,6 @@
 > **No authentication.** This crate has no sign-in page, no roles and no
 > policy. An application that mounts the admin without its own guard has an
-> open admin. The last section shows the guard.
+> open admin. The **Guard it** section shows a filter and a forwarding wrapper.
 
 # iron-admin
 
@@ -76,13 +76,15 @@ iron generate admin posts
 ```
 
 The model must exist first. The generator writes `src/admin.rs` (or appends one
-resource to it), adds `mod admin;`, inserts the namespace block with the guard
-TODO, and adds this crate to `Cargo.toml`. It refuses a missing model and names
-the path it looked for.
+resource to it), adds `mod admin;`, and inserts the namespace block with the
+guard TODO. It refuses a missing model and names the path it looked for. A
+project from `iron new` already has this crate in `Cargo.toml`; add the
+dependency by hand to a project generated before the crate existed.
 
 The blog demo in `examples/blog` is the end-to-end example: a session filter
-around `AdminController<Post, PostsAdmin>`, with search, pagination and CRUD
-proven on memory, JSON and SQLite in `examples/blog/tests/admin.rs`.
+around `AdminController<Post, PostsAdmin>`; its index and create requests run
+on memory, JSON and SQLite in `examples/blog/tests/admin.rs`, and the suite
+covers search, pagination, edit, delete, CSRF and the guard.
 
 ## Guard it
 
@@ -91,7 +93,6 @@ application owns the guard. Wrap the admin in its own controller with a
 filter, and forward the actions with `into_context`:
 
 ```rust
-use std::marker::PhantomData;
 use iron::prelude::*;
 use iron_admin::AdminController;
 

@@ -209,6 +209,13 @@ async fn create_edit_and_destroy_change_the_database_and_redirect() {
         created.body_string()
     );
     assert_eq!(count(&app).await, 3);
+    // The wrapper gave the context back, so Iron committed the session and
+    // its flash: following the redirect shows the notice.
+    let follow = get_as(&app, "/admin/posts", &cookie).await;
+    assert!(
+        follow.body_string().contains("Post was created."),
+        "the create's flash survives the guard wrapper"
+    );
     let id = id_by_title(&app, "From the admin").await;
 
     let edit = visit_ok(&app, &format!("/admin/posts/{id}/edit"), &cookie).await;
