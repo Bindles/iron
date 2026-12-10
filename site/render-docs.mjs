@@ -144,9 +144,9 @@ const docs = [
     label: "Go port",
     small: "The port",
     kicker: "Documentation · Go port · v0.1.0",
-    title: "iron auth for Go — iron",
+    title: "Go port (legacy) — iron",
     description:
-      "The Devise-shaped Go auth port: registration, Argon2id, server-side sessions, CSRF, recovery, confirmation, lockout, remember-me, magic links and optional Google one-click.",
+      "The legacy go/ copy of the Devise-shaped Go auth port. The current package lives at github.com/Bindles/ironauth.",
   },
   {
     key: "go-tutorial",

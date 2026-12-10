@@ -1927,7 +1927,7 @@ with its own [documentation site](https://ironauth-oa2pif.freebuff.site/). One
 command adds it to another project:
 
 ```bash
-go get github.com/Bindles/ironauth/auth@v0.1.0
+go get github.com/Bindles/ironauth/auth@v0.1.1
 ```
 
 It has Argon2id passwords, server-side sessions, CSRF, recovery, confirmation,

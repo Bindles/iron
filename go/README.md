@@ -1,10 +1,10 @@
-# iron auth for Go
+# iron auth for Go (legacy v0.1.0)
 
-> **Standalone release:** this port now has its own repository at
-> [github.com/Bindles/ironauth](https://github.com/Bindles/ironauth) and a
-> documentation site at <https://ironauth-oa2pif.freebuff.site/>. New projects
-> should use `github.com/Bindles/ironauth/auth@v0.1.0`. The copy in this
-> repository remains available at `go/v0.1.0` for existing users.
+> **Legacy manual:** the port now lives at
+> [github.com/Bindles/ironauth](https://github.com/Bindles/ironauth) with a
+> [documentation site](https://ironauth-oa2pif.freebuff.site/). New projects
+> should use `github.com/Bindles/ironauth/auth@v0.1.1`. This page documents the
+> `go/` copy at tag `go/v0.1.0`, which remains available for existing users.
 
 **A Devise-shaped authentication layer for `net/http`.**
 
@@ -420,9 +420,9 @@ layer.
   the Rust implementation.
 - [`BLOG.md`](BLOG.md) — a blog post on why the port exists and what it costs.
 
-## Scope for v1.0
+## Scope for this release
 
-v1.0 is the core Devise surface for one application: registration, password
+This release is the core Devise surface for one application: registration, password
 sign-in, shared server-side sessions, CSRF, password recovery, confirmation,
 lockout, throttling, remember-me, tracking, magic links and optional Google.
 
