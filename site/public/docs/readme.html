@@ -29,6 +29,7 @@
       <span>iron</span>
     </a>
     <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
       <a href="/#wager">The wager</a>
       <a href="/#promises">Promises</a>
       <a href="/#works">What works</a>
@@ -46,6 +47,22 @@
           <a href="/docs/readme" aria-current="page" class="is-active">
             <span>README</span>
             <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
           </a>
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
@@ -1923,7 +1940,7 @@ let config = AuthConfig {
     base_url: &quot;https://blog.example&quot;.to_string(), // where mail links point
     ..AuthConfig::default()
 };
-app.install_auth(config)?;   // adds the migration and /auth routes
+app.install_auth(config)?;   // adds two migrations and /auth routes
 app.migrate().await?;
 </code></pre>
 <p>Use <code>install_auth_with_mailer</code> when recovery, confirmation or magic links need
@@ -1942,9 +1959,34 @@ and remember cookies. The <code>/auth/account</code> page changes an email or pa
 manages the Google link, and turns on TOTP with recovery codes; the second
 factor gates password, magic-link and Google sign-in alike. A remember cookie
 never skips it: a remembered browser must sign in again and pass the challenge.</p>
-<p><code>AUTH.md</code> has the route table, the configuration defaults, the JSON shapes,
-the Devise mapping and the security model. Nothing else needs to be installed:
-the <code>auth</code> feature is on by default. For the optional Google flow,
+<h3 id="how-the-flow-works">How the flow works</h3>
+<ol>
+<li><strong>Register.</strong> The email is normalized, the password is hashed with Argon2id,
+and the account row is written through the application&#39;s database adapter.</li>
+<li><strong>Sign in.</strong> A valid password rotates the session id and CSRF token, then
+writes the server-side session. A TOTP account stops at a five-minute
+challenge instead; no authenticated session exists until the code succeeds.</li>
+<li><strong>Stay signed in.</strong> The browser holds only an opaque session id. A separate
+remember cookie stores a hashed token that can be revoked. It is one factor
+only, never a TOTP bypass.</li>
+<li><strong>Recover.</strong> Recovery, confirmation, unlock and magic links are random,
+expiring, single-use and stored as SHA-256 digests. Using one deletes it.</li>
+<li><strong>Add a second factor.</strong> TOTP enrollment is inert until a code confirms it.
+Each recovery code is its own <code>totp_recovery</code> token row, spent by one atomic
+delete.</li>
+</ol>
+<h3 id="try-it">Try it</h3>
+<pre><code class="language-bash">cargo run -p auth-demo
+# open http://127.0.0.1:3000/auth
+</code></pre>
+<p>The demo is a real iron application with the auth router and migrations. It
+uses memory, so a restart clears the accounts. <a href="/docs/auth-demo"><code>AUTH_DEMO.md</code></a>
+has the five-minute script and the limits.</p>
+<p><code>AUTH.md</code> is the full manual: route table, configuration defaults, JSON shapes,
+the Devise mapping and the security model. <a href="/docs/auth-ports"><code>AUTH_PORTS.md</code></a>
+compares this implementation with the Go package, including the different
+data models and the recovery-code atomicity rule. Nothing else needs to be
+installed: the <code>auth</code> feature is on by default. For the optional Google flow,
 <code>AUTH_GOOGLE_SETUP.md</code> includes the exact free console steps and a brief you can
 hand to a free coding agent.</p>
 <hr>
@@ -2051,11 +2093,51 @@ lockout, throttling, remember-me, magic links, account editing, TOTP with
 recovery codes, and SMTP or queued mail; Google one-click is optional and off
 by default. A <code>Store</code>/<code>Mailer</code> seam replaces the ORM, so it drops into a normal
 <code>http.Handler</code> stack. The module has 39 tests and no framework dependency.</p>
+<p>The two versions share a behaviour contract, not a database or source code:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Rust <code>iron::auth</code></th>
+<th>Go <code>ironauth</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Lives in</td>
+<td>The <code>iron</code> crate, on by default</td>
+<td>A standalone module</td>
+</tr>
+<tr>
+<td>Storage</td>
+<td><code>Database</code> with five adapters, plus migrations</td>
+<td><code>Store</code> interface; SQL schema is application code</td>
+</tr>
+<tr>
+<td>Host</td>
+<td>iron controllers or standalone axum</td>
+<td><code>net/http</code> with <code>a.Handler()</code></td>
+</tr>
+<tr>
+<td>Recovery codes</td>
+<td>One <code>auth_tokens</code> row each, atomic delete</td>
+<td>User-row digests plus optional <code>TOTPRecoveryConsumer</code></td>
+</tr>
+<tr>
+<td>Tests</td>
+<td>45 auth tests with <code>oauth</code></td>
+<td>39 tests</td>
+</tr>
+</tbody></table></div>
+<p>They do not share a schema. Moving an application between them is a data
+migration, not a configuration change. The full comparison is
+<a href="/docs/auth-ports"><code>AUTH_PORTS.md</code></a>.</p>
 <ul>
 <li><a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">Manual</a> — every route, field and rule.</li>
 <li><a href="https://ironauth-oa2pif.freebuff.site/docs/tutorial" target="_blank" rel="noreferrer">Tutorial</a> — a working app in 15 minutes.</li>
 <li><a href="https://ironauth-oa2pif.freebuff.site/docs/guides" target="_blank" rel="noreferrer">Guides</a> — SQL store, mailer, proxies, sessions and testing.</li>
 <li><a href="https://ironauth-oa2pif.freebuff.site/docs/porting" target="_blank" rel="noreferrer">How it was made</a> — the mapping from the Rust implementation.</li>
+<li><a href="/docs/auth-ports">Rust vs Go</a> — the same contract, the different seams and data models.</li>
+<li><a href="/docs/auth-blog">Auth blog</a> — why there are two ports and what the port taught the original.</li>
 <li><a href="https://ironauth-oa2pif.freebuff.site/docs/rust" target="_blank" rel="noreferrer">Rust port</a> — where <code>iron::auth</code> lives.</li>
 </ul>
 <hr>
@@ -3178,7 +3260,7 @@ call site;</li>
 endorses it.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-next" href="/docs/hot-reload"><span>Next</span>Hot reload →</a>
+<a class="doc-pager-next" href="/docs/auth"><span>Next</span>Auth manual →</a>
         </nav>
       </article>
     </div>

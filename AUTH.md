@@ -9,6 +9,10 @@ It is a Rust implementation, not a Ruby compatibility layer. Passwords use
 Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
 digests, and every mutation is CSRF-protected.
 
+Start with the [five-minute demo](AUTH_DEMO.md) if you want the running product
+first. The [Rust vs Go comparison](AUTH_PORTS.md) explains the second
+implementation, and the [auth blog](AUTH_BLOG.md) records why both exist.
+
 ## Install it
 
 The `auth` feature is on by default.
@@ -103,9 +107,10 @@ axum `Router` with its own state, or merge it into another application.
 | `GET` | `/auth/oauth/google/start` | Optional Google consent redirect (`oauth` feature) |
 | `GET` | `/auth/oauth/google/callback` | Optional Google callback (`oauth` feature) |
 
-Every page is self-contained HTML with no JavaScript or asset pipeline. Send
-`Accept: application/json` to use the same routes as a JSON API. Successful
-JSON sign-ins return `{ "user": …, "remember": true|false, "totp_required":
+Every page is self-contained HTML with no JavaScript or asset pipeline. The
+page GET routes always render HTML. The state-changing actions, `/auth/session`
+and `/auth/account` also accept `Accept: application/json` (or a JSON request
+body) and return JSON. Successful JSON sign-ins return `{ "user": …, "remember": true|false, "totp_required":
 false }`; the session is in the `Set-Cookie` header. An account with TOTP on
 returns `totp_required: true` and no session until the second factor succeeds.
 Errors use one shape:
@@ -205,7 +210,8 @@ The secret is shown once. Recovery codes are returned once and stored only as
 SHA-256 digests in individual `totp_recovery` token rows. Consuming one is a
 single atomic delete, so concurrent requests cannot both spend it. Challenge
 attempts are limited, and a challenge whose account changed or expired is
-refused.
+refused. The [Rust vs Go comparison](AUTH_PORTS.md#the-recovery-code-difference-is-real)
+explains why the Go port uses a different storage shape for the same rule.
 
 Recovery and confirmation:
 

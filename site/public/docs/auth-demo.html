@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Try the auth layer — iron</title>
+  <meta name="description" content="Run a real iron auth application: register, open the account page, enroll TOTP, sign in through the challenge, spend a recovery code and call the JSON session endpoint.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-demo">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Try the auth layer — iron">
+  <meta property="og:description" content="Run a real iron auth application: register, open the account page, enroll TOTP, sign in through the challenge, spend a recovery code and call the JSON session endpoint.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-demo">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-demo" aria-current="page" class="is-active">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#run-the-rust-demo">Run the Rust demo</a></li>
+              <li><a href="#the-five-minute-script">The five-minute script</a></li>
+              <li><a href="#what-the-demo-proves">What the demo proves</a></li>
+              <li><a href="#what-it-does-not-prove">What it does not prove</a></li>
+              <li><a href="#embed-the-same-layer-in-your-app">Embed the same layer in your app</a></li>
+              <li><a href="#run-the-go-demo-instead">Run the Go demo instead</a></li>
+              <li><a href="#demo-checklist">Demo checklist</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Auth · Five-minute demo</p>
+<h1 id="try-the-auth-layer">Try the auth layer</h1>
+<p>This is the short path for a product demo. It runs a real iron application with
+the auth router, its two migrations and the account page. There is no mock
+login screen and no separate auth server.</p>
+<h2 id="run-the-rust-demo">Run the Rust demo</h2>
+<p>From the repository root:</p>
+<pre><code class="language-bash">cargo run -p auth-demo
+</code></pre>
+<p>Open <a href="http://127.0.0.1:3000/" target="_blank" rel="noreferrer">http://127.0.0.1:3000/</a>. It redirects to <code>/auth</code>; a signed-in browser
+goes to <code>/dashboard</code>.</p>
+<p>The demo has:</p>
+<ul>
+<li>an in-memory database, so a restart clears the accounts;</li>
+<li><code>MemoryMailer</code> plus a development mailbox at <code>/demo/mail</code>;</li>
+<li>a protected <code>/dashboard</code> that uses <code>ctx.current_user()</code>;</li>
+<li>the default email/password and TOTP surface;</li>
+<li>no Google client, so the Google routes are absent.</li>
+</ul>
+<p>The process prints the URL and those limits before it starts.</p>
+<h2 id="the-five-minute-script">The five-minute script</h2>
+<p>Use a fresh browser profile so the cookie jar starts empty.</p>
+<ol>
+<li><strong>Create an account.</strong> Open <code>/auth/register</code>, enter an email and a password
+of at least 12 characters. The demo signs in and opens <code>/dashboard</code>.</li>
+<li><strong>Show the application page.</strong> <code>/dashboard</code> is an ordinary controller that
+calls <code>ctx.current_user()</code>. Open <code>/auth/account</code> from its link to show the
+email, password, Google and TOTP sections. This build has no Google client,
+so that section is empty.</li>
+<li><strong>Turn on TOTP.</strong> Choose <strong>Set up two-factor authentication</strong>, scan the
+secret with an authenticator app, and enter the current six-digit code. The
+recovery codes appear once. Keep the tab open or copy one code for the next
+step.</li>
+<li><strong>Sign out, then sign in.</strong> The password succeeds, but no authenticated
+session is created yet. The browser goes to <code>/auth/totp</code>. Enter the
+authenticator code.</li>
+<li><strong>Show recovery.</strong> Sign out, sign in with the password again, and use one
+recovery code at the challenge. It succeeds once. A second use fails.</li>
+<li><strong>Show the shared session.</strong> Open <code>/dashboard</code> after signing in. The
+application controller reads the same server-side session the auth router
+uses.</li>
+<li><strong>Show JSON.</strong> <code>GET /auth/session</code> with <code>Accept: application/json</code> returns
+the user and the CSRF token. The browser page and a JSON client use one
+implementation.</li>
+<li><strong>Show recovery mail.</strong> Open <code>/auth/password/forgot</code>, submit the account
+address, then open <code>/demo/mail</code>. The development mailbox shows the reset
+link. Follow it, choose a new password, and sign in with it. The link works
+once. This is the only mail the demo captures; it never sends a message.</li>
+</ol>
+<p>If the demo is on a projector, pause on the recovery codes. They are the part
+that makes the second factor real: one code, one use, no silent replay.</p>
+<h2 id="what-the-demo-proves">What the demo proves</h2>
+<ul>
+<li><code>install_auth</code> mounts a complete auth surface in one call.</li>
+<li>The auth migrations run through the application&#39;s ordinary migrator.</li>
+<li>Registration, sign-in, account editing and TOTP use the application&#39;s session
+store and database.</li>
+<li>The HTML forms and the JSON actions share one service, one session and one
+CSRF token. Page GETs render HTML; the actions and session endpoints return
+JSON when asked.</li>
+<li>The application controller at <code>/dashboard</code> reads the same current user as the
+auth pages.</li>
+<li>A remember cookie cannot skip TOTP.</li>
+</ul>
+<h2 id="what-it-does-not-prove">What it does not prove</h2>
+<ul>
+<li><strong>Mail delivery.</strong> The demo captures messages and shows them at <code>/demo/mail</code>.
+Use a real <code>Mailer</code>, such as <code>iron_mail::AuthMailer</code>, to send recovery links.
+The auth core does not ship an SMTP client.</li>
+<li><strong>Google.</strong> It needs a Google client ID and secret plus the <code>oauth</code> feature.
+See <a href="https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md" target="_blank" rel="noreferrer"><code>AUTH_GOOGLE_SETUP.md</code></a>.</li>
+<li><strong>Durability or scale.</strong> The demo uses memory. A real deployment chooses the
+JSON, SQLite, PostgreSQL or MySQL adapter and a shared plan for sessions.</li>
+<li><strong>Production security.</strong> The demo runs over HTTP and does not set <code>Secure</code> on
+the session cookie. Use HTTPS and <code>SessionStore::secure(true)</code>.</li>
+<li><strong>A security audit.</strong> None of this replaces one.</li>
+</ul>
+<h2 id="embed-the-same-layer-in-your-app">Embed the same layer in your app</h2>
+<p>An iron application needs three lines:</p>
+<pre><code class="language-rust">let mut app = Application::new(&quot;notes&quot;);
+app.install_auth(AuthConfig::default())?;
+app.migrate().await?;
+</code></pre>
+<p>Use a real mailer when recovery must work:</p>
+<pre><code class="language-rust">use std::sync::Arc;
+use iron::auth::AuthConfig;
+use iron_mail::{AuthMailer, SmtpTransport};
+
+let transport = SmtpTransport::new(&quot;smtp.example.com:587&quot;)
+    .starttls()
+    .with_credentials(&quot;user&quot;, &quot;secret&quot;);
+let mailer = Arc::new(AuthMailer::new(transport, &quot;Notes &lt;notes@example.com&gt;&quot;));
+app.install_auth_with_mailer(AuthConfig::default(), mailer)?;
+</code></pre>
+<p>A controller reads the current user with <code>self.ctx.current_user().await?</code>. The
+same auth service is available from <code>self.ctx.auth()</code>.</p>
+<p>For a standalone axum service, build <code>Auth</code> directly and mount <code>auth.router()</code>.
+The <a href="/docs/auth#standalone-axum">manual</a> has that setup.</p>
+<h2 id="run-the-go-demo-instead">Run the Go demo instead</h2>
+<p>The Go package has its own 15-minute tutorial:</p>
+<pre><code class="language-bash">go get github.com/Bindles/ironauth/auth@v0.2.2
+</code></pre>
+<p>Follow the <a href="https://ironauth-oa2pif.freebuff.site/docs/tutorial" target="_blank" rel="noreferrer">Go tutorial</a>.
+It mounts the handler in a standard <code>http.ServeMux</code> and shows the same sign-in,
+reset and JSON operations.</p>
+<p>The Rust and Go versions are separate implementations. Do not point them at the
+same database. Read <a href="/docs/auth-ports">Rust and Go: one auth contract</a> before you
+choose.</p>
+<h2 id="demo-checklist">Demo checklist</h2>
+<ul>
+<li><input disabled="" type="checkbox"> <code>cargo run -p auth-demo</code> starts on port 3000.</li>
+<li><input disabled="" type="checkbox"> <code>/auth/register</code> creates an account.</li>
+<li><input disabled="" type="checkbox"> <code>/dashboard</code> shows the signed-in email and <code>/auth/account</code> opens.</li>
+<li><input disabled="" type="checkbox"> TOTP enrollment shows the secret and codes once.</li>
+<li><input disabled="" type="checkbox"> A new sign-in asks for the code before creating an authenticated session.</li>
+<li><input disabled="" type="checkbox"> One recovery code works once.</li>
+<li><input disabled="" type="checkbox"> A reset link appears at <code>/demo/mail</code> and works once.</li>
+<li><input disabled="" type="checkbox"> <code>GET /auth/session</code> with <code>Accept: application/json</code> returns JSON.</li>
+<li><input disabled="" type="checkbox"> The process starts again with no accounts, as the in-memory warning says.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/auth"><span>Previous</span>Auth manual</a>
+<a class="doc-pager-next" href="/docs/auth-ports"><span>Next</span>Rust vs Go →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

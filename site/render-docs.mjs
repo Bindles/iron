@@ -53,6 +53,54 @@ const docs = [
       "The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.",
   },
   {
+    key: "auth",
+    source: "AUTH.md",
+    out: "auth.html",
+    url: "/docs/auth",
+    label: "Auth manual",
+    small: "The complete layer",
+    kicker: "Documentation · Auth · The complete layer",
+    title: "The auth manual — iron",
+    description:
+      "The complete iron auth surface: install it, the route table, configuration defaults, service API, TOTP and recovery codes, Google one-click, the security model and the Devise mapping.",
+  },
+  {
+    key: "auth-demo",
+    source: "AUTH_DEMO.md",
+    out: "auth-demo.html",
+    url: "/docs/auth-demo",
+    label: "Try auth",
+    small: "Five-minute demo",
+    kicker: "Documentation · Auth · Five-minute demo",
+    title: "Try the auth layer — iron",
+    description:
+      "Run a real iron auth application: register, open the account page, enroll TOTP, sign in through the challenge, spend a recovery code and call the JSON session endpoint.",
+  },
+  {
+    key: "auth-ports",
+    source: "AUTH_PORTS.md",
+    out: "auth-ports.html",
+    url: "/docs/auth-ports",
+    label: "Rust vs Go",
+    small: "Two ports",
+    kicker: "Documentation · Auth · Rust vs Go",
+    title: "Rust and Go: one auth contract — iron",
+    description:
+      "A detailed comparison of the Rust and Go auth implementations: shared behavior, install paths, data models, recovery-code atomicity, sessions, mail, OAuth, tests and how to choose.",
+  },
+  {
+    key: "auth-blog",
+    source: "AUTH_BLOG.md",
+    out: "auth-blog.html",
+    url: "/docs/auth-blog",
+    label: "Auth blog",
+    small: "The story",
+    kicker: "Documentation · Blog · One contract",
+    title: "One auth contract, two runtimes — iron",
+    description:
+      "Why iron auth exists in both Rust and Go, what the port kept, the recovery-code race that made the stores diverge, and why two local libraries beat a shared network core.",
+  },
+  {
     key: "hot-reload",
     source: "HOT_RELOAD.md",
     out: "hot-reload.html",
@@ -216,6 +264,15 @@ const goDocs = Object.fromEntries(
     .map((doc) => [doc.source.split("/").pop(), doc.url]),
 );
 
+const authDocs = Object.fromEntries(
+  docs
+    .filter((doc) => doc.key === "auth" || doc.key.startsWith("auth-"))
+    .map((doc) => [doc.source, doc.url]),
+);
+
+authDocs["AUTH_GOOGLE_SETUP.md"] =
+  "https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md";
+
 const rewriteLinks = (markdown, page) => {
   let out = markdown
     .replace(
@@ -242,6 +299,10 @@ const rewriteLinks = (markdown, page) => {
       .replace(/\(\.\.\/PORTING\.md\)/g, "(/docs/porting)");
   }
   return out
+    .replace(
+      /\((?:\\.\/)?(AUTH(?:_PORTS|_DEMO|_BLOG|_GOOGLE_SETUP)?\.md)(#[^)]*)?\)/g,
+      (_match, file, anchor = "") => `(${authDocs[file]}${anchor})`,
+    )
     .replace(/\[`hotreload`\]\(HOT_RELOAD\.md\)/g, "[`hotreload`](/docs/hot-reload)")
     .replace(/\[`HOT_RELOAD\.md`\]\(HOT_RELOAD\.md\)/g, "`HOT_RELOAD.md`")
     .replace(
@@ -328,6 +389,7 @@ ${toc}
       <span>iron</span>
     </a>
     <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
       <a href="/#wager">The wager</a>
       <a href="/#promises">Promises</a>
       <a href="/#works">What works</a>

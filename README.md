@@ -1,5 +1,7 @@
 # iron
 
+[![CI](https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg)](https://github.com/Bindles/iron/actions/workflows/ci.yml)
+
 **Rails' conventions, in Rust, on [tokio](https://tokio.rs) and [axum](https://github.com/tokio-rs/axum).**
 
 `iron` is a web framework built around the parts of Rails that make it
@@ -1800,7 +1802,7 @@ let config = AuthConfig {
     base_url: "https://blog.example".to_string(), // where mail links point
     ..AuthConfig::default()
 };
-app.install_auth(config)?;   // adds the migration and /auth routes
+app.install_auth(config)?;   // adds two migrations and /auth routes
 app.migrate().await?;
 ```
 
@@ -1824,9 +1826,38 @@ manages the Google link, and turns on TOTP with recovery codes; the second
 factor gates password, magic-link and Google sign-in alike. A remember cookie
 never skips it: a remembered browser must sign in again and pass the challenge.
 
-`AUTH.md` has the route table, the configuration defaults, the JSON shapes,
-the Devise mapping and the security model. Nothing else needs to be installed:
-the `auth` feature is on by default. For the optional Google flow,
+### How the flow works
+
+1. **Register.** The email is normalized, the password is hashed with Argon2id,
+   and the account row is written through the application's database adapter.
+2. **Sign in.** A valid password rotates the session id and CSRF token, then
+   writes the server-side session. A TOTP account stops at a five-minute
+   challenge instead; no authenticated session exists until the code succeeds.
+3. **Stay signed in.** The browser holds only an opaque session id. A separate
+   remember cookie stores a hashed token that can be revoked. It is one factor
+   only, never a TOTP bypass.
+4. **Recover.** Recovery, confirmation, unlock and magic links are random,
+   expiring, single-use and stored as SHA-256 digests. Using one deletes it.
+5. **Add a second factor.** TOTP enrollment is inert until a code confirms it.
+   Each recovery code is its own `totp_recovery` token row, spent by one atomic
+   delete.
+
+### Try it
+
+```bash
+cargo run -p auth-demo
+# open http://127.0.0.1:3000/auth
+```
+
+The demo is a real iron application with the auth router and migrations. It
+uses memory, so a restart clears the accounts. [`AUTH_DEMO.md`](AUTH_DEMO.md)
+has the five-minute script and the limits.
+
+`AUTH.md` is the full manual: route table, configuration defaults, JSON shapes,
+the Devise mapping and the security model. [`AUTH_PORTS.md`](AUTH_PORTS.md)
+compares this implementation with the Go package, including the different
+data models and the recovery-code atomicity rule. Nothing else needs to be
+installed: the `auth` feature is on by default. For the optional Google flow,
 `AUTH_GOOGLE_SETUP.md` includes the exact free console steps and a brief you can
 hand to a free coding agent.
 
@@ -1956,10 +1987,26 @@ recovery codes, and SMTP or queued mail; Google one-click is optional and off
 by default. A `Store`/`Mailer` seam replaces the ORM, so it drops into a normal
 `http.Handler` stack. The module has 39 tests and no framework dependency.
 
+The two versions share a behaviour contract, not a database or source code:
+
+| | Rust `iron::auth` | Go `ironauth` |
+|---|---|---|
+| Lives in | The `iron` crate, on by default | A standalone module |
+| Storage | `Database` with five adapters, plus migrations | `Store` interface; SQL schema is application code |
+| Host | iron controllers or standalone axum | `net/http` with `a.Handler()` |
+| Recovery codes | One `auth_tokens` row each, atomic delete | User-row digests plus optional `TOTPRecoveryConsumer` |
+| Tests | 45 auth tests with `oauth` | 39 tests |
+
+They do not share a schema. Moving an application between them is a data
+migration, not a configuration change. The full comparison is
+[`AUTH_PORTS.md`](AUTH_PORTS.md).
+
 - [Manual](https://ironauth-oa2pif.freebuff.site/docs/readme) — every route, field and rule.
 - [Tutorial](https://ironauth-oa2pif.freebuff.site/docs/tutorial) — a working app in 15 minutes.
 - [Guides](https://ironauth-oa2pif.freebuff.site/docs/guides) — SQL store, mailer, proxies, sessions and testing.
 - [How it was made](https://ironauth-oa2pif.freebuff.site/docs/porting) — the mapping from the Rust implementation.
+- [Rust vs Go](AUTH_PORTS.md) — the same contract, the different seams and data models.
+- [Auth blog](AUTH_BLOG.md) — why there are two ports and what the port taught the original.
 - [Rust port](https://ironauth-oa2pif.freebuff.site/docs/rust) — where `iron::auth` lives.
 
 ---
