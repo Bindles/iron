@@ -96,8 +96,9 @@ unchanged.
 
 `Config::log_verbose_requests` is false in production and true in development.
 A terse logger writes one `Completed GET /posts 200 OK in 4.2ms` line per
-request; the verbose setting restores `Started`, `Processing`, `Parameters`
-and `Completed`. The lines are buffered and written with one stdout lock in
+successful request; a 5xx adds one `Error in ...` line to the same write. The
+verbose setting restores `Started`, `Processing`, `Parameters` and
+`Completed`. The lines are buffered and written with one stdout lock in
 either mode.
 
 **Action:** set `Config::with_log_verbose(true)` (or

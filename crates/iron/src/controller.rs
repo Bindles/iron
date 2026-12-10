@@ -299,6 +299,7 @@ pub struct Context {
     status: Status,
     layout: Option<String>,
     layout_explicit: bool,
+    request_log: Option<crate::logging::LogHandle>,
 }
 
 impl Context {
@@ -350,6 +351,7 @@ impl Context {
             status: Status::OK,
             layout: None,
             layout_explicit: false,
+            request_log: None,
         }
     }
 
@@ -1234,11 +1236,19 @@ impl Context {
     /// }
     /// ```
     pub fn error_page(&self, error: &Error) -> Response {
-        self.state.logger.error(
-            &self.target.controller,
-            &self.target.action,
-            error.message(),
-        );
+        if let Some(log) = &self.request_log {
+            log.error(
+                &self.target.controller,
+                &self.target.action,
+                error.message(),
+            );
+        } else {
+            self.state.logger.error(
+                &self.target.controller,
+                &self.target.action,
+                error.message(),
+            );
+        }
         crate::server::error_response(error, self.format, self.state.config.show_exceptions)
     }
 
@@ -1304,6 +1314,11 @@ impl Context {
     /// ```
     pub fn attach_multipart(&mut self, form: MultipartForm) {
         self.multipart = Some(form);
+    }
+
+    /// Attach the request's log buffer, so an error line shares its write.
+    pub(crate) fn attach_request_log(&mut self, log: crate::logging::LogHandle) {
+        self.request_log = Some(log);
     }
 
     /// One request header, if present.

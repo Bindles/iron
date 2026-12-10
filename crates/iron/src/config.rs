@@ -151,7 +151,8 @@ pub struct Config {
     pub log_requests: bool,
     /// Print the full request log: `Started`, `Processing`, `Parameters` and
     /// `Completed`. When false, one `Completed` line carries the method, path,
-    /// status and duration. Off in production by default.
+    /// status and duration; a 5xx adds one error line to the same write. Off
+    /// in production by default.
     pub log_verbose_requests: bool,
     /// The address the server binds to; `127.0.0.1` by default.
     pub server_host: String,

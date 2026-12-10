@@ -1258,6 +1258,7 @@ async fn handle_request_inner(
         table,
         Action::new(controller, action),
     );
+    context.attach_request_log(log.handle());
     if let Some(form) = multipart {
         context.attach_multipart(form);
     }

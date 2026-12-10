@@ -170,8 +170,9 @@ unchanged.</p>
 <h3 id="production-request-logging-defaults-to-one-line--behaviour">Production request logging defaults to one line — behaviour</h3>
 <p><code>Config::log_verbose_requests</code> is false in production and true in development.
 A terse logger writes one <code>Completed GET /posts 200 OK in 4.2ms</code> line per
-request; the verbose setting restores <code>Started</code>, <code>Processing</code>, <code>Parameters</code>
-and <code>Completed</code>. The lines are buffered and written with one stdout lock in
+successful request; a 5xx adds one <code>Error in ...</code> line to the same write. The
+verbose setting restores <code>Started</code>, <code>Processing</code>, <code>Parameters</code> and
+<code>Completed</code>. The lines are buffered and written with one stdout lock in
 either mode.</p>
 <p><strong>Action:</strong> set <code>Config::with_log_verbose(true)</code> (or
 <code>config.log_verbose_requests = true</code>) to keep the three-line log in production.</p>

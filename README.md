@@ -2435,8 +2435,9 @@ Request logging now formats a request's lines into one buffer and writes them
 with one stdout lock. The verbose Rails log (three lines) went from 20.3k
 requests/s and p50 355.8 µs on this host in the previous commit to 40.9–43.2k
 and p50 166.3–174.4 µs in three runs of this pass. Production now defaults to
-one `Completed GET / 200 OK in 0.2ms` line: 40.8–43.7k at p50 164.7–170.7 µs,
-1.00 line per request. Logging off stayed within host noise (53.4–55.5k at p50
+one terse `Completed GET / 200 OK in 0.2ms` line per successful request; a 5xx
+adds one `Error in ...` line to the same write: 40.8–43.7k at p50 164.7–170.7
+µs, 1.00 line per request on a 200. Logging off stayed within host noise (53.4–55.5k at p50
 131.2–135.7 µs against 56.9k at p50 129.7 µs for the previous commit), so the
 gain is the log path, not a faster server overall. `Config::log_verbose_requests`
 restores the three-line log in production; development keeps it by default.

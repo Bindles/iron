@@ -16,7 +16,7 @@
 //! for callers that log a line on its own; the request pipeline uses the
 //! buffer, so three lines cost one lock and one write.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::config::Config;
@@ -109,7 +109,8 @@ impl Logger {
     }
 
     /// Whether a request prints the full Rails-style lines. A terse logger
-    /// prints one `Completed` line per request.
+    /// prints one `Completed` line per successful request, plus one error line
+    /// on a 5xx; both share one write.
     pub(crate) fn is_verbose(&self) -> bool {
         self.verbose
     }
@@ -268,18 +269,33 @@ impl Logger {
 /// The lines one request produced, held until the request finishes.
 ///
 /// The request pipeline appends every line to this buffer and lets `Drop`
-/// write it once. A terse logger keeps only the `Completed` line, so the
-/// production path prints one line per request.
+/// write it once. A terse logger keeps the `Completed` line, plus one error
+/// line on a 5xx, so the production path still writes once.
 pub(crate) struct RequestLog {
     logger: Logger,
-    buffer: String,
+    buffer: Arc<Mutex<String>>,
+}
+
+/// A handle that appends to a request's log buffer. The controller's error
+/// page uses it, so a 5xx line joins the same write as the completion line.
+#[derive(Clone, Debug)]
+pub(crate) struct LogHandle {
+    logger: Logger,
+    buffer: Arc<Mutex<String>>,
 }
 
 impl RequestLog {
     pub(crate) fn new(logger: &Logger) -> RequestLog {
         RequestLog {
             logger: logger.clone(),
-            buffer: String::new(),
+            buffer: Arc::new(Mutex::new(String::new())),
+        }
+    }
+
+    pub(crate) fn handle(&self) -> LogHandle {
+        LogHandle {
+            logger: self.logger.clone(),
+            buffer: Arc::clone(&self.buffer),
         }
     }
 
@@ -367,51 +383,77 @@ impl RequestLog {
                 millis
             ));
         }
-        if status.is_server_error() {
+        // The terse line already names the method and path; only the verbose
+        // form needs the extra request line.
+        if verbose && status.is_server_error() {
             self.push(format_args!("  (request: {method} {path})"));
         }
     }
 
     pub(crate) fn error(&mut self, controller: &str, action: &str, message: &str) {
-        if !self.logger.enabled {
-            return;
-        }
-        self.push(format_args!(
-            "Error in {}#{}: {message}",
-            class_name(controller),
-            action
-        ));
+        self.handle().error(controller, action, message);
     }
 
     /// The buffered text, for tests and for a caller that wants to inspect a
     /// request before it finishes.
     #[cfg(test)]
-    pub(crate) fn render(&self) -> &str {
-        &self.buffer
+    pub(crate) fn render(&self) -> String {
+        self.buffer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     /// Do not write this buffer. Test-only: a test that inspected `render`
     /// keeps its assertions out of the captured stdout.
     #[cfg(test)]
-    pub(crate) fn discard(mut self) {
-        self.buffer.clear();
+    pub(crate) fn discard(self) {
+        self.buffer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
     }
 
     fn push(&mut self, args: std::fmt::Arguments<'_>) {
-        let _ = std::fmt::write(&mut self.buffer, args);
-        self.buffer.push('\n');
+        let mut buffer = self
+            .buffer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _ = std::fmt::write(&mut *buffer, args);
+        buffer.push('\n');
     }
 
     fn flush(&mut self) {
-        if self.buffer.is_empty() {
+        let mut buffer = self
+            .buffer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if buffer.is_empty() {
             return;
         }
         use std::io::Write as _;
         let stdout = std::io::stdout();
         let mut out = stdout.lock();
-        let _ = out.write_all(self.buffer.as_bytes());
+        let _ = out.write_all(buffer.as_bytes());
         let _ = out.flush();
-        self.buffer.clear();
+        buffer.clear();
+    }
+}
+
+impl LogHandle {
+    pub(crate) fn error(&self, controller: &str, action: &str, message: &str) {
+        if !self.logger.enabled {
+            return;
+        }
+        let mut buffer = self
+            .buffer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _ = std::fmt::write(
+            &mut *buffer,
+            format_args!("Error in {}#{}: {message}", class_name(controller), action),
+        );
+        buffer.push('\n');
     }
 }
 
@@ -483,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn a_server_error_keeps_the_request_line() {
+    fn a_terse_server_error_is_one_completed_line() {
         let mut log = RequestLog::new(&logger(false));
         log.completed(
             Method::Get,
@@ -491,9 +533,27 @@ mod tests {
             Status::INTERNAL_SERVER_ERROR,
             Duration::from_millis(1),
         );
+        assert_eq!(
+            log.render(),
+            "Completed GET /posts 500 Internal Server Error in 1.0ms\n"
+        );
+        log.discard();
+    }
+
+    #[test]
+    fn a_controller_error_joins_the_request_buffer() {
+        let mut log = RequestLog::new(&logger(false));
+        let handle = log.handle();
+        handle.error("posts", "show", "boom");
+        log.completed(
+            Method::Get,
+            "/posts",
+            Status::INTERNAL_SERVER_ERROR,
+            Duration::from_millis(1),
+        );
         let rendered = log.render();
-        assert!(rendered.contains("Completed GET /posts 500 Internal Server Error in 1.0ms\n"));
-        assert!(rendered.ends_with("  (request: GET /posts)\n"));
+        assert!(rendered.contains("Error in PostsController#show: boom\n"));
+        assert!(rendered.ends_with("Completed GET /posts 500 Internal Server Error in 1.0ms\n"));
         log.discard();
     }
 

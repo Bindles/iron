@@ -427,9 +427,10 @@ impl HeaderMap {
         self.entries.push((name, HeaderValue::from_static(value)));
     }
 
-    /// Move an axum header map into this map. Header names and values are
-    /// already validated, so this is a move, not a re-parse; a value that is
-    /// not visible text is skipped, as the request edge always skipped it.
+    /// Copy an axum header map into this map. Header names and values are
+    /// already validated, so this is a cheap clone, not a re-parse; a value
+    /// that is not visible text is skipped, as the request edge always
+    /// skipped it. The clone keeps duplicate `set-cookie` order.
     pub(crate) fn from_axum(headers: axum::http::HeaderMap) -> HeaderMap {
         let mut map = HeaderMap::with_capacity(headers.len());
         for (name, value) in headers.iter() {

@@ -1082,7 +1082,8 @@ file is where the whole-file read and hash become the problem.
 **What happens.** The request pipeline formats the enabled lines into one
 per-request buffer and writes that buffer with one stdout lock. Production
 defaults to one terse `Completed` line (method, path, status and duration);
-`log_verbose_requests` restores the Rails-style "Started", "Processing",
+a 5xx adds one `Error in ...` line to the same write; `log_verbose_requests`
+restores the Rails-style "Started", "Processing",
 "Parameters" and "Completed" lines. The test logger is disabled, so no line
 is formatted. The cost grows with the amount of request metadata and the log
 level.
