@@ -234,6 +234,33 @@ fn check_box_sends_one_value_and_no_hidden_companion() {
 }
 
 #[test]
+fn a_widget_name_parses_through_params() {
+    let mut form = serde_json::Value::Null;
+    crate::view::form::call_block(
+        "form_with",
+        &[json!({ "id": 7, "views": 3 }), json!("/posts/7")],
+        Some("t"),
+        &mut |builder, _out| {
+            form = builder.clone();
+            Ok(())
+        },
+    )
+    .unwrap();
+    let html = crate::view::form::call_method(&form, "number_field", &[json!("views")])
+        .unwrap()
+        .unwrap();
+    let name = html
+        .split("name=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let params = Params::parse_query(&format!("{name}=3"));
+    assert_eq!(params.dig(&["post", "views"]), Some("3"));
+}
+
+#[test]
 fn a_new_locale_passes_the_shared_plural_table() {
     // Polish is Stage 3's new locale: one for 1, few for 2–4 (not 12–14),
     // many otherwise. The messages name their form so the table is the

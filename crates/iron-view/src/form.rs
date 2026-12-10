@@ -627,6 +627,76 @@ pub fn call_method(receiver: &Json, method: &str, arguments: &[Json]) -> Result<
                 accept
             )
         }
+        "number_field" => {
+            let step = arguments
+                .get(1)
+                .map(display)
+                .filter(|step| !step.trim().is_empty())
+                .unwrap_or_else(|| "1".to_string());
+            // The second argument is the step, as the card specifies; an
+            // explicit value is the third, and the model's value is the norm.
+            let value = arguments
+                .get(2)
+                .cloned()
+                .unwrap_or_else(|| model_value(&builder.object, &field));
+            format!(
+                "<input type=\"number\" name=\"{}\" id=\"{}\" value=\"{}\" step=\"{}\">",
+                escaped(&name),
+                escaped(&id),
+                escaped(&display(&value)),
+                escaped(&step)
+            )
+        }
+        "email_field" => {
+            let value = model_value(&builder.object, &field);
+            format!(
+                "<input type=\"email\" name=\"{}\" id=\"{}\" value=\"{}\">",
+                escaped(&name),
+                escaped(&id),
+                escaped(&display(&value))
+            )
+        }
+        "password_field" => format!(
+            "<input type=\"password\" name=\"{}\" id=\"{}\">",
+            escaped(&name),
+            escaped(&id)
+        ),
+        "date_field" => {
+            let date = date_value(&field, &model_value(&builder.object, &field))?;
+            let value = if date.is_empty() {
+                String::new()
+            } else {
+                format!(" value=\"{}\"", escaped(&date))
+            };
+            format!(
+                "<input type=\"date\" name=\"{}\" id=\"{}\"{value}>",
+                escaped(&name),
+                escaped(&id)
+            )
+        }
+        "radio_button" => {
+            let radio = arguments.get(1).map(display).unwrap_or_default();
+            if radio.trim().is_empty() {
+                return Err(Error::template(
+                    "`form.radio_button` needs a value, as in `radio_button(\"status\", \"draft\")`",
+                ));
+            }
+            let current = display(&model_value(&builder.object, &field));
+            let checked = if current == radio { " checked" } else { "" };
+            let radio_id = format!(
+                "{}_{}_{}",
+                builder.id_prefix,
+                field,
+                iron_foundation::inflect::slugify(&radio)
+            );
+            format!(
+                "<input type=\"radio\" name=\"{}\" id=\"{}\" value=\"{}\"{}>",
+                escaped(&name),
+                escaped(&radio_id),
+                escaped(&radio),
+                checked
+            )
+        }
         _ => return Ok(None),
     };
     Ok(Some(html))
@@ -714,6 +784,37 @@ fn model_value(object: &Json, field: &str) -> Json {
         Json::Object(object) => object.get(field).cloned().unwrap_or(Json::Null),
         _ => Json::Null,
     }
+}
+
+/// The `YYYY-MM-DD` part of an RFC 3339 timestamp.
+///
+/// Iron stores timestamps as RFC 3339 strings, so a date input takes the
+/// first ten characters. A value that is not a date is an error rather than
+/// a field that silently drops it. A null or empty value is an empty field.
+fn date_value(field: &str, value: &Json) -> Result<String> {
+    if value.is_null() {
+        return Ok(String::new());
+    }
+    let raw = display(value);
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    let date = raw.get(..10).unwrap_or("");
+    let bytes = date.as_bytes();
+    let shape = bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit());
+    if !shape {
+        return Err(Error::template(format!(
+            "`form.date_field` for `{field}` needs a date as `YYYY-MM-DD`, not `{raw}`"
+        )));
+    }
+    Ok(date.to_string())
 }
 
 /// Whether the model is persisted, which picks `patch` over `post`.
@@ -1361,7 +1462,7 @@ mod tests {
             .unwrap()
             .is_none());
         let form = form_builder(json!({}), "/posts");
-        assert!(call_method(&form, "date_field", &[json!("status")])
+        assert!(call_method(&form, "time_field", &[json!("status")])
             .unwrap()
             .is_none());
         assert!(
