@@ -1,5 +1,7 @@
 # iron
 
+[![CI](https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg)](https://github.com/Bindles/iron/actions/workflows/ci.yml)
+
 **Rails' conventions, in Rust, on [tokio](https://tokio.rs) and [axum](https://github.com/tokio-rs/axum).**
 
 `iron` is a web framework built around the parts of Rails that make it
