@@ -451,7 +451,7 @@ cannot.
 
 The extracted `hotreload` crates are outside this five-crate criterion. Their
 public API is documented in `HOT_RELOAD.md`; their one runnable example and
-seven `ignore`d examples are part of the workspace's current 1,170 doc
+seven `ignore`d examples are part of the workspace's current 1,171 doc
 examples, not retroactively part of the original 926-declaration count.
 
 ### Card — embedding across generations and optional SQL drivers (done)

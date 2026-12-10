@@ -185,10 +185,12 @@ impl Auth {
         format!("{}_remember", self.inner.sessions.cookie_name())
     }
 
-    /// The migration that creates `users` and `auth_tokens`.
+    /// The first migration: `users` and `auth_tokens`.
     ///
-    /// [`migration`](super::migration) is the free function equivalent, for an
-    /// application that lists migrations before it constructs the service.
+    /// This alone is not enough for an account that can use TOTP. Use
+    /// [`Auth::migrations`] (or `Application::install_auth`) so the
+    /// `auth_totp` table exists too. This method remains for existing callers
+    /// that already added the TOTP migration separately.
     pub fn migration(&self) -> crate::orm::Migration {
         super::migration()
     }
@@ -345,6 +347,20 @@ impl Auth {
         }
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Ok(None);
+        }
+        // A remember cookie is a single factor. With TOTP on, the browser must
+        // sign in again and pass the challenge; revoke the account's remembered
+        // browsers so an older cookie cannot try again.
+        if let Some(id) = user.id {
+            if self
+                .find_totp(id)
+                .await
+                .map_err(AuthError::from_iron)?
+                .is_some_and(|totp| totp.enabled())
+            {
+                self.delete_tokens(id, TokenPurpose::Remember).await?;
+                return Ok(None);
+            }
         }
         self.start_session(&user, session);
         Ok(Some(self.public_user(&user).await?))
@@ -589,7 +605,8 @@ impl Auth {
         )
         .await
         .map_err(AuthError::from_iron)?;
-        self.start_session(&user, session);
+        // Issue the remember token before the session starts. A token-store
+        // failure must not leave an authenticated session behind.
         let remember_token = if remember {
             Some(
                 self.issue(
@@ -602,6 +619,7 @@ impl Auth {
         } else {
             None
         };
+        self.start_session(&user, session);
         Ok(SignIn {
             user: self.public_user(&user).await?,
             remember_token,
@@ -763,7 +781,7 @@ impl Auth {
             .map_err(AuthError::from_iron)
     }
 
-    async fn issue(
+    pub(crate) async fn issue(
         &self,
         user_id: i64,
         purpose: TokenPurpose,
@@ -849,7 +867,11 @@ impl Auth {
         self.delete_tokens(user_id, TokenPurpose::Remember).await
     }
 
-    async fn delete_tokens(&self, user_id: i64, purpose: TokenPurpose) -> AuthResult<()> {
+    pub(crate) async fn delete_tokens(
+        &self,
+        user_id: i64,
+        purpose: TokenPurpose,
+    ) -> AuthResult<()> {
         AuthToken::query(&self.inner.db)
             .where_eq("user_id", user_id)
             .where_eq("purpose", purpose.as_str())

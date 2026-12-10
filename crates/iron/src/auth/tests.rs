@@ -829,6 +829,41 @@ async fn account_email_and_password_editing() {
 }
 
 #[tokio::test]
+async fn a_remember_cookie_cannot_skip_totp() {
+    let (auth, _) = setup().await;
+    register(&auth).await;
+    let mut session = session(&auth);
+    let sign_in = auth
+        .sign_in("ada@example.com", PASSWORD, true, None, &mut session)
+        .await
+        .unwrap();
+    let old_token = sign_in.remember_token.expect("remember token");
+    enable_totp(&auth).await;
+
+    // Enrollment revokes the remembered browsers.
+    assert!(auth
+        .resume(&old_token, &mut session)
+        .await
+        .unwrap()
+        .is_none());
+
+    // Even a token issued after enrollment cannot skip the challenge.
+    let user = AuthUser::find_by(auth.database(), "email", "ada@example.com".to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    let fresh = auth
+        .issue(
+            user.id.unwrap(),
+            crate::auth::token::TokenPurpose::Remember,
+            Duration::from_secs(3600),
+        )
+        .await
+        .unwrap();
+    assert!(auth.resume(&fresh, &mut session).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn a_reset_with_totp_asks_for_the_second_factor() {
     let config = AuthConfig {
         sign_in_after_reset: true,
@@ -944,7 +979,7 @@ mod google {
 
     async fn setup(profile: GoogleProfile) -> (Auth, Arc<FakeGoogle>) {
         let db = Database::memory();
-        db.migrate(&[migration()]).await.unwrap();
+        db.migrate(&migrations()).await.unwrap();
         let config = AuthConfig {
             google: Some(GoogleOAuth::new("client-id", "client-secret")),
             ..AuthConfig::default()

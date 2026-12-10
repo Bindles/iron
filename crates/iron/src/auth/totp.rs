@@ -316,6 +316,9 @@ impl Auth {
         self.update_totp(&mut row, &["enabled_at", "recovery_hashes"])
             .await
             .map_err(AuthError::from_iron)?;
+        // A browser remembered before enrollment must not skip the new factor.
+        self.delete_tokens(user_id, crate::auth::token::TokenPurpose::Remember)
+            .await?;
         Ok(codes)
     }
 

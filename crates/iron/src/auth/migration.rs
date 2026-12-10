@@ -1,22 +1,22 @@
 use crate::orm::{Migration, Schema};
 
-/// The schema for [`Auth`](super::Auth).
+/// The first auth migration: `users` and `auth_tokens`.
 ///
-/// It creates one `users` table with Devise's security columns, one
-/// `auth_tokens` table shared by password reset, confirmation, unlock,
-/// remember-me and magic links, and one `auth_totp` row per enrolled account.
-/// The shared token table is why the user row does not grow five token columns:
-/// every flow hashes its token, gives it a purpose and an expiry, and deletes
-/// the row when it is consumed.
+/// The `users` table has Devise's security columns. The shared token table is
+/// used by password reset, confirmation, unlock, remember-me and magic links;
+/// it is why the user row does not grow five token columns. Every flow hashes
+/// its token, gives it a purpose and an expiry, and deletes the row when it is
+/// consumed.
 ///
-/// Add these to an application's migrations before calling
-/// [`Application::install_auth`](crate::Application::install_auth), or let
-/// `install_auth` add them.
+/// This migration alone does not create `auth_totp`. Use [`migrations`] (or
+/// [`Application::install_auth`](crate::Application::install_auth), which adds
+/// both) for a full install.
 pub fn migration() -> Migration {
     Migration::new("20261208000001", "create_auth", create_auth)
 }
 
-/// Every migration auth needs, in order.
+/// Every migration auth needs, in order: the users and token tables, then the
+/// TOTP table.
 pub fn migrations() -> [Migration; 2] {
     [
         migration(),

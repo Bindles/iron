@@ -305,7 +305,7 @@ pub(crate) fn totp_challenge(config: &AuthConfig, csrf: &str, error: Option<&str
         config,
         "Two-factor authentication",
         &format!(
-            r#"<h1>Two-factor authentication</h1><p class="muted">Enter the six-digit code from your authenticator app, or one of your recovery codes.</p>{error}<form method="post" action="{}">{}<label>Code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label><button type="submit">Verify</button></form><p class="links">{}</p>"#,
+            r#"<h1>Two-factor authentication</h1><p class="muted">Enter the code from your authenticator app, or one of your recovery codes.</p>{error}<form method="post" action="{}">{}<label>Code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label><button type="submit">Verify</button></form><p class="links">{}</p>"#,
             escape_html(&config.path("/totp")),
             csrf_field(csrf),
             link(&config.path("/login"), "Back to sign in")
@@ -332,7 +332,7 @@ pub(crate) fn totp_setup(
         config,
         "Set up two-factor authentication",
         &format!(
-            r#"<h1>Set up two-factor authentication</h1><p class="muted">Add this secret to your authenticator app, then enter the code it shows.</p><p class="secret"><code>{}</code></p><p class="links"><a href="{}">Open in an authenticator app</a></p>{error}<form method="post" action="{}">{}<label>Authenticator code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label><button type="submit">Turn on two-factor authentication</button></form><p class="links">{}</p>"#,
+            r#"<h1>Set up two-factor authentication</h1><p class="muted">Add this secret to your authenticator app, then enter the code it shows.</p><p class="secret"><code>{}</code></p><p class="links"><a href="{}">Open in an authenticator app</a></p>{error}<form method="post" action="{}">{}<label>Authenticator code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label><button type="submit">Turn on two-factor authentication</button></form><p class="links">{}</p>"#,
             escape_html(secret),
             escape_html(uri),
             escape_html(&config.path("/account/totp/confirm")),

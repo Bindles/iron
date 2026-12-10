@@ -43,7 +43,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,053 passing — 883 tests and 1,170 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,063 passing — 892 tests and 1,171 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -224,7 +224,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,053 passing (883 tests + 1,170 doc examples)
+cargo test  --workspace                       # 2,063 passing (892 tests + 1,171 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -2144,7 +2144,7 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-883 tests, plus 1,170 doc examples: 2,053 passing in the default gate. The tests include, among others:
+892 tests, plus 1,171 doc examples: 2,063 passing in the default gate. The tests include, among others:
 
 - **531 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2708,7 +2708,7 @@ checked by [`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md), the
 benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards. The extracted `hotreload` crates are
 outside this five-crate criterion; their one runnable example and seven
-`ignore`d examples bring the workspace to 1,170 doc examples.
+`ignore`d examples bring the workspace to 1,171 doc examples.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

@@ -148,7 +148,7 @@ Validation failures add a field map, for example
 | `totp.period` | 30 seconds | How long each code stays valid |
 | `totp.skew` | 1 | Neighboring periods accepted for clock drift |
 | `totp.digits` | 6 | Code length, 6 to 8 |
-| `totp.recovery_codes` | 8 | One-time recovery codes, 0 to 32 |
+| `totp.recovery_codes` | 10 | One-time recovery codes, 0 to 32 |
 | `totp.challenge_ttl` | 5 minutes | How long a pending second-factor challenge listens |
 | `google` | `None` | Optional Google OAuth client; only with the `oauth` feature |
 
@@ -374,7 +374,8 @@ The auth tests cover registration, duplicate emails, sign-in tracking,
 credential enumeration, CSRF rejection, lockout and unlock, reset replay and
 expiry, session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, account email and password editing, TOTP enrollment and challenge,
-recovery codes, the migrations, the standalone router and
+recovery codes, remember-cookie refusal when TOTP is on, the migrations, the
+standalone router and
 `Application::install_auth`. With `--features oauth` they also cover the Google
 start URL, PKCE/state replay rejection, verified-email account creation, the
 conditional login button, Google sign-in through TOTP and setting a first
