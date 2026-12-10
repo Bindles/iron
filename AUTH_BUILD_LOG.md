@@ -136,6 +136,11 @@ adapter and a runnable demo.
 - Not checked: Actix-web, Poem and Rocket adapters, SQLx stores, the iron
   compatibility wrapper, or any deployment.
 
+**Push**
+
+- Pushed to `origin/main` after rebasing over the newer admin work. The remote
+  accepted the Phase 1 vertical; CI was not watched in this session.
+
 **Decisions**
 
 - Phase 1 ships the vertical before the breadth: one core, one host, one demo,
