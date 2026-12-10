@@ -568,7 +568,7 @@ source or by hitting it in production.</p>
 <hr>
 <h2 id="6-prove-dont-assert">6. Prove, don&#39;t assert</h2>
 <p>Tests are evidence, not decoration. A test that cannot fail is not a test.</p>
-<p><strong>In the code.</strong> 970 tests across the framework, the derive, the CLI, the demo
+<p><strong>In the code.</strong> 997 tests across the framework, the derive, the CLI, the demo
 and the prover. The adapter contract is tested by running the <em>same</em> operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog&#39;s end-to-end tests drive the real pipeline — routing, params, CSRF,
@@ -903,7 +903,7 @@ changes.</p>
 <tr>
 <td>P8</td>
 <td><strong>Tests and the prover are evidence, not decoration.</strong> A test can fail; a skipped prover stage is reported as skipped.</td>
-<td>970 tests and 1,186 doc examples across the workspace; the five-adapter contract tests; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
+<td>997 tests and 1,186 doc examples across the workspace; the five-adapter contract tests; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
 <td>The suite is slower and integration-heavy; a feature without a failing test is conspicuous.</td>
 <td>A test still passes when its behaviour is deleted, or a skipped stage is reported as proved.</td>
 </tr>

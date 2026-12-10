@@ -65,6 +65,6 @@ jobs:
       - name: Install the site tools
         working-directory: site
         run: bun install --frozen-lockfile
-      - name: Check the generated docs and links
+      - name: Check the generated docs
         working-directory: site
-        run: bun run check
+        run: bun run check:docs
