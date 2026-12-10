@@ -243,8 +243,8 @@ cargo test -p iron --features oauth auth::
 cargo test --workspace
 ```
 
-The auth suite is 45 tests. The workspace test run is 911 tests; the
-documentation suite contains 1,175 examples. The auth tests drive the real
+The auth suite is 45 tests. The workspace test run is 970 tests; the
+documentation suite contains 1,186 examples. The auth tests drive the real
 router with cookies, not mocks of the HTTP layer.
 
 Go:

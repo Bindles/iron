@@ -218,7 +218,7 @@ caveat is part of the proof.
 ### The numbers we can use
 
 - **0.1.0** — the version.
-- **878** — tests passing at the time of writing.
+- **970** — tests passing at the time of writing.
 - **1,186** — doc examples, across every public library item.
 - **5** — storage adapters: memory, JSON file, SQLite, PostgreSQL and MySQL.
 - **10** — doctrine principles.

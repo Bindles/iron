@@ -55,3 +55,16 @@ jobs:
         run: cargo build --workspace --all-targets
       - name: cargo test --workspace
         run: cargo test --workspace
+
+  docs:
+    name: Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install the site tools
+        working-directory: site
+        run: bun install --frozen-lockfile
+      - name: Check the generated docs and links
+        working-directory: site
+        run: bun run check

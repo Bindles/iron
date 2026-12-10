@@ -209,7 +209,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     <section class="section">
       <p class="kicker" id="works">04 — What works today</p>
       <div class="section-head">
-        <h2>Six subsystems, built and tested.</h2>
+        <h2>Seven subsystems, built and tested.</h2>
         <p>Not a mock-up. Every card below is exercised by the suite and by a real demo application.</p>
       </div>
 
@@ -249,6 +249,12 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
           <h3>CLI &amp; prover</h3>
           <p><code>new</code>, <code>generate</code>, <code>routes</code>, <code>db:*</code> — and <code>rust-anything prove</code>, which reports evidence per stage and marks anything it could not run as skipped.</p>
           <p class="tagline">generated apps are tested by generating one</p>
+        </article>
+        <article class="card">
+          <span class="num">07</span>
+          <h3>Admin</h3>
+          <p><code>iron generate admin posts</code> writes a resource and a namespaced route. The index has search, sort and pagination; the pages cover show, forms, create, update and delete, with CSRF and the model's own validation.</p>
+          <p class="tagline">/admin/posts · guard it in the app</p>
         </article>
       </div>
     </section>
