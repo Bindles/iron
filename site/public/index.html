@@ -59,7 +59,7 @@
           <a class="btn btn-ghost" href="/docs/auth-ports">Rust vs Go</a>
         </div>
         <p class="hero-note">
-          2,271 tests and doc examples across iron, the extracted hotreload
+          2,273 tests and doc examples across iron, the extracted hotreload
           crates, the CLI, demo app, the admin, the auth core and Axum adapter,
           and prover. On tokio and axum. No hidden magic.
         </p>
@@ -87,7 +87,7 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>2,271</strong><span>tests and doc examples</span></div>
+      <div><strong>2,273</strong><span>tests and doc examples</span></div>
       <div><strong>5</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
@@ -386,27 +386,31 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         </div>
         <div class="arch-col">
           <h3>What stands on what</h3>
-          <table class="layers">
-            <thead><tr><th>Layer</th><th>Rails</th><th>iron</th></tr></thead>
-            <tbody>
-              <tr><td>HTTP + routing</td><td>Rack + Puma</td><td>axum + hyper</td></tr>
-              <tr><td>Runtime</td><td>threads</td><td>tokio</td></tr>
-              <tr><td>Conventions</td><td>Rails</td><td>iron</td></tr>
-              <tr><td>App</td><td><code>app/</code></td><td><code>src/</code> + <code>views/</code></td></tr>
-            </tbody>
-          </table>
+          <div class="arch-table">
+            <table class="layers">
+              <thead><tr><th>Layer</th><th>Rails</th><th>iron</th></tr></thead>
+              <tbody>
+                <tr><td>HTTP + routing</td><td>Rack + Puma</td><td>axum + hyper</td></tr>
+                <tr><td>Runtime</td><td>threads</td><td>tokio</td></tr>
+                <tr><td>Conventions</td><td>Rails</td><td>iron</td></tr>
+                <tr><td>App</td><td><code>app/</code></td><td><code>src/</code> + <code>views/</code></td></tr>
+              </tbody>
+            </table>
+          </div>
 
           <h3 class="mt">One seam, five adapters</h3>
-          <table class="layers">
-            <thead><tr><th>Adapter</th><th>Backing</th><th>Use</th></tr></thead>
-            <tbody>
-              <tr><td><code>memory()</code></td><td>BTreeMaps</td><td>tests, getting started</td></tr>
-              <tr><td><code>file(path)</code></td><td>one JSON document</td><td>development, atomic writes</td></tr>
-              <tr><td><code>sqlite(path)</code></td><td>SQLite</td><td>real SQL; WAL when supported</td></tr>
-              <tr><td><code>postgres(url)</code></td><td>PostgreSQL</td><td>real SQL over the network; live contract test</td></tr>
-              <tr><td><code>mysql(url)</code></td><td>MySQL / MariaDB</td><td>real SQL over the network; live contract test</td></tr>
-            </tbody>
-          </table>
+          <div class="arch-table">
+            <table class="layers">
+              <thead><tr><th>Adapter</th><th>Backing</th><th>Use</th></tr></thead>
+              <tbody>
+                <tr><td><code>memory()</code></td><td>BTreeMaps</td><td>tests, getting started</td></tr>
+                <tr><td><code>file(path)</code></td><td>one JSON document</td><td>development, atomic writes</td></tr>
+                <tr><td><code>sqlite(path)</code></td><td>SQLite</td><td>real SQL; WAL when supported</td></tr>
+                <tr><td><code>postgres(url)</code></td><td>PostgreSQL</td><td>real SQL over the network; live contract test</td></tr>
+                <tr><td><code>mysql(url)</code></td><td>MySQL / MariaDB</td><td>real SQL over the network; live contract test</td></tr>
+              </tbody>
+            </table>
+          </div>
           <p class="arch-note">The same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL and compares answers. The PostgreSQL and MySQL runs need live servers and <code>IRON_POSTGRES_URL</code> / <code>IRON_MYSQL_URL</code>. The SQL drivers are default-on Cargo features; <code>default-features = false</code> builds the memory and file adapters without linking them.</p>
         </div>
       </div>
@@ -419,9 +423,9 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <p>No interpreter and no runtime method lookup. The route table is built once, templates are parsed once in production, and a request is a fixed sequence of Rust calls. The numbers are medians from one shared machine, not a cross-framework ranking.</p>
       </div>
       <div class="metrics" aria-label="Measured hot path">
-        <div><strong>3.3 µs</strong><span>in-process routed GET</span></div>
-        <div><strong>3.5 µs</strong><span>same route, existing session</span></div>
-        <div><strong>1.1 µs</strong><span>bare axum baseline</span></div>
+        <div><strong>3.34 µs</strong><span>in-process routed GET</span></div>
+        <div><strong>3.49 µs</strong><span>same route, existing session</span></div>
+        <div><strong>1.11 µs</strong><span>bare axum baseline</span></div>
         <div><strong>11.5 MiB</strong><span>server working set, 40k load</span></div>
       </div>
       <p class="arch-note">The gap to bare axum is the controller, session, timeout and request/response pipeline. It is the price of the conventions on this page, not a claim that iron is the fastest framework. The suite also measures method parsing, header lookup, nested form params, named views, JSON responses and SQLite; an in-memory SQLite find is 1.42 µs in the latest run. Static files recheck the path and file every 500 ms, so an edit appears within half a second. The latest pass cut routed request time by 26%, form-parse allocation bytes by 60–66%, and the load run's working set by 42% (19.8 to 11.5 MiB) on one machine. Run <code>cargo bench -p iron --bench request</code> and <code>cargo bench -p iron --bench alloc</code>; <a class="text-link" href="/docs/readme#what-repeated-runs-measured">read the measurements and caveats →</a></p>

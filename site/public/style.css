@@ -326,6 +326,9 @@ h1 em { font-style: italic; font-size: 0.76em; color: var(--accent); }
 /* ---------- architecture ---------- */
 
 .arch { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: clamp(32px, 5vw, 64px); }
+.arch-col { min-width: 0; }
+.arch-table { max-width: 100%; overflow-x: auto; }
+.arch-table .layers { margin: 0; }
 .arch-col h3 { font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-2); margin: 0 0 18px; font-weight: 500; }
 .arch-col h3.mt { margin-top: 34px; }
 
@@ -434,6 +437,11 @@ h1 em { font-style: italic; font-size: 0.76em; color: var(--accent); }
 .foot-meta { font-family: var(--mono); white-space: nowrap; }
 
 /* ---------- responsive ---------- */
+
+@media (min-width: 1001px) and (max-width: 1080px) {
+  .site-header { gap: 20px; padding-inline: clamp(20px, 3vw, 34px); }
+  .site-header nav { gap: 16px; font-size: 13px; }
+}
 
 @media (max-width: 1000px) {
   :root { --header-offset: 152px; }
