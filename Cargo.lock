@@ -984,6 +984,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hmac",
+ "iron-auth-axum",
  "iron-auth-core",
  "iron-derive",
  "mysql_async",
@@ -997,6 +998,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tower",
+ "tower-sessions",
  "uuid",
 ]
 
@@ -1009,6 +1011,15 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "iron-auth-api-fixture"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "iron",
  "tokio",
 ]
 
@@ -1034,9 +1045,13 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "async-trait",
+ "base64 0.22.1",
+ "hmac",
  "http",
+ "percent-encoding",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.10.9",
  "tokio",
  "uuid",

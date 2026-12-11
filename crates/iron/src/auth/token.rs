@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-use crate::time;
 use crate::Model;
 
 /// A hashed, expiring one-time token.
@@ -21,49 +20,9 @@ pub(crate) struct AuthToken {
     pub updated_at: String,
 }
 
-impl AuthToken {
-    pub(crate) fn new(
-        user_id: i64,
-        purpose: TokenPurpose,
-        digest: String,
-        expires_at: String,
-    ) -> Self {
-        AuthToken {
-            id: None,
-            user_id,
-            purpose: purpose.as_str().to_string(),
-            digest,
-            expires_at,
-            created_at: String::new(),
-            updated_at: String::new(),
-        }
-    }
-
-    pub(crate) fn expired(&self) -> bool {
-        time::unix_from(&self.expires_at).is_some_and(|expires| expires <= time::now_unix())
-    }
-}
-
-/// What a token may be exchanged for.
+/// The token the test seam can issue. The live flows issue their own tokens.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TokenPurpose {
-    ResetPassword,
-    Confirmation,
-    Unlock,
     Remember,
-    MagicLink,
-    TOTPRecovery,
-}
-
-impl TokenPurpose {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            TokenPurpose::ResetPassword => "reset_password",
-            TokenPurpose::Confirmation => "confirmation",
-            TokenPurpose::Unlock => "unlock",
-            TokenPurpose::Remember => "remember",
-            TokenPurpose::MagicLink => "magic_link",
-            TokenPurpose::TOTPRecovery => "totp_recovery",
-        }
-    }
 }

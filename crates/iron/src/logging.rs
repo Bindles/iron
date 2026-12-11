@@ -273,7 +273,9 @@ impl Logger {
 /// line on a 5xx, so the production path still writes once.
 pub(crate) struct RequestLog {
     logger: Logger,
-    buffer: Arc<Mutex<String>>,
+    /// `None` when the logger is disabled. A quiet request must not allocate
+    /// a buffer it can never write to.
+    buffer: Option<Arc<Mutex<String>>>,
 }
 
 /// A handle that appends to a request's log buffer. The controller's error
@@ -281,21 +283,21 @@ pub(crate) struct RequestLog {
 #[derive(Clone, Debug)]
 pub(crate) struct LogHandle {
     logger: Logger,
-    buffer: Arc<Mutex<String>>,
+    buffer: Option<Arc<Mutex<String>>>,
 }
 
 impl RequestLog {
     pub(crate) fn new(logger: &Logger) -> RequestLog {
         RequestLog {
             logger: logger.clone(),
-            buffer: Arc::new(Mutex::new(String::new())),
+            buffer: logger.enabled.then(|| Arc::new(Mutex::new(String::new()))),
         }
     }
 
     pub(crate) fn handle(&self) -> LogHandle {
         LogHandle {
             logger: self.logger.clone(),
-            buffer: Arc::clone(&self.buffer),
+            buffer: self.buffer.clone(),
         }
     }
 
@@ -399,24 +401,33 @@ impl RequestLog {
     #[cfg(test)]
     pub(crate) fn render(&self) -> String {
         self.buffer
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+            .as_ref()
+            .map(|buffer| {
+                buffer
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone()
+            })
+            .unwrap_or_default()
     }
 
     /// Do not write this buffer. Test-only: a test that inspected `render`
     /// keeps its assertions out of the captured stdout.
     #[cfg(test)]
     pub(crate) fn discard(self) {
-        self.buffer
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
+        if let Some(buffer) = &self.buffer {
+            buffer
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
+        }
     }
 
     fn push(&mut self, args: std::fmt::Arguments<'_>) {
-        let mut buffer = self
-            .buffer
+        let Some(buffer) = &self.buffer else {
+            return;
+        };
+        let mut buffer = buffer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let _ = std::fmt::write(&mut *buffer, args);
@@ -424,8 +435,10 @@ impl RequestLog {
     }
 
     fn flush(&mut self) {
-        let mut buffer = self
-            .buffer
+        let Some(buffer) = &self.buffer else {
+            return;
+        };
+        let mut buffer = buffer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if buffer.is_empty() {
@@ -445,8 +458,10 @@ impl LogHandle {
         if !self.logger.enabled {
             return;
         }
-        let mut buffer = self
-            .buffer
+        let Some(buffer) = &self.buffer else {
+            return;
+        };
+        let mut buffer = buffer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let _ = std::fmt::write(
@@ -563,5 +578,14 @@ mod tests {
         assert!(!logger.is_enabled());
         logger.started(&Request::get("/"));
         logger.completed(Method::Get, "/", Status::OK, Duration::from_millis(1));
+    }
+
+    #[test]
+    fn a_disabled_request_log_has_no_buffer() {
+        let log = RequestLog::new(&Logger::disabled());
+        assert!(log.buffer.is_none());
+        assert!(log.handle().buffer.is_none());
+        assert!(log.render().is_empty());
+        log.discard();
     }
 }

@@ -76,26 +76,6 @@ impl AuthUser {
         !self.locked_at.is_empty()
     }
 
-    /// The public view of this account, without the password hash or tokens.
-    pub fn public(&self) -> PublicUser {
-        PublicUser {
-            id: self.id.unwrap_or_default(),
-            email: self.email.clone(),
-            confirmed: self.confirmed(),
-            google_connected: self.oauth_provider == "google" && self.oauth_subject.is_some(),
-            password_set: !self.encrypted_password.is_empty(),
-            totp_enabled: false,
-            totp_recovery_codes: 0,
-            locked: self.locked(),
-            created_at: self.created_at.clone(),
-            sign_in_count: self.sign_in_count,
-            current_sign_in_at: self.current_sign_in_at.clone(),
-            current_sign_in_ip: self.current_sign_in_ip.clone(),
-            last_sign_in_at: self.last_sign_in_at.clone(),
-            last_sign_in_ip: self.last_sign_in_ip.clone(),
-        }
-    }
-
     /// Persist only the named columns, leaving unrelated concurrent edits
     /// (a password reset, a lockout, a sign-in counter) intact.
     pub(crate) async fn update_columns(
@@ -134,6 +114,7 @@ impl AuthUser {
     /// Email addresses are case-insensitive at the domain and, in practice,
     /// almost everywhere at the local part. Trimming and lowercasing is the
     /// same normalization Devise performs with `downcase`.
+    #[cfg(test)]
     pub fn normalize_email(email: &str) -> String {
         email.trim().to_lowercase()
     }
@@ -144,6 +125,7 @@ impl AuthUser {
     /// `@` with a non-empty local part and a dot in the domain, and caps the
     /// total at 254 characters. Delivery is the real proof of an address, and
     /// confirmation is how that proof is collected.
+    #[cfg(test)]
     pub fn valid_email(email: &str) -> bool {
         let email = email.trim();
         if email.len() > 254 || email.contains(char::is_whitespace) {
@@ -157,15 +139,6 @@ impl AuthUser {
             && domain.contains('.')
             && !domain.starts_with('.')
             && !domain.ends_with('.')
-    }
-
-    /// Set `current_sign_in_at`/`last_sign_in_at` for a successful sign-in.
-    pub(crate) fn track_sign_in(&mut self, ip: Option<&str>) {
-        self.last_sign_in_at = self.current_sign_in_at.clone();
-        self.last_sign_in_ip = self.current_sign_in_ip.clone();
-        self.current_sign_in_at = time::now().to_db();
-        self.current_sign_in_ip = ip.unwrap_or_default().to_string();
-        self.sign_in_count += 1;
     }
 }
 

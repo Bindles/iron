@@ -2,7 +2,8 @@
 
 This is the short path for a product demo. It runs a real iron application with
 the auth router, its two migrations and the account page. There is no mock
-login screen and no separate auth server.
+login screen and no separate auth server. Phase 1 now runs the same core in the
+iron app and the Axum app.
 
 ## Run the Rust demo
 
@@ -12,8 +13,8 @@ From the repository root:
 cargo run -p auth-demo
 ```
 
-Open <http://127.0.0.1:3000/>. It redirects to `/auth`; a signed-in browser
-goes to `/dashboard`.
+Open <http://127.0.0.1:3000/>. It redirects to `/auth`; a signed-in browser goes
+to `/dashboard`.
 
 The demo has:
 
@@ -77,7 +78,7 @@ that makes the second factor real: one code, one use, no silent replay.
   Use a real `Mailer`, such as `iron_mail::AuthMailer`, to send recovery links.
   The auth core does not ship an SMTP client.
 - **Google.** It needs a Google client ID and secret plus the `oauth` feature.
-  See [`AUTH_GOOGLE_SETUP.md`](AUTH_GOOGLE_SETUP.md).
+  See [Optional Google one-click](AUTH.md#optional-google-one-click).
 - **Durability or scale.** The demo uses memory. A real deployment chooses the
   JSON, SQLite, PostgreSQL or MySQL adapter and a shared plan for sessions.
 - **Production security.** The demo runs over HTTP and does not set `Secure` on
@@ -111,10 +112,19 @@ app.install_auth_with_mailer(AuthConfig::default(), mailer)?;
 A controller reads the current user with `self.ctx.current_user().await?`. The
 same auth service is available from `self.ctx.auth()`.
 
-To mount the router in an axum service, build `Auth` directly and mount
-`auth.router()`. It still needs iron's database and session store; this is not a
-standalone auth crate. The [manual](AUTH.md#standalone-axum) has that setup and
-lists what true standalone support would require.
+To mount the router in an Axum service, build `Auth` directly and mount
+`auth.router()`. The [Axum adapter](AUTH_AXUM.md) has the runnable
+`auth-axum` demo and the `tower-sessions` setup. The
+[manual](AUTH.md#standalone-axum) lists the current limits.
+
+## Run the Axum demo instead
+
+```bash
+cargo run -p auth-axum
+```
+
+It uses `tower-sessions` and the same core route table. The
+[Axum adapter](AUTH_AXUM.md) page has the five-minute script.
 
 ## Run the Go demo instead
 

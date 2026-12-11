@@ -10,10 +10,12 @@ It is a Rust implementation, not a Ruby compatibility layer. Passwords use
 Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
 digests, and every mutation is CSRF-protected.
 
-> **Build status, December 10, 2026.** The multi-framework core has started.
-> The first slice is `crates/iron-auth-core`: models, store and session
-> contracts, schema data and a memory store. No adapter or SQL store is
-> released yet. This manual describes the current iron and Axum product. Read
+> **Build status, December 10, 2026.** Phase 1 is complete. `iron-auth-core`
+> owns the full auth service, `iron-auth-axum` mounts it on Tower sessions, and
+> `iron::auth` is now a thin wrapper over the same core with the 45 old tests
+> unchanged. The external API fixture is in the tree. `iron-auth-sqlx` is not
+> released yet; SQLx is Phase 2. The iron adapter uses iron's own database
+> adapters. This manual describes the current iron and Axum product. Read
 > [the product map](AUTH_MULTI_FRAMEWORK.md),
 > [the kickoff story](AUTH_MULTI_FRAMEWORK_BLOG.md) and
 > [the build log](AUTH_BUILD_LOG.md).
@@ -116,11 +118,11 @@ A framework-agnostic version needs five pieces:
    service directly, and test the axum adapter separately. The iron adapter
    must keep the current tests.
 
-That is the `iron-auth-core` plus `iron-auth-axum` split. The Phase 1 preview
-now implements the core service and the Axum adapter; see
-[AUTH_AXUM.md](AUTH_AXUM.md). The iron compatibility wrapper and the remaining
-flows are still next. This manual describes the current iron code: the work is
-in the store, session and HTTP interfaces, not in the route table or the pages.
+That is the `iron-auth-core` plus `iron-auth-axum` split. Phase 1 implements
+the core service, the Axum adapter and the core-backed iron service; see
+[AUTH_AXUM.md](AUTH_AXUM.md) and [AUTH_CRATES.md](AUTH_CRATES.md). The remaining
+work is a SQL store and the other framework adapters, not the route table or
+the pages. This manual describes the current iron code.
 
 ## Routes
 
@@ -378,7 +380,7 @@ free Google Cloud console steps. No paid Google API is involved.
   whether or not the account exists. Signing in revokes the remember cookie
   the browser presented, so a stale cookie cannot resume an earlier account.
 - **Headers:** auth responses send `Cache-Control: no-store`,
-  `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a restrictive
+  `Referrer-Policy: same-origin`, `X-Frame-Options: DENY` and a restrictive
   `Content-Security-Policy` (inline styles only; no scripts).
 
 ## Devise mapping

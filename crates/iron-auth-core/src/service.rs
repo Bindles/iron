@@ -1,8 +1,9 @@
 //! The neutral authentication service.
 //!
-//! This is the first Phase 1 vertical: registration, sign-in, sign-out, session
-//! state, CSRF and remember-me. It uses only `AuthStore` and `Session`; no
-//! framework type appears here.
+//! It covers registration, sign-in, sign-out, session state, CSRF, remember-me,
+//! password reset, confirmation, unlock, magic links, TOTP, account editing and
+//! Google one-click. It uses only `AuthStore`, `Session`, `Mailer` and
+//! `GoogleApi`; no framework type appears here.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -12,15 +13,19 @@ use argon2::password_hash::SaltString;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use http::{HeaderName, HeaderValue, Method, StatusCode};
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::config::{AuthConfig, CookieConfig};
 use crate::error::AuthError;
 use crate::http::{Cookie, Reply, RequestData, SameSite};
+use crate::mailer::{Mailer, NoopMailer};
 use crate::model::{AuthToken, AuthUser, PublicUser, TokenPurpose, UserPatch};
+use crate::oauth::GoogleApi;
 use crate::page;
 use crate::session::Session;
-use crate::store::{AuthStore, StoreError};
+use crate::store::AuthStore;
+use crate::store::StoreError;
 
 /// The result type shared by the service.
 pub type AuthResult<T> = Result<T, AuthError>;
@@ -28,6 +33,11 @@ pub type AuthResult<T> = Result<T, AuthError>;
 const SESSION_USER_ID: &str = "auth.user_id";
 const SESSION_VERSION: &str = "auth.session_version";
 const SESSION_SIGNED_IN_AT: &str = "auth.signed_in_at";
+
+/// Argon2 needs about 19 MiB per hash. Bound the number that run at once so a
+/// login burst waits for a permit instead of starting an unbounded set of
+/// blocking threads.
+const MAX_CONCURRENT_PASSWORD_TASKS: usize = 8;
 
 /// A successful sign-in.
 #[derive(Clone)]
@@ -57,20 +67,23 @@ impl std::fmt::Debug for SignIn {
 /// The application's authentication service.
 #[derive(Clone)]
 pub struct Auth {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
 }
 
-struct Inner {
-    store: Arc<dyn AuthStore>,
-    config: AuthConfig,
-    cookies: CookieConfig,
-    throttle: Mutex<BTreeMap<String, Attempt>>,
+pub(crate) struct Inner {
+    pub(crate) store: Arc<dyn AuthStore>,
+    pub(crate) config: AuthConfig,
+    pub(crate) cookies: CookieConfig,
+    pub(crate) throttle: Mutex<BTreeMap<String, Attempt>>,
+    pub(crate) password_permits: Semaphore,
+    pub(crate) mailer: Arc<dyn Mailer>,
+    pub(crate) google: Option<Arc<dyn GoogleApi>>,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Attempt {
-    started: i64,
-    count: u32,
+pub(crate) struct Attempt {
+    pub(crate) started: i64,
+    pub(crate) count: u32,
 }
 
 impl std::fmt::Debug for Auth {
@@ -83,18 +96,59 @@ impl std::fmt::Debug for Auth {
 }
 
 impl Auth {
-    /// Build the service.
+    /// Build the service with a mailer that discards messages and no Google
+    /// provider.
     pub fn new(
         store: Arc<dyn AuthStore>,
         config: AuthConfig,
         cookies: CookieConfig,
     ) -> AuthResult<Auth> {
+        Auth::new_with_mailer(store, config, cookies, Arc::new(NoopMailer))
+    }
+
+    /// Build the service with an explicit mailer.
+    pub fn new_with_mailer(
+        store: Arc<dyn AuthStore>,
+        config: AuthConfig,
+        cookies: CookieConfig,
+        mailer: Arc<dyn Mailer>,
+    ) -> AuthResult<Auth> {
+        Auth::new_with_services(store, config, cookies, mailer, None)
+    }
+
+    /// Build the service with an explicit mailer and one-click provider.
+    pub fn new_with_google(
+        store: Arc<dyn AuthStore>,
+        config: AuthConfig,
+        cookies: CookieConfig,
+        mailer: Arc<dyn Mailer>,
+        google: Option<Arc<dyn GoogleApi>>,
+    ) -> AuthResult<Auth> {
+        Auth::new_with_services(store, config, cookies, mailer, google)
+    }
+
+    fn new_with_services(
+        store: Arc<dyn AuthStore>,
+        config: AuthConfig,
+        cookies: CookieConfig,
+        mailer: Arc<dyn Mailer>,
+        google: Option<Arc<dyn GoogleApi>>,
+    ) -> AuthResult<Auth> {
+        let config = config.normalized()?;
+        if config.google.is_some() && google.is_none() {
+            return Err(AuthError::internal(
+                "auth google is configured but no Google provider was supplied",
+            ));
+        }
         Ok(Auth {
             inner: Arc::new(Inner {
                 store,
-                config: config.normalized()?,
+                config,
                 cookies,
                 throttle: Mutex::new(BTreeMap::new()),
+                password_permits: Semaphore::new(MAX_CONCURRENT_PASSWORD_TASKS),
+                mailer,
+                google,
             }),
         })
     }
@@ -116,8 +170,9 @@ impl Auth {
 
     /// Register an account.
     ///
-    /// The preview rejects `confirmable = true` because it has no confirmation
-    /// delivery. The path below is retained for the delivery slice.
+    /// With `confirmable` on, the account gets a confirmation mail and cannot
+    /// sign in until the link is used. The HTTP route with confirmable on shows
+    /// a message instead of signing the browser in.
     pub async fn register(
         &self,
         email: &str,
@@ -148,9 +203,10 @@ impl Auth {
             ));
         }
         let now = crate::time::now();
+        let encrypted_password = self.hash_password(password).await?;
         let user = AuthUser {
             email,
-            encrypted_password: hash_password(password)?,
+            encrypted_password,
             confirmed_at: if self.inner.config.confirmable {
                 String::new()
             } else {
@@ -166,7 +222,10 @@ impl Auth {
             .insert_user(user)
             .await
             .map_err(AuthError::from_store)?;
-        self.public_user(&user)
+        if self.inner.config.confirmable {
+            self.issue_confirmation(&user).await?;
+        }
+        self.public_user(&user).await
     }
 
     /// Verify a password, start a session and optionally issue a remember
@@ -188,7 +247,7 @@ impl Auth {
             .await
             .map_err(AuthError::from_store)?
         else {
-            let _ = verify_password(password, dummy_hash());
+            self.verify_dummy_password(password).await?;
             return Err(AuthError::invalid_credentials());
         };
 
@@ -200,7 +259,10 @@ impl Auth {
             user.failed_attempts = 0;
         }
 
-        if !verify_password(password, &user.encrypted_password) {
+        if !self
+            .verify_password(password, &user.encrypted_password)
+            .await?
+        {
             self.record_failure(&user).await?;
             return Err(AuthError::invalid_credentials());
         }
@@ -252,7 +314,7 @@ impl Auth {
         if self.timed_out(session).await? {
             return Ok(None);
         }
-        self.public_user(&user).map(Some)
+        Ok(Some(self.public_user(&user).await?))
     }
 
     /// Resume a remembered browser from its raw cookie value.
@@ -288,6 +350,14 @@ impl Auth {
         if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
             return Ok(None);
         }
+        if self.totp_enabled(user.id.unwrap_or_default()).await? {
+            self.inner
+                .store
+                .delete_tokens(user.id.unwrap_or_default(), TokenPurpose::Remember)
+                .await
+                .map_err(AuthError::from_store)?;
+            return Ok(None);
+        }
         let Some((version, _)) = raw.split_once('.') else {
             return Ok(None);
         };
@@ -298,7 +368,7 @@ impl Auth {
             return Ok(None);
         }
         self.start_session(&user, session).await?;
-        self.public_user(&user).map(Some)
+        Ok(Some(self.public_user(&user).await?))
     }
 
     /// End a session and revoke its account's remember tokens.
@@ -322,6 +392,7 @@ impl Auth {
                 .await
                 .map_err(AuthError::from_store)?;
         }
+        self.clear_totp_challenge(session).await?;
         session.destroy().await.map_err(AuthError::from_session)?;
         Ok(())
     }
@@ -371,11 +442,6 @@ impl Auth {
                 ))
             }
             Action::Login => {
-                if user.is_some() {
-                    return self.finish(Reply::redirect(
-                        self.inner.config.after_sign_in_path.clone(),
-                    ));
-                }
                 let email = request.params.get("email").unwrap_or("").to_string();
                 let password = request.params.get("password").unwrap_or("");
                 let remember = request.params.bool_field("remember_me");
@@ -390,20 +456,10 @@ impl Auth {
                     .await
                 {
                     Ok(sign_in) => {
-                        let reply = if request.wants_json {
-                            Reply::json(
-                                StatusCode::OK,
-                                serde_json::json!({
-                                    "user": sign_in.user,
-                                    "totp_required": sign_in.totp_required,
-                                    "remember": sign_in.remember_token.is_some(),
-                                }),
-                            )
-                        } else {
-                            Reply::redirect(self.inner.config.after_sign_in_path.clone())
-                        };
-                        let reply = self.with_remember(reply, sign_in.remember_token.as_deref());
-                        self.finish(reply)
+                        if let Some(raw) = request.remember_token.as_deref() {
+                            let _ = self.revoke_remember_token(raw).await;
+                        }
+                        self.sign_in_reply(sign_in, &request)
                     }
                     Err(error) => self.error_reply(error, &request, session),
                 }
@@ -425,24 +481,57 @@ impl Auth {
                 let confirmation = request.params.get("password_confirmation").unwrap_or("");
                 match self.register(&email, password, confirmation).await {
                     Ok(account) => {
-                        if request.wants_json {
-                            self.finish(Reply::json(
-                                StatusCode::CREATED,
-                                serde_json::json!({ "user": account }),
-                            ))
-                        } else {
-                            self.finish(Reply::redirect(self.inner.config.path("/login")))
+                        if self.inner.config.confirmable {
+                            if request.wants_json {
+                                return self.finish(Reply::json(
+                                    StatusCode::CREATED,
+                                    serde_json::json!({
+                                        "user": account,
+                                        "confirmation_required": true,
+                                    }),
+                                ));
+                            }
+                            return self.finish(Reply::html(
+                                StatusCode::OK,
+                                page::message(
+                                    self.config(),
+                                    "Check your inbox",
+                                    "We sent a confirmation link. Open it before signing in.",
+                                    Some((&self.inner.config.path("/login"), "Back to sign in")),
+                                ),
+                            ));
+                        }
+                        match self
+                            .sign_in(
+                                &email,
+                                password,
+                                false,
+                                request.client_ip.as_deref(),
+                                session,
+                            )
+                            .await
+                        {
+                            Ok(sign_in) if request.wants_json => {
+                                let reply = Reply::json(
+                                    StatusCode::CREATED,
+                                    serde_json::json!({ "user": sign_in.user }),
+                                );
+                                self.finish(self.with_remember(reply, None))
+                            }
+                            Ok(sign_in) => self.sign_in_reply(sign_in, &request),
+                            Err(error) => self.error_reply(error, &request, session),
                         }
                     }
                     Err(error) => {
                         if request.wants_json {
                             self.finish(self.error_body(error, &request, session))
                         } else {
+                            let detail = form_error(&error);
                             let body = page::register(
                                 self.config(),
                                 session.csrf_token(),
                                 &email,
-                                Some(error.message()),
+                                Some(&detail),
                             );
                             self.finish(Reply::html(error.status(), body))
                         }
@@ -476,19 +565,566 @@ impl Auth {
                 };
                 self.finish(Reply::html(
                     StatusCode::OK,
-                    page::account(self.config(), &user, session.csrf_token()),
+                    page::account(self.config(), &user, session.csrf_token(), None),
                 ))
+            }
+            Action::ForgotPage => self.finish(Reply::html(
+                StatusCode::OK,
+                page::forgot(self.config(), session.csrf_token(), None),
+            )),
+            Action::Forgot => {
+                let email = request.params.string("email");
+                let _ = self.request_password_reset(&email).await;
+                self.inbox(
+                    &request,
+                    "If that address has an account, a reset link is on its way.",
+                )
+            }
+            Action::ResetPage => self.finish(Reply::html(
+                StatusCode::OK,
+                page::reset(
+                    self.config(),
+                    session.csrf_token(),
+                    &request.params.string("token"),
+                    None,
+                ),
+            )),
+            Action::Reset => {
+                let token = request.params.string("token");
+                let password = request.params.get("password").unwrap_or("");
+                let confirmation = request.params.get("password_confirmation").unwrap_or("");
+                match self
+                    .reset_password(&token, password, confirmation, session)
+                    .await
+                {
+                    Ok(user) => {
+                        let totp = self.inner.config.sign_in_after_reset && user.totp_enabled;
+                        let location = if totp {
+                            self.inner.config.path("/totp")
+                        } else if self.inner.config.sign_in_after_reset {
+                            self.inner.config.after_sign_in_path.clone()
+                        } else {
+                            self.inner.config.path("/login?reset=1")
+                        };
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({
+                                    "reset": true,
+                                    "totp_required": totp,
+                                }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(location))
+                        }
+                    }
+                    Err(error) => {
+                        if request.wants_json {
+                            self.finish(self.error_body(error, &request, session))
+                        } else {
+                            let detail = form_error(&error);
+                            self.finish(Reply::html(
+                                error.status(),
+                                page::reset(
+                                    self.config(),
+                                    session.csrf_token(),
+                                    &token,
+                                    Some(&detail),
+                                ),
+                            ))
+                        }
+                    }
+                }
+            }
+            Action::Confirm => {
+                let token = request.params.string("token");
+                if token.is_empty() {
+                    return self.finish(Reply::html(
+                        StatusCode::OK,
+                        page::request_email(
+                            self.config(),
+                            session.csrf_token(),
+                            "Resend confirmation",
+                            "Enter your address and we will send another confirmation link.",
+                            &self.inner.config.path("/confirmation"),
+                            "Resend link",
+                        ),
+                    ));
+                }
+                match self.confirm(&token).await {
+                    Ok(_) => self.finish(Reply::html(
+                        StatusCode::OK,
+                        page::message(
+                            self.config(),
+                            "Email confirmed",
+                            "Your address is confirmed. You can sign in now.",
+                            Some((&self.inner.config.path("/login"), "Sign in")),
+                        ),
+                    )),
+                    Err(error) => self.link_error(error, &request, session, "/login"),
+                }
+            }
+            Action::ResendConfirmation => {
+                let email = request.params.string("email");
+                let _ = self.resend_confirmation(&email).await;
+                self.inbox(
+                    &request,
+                    "If that address needs confirming, a new link is on its way.",
+                )
+            }
+            Action::Unlock => {
+                let token = request.params.string("token");
+                if token.is_empty() {
+                    return self.finish(Reply::html(
+                        StatusCode::OK,
+                        page::request_email(
+                            self.config(),
+                            session.csrf_token(),
+                            "Unlock your account",
+                            "Enter your address and we will send an unlock link if the account is locked.",
+                            &self.inner.config.path("/unlock"),
+                            "Send unlock link",
+                        ),
+                    ));
+                }
+                match self.unlock(&token).await {
+                    Ok(_) => self.finish(Reply::html(
+                        StatusCode::OK,
+                        page::message(
+                            self.config(),
+                            "Account unlocked",
+                            "You can sign in again.",
+                            Some((&self.inner.config.path("/login"), "Sign in")),
+                        ),
+                    )),
+                    Err(error) => self.link_error(error, &request, session, "/login"),
+                }
+            }
+            Action::RequestUnlock => {
+                let email = request.params.string("email");
+                let _ = self.request_unlock(&email).await;
+                self.inbox(
+                    &request,
+                    "If that account is locked, an unlock link is on its way.",
+                )
+            }
+            Action::Magic => {
+                let token = request.params.string("token");
+                if token.is_empty() {
+                    return self.finish(Reply::html(
+                        StatusCode::OK,
+                        page::magic(self.config(), session.csrf_token(), None),
+                    ));
+                }
+                match self
+                    .magic_sign_in(
+                        &token,
+                        request.params.bool_field("remember_me"),
+                        request.client_ip.as_deref(),
+                        session,
+                    )
+                    .await
+                {
+                    Ok(sign_in) => self.sign_in_reply(sign_in, &request),
+                    Err(error) => self.link_error(error, &request, session, "/magic"),
+                }
+            }
+            Action::RequestMagic => {
+                let email = request.params.string("email");
+                let _ = self.request_magic_link(&email).await;
+                self.inbox(
+                    &request,
+                    "If that address has an account, a sign-in link is on its way.",
+                )
+            }
+            Action::ChangeEmail => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                let email = request.params.string("email");
+                let password = request.params.string("current_password");
+                match self.change_email(user.id, &email, &password).await {
+                    Ok(account) => {
+                        if self.inner.config.confirmable {
+                            session
+                                .destroy()
+                                .await
+                                .map_err(AuthError::from_session)
+                                .ok();
+                            return self.finish(Reply::html(
+                                StatusCode::OK,
+                                page::message(
+                                    self.config(),
+                                    "Confirm your new email",
+                                    "We sent a confirmation link. Sign in again after you use it.",
+                                    Some((&self.inner.config.path("/login"), "Sign in")),
+                                ),
+                            ));
+                        }
+                        if request.wants_json {
+                            return self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "user": account }),
+                            ));
+                        }
+                        self.finish(Reply::redirect(self.inner.config.path("/account")))
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
+            Action::ChangePassword => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                match self
+                    .change_password(
+                        user.id,
+                        request.params.get("current_password").unwrap_or(""),
+                        request.params.get("password").unwrap_or(""),
+                        request.params.get("password_confirmation").unwrap_or(""),
+                    )
+                    .await
+                {
+                    Ok(()) => {
+                        session
+                            .destroy()
+                            .await
+                            .map_err(AuthError::from_session)
+                            .ok();
+                        let reply = if request.wants_json {
+                            Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "changed": true, "signed_out": true }),
+                            )
+                        } else {
+                            Reply::redirect(self.inner.config.path("/login?password=changed"))
+                        };
+                        self.finish(self.with_remember(reply, None))
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
+            Action::DisconnectGoogle => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                match self.disconnect_google(user.id).await {
+                    Ok(()) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "google_connected": false }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(self.inner.config.path("/account")))
+                        }
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
+            Action::StartTotp => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                match self.begin_totp(user.id).await {
+                    Ok((secret, uri)) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "secret": secret, "otpauth_uri": uri }),
+                            ))
+                        } else {
+                            self.finish(Reply::html(
+                                StatusCode::OK,
+                                page::totp_setup(
+                                    self.config(),
+                                    session.csrf_token(),
+                                    &secret,
+                                    &uri,
+                                    None,
+                                ),
+                            ))
+                        }
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
+            Action::ConfirmTotp => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                let code = request.params.string("code");
+                match self.confirm_totp(user.id, &code).await {
+                    Ok(codes) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "enabled": true, "recovery_codes": codes }),
+                            ))
+                        } else {
+                            self.finish(Reply::html(
+                                StatusCode::OK,
+                                page::recovery_codes(
+                                    self.config(),
+                                    "Two-factor authentication is on",
+                                    "Keep these codes somewhere safe. Each works once, and this is the only time they are shown.",
+                                    &codes,
+                                ),
+                            ))
+                        }
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
+            Action::DisableTotp => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                let code = request.params.string("code");
+                match self.disable_totp(user.id, &code).await {
+                    Ok(()) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "enabled": false }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(self.inner.config.path("/account")))
+                        }
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
+            Action::RegenerateRecovery => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                let code = request.params.string("code");
+                match self.regenerate_totp_recovery_codes(user.id, &code).await {
+                    Ok(codes) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "recovery_codes": codes }),
+                            ))
+                        } else {
+                            self.finish(Reply::html(
+                                StatusCode::OK,
+                                page::recovery_codes(
+                                    self.config(),
+                                    "New recovery codes",
+                                    "The old codes no longer work. This is the only time the new codes are shown.",
+                                    &codes,
+                                ),
+                            ))
+                        }
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
+            Action::TotpPage => {
+                if user.is_some() {
+                    return self.finish(Reply::redirect(
+                        self.inner.config.after_sign_in_path.clone(),
+                    ));
+                }
+                match self.has_totp_challenge(session).await {
+                    Ok(true) => self.finish(Reply::html(
+                        StatusCode::OK,
+                        page::totp_challenge(self.config(), session.csrf_token(), None),
+                    )),
+                    Ok(false) => self.finish(Reply::redirect(self.inner.config.path("/login"))),
+                    Err(error) => self.finish(self.error_body(error, &request, session)),
+                }
+            }
+            Action::Totp => {
+                let code = request.params.string("code");
+                match self
+                    .sign_in_totp(&code, request.client_ip.as_deref(), session)
+                    .await
+                {
+                    Ok(sign_in) => self.sign_in_reply(sign_in, &request),
+                    Err(error) => {
+                        if request.wants_json || error.status() != StatusCode::UNPROCESSABLE_ENTITY
+                        {
+                            self.error_reply(error, &request, session)
+                        } else {
+                            let detail = form_error(&error);
+                            self.finish(Reply::html(
+                                error.status(),
+                                page::totp_challenge(
+                                    self.config(),
+                                    session.csrf_token(),
+                                    Some(&detail),
+                                ),
+                            ))
+                        }
+                    }
+                }
+            }
+            Action::OAuthStart => match self.google_authorize_url(session).await {
+                Ok(url) => self.finish(Reply::redirect(url)),
+                Err(error) => self.error_reply(error, &request, session),
+            },
+            Action::OAuthCallback => {
+                let code = request.params.string("code");
+                let state = request.params.string("state");
+                match self
+                    .google_sign_in(&code, &state, request.client_ip.as_deref(), session)
+                    .await
+                {
+                    Ok(sign_in) => self.sign_in_reply(sign_in, &request),
+                    Err(error) if request.wants_json => {
+                        self.finish(self.error_body(error, &request, session))
+                    }
+                    Err(error) => {
+                        let (target, label) = if error.status() == StatusCode::CONFLICT {
+                            (
+                                self.inner.config.path("/password/forgot"),
+                                "Reset your password",
+                            )
+                        } else {
+                            (self.inner.config.path("/login"), "Back to sign in")
+                        };
+                        self.finish(Reply::html(
+                            error.status(),
+                            page::message(
+                                self.config(),
+                                "Google sign-in failed",
+                                error.message(),
+                                Some((&target, label)),
+                            ),
+                        ))
+                    }
+                }
             }
         }
     }
 
-    async fn finish_sign_in(
+    fn sign_in_reply(&self, sign_in: SignIn, request: &RequestData) -> Reply {
+        if sign_in.totp_required {
+            let reply = if request.wants_json {
+                Reply::json(
+                    StatusCode::OK,
+                    serde_json::json!({
+                        "user": sign_in.user,
+                        "totp_required": true,
+                        "remember": false,
+                    }),
+                )
+            } else {
+                Reply::redirect(self.inner.config.path("/totp"))
+            };
+            return self.finish(reply);
+        }
+        let reply = if request.wants_json {
+            Reply::json(
+                StatusCode::OK,
+                serde_json::json!({
+                    "user": sign_in.user,
+                    "totp_required": false,
+                    "remember": sign_in.remember_token.is_some(),
+                }),
+            )
+        } else {
+            Reply::redirect(self.inner.config.after_sign_in_path.clone())
+        };
+        self.finish(self.with_remember(reply, sign_in.remember_token.as_deref()))
+    }
+
+    fn inbox(&self, request: &RequestData, message: &str) -> Reply {
+        if request.wants_json {
+            return self.finish(Reply::json(
+                StatusCode::OK,
+                serde_json::json!({ "message": message }),
+            ));
+        }
+        self.finish(Reply::html(
+            StatusCode::OK,
+            page::message(
+                self.config(),
+                "Check your inbox",
+                message,
+                Some((&self.inner.config.path("/login"), "Back to sign in")),
+            ),
+        ))
+    }
+
+    fn link_error(
+        &self,
+        error: AuthError,
+        request: &RequestData,
+        session: &dyn Session,
+        target: &str,
+    ) -> Reply {
+        if request.wants_json {
+            return self.finish(self.error_body(error, request, session));
+        }
+        self.finish(Reply::html(
+            error.status(),
+            page::message(
+                self.config(),
+                "That link didn't work",
+                error.message(),
+                Some((&self.inner.config.path(target), "Try again")),
+            ),
+        ))
+    }
+
+    fn account_error(
+        &self,
+        error: AuthError,
+        request: &RequestData,
+        session: &dyn Session,
+    ) -> Reply {
+        if request.wants_json {
+            return self.finish(self.error_body(error, request, session));
+        }
+        let detail = form_error(&error);
+        self.finish(Reply::html(
+            error.status(),
+            page::message(
+                self.config(),
+                "Could not update your account",
+                &detail,
+                Some((&self.inner.config.path("/account"), "Back to your account")),
+            ),
+        ))
+    }
+
+    /// Complete a sign-in for a user the host has already authenticated.
+    ///
+    /// This is the seam for a custom provider. It re-checks the password
+    /// hash and session version, and starts a TOTP challenge when the account
+    /// has a second factor. Do not call it with an untrusted row.
+    pub async fn finish_sign_in(
+        &self,
+        user: AuthUser,
+        remember: bool,
+        ip: Option<&str>,
+        session: &mut dyn Session,
+    ) -> AuthResult<SignIn> {
+        if self.totp_enabled(user.id.unwrap_or_default()).await? {
+            self.ensure_current_credentials(&user).await?;
+            self.start_totp_challenge(&user, remember, ip, session)
+                .await?;
+            return Ok(SignIn {
+                user: self.public_user(&user).await?,
+                remember_token: None,
+                totp_required: true,
+            });
+        }
+        self.complete_sign_in(user, remember, ip, session).await
+    }
+
+    pub(crate) async fn complete_sign_in(
         &self,
         mut user: AuthUser,
         remember: bool,
         ip: Option<&str>,
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
+        self.ensure_current_credentials(&user).await?;
         let id = user
             .id
             .ok_or_else(|| AuthError::internal("user has no id"))?;
@@ -530,13 +1166,17 @@ impl Auth {
 
         self.start_session(&user, session).await?;
         Ok(SignIn {
-            user: self.public_user(&user)?,
+            user: self.public_user(&user).await?,
             remember_token: raw_remember,
             totp_required: false,
         })
     }
 
-    async fn start_session(&self, user: &AuthUser, session: &mut dyn Session) -> AuthResult<()> {
+    pub(crate) async fn start_session(
+        &self,
+        user: &AuthUser,
+        session: &mut dyn Session,
+    ) -> AuthResult<()> {
         session
             .regenerate()
             .await
@@ -566,6 +1206,7 @@ impl Auth {
             let lock = UserPatch {
                 failed_attempts: Some(attempts),
                 locked_at: Some(crate::time::now()),
+                session_version: Some(user.session_version + 1),
                 ..UserPatch::default()
             };
             self.inner
@@ -573,6 +1214,7 @@ impl Auth {
                 .lock_account(user.id.unwrap_or_default(), lock)
                 .await
                 .map_err(AuthError::from_store)?;
+            let _ = self.request_unlock(&user.email).await;
         } else {
             self.inner
                 .store
@@ -596,7 +1238,7 @@ impl Auth {
         Ok(signed.is_none_or(|signed| crate::time::now_unix() - signed >= timeout))
     }
 
-    fn unconfirmed_access(&self, user: &AuthUser) -> bool {
+    pub(crate) fn unconfirmed_access(&self, user: &AuthUser) -> bool {
         let allowance = self.inner.config.allow_unconfirmed_access_for.as_secs() as i64;
         if allowance <= 0 {
             return false;
@@ -726,15 +1368,86 @@ impl Auth {
         reply
     }
 
-    fn public_user(&self, user: &AuthUser) -> AuthResult<PublicUser> {
-        Ok(user.public())
+    pub(crate) async fn public_user(&self, user: &AuthUser) -> AuthResult<PublicUser> {
+        let mut public = user.public();
+        if let Some(id) = user.id {
+            if let Some(totp) = self
+                .inner
+                .store
+                .find_totp(id)
+                .await
+                .map_err(AuthError::from_store)?
+            {
+                public.totp_enabled = totp.enabled();
+                public.totp_recovery_codes =
+                    self.inner
+                        .store
+                        .count_tokens(id, TokenPurpose::TotpRecovery)
+                        .await
+                        .map_err(AuthError::from_store)? as usize;
+            }
+        }
+        Ok(public)
     }
 
-    async fn find_by_email(&self, email: &str) -> Result<Option<AuthUser>, StoreError> {
+    pub(crate) async fn find_by_email(&self, email: &str) -> Result<Option<AuthUser>, StoreError> {
         self.inner.store.find_user_by_email(email).await
     }
 
-    fn validate_password(&self, password: &str, confirmation: &str) -> AuthResult<()> {
+    pub(crate) async fn find_by_id(&self, id: i64) -> Result<Option<AuthUser>, StoreError> {
+        self.inner.store.find_user_by_id(id).await
+    }
+
+    /// Run one CPU-heavy password task on the blocking pool.
+    ///
+    /// Argon2 is deliberately expensive. Running it inside an async task stalls
+    /// the executor for the whole hash, so a burst of sign-ins delays every other
+    /// request on that worker. `spawn_blocking` moves the work to dedicated
+    /// blocking threads, and the semaphore caps how many run at once so a burst
+    /// cannot start hundreds of 19 MiB hashes.
+    async fn password_task<T, F>(&self, work: F) -> AuthResult<T>
+    where
+        F: FnOnce() -> AuthResult<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let _permit = self
+            .inner
+            .password_permits
+            .acquire()
+            .await
+            .map_err(AuthError::internal)?;
+        tokio::task::spawn_blocking(work)
+            .await
+            .map_err(|error| AuthError::internal(format!("password task failed: {error}")))?
+    }
+
+    pub(crate) async fn hash_password(&self, password: &str) -> AuthResult<String> {
+        let password = password.to_string();
+        self.password_task(move || hash_password_sync(&password))
+            .await
+    }
+
+    pub(crate) async fn verify_password(&self, password: &str, hash: &str) -> AuthResult<bool> {
+        let password = password.to_string();
+        let hash = hash.to_string();
+        self.password_task(move || Ok(verify_password_sync(&password, &hash)))
+            .await
+    }
+
+    /// Pay the same Argon2 cost for an unknown email as for a known one.
+    ///
+    /// The dummy hash is built inside the blocking closure too, so the first
+    /// unknown-email request does not block a worker while it hashes.
+    async fn verify_dummy_password(&self, password: &str) -> AuthResult<()> {
+        let password = password.to_string();
+        self.password_task(move || {
+            verify_password_sync(&password, dummy_hash());
+            Ok(())
+        })
+        .await
+    }
+
+    pub(crate) fn validate_password(&self, password: &str, confirmation: &str) -> AuthResult<()> {
         let length = password.chars().count();
         if length < self.inner.config.minimum_password_length {
             return Err(AuthError::field(
@@ -769,7 +1482,7 @@ impl Auth {
         Ok(())
     }
 
-    fn throttle(&self, key: &str) -> bool {
+    pub(crate) fn throttle(&self, key: &str) -> bool {
         let now = crate::time::now_unix();
         let window = self.inner.config.throttle_window.as_secs() as i64;
         let mut map = self
@@ -814,7 +1527,7 @@ impl Auth {
         }
     }
 
-    fn clear_throttle(&self, key: &str) {
+    pub(crate) fn clear_throttle(&self, key: &str) {
         self.inner
             .throttle
             .lock()
@@ -831,37 +1544,117 @@ enum Action {
     RegisterPage,
     Register,
     Logout,
+    ForgotPage,
+    Forgot,
+    ResetPage,
+    Reset,
+    Confirm,
+    ResendConfirmation,
+    Unlock,
+    RequestUnlock,
+    Magic,
+    RequestMagic,
     Session,
     Account,
+    ChangeEmail,
+    ChangePassword,
+    DisconnectGoogle,
+    StartTotp,
+    ConfirmTotp,
+    DisableTotp,
+    RegenerateRecovery,
+    TotpPage,
+    Totp,
+    OAuthStart,
+    OAuthCallback,
 }
 
 impl Action {
     fn mutation(self) -> bool {
-        matches!(self, Action::Login | Action::Register | Action::Logout)
+        matches!(
+            self,
+            Action::Login
+                | Action::Register
+                | Action::Logout
+                | Action::Forgot
+                | Action::Reset
+                | Action::ResendConfirmation
+                | Action::RequestUnlock
+                | Action::RequestMagic
+                | Action::ChangeEmail
+                | Action::ChangePassword
+                | Action::DisconnectGoogle
+                | Action::StartTotp
+                | Action::ConfirmTotp
+                | Action::DisableTotp
+                | Action::RegenerateRecovery
+                | Action::Totp
+        )
     }
 }
 
 fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
+    use Action::*;
     let known = matches!(
         path,
-        "/" | "/login" | "/register" | "/logout" | "/session" | "/account"
+        "/" | "/login"
+            | "/register"
+            | "/logout"
+            | "/password/forgot"
+            | "/password/reset"
+            | "/confirmation"
+            | "/unlock"
+            | "/magic"
+            | "/session"
+            | "/account"
+            | "/account/email"
+            | "/account/password"
+            | "/account/google/disconnect"
+            | "/account/totp/start"
+            | "/account/totp/confirm"
+            | "/account/totp/disable"
+            | "/account/totp/recovery"
+            | "/totp"
+            | "/oauth/google/start"
+            | "/oauth/google/callback"
     );
     if method == Method::GET || method == Method::HEAD {
         return match path {
-            "/" => Ok(Action::Home),
-            "/login" => Ok(Action::LoginPage),
-            "/register" => Ok(Action::RegisterPage),
-            "/session" => Ok(Action::Session),
-            "/account" => Ok(Action::Account),
+            "/" => Ok(Home),
+            "/login" => Ok(LoginPage),
+            "/register" => Ok(RegisterPage),
+            "/password/forgot" => Ok(ForgotPage),
+            "/password/reset" => Ok(ResetPage),
+            "/confirmation" => Ok(Confirm),
+            "/unlock" => Ok(Unlock),
+            "/magic" => Ok(Magic),
+            "/session" => Ok(Session),
+            "/account" => Ok(Account),
+            "/totp" => Ok(TotpPage),
+            "/oauth/google/start" => Ok(OAuthStart),
+            "/oauth/google/callback" => Ok(OAuthCallback),
             _ if known => Err(StatusCode::METHOD_NOT_ALLOWED),
             _ => Err(StatusCode::NOT_FOUND),
         };
     }
     if method == Method::POST {
         return match path {
-            "/login" => Ok(Action::Login),
-            "/register" => Ok(Action::Register),
-            "/logout" => Ok(Action::Logout),
+            "/login" => Ok(Login),
+            "/register" => Ok(Register),
+            "/logout" => Ok(Logout),
+            "/password/forgot" => Ok(Forgot),
+            "/password/reset" => Ok(Reset),
+            "/confirmation" => Ok(ResendConfirmation),
+            "/unlock" => Ok(RequestUnlock),
+            "/magic" => Ok(RequestMagic),
+            "/account/email" => Ok(ChangeEmail),
+            "/account/password" => Ok(ChangePassword),
+            "/account/google/disconnect" => Ok(DisconnectGoogle),
+            "/account/totp/start" => Ok(StartTotp),
+            "/account/totp/confirm" => Ok(ConfirmTotp),
+            "/account/totp/disable" => Ok(DisableTotp),
+            "/account/totp/recovery" => Ok(RegenerateRecovery),
+            "/totp" => Ok(Totp),
             _ if known => Err(StatusCode::METHOD_NOT_ALLOWED),
             _ => Err(StatusCode::NOT_FOUND),
         };
@@ -873,7 +1666,9 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
     }
 }
 
-fn hash_password(password: &str) -> AuthResult<String> {
+fn hash_password_sync(password: &str) -> AuthResult<String> {
+    #[cfg(test)]
+    note_password_thread(password);
     let entropy = Uuid::new_v4();
     let salt = SaltString::encode_b64(entropy.as_bytes()).map_err(AuthError::internal)?;
     Argon2::default()
@@ -882,7 +1677,9 @@ fn hash_password(password: &str) -> AuthResult<String> {
         .map_err(AuthError::internal)
 }
 
-fn verify_password(password: &str, hash: &str) -> bool {
+fn verify_password_sync(password: &str, hash: &str) -> bool {
+    #[cfg(test)]
+    note_password_thread(password);
     PasswordHash::new(hash).ok().is_some_and(|parsed| {
         Argon2::default()
             .verify_password(password.as_bytes(), &parsed)
@@ -890,10 +1687,33 @@ fn verify_password(password: &str, hash: &str) -> bool {
     })
 }
 
+#[cfg(test)]
+static PASSWORD_WORK_THREAD: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
+
+#[cfg(test)]
+const PASSWORD_PROBE: &str = "offload probe password";
+
+#[cfg(test)]
+fn note_password_thread(password: &str) {
+    if password == PASSWORD_PROBE {
+        *PASSWORD_WORK_THREAD
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(std::thread::current().id());
+    }
+}
+
+#[cfg(test)]
+fn take_password_thread() -> Option<std::thread::ThreadId> {
+    PASSWORD_WORK_THREAD
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+}
+
 fn dummy_hash() -> &'static str {
     static DUMMY: OnceLock<String> = OnceLock::new();
     DUMMY.get_or_init(|| {
-        hash_password("not a real password").unwrap_or_else(|_| {
+        hash_password_sync("not a real password").unwrap_or_else(|_| {
             "$argon2id$v=19$m=19456,t=2,p=1$YWJjZGVmZ2hpamtsbW5vcA$YWJjZGVmZ2hpamtsbW5vcA"
                 .to_string()
         })
@@ -920,11 +1740,31 @@ fn digest(token: &str) -> String {
     hex
 }
 
-fn lock_expired(user: &AuthUser, unlock_in: Duration) -> bool {
+pub(crate) fn lock_expired(user: &AuthUser, unlock_in: Duration) -> bool {
     let Some(locked) = crate::time::parse(&user.locked_at) else {
         return true;
     };
     crate::time::now_unix() - locked >= unlock_in.as_secs() as i64
+}
+
+fn form_error(error: &AuthError) -> String {
+    if error.fields().is_empty() {
+        return error.message().to_string();
+    }
+    error
+        .fields()
+        .iter()
+        .map(|(field, message)| {
+            let label = field.replace('_', " ");
+            let mut chars = label.chars();
+            let label = match chars.next() {
+                Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
+                None => label,
+            };
+            format!("{label} {message}")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn constant_time_eq(left: &str, right: &str) -> bool {
@@ -1104,23 +1944,6 @@ mod tests {
         assert!(auth.resume(&raw, &mut other).await.unwrap().is_none());
     }
 
-    #[test]
-    fn confirmation_is_rejected_until_delivery_lands() {
-        let config = AuthConfig {
-            confirmable: true,
-            ..AuthConfig::default()
-        };
-        let error = Auth::new(
-            Arc::new(MemoryStore::new()),
-            config,
-            CookieConfig::default(),
-        )
-        .unwrap_err();
-        assert!(error
-            .internal_detail()
-            .is_some_and(|detail| detail.contains("confirmable")));
-    }
-
     #[tokio::test]
     async fn lockout_rejects_the_correct_password_until_the_window_ends() {
         let config = AuthConfig {
@@ -1197,6 +2020,52 @@ mod tests {
             StatusCode::SEE_OTHER
         );
         assert!(auth.current_user(&session).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn hashing_and_verification_run_off_the_async_thread() {
+        let (auth, mut session) = setup();
+        let caller = std::thread::current().id();
+
+        auth.register("probe@example.com", PASSWORD_PROBE, PASSWORD_PROBE)
+            .await
+            .unwrap();
+        let hasher = take_password_thread().expect("registration hashes the password");
+        assert_ne!(hasher, caller, "Argon2 hashing ran on the async thread");
+
+        auth.sign_in(
+            "probe@example.com",
+            PASSWORD_PROBE,
+            false,
+            None,
+            &mut session,
+        )
+        .await
+        .unwrap();
+        let verifier = take_password_thread().expect("sign-in verifies the password");
+        assert_ne!(
+            verifier, caller,
+            "Argon2 verification ran on the async thread"
+        );
+    }
+
+    #[tokio::test]
+    async fn password_tasks_wait_for_a_permit() {
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+
+        let (auth, _) = setup();
+        let held: Vec<_> = (0..MAX_CONCURRENT_PASSWORD_TASKS)
+            .map(|_| auth.inner.password_permits.try_acquire().unwrap())
+            .collect();
+        let mut registration = Box::pin(auth.register("waiting@example.com", PASSWORD, PASSWORD));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(
+            matches!(registration.as_mut().poll(&mut context), Poll::Pending),
+            "registration must wait when every password permit is taken"
+        );
+        drop(held);
+        registration.await.unwrap();
     }
 
     #[test]

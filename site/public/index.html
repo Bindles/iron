@@ -59,7 +59,7 @@
           <a class="btn btn-ghost" href="/docs/auth-ports">Rust vs Go</a>
         </div>
         <p class="hero-note">
-          2,212 tests and doc examples across iron, the extracted hotreload
+          2,271 tests and doc examples across iron, the extracted hotreload
           crates, the CLI, demo app, the admin, the auth core and Axum adapter,
           and prover. On tokio and axum. No hidden magic.
         </p>
@@ -87,7 +87,7 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>2,212</strong><span>tests and doc examples</span></div>
+      <div><strong>2,271</strong><span>tests and doc examples</span></div>
       <div><strong>5</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
@@ -149,7 +149,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
       <p class="kicker">The next move — one auth layer</p>
       <div class="section-head">
         <h2>Five Rust hosts.<br>One auth contract.</h2>
-        <p>The auth layer is moving to a framework-neutral core: Axum, Actix-web, Poem, Rocket and iron. The host keeps its router, session and database. The core keeps the rules. The core service and a runnable Axum preview are in the tree; SQLx, the other hosts and the iron wrapper are next.</p>
+        <p>The auth layer is moving to a framework-neutral core: Axum, Actix-web, Poem, Rocket and iron. The host keeps its router, session and database. The core keeps the rules. The core service, the runnable Axum adapter and the core-backed iron adapter are in the tree; SQLx and the other hosts are next.</p>
       </div>
 
       <div class="grid cards">
@@ -157,7 +157,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
           <span class="num">Axum</span>
           <h3>The first adapter</h3>
           <p>One merged router and a <code>tower-sessions</code> layer. Register, sign in, open the account page and sign out in the runnable preview.</p>
-          <p class="tagline">Preview · Phase 1</p>
+          <p class="tagline">Phase 1 · complete</p>
         </article>
         <article class="card">
           <span class="num">Actix</span>
@@ -180,15 +180,15 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <article class="card">
           <span class="num">iron</span>
           <h3>No break</h3>
-          <p><code>install_auth</code>, <code>ctx.current_user()</code> and the 45 tests stay. The compatibility layer is a module, not a new dependency cycle.</p>
-          <p class="tagline">Compatibility gate</p>
+          <p><code>install_auth</code>, <code>ctx.current_user()</code> and the 45 tests stay. The same core runs behind <code>Auth</code>, and the adapter is a module, not a new dependency cycle.</p>
+          <p class="tagline">Phase 1 · complete</p>
         </article>
       </div>
 
       <p class="hero-note">
-        Phase 1 preview: the core service, Axum adapter and runnable
-        <code>auth-axum</code> demo are in the tree. SQLx, the other hosts and
-        the iron wrapper are next.
+        Phase 1 complete: the core service, Axum adapter, core-backed iron adapter,
+        both demos and the external API fixture are in the tree. SQLx and the
+        other hosts are next.
         <a href="/docs/auth-axum">Run the Axum preview</a>
         · <a href="/docs/auth-multi-framework">Read the 26-week map</a>
         · <a href="/docs/auth-multi-framework-blog">Read the kickoff story</a>
@@ -419,12 +419,12 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <p>No interpreter and no runtime method lookup. The route table is built once, templates are parsed once in production, and a request is a fixed sequence of Rust calls. The numbers are medians from one shared machine, not a cross-framework ranking.</p>
       </div>
       <div class="metrics" aria-label="Measured hot path">
-        <div><strong>4.7 µs</strong><span>in-process routed GET</span></div>
-        <div><strong>4.6 µs</strong><span>same route, existing session</span></div>
-        <div><strong>1.6 µs</strong><span>bare axum baseline</span></div>
-        <div><strong>3.0 µs</strong><span>64 KiB static file, warm cache</span></div>
+        <div><strong>3.3 µs</strong><span>in-process routed GET</span></div>
+        <div><strong>3.5 µs</strong><span>same route, existing session</span></div>
+        <div><strong>1.1 µs</strong><span>bare axum baseline</span></div>
+        <div><strong>11.5 MiB</strong><span>server working set, 40k load</span></div>
       </div>
-      <p class="arch-note">The gap to bare axum is the controller, session, timeout and request/response pipeline. It is the price of the conventions on this page, not a claim that iron is the fastest framework. The suite also measures method parsing, header lookup, nested form params, named views, JSON responses and SQLite; an in-memory SQLite find is 1.86–1.90 µs. Static files recheck the path and file every 500 ms, so an edit appears within half a second. Run <code>cargo bench -p iron --bench request</code>; <a class="text-link" href="/docs/readme#what-repeated-runs-measured">read the measurements and caveats →</a></p>
+      <p class="arch-note">The gap to bare axum is the controller, session, timeout and request/response pipeline. It is the price of the conventions on this page, not a claim that iron is the fastest framework. The suite also measures method parsing, header lookup, nested form params, named views, JSON responses and SQLite; an in-memory SQLite find is 1.42 µs in the latest run. Static files recheck the path and file every 500 ms, so an edit appears within half a second. The latest pass cut routed request time by 26%, form-parse allocation bytes by 60–66%, and the load run's working set by 42% (19.8 to 11.5 MiB) on one machine. Run <code>cargo bench -p iron --bench request</code> and <code>cargo bench -p iron --bench alloc</code>; <a class="text-link" href="/docs/readme#what-repeated-runs-measured">read the measurements and caveats →</a></p>
     </section>
 
     <section class="section doctrine">

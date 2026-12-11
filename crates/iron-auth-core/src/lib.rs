@@ -9,32 +9,46 @@
 //! It has no dependency on Axum, Actix-web, Poem, Rocket, iron, SQLx, SeaORM or
 //! Diesel. An adapter translates a framework request into [`RequestData`] and
 //! a framework response from [`Reply`]. A store implements [`AuthStore`]. The
-//! host supplies the session.
+//! host supplies the session. Password hashing and verification run on tokio's
+//! blocking pool with a bounded number in flight, so a slow Argon2 hash never
+//! occupies an async worker or starts unbounded blocking threads. The service
+//! needs a tokio runtime; every planned host provides one.
 //!
-//! This Phase 1 slice includes the models, contracts, schema data, neutral HTTP
-//! values, a memory store and the `Auth` service. The Axum adapter lives in
-//! `iron-auth-axum`; the iron compatibility wrapper is next. See
-//! `AUTH_MULTI_FRAMEWORK.md` for the product map and `AUTH_CRATES.md` for the
-//! core, Axum and iron design.
+//! The crate includes the models, contracts, schema data, neutral HTTP values,
+//! a memory store and the full `Auth` service: registration, sessions, reset,
+//! confirmation, unlock, magic links, TOTP, account editing and Google. The
+//! Axum adapter lives in `iron-auth-axum`; the core-backed iron adapter is in
+//! `iron`. See `AUTH_MULTI_FRAMEWORK.md` for the product map and
+//! `AUTH_CRATES.md` for the core, Axum and iron design.
 
+mod account;
 mod config;
 mod error;
+mod google;
 mod http;
+mod mailer;
 mod memory;
 mod model;
+mod oauth;
 mod page;
+mod recovery;
 mod schema;
 mod service;
 mod session;
 mod store;
 mod time;
+mod totp;
+mod totp_service;
 
 pub use config::{AuthConfig, CookieConfig, TotpConfig};
 pub use error::AuthError;
 pub use http::{Body, Cookie, Params, Reply, RequestData, SameSite};
+pub use mailer::{Email, Mailer, MailerError, MemoryMailer, NoopMailer};
 pub use memory::MemoryStore;
 pub use model::{AuthToken, AuthUser, Patch, PublicUser, TokenPurpose, Totp, UserPatch};
+pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
 pub use schema::{table, Column, ColumnKind, Index, Table, SCHEMA};
 pub use service::{Auth, AuthResult, SignIn};
 pub use session::{MemorySession, Session, SessionError};
 pub use store::{AuthStore, StoreError, StoreResult};
+pub use totp::totp_code;

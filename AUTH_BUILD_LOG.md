@@ -157,6 +157,351 @@ adapter and a runnable demo.
 - Add the HTTP parity fixture for the Axum and iron routers.
 - Then Phase 2: SQLx stores, SeaORM and the remaining hosts.
 
+## Day 3 — December 10, 2026
+
+**Status:** Week 1. Executor hardening for the Phase 1 vertical.
+
+**Changed**
+
+- Moved Argon2 password hashing and verification onto tokio's blocking pool.
+  A slow hash no longer occupies an async worker. The unknown-email dummy hash
+  is built and verified inside the blocking task too.
+- Capped concurrent password tasks at eight with a tokio semaphore. Argon2
+  needs about 19 MiB per hash, so without the cap a login burst could start
+  hundreds of blocking threads and consume gigabytes. A request now waits for
+  a permit before it hashes.
+- A failed blocking task is now an internal error on every password path, not
+  a wrong password. A runtime failure can no longer count toward a lockout.
+- Added two deterministic tests: a thread-id probe proves registration hashing
+  and sign-in verification run off the async thread, and a permit test proves
+  registration waits when all eight permits are held. This replaced the timing
+  test, so the suite got faster as well as stronger.
+- Added `tokio` to the core dependencies with the `rt` and `sync` features. The
+  core still has no web-framework, SQL or iron types.
+- Updated `AUTH_AXUM.md`, `AUTH_CRATES.md`, the core crate docs, the README and
+  landing-page totals (2,214) and the Phase 1 status line.
+
+**Checks**
+
+- `cargo test -p iron-auth-core` — 40 unit tests and 9 external flow tests
+  passed, 0 failed.
+- `cargo test -p iron-auth-axum` — 7 passed, 0 failed.
+- `cargo clippy -p iron-auth-core --all-targets -- -D warnings` — clean.
+- `cargo fmt --all -- --check` — clean.
+- `cargo check -p auth-axum` — pass.
+- `bun run docs` and `bun run check:docs` — current.
+- `bun run check:links` inspected 24 deployed pages and 750 internal links. The
+  five Phase 1 auth pages return 404 because the deployment is behind this
+  commit. Local render and internal links are current; the deploy is pending.
+
+**Decisions**
+
+- The core calls `tokio::task::spawn_blocking` directly. Every planned host is
+  tokio-based, and a second runtime abstraction would add a seam without a
+  second runtime to serve.
+- The cap is eight because Argon2 uses about 19 MiB per hash and eight keeps
+  the hash memory near 150 MiB on a small host. The queue waits asynchronously;
+  it does not hold an async worker.
+- A password-task failure fails closed as a 500. It is not a credential answer
+  and must not advance the lockout counter.
+
+**Next**
+
+- Add the iron compatibility wrapper over `IronStore` and run the 45 tests
+  through it.
+- Add the HTTP parity fixture for the Axum and iron routers.
+
+---
+
+## Day 4 — December 10, 2026
+
+**Status:** Week 5. The iron compatibility wrapper and the Axum/iron HTTP
+parity harness.
+
+**Changed**
+
+- Added `IronStore`, the core `AuthStore` over iron's `Database`. The rare
+  all-or-nothing writes (insert, email change, password change, token
+  replace/consume, TOTP upsert) run in one database transaction. Sign-in,
+  lockout and below-threshold failed attempts use single-row or ordered writes
+  with compensation instead, because `Database::transaction` snapshots the
+  whole database. Stored RFC 3339 model timestamps are converted to the core's
+  canonical database spelling at the store boundary.
+- Added `IronSession`, the core `Session` over iron's session type.
+- Added `IronAuth`, which builds the core service over `IronStore` and iron
+  sessions and mounts the six preview routes. It uses the same `Auth::handle`
+  as the Axum adapter. The old `iron::auth::Auth` and its full route set are
+  untouched.
+- Re-exported `iron::auth::{IronAuth, IronSession, IronStore}`.
+- Added `crates/iron/tests/auth_iron_store.rs`: six store contract tests for
+  users, duplicate emails, password-patch rejection, token consume-once,
+  sign-in tracking, password and lockout revocation, email-change revocation,
+  TOTP upsert and a SQLite duplicate-digest rollback.
+- Added `crates/iron/tests/auth_http_parity.rs`: the same HTML and JSON flows
+  against `iron-auth-axum` + `tower-sessions` + `MemoryStore` and `IronAuth` +
+  iron `SessionStore` + `IronStore`. It compares statuses, redirects, JSON,
+  session and remember cookie flags, remember `Max-Age`, the four security
+  headers, HEAD bodies, anonymous redirects, remember-cookie resume, the
+  404/405 answers and the 64 KiB body cap.
+- Added `iron-auth-axum` and `tower-sessions` as dev-dependencies. `iron` now
+  depends on `iron-auth-core` behind the existing `auth` feature.
+- Updated `AUTH_CRATES.md`, `AUTH_AXUM.md`, the multi-framework status, the
+  README and landing-page totals (2,222).
+
+**Checks**
+
+- `cargo test -p iron --features auth,oauth auth::` — 45 passed, 0 failed.
+- `cargo test -p iron --features auth --test auth_schema_parity` — 1 passed.
+- `cargo test -p iron --test auth_timestamp_parity` — 1 passed.
+- `cargo test -p iron --features auth --test auth_iron_store --test
+  auth_http_parity` — 6 store tests and 2 parity tests passed, 0 failed.
+- `cargo test -p iron-auth-core` — 40 unit and 9 flow tests passed.
+- `cargo test -p iron-auth-axum` — 7 passed, 0 failed.
+- `cargo clippy -p iron --features auth,oauth --all-targets -- -D warnings` —
+  clean.
+- `cargo check -p iron --no-default-features --features auth` — pass.
+- `cargo fmt --all -- --check` — clean.
+- `bun run docs` and `bun run check:docs` — current.
+- Not run this slice: `bun run check:links`. The deployment was already behind
+  the Phase 1 pages.
+
+**Decisions**
+
+- The compatibility wrapper is a parallel path. Replacing the old `Auth` in
+  one step would drop reset, confirmation, magic-link, account and TOTP
+  routes that the core does not have yet. The 45 tests stay as the behaviour
+  gate until those slices land.
+- The session cookie's `SameSite` flag belongs to the host. iron's store
+  defaults to `Lax`; the parity test configures `tower-sessions` to `Lax` so
+  the two hosts agree.
+- `Database::transaction` is a snapshot transaction. It is exact for the
+  memory and file adapters and serialises writers; the SQL stores will use
+  their own transactions when they land.
+- Canonical timestamps are a core public shape. The iron store converts at its
+  boundary instead of leaking RFC 3339 into the JSON response.
+
+**Audit follow-up**
+
+- The first pass used `Database::transaction` for every compound write. That
+  snapshots the whole database on every sign-in and every failed password.
+  Sign-in now inserts the remember token, updates the user, and deletes the
+  token if the update fails; lockout revokes remember tokens before it records
+  the lock; `update_user` is a single-row write. Rare writes keep the
+  transaction.
+- `update_user`, `change_email`, `record_sign_in` and `lock_account` now reject
+  an `encrypted_password` patch. Only `set_password` may write a hash, so a
+  direct store call cannot change a password without revoking remember tokens.
+- Added the SQLite duplicate-digest rollback test, remember-cookie resume over
+  HTTP, HEAD body parity, anonymous `/auth` and `/auth/account` redirects,
+  remember `Max-Age`, and positive security-header assertions.
+- Documented that the wrapper serves HTTP only and does not replace
+  `install_auth`, `ctx.current_user` or the old service methods yet.
+
+**Next**
+
+- Add the external API fixture for the public `iron::auth` surface.
+- Swap `iron::auth` onto the core while keeping the 45 cases and assertions.
+- Rotate remember tokens on resume.
+
+---
+
+## Day 5 — December 10, 2026
+
+**Status:** Week 6. Phase 1 core parity.
+
+**Changed**
+
+- Added the full neutral `Auth` service over `AuthStore` and `Session`: mailer
+  and Google provider seams, password reset, confirmation, resend, unlock,
+  magic links, TOTP enrollment and sign-in, recovery codes, account email and
+  password editing, Google one-click, and the matching pages and routes.
+- Added `Mailer`, `MemoryMailer`, `NoopMailer`, `GoogleOAuth`, `GoogleApi`,
+  RFC 6238 TOTP and the recovery/token helpers as core modules.
+- Ported the 45 iron auth behaviours to the core: 25 password/session tests in
+  `tests/iron_parity.rs`, 17 Google tests in `tests/google_parity.rs`, one
+  credential-race unit test and the two TOTP unit tests. They use only public
+  core APIs over `MemoryStore` and `MemorySession`.
+- Registration now signs a normal account in and returns 201 over JSON; with
+  `confirmable = true` it shows a confirmation message instead. A sign-in may
+  replace an existing session, which restores the stale-remember account
+  switch. The old iron suite is not edited.
+- Google email rehome now goes through `AuthStore::change_email`, so old-address
+  reset, confirmation, unlock and magic tokens are revoked in the same write.
+  A configured Google client without an injected provider is rejected.
+- Extended the TOTP remember test with a fresh post-enrollment token, so it
+  proves that `resume` itself refuses a TOTP account.
+- Updated the core, crates, Axum and product-map docs and the test totals.
+
+**Checks**
+
+- `cargo test -p iron-auth-core` — 42 unit, 17 Google, 25 password/session and
+  9 flow tests passed.
+- `cargo test -p iron --features auth,oauth auth::` — 45 passed, 0 failed.
+- `cargo test -p iron --features auth --test auth_http_parity` — 2 passed.
+- `cargo test -p iron-auth-axum` — 7 passed.
+- `cargo test --workspace` — 2,266 (1,080 tests + 1,186 doc examples).
+- `cargo clippy -p iron-auth-core --all-targets -- -D warnings` — clean.
+- `cargo fmt --all -- --check` — clean.
+- `bun run docs` and `bun run check:docs` — current.
+
+**Decisions**
+
+- The core owns the neutral behavior and injects delivery and Google through
+  traits; no HTTP client or SMTP client enters the core.
+- The iron compatibility wrapper still sets `google: None` and keeps the old
+  `iron::auth` paths until the swap. The 45 old tests remain the gate.
+- Account sign-in after registration is a route decision; `register` itself
+  still has no session argument and remains usable without a browser.
+
+**Next**
+
+- Swap `iron::auth` onto the full core while keeping the 45 cases unchanged.
+- Add the SQLx store and the remaining framework adapters.
+- Rotate remember tokens on resume.
+
+---
+
+## Day 6 — December 10, 2026
+
+**Status:** Week 6. Phase 1 complete.
+
+**Changed**
+
+- Swapped `iron::auth::Auth` onto the neutral core. The public constructors,
+  accessors, seven method groups and return types stay. `Auth` now holds the
+  core service, iron's `Database`, the `SessionStore`, the normalized config
+  and one `IronStore`.
+- Deleted the duplicate iron service and router (`compat.rs` and `account.rs`)
+  and the dead implementations in `oauth.rs`, `totp.rs` and `token.rs`.
+  `Auth::router` now dispatches every route through the core `handle`,
+  including the query parameters on the Google callback.
+- Kept the 45 tests unchanged. They drive the real router, cookies, sessions,
+  Google seam, TOTP, recovery codes, account editing and the credential race.
+- Made the core `finish_sign_in` public for the iron test seam and for a custom
+  provider. The wrapper still checks the current user and maps core errors.
+- Fixed the Axum adapter to merge the query string into `RequestData::params`,
+  as the iron adapter already did. A reset, confirmation, unlock, magic-link or
+  Google callback GET now carries its token instead of rendering an empty field.
+  Added an adapter test for the reset link.
+- Added `crates/iron-auth-api-fixture`, an external crate that uses only the
+  public `iron::auth` surface: it destructures both migrations, builds an
+  exhaustive `AuthConfig`, calls every method group and type-checks the
+  `oauth` paths. It is the signature gate the 45 in-crate tests cannot be.
+- Added `AUTH_DEMO.md`, which was linked but missing, and updated the manual,
+  crates page, Axum page, product map, landing page and build log.
+- Review pass: cut the test-only iron page copy from about 480 lines to the one
+  account helper the 45 tests use, removed the extra `IronStore` field from
+  `Auth`, reduced the test-only token enum to its one used case, and collapsed
+  the duplicate query/form decoding in both HTTP adapters.
+
+**Checks**
+
+- `cargo test -p iron --features auth,oauth auth::` — 45 passed, 0 failed.
+- `cargo test -p iron --features auth --test auth_http_parity` — 2 passed.
+- `cargo test -p iron --features auth --test auth_iron_store` — 6 passed.
+- `cargo test -p iron --features auth --test auth_schema_parity` — 1 passed.
+- `cargo test -p iron --features auth --test auth_timestamp_parity` — 1 passed.
+- `cargo test -p iron-auth-core` — 42 unit, 17 Google, 25 password/session and
+  9 flow tests passed.
+- `cargo test -p iron-auth-axum` — 8 passed.
+- `cargo test -p iron-auth-api-fixture` and with `--features oauth` — 1 passed
+  each; the `oauth` build type-checks the Google surface.
+- `cargo clippy -p iron --features auth,oauth --all-targets -- -D warnings` and
+  the core/Axum clippy runs — clean.
+- `cargo check -p iron --no-default-features --features auth` — pass.
+- `cargo fmt --all -- --check` — clean.
+- `cargo run -p auth-demo` with curl: register 303 to `/dashboard`, dashboard
+  200 with the email, session JSON 200, logout 303, dashboard 302 to login and
+  the session user `null`.
+- `cargo run -p auth-axum` with curl: register 303 to `/`, home 200 with the
+  email, session JSON 200, logout 303, home 200 with the signed-out message and
+  the session user `null`.
+- `cargo test --workspace --lib --tests` — 1,082 passed, 0 failed.
+- `bun run docs` and `bun run check:docs` — current.
+- `bun run check:links` — before deploy: 5 failures, because the live site
+  returned 404 for `/docs/auth-axum`, `/docs/auth-crates`,
+  `/docs/auth-multi-framework`, `/docs/auth-multi-framework-blog` and
+  `/docs/auth-build-log`.
+- Added the missing `AUTH_AXUM.md` rewrite to `site/render-docs.mjs`. The
+  link checker found three rendered links that still pointed at the Markdown
+  file instead of `/docs/auth-axum`.
+- Deployed `site/public` to the preview and production sites. Production is
+  published at `https://ironrails-vision-rhkd1q.freebuff.site`.
+- `bun run check:links` after deploy — 24 pages, 1,079 internal links and 13
+  external links pass. The five auth pages return 200, and `auth-crates`
+  shows `Phase 1 complete`.
+- The 1,186 doctests were not rerun in this session. The README total is
+  `1,082 + 1,186 = 2,268`; no doc example changed.
+
+**Decisions**
+
+- No second public wrapper named `IronAuth`. The existing `Auth` is the iron
+  adapter, so there is one public service and one set of tests. The temporary
+  `IronAuth` / `IronSession` names from Day 4 are gone.
+- The API fixture enables `oauth` only in its own feature build. The default
+  workspace gate keeps the count at the non-oauth surface; the oauth run is a
+  separate command in the fixture's test file.
+- The temporary `#[cfg(test)]` seams stay crate-private. The fixture proves the
+  public surface; it does not call test-only methods.
+
+**Next**
+
+- Add the SQLx store and the remaining framework adapters in Phase 2.
+- Rotate remember tokens on resume.
+
+---
+
+## Day 7 — December 10, 2026
+
+**Status:** Week 1. Phase 1 complete. Performance and release polish.
+
+**Changed**
+
+- `Params` now keeps each level in one sorted vector instead of a tree node
+  per key, and promotes a level above 32 keys to a `BTreeMap` so wide forms
+  stay logarithmic. A simple four-field form allocates 229 bytes, down from 669
+  (-66%);
+  a nested form allocates 1,466 bytes, down from 3,666 (-60%). Parsing time
+  fell 24% for the simple form and 13% for the nested form.
+- Empty sessions share one immutable empty data map, and a disabled request log
+  no longer allocates a buffer. An anonymous routed request drops from 30 to 27
+  allocations.
+- Dispatch reuses the method, normalized path and format it already parsed,
+  and moves route parameters into the request instead of cloning them.
+  A prebuilt routed `GET /` fell from 4.52 to 3.34 µs (-26%); an existing-session
+  request fell from 4.45 to 3.49 µs (-21%).
+- Release and bench builds use one codegen unit and thin LTO. A 40,000-request
+  load phase measured 85,001 requests/s with logging off (from 76,179), and a
+  working set of 11.5 MiB (from 19.8 MiB). The client and server shared the host.
+- Fresh-eye auth docs pass fixed the `Referrer-Policy` value, query-string
+  merging, fixture scope, `current_user` helper name, TOTP/mail dependency and
+  release-only store claims.
+- Marketing copy, doctrine counts and the site performance panel now use
+  1,085 tests, 1,186 doc examples and 2,271 total.
+
+**Checks**
+
+- `cargo test --workspace` — 1,085 tests and 1,186 doc examples pass.
+- `cargo test -p iron --features auth,oauth auth::` — 45 pass.
+- `cargo test -p iron --features auth --test auth_http_parity` — 2 pass.
+- `cargo test -p iron-auth-api-fixture --features oauth` — pass.
+- `cargo clippy -p iron --all-targets -- -D warnings` — pass.
+- `cargo bench -p iron --bench request`, `--bench alloc`, `--bench load` — completed.
+- `bun run check:docs` — current.
+
+**Decisions**
+
+- The 50% aim was met for form-parse allocation bytes (60–66% lower) and nearly
+  met for load working set (42% lower). Routed request time fell 26%, not 50%.
+  The copy states the measured number instead of the target.
+- Release builds take longer because of LTO. The served binary is faster; the
+  debug and test profiles are unchanged.
+
+**Next**
+
+- Add the SQLx store and the remaining framework adapters in Phase 2.
+- Rotate remember tokens on resume.
+
 ---
 
 <!--

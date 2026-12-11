@@ -1162,7 +1162,7 @@ async fn handle_request_inner(
     let body_limit = route.max_body_bytes.unwrap_or(state.config.max_body_bytes);
 
     let (request, body_stream) = if route.stream_request_body {
-        match server::to_request_streaming(request, &path_params, body_limit) {
+        match server::to_request_streaming_preparsed(request, body_limit, method, path) {
             Ok((request, body_stream)) => (request, Some(body_stream)),
             Err(error) => {
                 log.completed(method, path, error.status(), started.elapsed());
@@ -1174,7 +1174,7 @@ async fn handle_request_inner(
             }
         }
     } else {
-        match server::to_request_with_limit(request, &path_params, body_limit).await {
+        match server::to_request_with_limit_preparsed(request, body_limit, method, path).await {
             Ok(request) => (request, None),
             Err(error) => {
                 // A body that never became a request is still one completed
@@ -1229,11 +1229,15 @@ async fn handle_request_inner(
     // is what keeps an explicitly empty query value winning too.
     route.apply_defaults(&mut params);
 
+    // The map has now served constraints and parameter precedence. Move its
+    // strings into the request instead of cloning them into a second list.
+    let mut request = request;
+    request.path_params = server::path_params_into_vec(path_params);
+
     // Rack::MethodOverride: an HTML form tunnels PUT/PATCH/DELETE through POST
     // with a hidden `_method` field. Only the member route that exists for this
     // purpose honours it — applying it to every POST would let
     // `POST /posts` with `_method=delete` silently become a create.
-    let mut request = request;
     if request.method == Method::Post && action == "__method_override" {
         if let Some(overridden) = params.str("_method") {
             if let Ok(method) = Method::parse(overridden) {
@@ -1264,13 +1268,14 @@ async fn handle_request_inner(
             }
         }
     }
-    let mut context = Context::new(
+    let mut context = Context::new_with_format(
         request,
         params,
         session,
         state.clone(),
         table,
         Action::new(controller, action),
+        format,
     );
     context.attach_request_log(log.handle());
     if let Some(body_stream) = body_stream {

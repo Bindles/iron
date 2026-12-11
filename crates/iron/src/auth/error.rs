@@ -81,6 +81,7 @@ impl AuthError {
         )
     }
 
+    #[cfg(any(test, feature = "oauth"))]
     pub(crate) fn internal(error: impl fmt::Display) -> Self {
         AuthError {
             status: Status::INTERNAL_SERVER_ERROR,
@@ -90,8 +91,28 @@ impl AuthError {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn from_iron(error: crate::Error) -> Self {
         AuthError::internal(error.message())
+    }
+
+    /// Convert a neutral-core error into iron's public error.
+    pub(crate) fn from_core(error: iron_auth_core::AuthError) -> Self {
+        AuthError {
+            status: Status::from_u16(error.status().as_u16())
+                .unwrap_or(Status::INTERNAL_SERVER_ERROR),
+            message: error.message().to_string(),
+            fields: error.fields().clone(),
+            internal: error.internal_detail().map(str::to_string),
+        }
+    }
+
+    /// Convert an iron error into the neutral core's error.
+    #[cfg(feature = "oauth")]
+    pub(crate) fn into_core(self) -> iron_auth_core::AuthError {
+        let status = axum::http::StatusCode::from_u16(self.status.code())
+            .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        iron_auth_core::AuthError::new(status, self.message)
     }
 
     /// The HTTP status the adapter should use.

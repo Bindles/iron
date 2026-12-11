@@ -1,8 +1,8 @@
 # Axum auth: the Phase 1 preview
 
-Status: **Phase 1 preview**. The neutral `Auth` service, the
-`iron-auth-axum` adapter and the `auth-axum` demo are in the tree. This is the
-first runnable multi-framework host. It is not a release.
+Status: **Phase 1 complete; preview until release**. The neutral `Auth`
+service, the `iron-auth-axum` adapter and the `auth-axum` demo are in the tree.
+This is the first runnable multi-framework host. It is not a release.
 
 The preview covers:
 
@@ -14,9 +14,12 @@ The preview covers:
 - the JSON session endpoint;
 - a signed-in account page.
 
-It does **not** cover SQL stores, password-reset delivery, confirmation
-delivery, magic links, TOTP, Google sign-in, the iron compatibility wrapper or
-Actix-web, Poem and Rocket. Those are the next phases in
+The adapter also routes password reset, confirmation, unlock, magic links, TOTP,
+account editing and Google. The demo injects no mailer and no Google provider,
+so it shows those pages without sending mail or contacting Google. It
+does **not** cover SQL stores, Actix-web, Poem or Rocket. The iron adapter over
+`IronStore` shares the same HTTP contract and now runs the full core behind
+`iron::auth`; its 45 old tests pass unchanged. Those later phases are in
 [the product map](AUTH_MULTI_FRAMEWORK.md).
 
 ## Run the demo
@@ -141,6 +144,11 @@ The adapter accepts:
 HTML forms send the CSRF token in the `authenticity_token` field. A JSON client
 may send the same value in that field or in the `X-CSRF-Token` header.
 
+The adapter merges query-string fields with the form or JSON body. Query fields
+come first; a body field with the same name wins. A token link such as
+`GET /auth/password/reset?token=...` therefore reaches the reset page. The Axum
+adapter test and the Axum/iron parity test both cover that reset token.
+
 Fields:
 
 | Route | Fields |
@@ -170,16 +178,17 @@ The JSON session response is:
 ## Security behavior
 
 - Passwords use Argon2id with a random salt.
+- Argon2 hashing and verification run on tokio's blocking pool, at most eight
+  at a time. A burst of sign-ins cannot occupy an async worker or start an
+  unbounded set of hashing threads.
 - A successful sign-in rotates the session id and the CSRF token.
 - A session carries the user id, the session version and the sign-in time.
   Remember tokens carry the version too, so a version change also stops a
-  remembered browser from resuming. Account editing will increment it when it
-  lands.
+  remembered browser from resuming. A password change increments it.
 - Five bad passwords lock the account for the configured unlock window.
 - Login attempts are throttled before the lockout counter.
 - Remember tokens are random and expiring, and are stored only as SHA-256
-  digests. Sign-out revokes them. Password-change revocation lands with account
-  editing.
+  digests. Sign-out, password change and lockout revoke them.
 - The remember cookie is separate from the session cookie, so a host can revoke
   it without destroying the current session.
 - Client IPs come from `X-Forwarded-For` or `X-Real-IP` when the adapter sees
@@ -194,16 +203,16 @@ The demo uses `secure_cookies = false` because it runs on plain localhost. Set
 ## What this does not do
 
 - It does not persist users, tokens or sessions across a restart.
-- It does not ship a SQL store.
-- It does not send email. Reset, confirmation, unlock and magic-link flows are
-  not part of this preview. `confirmable = true` is rejected by `Auth::new`
-  until confirmation delivery exists.
+- It does not ship a SQL store. SQLx is Phase 2 work.
+- The demo sends no email. Reset, confirmation, unlock and magic-link routes
+  exist and work when `Auth::new_with_mailer` gets a real `Mailer`; the demo
+  uses the default discarding mailer.
 - Remember tokens are not rotated on resume yet. They are version-bound,
   expiring, and revoked by sign-out, password change and lockout.
-- It does not implement TOTP or Google sign-in.
+- TOTP is implemented and available on the account page. Google sign-in is
+  implemented behind the `oauth` feature; the demo has no Google client.
 - It does not provide an app-route `CurrentUser` extractor yet. Use
   `current_user(&auth, &session)` for now.
-- It does not migrate the iron module or the iron database.
 - The adapter API is a preview and may change before the first release.
 
 ## Test the preview
@@ -211,15 +220,21 @@ The demo uses `secure_cookies = false` because it runs on plain localhost. Set
 ```bash
 cargo test -p iron-auth-core
 cargo test -p iron-auth-axum
+cargo test -p iron --features auth --test auth_iron_store
+cargo test -p iron --features auth --test auth_http_parity
+cargo test -p iron-auth-api-fixture
+cargo test -p iron-auth-api-fixture --features oauth
 cargo check -p auth-axum
 ```
 
 The core tests cover registration, sign-in, session versioning, lockout, CSRF,
 remember-me and the HTTP state machine. The adapter tests cover the router,
-session bridge, form/JSON parsing and response mapping. Run
+session bridge, form, JSON and query parsing, and response mapping. Run
 `cargo run -p auth-axum` for the browser check.
 
 ## Next
 
-The next Phase 1 work is the iron wrapper and the external API fixture. SQLx
-stores and the remaining hosts stay in Phase 2 and Phase 3, as the map says.
+Phase 1 is complete: the core, the Axum adapter, the core-backed `iron::auth`
+service, the Axum/iron HTTP parity harness and the external API fixture are in
+the tree. SQLx stores and the remaining hosts stay in Phase 2 and Phase 3, as
+the map says.

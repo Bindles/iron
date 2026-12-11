@@ -145,6 +145,7 @@
               <li><a href="#what-the-demo-proves">What the demo proves</a></li>
               <li><a href="#what-it-does-not-prove">What it does not prove</a></li>
               <li><a href="#embed-the-same-layer-in-your-app">Embed the same layer in your app</a></li>
+              <li><a href="#run-the-axum-demo-instead">Run the Axum demo instead</a></li>
               <li><a href="#run-the-go-demo-instead">Run the Go demo instead</a></li>
               <li><a href="#demo-checklist">Demo checklist</a></li>
             </ol>
@@ -156,13 +157,14 @@
 <h1 id="try-the-auth-layer">Try the auth layer</h1>
 <p>This is the short path for a product demo. It runs a real iron application with
 the auth router, its two migrations and the account page. There is no mock
-login screen and no separate auth server.</p>
+login screen and no separate auth server. Phase 1 now runs the same core in the
+iron app and the Axum app.</p>
 <h2 id="run-the-rust-demo">Run the Rust demo</h2>
 <p>From the repository root:</p>
 <pre><code class="language-bash">cargo run -p auth-demo
 </code></pre>
-<p>Open <a href="http://127.0.0.1:3000/" target="_blank" rel="noreferrer">http://127.0.0.1:3000/</a>. It redirects to <code>/auth</code>; a signed-in browser
-goes to <code>/dashboard</code>.</p>
+<p>Open <a href="http://127.0.0.1:3000/" target="_blank" rel="noreferrer">http://127.0.0.1:3000/</a>. It redirects to <code>/auth</code>; a signed-in browser goes
+to <code>/dashboard</code>.</p>
 <p>The demo has:</p>
 <ul>
 <li>an in-memory database, so a restart clears the accounts;</li>
@@ -222,7 +224,7 @@ auth pages.</li>
 Use a real <code>Mailer</code>, such as <code>iron_mail::AuthMailer</code>, to send recovery links.
 The auth core does not ship an SMTP client.</li>
 <li><strong>Google.</strong> It needs a Google client ID and secret plus the <code>oauth</code> feature.
-See <a href="https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md" target="_blank" rel="noreferrer"><code>AUTH_GOOGLE_SETUP.md</code></a>.</li>
+See <a href="/docs/auth#optional-google-one-click">Optional Google one-click</a>.</li>
 <li><strong>Durability or scale.</strong> The demo uses memory. A real deployment chooses the
 JSON, SQLite, PostgreSQL or MySQL adapter and a shared plan for sessions.</li>
 <li><strong>Production security.</strong> The demo runs over HTTP and does not set <code>Secure</code> on
@@ -248,10 +250,15 @@ app.install_auth_with_mailer(AuthConfig::default(), mailer)?;
 </code></pre>
 <p>A controller reads the current user with <code>self.ctx.current_user().await?</code>. The
 same auth service is available from <code>self.ctx.auth()</code>.</p>
-<p>To mount the router in an axum service, build <code>Auth</code> directly and mount
-<code>auth.router()</code>. It still needs iron&#39;s database and session store; this is not a
-standalone auth crate. The <a href="/docs/auth#standalone-axum">manual</a> has that setup and
-lists what true standalone support would require.</p>
+<p>To mount the router in an Axum service, build <code>Auth</code> directly and mount
+<code>auth.router()</code>. The <a href="/docs/auth-axum">Axum adapter</a> has the runnable
+<code>auth-axum</code> demo and the <code>tower-sessions</code> setup. The
+<a href="/docs/auth#standalone-axum">manual</a> lists the current limits.</p>
+<h2 id="run-the-axum-demo-instead">Run the Axum demo instead</h2>
+<pre><code class="language-bash">cargo run -p auth-axum
+</code></pre>
+<p>It uses <code>tower-sessions</code> and the same core route table. The
+<a href="/docs/auth-axum">Axum adapter</a> page has the five-minute script.</p>
 <h2 id="run-the-go-demo-instead">Run the Go demo instead</h2>
 <p>The Go package has its own 15-minute tutorial:</p>
 <pre><code class="language-bash">go get github.com/Bindles/ironauth/auth@v0.2.2

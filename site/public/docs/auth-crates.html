@@ -144,7 +144,7 @@
               <li><a href="#iron-auth-core">iron-auth-core</a></li>
               <li><a href="#iron-auth-axum">iron-auth-axum</a></li>
               <li><a href="#iron-auth-sqlx">iron-auth-sqlx</a></li>
-              <li><a href="#iron-compatibility-layer">iron compatibility layer</a></li>
+              <li><a href="#iron-adapter">iron adapter</a></li>
               <li><a href="#migration-ownership">Migration ownership</a></li>
               <li><a href="#test-matrix">Test matrix</a></li>
               <li><a href="#compatibility-rules">Compatibility rules</a></li>
@@ -158,12 +158,14 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Auth · Crates</p>
 <h1 id="auth-crates-core-axum-and-iron">Auth crates: core, Axum and iron</h1>
-<p>Status: <strong>Phase 1 preview</strong>. The core <code>Auth</code> service, the <code>iron-auth-axum</code>
-adapter and the runnable <code>auth-axum</code> demo are in the tree. The preview covers
-registration, password sign-in/out, server-side sessions, remember-me, CSRF and
-the session JSON endpoint. The iron wrapper, SQLx stores, password-reset and
-confirmation delivery, magic links, TOTP and Google sign-in are next. This page
-is the core/Axum/iron slice of
+<p>Status: <strong>Phase 1 complete</strong>. The core <code>Auth</code> service, the <code>iron-auth-axum</code>
+adapter, the runnable <code>auth-axum</code> demo and the core-backed <code>iron::auth</code> service
+are in the tree. The surface covers registration, password and Google
+sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
+unlock, magic links, TOTP, account editing and the JSON session endpoint. The
+Axum adapter and the iron adapter pass one HTTP parity suite, and
+<code>crates/iron-auth-api-fixture</code> type-checks the external service surface. SQLx
+stores are next. This page is the core/Axum/iron slice of
 <a href="/docs/auth-multi-framework">the multi-framework product</a>. Read
 <a href="/docs/auth">the auth manual</a> for the current behaviour.</p>
 <p>The first three hosts are:</p>
@@ -188,7 +190,7 @@ is the core/Axum/iron slice of
 <tr>
 <td>iron</td>
 <td><code>iron::auth</code> module</td>
-<td>Existing layer; wrapper is next</td>
+<td>Core-backed adapter over iron&#39;s <code>Database</code> and <code>SessionStore</code></td>
 </tr>
 </tbody></table></div>
 <p><code>iron-auth-sqlx</code> is a fourth, optional crate. It gives the Axum path a real SQL
@@ -205,12 +207,44 @@ tests and demos.</p>
 <code>SessionStore</code>. <code>iron</code> would then depend on that crate to keep
 <code>Application::install_auth</code> and <code>ctx.current_user()</code>. That is a dependency
 cycle.</p>
-<p>The compatibility layer stays in <code>crates/iron/src/auth/</code>. It depends on
+<p>The adapter stays in <code>crates/iron/src/auth/</code>. It depends on
 <code>iron-auth-core</code>. <code>iron</code> does not depend on <code>iron-auth-axum</code>; its router glue is
 small and uses axum directly.</p>
 <p>The old paths stay:</p>
 <pre><code class="language-rust">use iron::auth::{Auth, AuthConfig, AuthError, Mailer, PublicUser};
 </code></pre>
+<h3 id="phase-1-iron-adapter">Phase 1 iron adapter</h3>
+<p>The iron path swaps the public <code>Auth</code> onto the core; the old duplicate service
+is gone:</p>
+<pre><code class="language-rust">use iron::auth::Auth;
+
+let auth = Auth::new(db, sessions, config)?;
+let router = auth.router();
+</code></pre>
+<ul>
+<li><code>IronStore</code> implements the core <code>AuthStore</code> over <code>orm::Database</code>. The rare
+all-or-nothing writes run in one database transaction: insert, email change,
+password change, token replace/consume and TOTP upsert. Sign-in, lockout and
+below-threshold failed attempts use single-row or ordered writes with
+compensation, because iron&#39;s <code>Database::transaction</code> snapshots the whole
+database. Stored RFC 3339 model timestamps are converted to the core&#39;s
+canonical spelling at this boundary.</li>
+<li><code>IronSession</code> implements the core <code>Session</code> over iron&#39;s session type. Its
+<code>regenerate</code> rotates the id and CSRF token and clears old values. The wrapper
+copies the bridge back into the caller&#39;s session after every mutation.</li>
+<li><code>Auth::router()</code> mounts every core route and commits iron&#39;s session on the
+response. It uses the same core <code>Auth::handle</code> as the Axum adapter.</li>
+<li><code>Auth</code> keeps its constructors, accessors and method groups, so
+<code>Application::install_auth</code>, <code>ctx.current_user</code> and an application&#39;s calls do
+not change. <code>AUTH_CRATES.md</code> lists the surface below.</li>
+</ul>
+<p>The 45 old tests are unchanged and pass through the new service.
+<code>crates/iron/tests/auth_iron_store.rs</code> is the store contract suite, including a
+SQLite rollback check. <code>crates/iron/tests/auth_http_parity.rs</code> sends the same
+HTML and JSON flows to the Axum adapter and the iron adapter and compares
+statuses, redirects, JSON, cookies, remember <code>Max-Age</code>, the four security
+headers, HEAD bodies, anonymous page checks, remember-cookie resume, the
+404/405 answers and the 64 KiB body cap.</p>
 <h2 id="iron-auth-core"><code>iron-auth-core</code></h2>
 <p>The core has no axum, no tower, no SQL and no iron types. It has one job: apply
 the auth rules to a store and a session.</p>
@@ -379,7 +413,7 @@ the rule that a sign-in rotates both.</p>
 </tr>
 </tbody></table></div>
 <h3 id="auth"><code>Auth</code></h3>
-<p>The core service holds only the store trait object, policy and a throttle map; it has no concrete database or host session store.</p>
+<p>The core service holds only the store trait object, policy and a throttle map; it has no concrete database or host session store. Password hashing and verification run through <code>tokio::task::spawn_blocking</code>, because each Argon2 call is measured in tens of milliseconds and must not hold an async worker. A semaphore caps concurrent password tasks at eight, so a login burst also cannot start hundreds of 19 MiB hashes. The core needs a tokio runtime; every planned host provides one.</p>
 <pre><code class="language-rust">pub struct Auth { /* Arc&lt;Inner&gt; */ }
 
 impl Auth {
@@ -402,7 +436,7 @@ impl Auth {
     pub async fn sign_out(
         &amp;self, user: Option&lt;&amp;PublicUser&gt;, session: &amp;mut dyn Session,
     ) -&gt; AuthResult&lt;()&gt;;
-    // Reset, confirmation, magic, TOTP and account edits are next.
+    // Reset, confirmation, magic, TOTP and account edits follow the same shape.
 
     // One HTTP state machine for every adapter.
     pub async fn handle(&amp;self, request: RequestData, session: &amp;mut dyn Session)
@@ -448,9 +482,9 @@ pub struct Cookie {
 <p><code>Reply</code> carries only the remember cookie. The session cookie belongs to the
 session adapter; it is written after <code>handle</code> returns.</p>
 <h3 id="config-and-errors">Config and errors</h3>
-<p><code>AuthConfig</code> moves to the core, minus the optional Google field until the OAuth
-slice lands. The session cookie name is a separate argument, so apps that build
-<code>AuthConfig</code> with a literal do not break:</p>
+<p><code>AuthConfig</code> lives in the core. The optional <code>google</code> field exists behind the
+<code>oauth</code> feature. The session cookie name is a separate argument, so apps that
+build <code>AuthConfig</code> with a literal do not break:</p>
 <pre><code class="language-rust">pub struct CookieConfig {
     pub session_name: String,
 }
@@ -461,8 +495,8 @@ sets it to the same name it passes to <code>SessionManagerLayer</code>. If the t
 differ, the remember cookie is written under the wrong name. This is one
 invariant, documented in the Axum example.</p>
 <p><code>AuthError</code> uses <code>http::StatusCode</code>, not <code>iron::http::Status</code>. It keeps
-<code>message</code>, <code>fields</code> and <code>internal_detail</code>. The iron compatibility layer wraps
-it and exposes <code>status() -&gt; iron::http::Status</code>.</p>
+<code>message</code>, <code>fields</code> and <code>internal_detail</code>. The iron adapter wraps it and exposes
+<code>status() -&gt; iron::http::Status</code>.</p>
 <h3 id="memory-implementations">Memory implementations</h3>
 <p><code>iron-auth-core</code> ships <code>MemoryStore</code> and <code>MemorySession</code> for tests and demos.
 They use a mutex over <code>BTreeMap</code> data, assign user ids, and implement every
@@ -470,10 +504,10 @@ atomic method under one lock. They are not for production, because they do not
 survive a restart and do not share state between processes.</p>
 <h3 id="the-core-service">The core service</h3>
 <p><code>Auth</code> is the adapter-facing service. It owns the rules and calls only the
-<code>AuthStore</code> and <code>Session</code> traits. The Phase 1 preview implements registration,
-password sign-in, sign-out, current-user reads, remember-me resume and the HTTP
-state machine. The reset, confirmation, magic-link, TOTP and account-editing
-methods in the product map are next.</p>
+<code>AuthStore</code>, <code>Session</code>, <code>Mailer</code> and <code>GoogleApi</code> traits. It implements the full
+behaviour set: registration, password and Google sign-in, sign-out, current-user
+reads, remember-me resume, password reset, confirmation, unlock, magic links,
+TOTP, account editing and the HTTP state machine.</p>
 <pre><code class="language-rust">pub struct Auth { /* Arc&lt;Inner&gt; */ }
 
 impl Auth {
@@ -507,17 +541,22 @@ impl Auth {
 </code></pre>
 <p><code>AuthError</code> uses <code>http::StatusCode</code>, keeps a client-safe message and field
 errors, and exposes <code>internal_detail()</code> for logs only. <code>SignIn</code> carries the
-public user, the raw remember token and a <code>totp_required</code> flag that is always
-false in this preview.</p>
+public user, the raw remember token and a <code>totp_required</code> flag. A pending TOTP
+challenge must be completed with <code>sign_in_totp</code> before the session is trusted.</p>
 <p>Auth timestamps use <code>YYYY-MM-DD HH:MM:SS</code> in UTC, the same spelling as iron&#39;s
 <code>UtcTime::to_db</code>. The parser also accepts RFC 3339 and legacy Unix-second rows.
 <code>crates/iron/tests/auth_timestamp_parity.rs</code> is the cross-crate fixture.
-The preview rejects <code>confirmable = true</code>; there is no confirmation delivery
-yet, so creating an account that can never sign in would be a trap.</p>
+Confirmation is a normal policy: with <code>confirmable = true</code>, registration sends
+a confirmation mail and blocks sign-in until the link is used. The core ships a
+<code>NoopMailer</code> default; a host that enables mail flows injects a real <code>Mailer</code>
+with <code>Auth::new_with_mailer</code>.</p>
 <p><code>handle</code> is the route state machine. It parses the neutral <code>RequestData</code>, calls
 the service methods, and returns a <code>Reply</code>. It does not know which framework
-sent the request. The preview serves <code>/</code>, <code>/login</code>, <code>/register</code>, <code>/logout</code>,
-<code>/session</code> and <code>/account</code> below the configured prefix.</p>
+sent the request. Below the configured prefix it serves <code>/</code>, <code>/login</code>,
+<code>/register</code>, <code>/logout</code>, <code>/session</code>, <code>/account</code>, <code>/password/forgot</code>,
+<code>/password/reset</code>, <code>/confirmation</code>, <code>/confirmation/resend</code>, <code>/unlock</code>,
+<code>/magic</code>, <code>/totp</code>, <code>/totp/recovery</code>, <code>/oauth/google/start</code> and
+<code>/oauth/google/callback</code>.</p>
 <h2 id="iron-auth-axum"><code>iron-auth-axum</code></h2>
 <p>The preview adapter is thin. It turns an <code>axum::Request</code> into <code>RequestData</code>,
 loads the <code>tower-sessions</code> session, calls <code>Auth::handle</code>, and writes the <code>Reply</code>.</p>
@@ -568,9 +607,10 @@ them; a direct client can spoof them.</li>
 <li>The preview uses <code>MemoryStore</code> for users and <code>tower_sessions::MemoryStore</code> for
 sessions. Neither survives a restart.</li>
 </ul>
-<p>The preview routes are <code>/</code>, <code>/login</code>, <code>/register</code>, <code>/logout</code>, <code>/session</code> and
-<code>/account</code> below the configured prefix. Password reset, confirmation, magic
-links, TOTP and Google are not wired yet.</p>
+<p>The adapter exposes every core route below the configured prefix, including
+password reset, confirmation, unlock, magic links, TOTP and Google. The demo
+configures no mailer and no Google provider; a host that wants delivery or
+Google injects <code>new_with_mailer</code> or <code>new_with_google</code>.</p>
 <p><code>axum-login</code> is not a dependency. The auth layer has its own lockout,
 session-version and CSRF rules. A later feature can add an optional
 <code>axum-login</code> bridge.</p>
@@ -626,10 +666,11 @@ migrations/mysql/0001_auth.sql
 <p><code>MIGRATOR</code> is a <code>sqlx::migrate::Migrator</code> built with <code>sqlx::migrate!</code> at compile
 time. The app can also copy the SQL into its own migrator. The crate never runs
 a migration on construction.</p>
-<h2 id="iron-compatibility-layer"><code>iron</code> compatibility layer</h2>
+<h2 id="iron-adapter"><code>iron</code> adapter</h2>
 <p>The current public surface stays. The 45 tests and the demo are the behaviour
-gate; the external API fixture is the signature gate and lands in Phase 1. An
-in-crate test can pass after a signature change, so the fixture is not optional.</p>
+gate; <code>crates/iron-auth-api-fixture</code> is the signature gate and is in the tree.
+An in-crate test can pass after a signature change, so the fixture is not
+optional.</p>
 <p>The module keeps these public exports:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -665,6 +706,10 @@ in-crate test can pass after a signature change, so the fixture is not optional.
 <tr>
 <td><code>totp_code</code></td>
 <td>Test and CLI helper</td>
+</tr>
+<tr>
+<td><code>IronStore</code></td>
+<td>Store over iron&#39;s <code>Database</code>; an advanced host seam</td>
 </tr>
 <tr>
 <td><code>GoogleApi</code>, <code>GoogleOAuth</code>, <code>GoogleProfile</code></td>
@@ -727,9 +772,12 @@ in-crate test can pass after a signature change, so the fixture is not optional.
 <td><code>router</code>, <code>migration</code>, <code>migrations</code></td>
 </tr>
 </tbody></table></div>
-<p>The 45 tests cover the main groups. The external fixture will type-check every
-public path, including the <code>oauth</code> feature; it is scheduled with the Phase 1
-Axum demo, not claimed as done.</p>
+<p>The 45 tests cover the main groups. The external fixture type-checks the
+service methods, constructors, migrations, errors and application install
+calls, including the <code>oauth</code> feature, from a crate outside <code>iron</code>:</p>
+<pre><code class="language-bash">cargo test -p iron-auth-api-fixture
+cargo test -p iron-auth-api-fixture --features oauth
+</code></pre>
 <h3 id="auth-1"><code>Auth</code></h3>
 <p><code>Auth::new</code> keeps its signature:</p>
 <pre><code class="language-rust">let auth = Auth::new(db, sessions, config)?;
@@ -738,9 +786,14 @@ let router = auth.router();
 <p><code>Auth::new_with_mailer</code> and <code>Auth::new_with_google</code> keep their signatures.
 Inside, <code>Auth</code> holds:</p>
 <pre><code class="language-rust">pub struct Auth {
-    core: Arc&lt;iron_auth_core::Auth&gt;,
+    inner: Arc&lt;Inner&gt;,
+}
+
+struct Inner {
     db: Database,
     sessions: Arc&lt;SessionStore&gt;,
+    config: AuthConfig,
+    core: iron_auth_core::Auth,
 }
 </code></pre>
 <p>The constructor builds <code>IronStore</code> over <code>db</code>, clones the session store, and
@@ -752,13 +805,14 @@ the core.</p>
 pub async fn sign_in(&amp;self, email: &amp;str, password: &amp;str, remember: bool,
     ip: Option&lt;&amp;str&gt;, session: &amp;mut Session) -&gt; Result&lt;SignIn&gt;;
 </code></pre>
-<p><code>IronSession&lt;&#39;a&gt;</code> implements the core <code>Session</code> trait over <code>&amp;mut Session</code>.
-<code>current_user</code> uses <code>IronSession&lt;&#39;_&gt;</code> over <code>&amp;Session</code>; <code>sign_in</code> uses the
-mutable form. The methods are boilerplate, not policy.</p>
+<p><code>IronSession</code> implements the core <code>Session</code> trait over an owned iron <code>Session</code>
+that the wrapper clones. <code>current_user</code> uses the read form; every mutating
+method copies the bridge back into the caller&#39;s session. The methods are
+boilerplate, not policy.</p>
 <p><code>Auth::router()</code> keeps its return type. The handler:</p>
 <ol>
 <li>loads iron&#39;s <code>Session</code> from <code>SessionStore</code> using the request cookie;</li>
-<li>parses the form or JSON body and the CSRF field or header;</li>
+<li>parses the query string, the form or JSON body and the CSRF field or header;</li>
 <li>reads the remember cookie and the client address;</li>
 <li>calls <code>core.handle</code>;</li>
 <li>commits the session to the response;</li>
@@ -767,8 +821,8 @@ mutable form. The methods are boilerplate, not policy.</p>
 <p>The core <code>handle</code> loads the current user, resumes a remember cookie, clears a
 stale session, and clears an invalid remember cookie. The adapter only loads the
 session and parses the request; it does not decide who is signed in.</p>
-<p>That glue is about 250 lines. The route table and pages are in the core. The
-current 1,304-line <code>http.rs</code> does not move as one file. The free function
+<p>That glue is small. The route table and pages are in the core. The old
+duplicated router and service are deleted. The free function
 <code>iron::auth::router(&amp;auth)</code> stays as a thin alias for <code>Auth::router()</code>.</p>
 <h3 id="errors-and-mail">Errors and mail</h3>
 <p><code>iron::auth::AuthError</code> stays a public type with <code>status() -&gt; iron::http::Status</code>, <code>message()</code>, <code>fields()</code> and <code>internal_detail()</code>. The public
@@ -945,7 +999,7 @@ immediately sign in.</p>
 tests run before and after. This is a security fix, not a new feature, and it
 does not block the refactor.</p>
 <h2 id="test-matrix">Test matrix</h2>
-<p>The 45 current auth tests stay as the compatibility suite. Their cases and
+<p>The 45 current auth tests stay as the behaviour gate. Their cases and
 assertions do not change. A few setup helpers may read through the store instead
 of the ORM model. They drive the real iron router with cookies; they are the
 compatibility proof. New suites cover the core and the other adapters.</p>
@@ -969,8 +1023,8 @@ compatibility proof. New suites cover the core and the other adapters.</p>
 </tr>
 <tr>
 <td>Store contract</td>
-<td><code>MemoryStore</code>, <code>IronStore</code> on all five <code>Database</code> adapters, <code>SqliteStore</code>, <code>PostgresStore</code>, <code>MySqlStore</code></td>
-<td>Atomic consume, replace, rollback on a failed compound write, schema agreement</td>
+<td><code>MemoryStore</code>, <code>IronStore</code> on memory, a SQLite rollback check</td>
+<td>Atomic consume, replace, rollback on a failed compound write, schema agreement; the five-backend matrix is Phase 2</td>
 </tr>
 <tr>
 <td>HTTP parity</td>
@@ -978,14 +1032,14 @@ compatibility proof. New suites cover the core and the other adapters.</p>
 <td>Same routes, statuses, cookies, JSON, CSRF, headers and body cap</td>
 </tr>
 <tr>
-<td>Iron compatibility</td>
+<td>Iron adapter</td>
 <td><code>Application</code> + iron <code>Database</code> + <code>SessionStore</code></td>
 <td><code>install_auth</code>, <code>ctx.current_user</code>, <code>Auth::new(db, sessions, config)</code>, migrations</td>
 </tr>
 <tr>
 <td>Axum adapter</td>
-<td><code>tower-sessions</code> memory and SQLx stores</td>
-<td>Session layer, missing layer, cookie flags, <code>CurrentUser</code></td>
+<td><code>tower-sessions</code> memory store</td>
+<td>Session layer, missing layer, cookie flags, <code>current_user</code> helper</td>
 </tr>
 <tr>
 <td>SQLx adapter</td>
@@ -1000,7 +1054,7 @@ compatibility proof. New suites cover the core and the other adapters.</p>
 <tr>
 <td>Public API fixture</td>
 <td>A crate outside <code>iron</code></td>
-<td>Uses <code>iron::auth</code> as an external user, destructures <code>Auth::migrations()</code>, builds an exhaustive <code>AuthConfig</code>, calls each method group</td>
+<td>Uses <code>iron::auth</code> as an external user, destructures <code>Auth::migrations()</code>, builds an exhaustive <code>AuthConfig</code>, type-checks each method group</td>
 </tr>
 <tr>
 <td>Build matrix</td>
@@ -1010,8 +1064,7 @@ compatibility proof. New suites cover the core and the other adapters.</p>
 </tbody></table></div>
 <p>The public API fixture is the signature gate. The 45 in-crate tests cannot catch
 a public type or array-length change. The iron store contract runs against
-memory, JSON, SQLite, PostgreSQL and MySQL; the three SQL adapters run in CI. A
-SQL-only bug cannot pass on memory.</p>
+memory and a SQLite rollback check today; the five-backend matrix is Phase 2.</p>
 <h3 id="store-contract-cases">Store contract cases</h3>
 <p>Run the same cases against every <code>AuthStore</code>:</p>
 <ol>
@@ -1056,7 +1109,7 @@ for a newer step, an older step and two concurrent claims.</p>
 <li>A TOTP account gets <code>totp_required: true</code> before a session exists.</li>
 <li><code>GET /auth/account</code> requires a session.</li>
 <li>Email, password and Google account edits keep their rules.</li>
-<li>Every auth response has <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>, <code>X-Frame-Options: DENY</code> and the CSP.</li>
+<li>Every auth response has <code>Cache-Control: no-store</code>, <code>Referrer-Policy: same-origin</code>, <code>X-Frame-Options: DENY</code> and the CSP.</li>
 <li>A body over 64 KiB returns <code>413</code>.</li>
 <li><code>HEAD</code> returns headers and no body.</li>
 <li>An unknown path returns <code>404</code>; a wrong method returns <code>405</code>.</li>
@@ -1130,15 +1183,15 @@ OAuth. Add <code>MemoryStore</code> and <code>MemorySession</code>. Port the ser
 <code>CurrentUser</code>. Build the HTTP parity harness.</li>
 <li><strong>SQLx (2–2.5 weeks).</strong> Add the three stores, the SQL migrations and the
 store contract tests.</li>
-<li><strong>Iron compatibility (1–1.5 weeks).</strong> Add the <code>Auth</code> wrapper, the error and
-mail adapters, the router glue, and keep the 45 tests green.</li>
+<li><strong>Iron adapter (1–1.5 weeks).</strong> Swap <code>Auth</code> onto the core, add the error and
+mail adapters and the router glue, and keep the 45 tests green.</li>
 <li><strong>Follow-up: TOTP step (0.5 week, after the refactor).</strong> Add the column, the
 claim method, the third migration, <code>all_migrations()</code> and the replay tests.
 This is not part of the compatibility gate.</li>
 </ol>
-<p>The slowest parts are the store contract and the compatibility wrapper, not the
-router. The current pages, messages and rules already exist; the work is moving
-them behind interfaces without changing what a user sees.</p>
+<p>The slowest parts are the store contract and the HTTP parity harness, not the
+router. The pages, messages and rules already exist; the work is moving them
+behind interfaces without changing what a user sees.</p>
 <h2 id="decisions-taken">Decisions taken</h2>
 <ol>
 <li>The iron layer is a module in the <code>iron</code> crate, not a separate crate. A
@@ -1149,7 +1202,7 @@ migration format and the runner.</li>
 needs a custom <code>AuthStore</code>.</li>
 <li>The refactor keeps every current feature and the current schema. TOTP replay
 protection is a separate follow-up with a third migration.</li>
-<li>The 45 current tests are the compatibility gate. They are not replaced by
+<li>The 45 current tests are the behaviour gate. They are not replaced by
 core tests; both run.</li>
 <li>No adapter runs a migration on construction. The app always runs it.</li>
 </ol>

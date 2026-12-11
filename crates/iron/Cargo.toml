@@ -25,7 +25,7 @@ mysql = ["dep:mysql_async"]
 # a separate crate so `Application::install_auth` can use the application's
 # database and session store, and so a controller can ask its context for the
 # current user.
-auth = ["dep:argon2", "dep:sha2", "dep:hmac", "dep:sha1"]
+auth = ["dep:argon2", "dep:sha2", "dep:hmac", "dep:sha1", "dep:iron-auth-core"]
 # Optional one-click Google sign-in. Off by default: applications that only
 # need email/password pay neither the OAuth routes nor the HTTP client.
 oauth = ["auth", "dep:reqwest", "dep:base64"]
@@ -62,6 +62,7 @@ mysql_async = { version = "0.37", default-features = false, features = ["minimal
 # hashes one-time tokens before they are stored, so a database leak does not
 # hand out usable reset, confirmation, unlock or remember tokens.
 argon2 = { version = "0.5", optional = true }
+iron-auth-core = { path = "../iron-auth-core", optional = true }
 sha2 = { version = "0.10", optional = true }
 # TOTP is HMAC-SHA1 (RFC 6238); SHA-1 here is the algorithm the standard
 # requires, not a password hash choice.
@@ -75,6 +76,8 @@ base64 = { version = "0.22", optional = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }
 iron-auth-core = { path = "../iron-auth-core" }
+iron-auth-axum = { path = "../iron-auth-axum" }
+tower-sessions = "0.15"
 
 [build-dependencies]
 abi-fingerprint = { path = "../abi-fingerprint" }
@@ -89,4 +92,8 @@ harness = false
 
 [[bench]]
 name = "load"
+harness = false
+
+[[bench]]
+name = "alloc"
 harness = false

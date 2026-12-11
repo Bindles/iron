@@ -1,0 +1,405 @@
+//! TOTP enrollment, sign-in challenges and recovery codes.
+
+use crate::error::AuthError;
+use crate::model::{AuthToken, TokenPurpose, Totp};
+use crate::service::{lock_expired, Auth, AuthResult, SignIn};
+use crate::session::Session;
+use crate::totp::{generate_recovery, generate_secret, hash_recovery, totp_uri, totp_verify};
+use http::StatusCode;
+
+const SESSION_TOTP_USER_ID: &str = "auth.totp_user_id";
+const SESSION_TOTP_VERSION: &str = "auth.totp_version";
+const SESSION_TOTP_STARTED: &str = "auth.totp_started";
+const SESSION_TOTP_REMEMBER: &str = "auth.totp_remember";
+const SESSION_TOTP_IP: &str = "auth.totp_ip";
+const SESSION_TOTP_ATTEMPTS: &str = "auth.totp_attempts";
+const MAX_TOTP_ATTEMPTS: u32 = 5;
+
+impl Auth {
+    pub(crate) async fn totp_enabled(&self, user_id: i64) -> AuthResult<bool> {
+        Ok(self
+            .inner
+            .store
+            .find_totp(user_id)
+            .await
+            .map_err(AuthError::from_store)?
+            .is_some_and(|row| row.enabled()))
+    }
+
+    async fn find_totp(&self, user_id: i64) -> AuthResult<Option<Totp>> {
+        self.inner
+            .store
+            .find_totp(user_id)
+            .await
+            .map_err(AuthError::from_store)
+    }
+
+    /// Create a pending secret and return its `otpauth://` URI. The factor is
+    /// not active until [`Auth::confirm_totp`] verifies a code.
+    pub async fn begin_totp(&self, user_id: i64) -> AuthResult<(String, String)> {
+        let Some(user) = self
+            .find_by_id(user_id)
+            .await
+            .map_err(AuthError::from_store)?
+        else {
+            return Err(AuthError::new(
+                StatusCode::UNAUTHORIZED,
+                "That account is no longer available.",
+            ));
+        };
+        if self.totp_enabled(user_id).await? {
+            return Err(AuthError::new(
+                StatusCode::CONFLICT,
+                "Two-factor authentication is already on.",
+            ));
+        }
+        let secret = generate_secret();
+        let uri = totp_uri(&self.inner.config.totp, &user.email, &secret);
+        let row = Totp {
+            id: None,
+            user_id,
+            secret: secret.clone(),
+            enabled_at: String::new(),
+            created_at: crate::time::now(),
+            updated_at: crate::time::now(),
+        };
+        self.inner
+            .store
+            .upsert_totp(row)
+            .await
+            .map_err(AuthError::from_store)?;
+        Ok((secret, uri))
+    }
+
+    /// Turn the second factor on and return the only plaintext copy of the
+    /// recovery codes.
+    pub async fn confirm_totp(&self, user_id: i64, code: &str) -> AuthResult<Vec<String>> {
+        let Some(row) = self.find_totp(user_id).await? else {
+            return Err(AuthError::field(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Start two-factor setup first.",
+                "code",
+                "is not valid",
+            ));
+        };
+        if row.enabled() {
+            return Err(AuthError::new(
+                StatusCode::CONFLICT,
+                "Two-factor authentication is already on.",
+            ));
+        }
+        if !totp_verify(
+            &row.secret,
+            code,
+            crate::time::now_unix(),
+            &self.inner.config.totp,
+        ) {
+            return Err(AuthError::field(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "That code is not valid.",
+                "code",
+                "is not valid",
+            ));
+        }
+        let (codes, hashes) = generate_recovery(self.inner.config.totp.recovery_codes);
+        self.store_recovery_tokens(user_id, &hashes).await?;
+        self.inner
+            .store
+            .upsert_totp(Totp {
+                id: row.id,
+                user_id,
+                secret: row.secret,
+                enabled_at: crate::time::now(),
+                created_at: row.created_at,
+                updated_at: crate::time::now(),
+            })
+            .await
+            .map_err(AuthError::from_store)?;
+        self.delete_tokens(user_id, TokenPurpose::Remember).await?;
+        Ok(codes)
+    }
+
+    /// Turn the second factor off with a current authenticator or recovery
+    /// code.
+    pub async fn disable_totp(&self, user_id: i64, code: &str) -> AuthResult<()> {
+        let Some(row) = self.find_totp(user_id).await? else {
+            return Err(AuthError::new(
+                StatusCode::CONFLICT,
+                "Two-factor authentication is not on.",
+            ));
+        };
+        if !row.enabled() {
+            return Err(AuthError::new(
+                StatusCode::CONFLICT,
+                "Two-factor authentication is not on.",
+            ));
+        }
+        if !totp_verify(
+            &row.secret,
+            code,
+            crate::time::now_unix(),
+            &self.inner.config.totp,
+        ) && !self.consume_recovery(user_id, code).await?
+        {
+            return Err(AuthError::field(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "That code is not valid.",
+                "code",
+                "is not valid",
+            ));
+        }
+        self.inner
+            .store
+            .upsert_totp(Totp {
+                id: row.id,
+                user_id,
+                secret: String::new(),
+                enabled_at: String::new(),
+                created_at: row.created_at,
+                updated_at: crate::time::now(),
+            })
+            .await
+            .map_err(AuthError::from_store)?;
+        self.delete_tokens(user_id, TokenPurpose::TotpRecovery)
+            .await?;
+        Ok(())
+    }
+
+    /// Replace every unused recovery code after checking a current code.
+    pub async fn regenerate_totp_recovery_codes(
+        &self,
+        user_id: i64,
+        code: &str,
+    ) -> AuthResult<Vec<String>> {
+        let Some(row) = self.find_totp(user_id).await? else {
+            return Err(AuthError::new(
+                StatusCode::CONFLICT,
+                "Two-factor authentication is not on.",
+            ));
+        };
+        if !row.enabled()
+            || (!totp_verify(
+                &row.secret,
+                code,
+                crate::time::now_unix(),
+                &self.inner.config.totp,
+            ) && !self.consume_recovery(user_id, code).await?)
+        {
+            return Err(AuthError::field(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "That code is not valid.",
+                "code",
+                "is not valid",
+            ));
+        }
+        let (codes, hashes) = generate_recovery(self.inner.config.totp.recovery_codes);
+        self.store_recovery_tokens(user_id, &hashes).await?;
+        Ok(codes)
+    }
+
+    /// Complete a pending password, magic-link or Google sign-in with a
+    /// six-digit authenticator code or an unused recovery code.
+    pub async fn sign_in_totp(
+        &self,
+        code: &str,
+        ip: Option<&str>,
+        session: &mut dyn Session,
+    ) -> AuthResult<SignIn> {
+        let Some(id) = session
+            .get(SESSION_TOTP_USER_ID)
+            .await
+            .map_err(AuthError::from_session)?
+            .and_then(|value| value.parse::<i64>().ok())
+        else {
+            return Err(totp_expired());
+        };
+        let started = session
+            .get(SESSION_TOTP_STARTED)
+            .await
+            .map_err(AuthError::from_session)?
+            .and_then(|value| value.parse::<i64>().ok());
+        let version = session
+            .get(SESSION_TOTP_VERSION)
+            .await
+            .map_err(AuthError::from_session)?
+            .unwrap_or_default();
+        if started.is_none_or(|started| {
+            crate::time::now_unix() - started
+                > self.inner.config.totp.challenge_ttl.as_secs() as i64
+        }) {
+            self.clear_totp_challenge(session).await?;
+            return Err(totp_expired());
+        }
+        if let Some(bound) = session
+            .get(SESSION_TOTP_IP)
+            .await
+            .map_err(AuthError::from_session)?
+            .filter(|ip| !ip.is_empty())
+        {
+            if Some(bound.as_str()) != ip {
+                self.clear_totp_challenge(session).await?;
+                return Err(totp_expired());
+            }
+        }
+        let Some(user) = self.find_by_id(id).await.map_err(AuthError::from_store)? else {
+            self.clear_totp_challenge(session).await?;
+            return Err(totp_expired());
+        };
+        let Some(totp) = self.find_totp(id).await? else {
+            self.clear_totp_challenge(session).await?;
+            return Err(totp_expired());
+        };
+        if !totp.enabled() || version != user.session_version.to_string() {
+            self.clear_totp_challenge(session).await?;
+            return Err(totp_expired());
+        }
+        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+            self.clear_totp_challenge(session).await?;
+            return Err(AuthError::locked());
+        }
+        let remember = session
+            .get(SESSION_TOTP_REMEMBER)
+            .await
+            .map_err(AuthError::from_session)?
+            .as_deref()
+            == Some("true");
+        if totp_verify(
+            &totp.secret,
+            code,
+            crate::time::now_unix(),
+            &self.inner.config.totp,
+        ) {
+            let sign_in = self.complete_sign_in(user, remember, ip, session).await?;
+            self.clear_totp_challenge(session).await?;
+            return Ok(sign_in);
+        }
+        if self.consume_recovery(id, code).await? {
+            let sign_in = self.complete_sign_in(user, remember, ip, session).await?;
+            self.clear_totp_challenge(session).await?;
+            return Ok(sign_in);
+        }
+        let attempts = session
+            .get(SESSION_TOTP_ATTEMPTS)
+            .await
+            .map_err(AuthError::from_session)?
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(0)
+            + 1;
+        if attempts >= MAX_TOTP_ATTEMPTS {
+            self.clear_totp_challenge(session).await?;
+            return Err(AuthError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many codes. Sign in again.",
+            ));
+        }
+        session
+            .set(SESSION_TOTP_ATTEMPTS, attempts.to_string())
+            .await
+            .map_err(AuthError::from_session)?;
+        Err(AuthError::field(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "That code is not valid.",
+            "code",
+            "is not valid",
+        ))
+    }
+
+    pub(crate) async fn start_totp_challenge(
+        &self,
+        user: &crate::model::AuthUser,
+        remember: bool,
+        ip: Option<&str>,
+        session: &mut dyn Session,
+    ) -> AuthResult<()> {
+        self.clear_totp_challenge(session).await?;
+        session
+            .regenerate()
+            .await
+            .map_err(AuthError::from_session)?;
+        let id = user.id.unwrap_or_default();
+        session
+            .set(SESSION_TOTP_USER_ID, id.to_string())
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .set(SESSION_TOTP_VERSION, user.session_version.to_string())
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .set(SESSION_TOTP_STARTED, crate::time::now_unix().to_string())
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .set(SESSION_TOTP_REMEMBER, remember.to_string())
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .set(SESSION_TOTP_IP, ip.unwrap_or_default().to_string())
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .set(SESSION_TOTP_ATTEMPTS, "0".to_string())
+            .await
+            .map_err(AuthError::from_session)?;
+        Ok(())
+    }
+
+    pub(crate) async fn clear_totp_challenge(&self, session: &mut dyn Session) -> AuthResult<()> {
+        for key in [
+            SESSION_TOTP_USER_ID,
+            SESSION_TOTP_VERSION,
+            SESSION_TOTP_STARTED,
+            SESSION_TOTP_REMEMBER,
+            SESSION_TOTP_IP,
+            SESSION_TOTP_ATTEMPTS,
+        ] {
+            session.remove(key).await.map_err(AuthError::from_session)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn has_totp_challenge(&self, session: &dyn Session) -> AuthResult<bool> {
+        Ok(session
+            .get(SESSION_TOTP_USER_ID)
+            .await
+            .map_err(AuthError::from_session)?
+            .is_some())
+    }
+
+    async fn store_recovery_tokens(&self, user_id: i64, hashes: &[String]) -> AuthResult<()> {
+        let expires_at = crate::time::format(crate::time::now_unix() + 100 * 365 * 24 * 60 * 60);
+        let tokens = hashes
+            .iter()
+            .map(|hash| {
+                AuthToken::new(
+                    user_id,
+                    TokenPurpose::TotpRecovery,
+                    hash.clone(),
+                    expires_at.clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+        self.inner
+            .store
+            .replace_tokens(user_id, TokenPurpose::TotpRecovery, &tokens)
+            .await
+            .map_err(AuthError::from_store)
+    }
+
+    async fn consume_recovery(&self, user_id: i64, code: &str) -> AuthResult<bool> {
+        let removed = self
+            .inner
+            .store
+            .consume_token(&hash_recovery(code), TokenPurpose::TotpRecovery)
+            .await
+            .map_err(AuthError::from_store)?;
+        Ok(removed.is_some_and(|token| token.user_id == user_id))
+    }
+}
+
+fn totp_expired() -> AuthError {
+    AuthError::new(
+        StatusCode::UNAUTHORIZED,
+        "That sign-in attempt expired. Sign in again.",
+    )
+}

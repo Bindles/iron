@@ -1,0 +1,18 @@
+[package]
+name = "iron-auth-api-fixture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "External compile gate for the public iron::auth surface."
+publish = false
+
+[features]
+default = []
+oauth = ["iron/oauth"]
+
+[dependencies]
+iron = { path = "../iron", features = ["auth"] }
+async-trait.workspace = true
+tokio = { workspace = true, features = ["full"] }

@@ -68,6 +68,15 @@ impl SameSite {
     }
 }
 
+/// The shared empty data map. A new session starts with no values, so every
+/// empty session points at this one `Arc` instead of allocating its own map.
+/// The static keeps a strong reference, so `Arc::make_mut` always clones on
+/// the first write and the shared value can never be changed in place.
+fn empty_data() -> Arc<BTreeMap<String, String>> {
+    static EMPTY: OnceLock<Arc<BTreeMap<String, String>>> = OnceLock::new();
+    EMPTY.get_or_init(|| Arc::new(BTreeMap::new())).clone()
+}
+
 /// A single request's view of the session.
 #[derive(Debug, Clone)]
 ///
@@ -680,7 +689,7 @@ impl SessionStore {
         self.lock_shard(key).insert(
             key,
             Entry {
-                data: Arc::new(BTreeMap::new()),
+                data: empty_data(),
                 flash: BTreeMap::new(),
                 csrf,
                 last_seen: time::now_unix(),
@@ -693,7 +702,7 @@ impl SessionStore {
             created: true,
             destroyed: false,
             dirty: false,
-            data: Arc::new(BTreeMap::new()),
+            data: empty_data(),
             flash: Flash::new(),
             csrf: CsrfToken::from_uuid(csrf),
         }
@@ -841,7 +850,7 @@ mod tests {
 
     fn entry(last_seen: i64) -> Entry {
         Entry {
-            data: Arc::new(BTreeMap::new()),
+            data: empty_data(),
             flash: BTreeMap::new(),
             csrf: uuid::Uuid::new_v4(),
             last_seen,
@@ -1199,6 +1208,15 @@ mod tests {
         }
         // The two fresh sessions replace the stale entries.
         assert_eq!(store.len(), 2);
+    }
+
+    #[test]
+    fn empty_sessions_share_the_empty_data_map() {
+        let store = store();
+        let first = store.load(&Request::get("/"));
+        let second = store.load(&Request::get("/"));
+        assert!(Arc::ptr_eq(&first.data, &second.data));
+        assert!(first.data.is_empty());
     }
 
     #[test]

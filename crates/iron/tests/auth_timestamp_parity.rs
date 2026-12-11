@@ -1,8 +1,7 @@
 //! The core and iron share one timestamp spelling.
 //!
-//! The iron wrapper is next, but the timestamp contract can be checked now: a
-//! user created by the neutral service must parse with iron's date parser and
-//! round-trip through `UtcTime::to_db`.
+//! The iron adapter shares the contract: a user created by the neutral service
+//! must parse with iron's date parser and round-trip through `UtcTime::to_db`.
 
 use std::sync::Arc;
 

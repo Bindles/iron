@@ -380,7 +380,7 @@ const rewriteLinks = (markdown, page) => {
   }
   return out
     .replace(
-      /\((?:\\.\/)?(AUTH(?:_PORTS|_DEMO|_BLOG|_GOOGLE_SETUP)?\.md)(#[^)]*)?\)/g,
+      /\((?:\\.\/)?(AUTH(?:_AXUM|_PORTS|_DEMO|_BLOG|_GOOGLE_SETUP)?\.md)(#[^)]*)?\)/g,
       (_match, file, anchor = "") => `(${authDocs[file]}${anchor})`,
     )
     .replace(/\[`hotreload`\]\(HOT_RELOAD\.md\)/g, "[`hotreload`](/docs/hot-reload)")

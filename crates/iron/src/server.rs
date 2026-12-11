@@ -90,8 +90,8 @@ pub async fn to_request(
 /// limit is the last one pulled. The accepted chunks are still assembled in
 /// memory, because [`Request::body`] is a `Vec<u8>` and `Params` parses it as
 /// text; there is no disk-spooled body here. A route registered with
-/// [`Router::stream_bodies`](crate::router::Router::stream_bodies) uses
-/// [`to_request_streaming`] instead and leaves the body unread.
+/// [`Router::stream_bodies`](crate::router::Router::stream_bodies) uses the
+/// internal streaming conversion instead and leaves the body unread.
 /// # Examples
 ///
 /// ```
@@ -114,6 +114,32 @@ pub async fn to_request_with_limit(
     path_params: &HashMap<String, String>,
     limit: usize,
 ) -> Result<Request> {
+    let (parts, body) = read_body_with_limit(request, limit).await?;
+    request_from_parts(parts, path_params, body)
+}
+
+/// Convert a routed request whose method and normalized path the dispatcher
+/// already read. The body still goes through the same cap and streaming
+/// path; only the second parse of `parts.method` and the second
+/// `normalize_path` scan are skipped.
+///
+/// The route's captured path parameters are attached by the caller after it
+/// has used the map for constraints and parameter precedence. Until then the
+/// request carries none, which no code observes before dispatch.
+pub(crate) async fn to_request_with_limit_preparsed(
+    request: AxumRequest,
+    limit: usize,
+    method: Method,
+    path: &str,
+) -> Result<Request> {
+    let (parts, body) = read_body_with_limit(request, limit).await?;
+    request_from_parts_with(parts, method, path.to_owned(), body, Vec::new())
+}
+
+async fn read_body_with_limit(
+    request: AxumRequest,
+    limit: usize,
+) -> Result<(axum::http::request::Parts, Vec<u8>)> {
     use futures_util::StreamExt as _;
 
     let (mut parts, body) = request.into_parts();
@@ -149,7 +175,7 @@ pub async fn to_request_with_limit(
         bytes
     };
 
-    request_from_parts(parts, path_params, bytes)
+    Ok((parts, bytes))
 }
 
 fn request_from_parts(
@@ -159,6 +185,16 @@ fn request_from_parts(
 ) -> Result<Request> {
     let method = Method::parse(parts.method.as_str())?;
     let path = crate::http::normalize_path(parts.uri.path());
+    request_from_parts_with(parts, method, path, body, request_path_params(path_params))
+}
+
+fn request_from_parts_with(
+    parts: axum::http::request::Parts,
+    method: Method,
+    path: String,
+    body: Vec<u8>,
+    path_params: Vec<(String, String)>,
+) -> Result<Request> {
     let query_string = parts.uri.query().unwrap_or("").to_string();
     Ok(Request {
         method,
@@ -166,7 +202,7 @@ fn request_from_parts(
         query_string,
         headers: HeaderMap::from_axum(parts.headers),
         body,
-        path_params: request_path_params(path_params),
+        path_params,
         remote_addr: None,
     })
 }
@@ -183,24 +219,44 @@ fn request_path_params(path_params: &HashMap<String, String>) -> Vec<(String, St
     params
 }
 
+/// Move captured route parameters into the request's sorted list. The caller
+/// uses the map for constraints and parameter precedence first, then hands
+/// ownership here, so the strings move instead of being cloned a second time.
+pub(crate) fn path_params_into_vec(
+    mut path_params: HashMap<String, String>,
+) -> Vec<(String, String)> {
+    let mut params: Vec<(String, String)> = path_params.drain().collect();
+    params.sort();
+    params
+}
+
 /// Convert an axum request without reading its body, for a streaming route.
 ///
 /// The returned [`RequestBodyStream`] enforces `limit` as the action reads.
 /// The request's `body` is empty, so `Params` sees only the query and path;
 /// the action reads the body from the context. An in-process test body becomes
 /// a one-chunk stream here too.
-pub(crate) fn to_request_streaming(
+/// The streaming conversion for a route whose method and normalized path the
+/// dispatcher already read. Path parameters are attached after dispatch, just
+/// as in the buffered variant.
+pub(crate) fn to_request_streaming_preparsed(
     request: AxumRequest,
-    path_params: &HashMap<String, String>,
     limit: usize,
+    method: Method,
+    path: &str,
 ) -> Result<(Request, RequestBodyStream)> {
+    let (parts, body) = streaming_parts(request);
+    let request = request_from_parts_with(parts, method, path.to_owned(), Vec::new(), Vec::new())?;
+    Ok((request, RequestBodyStream::new(body, limit)))
+}
+
+fn streaming_parts(request: AxumRequest) -> (axum::http::request::Parts, Body) {
     let (mut parts, body) = request.into_parts();
     let body = match parts.extensions.remove::<InProcessBody>() {
         Some(in_process) => Body::from(in_process.0),
         None => body,
     };
-    let request = request_from_parts(parts, path_params, Vec::new())?;
-    Ok((request, RequestBodyStream::new(body, limit)))
+    (parts, body)
 }
 
 /// Convert an iron response into an axum response.

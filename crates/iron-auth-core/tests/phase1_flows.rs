@@ -107,6 +107,16 @@ async fn html_register_login_session_account_logout_flow() {
     register.csrf_submitted = Some(csrf);
     let registered = auth.handle(register, &mut session).await;
     assert_eq!(registered.status, StatusCode::SEE_OTHER);
+    assert_eq!(header(&registered, "location"), Some("/"));
+    assert_eq!(
+        auth.current_user(&session).await.unwrap().unwrap().email,
+        "ada@example.com"
+    );
+
+    let mut logout = request(Method::POST, "/logout");
+    logout.csrf_submitted = Some(session.csrf_token().to_string());
+    let logged_out = auth.handle(logout, &mut session).await;
+    assert_eq!(logged_out.status, StatusCode::SEE_OTHER);
 
     let login_html = login_page(&auth, &mut session).await;
     assert!(login_html.contains("Welcome back"));

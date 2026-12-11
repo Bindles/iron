@@ -1,49 +1,51 @@
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
+#[cfg(test)]
 use std::time::Duration;
 
-use argon2::password_hash::SaltString;
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
-use sha2::{Digest, Sha256};
+use async_trait::async_trait;
+use iron_auth_core::{
+    Auth as CoreAuth, AuthConfig as CoreAuthConfig, CookieConfig as CoreCookies,
+    Email as CoreEmail, Mailer as CoreMailer, MailerError as CoreMailerError,
+    PublicUser as CorePublicUser, Session as CoreSession, SessionError as CoreSessionError,
+    SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
+};
+#[cfg(feature = "oauth")]
+use iron_auth_core::{
+    AuthError as CoreAuthError, GoogleApi as CoreGoogleApi, GoogleOAuth as CoreGoogleOAuth,
+    GoogleProfile as CoreGoogleProfile,
+};
+#[cfg(test)]
+use iron_auth_core::{
+    AuthStore as CoreAuthStore, AuthToken as CoreToken, AuthUser as CoreUser,
+    TokenPurpose as CoreTokenPurpose,
+};
 
-use crate::auth::config::AuthConfig;
+use crate::auth::config::{AuthConfig, TotpConfig};
 use crate::auth::error::AuthError;
 use crate::auth::mailer::{Email, Mailer, NoopMailer};
-use crate::auth::token::{AuthToken, TokenPurpose};
-use crate::auth::user::{AuthUser, PublicUser};
+use crate::auth::store::IronStore;
+#[cfg(test)]
+use crate::auth::token::TokenPurpose;
+#[cfg(test)]
+use crate::auth::user::AuthUser;
+use crate::auth::user::PublicUser;
+#[cfg(test)]
 use crate::http::Status;
-use crate::orm::{Database, Model};
+use crate::orm::Database;
+#[cfg(test)]
+use crate::orm::Model;
 use crate::session::{Session, SessionStore};
+#[cfg(test)]
 use crate::time;
 use crate::Result;
 
 /// The result type shared by the auth service and its provider seams.
 pub type AuthResult<T> = std::result::Result<T, AuthError>;
 
-const SESSION_USER_ID: &str = "auth.user_id";
-const SESSION_VERSION: &str = "auth.session_version";
-const SESSION_SIGNED_IN_AT: &str = "auth.signed_in_at";
-
-/// Drop authentication state from a session whose user is no longer valid.
-///
-/// The HTTP adapter calls this after `current_user` returns `None` and the
-/// session still carries a user id, so the response rotates both the session id
-/// and the CSRF token instead of leaving a stale authenticated cookie.
-pub(crate) fn clear_stale_session(session: &mut Session) {
-    if session.get(SESSION_USER_ID).is_none() {
-        return;
-    }
-    session.remove(SESSION_USER_ID);
-    session.remove(SESSION_VERSION);
-    session.remove(SESSION_SIGNED_IN_AT);
-    session.regenerate();
-}
-
 /// The successful result of a sign-in.
 ///
 /// `remember_token` is the raw value for the separate remember cookie. It is
 /// returned exactly once; the database stores only its digest.
-///
 #[derive(Clone)]
 pub struct SignIn {
     /// The account that signed in.
@@ -71,11 +73,9 @@ impl std::fmt::Debug for SignIn {
 
 /// The application's authentication service.
 ///
-/// One `Auth` owns the database handle, the session store, the policy and the
-/// mailer. Clone it cheaply; every clone shares the same throttle and mailbox.
-/// The HTTP adapter is [`Auth::router`]; iron applications normally use
-/// [`Application::install_auth`](crate::Application::install_auth) instead of
-/// mounting the router by hand.
+/// This is the Phase 1 public surface over the neutral core. The core owns the
+/// rules, pages and token flows; this type keeps iron's `Database`,
+/// `SessionStore` and the 45-test contract.
 #[derive(Clone)]
 pub struct Auth {
     pub(crate) inner: Arc<Inner>,
@@ -85,16 +85,7 @@ pub(crate) struct Inner {
     pub(crate) db: Database,
     pub(crate) sessions: Arc<SessionStore>,
     pub(crate) config: AuthConfig,
-    pub(crate) mailer: Arc<dyn Mailer>,
-    pub(crate) throttle: Mutex<BTreeMap<String, Attempt>>,
-    #[cfg(feature = "oauth")]
-    pub(crate) google: Option<Arc<dyn super::oauth::GoogleApi>>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Attempt {
-    started: i64,
-    count: u32,
+    pub(crate) core: CoreAuth,
 }
 
 impl std::fmt::Debug for Auth {
@@ -121,20 +112,32 @@ impl Auth {
         mailer: Arc<dyn Mailer>,
     ) -> Result<Auth> {
         let config = config.normalized()?;
-        let throttle = Mutex::new(BTreeMap::new());
+        let store = Arc::new(IronStore::new(db.clone()));
+        let cookies = CoreCookies {
+            session_name: sessions.cookie_name().to_string(),
+        };
         #[cfg(feature = "oauth")]
         let google = config.google.clone().map(|google| {
-            Arc::new(super::oauth::GoogleHttp::new(google)) as Arc<dyn super::oauth::GoogleApi>
+            Arc::new(IronGoogle(
+                Arc::new(super::oauth::GoogleHttp::new(google)) as Arc<dyn super::oauth::GoogleApi>
+            )) as Arc<dyn CoreGoogleApi>
         });
+        #[cfg(not(feature = "oauth"))]
+        let google = None;
+        let core = CoreAuth::new_with_google(
+            store.clone(),
+            core_config(&config),
+            cookies,
+            Arc::new(IronMailer(mailer)),
+            google,
+        )
+        .map_err(|error| crate::Error::internal(error.message().to_string()))?;
         Ok(Auth {
             inner: Arc::new(Inner {
                 db,
                 sessions,
                 config,
-                mailer,
-                throttle,
-                #[cfg(feature = "oauth")]
-                google,
+                core,
             }),
         })
     }
@@ -152,15 +155,25 @@ impl Auth {
         google: Option<Arc<dyn super::oauth::GoogleApi>>,
     ) -> Result<Auth> {
         let config = config.normalized()?;
-        let throttle = Mutex::new(BTreeMap::new());
+        let store = Arc::new(IronStore::new(db.clone()));
+        let cookies = CoreCookies {
+            session_name: sessions.cookie_name().to_string(),
+        };
+        let google = google.map(|google| Arc::new(IronGoogle(google)) as Arc<dyn CoreGoogleApi>);
+        let core = CoreAuth::new_with_google(
+            store.clone(),
+            core_config(&config),
+            cookies,
+            Arc::new(IronMailer(mailer)),
+            google,
+        )
+        .map_err(|error| crate::Error::internal(error.message().to_string()))?;
         Ok(Auth {
             inner: Arc::new(Inner {
                 db,
                 sessions,
                 config,
-                mailer,
-                throttle,
-                google,
+                core,
             }),
         })
     }
@@ -182,15 +195,10 @@ impl Auth {
 
     /// The cookie name a remembered browser sends.
     pub fn remember_cookie_name(&self) -> String {
-        format!("{}_remember", self.inner.sessions.cookie_name())
+        self.inner.core.remember_cookie_name()
     }
 
     /// The first migration: `users` and `auth_tokens`.
-    ///
-    /// This alone is not enough for an account that can use TOTP. Use
-    /// [`Auth::migrations`] (or `Application::install_auth`) so the
-    /// `auth_totp` table exists too. This method remains for existing callers
-    /// that already added the TOTP migration separately.
     pub fn migration(&self) -> crate::orm::Migration {
         super::migration()
     }
@@ -201,61 +209,21 @@ impl Auth {
     }
 
     /// Register an account and return it.
-    ///
-    /// A confirmation link is issued when [`AuthConfig::confirmable`] is on;
-    /// without it the account is confirmed immediately. Validation failures
-    /// are [`AuthError`]s with field messages, not database errors.
     pub async fn register(
         &self,
         email: &str,
         password: &str,
         confirmation: &str,
     ) -> AuthResult<PublicUser> {
-        let email = AuthUser::normalize_email(email);
-        if !AuthUser::valid_email(&email) {
-            return Err(AuthError::field(
-                crate::http::Status::UNPROCESSABLE_ENTITY,
-                "Check the form.",
-                "email",
-                "is invalid",
-            ));
-        }
-        validate_password(&self.inner.config, password, confirmation)?;
-        if self.find_by_email(&email).await?.is_some() {
-            return Err(AuthError::field(
-                crate::http::Status::UNPROCESSABLE_ENTITY,
-                "Check the form.",
-                "email",
-                "has already been taken",
-            ));
-        }
-
-        let mut user = AuthUser {
-            email,
-            encrypted_password: hash_password(password)?,
-            confirmed_at: if self.inner.config.confirmable {
-                String::new()
-            } else {
-                time::now().to_db()
-            },
-            ..AuthUser::default()
-        };
-        user.save(&self.inner.db)
+        self.inner
+            .core
+            .register(email, password, confirmation)
             .await
-            .map_err(AuthError::from_iron)?;
-        if self.inner.config.confirmable {
-            self.issue_confirmation(&user).await?;
-        }
-        self.public_user(&user).await
+            .map(public_user)
+            .map_err(AuthError::from_core)
     }
 
-    /// Verify an email and password, start a session and optionally issue a
-    /// remember token.
-    ///
-    /// The session id is regenerated before the user is stored in it, so a
-    /// session fixation token cannot become an authenticated session. Failed
-    /// passwords increment the lockout counter; the returned error is always
-    /// the same for an unknown account and a wrong password.
+    /// Sign in with a password.
     pub async fn sign_in(
         &self,
         email: &str,
@@ -264,173 +232,73 @@ impl Auth {
         ip: Option<&str>,
         session: &mut Session,
     ) -> AuthResult<SignIn> {
-        let email = AuthUser::normalize_email(email);
-        if !self.throttle(&format!("login:{email}")) {
-            return Err(AuthError::throttled());
-        }
-        let Some(mut user) = self.find_by_email(&email).await? else {
-            verify_password(password, dummy_hash());
-            return Err(AuthError::invalid_credentials());
-        };
-
-        if user.locked() {
-            if !lock_expired(&user, self.inner.config.unlock_in) {
-                return Err(AuthError::locked());
-            }
-            user.locked_at.clear();
-            user.failed_attempts = 0;
-        }
-
-        if !verify_password(password, &user.encrypted_password) {
-            self.record_failure(&mut user).await?;
-            return Err(AuthError::invalid_credentials());
-        }
-
-        if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
-            return Err(AuthError::unconfirmed());
-        }
-
-        self.clear_throttle(&format!("login:{email}"));
-        self.finish_sign_in(user, remember, ip, session).await
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .sign_in(email, password, remember, ip, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map(sign_in).map_err(AuthError::from_core)
     }
 
-    /// The user for a request's session, enforcing the session version and
-    /// absolute lifetime.
-    ///
-    /// A session whose version is stale, whose user is gone or whose lifetime
-    /// has passed yields `None`; the HTTP adapter rotates the cookie on the
-    /// next response so the client stops presenting it.
+    /// The current user for a session.
     pub async fn current_user(&self, session: &Session) -> AuthResult<Option<PublicUser>> {
-        let Some(id) = session
-            .get(SESSION_USER_ID)
-            .and_then(|value| value.parse::<i64>().ok())
-        else {
-            return Ok(None);
-        };
-        let Some(user) = self.find_by_id(id).await? else {
-            return Ok(None);
-        };
-        let expected_version = user.session_version.to_string();
-        if session.get(SESSION_VERSION) != Some(expected_version.as_str()) {
-            return Ok(None);
-        }
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
-            return Ok(None);
-        }
-        if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
-            return Ok(None);
-        }
-        if self.timed_out(session) {
-            return Ok(None);
-        }
-        Ok(Some(self.public_user(&user).await?))
+        let bridge = IronSession::new(session.clone());
+        self.inner
+            .core
+            .current_user(&bridge)
+            .await
+            .map(|user| user.map(public_user))
+            .map_err(AuthError::from_core)
     }
 
-    /// Resume a remembered browser from its raw remember-cookie value.
-    ///
-    /// The token row is not consumed: the same browser may make many
-    /// requests. It expires independently and is revoked by sign-out or a
-    /// password change.
+    /// Resume a remembered browser.
     pub async fn resume(
         &self,
         token: &str,
         session: &mut Session,
     ) -> AuthResult<Option<PublicUser>> {
-        let Some(user_id) = self.find_token(token, TokenPurpose::Remember).await? else {
-            return Ok(None);
-        };
-        let Some(user) = self.find_by_id(user_id).await? else {
-            return Ok(None);
-        };
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
-            return Ok(None);
-        }
-        if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
-            return Ok(None);
-        }
-        // A remember cookie is a single factor. With TOTP on, the browser must
-        // sign in again and pass the challenge; revoke the account's remembered
-        // browsers so an older cookie cannot try again.
-        if let Some(id) = user.id {
-            if self
-                .find_totp(id)
-                .await
-                .map_err(AuthError::from_iron)?
-                .is_some_and(|totp| totp.enabled())
-            {
-                self.delete_tokens(id, TokenPurpose::Remember).await?;
-                return Ok(None);
-            }
-        }
-        self.start_session(&user, session);
-        Ok(Some(self.public_user(&user).await?))
+        let mut bridge = IronSession::new(session.clone());
+        let result = self.inner.core.resume(token, &mut bridge).await;
+        *session = bridge.into_inner();
+        result
+            .map(|user| user.map(public_user))
+            .map_err(AuthError::from_core)
     }
 
-    /// Revoke a remember token supplied by the browser. Called before a new
-    /// sign-in replaces the cookie, so a stale cookie cannot later resume the
-    /// previous account.
+    /// Revoke one raw remember token.
     pub async fn revoke_remember_token(&self, raw: &str) -> AuthResult<()> {
-        if raw.is_empty() {
-            return Ok(());
-        }
-        AuthToken::query(&self.inner.db)
-            .where_eq("digest", digest(raw))
-            .where_eq("purpose", TokenPurpose::Remember.as_str())
-            .delete_all()
+        self.inner
+            .core
+            .revoke_remember_token(raw)
             .await
-            .map_err(AuthError::from_iron)?;
-        Ok(())
+            .map_err(AuthError::from_core)
     }
 
-    /// End a session and revoke its account's remember token.
+    /// End the session and revoke the account's remember tokens.
     pub async fn sign_out(
         &self,
         user: Option<&PublicUser>,
         session: &mut Session,
     ) -> AuthResult<()> {
-        let user_id = user
-            .map(|user| user.id)
-            .or_else(|| session.get(SESSION_USER_ID).and_then(|id| id.parse().ok()));
-        if let Some(user_id) = user_id {
-            self.delete_tokens(user_id, TokenPurpose::Remember).await?;
-        }
-        super::totp::clear_totp_challenge(session);
-        session.destroy();
-        Ok(())
+        let user = user.map(core_public_user);
+        let mut bridge = IronSession::new(session.clone());
+        let result = self.inner.core.sign_out(user.as_ref(), &mut bridge).await;
+        *session = bridge.into_inner();
+        result.map_err(AuthError::from_core)
     }
 
-    /// Request a password-reset message.
-    ///
-    /// The result is always `Ok(())`, including for an unknown email: the
-    /// response must not be an account-existence oracle. Mail delivery is
-    /// best-effort for the same reason; a failure does not turn the response
-    /// into a distinguishing error.
+    /// Send a password-reset link when the address has an account.
     pub async fn request_password_reset(&self, email: &str) -> AuthResult<()> {
-        let email = AuthUser::normalize_email(email);
-        if !self.throttle(&format!("reset:{email}")) {
-            return Ok(());
-        }
-        let Some(user) = self.find_by_email(&email).await? else {
-            return Ok(());
-        };
-        self.send_link(
-            &user,
-            TokenPurpose::ResetPassword,
-            self.inner.config.reset_within,
-            "reset_password",
-            "Reset your password",
-            "Use this link to choose a new password for",
-            "/password/reset",
-        )
-        .await
+        self.inner
+            .core
+            .request_password_reset(email)
+            .await
+            .map_err(AuthError::from_core)
     }
 
-    /// Exchange a reset token for a new password.
-    ///
-    /// The token is consumed before the password is changed, so a reset link
-    /// cannot be replayed. The account's session version is incremented and
-    /// its remember tokens are revoked, which makes every older session fail
-    /// [`Auth::current_user`] on its next request.
+    /// Reset a password from a raw link token.
     pub async fn reset_password(
         &self,
         token: &str,
@@ -438,131 +306,64 @@ impl Auth {
         confirmation: &str,
         session: &mut Session,
     ) -> AuthResult<PublicUser> {
-        validate_password(&self.inner.config, password, confirmation)?;
-        let mut user = self
-            .consume_user(token, TokenPurpose::ResetPassword)
-            .await?;
-        user.encrypted_password = hash_password(password)?;
-        user.session_version += 1;
-        user.failed_attempts = 0;
-        user.locked_at.clear();
-        user.update_columns(
-            &self.inner.db,
-            &[
-                "encrypted_password",
-                "session_version",
-                "failed_attempts",
-                "locked_at",
-            ],
-        )
-        .await
-        .map_err(AuthError::from_iron)?;
-        self.delete_tokens(user.id.unwrap_or_default(), TokenPurpose::Remember)
-            .await?;
-        session.destroy();
-        if self.inner.config.sign_in_after_reset {
-            if self
-                .find_totp(user.id.unwrap_or_default())
-                .await
-                .map_err(AuthError::from_iron)?
-                .is_some_and(|totp| totp.enabled())
-            {
-                self.start_totp_challenge(&user, false, None, session);
-            } else {
-                self.start_session(&user, session);
-            }
-        }
-        self.public_user(&user).await
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .reset_password(token, password, confirmation, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map(public_user).map_err(AuthError::from_core)
     }
 
-    /// Confirm an account from its raw confirmation token.
+    /// Confirm an address from a raw link token.
     pub async fn confirm(&self, token: &str) -> AuthResult<PublicUser> {
-        let mut user = self.consume_user(token, TokenPurpose::Confirmation).await?;
-        user.confirmed_at = time::now().to_db();
-        user.update_columns(&self.inner.db, &["confirmed_at"])
+        self.inner
+            .core
+            .confirm(token)
             .await
-            .map_err(AuthError::from_iron)?;
-        self.public_user(&user).await
+            .map(public_user)
+            .map_err(AuthError::from_core)
     }
 
-    /// Send another confirmation link, without revealing whether the account
-    /// exists or is already confirmed.
+    /// Send another confirmation link when the address needs one.
     pub async fn resend_confirmation(&self, email: &str) -> AuthResult<()> {
-        let email = AuthUser::normalize_email(email);
-        if !self.throttle(&format!("confirmation:{email}")) {
-            return Ok(());
-        }
-        let Some(user) = self.find_by_email(&email).await? else {
-            return Ok(());
-        };
-        if user.confirmed() {
-            return Ok(());
-        }
-        self.issue_confirmation(&user).await?;
-        Ok(())
-    }
-
-    /// Send an unlock link, without revealing whether the account is locked.
-    pub async fn request_unlock(&self, email: &str) -> AuthResult<()> {
-        let email = AuthUser::normalize_email(email);
-        if !self.throttle(&format!("unlock:{email}")) {
-            return Ok(());
-        }
-        let Some(user) = self.find_by_email(&email).await? else {
-            return Ok(());
-        };
-        if !user.locked() {
-            return Ok(());
-        }
-        self.send_link(
-            &user,
-            TokenPurpose::Unlock,
-            self.inner.config.unlock_in,
-            "unlock",
-            "Unlock your account",
-            "Use this link to unlock your",
-            "/unlock",
-        )
-        .await
-    }
-
-    /// Unlock an account with a raw unlock token.
-    pub async fn unlock(&self, token: &str) -> AuthResult<PublicUser> {
-        let mut user = self.consume_user(token, TokenPurpose::Unlock).await?;
-        user.failed_attempts = 0;
-        user.locked_at.clear();
-        user.update_columns(&self.inner.db, &["failed_attempts", "locked_at"])
+        self.inner
+            .core
+            .resend_confirmation(email)
             .await
-            .map_err(AuthError::from_iron)?;
-        self.public_user(&user).await
+            .map_err(AuthError::from_core)
     }
 
-    /// Send a passwordless sign-in link, without revealing whether the account
-    /// exists.
+    /// Send an unlock link when the account is locked.
+    pub async fn request_unlock(&self, email: &str) -> AuthResult<()> {
+        self.inner
+            .core
+            .request_unlock(email)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
+    /// Unlock an account from a raw link token.
+    pub async fn unlock(&self, token: &str) -> AuthResult<PublicUser> {
+        self.inner
+            .core
+            .unlock(token)
+            .await
+            .map(public_user)
+            .map_err(AuthError::from_core)
+    }
+
+    /// Send a magic sign-in link when the address has an account.
     pub async fn request_magic_link(&self, email: &str) -> AuthResult<()> {
-        let email = AuthUser::normalize_email(email);
-        if !self.throttle(&format!("magic:{email}")) {
-            return Ok(());
-        }
-        let Some(user) = self.find_by_email(&email).await? else {
-            return Ok(());
-        };
-        if self.inner.config.confirmable && !user.confirmed() {
-            return Ok(());
-        }
-        self.send_link(
-            &user,
-            TokenPurpose::MagicLink,
-            self.inner.config.magic_within,
-            "magic_link",
-            "Sign in to your account",
-            "Use this link to sign in to",
-            "/magic",
-        )
-        .await
+        self.inner
+            .core
+            .request_magic_link(email)
+            .await
+            .map_err(AuthError::from_core)
     }
 
-    /// Consume a magic link and start a session.
+    /// Sign in from a raw magic-link token.
     pub async fn magic_sign_in(
         &self,
         token: &str,
@@ -570,445 +371,430 @@ impl Auth {
         ip: Option<&str>,
         session: &mut Session,
     ) -> AuthResult<SignIn> {
-        let user = self.consume_user(token, TokenPurpose::MagicLink).await?;
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
-            return Err(AuthError::locked());
-        }
-        if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
-            return Err(AuthError::unconfirmed());
-        }
-        self.finish_sign_in(user, remember, ip, session).await
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .magic_sign_in(token, remember, ip, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map(sign_in).map_err(AuthError::from_core)
     }
 
-    pub(crate) async fn complete_sign_in(
+    /// Complete the pending TOTP challenge.
+    pub async fn sign_in_totp(
         &self,
-        mut user: AuthUser,
-        remember: bool,
+        code: &str,
         ip: Option<&str>,
         session: &mut Session,
     ) -> AuthResult<SignIn> {
-        self.ensure_current_credentials(&user).await?;
-        user.failed_attempts = 0;
-        user.locked_at.clear();
-        user.track_sign_in(ip);
-        user.update_columns(
-            &self.inner.db,
-            &[
-                "failed_attempts",
-                "locked_at",
-                "sign_in_count",
-                "current_sign_in_at",
-                "last_sign_in_at",
-                "current_sign_in_ip",
-                "last_sign_in_ip",
-            ],
-        )
-        .await
-        .map_err(AuthError::from_iron)?;
-        // Issue the remember token before the session starts. A token-store
-        // failure must not leave an authenticated session behind.
-        let remember_token = if remember {
-            Some(
-                self.issue(
-                    user.id.unwrap_or_default(),
-                    TokenPurpose::Remember,
-                    self.inner.config.remember_for,
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
-        self.start_session(&user, session);
-        Ok(SignIn {
-            user: self.public_user(&user).await?,
-            remember_token,
-            totp_required: false,
-        })
+        let mut bridge = IronSession::new(session.clone());
+        let result = self.inner.core.sign_in_totp(code, ip, &mut bridge).await;
+        *session = bridge.into_inner();
+        result.map(sign_in).map_err(AuthError::from_core)
     }
 
-    /// Refuse to save a stale user row over a password reset or another
-    /// credential change that landed while this request was in flight.
-    pub(crate) async fn ensure_current_credentials(&self, user: &AuthUser) -> AuthResult<()> {
-        let Some(id) = user.id else {
-            return Ok(());
-        };
-        let Some(fresh) = self.find_by_id(id).await? else {
-            return Err(AuthError::new(
-                Status::UNAUTHORIZED,
-                "That account is no longer available.",
-            ));
-        };
-        if fresh.encrypted_password != user.encrypted_password
-            || fresh.session_version != user.session_version
-        {
-            return Err(AuthError::new(
-                Status::CONFLICT,
-                "The account changed while you were signing in. Try again.",
-            ));
-        }
-        Ok(())
+    /// Start TOTP enrollment, returning the secret and `otpauth://` URI.
+    pub async fn begin_totp(&self, user_id: i64) -> AuthResult<(String, String)> {
+        self.inner
+            .core
+            .begin_totp(user_id)
+            .await
+            .map_err(AuthError::from_core)
     }
 
-    fn start_session(&self, user: &AuthUser, session: &mut Session) {
-        session.regenerate();
-        session.set(SESSION_USER_ID, user.id.unwrap_or_default().to_string());
-        session.set(SESSION_VERSION, user.session_version.to_string());
-        session.set(SESSION_SIGNED_IN_AT, time::now_unix().to_string());
+    /// Confirm enrollment and return the recovery codes.
+    pub async fn confirm_totp(&self, user_id: i64, code: &str) -> AuthResult<Vec<String>> {
+        self.inner
+            .core
+            .confirm_totp(user_id, code)
+            .await
+            .map_err(AuthError::from_core)
     }
 
-    fn timed_out(&self, session: &Session) -> bool {
-        let timeout = self.inner.config.timeout.as_secs() as i64;
-        if timeout <= 0 {
-            return false;
-        }
-        session
-            .get(SESSION_SIGNED_IN_AT)
-            .and_then(|value| value.parse::<i64>().ok())
-            .is_some_and(|signed| time::now_unix() - signed >= timeout)
+    /// Turn TOTP off after a valid code.
+    pub async fn disable_totp(&self, user_id: i64, code: &str) -> AuthResult<()> {
+        self.inner
+            .core
+            .disable_totp(user_id, code)
+            .await
+            .map_err(AuthError::from_core)
     }
 
-    fn unconfirmed_access(&self, user: &AuthUser) -> bool {
-        let allowance = self.inner.config.allow_unconfirmed_access_for.as_secs() as i64;
-        if allowance <= 0 {
-            return false;
-        }
-        let created = time::unix_from(&user.created_at).unwrap_or(0);
-        created > 0 && time::now_unix() - created <= allowance
-    }
-
-    async fn record_failure(&self, user: &mut AuthUser) -> AuthResult<()> {
-        user.failed_attempts += 1;
-        if user.failed_attempts >= i64::from(self.inner.config.maximum_attempts) {
-            user.locked_at = time::now().to_db();
-            user.session_version += 1;
-        }
-        user.update_columns(
-            &self.inner.db,
-            &["failed_attempts", "locked_at", "session_version"],
-        )
-        .await
-        .map_err(AuthError::from_iron)?;
-        if user.locked() {
-            self.delete_tokens(user.id.unwrap_or_default(), TokenPurpose::Remember)
-                .await?;
-            self.send_link(
-                user,
-                TokenPurpose::Unlock,
-                self.inner.config.unlock_in,
-                "unlock",
-                "Unlock your account",
-                "Use this link to unlock your account for",
-                "/unlock",
-            )
-            .await?;
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn issue_confirmation(&self, user: &AuthUser) -> AuthResult<()> {
-        self.send_link(
-            user,
-            TokenPurpose::Confirmation,
-            self.inner.config.confirmation_within,
-            "confirmation",
-            "Confirm your email",
-            "Confirm your email with this link for",
-            "/confirmation",
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn send_link(
+    /// Replace the recovery codes after a valid code.
+    pub async fn regenerate_totp_recovery_codes(
         &self,
-        user: &AuthUser,
-        purpose: TokenPurpose,
-        ttl: Duration,
-        mail_purpose: &str,
-        subject: &str,
-        lead: &str,
-        path: &str,
+        user_id: i64,
+        code: &str,
+    ) -> AuthResult<Vec<String>> {
+        self.inner
+            .core
+            .regenerate_totp_recovery_codes(user_id, code)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
+    /// Change an account's email address.
+    pub async fn change_email(
+        &self,
+        user_id: i64,
+        email: &str,
+        password: &str,
+    ) -> AuthResult<PublicUser> {
+        self.inner
+            .core
+            .change_email(user_id, email, password)
+            .await
+            .map(public_user)
+            .map_err(AuthError::from_core)
+    }
+
+    /// Change an account's password.
+    pub async fn change_password(
+        &self,
+        user_id: i64,
+        current: &str,
+        password: &str,
+        confirmation: &str,
     ) -> AuthResult<()> {
-        let token = self
-            .issue(user.id.unwrap_or_default(), purpose, ttl)
-            .await?;
-        let url = self.inner.config.url(&format!("{path}?token={token}"));
-        self.send(
-            user,
-            mail_purpose,
-            subject,
-            &format!("{lead} {}: {url}", self.inner.config.app_name),
-        )
-        .await;
-        Ok(())
+        self.inner
+            .core
+            .change_password(user_id, current, password, confirmation)
+            .await
+            .map_err(AuthError::from_core)
     }
 
-    async fn send(&self, user: &AuthUser, purpose: &str, subject: &str, body: &str) {
-        let email = Email {
-            to: user.email.clone(),
-            subject: subject.to_string(),
-            body: body.to_string(),
-            purpose: purpose.to_string(),
-        };
-        // Delivery failure is not an account-existence signal. The reset and
-        // confirmation paths deliberately return the same answer either way.
-        let _ = self.inner.mailer.deliver(email).await;
+    /// Remove the Google link from an account.
+    pub async fn disconnect_google(&self, user_id: i64) -> AuthResult<()> {
+        self.inner
+            .core
+            .disconnect_google(user_id)
+            .await
+            .map_err(AuthError::from_core)
     }
 
+    /// Start Google's consent page.
+    #[cfg(feature = "oauth")]
+    pub async fn google_authorize_url(&self, session: &mut Session) -> AuthResult<String> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self.inner.core.google_authorize_url(&mut bridge).await;
+        *session = bridge.into_inner();
+        result.map_err(AuthError::from_core)
+    }
+
+    /// Finish a Google sign-in.
+    #[cfg(feature = "oauth")]
+    pub async fn google_sign_in(
+        &self,
+        code: &str,
+        state: &str,
+        ip: Option<&str>,
+        session: &mut Session,
+    ) -> AuthResult<SignIn> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .google_sign_in(code, state, ip, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map(sign_in).map_err(AuthError::from_core)
+    }
+
+    /// The account view returned to callers.
+    #[cfg(feature = "oauth")]
+    pub async fn google_callback(
+        &self,
+        code: &str,
+        state: &str,
+        ip: Option<&str>,
+        session: &mut Session,
+    ) -> AuthResult<PublicUser> {
+        self.google_sign_in(code, state, ip, session)
+            .await
+            .map(|sign_in| sign_in.user)
+    }
+
+    /// Find an account by email. This is the test and host seam.
+    #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) async fn find_by_email(&self, email: &str) -> AuthResult<Option<AuthUser>> {
         AuthUser::find_by(&self.inner.db, "email", email.to_string())
             .await
             .map_err(AuthError::from_iron)
     }
 
-    /// Find a linked provider identity by its stable subject id. The subject
-    /// is authoritative when Google changes the address on the account.
-    #[cfg(feature = "oauth")]
-    pub(crate) async fn find_by_oauth_subject(
-        &self,
-        subject: &str,
-    ) -> AuthResult<Option<AuthUser>> {
-        let user = AuthUser::find_by(&self.inner.db, "oauth_subject", subject.to_string())
-            .await
-            .map_err(AuthError::from_iron)?;
-        Ok(user.filter(|user| user.oauth_provider == "google"))
-    }
-
+    /// Find an account by id. This is the test and host seam.
+    #[cfg(test)]
     pub(crate) async fn find_by_id(&self, id: i64) -> AuthResult<Option<AuthUser>> {
         AuthUser::find_optional(&self.inner.db, id)
             .await
             .map_err(AuthError::from_iron)
     }
 
+    /// Complete a sign-in for an account the caller already authenticated.
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) async fn complete_sign_in(
+        &self,
+        user: AuthUser,
+        remember: bool,
+        ip: Option<&str>,
+        session: &mut Session,
+    ) -> AuthResult<SignIn> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .finish_sign_in(core_user(&user), remember, ip, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map(sign_in).map_err(AuthError::from_core)
+    }
+
+    /// Issue a one-time token. This is the test and host seam.
+    #[cfg(test)]
     pub(crate) async fn issue(
         &self,
         user_id: i64,
-        purpose: TokenPurpose,
+        _purpose: TokenPurpose,
         ttl: Duration,
     ) -> AuthResult<String> {
-        let raw = generate_token();
+        let user = self.find_by_id(user_id).await?.ok_or_else(|| {
+            AuthError::new(Status::UNAUTHORIZED, "That account is no longer available.")
+        })?;
+        let raw = format!(
+            "{}.{}{}",
+            user.session_version,
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
         let digest = digest(&raw);
         let expires_at = time::UtcTime::from_unix(time::now_unix() + ttl.as_secs() as i64).to_db();
-        self.delete_tokens(user_id, purpose).await?;
-        let mut token = AuthToken::new(user_id, purpose, digest, expires_at);
-        token
-            .save(&self.inner.db)
+        let token = CoreToken::new(user_id, CoreTokenPurpose::Remember, digest, expires_at);
+        IronStore::new(self.inner.db.clone())
+            .replace_tokens(user_id, CoreTokenPurpose::Remember, &[token])
             .await
-            .map_err(AuthError::from_iron)?;
+            .map_err(AuthError::internal)?;
         Ok(raw)
     }
 
-    async fn lookup_token(
-        &self,
-        raw: &str,
-        purpose: TokenPurpose,
-    ) -> AuthResult<Option<AuthToken>> {
-        AuthToken::query(&self.inner.db)
-            .where_eq("digest", digest(raw))
-            .where_eq("purpose", purpose.as_str())
-            .first()
-            .await
-            .map_err(AuthError::from_iron)
+    /// The axum router for this service.
+    pub fn router(&self) -> axum::Router {
+        super::http::router(self)
+    }
+}
+
+/// The core session contract over one iron session.
+#[derive(Clone)]
+pub(crate) struct IronSession {
+    inner: Session,
+}
+
+impl IronSession {
+    pub(crate) fn new(inner: Session) -> IronSession {
+        IronSession { inner }
     }
 
-    async fn consume(&self, raw: &str, purpose: TokenPurpose) -> AuthResult<Option<i64>> {
-        let Some(mut token) = self.lookup_token(raw, purpose).await? else {
-            return Ok(None);
-        };
-        let user_id = token.user_id;
-        let expired = token.expired();
-        token
-            .destroy(&self.inner.db)
-            .await
-            .map_err(AuthError::from_iron)?;
-        Ok((!expired).then_some(user_id))
-    }
-
-    async fn consume_user(&self, raw: &str, purpose: TokenPurpose) -> AuthResult<AuthUser> {
-        let Some(id) = self.consume(raw, purpose).await? else {
-            return Err(AuthError::invalid_token());
-        };
-        self.find_by_id(id)
-            .await?
-            .ok_or_else(AuthError::invalid_token)
-    }
-
-    async fn find_token(&self, raw: &str, purpose: TokenPurpose) -> AuthResult<Option<i64>> {
-        match self.lookup_token(raw, purpose).await? {
-            Some(mut token) if token.expired() => {
-                token
-                    .destroy(&self.inner.db)
-                    .await
-                    .map_err(AuthError::from_iron)?;
-                Ok(None)
-            }
-            Some(token) => Ok(Some(token.user_id)),
-            None => Ok(None),
-        }
-    }
-
-    /// Revoke links that proved ownership of an address that is being
-    /// replaced. A reset or magic link sent to the old address must not remain
-    /// usable after the account moves to a new one.
-    pub(crate) async fn revoke_tokens_after_email_change(&self, user_id: i64) -> AuthResult<()> {
-        for purpose in [
-            TokenPurpose::ResetPassword,
-            TokenPurpose::Confirmation,
-            TokenPurpose::Unlock,
-            TokenPurpose::MagicLink,
-        ] {
-            self.delete_tokens(user_id, purpose).await?;
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn revoke_remember_tokens(&self, user_id: i64) -> AuthResult<()> {
-        self.delete_tokens(user_id, TokenPurpose::Remember).await
-    }
-
-    pub(crate) async fn delete_tokens(
-        &self,
-        user_id: i64,
-        purpose: TokenPurpose,
-    ) -> AuthResult<()> {
-        AuthToken::query(&self.inner.db)
-            .where_eq("user_id", user_id)
-            .where_eq("purpose", purpose.as_str())
-            .delete_all()
-            .await
-            .map_err(AuthError::from_iron)?;
-        Ok(())
-    }
-
-    fn throttle(&self, key: &str) -> bool {
-        let now = time::now_unix();
-        let window = self.inner.config.throttle_window.as_secs() as i64;
-        let mut attempts = self
-            .inner
-            .throttle
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        attempts.retain(|_, attempt| now - attempt.started <= window);
-        if attempts.len() >= 4096 && !attempts.contains_key(key) {
-            // Fail closed instead of clearing every cool-down. Clearing would
-            // let 4,096 distinct keys reset an active victim's throttle.
-            return false;
-        }
-        let attempt = attempts.entry(key.to_string()).or_insert(Attempt {
-            started: now,
-            count: 0,
-        });
-        if attempt.count >= self.inner.config.throttle_attempts {
-            return false;
-        }
-        attempt.count += 1;
-        true
-    }
-
-    fn clear_throttle(&self, key: &str) {
+    pub(crate) fn into_inner(self) -> Session {
         self.inner
-            .throttle
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(key);
     }
 }
 
-pub(crate) fn validate_password(
-    config: &AuthConfig,
-    password: &str,
-    confirmation: &str,
-) -> AuthResult<()> {
-    if password.chars().count() < config.minimum_password_length {
-        return Err(AuthError::field(
-            crate::http::Status::UNPROCESSABLE_ENTITY,
-            "Check the form.",
-            "password",
-            format!(
-                "is too short (minimum is {} characters)",
-                config.minimum_password_length
-            ),
-        ));
+#[async_trait]
+impl CoreSession for IronSession {
+    async fn get(&self, key: &str) -> std::result::Result<Option<String>, CoreSessionError> {
+        Ok(self.inner.get(key).map(str::to_string))
     }
-    if password.chars().count() > config.maximum_password_length {
-        return Err(AuthError::field(
-            crate::http::Status::UNPROCESSABLE_ENTITY,
-            "Check the form.",
-            "password",
-            format!(
-                "is too long (maximum is {} characters)",
-                config.maximum_password_length
-            ),
-        ));
+
+    async fn set(&mut self, key: &str, value: String) -> std::result::Result<(), CoreSessionError> {
+        self.inner.set(key, value);
+        Ok(())
     }
-    if password != confirmation {
-        return Err(AuthError::field(
-            crate::http::Status::UNPROCESSABLE_ENTITY,
-            "Check the form.",
-            "password_confirmation",
-            "doesn't match Password",
-        ));
+
+    async fn remove(&mut self, key: &str) -> std::result::Result<Option<String>, CoreSessionError> {
+        Ok(self.inner.remove(key))
     }
-    Ok(())
-}
 
-pub(crate) fn hash_password(password: &str) -> AuthResult<String> {
-    // A fresh 128-bit UUID is enough salt entropy, and using it here avoids
-    // forcing every iron build to enable rand_core's `getrandom` feature just
-    // to construct a SaltString. Argon2's salt is not a secret.
-    let entropy = uuid::Uuid::new_v4();
-    let salt = SaltString::encode_b64(entropy.as_bytes()).map_err(AuthError::internal)?;
-    Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
-        .map(|hash| hash.to_string())
-        .map_err(AuthError::internal)
-}
-
-pub(crate) fn verify_password(password: &str, hash: &str) -> bool {
-    PasswordHash::new(hash).ok().is_some_and(|parsed| {
-        Argon2::default()
-            .verify_password(password.as_bytes(), &parsed)
-            .is_ok()
-    })
-}
-
-fn dummy_hash() -> &'static str {
-    static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| hash_password("not-a-real-password").expect("Argon2 parameters are valid"))
-}
-
-pub(crate) fn lock_expired(user: &AuthUser, unlock_in: Duration) -> bool {
-    let seconds = unlock_in.as_secs() as i64;
-    if seconds <= 0 {
-        return true;
+    async fn regenerate(&mut self) -> std::result::Result<(), CoreSessionError> {
+        self.inner.regenerate();
+        self.inner.clear();
+        Ok(())
     }
-    time::unix_from(&user.locked_at).is_some_and(|locked| time::now_unix() - locked >= seconds)
+
+    async fn destroy(&mut self) -> std::result::Result<(), CoreSessionError> {
+        self.inner.destroy();
+        Ok(())
+    }
+
+    fn csrf_token(&self) -> &str {
+        self.inner.csrf_token()
+    }
 }
 
-fn generate_token() -> String {
-    format!(
-        "{}{}",
-        uuid::Uuid::new_v4().simple(),
-        uuid::Uuid::new_v4().simple()
-    )
+struct IronMailer(Arc<dyn Mailer>);
+
+#[async_trait]
+impl CoreMailer for IronMailer {
+    async fn deliver(&self, email: CoreEmail) -> std::result::Result<(), CoreMailerError> {
+        self.0
+            .deliver(Email {
+                to: email.to,
+                subject: email.subject,
+                body: email.body,
+                purpose: email.purpose,
+            })
+            .await
+            .map_err(|error| CoreMailerError(error.message().to_string()))
+    }
 }
 
-fn digest(token: &str) -> String {
-    let digest = Sha256::digest(token.as_bytes());
+#[cfg(feature = "oauth")]
+struct IronGoogle(Arc<dyn super::oauth::GoogleApi>);
+
+#[cfg(feature = "oauth")]
+#[async_trait]
+impl CoreGoogleApi for IronGoogle {
+    async fn profile(
+        &self,
+        code: &str,
+        verifier: &str,
+    ) -> std::result::Result<CoreGoogleProfile, CoreAuthError> {
+        self.0
+            .profile(code, verifier)
+            .await
+            .map(|profile| CoreGoogleProfile {
+                subject: profile.subject,
+                email: profile.email,
+                email_verified: profile.email_verified,
+            })
+            .map_err(AuthError::into_core)
+    }
+}
+
+fn public_user(user: CorePublicUser) -> PublicUser {
+    PublicUser {
+        id: user.id,
+        email: user.email,
+        confirmed: user.confirmed,
+        google_connected: user.google_connected,
+        password_set: user.password_set,
+        totp_enabled: user.totp_enabled,
+        totp_recovery_codes: user.totp_recovery_codes,
+        locked: user.locked,
+        created_at: user.created_at,
+        sign_in_count: user.sign_in_count,
+        current_sign_in_at: user.current_sign_in_at,
+        current_sign_in_ip: user.current_sign_in_ip,
+        last_sign_in_at: user.last_sign_in_at,
+        last_sign_in_ip: user.last_sign_in_ip,
+    }
+}
+
+fn core_public_user(user: &PublicUser) -> CorePublicUser {
+    CorePublicUser {
+        id: user.id,
+        email: user.email.clone(),
+        confirmed: user.confirmed,
+        google_connected: user.google_connected,
+        password_set: user.password_set,
+        totp_enabled: user.totp_enabled,
+        totp_recovery_codes: user.totp_recovery_codes,
+        locked: user.locked,
+        created_at: user.created_at.clone(),
+        sign_in_count: user.sign_in_count,
+        current_sign_in_at: user.current_sign_in_at.clone(),
+        current_sign_in_ip: user.current_sign_in_ip.clone(),
+        last_sign_in_at: user.last_sign_in_at.clone(),
+        last_sign_in_ip: user.last_sign_in_ip.clone(),
+    }
+}
+
+fn sign_in(sign_in: CoreSignIn) -> SignIn {
+    SignIn {
+        user: public_user(sign_in.user),
+        remember_token: sign_in.remember_token,
+        totp_required: sign_in.totp_required,
+    }
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+fn core_user(user: &AuthUser) -> CoreUser {
+    CoreUser {
+        id: user.id,
+        email: user.email.clone(),
+        encrypted_password: user.encrypted_password.clone(),
+        confirmed_at: user.confirmed_at.clone(),
+        failed_attempts: user.failed_attempts,
+        locked_at: user.locked_at.clone(),
+        sign_in_count: user.sign_in_count,
+        current_sign_in_at: user.current_sign_in_at.clone(),
+        last_sign_in_at: user.last_sign_in_at.clone(),
+        current_sign_in_ip: user.current_sign_in_ip.clone(),
+        last_sign_in_ip: user.last_sign_in_ip.clone(),
+        session_version: user.session_version,
+        oauth_provider: user.oauth_provider.clone(),
+        oauth_subject: user.oauth_subject.clone(),
+        created_at: user.created_at.clone(),
+        updated_at: user.updated_at.clone(),
+    }
+}
+
+fn core_config(config: &AuthConfig) -> CoreAuthConfig {
+    CoreAuthConfig {
+        app_name: config.app_name.clone(),
+        base_url: config.base_url.clone(),
+        path_prefix: config.path_prefix.clone(),
+        confirmable: config.confirmable,
+        allow_unconfirmed_access_for: config.allow_unconfirmed_access_for,
+        reset_within: config.reset_within,
+        confirmation_within: config.confirmation_within,
+        unlock_in: config.unlock_in,
+        magic_within: config.magic_within,
+        remember_for: config.remember_for,
+        timeout: config.timeout,
+        maximum_attempts: config.maximum_attempts,
+        minimum_password_length: config.minimum_password_length,
+        maximum_password_length: config.maximum_password_length,
+        secure_cookies: config.secure_cookies,
+        protect_from_forgery: config.protect_from_forgery,
+        sign_in_after_reset: config.sign_in_after_reset,
+        after_sign_in_path: config.after_sign_in_path.clone(),
+        after_sign_out_path: config.after_sign_out_path.clone(),
+        throttle_attempts: config.throttle_attempts,
+        throttle_window: config.throttle_window,
+        totp: core_totp(&config.totp),
+        #[cfg(feature = "oauth")]
+        google: config.google.as_ref().map(|google| CoreGoogleOAuth {
+            client_id: google.client_id.clone(),
+            client_secret: google.client_secret.clone(),
+            redirect_url: google.redirect_url.clone(),
+        }),
+        #[cfg(not(feature = "oauth"))]
+        google: None,
+    }
+}
+
+fn core_totp(config: &TotpConfig) -> CoreTotpConfig {
+    CoreTotpConfig {
+        issuer: config.issuer.clone(),
+        period: config.period,
+        skew: config.skew,
+        digits: config.digits,
+        recovery_codes: config.recovery_codes,
+        challenge_ttl: config.challenge_ttl,
+    }
+}
+
+#[cfg(test)]
+fn digest(raw: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(raw.as_bytes());
     let mut hex = String::with_capacity(64);
     for byte in digest {
         use std::fmt::Write;
         let _ = write!(hex, "{byte:02x}");
     }
     hex
-}
-
-/// The public summary of a sign-in, without the password hash.
-pub(crate) fn public_sign_in(sign_in: &SignIn) -> serde_json::Value {
-    serde_json::json!({
-        "user": &sign_in.user,
-        "remember": sign_in.remember_token.is_some(),
-        "totp_required": sign_in.totp_required,
-    })
 }

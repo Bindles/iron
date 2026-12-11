@@ -341,6 +341,20 @@ impl Context {
         target: Action,
     ) -> Context {
         let format = Format::detect(&request);
+        Context::new_with_format(request, params, session, state, routes, target, format)
+    }
+
+    /// Build a context when the dispatcher already negotiated the format from
+    /// the same request headers. The public constructor still detects it.
+    pub(crate) fn new_with_format(
+        request: Request,
+        params: Params,
+        session: Session,
+        state: SharedState,
+        routes: Arc<RouteTable>,
+        target: Action,
+        format: Format,
+    ) -> Context {
         Context {
             request,
             body_stream: None,

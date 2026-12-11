@@ -121,6 +121,119 @@ impl ParamValue {
     }
 }
 
+/// The largest sorted vector used for a parameter level. Below it one vector
+/// replaces the tree nodes; above it a tree keeps insertion logarithmic, so a
+/// form with thousands of distinct keys cannot turn parsing quadratic.
+const SMALL_PARAMS_MAX: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ParamMap {
+    Small(Vec<(Box<str>, ParamValue)>),
+    Large(BTreeMap<Box<str>, ParamValue>),
+}
+
+impl Default for ParamMap {
+    fn default() -> Self {
+        ParamMap::Small(Vec::new())
+    }
+}
+
+enum ParamIter<'a> {
+    Small(std::slice::Iter<'a, (Box<str>, ParamValue)>),
+    Large(std::collections::btree_map::Iter<'a, Box<str>, ParamValue>),
+}
+
+impl<'a> Iterator for ParamIter<'a> {
+    type Item = (&'a str, &'a ParamValue);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            ParamIter::Small(entries) => entries.next().map(|(key, value)| (key.as_ref(), value)),
+            ParamIter::Large(entries) => entries.next().map(|(key, value)| (key.as_ref(), value)),
+        }
+    }
+}
+
+enum ParamIntoIter {
+    Small(std::vec::IntoIter<(Box<str>, ParamValue)>),
+    Large(std::collections::btree_map::IntoIter<Box<str>, ParamValue>),
+}
+
+impl Iterator for ParamIntoIter {
+    type Item = (Box<str>, ParamValue);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            ParamIntoIter::Small(entries) => entries.next(),
+            ParamIntoIter::Large(entries) => entries.next(),
+        }
+    }
+}
+
+impl ParamMap {
+    fn len(&self) -> usize {
+        match self {
+            ParamMap::Small(entries) => entries.len(),
+            ParamMap::Large(entries) => entries.len(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn get(&self, key: &str) -> Option<&ParamValue> {
+        match self {
+            ParamMap::Small(entries) => position(entries, key).ok().map(|index| &entries[index].1),
+            ParamMap::Large(entries) => entries.get(key),
+        }
+    }
+
+    fn get_mut(&mut self, key: &str) -> Option<&mut ParamValue> {
+        match self {
+            ParamMap::Small(entries) => position(entries, key)
+                .ok()
+                .map(|index| &mut entries[index].1),
+            ParamMap::Large(entries) => entries.get_mut(key),
+        }
+    }
+
+    fn insert(&mut self, key: Box<str>, value: ParamValue) {
+        match self {
+            ParamMap::Small(entries) => match position(entries, &key) {
+                Ok(index) => entries[index].1 = value,
+                Err(index) => {
+                    if entries.len() < SMALL_PARAMS_MAX {
+                        entries.insert(index, (key, value));
+                        return;
+                    }
+                    let taken = std::mem::take(entries);
+                    let mut large: BTreeMap<Box<str>, ParamValue> = taken.into_iter().collect();
+                    large.insert(key, value);
+                    *self = ParamMap::Large(large);
+                }
+            },
+            ParamMap::Large(entries) => {
+                entries.insert(key, value);
+            }
+        }
+    }
+
+    fn iter(&self) -> ParamIter<'_> {
+        match self {
+            ParamMap::Small(entries) => ParamIter::Small(entries.iter()),
+            ParamMap::Large(entries) => ParamIter::Large(entries.iter()),
+        }
+    }
+
+    fn into_entries(self) -> ParamIntoIter {
+        match self {
+            ParamMap::Small(entries) => ParamIntoIter::Small(entries.into_iter()),
+            ParamMap::Large(entries) => ParamIntoIter::Large(entries.into_iter()),
+        }
+    }
+}
+
 /// A parameter tree.
 ///
 /// # Examples
@@ -134,7 +247,7 @@ impl ParamValue {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Params {
-    map: BTreeMap<String, ParamValue>,
+    map: ParamMap,
 }
 
 impl Params {
@@ -151,6 +264,12 @@ impl Params {
     /// ```
     pub fn new() -> Self {
         Params::default()
+    }
+
+    fn with_capacity(capacity: usize) -> Self {
+        Params {
+            map: ParamMap::Small(Vec::with_capacity(capacity)),
+        }
     }
 
     /// Build from flat key/value pairs, honouring `key[nested][]` syntax.
@@ -190,7 +309,14 @@ impl Params {
     /// ```
     pub fn parse_query(query: &str) -> Params {
         let query = query.trim_start_matches('?');
-        let mut params = Params::new();
+        // A small exact reservation covers the common flat form without
+        // over-reserving when many bracketed keys share a few parents.
+        let capacity = if query.is_empty() {
+            0
+        } else {
+            (query.bytes().filter(|byte| *byte == b'&').count() + 1).min(4)
+        };
+        let mut params = Params::with_capacity(capacity);
         for pair in query.split('&') {
             if pair.is_empty() {
                 continue;
@@ -225,12 +351,13 @@ impl Params {
     /// Consume a parsed JSON value instead of cloning every key and leaf.
     fn from_json_owned(value: Json) -> Params {
         match value {
-            Json::Object(object) => Params {
-                map: object
-                    .into_iter()
-                    .map(|(key, value)| (key, value_to_param_owned(value)))
-                    .collect(),
-            },
+            Json::Object(object) => {
+                let mut map = ParamMap::default();
+                for (key, value) in object {
+                    map.insert(Box::from(key), value_to_param_owned(value));
+                }
+                Params { map }
+            }
             _ => Params::new(),
         }
     }
@@ -336,7 +463,7 @@ impl Params {
     /// assert!(params.nested("post").is_some());
     /// ```
     pub fn insert(&mut self, key: impl Into<String>, value: ParamValue) {
-        self.map.insert(key.into(), value);
+        self.map.insert(Box::from(key.into()), value);
     }
 
     /// Set a scalar value.
@@ -351,8 +478,7 @@ impl Params {
     /// assert_eq!(params.str("title"), Some("Hi"));
     /// ```
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.map
-            .insert(key.into(), ParamValue::Single(value.into()));
+        self.insert(key.into(), ParamValue::Single(value.into()));
     }
 
     /// The raw value under `key`, if present.
@@ -382,7 +508,7 @@ impl Params {
     /// assert!(!params.contains("missing"));
     /// ```
     pub fn contains(&self, key: &str) -> bool {
-        self.map.contains_key(key)
+        self.map.get(key).is_some()
     }
 
     /// A scalar value as `&str`.
@@ -397,7 +523,7 @@ impl Params {
     /// assert_eq!(params.str("tags"), None);
     /// ```
     pub fn str(&self, key: &str) -> Option<&str> {
-        self.map.get(key).and_then(|value| value.as_str())
+        self.get(key).and_then(|value| value.as_str())
     }
 
     /// A scalar value, or `""` when present but empty / missing-as-empty.
@@ -517,7 +643,7 @@ impl Params {
     /// assert_eq!(params.strings("single"), vec!["one"]);
     /// ```
     pub fn strings(&self, key: &str) -> Vec<String> {
-        match self.map.get(key) {
+        match self.get(key) {
             Some(ParamValue::Many(values)) => values.clone(),
             Some(ParamValue::Single(value)) if !value.is_empty() => vec![value.clone()],
             _ => Vec::new(),
@@ -536,7 +662,7 @@ impl Params {
     /// assert!(params.nested("missing").is_none());
     /// ```
     pub fn nested(&self, key: &str) -> Option<&Params> {
-        self.map.get(key).and_then(|value| value.as_params())
+        self.get(key).and_then(|value| value.as_params())
     }
 
     /// A required nested object, erroring with 400 when missing.
@@ -592,8 +718,8 @@ impl Params {
     pub fn permit(&self, allowed: &[&str]) -> Params {
         let mut out = Params::new();
         for key in allowed {
-            if let Some(value) = self.map.get(*key) {
-                out.map.insert((*key).to_string(), value.clone());
+            if let Some(value) = self.get(key) {
+                out.insert((*key).to_string(), value.clone());
             }
         }
         out
@@ -704,9 +830,9 @@ impl Params {
     /// ```
     pub fn except(&self, rejected: &[&str]) -> Params {
         let mut out = Params::new();
-        for (key, value) in &self.map {
-            if !rejected.contains(&key.as_str()) {
-                out.map.insert(key.clone(), value.clone());
+        for (key, value) in self.iter() {
+            if !rejected.contains(&key) {
+                out.insert(key.to_string(), value.clone());
             }
         }
         out
@@ -727,17 +853,16 @@ impl Params {
     /// assert_eq!(post.strings("tags"), vec!["a", "b"]);
     /// ```
     pub fn deep_merge(&mut self, other: Params) {
-        for (key, value) in other.map {
-            match (self.map.get_mut(&key), value) {
+        for (key, value) in other.map.into_entries() {
+            match (self.map.get_mut(key.as_ref()), value) {
                 (Some(ParamValue::Nested(existing)), ParamValue::Nested(incoming)) => {
                     existing.deep_merge(incoming);
                 }
                 (Some(ParamValue::Many(existing)), ParamValue::Many(incoming)) => {
                     existing.extend(incoming);
                 }
-                (_, incoming) => {
-                    self.map.insert(key, incoming);
-                }
+                (Some(slot), incoming) => *slot = incoming,
+                (None, incoming) => self.map.insert(key, incoming),
             }
         }
     }
@@ -799,7 +924,7 @@ impl Params {
     /// assert_eq!(keys, vec!["a", "b"]);
     /// ```
     pub fn keys(&self) -> impl Iterator<Item = &str> {
-        self.map.keys().map(|key| key.as_str())
+        self.map.iter().map(|(key, _)| key)
     }
 
     /// Every key and raw value at this level.
@@ -816,7 +941,7 @@ impl Params {
     /// }
     /// ```
     pub fn iter(&self) -> impl Iterator<Item = (&str, &ParamValue)> {
-        self.map.iter().map(|(key, value)| (key.as_str(), value))
+        self.map.iter()
     }
 
     /// Render back into a `serde_json` value, which is what views and
@@ -834,8 +959,8 @@ impl Params {
     /// ```
     pub fn to_json(&self) -> Json {
         let mut object = JsonMap::new();
-        for (key, value) in &self.map {
-            object.insert(key.clone(), param_to_json(value));
+        for (key, value) in self.iter() {
+            object.insert(key.to_string(), param_to_json(value));
         }
         Json::Object(object)
     }
@@ -923,19 +1048,18 @@ fn value_to_param_owned(value: Json) -> ParamValue {
             } else {
                 let mut nested = Params::new();
                 for (index, item) in items.into_iter().enumerate() {
-                    nested
-                        .map
-                        .insert(index.to_string(), value_to_param_owned(item));
+                    nested.insert(index.to_string(), value_to_param_owned(item));
                 }
                 ParamValue::Nested(nested)
             }
         }
-        Json::Object(object) => ParamValue::Nested(Params {
-            map: object
-                .into_iter()
-                .map(|(key, value)| (key, value_to_param_owned(value)))
-                .collect(),
-        }),
+        Json::Object(object) => {
+            let mut map = ParamMap::default();
+            for (key, value) in object {
+                map.insert(Box::from(key), value_to_param_owned(value));
+            }
+            ParamValue::Nested(Params { map })
+        }
     }
 }
 
@@ -981,6 +1105,11 @@ fn decode(raw: &str) -> Cow<'_, str> {
     }
 }
 
+/// The sorted position of `key`, or where it would be inserted.
+fn position(map: &[(Box<str>, ParamValue)], key: &str) -> std::result::Result<usize, usize> {
+    map.binary_search_by(|(name, _)| name.as_ref().cmp(key))
+}
+
 fn hex_value(byte: u8) -> Option<u8> {
     match byte {
         b'0'..=b'9' => Some(byte - b'0'),
@@ -1009,12 +1138,12 @@ fn simple_nested_key(key: &str) -> Option<(&str, &str)> {
 /// The key is built only on insertion. A form repeats parent keys such as
 /// `post` for every field, and allocating the same key for each one was pure
 /// overhead.
-fn insert_scalar(map: &mut BTreeMap<String, ParamValue>, key: &str, value: String) {
+fn insert_scalar(map: &mut ParamMap, key: &str, value: String) {
     if let Some(slot) = map.get_mut(key) {
         push_scalar(slot, value);
         return;
     }
-    map.insert(key.to_string(), ParamValue::Single(value));
+    map.insert(Box::from(key), ParamValue::Single(value));
 }
 
 fn push_scalar(slot: &mut ParamValue, value: String) {
@@ -1032,7 +1161,7 @@ fn push_scalar(slot: &mut ParamValue, value: String) {
 }
 
 /// `tags[]=a` appends; a single value under the key becomes a one-item list.
-fn append_many(map: &mut BTreeMap<String, ParamValue>, key: &str, value: String) {
+fn append_many(map: &mut ParamMap, key: &str, value: String) {
     if let Some(slot) = map.get_mut(key) {
         match slot {
             ParamValue::Many(values) => values.push(value),
@@ -1040,14 +1169,14 @@ fn append_many(map: &mut BTreeMap<String, ParamValue>, key: &str, value: String)
         }
         return;
     }
-    map.insert(key.to_string(), ParamValue::Many(vec![value]));
+    map.insert(Box::from(key), ParamValue::Many(vec![value]));
 }
 
 /// Get `key` as a nested object, creating or replacing the entry only when it
 /// is not already one.
-fn nested_params<'a>(map: &'a mut BTreeMap<String, ParamValue>, key: &str) -> &'a mut Params {
+fn nested_params<'a>(map: &'a mut ParamMap, key: &str) -> &'a mut Params {
     if !matches!(map.get(key), Some(ParamValue::Nested(_))) {
-        map.insert(key.to_string(), ParamValue::Nested(Params::new()));
+        map.insert(Box::from(key), ParamValue::Nested(Params::new()));
     }
     match map.get_mut(key) {
         Some(ParamValue::Nested(inner)) => inner,
@@ -1083,7 +1212,7 @@ fn key_path(key: &str) -> Vec<&str> {
     parts
 }
 
-fn insert_path(map: &mut BTreeMap<String, ParamValue>, path: &[&str], value: String) {
+fn insert_path(map: &mut ParamMap, path: &[&str], value: String) {
     let Some(&head) = path.first() else {
         return;
     };
@@ -1279,6 +1408,29 @@ mod tests {
         let back = Params::from_json(&json);
         assert_eq!(back.dig(&["post", "title"]), Some("Hi"));
         assert_eq!(back.strings("tags"), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn wide_forms_promote_to_a_tree_and_keep_order() {
+        let query = (0..100)
+            .rev()
+            .map(|index| format!("field{index}=value{index}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let mut params = Params::parse_query(&query);
+        assert_eq!(params.len(), 100);
+        let keys: Vec<&str> = params.keys().collect();
+        let mut sorted = keys.clone();
+        sorted.sort_unstable();
+        assert_eq!(keys, sorted);
+        assert_eq!(params.str("field42"), Some("value42"));
+
+        params.deep_merge(Params::parse_query(
+            "field42=last&field100=one&field100=two",
+        ));
+        assert_eq!(params.str("field42"), Some("last"));
+        assert_eq!(params.strings("field100"), vec!["one", "two"]);
+        assert_eq!(params.len(), 101);
     }
 
     #[test]

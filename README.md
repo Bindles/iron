@@ -45,7 +45,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,212 — 1,026 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum` and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,271 — 1,085 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -226,7 +226,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,212 (1,026 tests + 1,186 doc examples)
+cargo test  --workspace                       # 2,271 (1,085 tests + 1,186 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -2220,9 +2220,9 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-1,026 tests, plus 1,186 doc examples: 2,212 in the default gate. The tests include, among others:
+1,085 tests, plus 1,186 doc examples: 2,271 in the default gate. The tests include, among others:
 
-- **568 unit tests** across params, routing (including shallow nesting,
+- **572 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -2632,6 +2632,55 @@ added after a call is still visible. Form parsing also stopped building a path
 vector for flat keys and one-level `post[title]` keys; the simple form fell
 from 1.6 µs to about 0.67–0.71 µs and the nested form from 7.2 µs to 2.83–2.88
 µs in the later runs.
+
+### The latest allocation and release pass
+
+The latest pass stores each `Params` level in one sorted allocation instead of
+one tree node per key, stops an empty session and a disabled request log from
+allocating on every request, and lets dispatch reuse the method, path and
+format it already parsed. Release and bench builds now use one codegen unit
+and thin LTO. The same machine measured:
+
+| Workload | Before | After | Change |
+|---|---|---|---|
+| In-process routed `GET /`, prebuilt router | 4.52 µs | 3.34 µs | -26% |
+| Same route, existing session | 4.45 µs | 3.49 µs | -21% |
+| Simple four-field form parse | 0.62 µs | 0.47 µs | -24% |
+| Nested form parse | 2.43 µs | 2.12 µs | -13% |
+| Anonymous session mint + commit | 0.90 µs | 0.69 µs | -24% |
+| SQLite find, one row, in memory | 1.73 µs | 1.42 µs | -18% |
+| `Application::call` test helper | 6.00 µs | 3.91 µs | -35% |
+| Bare axum route, same runtime | 1.62 µs | 1.11 µs | -32% |
+
+The bare-axum row moved with the same host and release profile, so the change
+column is not a framework comparison. The iron/axum gap fell from 2.90 µs to
+2.23 µs, about 23% lower. The `params` allocation target was met: a simple form
+moved from 669 bytes over 9 allocations to 229 bytes over 9 allocations (-66%
+bytes), and a nested form from 3,666 bytes over 29 allocations to 1,466 bytes
+over 29 allocations (-60%). Allocation count stays because each key and value
+still owns its text; one sorted vector replaces the per-key tree nodes. A level
+promotes to a `BTreeMap` above 32 keys, so a very wide form keeps logarithmic
+insertion instead of quadratic vector shifts. A routed `GET /` moved from 30
+allocations and 7,180 bytes to 27 allocations and 7,067 bytes (-10%
+allocations, -1.6% bytes); the count fell by three, and
+two of the removed allocations are the empty session's data map and the
+disabled request log's buffer.
+
+A 40,000-request load phase on the same host measured 76,179 to 85,001
+requests/s (+11.6%) and p50 100.9 to 90.2 µs (-10.6%) with logging off. The
+one-line production log measured 54,419 to 64,273 requests/s (+18.1%); the
+three-line verbose log 57,312 to 62,098 (+8.3%). The server's working set after
+the phase fell from 19.8 to 11.5 MiB (-42%) with logging off and with the terse
+log, and from 9.0 to 7.6 MiB with the verbose log; the peak followed the same
+reduction. The client and server shared one machine, so throughput is a lower
+bound and the working set is one run, not a capacity guarantee. The 50% target
+was met for parameter allocation bytes (60–66% lower) and nearly met for load
+working set (42% lower); routed request time fell 26%, not 50%. Release builds
+take longer to compile because of LTO.
+
+The allocation target is `cargo bench -p iron --bench alloc`; it reports
+allocator calls and requested bytes beside each operation. The time targets
+are `request` and `load` above. All three are machine-dependent.
 
 ### What the earlier pass removed
 

@@ -81,7 +81,6 @@
 //! [`PublicUser`](crate::auth::PublicUser) are public, so an application can
 //! build on them without changing this module.
 
-mod account;
 mod config;
 mod error;
 mod http;
@@ -89,8 +88,10 @@ mod mailer;
 mod migration;
 #[cfg(feature = "oauth")]
 mod oauth;
+#[cfg(all(test, feature = "oauth"))]
 mod page;
 mod service;
+mod store;
 #[cfg(test)]
 mod tests;
 mod token;
@@ -105,5 +106,6 @@ pub use migration::{migration, migrations};
 #[cfg(feature = "oauth")]
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
 pub use service::{Auth, AuthResult, SignIn};
+pub use store::IronStore;
 pub use totp::totp_code;
 pub use user::PublicUser;

@@ -42,9 +42,11 @@ The auth routes are:
 ## Limits
 
 - Users and sessions are in memory. Restarting the process loses both.
-- No SQL store is connected. SQLx and SeaORM are later Phase 1 work.
-- Password reset, confirmation mail, magic links and TOTP are not in this
-  preview. The core config reserves their fields, but the flows are not wired.
+- No SQL store is connected. SQLx is Phase 2 work; SeaORM is Phase 4.
+- The demo injects no mailer and no Google provider. Reset, confirmation and
+  magic-link routes exist, but their mail is discarded. TOTP works without a
+  mailer. Google is unconfigured. Use `Auth::new_with_mailer` for mail or
+  `Auth::new_with_google` for Google.
 - The demo uses `Secure=false` because it runs on localhost. Set
   `secure_cookies = true` and use HTTPS outside localhost.
 - This is a demo, not a production deployment.

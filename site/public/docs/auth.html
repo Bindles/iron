@@ -165,10 +165,12 @@ still uses iron&#39;s database and session store.</p>
 Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
 digests, and every mutation is CSRF-protected.</p>
 <blockquote>
-<p><strong>Build status, December 10, 2026.</strong> The multi-framework core has started.
-The first slice is <code>crates/iron-auth-core</code>: models, store and session
-contracts, schema data and a memory store. No adapter or SQL store is
-released yet. This manual describes the current iron and Axum product. Read
+<p><strong>Build status, December 10, 2026.</strong> Phase 1 is complete. <code>iron-auth-core</code>
+owns the full auth service, <code>iron-auth-axum</code> mounts it on Tower sessions, and
+<code>iron::auth</code> is now a thin wrapper over the same core with the 45 old tests
+unchanged. The external API fixture is in the tree. <code>iron-auth-sqlx</code> is not
+released yet; SQLx is Phase 2. The iron adapter uses iron&#39;s own database
+adapters. This manual describes the current iron and Axum product. Read
 <a href="/docs/auth-multi-framework">the product map</a>,
 <a href="/docs/auth-multi-framework-blog">the kickoff story</a> and
 <a href="/docs/auth-build-log">the build log</a>.</p>
@@ -252,11 +254,11 @@ as SQL files or through a migrator it calls. It must not be an
 service directly, and test the axum adapter separately. The iron adapter
 must keep the current tests.</li>
 </ol>
-<p>That is the <code>iron-auth-core</code> plus <code>iron-auth-axum</code> split. The Phase 1 preview
-now implements the core service and the Axum adapter; see
-<a href="AUTH_AXUM.md">AUTH_AXUM.md</a>. The iron compatibility wrapper and the remaining
-flows are still next. This manual describes the current iron code: the work is
-in the store, session and HTTP interfaces, not in the route table or the pages.</p>
+<p>That is the <code>iron-auth-core</code> plus <code>iron-auth-axum</code> split. Phase 1 implements
+the core service, the Axum adapter and the core-backed iron service; see
+<a href="/docs/auth-axum">AUTH_AXUM.md</a> and <a href="/docs/auth-crates">AUTH_CRATES.md</a>. The remaining
+work is a SQL store and the other framework adapters, not the route table or
+the pages. This manual describes the current iron code.</p>
 <h2 id="routes">Routes</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -682,7 +684,7 @@ requests, confirmation resends and magic-link requests answer the same way
 whether or not the account exists. Signing in revokes the remember cookie
 the browser presented, so a stale cookie cannot resume an earlier account.</li>
 <li><strong>Headers:</strong> auth responses send <code>Cache-Control: no-store</code>,
-<code>Referrer-Policy: no-referrer</code>, <code>X-Frame-Options: DENY</code> and a restrictive
+<code>Referrer-Policy: same-origin</code>, <code>X-Frame-Options: DENY</code> and a restrictive
 <code>Content-Security-Policy</code> (inline styles only; no scripts).</li>
 </ul>
 <h2 id="devise-mapping">Devise mapping</h2>

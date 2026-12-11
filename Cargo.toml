@@ -15,6 +15,7 @@ members = [
     "crates/iron-policy",
     "crates/iron-auth-core",
     "crates/iron-auth-axum",
+    "crates/iron-auth-api-fixture",
     "crates/iron-cable",
     "crates/iron-storage",
     "crates/rust-anything",
@@ -50,6 +51,18 @@ tokio = { version = "1", features = [
 async-trait = "0.1"
 percent-encoding = "2"
 uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+# One codegen unit and thin LTO keep the request path in few translation
+# units. The release build is slower to compile; the served binary is faster.
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+# The benchmarks measure the same optimisation shape as a release build, so a
+# regression in the served profile shows up here instead of only in production.
+lto = "thin"
+codegen-units = 1
 
 [profile.dev]
 # Framework crates involve a lot of generics; keep debug builds usable.

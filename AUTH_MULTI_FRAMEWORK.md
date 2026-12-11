@@ -1,10 +1,10 @@
 # One auth layer. Every Rust host.
 
-Status: **build started, Week 1**. This page is the product spec and the build
-map. The first slice is `crates/iron-auth-core`: models, the store contract, the
-session contract, the schema data, neutral HTTP values and a memory store. The
-service, the adapters and the SQL stores are next. This is not a released
-product.
+Status: **Phase 1 complete**. This page is the product spec and the build map.
+The core service, the Axum adapter, the core-backed `iron::auth` service, the
+Axum/iron HTTP parity harness and the external API fixture are in the tree. The
+45 old iron tests pass unchanged. SQLx stores and the Actix-web adapter are
+Phase 2 work; Poem and Rocket are Phase 3. This is not a released product.
 
 Date: December 10, 2026. Six-month window: June 10, 2027. Four-month fast path:
 April 10, 2027.
@@ -102,7 +102,7 @@ hosted identity provider.
 | Work | Why it is committed |
 |---|---|
 | Core extraction | One implementation, five hosts |
-| iron compatibility | The current API and 45 tests are the gate |
+| iron adapter | The current API and 45 tests are the gate |
 | Axum adapter | The first host, and the current router |
 | Actix-web adapter | The second largest Rust web framework |
 | Poem adapter | A small, modern host with its own session crate |
@@ -141,7 +141,9 @@ The product can add passkeys later. It must not pretend to have them now.
 
 ## Product promises
 
-Each promise has a check. A promise without a check is marketing.
+Each promise has a check. A promise without a check is marketing. These checks
+are release gates: in Phase 1 the parity suite runs against Axum and iron, and
+the all-host and all-store rows describe the release target.
 
 | # | Promise | Check |
 |---|---|---|
@@ -164,7 +166,7 @@ Each promise has a check. A promise without a check is marketing.
 |---|---|---|---|
 | `iron-auth-core` | Rules, pages, tokens, TOTP, errors, `AuthStore`, `Session`, schema data, memory store | No | No |
 | `iron-auth-migrations` | Canonical SQL files per backend, migration metadata, schema checks | No | No driver |
-| `iron-auth-axum` | Axum router, `tower-sessions` adapter, `CurrentUser` | Axum | No |
+| `iron-auth-axum` | Axum router, `tower-sessions` adapter, `current_user` helper (no extractor yet) | Axum | No |
 | `iron-auth-actix` | Actix scope, `actix-session` adapter, extractor | Actix | No |
 | `iron-auth-poem` | Poem route, `poem-session` adapter, extractor | Poem | No |
 | `iron-auth-rocket` | Rocket mount, fairing, request guard, session bridge | Rocket | No |
@@ -174,7 +176,7 @@ Each promise has a check. A promise without a check is marketing.
 | `iron-auth-session-sqlx` | Server-side session store over SQLx, shared by adapters | No | SQLx |
 | `iron-auth-session-redis` | Server-side session store over Redis | No | Redis |
 | `iron-auth-conformance` | Shared store, session and HTTP test harnesses; dev only | All | All |
-| `iron::auth` | Compatibility module; current paths and 45 tests | iron | iron ORM |
+| `iron::auth` | Core-backed adapter module; current paths and 45 tests | iron | iron ORM |
 
 The first three columns are the dependency rule:
 
@@ -289,10 +291,11 @@ The pending TOTP challenge stays in the session, so `sign_in_totp` needs only
 the code, the address and the session. The remember token is returned once and
 is stored only as a digest.
 
-The first slice of this surface is the Phase 1 preview: registration,
-password sign-in/out, current-user reads, remember-me resume and `handle`.
-Reset, confirmation, magic links, TOTP, account edits and Google are not
-implemented yet; the contracts and target signatures are in this map.
+Phase 1 implements this whole surface: registration, password and Google
+sign-in/out, current-user reads, remember-me resume, reset, confirmation,
+magic links, TOTP, account edits and `handle`. The iron service is a thin
+wrapper over it, and the external fixture type-checks the service methods,
+constructors, migrations and application install calls.
 
 `Auth::handle` owns the route table, CSRF check, page HTML, JSON shapes,
 statuses, cookies and security headers. An adapter does five things:
@@ -389,21 +392,21 @@ tests. It must do all of these:
 The adapter also exposes one convenience for application routes:
 
 ```rust
-let user: Option<PublicUser> = current_user(&session).await?;
+let user: Option<PublicUser> = current_user(&auth, &session).await?;
 ```
 
-It is optional. A handler can call the service directly. The extractor is not a
+It is optional. A handler can call the service directly. The helper is not a
 second auth model.
 
 ### Exact adapter exports
 
 Each adapter mounts the full path from `AuthConfig::path_prefix`; the host
-mounts the returned router or scope at `/`. `CurrentUser` is a convenience over
-`Auth::current_user`, not a second session model.
+mounts the returned router or scope at `/`. A current-user helper is a
+convenience over `Auth::current_user`, not a second session model.
 
 | Adapter | Public entry points |
 |---|---|
-| Axum | `pub fn router(auth: Auth) -> axum::Router;` `pub struct CurrentUser(pub Option<PublicUser>);` |
+| Axum | `pub fn router(auth: Auth) -> axum::Router;` `pub async fn current_user(&Auth, &TowerSession) -> Result<Option<PublicUser>, AuthError>;` |
 | Actix-web | `pub fn scope(auth: Auth) -> actix_web::Scope;` `pub struct CurrentUser(pub Option<PublicUser>);` |
 | Poem | `pub fn route(auth: Auth) -> poem::Route;` `pub struct CurrentUser(pub Option<PublicUser>);` |
 | Rocket | `pub fn routes(auth: Auth) -> Vec<rocket::Route>;` `pub struct Fairing;` `pub struct CurrentUser(pub Option<PublicUser>);` |
@@ -413,7 +416,7 @@ mounts the returned router or scope at `/`. `CurrentUser` is a convenience over
 
 | Adapter | Mount | Session source | Extractor | Demo |
 |---|---|---|---|---|
-| Axum | `router(auth)` merged into `Router` | `tower-sessions` layer | `CurrentUser` | `examples/auth-axum` |
+| Axum | `router(auth)` merged into `Router` | `tower-sessions` layer | `current_user` helper | `examples/auth-axum` |
 | Actix-web | `service(scope(auth))` | `actix-session` middleware | `CurrentUser` extractor | `examples/auth-actix` |
 | Poem | `nest("/", route(auth))` | `poem-session` middleware | `CurrentUser` extractor | `examples/auth-poem` |
 | Rocket | `mount("/", routes(auth))` | Rocket fairing and a server-side store | `CurrentUser` request guard | `examples/auth-rocket` |
@@ -523,7 +526,7 @@ app.migrate().await?;
 
 The module is not a separate crate. A `iron-auth-iron` crate would depend on
 iron, and iron would depend on it for `install_auth`, which is a cycle. The
-compatibility layer lives in `crates/iron/src/auth/`.
+adapter lives in `crates/iron/src/auth/`.
 
 ## Stores
 
@@ -665,7 +668,7 @@ factors.
 - Every state-changing POST checks CSRF.
 - Every SQL value is bound.
 - Every response sets `Cache-Control: no-store`, `Referrer-Policy:
-  no-referrer`, `X-Frame-Options: DENY` and the CSP.
+  same-origin`, `X-Frame-Options: DENY` and the CSP.
 - The auth cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when configured.
 
 ### Tests
@@ -710,8 +713,8 @@ This is the gate. If the current API breaks, the product is not done.
 
 The external API fixture is a separate crate. It uses `iron::auth` as an
 external user, destructures `Auth::migrations()`, builds an exhaustive
-`AuthConfig` and calls each method group. The in-crate 45 tests cannot catch a
-public type change; the fixture can.
+`AuthConfig` and type-checks each method group. The in-crate 45 tests cannot
+catch a public type change; the fixture can.
 
 The new core is additive. An iron app does not have to move. A new Axum app can
 start on `iron-auth-core` without iron.
@@ -835,12 +838,14 @@ the site pages exist; the current 45 auth tests are untouched.
 
 ### Phase 1 — Weeks 1–6: core, Axum, iron
 
-**Preview landed:** the core `Auth` service, the `iron-auth-axum` adapter and
-the runnable `auth-axum` demo are in the tree. They cover registration,
-password sign-in/out, sessions, CSRF, remember-me, the account page and the
-session JSON endpoint. The iron wrapper, SQLx, reset and confirmation delivery,
-magic links, TOTP, Google and the HTTP parity harness are still open. The weekly
-plan below stays the target.
+**Phase 1 complete:** the core `Auth` service, the `iron-auth-axum` adapter and
+the runnable `auth-axum` demo are in the tree. The core covers registration,
+password and Google sign-in/out, sessions, CSRF, remember-me, reset,
+confirmation, unlock, magic links, TOTP and account editing, and the ported
+suite runs over `MemoryStore` and `MemorySession`. `iron::auth` now uses that
+core behind its existing constructors, methods and 45 tests. The HTTP parity
+harness and the `iron-auth-api-fixture` crate are in the tree. SQLx and the
+Actix adapter are Phase 2 work; Poem and Rocket are Phase 3.
 
 Week 1: store spike over the memory store and the iron `Database`. The 45 tests
 run unchanged. The core/iron schema parity test lands.
@@ -859,11 +864,12 @@ draft. No SQLx yet: the preview is core, Axum and iron.
 
 Exit check:
 
-- `cargo test -p iron-auth-core` passes (38 unit tests and 9 external flow tests today; more by Week 6).
+- `cargo test -p iron-auth-core` passes (42 unit, 17 Google, 25 password/session and 9 flow tests).
 - `cargo test -p iron-auth-axum` passes.
 - `cargo test -p iron --features auth,oauth` passes.
+- `cargo test -p iron-auth-api-fixture --features oauth` passes.
 - `cargo test -p iron --features auth --test auth_schema_parity` passes.
-- The 45 auth tests pass.
+- The 45 auth tests pass unchanged.
 - The Axum demo registers, signs in and signs out.
 - `AUTH.md`, `AUTH_CRATES.md`, `AUTH_DEMO.md` and the site match.
 
@@ -969,7 +975,7 @@ Two engineers, starting together:
 
 | Month | Engineer A | Engineer B |
 |---|---|---|
-| 1 | Core, iron compatibility, Axum | SQLx, schema, store contract |
+| 1 | Core, iron adapter, Axum | SQLx, schema, store contract |
 | 2 | Actix, Poem | Docs, demos, HTTP parity |
 | 3 | Rocket, SeaORM | Redis sessions, security suite |
 | 4 | Beta, API fixture, release | Site, blogs, launch |
@@ -1018,14 +1024,14 @@ result.
 | Store contract | Memory, SQLx, SeaORM, Diesel | Atomic consume, replace, rollback, schema |
 | Session contract | Every adapter and store | Load, save, rotate, destroy, cookie flags |
 | HTTP parity | Five routers | Same statuses, cookies, JSON, CSRF, headers, body cap |
-| Iron compatibility | `Application` + iron DB + session | `install_auth`, `ctx.current_user`, 45 tests |
+| Iron adapter | `Application` + iron DB + session | `install_auth`, `ctx.current_user`, 45 tests |
 | Schema parity | Core `SCHEMA` + iron migrations | Table, column, type, nullability, key and index agreement |
 | Framework smoke | Each demo | Start, login page, register, sign in, sign out |
 | Security | Every adapter and store | Fixation, CSRF, enumeration, replay, timeout |
 | Feature matrix | Every feature combination | Core has no host; iron works without SQL drivers |
 | Build matrix | Rust 1.89 and stable | MSRV holds |
 | Docs | Markdown and rendered HTML | No drift, no broken internal links |
-| Public API fixture | A crate outside iron | Every public path and signature |
+| Public API fixture | A crate outside iron | Service, constructor, migration, error and app-install signatures |
 | Fuzz | Form, JSON, cookie, token, TOTP parsers | No panic, no hang |
 | Migration upgrade | Current iron schema to core | No data loss |
 

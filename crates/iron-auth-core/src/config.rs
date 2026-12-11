@@ -1,13 +1,14 @@
 //! Authentication policy for the neutral core.
 //!
 //! The core owns the defaults. A host may tighten them, but it does not get to
-//! invent a different auth rule set. The OAuth and mail-delivery fields will
-//! join this type when those adapters land; the preview keeps confirmation
-//! delivery out of the core.
+//! invent a different auth rule set. Mail delivery and the Google provider are
+//! injected separately; this type holds the policy, including the optional
+//! Google client credentials.
 
 use std::time::Duration;
 
 use crate::error::AuthError;
+use crate::oauth::GoogleOAuth;
 
 /// How authentication behaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +21,8 @@ pub struct AuthConfig {
     pub path_prefix: String,
     /// Require a confirmed email before sign-in.
     ///
-    /// The preview has no confirmation delivery, so [`AuthConfig::normalized`]
-    /// rejects `true`. The field is here for the delivery slice.
+    /// When true, registration sends a confirmation link and blocks sign-in
+    /// until the address is confirmed.
     pub confirmable: bool,
     /// How long an unconfirmed account may sign in, or zero to forbid it.
     pub allow_unconfirmed_access_for: Duration,
@@ -57,8 +58,10 @@ pub struct AuthConfig {
     pub throttle_attempts: u32,
     /// The cool-down window for [`AuthConfig::throttle_attempts`].
     pub throttle_window: Duration,
-    /// Authenticator-app settings, reserved for the TOTP slice.
+    /// Authenticator-app settings.
     pub totp: TotpConfig,
+    /// Google one-click settings, or `None` to disable the provider.
+    pub google: Option<GoogleOAuth>,
 }
 
 /// Authenticator-app settings.
@@ -116,6 +119,7 @@ impl Default for AuthConfig {
             throttle_attempts: 10,
             throttle_window: Duration::from_secs(5 * 60),
             totp: TotpConfig::default(),
+            google: None,
         }
     }
 }
@@ -159,11 +163,6 @@ impl AuthConfig {
                 "auth throttle_attempts must be greater than zero",
             ));
         }
-        if self.confirmable {
-            return Err(AuthError::internal(
-                "auth confirmable is not available until confirmation delivery lands",
-            ));
-        }
         if self.totp.issuer.trim().is_empty() {
             self.totp.issuer = self.app_name.clone();
         }
@@ -180,7 +179,23 @@ impl AuthConfig {
         if self.after_sign_out_path == "/auth/login" && self.path_prefix != "/auth" {
             self.after_sign_out_path = self.path("/login");
         }
+        if let Some(mut google) = self.google.take() {
+            if google.client_id.trim().is_empty() || google.client_secret.trim().is_empty() {
+                return Err(AuthError::internal(
+                    "auth google needs a client id and client secret",
+                ));
+            }
+            if google.redirect_url.trim().is_empty() {
+                google.redirect_url = self.url("/oauth/google/callback");
+            }
+            self.google = Some(google);
+        }
         Ok(self)
+    }
+
+    /// Whether Google one-click sign-in is configured.
+    pub fn google_enabled(&self) -> bool {
+        self.google.is_some()
     }
 
     /// The public path for a link in a page.

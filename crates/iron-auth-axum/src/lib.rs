@@ -62,12 +62,19 @@ async fn dispatch(State(auth): State<Auth>, session: TowerSession, request: Requ
             return text_response(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large.")
         }
     };
-    let params = match parse_params(content_type.as_deref(), &bytes) {
-        Ok(params) => params,
+    let mut params = parse_query(parts.uri.query());
+    match parse_params(content_type.as_deref(), &bytes) {
+        Ok(body) => {
+            for (key, values) in body.iter() {
+                for value in values {
+                    params.insert(key.to_string(), value.clone());
+                }
+            }
+        }
         Err(status) => {
             return text_response(status, status.canonical_reason().unwrap_or("Bad request."))
         }
-    };
+    }
 
     let csrf_submitted = header_string(&parts.headers, "x-csrf-token")
         .or_else(|| params.get("authenticity_token").map(str::to_string));
@@ -130,6 +137,25 @@ fn content_type(headers: &HeaderMap) -> Option<String> {
         .map(|value| value.split(';').next().unwrap_or(value).trim().to_string())
 }
 
+fn parse_query(query: Option<&str>) -> Params {
+    query.map(parse_pairs).unwrap_or_default()
+}
+
+fn parse_pairs(input: &str) -> Params {
+    let mut params = Params::new();
+    for pair in input.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = decode_form(key);
+        if !key.is_empty() {
+            params.insert(key, decode_form(value));
+        }
+    }
+    params
+}
+
 fn parse_params(content_type: Option<&str>, body: &[u8]) -> Result<Params, StatusCode> {
     if body.is_empty() {
         return Ok(Params::new());
@@ -143,19 +169,7 @@ fn parse_params(content_type: Option<&str>, body: &[u8]) -> Result<Params, Statu
 
 fn parse_form(body: &[u8]) -> Result<Params, StatusCode> {
     let body = str::from_utf8(body).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let mut params = Params::new();
-    for pair in body.split('&') {
-        if pair.is_empty() {
-            continue;
-        }
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        let key = decode_form(key);
-        if key.is_empty() {
-            continue;
-        }
-        params.insert(key, decode_form(value));
-    }
-    Ok(params)
+    Ok(parse_pairs(body))
 }
 
 fn decode_form(value: &str) -> String {
@@ -436,6 +450,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn token_links_read_the_query_string() {
+        let app = app();
+        let response = send(&app, get("/auth/password/reset?token=abc123")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = body(response).await;
+        assert!(
+            html.contains("name=\"token\" value=\"abc123\""),
+            "reset form lost the query token: {html}"
+        );
+    }
+
+    #[tokio::test]
     async fn unauthenticated_session_is_json_null() {
         let app = app();
         let mut request = get("/auth/session");
@@ -488,21 +514,14 @@ mod tests {
         let registered = send(&app, register).await;
         assert_eq!(registered.status(), StatusCode::SEE_OTHER);
 
-        let login_page = send(&app, {
-            let mut request = get("/auth/login");
-            request.headers_mut().insert(
-                header::COOKIE,
-                HeaderValue::from_str(&cookie_value).unwrap(),
-            );
-            request
-        })
-        .await;
+        let login_page = send(&app, get("/auth/login")).await;
+        let login_cookie = cookie(&login_page).expect("login session cookie");
         let login_csrf = csrf(&body(login_page).await);
 
         let mut login = post("/auth/login");
         login.headers_mut().insert(
             header::COOKIE,
-            HeaderValue::from_str(&cookie_value).unwrap(),
+            HeaderValue::from_str(&login_cookie).unwrap(),
         );
         login.headers_mut().insert(
             header::HeaderName::from_static("x-csrf-token"),
@@ -514,7 +533,7 @@ mod tests {
         ));
         let logged_in = send(&app, login).await;
         assert_eq!(logged_in.status(), StatusCode::SEE_OTHER);
-        let logged_in_cookie = cookie(&logged_in).unwrap_or(cookie_value);
+        let logged_in_cookie = cookie(&logged_in).unwrap_or(login_cookie);
 
         let mut session = get("/auth/session");
         session
@@ -551,35 +570,9 @@ mod tests {
             PASSWORD.replace(' ', "+"),
             PASSWORD.replace(' ', "+")
         ));
-        assert_eq!(send(&app, register).await.status(), StatusCode::SEE_OTHER);
-
-        let login_page = send(&app, {
-            let mut request = get("/auth/login");
-            request.headers_mut().insert(
-                header::COOKIE,
-                HeaderValue::from_str(&cookie_value).unwrap(),
-            );
-            request
-        })
-        .await;
-        let login_csrf = csrf(&body(login_page).await);
-
-        let mut login = post("/auth/login");
-        login.headers_mut().insert(
-            header::COOKIE,
-            HeaderValue::from_str(&cookie_value).unwrap(),
-        );
-        login.headers_mut().insert(
-            header::HeaderName::from_static("x-csrf-token"),
-            HeaderValue::from_str(&login_csrf).unwrap(),
-        );
-        *login.body_mut() = AxumBody::from(format!(
-            "email=ada%40example.com&password={}",
-            PASSWORD.replace(' ', "+")
-        ));
-        let logged_in = send(&app, login).await;
-        assert_eq!(logged_in.status(), StatusCode::SEE_OTHER);
-        let session_cookie = cookie(&logged_in).unwrap_or(cookie_value);
+        let registered = send(&app, register).await;
+        assert_eq!(registered.status(), StatusCode::SEE_OTHER);
+        let session_cookie = cookie(&registered).unwrap_or(cookie_value);
 
         let mut session_request = get("/auth/session");
         session_request.headers_mut().insert(
