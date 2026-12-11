@@ -1031,7 +1031,6 @@ dependencies = [
  "axum",
  "http",
  "iron-auth-core",
- "percent-encoding",
  "serde_json",
  "tokio",
  "tower",

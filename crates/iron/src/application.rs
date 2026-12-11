@@ -1161,7 +1161,7 @@ async fn handle_request_inner(
     let (controller, action) = (route.controller.clone(), route.action.clone());
     let body_limit = route.max_body_bytes.unwrap_or(state.config.max_body_bytes);
 
-    let (request, body_stream) = if route.stream_request_body {
+    let (mut request, body_stream) = if route.stream_request_body {
         match server::to_request_streaming_preparsed(request, body_limit, method, path) {
             Ok((request, body_stream)) => (request, Some(body_stream)),
             Err(error) => {
@@ -1219,20 +1219,19 @@ async fn handle_request_inner(
             return server::to_response(response);
         }
     };
+    // The map has served the route constraints. Move its strings into the
+    // request, then read them back for parameter precedence.
+    request.path_params = server::path_params_into_vec(path_params);
+
     // Path parameters take precedence, so `/posts/:id` always wins over a
     // form field that happens to be called `id`.
-    for (key, value) in &path_params {
+    for (key, value) in &request.path_params {
         params.set(key.clone(), value.clone());
     }
     // Route defaults are the lowest-precedence source: a path segment or
     // query string of the same name has already won, and `apply_defaults`
     // is what keeps an explicitly empty query value winning too.
     route.apply_defaults(&mut params);
-
-    // The map has now served constraints and parameter precedence. Move its
-    // strings into the request instead of cloning them into a second list.
-    let mut request = request;
-    request.path_params = server::path_params_into_vec(path_params);
 
     // Rack::MethodOverride: an HTML form tunnels PUT/PATCH/DELETE through POST
     // with a hidden `_method` field. Only the member route that exists for this

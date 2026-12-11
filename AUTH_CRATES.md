@@ -275,7 +275,8 @@ impl Auth {
 
 `Auth::handle` owns the route table, CSRF check, page rendering, JSON shaping
 and security headers. It does not read a socket, a cookie or a header. The
-adapter does that and passes a `RequestData`.
+adapter reads the request and calls `RequestData::parse`, the one shared parser,
+before it passes the neutral value to `handle`.
 
 ```rust
 pub struct RequestData {
@@ -287,6 +288,18 @@ pub struct RequestData {
     pub client_ip: Option<String>,
     pub remember_token: Option<String>,
 }
+
+// One shared parser for every adapter.
+impl RequestData {
+    pub fn parse(
+        parts: &http::request::Parts,
+        body: &[u8],
+        path_prefix: &str,
+        remember_cookie: &str,
+    ) -> Result<Self, http::StatusCode>;
+}
+
+pub const MAX_REQUEST_BODY: usize = 64 * 1024;
 
 pub struct Reply {
     pub status: StatusCode,
@@ -408,8 +421,9 @@ sent the request. Below the configured prefix it serves `/`, `/login`,
 
 ## `iron-auth-axum`
 
-The preview adapter is thin. It turns an `axum::Request` into `RequestData`,
-loads the `tower-sessions` session, calls `Auth::handle`, and writes the `Reply`.
+The preview adapter is thin. It reads the `axum::Request`, calls
+`RequestData::parse`, loads the `tower-sessions` session, calls `Auth::handle`,
+and writes the `Reply`.
 
 ```rust
 pub fn router(auth: Auth) -> axum::Router;
@@ -613,15 +627,15 @@ boilerplate, not policy.
 `Auth::router()` keeps its return type. The handler:
 
 1. loads iron's `Session` from `SessionStore` using the request cookie;
-2. parses the query string, the form or JSON body and the CSRF field or header;
-3. reads the remember cookie and the client address;
-4. calls `core.handle`;
-5. commits the session to the response;
-6. writes the `Reply` headers, cookies and body.
+2. calls `RequestData::parse` for the query, form or JSON body, CSRF value,
+   remember cookie, client address and path prefix;
+3. calls `core.handle`;
+4. commits the session to the response;
+5. writes the `Reply` headers, cookies and body.
 
 The core `handle` loads the current user, resumes a remember cookie, clears a
 stale session, and clears an invalid remember cookie. The adapter only loads the
-session and parses the request; it does not decide who is signed in.
+session and calls the shared parser; it does not decide who is signed in.
 
 That glue is small. The route table and pages are in the core. The old
 duplicated router and service are deleted. The free function

@@ -154,22 +154,6 @@ impl<'a> Iterator for ParamIter<'a> {
     }
 }
 
-enum ParamIntoIter {
-    Small(std::vec::IntoIter<(Box<str>, ParamValue)>),
-    Large(std::collections::btree_map::IntoIter<Box<str>, ParamValue>),
-}
-
-impl Iterator for ParamIntoIter {
-    type Item = (Box<str>, ParamValue);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            ParamIntoIter::Small(entries) => entries.next(),
-            ParamIntoIter::Large(entries) => entries.next(),
-        }
-    }
-}
-
 impl ParamMap {
     fn len(&self) -> usize {
         match self {
@@ -226,10 +210,13 @@ impl ParamMap {
         }
     }
 
-    fn into_entries(self) -> ParamIntoIter {
+    /// Consume a level as one list. A small level moves its vector; a wide
+    /// level collects once. Deep merges are cold, so this is simpler than a
+    /// second custom iterator and costs only a wide form that is merged.
+    fn into_entries(self) -> Vec<(Box<str>, ParamValue)> {
         match self {
-            ParamMap::Small(entries) => ParamIntoIter::Small(entries.into_iter()),
-            ParamMap::Large(entries) => ParamIntoIter::Large(entries.into_iter()),
+            ParamMap::Small(entries) => entries,
+            ParamMap::Large(entries) => entries.into_iter().collect(),
         }
     }
 }
@@ -309,8 +296,6 @@ impl Params {
     /// ```
     pub fn parse_query(query: &str) -> Params {
         let query = query.trim_start_matches('?');
-        // A small exact reservation covers the common flat form without
-        // over-reserving when many bracketed keys share a few parents.
         let capacity = if query.is_empty() {
             0
         } else {
@@ -1431,6 +1416,15 @@ mod tests {
         assert_eq!(params.str("field42"), Some("last"));
         assert_eq!(params.strings("field100"), vec!["one", "two"]);
         assert_eq!(params.len(), 101);
+
+        // A wide source also crosses the tree branch in `into_entries`.
+        let wide = (0..40)
+            .map(|index| format!("wide{index}=wide{index}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        params.deep_merge(Params::parse_query(&wide));
+        assert_eq!(params.str("wide39"), Some("wide39"));
+        assert_eq!(params.len(), 141);
     }
 
     #[test]

@@ -42,7 +42,7 @@ mod totp_service;
 
 pub use config::{AuthConfig, CookieConfig, TotpConfig};
 pub use error::AuthError;
-pub use http::{Body, Cookie, Params, Reply, RequestData, SameSite};
+pub use http::{Body, Cookie, Params, Reply, RequestData, SameSite, MAX_REQUEST_BODY};
 pub use mailer::{Email, Mailer, MailerError, MemoryMailer, NoopMailer};
 pub use memory::MemoryStore;
 pub use model::{AuthToken, AuthUser, Patch, PublicUser, TokenPurpose, Totp, UserPatch};

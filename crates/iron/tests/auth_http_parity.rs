@@ -629,6 +629,58 @@ async fn axum_and_iron_agree_on_the_html_preview_flow() {
 }
 
 #[tokio::test]
+async fn axum_and_iron_read_confirmation_unlock_and_magic_tokens_from_the_query() {
+    let (mut axum, mut iron) = clients().await;
+    for (path, page) in [
+        ("/auth/confirmation", "Resend confirmation"),
+        ("/auth/unlock", "Unlock your account"),
+        ("/auth/magic", "Sign in without a password"),
+    ] {
+        let left = axum
+            .send(Method::GET, path, &[("accept", "text/html")], "")
+            .await;
+        let right = iron
+            .send(Method::GET, path, &[("accept", "text/html")], "")
+            .await;
+        assert_eq!(left.status, StatusCode::OK, "{path} without a token");
+        assert_eq!(left.status, right.status, "{path} without a token");
+        assert!(
+            String::from_utf8_lossy(&left.body).contains(page),
+            "axum did not show `{page}` without a token"
+        );
+        assert!(
+            String::from_utf8_lossy(&right.body).contains(page),
+            "iron did not show `{page}` without a token"
+        );
+        assert_header_parity(&left, &right);
+
+        let uri = format!("{path}?token=abc123");
+        let left = axum
+            .send(Method::GET, &uri, &[("accept", "text/html")], "")
+            .await;
+        let right = iron
+            .send(Method::GET, &uri, &[("accept", "text/html")], "")
+            .await;
+        assert_eq!(
+            left.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "axum ignored the query token on {path}"
+        );
+        assert_eq!(left.status, right.status, "{path} token response");
+        assert!(
+            String::from_utf8_lossy(&left.body).contains("That link is invalid or has expired."),
+            "axum did not use the query token on {path}"
+        );
+        assert!(
+            String::from_utf8_lossy(&right.body).contains("That link is invalid or has expired."),
+            "iron did not use the query token on {path}"
+        );
+        assert_header_parity(&left, &right);
+        assert_security_headers(&left);
+    }
+}
+
+#[tokio::test]
 async fn axum_and_iron_agree_on_the_json_flow() {
     let (mut axum, mut iron) = clients().await;
     let left = axum

@@ -445,7 +445,8 @@ impl Auth {
 </code></pre>
 <p><code>Auth::handle</code> owns the route table, CSRF check, page rendering, JSON shaping
 and security headers. It does not read a socket, a cookie or a header. The
-adapter does that and passes a <code>RequestData</code>.</p>
+adapter reads the request and calls <code>RequestData::parse</code>, the one shared parser,
+before it passes the neutral value to <code>handle</code>.</p>
 <pre><code class="language-rust">pub struct RequestData {
     pub method: Method,          // Get, Head, Post, ...
     pub path: String,            // relative to path_prefix, e.g. &quot;/login&quot;
@@ -455,6 +456,18 @@ adapter does that and passes a <code>RequestData</code>.</p>
     pub client_ip: Option&lt;String&gt;,
     pub remember_token: Option&lt;String&gt;,
 }
+
+// One shared parser for every adapter.
+impl RequestData {
+    pub fn parse(
+        parts: &amp;http::request::Parts,
+        body: &amp;[u8],
+        path_prefix: &amp;str,
+        remember_cookie: &amp;str,
+    ) -&gt; Result&lt;Self, http::StatusCode&gt;;
+}
+
+pub const MAX_REQUEST_BODY: usize = 64 * 1024;
 
 pub struct Reply {
     pub status: StatusCode,
@@ -558,8 +571,9 @@ sent the request. Below the configured prefix it serves <code>/</code>, <code>/l
 <code>/magic</code>, <code>/totp</code>, <code>/totp/recovery</code>, <code>/oauth/google/start</code> and
 <code>/oauth/google/callback</code>.</p>
 <h2 id="iron-auth-axum"><code>iron-auth-axum</code></h2>
-<p>The preview adapter is thin. It turns an <code>axum::Request</code> into <code>RequestData</code>,
-loads the <code>tower-sessions</code> session, calls <code>Auth::handle</code>, and writes the <code>Reply</code>.</p>
+<p>The preview adapter is thin. It reads the <code>axum::Request</code>, calls
+<code>RequestData::parse</code>, loads the <code>tower-sessions</code> session, calls <code>Auth::handle</code>,
+and writes the <code>Reply</code>.</p>
 <pre><code class="language-rust">pub fn router(auth: Auth) -&gt; axum::Router;
 
 pub async fn current_user(
@@ -812,15 +826,15 @@ boilerplate, not policy.</p>
 <p><code>Auth::router()</code> keeps its return type. The handler:</p>
 <ol>
 <li>loads iron&#39;s <code>Session</code> from <code>SessionStore</code> using the request cookie;</li>
-<li>parses the query string, the form or JSON body and the CSRF field or header;</li>
-<li>reads the remember cookie and the client address;</li>
+<li>calls <code>RequestData::parse</code> for the query, form or JSON body, CSRF value,
+remember cookie, client address and path prefix;</li>
 <li>calls <code>core.handle</code>;</li>
 <li>commits the session to the response;</li>
 <li>writes the <code>Reply</code> headers, cookies and body.</li>
 </ol>
 <p>The core <code>handle</code> loads the current user, resumes a remember cookie, clears a
 stale session, and clears an invalid remember cookie. The adapter only loads the
-session and parses the request; it does not decide who is signed in.</p>
+session and calls the shared parser; it does not decide who is signed in.</p>
 <p>That glue is small. The route table and pages are in the core. The old
 duplicated router and service are deleted. The free function
 <code>iron::auth::router(&amp;auth)</code> stays as a thin alias for <code>Auth::router()</code>.</p>

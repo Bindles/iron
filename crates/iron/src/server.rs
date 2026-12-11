@@ -123,9 +123,8 @@ pub async fn to_request_with_limit(
 /// path; only the second parse of `parts.method` and the second
 /// `normalize_path` scan are skipped.
 ///
-/// The route's captured path parameters are attached by the caller after it
-/// has used the map for constraints and parameter precedence. Until then the
-/// request carries none, which no code observes before dispatch.
+/// The route's captured path parameters are attached by the caller after the
+/// constraint check. Until then the request carries none.
 pub(crate) async fn to_request_with_limit_preparsed(
     request: AxumRequest,
     limit: usize,
@@ -230,15 +229,14 @@ pub(crate) fn path_params_into_vec(
     params
 }
 
-/// Convert an axum request without reading its body, for a streaming route.
+/// Convert an axum request without reading its body, for a streaming route
+/// whose method and normalized path the dispatcher already read.
 ///
 /// The returned [`RequestBodyStream`] enforces `limit` as the action reads.
 /// The request's `body` is empty, so `Params` sees only the query and path;
 /// the action reads the body from the context. An in-process test body becomes
-/// a one-chunk stream here too.
-/// The streaming conversion for a route whose method and normalized path the
-/// dispatcher already read. Path parameters are attached after dispatch, just
-/// as in the buffered variant.
+/// a one-chunk stream here too. Path parameters are attached after the
+/// constraint check, just as in the buffered variant.
 pub(crate) fn to_request_streaming_preparsed(
     request: AxumRequest,
     limit: usize,
