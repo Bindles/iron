@@ -1,21 +1,16 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
-	"sync"
 	"time"
 )
 
-type sessionEntry struct {
-	data     map[string]string
-	csrf     string
-	lastSeen time.Time
-}
-
 // Session is one request's view of server-side state. A browser only carries
-// the opaque id; values and the CSRF token stay in SessionStore.
+// the opaque id; values and the CSRF token stay in the session backend.
 type Session struct {
 	store       *SessionStore
 	ID          string
@@ -24,6 +19,17 @@ type Session struct {
 	previousIDs []string
 	data        map[string]string
 	csrf        string
+	err         error
+}
+
+// Err reports a backend failure while loading or committing the session.
+// Application handlers that call Sessions().Load or Commit should check it
+// before they trust the session. The auth handler turns it into a 503.
+func (s *Session) Err() error {
+	if s == nil {
+		return nil
+	}
+	return s.err
 }
 
 // Get returns a session value, or "" when the key is absent.
@@ -72,29 +78,39 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// SessionStore keeps sessions in memory. The same store is shared by auth and
-// application handlers; a SQL/Redis adapter can implement the same small
-// surface if an application needs multi-process sessions.
+// SessionStore owns the cookie policy and the request session lifecycle. The
+// records live in a SessionBackend, so the same cookie contract works with the
+// in-memory default or a shared PostgreSQL backend.
 type SessionStore struct {
 	CookieName string
 	MaxAge     time.Duration
 	Secure     bool
 	SameSite   http.SameSite
 
-	mu      sync.Mutex
-	entries map[string]*sessionEntry
+	backend SessionBackend
 }
 
-// NewSessionStore returns an empty in-memory session store. A zero maxAge
-// makes the browser cookie a session cookie and disables expiry of the
-// server-side entry. Auth state still times out after Config.Timeout; values
-// an application stores in a zero-age session live until the process exits.
+// NewSessionStore returns a store backed by memory. A zero maxAge makes the
+// browser cookie a session cookie and disables expiry of the server-side
+// record. Auth state still times out after Config.Timeout; values an
+// application stores in a zero-age session live until the backend removes
+// them.
 func NewSessionStore(cookieName string, maxAge time.Duration) *SessionStore {
+	return NewSessionStoreWithBackend(cookieName, maxAge, NewMemorySessionBackend())
+}
+
+// NewSessionStoreWithBackend returns a store with the supplied persistence
+// backend. A nil backend uses the in-memory default. The backend is the seam
+// for a shared session table, Redis or another multi-process store.
+func NewSessionStoreWithBackend(cookieName string, maxAge time.Duration, backend SessionBackend) *SessionStore {
+	if backend == nil {
+		backend = NewMemorySessionBackend()
+	}
 	return &SessionStore{
 		CookieName: cookieName,
 		MaxAge:     maxAge,
 		SameSite:   http.SameSiteLaxMode,
-		entries:    map[string]*sessionEntry{},
+		backend:    backend,
 	}
 }
 
@@ -110,38 +126,30 @@ func validID(id string) bool {
 	return true
 }
 
-// Load returns the cookie session, or a fresh empty one.
+// Load returns the cookie session, or a fresh empty one. A backend failure is
+// recorded on the returned session; call Err and do not trust the session.
 func (s *SessionStore) Load(r *http.Request) *Session {
 	now := time.Now()
 	var id string
 	if c, err := r.Cookie(s.CookieName); err == nil && validID(c.Value) {
 		id = c.Value
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if id != "" {
-		if entry, ok := s.entries[id]; ok {
-			if s.MaxAge <= 0 || now.Sub(entry.lastSeen) <= s.MaxAge {
-				entry.lastSeen = now
-				return &Session{
-					store: s, ID: id, data: cloneData(entry.data), csrf: entry.csrf,
-				}
+		record, err := s.backend.Load(r.Context(), id, now)
+		if err == nil && record != nil {
+			return &Session{
+				store: s, ID: id, data: cloneData(record.Data), csrf: record.CSRF,
 			}
-			delete(s.entries, id)
 		}
-	}
-	if len(s.entries) > 10_000 {
-		for key, entry := range s.entries {
-			if s.MaxAge > 0 && now.Sub(entry.lastSeen) > s.MaxAge {
-				delete(s.entries, key)
+		if err != nil && !errors.Is(err, ErrSessionNotFound) {
+			return &Session{
+				store: s, ID: newID(), created: true,
+				data: map[string]string{}, csrf: newID(), err: err,
 			}
 		}
 	}
-	id = newID()
-	csrf := newID()
-	s.entries[id] = &sessionEntry{data: map[string]string{}, csrf: csrf, lastSeen: now}
 	return &Session{
-		store: s, ID: id, created: true, data: map[string]string{}, csrf: csrf,
+		store: s, ID: newID(), created: true, data: map[string]string{}, csrf: newID(),
 	}
 }
 
@@ -153,43 +161,89 @@ func cloneData(in map[string]string) map[string]string {
 	return out
 }
 
-// Lookup returns a session value without creating a cookie.
+// Lookup returns a session value without creating a cookie. It is intended for
+// diagnostics and tests; request handlers should use Load.
 func (s *SessionStore) Lookup(id, key string) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, ok := s.entries[id]
-	if !ok {
+	record, err := s.backend.Load(context.Background(), id, time.Now())
+	if err != nil || record == nil {
 		return "", false
 	}
-	v, ok := entry.data[key]
-	return v, ok
+	value, ok := record.Data[key]
+	return value, ok
 }
 
-// Commit persists the session and writes or clears its cookie.
-func (s *SessionStore) Commit(sess *Session, w http.ResponseWriter) {
-	if sess == nil || sess.store != s {
-		return
+// Commit persists the session and writes or clears its cookie. It uses a
+// background context for callers that have no request context; prefer
+// CommitContext when you have a deadline or cancellation signal. The returned
+// error is also available from Session.Err. A backend error never writes a new
+// session cookie, so the browser is not given an id that was not stored.
+func (s *SessionStore) Commit(sess *Session, w http.ResponseWriter) error {
+	return s.CommitContext(context.Background(), sess, w)
+}
+
+// CommitContext is Commit with a caller-supplied context for the backend write.
+// A canceled context fails the commit; no new session cookie is written.
+func (s *SessionStore) CommitContext(ctx context.Context, sess *Session, w http.ResponseWriter) error {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	s.mu.Lock()
-	for _, old := range sess.previousIDs {
-		delete(s.entries, old)
+	if sess == nil || sess.store != s {
+		return nil
+	}
+	if sess.err != nil {
+		return sess.err
+	}
+
+	now := time.Now()
+	var expires time.Time
+	if s.MaxAge > 0 {
+		expires = now.Add(s.MaxAge)
+	}
+
+	if sess.destroyed {
+		ids := append(append([]string{}, sess.previousIDs...), sess.ID)
+		for _, id := range ids {
+			if err := s.backend.Delete(ctx, id); err != nil {
+				sess.err = err
+				return err
+			}
+		}
+		sess.previousIDs = nil
+		http.SetCookie(w, s.cookie(""))
+		return nil
+	}
+
+	if sess.ID == "" {
+		err := errors.New("auth: session has no id")
+		sess.err = err
+		return err
+	}
+
+	record := SessionRecord{
+		Data: cloneData(sess.data), CSRF: sess.csrf, LastSeen: now, ExpiresAt: expires,
+	}
+	if err := s.backend.Save(ctx, sess.ID, record, sess.previousIDs); err != nil {
+		sess.err = err
+		return err
 	}
 	sess.previousIDs = nil
-	if sess.destroyed {
-		delete(s.entries, sess.ID)
-		s.mu.Unlock()
-		http.SetCookie(w, s.cookie(""))
-		return
-	}
-	s.entries[sess.ID] = &sessionEntry{
-		data: cloneData(sess.data), csrf: sess.csrf, lastSeen: time.Now(),
-	}
 	created := sess.created
 	sess.created = false
-	s.mu.Unlock()
 	if created {
 		http.SetCookie(w, s.cookie(sess.ID))
 	}
+	return nil
+}
+
+// PruneExpired asks a backend that supports pruning to remove expired records.
+// The memory backend and the PostgreSQL example implement it. Other backends
+// may return nil; run their own cleanup job instead.
+func (s *SessionStore) PruneExpired(ctx context.Context) error {
+	pruner, ok := s.backend.(SessionPruner)
+	if !ok {
+		return nil
+	}
+	return pruner.DeleteExpired(ctx, time.Now())
 }
 
 func (s *SessionStore) cookie(value string) *http.Cookie {
@@ -210,8 +264,6 @@ func (s *SessionStore) cookie(value string) *http.Cookie {
 }
 
 // Drop removes a session id, used by tests and by an explicit reset.
-func (s *SessionStore) Drop(id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.entries, id)
+func (s *SessionStore) Drop(id string) error {
+	return s.backend.Delete(context.Background(), id)
 }

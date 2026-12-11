@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -362,9 +366,9 @@ remembered browser from resuming. A password change increments it.</li>
 digests. Sign-out, password change and lockout revoke them.</li>
 <li>The remember cookie is separate from the session cookie, so a host can revoke
 it without destroying the current session.</li>
-<li>Client IPs come from <code>X-Forwarded-For</code> or <code>X-Real-IP</code> when the adapter sees
-them. Trust those headers only behind a proxy that overwrites them; a direct
-client can spoof the stored IP.</li>
+<li>Client IPs come from the socket peer. With <code>trust_proxy_headers</code> on, the
+adapter reads <code>X-Forwarded-For</code> or <code>X-Real-IP</code> instead. Enable it only behind
+a proxy that overwrites those headers; a direct client can spoof the IP.</li>
 <li>Responses set <code>Cache-Control: no-store</code>, <code>X-Content-Type-Options: nosniff</code>,
 <code>X-Frame-Options: DENY</code> and <code>Referrer-Policy: same-origin</code>.</li>
 </ul>

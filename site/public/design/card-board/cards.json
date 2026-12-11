@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "title": "Example",
+    "titleEm": "board",
+    "kicker": "Card Board",
+    "date": "2026",
+    "lede": "A small board that shows every field in the card schema. Replace this data with your own work."
+  },
+  "northstars": [
+    {
+      "stream": "hot",
+      "tag": "North star · Example",
+      "title": "One clear outcome.",
+      "body": "A short statement of what finished means. Keep it measurable and visible above the board.",
+      "chips": ["shipped means tested", "evidence on every card"]
+    }
+  ],
+  "lanes": [
+    { "key": "now", "label": "Now", "note": "Active, or the next slice to start." },
+    { "key": "next", "label": "Next", "note": "Scoped and accepted; starts after Now.", "empty": "Held for work that is scoped but not started." },
+    { "key": "later", "label": "Later", "note": "Horizon; needs a decision or a dependency." },
+    { "key": "shipped", "label": "Shipped", "note": "Implementation and tests pass." }
+  ],
+  "streams": [
+    { "key": "hot", "label": "Hot reload" },
+    { "key": "devise", "label": "Devise" }
+  ],
+  "cards": [
+    {
+      "id": "A1",
+      "stream": "hot",
+      "status": "now",
+      "effort": "M",
+      "title": "Define the card contract",
+      "desc": "Write down the fields, the lanes, and what a card must prove before it moves.",
+      "done": "A new card can be added without editing the renderer.",
+      "dep": "A0"
+    },
+    {
+      "id": "A2",
+      "stream": "devise",
+      "status": "next",
+      "effort": "S",
+      "title": "Add the evidence field",
+      "desc": "Evidence is optional, but a shipped card should prefer it.",
+      "done": "The card shows evidence as a separate mono line.",
+      "evidence": "Rendered in the demo."
+    },
+    {
+      "id": "A3",
+      "stream": "hot",
+      "status": "later",
+      "effort": "L",
+      "title": "Add another stream",
+      "desc": "Add a stream key and a stylesheet rule. The filter is derived from data.",
+      "done": "The new filter appears and filters correctly."
+    },
+    {
+      "id": "A4",
+      "stream": "devise",
+      "status": "shipped",
+      "effort": "M",
+      "title": "Ship the first board",
+      "desc": "Mount the system, fill the data, and check the responsive lanes.",
+      "done": "The board passes the visual and keyboard checks.",
+      "evidence": "This example."
+    }
+  ],
+  "footer": {
+    "note": "Status is a plan, not a promise. Shipped means the implementation and its tests pass.",
+    "legend": "A = example · S / M / L = effort",
+    "links": [
+      { "href": "./README.md", "label": "Read the guide" },
+      { "href": "./palette.html", "label": "See the palette" }
+    ]
+  }
+}

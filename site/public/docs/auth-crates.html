@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -275,6 +279,16 @@ pub trait AuthStore: Send + Sync {
     async fn count_tokens(&amp;self, user_id: i64, purpose: TokenPurpose)
         -&gt; Result&lt;u64, StoreError&gt;;
 
+    // API tokens
+    async fn insert_api_token(&amp;self, token: ApiToken)
+        -&gt; Result&lt;ApiToken, StoreError&gt;;
+    async fn find_api_token(&amp;self, digest: &amp;str)
+        -&gt; Result&lt;Option&lt;ApiToken&gt;, StoreError&gt;;
+    async fn touch_api_token(&amp;self, id: i64, used_at: &amp;str)
+        -&gt; Result&lt;(), StoreError&gt;;
+    async fn delete_api_token(&amp;self, user_id: i64, id: i64)
+        -&gt; Result&lt;bool, StoreError&gt;;
+
     // TOTP
     async fn find_totp(&amp;self, user_id: i64) -&gt; Result&lt;Option&lt;Totp&gt;, StoreError&gt;;
     async fn upsert_totp(&amp;self, totp: Totp) -&gt; Result&lt;(), StoreError&gt;;
@@ -301,7 +315,7 @@ together. A failed insert must not leave a signed-in session behind.</li>
 <li><code>change_email</code> updates the address and revokes reset, confirmation, unlock and
 magic-link tokens in one transaction; remember tokens stay.</li>
 <li><code>set_password</code> updates the hash and <code>session_version</code>, and deletes remember
-tokens, in one transaction.</li>
+and API tokens, in one transaction.</li>
 <li><code>lock_account</code> records the lock and revokes remember tokens together.</li>
 </ul>
 <p><code>claim_totp_step</code> is not in the first cut. It arrives with the TOTP follow-up
@@ -445,8 +459,10 @@ impl Auth {
 </code></pre>
 <p><code>Auth::handle</code> owns the route table, CSRF check, page rendering, JSON shaping
 and security headers. It does not read a socket, a cookie or a header. The
-adapter reads the request and calls <code>RequestData::parse</code>, the one shared parser,
-before it passes the neutral value to <code>handle</code>.</p>
+adapter reads the request and calls <code>RequestData::parse_with_client_ip</code>, the
+shared parser, before it passes the neutral value to <code>handle</code>. The adapter
+passes the socket peer, or a forwarded address only when the host trusts its
+proxy.</p>
 <pre><code class="language-rust">pub struct RequestData {
     pub method: Method,          // Get, Head, Post, ...
     pub path: String,            // relative to path_prefix, e.g. &quot;/login&quot;
@@ -547,11 +563,22 @@ impl Auth {
         &amp;self, user: Option&lt;&amp;PublicUser&gt;, session: &amp;mut dyn Session,
     ) -&gt; AuthResult&lt;()&gt;;
 
+    pub async fn issue_api_token(
+        &amp;self, user_id: i64, name: &amp;str, ttl: Duration,
+    ) -&gt; AuthResult&lt;IssuedApiToken&gt;;
+    pub async fn revoke_api_token(&amp;self, user_id: i64, token_id: i64)
+        -&gt; AuthResult&lt;bool&gt;;
+    pub async fn authenticate_api_token(&amp;self, raw: &amp;str)
+        -&gt; AuthResult&lt;Option&lt;PublicUser&gt;&gt;;
+
     pub fn config(&amp;self) -&gt; &amp;AuthConfig;
     pub fn cookies(&amp;self) -&gt; &amp;CookieConfig;
     pub fn remember_cookie_name(&amp;self) -&gt; String;
 }
 </code></pre>
+<p><code>RequestGuard::user(&amp;auth, &amp;headers)</code> reads <code>Authorization: Bearer …</code> and
+returns the same <code>PublicUser</code> or <code>None</code>. <code>IssuedApiToken.raw</code> is the only copy of
+the bearer value; the row stores its SHA-256 digest.</p>
 <p><code>AuthError</code> uses <code>http::StatusCode</code>, keeps a client-safe message and field
 errors, and exposes <code>internal_detail()</code> for logs only. <code>SignIn</code> carries the
 public user, the raw remember token and a <code>totp_required</code> flag. A pending TOTP
@@ -615,9 +642,9 @@ flags and the expiry.</li>
 <li>A missing session layer is an extractor rejection; it is never a silent
 anonymous session.</li>
 <li>The body cap is 64 KiB. A larger body is <code>413</code>.</li>
-<li>The adapter reads <code>X-Forwarded-For</code> or <code>X-Real-IP</code> when present, for the
-sign-in IP record. Trust those headers only behind a proxy that overwrites
-them; a direct client can spoof them.</li>
+<li>The adapter reads <code>X-Forwarded-For</code> or <code>X-Real-IP</code> only when
+<code>trust_proxy_headers</code> is on, for the sign-in IP record. Enable it only behind
+a proxy that overwrites those headers; a direct client can spoof them.</li>
 <li>The preview uses <code>MemoryStore</code> for users and <code>tower_sessions::MemoryStore</code> for
 sessions. Neither survives a restart.</li>
 </ul>
@@ -710,6 +737,10 @@ optional.</p>
 <td>JSON-safe user</td>
 </tr>
 <tr>
+<td><code>ApiToken</code>, <code>IssuedApiToken</code>, <code>RequestGuard</code>, <code>bearer_token</code></td>
+<td>Hashed API tokens and the bearer guard</td>
+</tr>
+<tr>
 <td><code>Mailer</code>, <code>Email</code>, <code>MemoryMailer</code></td>
 <td>Mail interface</td>
 </tr>
@@ -778,6 +809,10 @@ optional.</p>
 <td><code>change_email</code>, <code>change_password</code>, <code>disconnect_google</code></td>
 </tr>
 <tr>
+<td>API tokens</td>
+<td><code>issue_api_token</code>, <code>revoke_api_token</code>, <code>authenticate_api_token</code></td>
+</tr>
+<tr>
 <td>Google</td>
 <td><code>google_authorize_url</code>, <code>google_sign_in</code>, <code>google_callback</code></td>
 </tr>
@@ -826,8 +861,8 @@ boilerplate, not policy.</p>
 <p><code>Auth::router()</code> keeps its return type. The handler:</p>
 <ol>
 <li>loads iron&#39;s <code>Session</code> from <code>SessionStore</code> using the request cookie;</li>
-<li>calls <code>RequestData::parse</code> for the query, form or JSON body, CSRF value,
-remember cookie, client address and path prefix;</li>
+<li>calls <code>RequestData::parse_with_client_ip</code> for the query, form or JSON body,
+CSRF value, remember cookie, trusted client address and path prefix;</li>
 <li>calls <code>core.handle</code>;</li>
 <li>commits the session to the response;</li>
 <li>writes the <code>Reply</code> headers, cookies and body.</li>
@@ -851,9 +886,9 @@ re-exported from the core and keeps its fields.</p>
 <code>Context::current_user()</code> keep their signatures. <code>install_auth</code> adds
 <code>auth.migrations()</code> and mounts <code>auth.router()</code>.</p>
 <p><code>Auth::migration()</code> and <code>Auth::migrations()</code> stay at their current shapes.
-<code>migration()</code> returns the first; <code>migrations()</code> returns the two below. The free
-functions <code>iron::auth::migration()</code> and <code>iron::auth::migrations()</code> stay too. The
-TOTP follow-up adds <code>all_migrations()</code>; it does not change <code>migrations()</code>.</p>
+<code>migration()</code> returns the first; <code>migrations()</code> returns all three below. The
+free functions <code>iron::auth::migration()</code> and <code>iron::auth::migrations()</code> stay
+too.</p>
 <h3 id="iron-migrations">Iron migrations</h3>
 <p>The iron layer converts the core schema into <code>orm::Migration</code> values:</p>
 <div class="table-wrap"><table>
@@ -871,10 +906,13 @@ TOTP follow-up adds <code>all_migrations()</code>; it does not change <code>migr
 <td><code>20261210000001 create_auth_totp</code></td>
 <td><code>auth_totp</code></td>
 </tr>
+<tr>
+<td><code>20261211000001 create_auth_api_tokens</code></td>
+<td><code>auth_api_tokens</code></td>
+</tr>
 </tbody></table></div>
-<p>The follow-up adds <code>20261212000001 add_totp_last_used_step</code>.</p>
 <p><code>Application::migrate()</code> runs them. The app still runs the migrations; install
-does not. After the follow-up, <code>install_auth</code> registers <code>all_migrations()</code>.</p>
+does not. <code>install_auth</code> registers all three.</p>
 <h2 id="migration-ownership">Migration ownership</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -892,7 +930,7 @@ does not. After the follow-up, <code>install_auth</code> registers <code>all_mig
 <td>Nobody</td>
 </tr>
 <tr>
-<td><code>users</code>, <code>auth_tokens</code>, <code>auth_totp</code></td>
+<td><code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code></td>
 <td><code>iron</code> auth module</td>
 <td><code>orm::Migration</code></td>
 <td><code>Application::migrate()</code></td>
@@ -928,7 +966,7 @@ pub struct Index {
     pub columns: &amp;&#39;static [&amp;&#39;static str],
     pub unique: bool,
 }
-pub const SCHEMA: &amp;[Table] = &amp;[ /* users, auth_tokens, auth_totp */ ];
+pub const SCHEMA: &amp;[Table] = &amp;[ /* users, auth_tokens, auth_api_tokens, auth_totp */ ];
 </code></pre>
 <p>The iron adapter turns <code>SCHEMA</code> into <code>Schema::create_table</code> calls. The SQLx
 crate either renders its SQL files from <code>SCHEMA</code> or keeps hand-written SQL and
@@ -940,8 +978,8 @@ nothing else.</li>
 <li><strong>The host runs the migration.</strong> <code>install_auth</code> registers migrations; it does
 not apply them. <code>SqliteStore::new</code> does not migrate. A library that silently
 changes a database is not acceptable.</li>
-<li><strong><code>auth_tokens</code> and <code>auth_totp</code> are auth-owned.</strong> The app must not edit them.
-Every new column is additive and versioned.</li>
+<li><strong><code>auth_tokens</code>, <code>auth_api_tokens</code> and <code>auth_totp</code> are auth-owned.</strong> The app
+must not edit them. Every new column is additive and versioned.</li>
 <li><strong><code>users</code> is the auth user table.</strong> The app may add columns. The auth columns
 are required. An app with a different user table implements <code>AuthStore</code> for
 it; the built-in stores do not guess.</li>
@@ -980,6 +1018,11 @@ configurable.</li>
 <td>Unique <code>digest</code>; index <code>(user_id, purpose)</code></td>
 </tr>
 <tr>
+<td><code>auth_api_tokens</code></td>
+<td><code>id</code>, <code>user_id</code>, <code>name</code>, <code>digest</code>, <code>expires_at</code>, <code>last_used_at</code>, <code>created_at</code>, <code>updated_at</code></td>
+<td>Unique <code>digest</code>; index <code>(user_id)</code></td>
+</tr>
+<tr>
 <td><code>auth_totp</code></td>
 <td><code>id</code>, <code>user_id</code>, <code>secret</code>, <code>enabled_at</code>, <code>created_at</code>, <code>updated_at</code></td>
 <td>Unique <code>user_id</code></td>
@@ -1008,10 +1051,9 @@ invalid code, so the response does not reveal a replay.</p>
 <p>Every successful TOTP check claims the step: sign-in, enrollment, disabling the
 factor and regenerating recovery codes. A code just used for enrollment cannot
 immediately sign in.</p>
-<p>The follow-up adds a third iron migration and <code>0002_totp_step.sql</code> for SQLx.
-<code>install_auth</code> switches to <code>all_migrations()</code>, which returns all three. The 45
-tests run before and after. This is a security fix, not a new feature, and it
-does not block the refactor.</p>
+<p>The follow-up adds a later iron migration and <code>0002_totp_step.sql</code> for SQLx.
+<code>install_auth</code> would then register all four. The 45 tests run before and after.
+This is a security fix, not a new feature, and it does not block the refactor.</p>
 <h2 id="test-matrix">Test matrix</h2>
 <p>The 45 current auth tests stay as the behaviour gate. Their cases and
 assertions do not change. A few setup helpers may read through the store instead

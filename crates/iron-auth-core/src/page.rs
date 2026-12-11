@@ -1,7 +1,7 @@
 //! HTML pages the core returns through the neutral `Reply`.
 
 use crate::config::AuthConfig;
-use crate::model::PublicUser;
+use crate::model::{ApiToken, PublicUser};
 
 pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<&str>) -> String {
     let fields = [
@@ -284,11 +284,69 @@ pub(crate) fn account(
         config,
         "Your account",
         &format!(
-            "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}<h2>Email</h2>{email_form}<h2>Password</h2>{password_note}{password_form}<h2>Two-factor authentication</h2>{totp}<h2>Google</h2>{google}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
+            "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}<h2>Email</h2>{email_form}<h2>Password</h2>{password_note}{password_form}<h2>Two-factor authentication</h2>{totp}<h2>Google</h2>{google}<h2>API tokens</h2><p class=\"muted\">Create a bearer token for a CLI or another non-browser client. The raw value is shown once.</p><p class=\"links\">{}</p><h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
             escape_html(&user.email),
+            link(&config.path("/api-tokens"), "Manage API tokens"),
             escape_html(&config.path("/logout")),
             csrf_field(csrf),
             link(&config.after_sign_in_path, "Continue")
+        ),
+    )
+}
+
+pub(crate) fn api_tokens(
+    config: &AuthConfig,
+    csrf: &str,
+    tokens: &[ApiToken],
+    raw: Option<&str>,
+    error: Option<&str>,
+) -> String {
+    let error = error
+        .map(|error| {
+            format!(
+                r#"<p class="error" role="alert">{}</p>"#,
+                escape_html(error)
+            )
+        })
+        .unwrap_or_default();
+    let raw = raw
+        .map(|raw| {
+            format!(
+                r#"<h2>New token</h2><p class="muted">Copy it now. It is shown once and cannot be recovered.</p><p class="secret"><code>{}</code></p>"#,
+                escape_html(raw)
+            )
+        })
+        .unwrap_or_default();
+    let list = if tokens.is_empty() {
+        r#"<p class="muted">No API tokens yet.</p>"#.to_string()
+    } else {
+        let mut list = String::from(r#"<ul class="tokens">"#);
+        for token in tokens {
+            let id = token.id.unwrap_or_default();
+            let state = if token.expired() { "expired" } else { "active" };
+            let last_used = token.last_used_at.as_deref().unwrap_or("never");
+            list.push_str(&format!(
+                r#"<li><strong>{}</strong> <span class="muted">({state})</span><p class="muted">Created {} · Expires {} · Last used {}</p><form method="post" action="{}">{csrf}<button type="submit" class="secondary">Revoke</button></form></li>"#,
+                escape_html(&token.name),
+                escape_html(&token.created_at),
+                escape_html(&token.expires_at),
+                escape_html(last_used),
+                escape_html(&config.path(&format!("/api-tokens/{id}/revoke"))),
+                csrf = csrf_field(csrf),
+            ));
+        }
+        list.push_str("</ul>");
+        list
+    };
+    let fields = r#"<label>Name<input type="text" name="name" placeholder="CLI" autocomplete="off"></label><label>Expires in days<input type="number" name="expires_in_days" value="30" min="1" max="3650" required></label>"#;
+    page(
+        config,
+        "API tokens",
+        &format!(
+            r#"<h1>API tokens</h1><p class="muted">Create a bearer token for a CLI or another non-browser client. Only the token digest is stored.</p>{error}{raw}<h2>Create a token</h2><form method="post" action="{}">{}{fields}<button type="submit">Create token</button></form><h2>Your tokens</h2>{list}<p class="links">{}</p>"#,
+            escape_html(&config.path("/api-tokens")),
+            csrf_field(csrf),
+            link(&config.path("/account"), "Back to your account")
         ),
     )
 }
@@ -470,13 +528,16 @@ border-radius:18px;padding:32px;box-shadow:0 14px 40px rgb(0 0 0/.08)}\
 h1{margin:0 0 6px;font-size:1.65rem;letter-spacing:-.03em}h2{margin:26px 0 8px;\
 font-size:1.05rem;letter-spacing:-.01em}p{margin:0 0 18px}.muted{color:var(--muted)}\
 label{display:block;margin:14px 0;font-size:.9rem;font-weight:600}\
-input[type=email],input[type=password],input[type=text]{display:block;width:100%;\
+input[type=email],input[type=password],input[type=text],input[type=number]{display:block;width:100%;\
 margin-top:6px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;\
 background:var(--bg);color:var(--ink);font:inherit}\
 .secret code{display:block;word-break:break-all;padding:10px 12px;border:1px solid var(--line);\
 border-radius:10px;background:var(--bg);font-size:.9rem}\
 pre.codes{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);\
 font-size:.95rem;line-height:1.7;white-space:pre-wrap}\
+.tokens{list-style:none;margin:0;padding:0;display:grid;gap:10px}\
+.tokens li{border:1px solid var(--line);border-radius:10px;padding:12px}\
+.tokens p{margin:6px 0 8px;font-size:.85rem}\
 .check{display:flex;gap:8px;align-items:center;font-weight:400}\
 button{width:100%;margin-top:8px;padding:12px 14px;border:0;border-radius:10px;\
 background:var(--accent);color:var(--card);font:600 1rem/1 inherit;cursor:pointer}\

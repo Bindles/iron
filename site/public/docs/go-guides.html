@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Go auth guides — iron</title>
-  <meta name="description" content="Production guides for the Go port: a PostgreSQL store, transaction-safe token consumption, mail delivery, proxies, sessions, JSON clients, testing and the Devise mapping.">
+  <meta name="description" content="Production guides for the Go port: a PostgreSQL user store, transaction-safe token consumption, shared sessions, mail delivery, proxies, JSON clients, testing and the Devise mapping.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-guides">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Go auth guides — iron">
-  <meta property="og:description" content="Production guides for the Go port: a PostgreSQL store, transaction-safe token consumption, mail delivery, proxies, sessions, JSON clients, testing and the Devise mapping.">
+  <meta property="og:description" content="Production guides for the Go port: a PostgreSQL user store, transaction-safe token consumption, shared sessions, mail delivery, proxies, JSON clients, testing and the Devise mapping.">
   <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-guides">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -169,7 +173,8 @@ magic links use it.</li>
 <li><input disabled="" type="checkbox"> The database has the unique indexes below.</li>
 <li><input disabled="" type="checkbox"> A trusted proxy sets <code>X-Forwarded-For</code>; otherwise the socket address is
 the client address.</li>
-<li><input disabled="" type="checkbox"> One process, or sticky sessions. The included session store is in memory.</li>
+<li><input disabled="" type="checkbox"> More than one process has a shared <code>SessionBackend</code> (the PostgreSQL
+example) or sticky sessions. The default session store is in memory.</li>
 <li><input disabled="" type="checkbox"> The login, reset and magic-link routes have edge rate limits as well as
 the package&#39;s per-email throttle.</li>
 <li><input disabled="" type="checkbox"> Logs do not contain passwords, tokens, session ids or mail bodies.</li>
@@ -337,16 +342,39 @@ can send its own <code>X-Forwarded-For</code> can choose the IP recorded in
 <code>current_sign_in_ip</code>. If the application is directly exposed, strip both
 headers at the edge.</p>
 <h2 id="sessions-across-processes">Sessions across processes</h2>
-<p>The included <code>SessionStore</code> is an in-memory map protected by a mutex. Each
-process has its own sessions. For more than one process:</p>
-<ul>
-<li>use sticky sessions at the load balancer, or</li>
-<li>keep one process for auth and forward to it, or</li>
-<li>implement a shared session store.</li>
-</ul>
-<p>The package does not ship a shared session implementation. <code>Config.Sessions</code> is
-a concrete <code>*SessionStore</code>, not an interface, so a shared store is a source
-change, not a drop-in adapter. Plan for it before scaling out.</p>
+<p><code>SessionStore</code> owns the cookie policy and the request lifecycle. The records
+live in a <code>SessionBackend</code>. The default <code>MemorySessionBackend</code> is a mutex-guarded
+map; each process has its own sessions.</p>
+<p>For more than one process, pass a shared backend:</p>
+<pre><code class="language-go">sessions := auth.NewSessionStoreWithBackend(
+	&quot;_app_session&quot;,
+	30*time.Minute,
+	authpostgres.NewSessionBackend(db),
+)
+cfg.Sessions = sessions
+</code></pre>
+<p>The PostgreSQL example uses this table (<a href="/docs/go-postgres">full setup</a>):</p>
+<pre><code class="language-sql">create table auth_sessions (
+    id           text primary key,
+    csrf_token   text not null,
+    data         jsonb not null default &#39;{}&#39;::jsonb,
+    last_seen_at timestamptz not null,
+    expires_at   timestamptz
+);
+
+create index auth_sessions_expires_at on auth_sessions (expires_at);
+</code></pre>
+<p><code>Save</code> must retire the old ids and upsert the current record atomically. The
+PostgreSQL adapter does both in one transaction, so a crash cannot leave a
+pre-login cookie usable after rotation. <code>Load</code> returns
+<code>auth.ErrSessionNotFound</code> for an unknown or expired row. <code>SessionStore.Commit</code>
+returns an error on a backend failure and does not write a new cookie; the auth
+handler answers 503. Application handlers should make the same check.</p>
+<p>Run cleanup on a schedule with a bounded context:</p>
+<pre><code class="language-go">err := sessions.PruneExpired(ctx)
+</code></pre>
+<p>The memory backend and the PostgreSQL example implement <code>SessionPruner</code>. A
+custom backend can skip it and run its own cleanup job.</p>
 <p>Two requests that load the same session both write their own copy; the last
 commit wins. Keep session writes per request, or lock at the application level
 when two writes must be ordered.</p>
@@ -484,7 +512,7 @@ inbox.</li>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/go-tutorial"><span>Previous</span>Go tutorial</a>
-<a class="doc-pager-next" href="/docs/go-porting"><span>Next</span>Go creation →</a>
+<a class="doc-pager-next" href="/docs/go-postgres"><span>Next</span>Go sessions →</a>
         </nav>
       </article>
     </div>

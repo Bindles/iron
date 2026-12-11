@@ -51,6 +51,21 @@
 //! The host build needs this crate's default `host` feature. The worker needs
 //! `default-features = false`; it does not link `libloading`.
 //!
+//! # Live refresh
+//!
+//! A host that wants browser refresh and build feedback without the `hotreload`
+//! CLI can wrap its router with [`LiveReload::wrap`], call `begin`, `success`
+//! and `failure` around a rebuild, and call [`LiveReload::bump`] after a
+//! template refresh or [`LiveReload::styles`] after a stylesheet change. The
+//! client opens a server-sent event stream, and the helper applies the same
+//! conservative HTML guards as the CLI: HEAD, compressed, empty,
+//! unknown-length and oversized responses are left alone. A page with a
+//! Content-Security-Policy is refreshed too: a policy that already allows the
+//! client and both host connections is unchanged, and otherwise the layer adds
+//! one SHA-256 hash for exactly the client and narrow `connect-src` paths for
+//! the push stream and its fallback poll, never `'unsafe-inline'` or a wildcard.
+//! A host with its own middleware can call [`inject`] directly.
+//!
 //! # State
 //!
 //! A worker owns its state. A new generation constructs it again. If a
@@ -67,7 +82,11 @@ pub use hotreload;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
+mod live;
+#[cfg(feature = "host")]
 pub use host::{HotReload, HotReloadService};
+#[cfg(feature = "host")]
+pub use live::{inject, LiveReload};
 
 /// Export an Axum router from a worker `cdylib`.
 ///

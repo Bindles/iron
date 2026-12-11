@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Card Board — Layout and Color Reference</title>
+  <meta name="description" content="The exact palette, type, spacing, card states, and filter states of the Card Board system.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="stylesheet" href="./card-board.css">
+  <style>
+    html, body { margin: 0; }
+    .palette-section { padding: 34px 0; border-top: 1px solid var(--cb-line-soft); }
+    .palette-section h2 {
+      margin: 0 0 6px;
+      font: 560 clamp(24px, 3vw, 30px)/1.2 var(--cb-serif);
+      letter-spacing: -0.025em;
+    }
+    .palette-sub { margin: 0 0 22px; color: var(--cb-muted); font-size: 14px; }
+    .palette-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+      gap: 10px;
+    }
+    .swatch {
+      overflow: hidden;
+      border: 1px solid var(--cb-line);
+      border-radius: var(--cb-radius-sm);
+      background: var(--cb-panel);
+    }
+    .swatch-color { height: 76px; background: var(--swatch); }
+    .swatch-meta { padding: 9px 10px 10px; }
+    .swatch-name { display: block; color: var(--cb-text); font: 400 10.5px/1.5 var(--cb-mono); }
+    .swatch-value { display: block; color: var(--cb-muted-2); font: 400 10px/1.5 var(--cb-mono); }
+    .swatch-use { display: block; margin-top: 4px; color: var(--cb-muted); font-size: 11.5px; line-height: 1.4; }
+    .type-sample {
+      display: grid;
+      gap: 18px;
+      padding: 24px;
+      border: 1px solid var(--cb-line);
+      border-radius: var(--cb-radius-sm);
+      background: var(--cb-panel);
+    }
+    .type-display { margin: 0; font: 560 clamp(40px, 7vw, 70px)/0.98 var(--cb-serif); letter-spacing: -0.035em; }
+    .type-display em { color: var(--cb-accent); font-size: 0.72em; }
+    .type-serif { margin: 0; font: 560 26px/1.25 var(--cb-serif); letter-spacing: -0.02em; }
+    .type-sans { margin: 0; max-width: 66ch; color: var(--cb-muted); font: 400 16px/1.55 var(--cb-sans); }
+    .type-mono { margin: 0; color: var(--cb-accent); font: 400 11.5px/1.6 var(--cb-mono); letter-spacing: 0.14em; text-transform: uppercase; }
+    .type-note { color: var(--cb-muted-2); font: 400 10.5px/1.5 var(--cb-mono); }
+    .space-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .space-bar { height: 12px; width: var(--space); min-width: 2px; border-radius: 2px; background: var(--cb-accent); }
+    .space-label { color: var(--cb-muted); font: 400 10.5px/1.5 var(--cb-mono); }
+    .state-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+    .state-grid .cb-lane-body { min-height: 176px; }
+    .filters-demo { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 18px; }
+    .code-block {
+      overflow-x: auto;
+      margin: 18px 0 0;
+      padding: 16px 18px;
+      border: 1px solid var(--cb-line);
+      border-radius: var(--cb-radius-sm);
+      background: var(--cb-panel);
+      color: var(--cb-muted);
+      font: 400 12px/1.65 var(--cb-mono);
+      white-space: pre;
+    }
+    .palette-footer { padding: 28px 0 54px; border-top: 1px solid var(--cb-line-soft); color: var(--cb-muted-2); font-size: 12.5px; }
+    .palette-footer a { color: var(--cb-muted); }
+    @media (max-width: 900px) { .state-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .state-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="cb-page">
+  <a class="cb-skip" href="#main">Skip to content</a>
+
+  <!-- Demo-only chrome. The board components start below. -->
+  <header class="cb-topbar">
+    <a class="cb-brand" href="./index.html">
+      <span class="cb-brand-mark" aria-hidden="true"></span>
+      card-board
+    </a>
+    <nav class="cb-nav" aria-label="Design system">
+      <a href="./index.html">Demo</a>
+      <a href="./tokens.json">Tokens</a>
+      <a href="./README.md">README</a>
+    </nav>
+  </header>
+
+  <main class="cb-shell" id="main">
+    <section class="cb-hero">
+      <p class="cb-kicker">Layout + color reference <span class="cb-sep">·</span> <span class="cb-date">v1.0</span></p>
+      <h1 class="cb-title">Card Board <em>tokens</em></h1>
+      <p class="cb-lede">The visual contract: one warm accent for the active path, green for Devise and what is finished, and quiet grey for the horizon. Keep the meanings, not just the hex values.</p>
+    </section>
+
+    <section class="palette-section" aria-labelledby="colors">
+      <h2 id="colors">Color</h2>
+      <p class="palette-sub">The page is a stack of near-black surfaces. Borders do most of the separation; shadows are not part of the language.</p>
+      <div class="palette-grid">
+        <article class="swatch" style="--swatch: var(--cb-bg)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-bg</span><span class="swatch-value">#0a0b0d</span><span class="swatch-use">Page canvas</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-bg-2)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-bg-2</span><span class="swatch-value">#0f1115</span><span class="swatch-use">Raised canvas</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-panel)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-panel</span><span class="swatch-value">#12141a</span><span class="swatch-use">Cards and filters</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-panel-2)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-panel-2</span><span class="swatch-value">#161922</span><span class="swatch-use">North-star top</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-line)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-line</span><span class="swatch-value">#242832</span><span class="swatch-use">Primary border</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-line-soft)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-line-soft</span><span class="swatch-value">#1b1e26</span><span class="swatch-use">Lane and toolbar rule</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-text)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-text</span><span class="swatch-value">#eeeae2</span><span class="swatch-use">Warm off-white</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-muted)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-muted</span><span class="swatch-value">#9aa0ab</span><span class="swatch-use">Body and labels</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-accent)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-accent</span><span class="swatch-value">#e8623a</span><span class="swatch-use">Now, kicker, focus</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-accent-2)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-accent-2</span><span class="swatch-value">#f0a15f</span><span class="swatch-use">Warm secondary</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-ok)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-ok</span><span class="swatch-value">#8fc9a8</span><span class="swatch-use">Devise, shipped, evidence</span></div></article>
+        <article class="swatch" style="--swatch: var(--cb-later)"><div class="swatch-color"></div><div class="swatch-meta"><span class="swatch-name">--cb-later</span><span class="swatch-value">#6d7480</span><span class="swatch-use">Later lane dot</span></div></article>
+      </div>
+    </section>
+
+    <section class="palette-section" aria-labelledby="type">
+      <h2 id="type">Type</h2>
+      <p class="palette-sub">Three families: an old-style serif for voice, a neutral sans for reading, and a mono for system labels.</p>
+      <div class="type-sample">
+        <p class="type-display">Roadmap <em>to 1.0</em></p>
+        <p class="type-serif">A serif headline carries the editorial tone.</p>
+        <p class="type-sans">Body copy stays quiet and readable. The sans stack falls back to Segoe UI on Windows and system-ui elsewhere. Line height is 1.55 for prose and 1.45 for card copy.</p>
+        <p class="type-mono">DELIVERY ROADMAP · 11 DECEMBER 2026</p>
+        <p class="type-note">Serif: Iowan Old Style / Palatino / Georgia · Sans: Inter / Segoe UI / system-ui · Mono: JetBrains Mono / Consolas</p>
+      </div>
+    </section>
+
+    <section class="palette-section" aria-labelledby="shape">
+      <h2 id="shape">Space and shape</h2>
+      <p class="palette-sub">A 3 / 6 / 7 / 99 px radius scale. Lanes use a 13 px gap; cards use 9 px. Nothing floats on a shadow.</p>
+      <div class="space-row"><span class="space-bar" style="--space: 4px"></span><span class="space-label">4px · micro</span></div>
+      <div class="space-row"><span class="space-bar" style="--space: 9px"></span><span class="space-label">9px · card gap</span></div>
+      <div class="space-row"><span class="space-bar" style="--space: 13px"></span><span class="space-label">13px · lane gap</span></div>
+      <div class="space-row"><span class="space-bar" style="--space: 22px"></span><span class="space-label">22px · north-star padding</span></div>
+      <div class="space-row"><span class="space-bar" style="--space: 44px"></span><span class="space-label">44px · section rhythm</span></div>
+    </section>
+
+    <section class="palette-section" aria-labelledby="states">
+      <h2 id="states">Lane and card states</h2>
+      <p class="palette-sub">Status is carried by the lane, the dot, the border, and the label. Do not rely on color alone; the text says the state too. These four cards are illustrative; the live demo has the working filters.</p>
+      <div class="state-grid cb-lanes" style="padding: 0">
+        <section class="cb-lane" data-status="now">
+          <div class="cb-lane-head"><span class="cb-lane-dot"></span><div><h2 class="cb-lane-title">Now</h2><p class="cb-lane-note">Active work</p></div><span class="cb-lane-count">1</span></div>
+          <div class="cb-lane-body"><article class="cb-card"><div class="cb-card-top"><span class="cb-card-id">H8</span><span class="cb-stream" data-stream="hot">Hot reload</span><span class="cb-effort">L · effort</span></div><h3>A card in the active lane</h3><p class="cb-card-desc">Warm border, warm kicker, quiet surface.</p><p class="cb-done"><span class="cb-label">Finished when</span>A test proves the behavior.</p></article></div>
+        </section>
+        <section class="cb-lane" data-status="next">
+          <div class="cb-lane-head"><span class="cb-lane-dot"></span><div><h2 class="cb-lane-title">Next</h2><p class="cb-lane-note">Scoped, waiting</p></div><span class="cb-lane-count">1</span></div>
+          <div class="cb-lane-body"><article class="cb-card"><div class="cb-card-top"><span class="cb-card-id">D13</span><span class="cb-stream" data-stream="devise">Devise</span><span class="cb-effort">S · effort</span></div><h3>A card in the next lane</h3><p class="cb-card-desc">The lane dot uses the warm secondary.</p><p class="cb-done"><span class="cb-label">Finished when</span>The slice is accepted.</p></article></div>
+        </section>
+        <section class="cb-lane" data-status="later">
+          <div class="cb-lane-head"><span class="cb-lane-dot"></span><div><h2 class="cb-lane-title">Later</h2><p class="cb-lane-note">Horizon</p></div><span class="cb-lane-count">1</span></div>
+          <div class="cb-lane-body"><article class="cb-card"><div class="cb-card-top"><span class="cb-card-id">H14</span><span class="cb-stream" data-stream="hot">Hot reload</span><span class="cb-effort">M · effort</span></div><h3>A card on the horizon</h3><p class="cb-card-desc">Quiet grey; no accent border.</p><p class="cb-done"><span class="cb-label">Finished when</span>There is a decision, not just an idea.</p></article></div>
+        </section>
+        <section class="cb-lane" data-status="shipped">
+          <div class="cb-lane-head"><span class="cb-lane-dot"></span><div><h2 class="cb-lane-title">Shipped</h2><p class="cb-lane-note">Tests pass</p></div><span class="cb-lane-count">1</span></div>
+          <div class="cb-lane-body"><article class="cb-card"><div class="cb-card-top"><span class="cb-card-id">D1</span><span class="cb-stream" data-stream="devise">Devise</span><span class="cb-effort">M · effort</span></div><h3>A finished card</h3><p class="cb-card-desc">Green border and a green label.</p><p class="cb-done"><span class="cb-label">Finished when</span>The evidence is visible.</p><p class="cb-evidence"><span>Evidence</span> Session and registration tests.</p></article></div>
+        </section>
+      </div>
+
+      <div class="filters-demo" role="group" aria-label="Static filter state examples">
+        <button class="cb-filter" type="button" aria-pressed="true" disabled>All <span class="cb-count">4</span></button>
+        <button class="cb-filter" type="button" aria-pressed="false" disabled>Hot reload <span class="cb-count">2</span></button>
+        <button class="cb-filter" type="button" aria-pressed="false" disabled>Devise <span class="cb-count">2</span></button>
+      </div>
+    </section>
+
+    <section class="palette-section" aria-labelledby="use">
+      <h2 id="use">Use it</h2>
+      <p class="palette-sub">Load the stylesheet, mark the page, and mount the renderer with JSON.</p>
+      <pre class="code-block">&lt;head&gt;
+  &lt;link rel="stylesheet" href="./card-board.css"&gt;
+&lt;/head&gt;
+&lt;body class="cb-page"&gt;
+  &lt;main id="app"&gt;&lt;/main&gt;
+  &lt;script type="module"&gt;
+    import { createCardBoard } from "./card-board.js";
+    const data = await fetch("./cards.json").then(r =&gt; r.json());
+    createCardBoard(document.getElementById("app"), data);
+  &lt;/script&gt;
+&lt;/body&gt;</pre>
+    </section>
+
+    <footer class="palette-footer">
+      <p>Source: <a href="../../tasks.html">the Roadmap to 1.0 board</a> · <a href="./index.html">live demo</a> · <a href="./tokens.json">tokens.json</a></p>
+    </footer>
+  </main>
+</body>
+</html>

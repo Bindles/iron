@@ -11,9 +11,31 @@
 //! * `src/**/*.rs` — a restart.
 //! * `Cargo.toml` — a restart, because a dependency or feature changed.
 //! * `config/**` — a restart, because settings are read at boot.
+//! * `.env` — a restart. Its values are loaded into the child's environment,
+//!   so a changed `IRON_DATABASE` reaches `Config::from_env` after the restart.
+//!   A variable already set in the parent environment wins over the file, as
+//!   it does with a conventional dotenv loader. Laravel Rust watches its
+//!   environment file for the same reason.
 //! * `views/**` — reported, but not a restart: `iron::view::ViewEngine`
-//!   re-reads a template when it changes. `public/` is not watched at all;
-//!   those files are served from disk on every request.
+//!   re-reads a template when it changes.
+//! * `public/**` — not a restart. A stylesheet change is sent as a style
+//!   refresh, so an open page swaps styles in place; any other file is served
+//!   from disk and a page reload shows it.
+//!
+//! ## Browser refresh
+//!
+//! `iron dev --refresh` starts the loopback proxy in [`refresh`]. It forwards
+//! each request to the child and adds the same live-refresh client as
+//! `hotreload-axum::LiveReload`: a template edit reloads the page, a stylesheet
+//! edit swaps styles in place, and a Rust edit reloads it after the new child
+//! is running. A failed build keeps the old page and shows the compiler error
+//! in the overlay instead.
+//!
+//! The app is started with `HOST=127.0.0.1` and a private `PORT`; the proxy
+//! listens on the app's normal public address. Only the proxy injects HTML.
+//! Without `--refresh`, `iron dev` starts no proxy and changes no response. The
+//! application itself never imports a live-reload hook, so production keeps
+//! the exact response path it had before.
 //!
 //! ## Process handling
 //!
@@ -32,9 +54,12 @@
 //! directory configured only in `.cargo/config.toml` is not read; generated
 //! applications do not use one.
 
+mod refresh;
+
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often the watched tree is re-read.
 const POLL: Duration = Duration::from_millis(250);
@@ -44,7 +69,7 @@ const POLL: Duration = Duration::from_millis(250);
 /// This function does not return a successful status: the watcher runs until
 /// the process is interrupted, or it returns an error it cannot recover from
 /// (no `Cargo.toml`, no `src/main.rs`, an application that cannot be spawned).
-pub fn run() -> Result<u8, String> {
+pub fn run(refresh: bool) -> Result<u8, String> {
     let root = Path::new(".");
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|error| {
         format!("could not read Cargo.toml ({error}); run `iron dev` inside an application")
@@ -55,8 +80,20 @@ pub fn run() -> Result<u8, String> {
     let package = package_name(&manifest)
         .ok_or_else(|| "Cargo.toml has no [package] name; cannot find the binary".to_string())?;
 
-    println!("iron dev — watching src/, views/, config/ and Cargo.toml");
-    println!("templates reload without a restart; Rust and Cargo.toml changes restart the app");
+    let proxy = if refresh {
+        let public = refresh::proxy_bind(root)?;
+        let proxy = refresh::start_proxy(&public)?;
+        println!(
+            "Browser auto-refresh: {} (templates reload; styles swap in place)",
+            proxy.url()
+        );
+        Some(proxy)
+    } else {
+        None
+    };
+
+    println!("iron dev — watching src/, views/, public/, config/, .env and Cargo.toml");
+    println!("templates reload without a restart; Rust, config, .env and Cargo.toml changes restart the app");
 
     let mut stamp = ChangeStamp::scan(root);
     println!("Watching {} Rust file(s)", stamp.rust.files());
@@ -66,13 +103,33 @@ pub fn run() -> Result<u8, String> {
     loop {
         if start {
             start = false;
+            if let Some(proxy) = &proxy {
+                proxy.status.begin();
+            }
+            let started = Instant::now();
             match build(root) {
-                Ok(()) => {
-                    let running = spawn(root, &package)?;
-                    println!("Running {}", running.0.id());
-                    child = Some(running);
+                Ok(()) => match spawn(root, &package, proxy.as_ref().map(|proxy| proxy.child_port))
+                {
+                    Ok(running) => {
+                        if let Some(proxy) = &proxy {
+                            proxy.status.success(started.elapsed());
+                        }
+                        println!("Running {}", running.0.id());
+                        child = Some(running);
+                    }
+                    Err(error) => {
+                        if let Some(proxy) = &proxy {
+                            proxy.status.failure(error.clone());
+                        }
+                        eprintln!("{error}");
+                    }
+                },
+                Err(error) => {
+                    if let Some(proxy) = &proxy {
+                        proxy.status.failure(error.clone());
+                    }
+                    eprintln!("{error}");
                 }
-                Err(error) => eprintln!("{error}"),
             }
         }
 
@@ -96,8 +153,20 @@ pub fn run() -> Result<u8, String> {
             start = true;
             continue;
         }
-        if views_changed(&stamp, &next) {
-            println!("View changed; the running app reloads templates.");
+        if views_changed(&stamp, &next) || assets_changed(&stamp, &next) {
+            if let Some(proxy) = &proxy {
+                proxy.status.bump();
+                println!("Template or public asset changed; the page reloads.");
+            } else {
+                println!("Template or public asset changed; reload the page to see it.");
+            }
+        } else if styles_changed(&stamp, &next) {
+            if let Some(proxy) = &proxy {
+                proxy.status.styles();
+                println!("Stylesheet changed; the page updates its styles without a reload.");
+            } else {
+                println!("Stylesheet changed; reload the page to see it.");
+            }
         }
         stamp = next;
     }
@@ -141,9 +210,10 @@ fn package_name(manifest: &str) -> Option<String> {
 /// Build the application, returning the compiler's failure as a message.
 fn build(root: &Path) -> Result<(), String> {
     println!("Building…");
-    let status = Command::new("cargo")
-        .arg("build")
-        .current_dir(root)
+    let mut command = Command::new("cargo");
+    command.arg("build").current_dir(root);
+    apply_environment(&mut command, root);
+    let status = command
         .status()
         .map_err(|error| format!("could not run cargo: {error}"))?;
     if status.success() {
@@ -156,7 +226,7 @@ fn build(root: &Path) -> Result<(), String> {
 }
 
 /// Start the built binary for `package`.
-fn spawn(root: &Path, package: &str) -> Result<Running, String> {
+fn spawn(root: &Path, package: &str, child_port: Option<u16>) -> Result<Running, String> {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("target"));
@@ -170,11 +240,107 @@ fn spawn(root: &Path, package: &str) -> Result<Running, String> {
             binary.display()
         ));
     }
-    let child = Command::new(&binary)
-        .current_dir(root)
+    let mut command = Command::new(&binary);
+    command.current_dir(root);
+    apply_environment(&mut command, root);
+    if let Some(port) = child_port {
+        // The proxy owns the public address. The child is reachable only on
+        // loopback, so a second request cannot reach the un-injected app.
+        command
+            .env("HOST", "127.0.0.1")
+            .env("PORT", port.to_string());
+    }
+    let child = command
         .spawn()
         .map_err(|error| format!("could not start {}: {error}", binary.display()))?;
     Ok(Running(child))
+}
+
+/// Put `.env` values into a command's environment.
+///
+/// Only variables that are not already in this process's environment are set,
+/// so an explicit `PORT=4000 iron dev` keeps its value. The parser is
+/// deliberately small: one `KEY=value` per line, optional `export`, comments,
+/// single or double quotes and the common backslash escapes. It does not
+/// interpolate `${OTHER}` or span multiple lines.
+fn apply_environment(command: &mut Command, root: &Path) {
+    let Ok(contents) = std::fs::read_to_string(root.join(".env")) else {
+        return;
+    };
+    for (key, value) in parse_env(&contents) {
+        if std::env::var_os(&key).is_none() {
+            command.env(key, value);
+        }
+    }
+}
+
+/// Parse a small dotenv file into `(key, value)` pairs.
+fn parse_env(contents: &str) -> Vec<(String, String)> {
+    let mut variables = Vec::new();
+    for raw in contents.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line
+            .strip_prefix("export ")
+            .map(str::trim_start)
+            .unwrap_or(line);
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if !valid_env_key(key) {
+            continue;
+        }
+        variables.push((key.to_string(), parse_env_value(value.trim())));
+    }
+    variables
+}
+
+fn valid_env_key(key: &str) -> bool {
+    let mut characters = key.chars();
+    match characters.next() {
+        Some(first) if first == '_' || first.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
+}
+
+fn parse_env_value(value: &str) -> String {
+    if let Some(rest) = value.strip_prefix('"') {
+        let mut value = String::new();
+        let mut characters = rest.chars();
+        while let Some(character) = characters.next() {
+            match character {
+                '"' => break,
+                '\\' => match characters.next() {
+                    Some('n') => value.push('\n'),
+                    Some('r') => value.push('\r'),
+                    Some('t') => value.push('\t'),
+                    Some(other) => {
+                        value.push('\\');
+                        value.push(other);
+                    }
+                    None => value.push('\\'),
+                },
+                other => value.push(other),
+            }
+        }
+        value
+    } else if let Some(rest) = value.strip_prefix('\'') {
+        rest.split_once('\'')
+            .map(|(value, _)| value.to_string())
+            .unwrap_or_else(|| rest.to_string())
+    } else {
+        let mut end = value.len();
+        for marker in [" #", "\t#"] {
+            if let Some(index) = value.find(marker) {
+                end = end.min(index);
+            }
+        }
+        value[..end].trim_end().to_string()
+    }
 }
 
 /// The application process, killed and reaped when it is dropped.
@@ -240,7 +406,10 @@ pub struct ChangeStamp {
     rust: Fingerprint,
     manifest: Fingerprint,
     config: Fingerprint,
+    env: Fingerprint,
     views: Fingerprint,
+    styles: Fingerprint,
+    assets: Fingerprint,
 }
 
 impl ChangeStamp {
@@ -249,13 +418,53 @@ impl ChangeStamp {
     /// A missing directory is an empty fingerprint, not an error: an
     /// application without `config/` or `views/` is still watchable.
     pub fn scan(root: &Path) -> ChangeStamp {
+        // Stylesheets get their own lane: the refresh client can replace them
+        // without a page reload. Everything else under public/ is served from
+        // disk, so a page reload shows it. This is the part of Laravel's
+        // frontend loop that iron can copy without a Vite dependency. One walk
+        // produces both fingerprints, so a large public/ tree is read once.
+        let (styles, assets) = fingerprint_public(&root.join("public"));
         ChangeStamp {
             rust: fingerprint_dir(&root.join("src"), Some("rs")),
             manifest: fingerprint_file(&root.join("Cargo.toml")),
             config: fingerprint_dir(&root.join("config"), None),
+            env: fingerprint_file(&root.join(".env")),
             views: fingerprint_dir(&root.join("views"), None),
+            styles,
+            assets,
         }
     }
+}
+
+/// Fingerprint `public/` in one walk, splitting stylesheets from other assets.
+fn fingerprint_public(root: &Path) -> (Fingerprint, Fingerprint) {
+    let mut styles = Fingerprint::empty();
+    let mut assets = Fingerprint::empty();
+    let mut pending = vec![root.to_path_buf()];
+    let mut buffer = Vec::new();
+    while let Some(directory) = pending.pop() {
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(_) => continue,
+            };
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file() {
+                if path.extension().and_then(|value| value.to_str()) == Some("css") {
+                    styles.mix(&path, &mut buffer);
+                } else {
+                    assets.mix(&path, &mut buffer);
+                }
+            }
+        }
+    }
+    (styles, assets)
 }
 
 /// Why the application must restart, or `None` when it can keep running.
@@ -269,6 +478,8 @@ pub fn restart_reason(old: &ChangeStamp, new: &ChangeStamp) -> Option<&'static s
         Some("Rust source changed")
     } else if old.config != new.config {
         Some("config changed")
+    } else if old.env != new.env {
+        Some(".env changed")
     } else {
         None
     }
@@ -284,9 +495,20 @@ pub fn views_changed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
     old.views != new.views
 }
 
+/// Whether a non-CSS public static file changed under `public/`.
+pub fn assets_changed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
+    old.assets != new.assets
+}
+
+/// Whether a stylesheet changed under `public/`.
+pub fn styles_changed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
+    old.styles != new.styles
+}
+
 fn fingerprint_dir(root: &Path, extension: Option<&str>) -> Fingerprint {
     let mut fingerprint = Fingerprint::empty();
     let mut pending = vec![root.to_path_buf()];
+    let mut buffer = Vec::new();
     while let Some(directory) = pending.pop() {
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -300,14 +522,11 @@ fn fingerprint_dir(root: &Path, extension: Option<&str>) -> Fingerprint {
             };
             if file_type.is_dir() {
                 pending.push(path);
-            } else if file_type.is_file()
-                && extension
-                    .map(|extension| {
-                        path.extension().and_then(|value| value.to_str()) == Some(extension)
-                    })
-                    .unwrap_or(true)
-            {
-                fingerprint.mix(&path);
+            } else if file_type.is_file() {
+                let file_extension = path.extension().and_then(|value| value.to_str());
+                if extension.is_none_or(|only| file_extension == Some(only)) {
+                    fingerprint.mix(&path, &mut buffer);
+                }
             }
         }
     }
@@ -317,28 +536,27 @@ fn fingerprint_dir(root: &Path, extension: Option<&str>) -> Fingerprint {
 fn fingerprint_file(path: &Path) -> Fingerprint {
     if path.is_file() {
         let mut fingerprint = Fingerprint::empty();
-        fingerprint.mix(path);
+        let mut buffer = Vec::new();
+        fingerprint.mix(path, &mut buffer);
         fingerprint
     } else {
         Fingerprint::empty()
     }
 }
 
+/// Mixing constant. Keep in sync with the block mix in `hotreload::watch`.
+const HASH_PRIME: u64 = 0x0000_0100_0000_01b3;
+
 impl Fingerprint {
-    fn mix(&mut self, path: &Path) {
-        // FNV-1a is fixed by its specification, so a fingerprint does not
-        // drift between compiler versions, and it is not a security token.
+    fn mix(&mut self, path: &Path, buffer: &mut Vec<u8>) {
+        // The mix is fixed in this source, so a fingerprint does not drift
+        // between compiler versions, and it is not a security token.
         let mut hash = self.hash;
-        let feed = |hash: &mut u64, bytes: &[u8]| {
-            for byte in bytes {
-                *hash ^= u64::from(*byte);
-                *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        };
         feed(&mut hash, path.to_string_lossy().as_bytes());
         feed(&mut hash, b"\0");
-        match std::fs::read(path) {
-            Ok(bytes) => feed(&mut hash, &bytes),
+        buffer.clear();
+        match std::fs::File::open(path).and_then(|mut file| file.read_to_end(buffer)) {
+            Ok(_) => feed(&mut hash, buffer),
             // An unreadable file still changes when it is replaced by a
             // readable one; mixing its name and a marker is enough.
             Err(_) => feed(&mut hash, b"<unreadable>"),
@@ -346,6 +564,49 @@ impl Fingerprint {
         self.hash = hash;
         self.files += 1;
     }
+}
+
+/// Mix bytes in 32-byte blocks made of four independent 8-byte lanes, the
+/// same mix as `hotreload::watch`.
+fn feed(hash: &mut u64, bytes: &[u8]) {
+    let (blocks, tail) = bytes.as_chunks::<32>();
+    let mut lanes = [
+        *hash,
+        hash.rotate_left(17) ^ 0x9e37_79b9_7f4a_7c15,
+        hash.rotate_left(33) ^ 0xbf58_476d_1ce4_e5b9,
+        hash.rotate_left(49) ^ 0x94d0_49bb_1331_11eb,
+    ];
+    for block in blocks {
+        let words = block.as_chunks::<8>().0;
+        for (lane, word) in lanes.iter_mut().zip(words) {
+            *lane = (lane.rotate_left(5) ^ u64::from_le_bytes(*word)).wrapping_mul(HASH_PRIME);
+        }
+    }
+    let mut value = lanes[0]
+        .rotate_left(1)
+        .wrapping_add(lanes[1].rotate_left(11))
+        .wrapping_add(lanes[2].rotate_left(21))
+        .wrapping_add(lanes[3].rotate_left(31));
+    mix8(&mut value, tail);
+    *hash = value;
+}
+
+/// Finish with the original 8-byte step so a tail or a short path stays cheap.
+fn mix8(hash: &mut u64, bytes: &[u8]) {
+    let mut value = *hash;
+    let (chunks, tail) = bytes.as_chunks::<8>();
+    for chunk in chunks {
+        let word = u64::from_le_bytes(*chunk);
+        value = (value.rotate_left(5) ^ word).wrapping_mul(HASH_PRIME);
+    }
+    if !tail.is_empty() {
+        let mut word = 0u64;
+        for (index, byte) in tail.iter().enumerate() {
+            word |= u64::from(*byte) << (index * 8);
+        }
+        value = (value.rotate_left(5) ^ word ^ (tail.len() as u64)).wrapping_mul(HASH_PRIME);
+    }
+    *hash = value;
 }
 
 #[cfg(test)]
@@ -356,13 +617,16 @@ mod tests {
 
     impl Temp {
         fn new(label: &str) -> Temp {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
             let root = std::env::temp_dir().join(format!(
-                "iron-cli-dev-{}-{label}-{:x}",
+                "iron-cli-dev-{}-{label}-{:x}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|duration| duration.as_nanos() as u64)
-                    .unwrap_or(0)
+                    .unwrap_or(0),
+                NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             std::fs::create_dir_all(&root).unwrap();
             Temp(root)
@@ -419,10 +683,11 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_or_config_edit_needs_a_restart() {
+    fn a_manifest_config_or_env_edit_needs_a_restart() {
         let temp = Temp::new("manifest");
         temp.write("Cargo.toml", "[package]\nname = \"blog\"\n");
         temp.write("src/main.rs", "fn main() {}");
+        temp.write(".env", "IRON_DATABASE=sqlite:one.db\n");
         let before = ChangeStamp::scan(&temp.0);
 
         temp.write("config/app.toml", "port = 3000\n");
@@ -433,14 +698,55 @@ mod tests {
             "a new config file is a change"
         );
 
+        temp.write(".env", "IRON_DATABASE=sqlite:two.db\n");
+        let environment = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            restart_reason(&config, &environment),
+            Some(".env changed"),
+            "a database URL change must restart the app"
+        );
+        assert!(!views_changed(&config, &environment));
+
         temp.write(
             "Cargo.toml",
             "[package]\nname = \"blog\"\nversion = \"0.2.0\"\n",
         );
         let manifest = ChangeStamp::scan(&temp.0);
         assert_eq!(
-            restart_reason(&config, &manifest),
+            restart_reason(&environment, &manifest),
             Some("Cargo.toml changed")
+        );
+
+        let dotenv = Temp::new("dotenv");
+        dotenv.write(
+            ".env",
+            "# a comment\nexport IRON_DEV_DOTENV_QUOTED=\"hello world\"\n\
+             IRON_DEV_DOTENV_SINGLE='literal $value'\n\
+             IRON_DEV_DOTENV_PLAIN=value # trailing comment\n\
+             not a pair\n",
+        );
+        let mut command = Command::new("noop");
+        apply_environment(&mut command, &dotenv.0);
+        let loaded: std::collections::HashMap<_, _> = command
+            .get_envs()
+            .map(|(key, value)| {
+                (
+                    key.to_string_lossy().into_owned(),
+                    value.map(|value| value.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            loaded.get("IRON_DEV_DOTENV_QUOTED").cloned().flatten(),
+            Some("hello world".to_string())
+        );
+        assert_eq!(
+            loaded.get("IRON_DEV_DOTENV_SINGLE").cloned().flatten(),
+            Some("literal $value".to_string())
+        );
+        assert_eq!(
+            loaded.get("IRON_DEV_DOTENV_PLAIN").cloned().flatten(),
+            Some("value".to_string())
         );
     }
 
@@ -461,8 +767,62 @@ mod tests {
         let stamp = ChangeStamp::scan(&temp.0);
         assert_eq!(stamp.rust.files(), 0);
         assert_eq!(stamp.config.files(), 0);
+        assert_eq!(stamp.env.files(), 0);
         assert_eq!(stamp.views.files(), 0);
+        assert_eq!(stamp.styles.files(), 0);
+        assert_eq!(stamp.assets.files(), 0);
         assert!(!restart_needed(&stamp, &stamp));
+    }
+
+    #[test]
+    fn a_public_asset_change_refreshes_without_a_restart() {
+        let temp = Temp::new("assets");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write("public/assets/app.js", "console.log('one');");
+        let before = ChangeStamp::scan(&temp.0);
+
+        temp.write("public/assets/app.js", "console.log('two');");
+        let after = ChangeStamp::scan(&temp.0);
+
+        assert!(!restart_needed(&before, &after));
+        assert!(!views_changed(&before, &after));
+        assert!(assets_changed(&before, &after));
+        assert!(!styles_changed(&before, &after));
+    }
+
+    #[test]
+    fn a_stylesheet_change_is_a_style_refresh() {
+        let temp = Temp::new("styles");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write("public/assets/app.css", "body { color: red; }");
+        let before = ChangeStamp::scan(&temp.0);
+
+        temp.write("public/assets/app.css", "body { color: blue; }");
+        let after = ChangeStamp::scan(&temp.0);
+
+        assert!(!restart_needed(&before, &after));
+        assert!(!views_changed(&before, &after));
+        assert!(!assets_changed(&before, &after));
+        assert!(styles_changed(&before, &after));
+    }
+
+    #[test]
+    fn a_css_and_script_change_reloads_the_page() {
+        let temp = Temp::new("styles-and-assets");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write("public/assets/app.css", "body { color: red; }");
+        temp.write("public/assets/app.js", "console.log('one');");
+        let before = ChangeStamp::scan(&temp.0);
+
+        temp.write("public/assets/app.css", "body { color: blue; }");
+        let style_only = ChangeStamp::scan(&temp.0);
+        assert!(styles_changed(&before, &style_only));
+        assert!(!assets_changed(&before, &style_only));
+
+        temp.write("public/assets/app.js", "console.log('two');");
+        let mixed = ChangeStamp::scan(&temp.0);
+        assert!(styles_changed(&before, &mixed));
+        assert!(assets_changed(&before, &mixed), "the caller must reload");
     }
 
     #[test]

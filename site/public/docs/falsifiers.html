@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -183,11 +187,16 @@ makes the substitution impossible without editing <code>resources</code>.</p>
 <p><strong>Falsifier.</strong> <code>save</code> invokes a validation.</p>
 <p><strong>Evidence.</strong> <code>Model::save</code> in <code>crates/iron/src/orm/model.rs</code> calls only
 <code>before_save</code>, the adapter write and the after hooks; validation is a separate
-<code>validate</code> call made by the controller. The blog&#39;s
+<code>validate</code> call made by the controller. The test
+<code>orm::tests::falsifiers::save_writes_a_row_that_validation_would_reject</code>
+installs a test-only <code>Validate</code> impl that records a call, saves a title that
+validation rejects, and asserts the recorder stays untouched; calling
+<code>validate()</code> directly then sets it. The blog&#39;s
 <code>invalid_posts_re_render_the_form_with_errors</code> shows the controller taking the
 validation branch before <code>save</code>.</p>
-<p><strong>Status.</strong> A source-level property, not a test assertion. There is no
-<code>save</code>-does-not-validate test; the falsifier is a grep of <code>save</code>.</p>
+<p><strong>Status.</strong> Directly tested at the ORM seam: the row is written, the recorder
+proves <code>save</code> did not call validation, and the same validation rejects when the
+controller calls it.</p>
 <h2 id="p3--a-query-executes-when-it-is-awaited">P3 — A query executes when it is awaited</h2>
 <p><strong>Promise.</strong> The builder is inert; <code>all</code>, <code>first</code> and <code>count</code> are the execution
 points, and dropping a builder runs nothing.</p>
@@ -197,9 +206,13 @@ points, and dropping a builder runs nothing.</p>
 there is no <code>Drop</code> impl. Tests <code>query::tests::first_last_and_exists</code> and
 <code>query::tests::count_and_all_returns_both</code> exercise the builder&#39;s execution
 points; <code>sqlite::tests::selects_with_filters_ordering_and_paging</code> runs the
-same kind of query on the SQLite adapter.</p>
-<p><strong>Status.</strong> The absence of execution on drop is a source-level property. No
-test observes the adapter while holding an unawaited builder.</p>
+same kind of query on the SQLite adapter. The test
+<code>orm::tests::falsifiers::a_query_executes_only_when_awaited</code> wraps a counting
+adapter, builds and drops builders with no select or count, then observes
+exactly one select after <code>all().await</code> and <code>first().await</code>, and one count
+after <code>count().await</code>.</p>
+<p><strong>Status.</strong> Directly tested: construction and drop leave both read counts
+unchanged, and only the awaited execution point reaches storage.</p>
 <h2 id="p4--an-actions-error-becomes-an-http-response-at-one-dispatch-edge">P4 — An action&#39;s error becomes an HTTP response at one dispatch edge</h2>
 <p><strong>Promise.</strong> An action, filter or CSRF error becomes an HTTP response through
 <code>rescue_from</code> or the framework error page at dispatch.</p>
@@ -231,14 +244,13 @@ disables one.</p>
 <code>secure_mode_marks_every_cookie</code>, <code>destroying_clears_the_cookie_and_the_entry</code>.</li>
 <li>Static traversal: <code>server::tests::static_files_are_served_and_traversal_is_refused</code>,
 <code>view::helpers::tests::include_tags_escape_paths_and_refuse_traversal</code>.</li>
-<li>SQL binding: the bind path is <code>crates/iron/src/orm/sqlite/sql.rs</code>; no
-dedicated injection test was found. The adapter contract test
-<code>both_adapters_agree_on_the_query_script</code> exercises values through the same
-builder but is not an injection test.</li>
+<li>SQL binding: <code>crates/iron/src/orm/sqlite/sql.rs</code> binds every value; the
+test <code>sql_values_are_bound_on_the_sqlite_route</code> posts a title that would drop
+the table through the blog&#39;s real SQLite route, reads the row back by exact
+title, and keeps all seeded rows.</li>
 </ul>
-<p><strong>Status.</strong> Directly tested except SQL binding, which is a source-level claim
-with no named injection test. That gap should be closed with a test that posts
-a quote-bearing value through a route and reads it back.</p>
+<p><strong>Status.</strong> Directly tested, including the route-level SQL-binding case that
+was previously a source-level claim.</p>
 <h2 id="p6--storage-is-behind-one-adapter-contract">P6 — Storage is behind one <code>Adapter</code> contract</h2>
 <p><strong>Promise.</strong> The framework does not branch on which adapter is loaded.</p>
 <p><strong>Falsifier.</strong> Framework code outside an adapter matches on a concrete
@@ -263,8 +275,12 @@ reading the source.</p>
 (<code>crates/iron/src/orm/</code>), the file adapter, SQLite strictness, <code>has_one</code>, the
 template subset, the layer-5 crates&#39; divergence sections; the README&#39;s &quot;Not
 implemented&quot;; <code>PORTING.md</code> for the remaining work.</p>
-<p><strong>Status.</strong> A documentation property with no mechanical test. The new
-layer-5 limits (single-host <code>FileBus</code>, no broker, no spooled uploads) are
+<p><strong>Status.</strong> The index in <a href="LIMITATIONS.md"><code>LIMITATIONS.md</code></a> lists each edge
+with the code path that causes it and the prose that names it. The test
+<code>every_limitation_points_at_living_prose</code> in
+<code>crates/iron/tests/limit_index.rs</code> fails when an indexed path or sentence is
+moved or deleted; the completeness of the prose is still a review property.
+The layer-5 limits (single-host <code>FileBus</code>, no broker, no spooled uploads) are
 recorded in the module docs and in <a href="/docs/audit"><code>AUDIT.md</code></a>.</p>
 <h2 id="p8--tests-and-the-prover-are-evidence-not-decoration">P8 — Tests and the prover are evidence, not decoration</h2>
 <p><strong>Promise.</strong> A test can fail, and the prover reports a skipped stage as
@@ -275,9 +291,13 @@ prover stage is reported as proved.</p>
 stages (<code>parse</code>, <code>build</code>, <code>lint</code>, <code>test</code>) and prints <code>proved</code> per stage, with
 the test count in the <code>test</code> line. <code>cargo run -p rust-anything -- prove .</code>
 is the gate command.</p>
-<p><strong>Status.</strong> The prover reports stage verdicts, not mutation coverage: a test
-that survives deletion of its behaviour would still be counted. No mutation
-harness exists. The claim is evidence-in-good-faith, not a proof.</p>
+<p><strong>Status.</strong> The test <code>every_test_named_in_the_falsifiers_still_exists</code> in
+<code>crates/iron/tests/falsifier_index.rs</code> extracts the test names cited in the
+Evidence paragraphs above and fails when one is renamed or deleted. That closes
+the dead-citation half. The prover still reports stage verdicts, not mutation
+coverage: a test that survives deletion of its behaviour would still be
+counted, and no mutation harness exists. The claim is evidence-in-good-faith,
+not a proof.</p>
 <h2 id="p9--transactions-are-snapshots-not-mvcc">P9 — Transactions are snapshots, not MVCC</h2>
 <p><strong>Promise.</strong> A transaction copies the database, restores it on error,
 serialises writers and nests as savepoints; it is not row-level isolation.</p>

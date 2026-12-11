@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Card Board System — Roadmap 1.0</title>
+  <meta name="description" content="A reusable dark editorial card-board system extracted from the Roadmap to 1.0 page.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="stylesheet" href="./card-board.css">
+  <style>
+    /* The demo only needs the page reset. The board owns the rest. */
+    html, body { margin: 0; }
+  </style>
+</head>
+<body class="cb-page">
+  <a class="cb-skip" href="#app">Skip to content</a>
+
+  <!-- Demo-only chrome. The card board itself is the section below. -->
+  <header class="cb-topbar">
+    <a class="cb-brand" href="./index.html">
+      <span class="cb-brand-mark" aria-hidden="true"></span>
+      card-board
+    </a>
+    <nav class="cb-nav" aria-label="Design system">
+      <a href="./palette.html">Palette</a>
+      <a href="./tokens.json">Tokens</a>
+      <a href="./PROMPT.md">Prompt</a>
+      <a href="./README.md">README</a>
+    </nav>
+  </header>
+
+  <main id="app" aria-label="Card board demo"></main>
+
+  <noscript>
+    <p style="padding: 24px">This demo needs JavaScript to render the cards.</p>
+  </noscript>
+
+  <script type="module">
+    import { createCardBoard } from "./card-board.js";
+
+    const app = document.getElementById("app");
+    try {
+      const response = await fetch("./roadmap-1.0.json");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      createCardBoard(app, data);
+    } catch (error) {
+      app.replaceChildren();
+      const message = document.createElement("p");
+      message.style.padding = "24px";
+      message.textContent = "Serve this folder over HTTP to load the board data. " + error.message;
+      app.append(message);
+    }
+  </script>
+</body>
+</html>

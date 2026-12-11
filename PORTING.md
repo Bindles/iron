@@ -808,8 +808,8 @@ CLI's generated-project compile test builds the result.
 `a_generated_project_compiles_a_typed_migration` runs `cargo check` on the
 result. The model-diff generator was removed: removing or retyping a field left
 the struct stale, and the generated migration then broke the running app.
-`iron dev` rebuilds and restarts on Rust, manifest and config changes while
-leaving template reloading to the view engine. The console bullet stays at the
+`iron dev` rebuilds and restarts on Rust, manifest, config and `.env` changes,
+loads `.env` into the child, and leaves template reloading to the view engine. The console bullet stays at the
 written limit: a typed command language, not a Rust REPL.
 
 ### Stage 7 — the 1.0 criteria
@@ -865,6 +865,54 @@ generate ambient-database methods (`ar!(post.comments)`), so a field access
 becomes a method call without passing a handle. Through, polymorphic and
 conditional associations still use the explicit call-site helpers; validations
 still stay explicit.
+
+### Wave F — doctrine evidence (done)
+
+Six cards cut from [`DOCTRINE.md`](DOCTRINE.md) and [`FALSIFIERS.md`](FALSIFIERS.md),
+not from the Rails feature list. The wave adds no new framework API; it makes
+existing promises falsifiable and gives the edge list a mechanical guard. The
+live board is [`DOCTRINE_TASKS.md`](DOCTRINE_TASKS.md).
+
+- **E1 · P2/P3 runtime falsifiers** (1) · `orm/tests/falsifiers.rs`, `orm/tests.rs`
+  — a test-only `Validate` impl records whether `save` validates, and a
+  counting adapter observes construction, drop and the awaited execution
+  point. Tests: a row that validation would reject is written without the
+  recorder firing; a built and dropped builder selects nothing, and `all`
+  selects once.
+- **E2 · SQL-binding route proof** (4) · `examples/blog/tests/blog.rs` — a
+  hostile title (`'); DROP TABLE posts; --`) is submitted through the real
+  SQLite route with CSRF and a session, read back by exact title, and the
+  seeded rows remain. This closes the route-level gap P5 named.
+- **E3 · Falsifier index** (6) · `crates/iron/tests/falsifier_index.rs` — every
+  test named in the `FALSIFIERS.md` Evidence paragraphs is extracted and
+  checked against a `#[test]`/`#[tokio::test]` function in the workspace. A
+  renamed or deleted citation now fails a test. The mutation half of P8 stays
+  named as a gap.
+- **E4 · Limitation index** (6) · [`LIMITATIONS.md`](LIMITATIONS.md),
+  `crates/iron/tests/limit_index.rs` — eleven limits point at the code that
+  causes them and the prose that names them. The test checks unique ids, at
+  least ten rows, every path, and every needle; moving a module or deleting a
+  sentence fails. Completeness of the prose is still review.
+- **E5 · Ledger integration** (6) · `FALSIFIERS.md`, `DOCTRINE.md`, `README.md`,
+  this file — P2, P3 and P5 cite the new tests; P7 links the index and states
+  its limit; P8 cites the index check and keeps the mutation limit.
+- **E6 · Board refresh** (6) · `site/public/tasks.html`,
+  `site/public/design/card-board/roadmap-1.0.json` — a third **Doctrine**
+  stream, six shipped cards, and a board total of 24 of 38 (63%). The snapshot
+  README and prompt carry the same counts.
+
+**Verification:** `cargo test -p iron orm::tests::falsifiers` (2 passed),
+`cargo test -p blog sql_values_are_bound_on_the_sqlite_route` (1 passed),
+`cargo test -p iron --test falsifier_index` (1 passed; 37 citations: 34 tests and 3 API names),
+`cargo test -p iron --test limit_index` (1 passed, 11 rows), `cargo fmt --check`,
+and the site's `bun run check` (docs current, 1,080 internal and 13 external
+links). The full gate is green: `cargo fmt --check`, `cargo clippy --workspace
+--all-targets -- -D warnings`, `cargo test --workspace` (2,330 passed, 44
+ignored), and `cargo run -p rust-anything -- prove . --timeout 2400` (4 of 4
+stages proved; 2,330 passed, 0 failed). The 2,400-second limit is needed
+because the iron doc examples alone take about 16 minutes on this machine.
+Both generated-project tests run a fresh resolve; the generated manifest pins
+`socket2 = "=0.6.5"` because 0.6.6 fails to build on Windows.
 
 ### What is not in the plan
 

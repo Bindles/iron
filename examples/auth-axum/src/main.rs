@@ -15,11 +15,13 @@ const SESSION_COOKIE: &str = "_auth_session";
 
 /// Build the demo app. Tests can call this without binding a port.
 pub fn app() -> Router {
-    let mut config = AuthConfig::default();
-    config.app_name = "iron auth demo".to_string();
-    config.base_url = "http://127.0.0.1:3000".to_string();
-    config.after_sign_in_path = "/".to_string();
-    config.after_sign_out_path = "/auth/login".to_string();
+    let config = AuthConfig {
+        app_name: "iron auth demo".to_string(),
+        base_url: "http://127.0.0.1:3000".to_string(),
+        after_sign_in_path: "/".to_string(),
+        after_sign_out_path: "/auth/login".to_string(),
+        ..Default::default()
+    };
 
     let auth = Auth::new(
         Arc::new(MemoryStore::new()),

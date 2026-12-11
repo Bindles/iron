@@ -1,0 +1,540 @@
+//! The browser-refresh proxy for `iron dev --refresh`.
+//!
+//! The proxy listens on the application's public address and forwards each
+//! request to the private child port. [`LiveReload`] adds the refresh client to
+//! an HTML response: a template edit reloads the page, a stylesheet edit swaps
+//! styles in place, and a Rust edit reloads it after the new child is running.
+//! A failed build keeps the old page and shows the compiler error in the
+//! overlay instead.
+//!
+//! A Content-Security-Policy does not stop the refresh and is not disabled.
+//! When the policy already allows the client and both host connections, it is
+//! left unchanged. Otherwise the only additions are one hash for the exact
+//! client and narrow `connect-src` paths for the push stream and its fallback
+//! poll. The proxy asks the child for an identity body so a compressed static
+//! HTML page can still be inspected and injected.
+
+use std::net::{SocketAddr, TcpListener as StdTcpListener};
+use std::path::Path;
+
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
+use axum::response::Response;
+use axum::Router;
+use hotreload_axum::LiveReload;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::Client;
+use hyper_util::rt::TokioExecutor;
+
+use super::parse_env;
+
+/// A loopback-only proxy that owns the public development address.
+pub(super) struct Proxy {
+    /// The address printed for the browser.
+    address: SocketAddr,
+    /// The private port the child must bind.
+    pub(super) child_port: u16,
+    /// Build state and the browser client shared with the proxy.
+    pub(super) status: LiveReload,
+}
+
+impl Proxy {
+    /// The browser URL for the proxy's public address.
+    pub(super) fn url(&self) -> String {
+        display_url(self.address)
+    }
+}
+
+/// Read the public bind from `HOST` and `PORT`.
+///
+/// Parent environment variables win over `.env`, matching
+/// [`super::apply_environment`]. The child uses a private port; this address
+/// belongs to the proxy only.
+pub(super) fn proxy_bind(root: &Path) -> Result<String, String> {
+    let host = configured_value(root, "HOST")
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let port = configured_value(root, "PORT").unwrap_or_else(|| "3000".to_string());
+    let port: u16 = port
+        .trim()
+        .parse()
+        .map_err(|_| format!("PORT `{port}` is not a number; set a port such as 3000"))?;
+    Ok(join_host_port(host.trim(), port))
+}
+
+/// Read one value from the parent environment, then from `.env`.
+fn configured_value(root: &Path, key: &str) -> Option<String> {
+    if let Ok(value) = std::env::var(key) {
+        if !value.is_empty() {
+            return Some(value);
+        }
+    }
+    let contents = std::fs::read_to_string(root.join(".env")).ok()?;
+    parse_env(&contents)
+        .into_iter()
+        .find_map(|(name, value)| (name == key).then_some(value))
+}
+
+/// Add brackets to a bare IPv6 host before adding a port.
+fn join_host_port(host: &str, port: u16) -> String {
+    if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// A browser URL for a wildcard or loopback listener.
+fn display_url(address: SocketAddr) -> String {
+    let host = if address.ip().is_unspecified() {
+        "127.0.0.1".to_string()
+    } else if address.is_ipv6() {
+        format!("[{}]", address.ip())
+    } else {
+        address.ip().to_string()
+    };
+    format!("http://{host}:{}", address.port())
+}
+
+/// Start the optional browser-refresh proxy.
+///
+/// Binding happens before the thread starts, so an occupied public port is a
+/// normal `iron dev` error instead of a background panic. The child port is
+/// chosen after the public listener is held, which keeps the two distinct even
+/// when `PORT=0`.
+pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
+    let listener = StdTcpListener::bind(public)
+        .map_err(|error| format!("could not bind browser refresh at {public}: {error}"))?;
+    let address = listener
+        .local_addr()
+        .map_err(|error| format!("could not read browser refresh address: {error}"))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| format!("could not prepare browser refresh listener: {error}"))?;
+    let child_port = free_loopback_port()?;
+    let status = LiveReload::new();
+    let server_status = status.clone();
+
+    std::thread::Builder::new()
+        .name("iron-dev-refresh".to_string())
+        .spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    eprintln!("browser refresh could not start its runtime: {error}");
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                let listener = match tokio::net::TcpListener::from_std(listener) {
+                    Ok(listener) => listener,
+                    Err(error) => {
+                        eprintln!("browser refresh listener failed: {error}");
+                        return;
+                    }
+                };
+                let app = proxy_router(child_port, server_status);
+                if let Err(error) = axum::serve(listener, app).await {
+                    eprintln!("browser refresh stopped: {error}");
+                }
+            });
+        })
+        .map_err(|error| format!("could not start browser refresh thread: {error}"))?;
+
+    Ok(Proxy {
+        address,
+        child_port,
+        status,
+    })
+}
+
+/// An unused loopback port for the child. The public listener is already bound.
+fn free_loopback_port() -> Result<u16, String> {
+    let listener = StdTcpListener::bind(("127.0.0.1", 0))
+        .map_err(|error| format!("could not reserve an application port: {error}"))?;
+    listener
+        .local_addr()
+        .map(|address| address.port())
+        .map_err(|error| format!("could not read the application port: {error}"))
+}
+
+/// A router that forwards every request to the child and adds the refresh client.
+fn proxy_router(child_port: u16, status: LiveReload) -> Router {
+    let upstream = format!("127.0.0.1:{child_port}");
+    let client = Client::builder(TokioExecutor::new()).build(HttpConnector::new());
+    let app = Router::new().fallback(move |request: Request| {
+        let client = client.clone();
+        let upstream = upstream.clone();
+        async move { forward(client, upstream, request).await }
+    });
+    status.wrap(app)
+}
+
+/// Forward one HTTP request to the child and copy the response back.
+async fn forward(
+    client: Client<HttpConnector, Body>,
+    upstream: String,
+    request: Request,
+) -> Response {
+    let path = request
+        .uri()
+        .path_and_query()
+        .map(|path| path.as_str())
+        .unwrap_or("/");
+    let uri = match format!("http://{upstream}{path}").parse::<Uri>() {
+        Ok(uri) => uri,
+        Err(error) => return bad_gateway(format!("invalid proxy URI: {error}")),
+    };
+    let mut builder = Request::builder().method(request.method().clone()).uri(uri);
+    if let Some(headers) = builder.headers_mut() {
+        *headers = filtered_headers(request.headers());
+        // The refresh layer cannot inspect a compressed body. Ask the child
+        // for identity so a static HTML page under `public/` is reachable to
+        // the injector; this is a loopback development proxy.
+        headers.remove(header::ACCEPT_ENCODING);
+    }
+    let upstream_request = match builder.body(request.into_body()) {
+        Ok(request) => request,
+        Err(error) => return bad_gateway(format!("could not build the proxy request: {error}")),
+    };
+    match client.request(upstream_request).await {
+        Ok(response) => {
+            let (parts, body) = response.into_parts();
+            let mut response = Response::new(Body::new(body));
+            *response.status_mut() = parts.status;
+            *response.headers_mut() = filtered_headers(&parts.headers);
+            response
+        }
+        Err(error) => bad_gateway(format!(
+            "iron dev: the application is not ready on its private port ({error})"
+        )),
+    }
+}
+
+/// Copy headers except the connection-specific ones hyper already handled.
+fn filtered_headers(headers: &HeaderMap) -> HeaderMap {
+    let mut filtered = HeaderMap::new();
+    for (name, value) in headers {
+        if !is_hop_by_hop(name) {
+            filtered.append(name.clone(), value.clone());
+        }
+    }
+    filtered
+}
+
+fn is_hop_by_hop(name: &axum::http::HeaderName) -> bool {
+    matches!(
+        name.as_str(),
+        "connection"
+            | "keep-alive"
+            | "proxy-authenticate"
+            | "proxy-authorization"
+            | "te"
+            | "trailer"
+            | "transfer-encoding"
+            | "upgrade"
+    )
+}
+
+/// A small HTML page rather than a plain-text dead end. It carries a length so
+/// `LiveReload` can inject the same poller; an open tab then recovers when the
+/// first build or the restarted child becomes ready.
+fn bad_gateway(message: String) -> Response {
+    let body = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>iron dev: waiting for the app</title></head><body><h1>Waiting for the application</h1><p>{}</p><p>This page reloads when the app is ready.</p></body></html>",
+        html_escape(&message)
+    );
+    let length = body.len();
+    let mut response = Response::new(Body::from(body));
+    *response.status_mut() = StatusCode::BAD_GATEWAY;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    response.headers_mut().insert(
+        header::CONTENT_LENGTH,
+        HeaderValue::from_str(&length.to_string()).expect("a body length is a valid header"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+fn html_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn read_response(stream: &mut std::net::TcpStream) -> String {
+        use std::io::Read;
+        let mut response = Vec::new();
+        let mut buffer = [0u8; 4096];
+        loop {
+            match stream.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => response.extend_from_slice(&buffer[..read]),
+                Err(_) => break,
+            }
+        }
+        String::from_utf8_lossy(&response).into_owned()
+    }
+
+    fn get(proxy: &Proxy, path: &str) -> String {
+        get_with_headers(proxy, path, "")
+    }
+
+    fn get_with_headers(proxy: &Proxy, path: &str, extra_headers: &str) -> String {
+        send_request(
+            proxy,
+            &format!(
+                "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{extra_headers}\r\n"
+            ),
+        )
+    }
+
+    fn send_request(proxy: &Proxy, request: &str) -> String {
+        use std::io::Write;
+        let mut client = std::net::TcpStream::connect(proxy.address).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        client.write_all(request.as_bytes()).unwrap();
+        read_response(&mut client)
+    }
+
+    /// Read one whole request (head and body) from the child side.
+    fn read_request(socket: &mut std::net::TcpStream) -> String {
+        use std::io::Read;
+        let mut buffer = Vec::new();
+        let mut chunk = [0u8; 1024];
+        loop {
+            let read = socket.read(&mut chunk).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            buffer.extend_from_slice(&chunk[..read]);
+            if let Some(head_end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&buffer[..head_end]).into_owned();
+                if buffer.len() >= head_end + 4 + content_length(&head) {
+                    break;
+                }
+            }
+        }
+        String::from_utf8_lossy(&buffer).into_owned()
+    }
+
+    fn content_length(head: &str) -> usize {
+        head.lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, value)| value.trim().parse().ok())
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn refresh_proxy_recovers_and_injects_the_client() {
+        use std::io::{Read, Write};
+        use std::sync::mpsc;
+
+        let proxy = start_proxy("127.0.0.1:0").unwrap();
+
+        // Before the child is listening, the browser gets a real HTML page
+        // with the poller, not a plain 502 that cannot recover.
+        let waiting = get(&proxy, "/");
+        assert!(waiting.contains("Waiting for the application"), "{waiting}");
+        assert!(
+            waiting.contains("<script src=\"/__hotreload.js\" defer></script>"),
+            "{waiting}"
+        );
+
+        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port)).unwrap();
+        let (sent, received) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut socket, _) = upstream.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            let read = socket.read(&mut buffer).unwrap_or(0);
+            let _ = sent.send(String::from_utf8_lossy(&buffer[..read]).into_owned());
+            let body = "<html><body>hello</body></html>";
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+
+        let response = get_with_headers(&proxy, "/hello?x=1", "Accept-Encoding: gzip\r\n");
+        assert!(response.contains("hello"), "{response}");
+        assert!(
+            response.contains("<script src=\"/__hotreload.js\" defer></script>"),
+            "{response}"
+        );
+        let request = received.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(request.starts_with("GET /hello?x=1 "), "{request}");
+        assert!(
+            !request.to_ascii_lowercase().contains("accept-encoding"),
+            "the refresh proxy must ask for an identity body: {request}"
+        );
+    }
+
+    #[test]
+    fn a_csp_page_still_gets_the_refresh_client() {
+        use std::io::{Read, Write};
+
+        let proxy = start_proxy("127.0.0.1:0").unwrap();
+        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port)).unwrap();
+        std::thread::spawn(move || {
+            let (mut socket, _) = upstream.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            let _ = socket.read(&mut buffer);
+            let body = "<html><body>locked down</body></html>";
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'none'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+
+        let response = get(&proxy, "/csp");
+        assert!(response.contains("locked down"), "{response}");
+        assert!(response.contains("script-src 'sha256-"), "{response}");
+        assert!(
+            response.contains("connect-src localhost/__hotreload/events"),
+            "{response}"
+        );
+        assert!(
+            response.contains("localhost/__hotreload/status"),
+            "{response}"
+        );
+        assert!(
+            !response.contains("unsafe-inline; script-src"),
+            "{response}"
+        );
+    }
+
+    /// A login form: the POST body reaches the app, the app's `Set-Cookie` and
+    /// redirect reach the browser, and the next GET carries the cookie.
+    #[test]
+    fn a_form_post_keeps_its_body_cookie_and_redirect() {
+        use std::io::Write;
+        use std::sync::mpsc;
+
+        let proxy = start_proxy("127.0.0.1:0").unwrap();
+        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port)).unwrap();
+        let (sent, received) = mpsc::channel();
+        std::thread::spawn(move || {
+            // The form submission. Save the request, then answer like a
+            // sign-in that starts a session and redirects to the account page.
+            let (mut socket, _) = upstream.accept().unwrap();
+            let request = read_request(&mut socket);
+            let _ = sent.send(request);
+            write!(
+                socket,
+                "HTTP/1.1 303 See Other\r\nLocation: /account\r\nSet-Cookie: session=abc123; Path=/; HttpOnly\r\nSet-Cookie: remember=def456; Path=/; Max-Age=3600; HttpOnly\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            drop(socket);
+
+            // The browser follows the redirect and sends the new cookie.
+            let (mut socket, _) = upstream.accept().unwrap();
+            let request = read_request(&mut socket);
+            let _ = sent.send(request);
+            let body = "<html><body>your account</body></html>";
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+
+        let form = "email=ada%40example.com&password=a+b%26c";
+        let response = send_request(
+            &proxy,
+            &format!(
+                "POST /session HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{form}",
+                form.len()
+            ),
+        );
+
+        let forwarded = received.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(
+            forwarded.starts_with("POST /session HTTP/1.1"),
+            "{forwarded}"
+        );
+        assert!(
+            forwarded
+                .to_ascii_lowercase()
+                .contains("content-type: application/x-www-form-urlencoded"),
+            "{forwarded}"
+        );
+        let (head, body) = forwarded
+            .split_once("\r\n\r\n")
+            .expect("the forwarded POST has a head and a body");
+        assert_eq!(
+            body, form,
+            "the form fields must reach the app unchanged: {forwarded}"
+        );
+        assert_eq!(content_length(head), form.len(), "{forwarded}");
+
+        assert!(response.starts_with("HTTP/1.1 303 See Other"), "{response}");
+        let lower = response.to_ascii_lowercase();
+        assert!(lower.contains("location: /account"), "{response}");
+        // Sign-in normally sets more than one cookie. Both must survive.
+        assert!(
+            lower.contains("set-cookie: session=abc123; path=/; httponly"),
+            "{response}"
+        );
+        assert!(
+            lower.contains("set-cookie: remember=def456; path=/; max-age=3600; httponly"),
+            "{response}"
+        );
+
+        let page = get_with_headers(
+            &proxy,
+            "/account",
+            "Cookie: session=abc123; remember=def456\r\n",
+        );
+        assert!(page.contains("your account"), "{page}");
+        assert!(
+            page.contains("<script src=\"/__hotreload.js\" defer></script>"),
+            "{page}"
+        );
+        let forwarded = received.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(
+            forwarded.starts_with("GET /account HTTP/1.1"),
+            "{forwarded}"
+        );
+        assert!(
+            forwarded
+                .to_ascii_lowercase()
+                .contains("cookie: session=abc123; remember=def456"),
+            "{forwarded}"
+        );
+    }
+}

@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -1015,8 +1019,8 @@ CLI&#39;s generated-project compile test builds the result.</p>
 <code>a_generated_project_compiles_a_typed_migration</code> runs <code>cargo check</code> on the
 result. The model-diff generator was removed: removing or retyping a field left
 the struct stale, and the generated migration then broke the running app.
-<code>iron dev</code> rebuilds and restarts on Rust, manifest and config changes while
-leaving template reloading to the view engine. The console bullet stays at the
+<code>iron dev</code> rebuilds and restarts on Rust, manifest, config and <code>.env</code> changes,
+loads <code>.env</code> into the child, and leaves template reloading to the view engine. The console bullet stays at the
 written limit: a typed command language, not a Rust REPL.</p>
 <h3 id="stage-7--the-10-criteria">Stage 7 — the 1.0 criteria</h3>
 <ol>
@@ -1068,6 +1072,51 @@ generate ambient-database methods (<code>ar!(post.comments)</code>), so a field 
 becomes a method call without passing a handle. Through, polymorphic and
 conditional associations still use the explicit call-site helpers; validations
 still stay explicit.</p>
+<h3 id="wave-f--doctrine-evidence-done">Wave F — doctrine evidence (done)</h3>
+<p>Six cards cut from <a href="/docs/doctrine"><code>DOCTRINE.md</code></a> and <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>,
+not from the Rails feature list. The wave adds no new framework API; it makes
+existing promises falsifiable and gives the edge list a mechanical guard. The
+live board is <a href="DOCTRINE_TASKS.md"><code>DOCTRINE_TASKS.md</code></a>.</p>
+<ul>
+<li><strong>E1 · P2/P3 runtime falsifiers</strong> (1) · <code>orm/tests/falsifiers.rs</code>, <code>orm/tests.rs</code>
+— a test-only <code>Validate</code> impl records whether <code>save</code> validates, and a
+counting adapter observes construction, drop and the awaited execution
+point. Tests: a row that validation would reject is written without the
+recorder firing; a built and dropped builder selects nothing, and <code>all</code>
+selects once.</li>
+<li><strong>E2 · SQL-binding route proof</strong> (4) · <code>examples/blog/tests/blog.rs</code> — a
+hostile title (<code>&#39;); DROP TABLE posts; --</code>) is submitted through the real
+SQLite route with CSRF and a session, read back by exact title, and the
+seeded rows remain. This closes the route-level gap P5 named.</li>
+<li><strong>E3 · Falsifier index</strong> (6) · <code>crates/iron/tests/falsifier_index.rs</code> — every
+test named in the <code>FALSIFIERS.md</code> Evidence paragraphs is extracted and
+checked against a <code>#[test]</code>/<code>#[tokio::test]</code> function in the workspace. A
+renamed or deleted citation now fails a test. The mutation half of P8 stays
+named as a gap.</li>
+<li><strong>E4 · Limitation index</strong> (6) · <a href="LIMITATIONS.md"><code>LIMITATIONS.md</code></a>,
+<code>crates/iron/tests/limit_index.rs</code> — eleven limits point at the code that
+causes them and the prose that names them. The test checks unique ids, at
+least ten rows, every path, and every needle; moving a module or deleting a
+sentence fails. Completeness of the prose is still review.</li>
+<li><strong>E5 · Ledger integration</strong> (6) · <code>FALSIFIERS.md</code>, <code>DOCTRINE.md</code>, <code>README.md</code>,
+this file — P2, P3 and P5 cite the new tests; P7 links the index and states
+its limit; P8 cites the index check and keeps the mutation limit.</li>
+<li><strong>E6 · Board refresh</strong> (6) · <code>site/public/tasks.html</code>,
+<code>site/public/design/card-board/roadmap-1.0.json</code> — a third <strong>Doctrine</strong>
+stream, six shipped cards, and a board total of 24 of 38 (63%). The snapshot
+README and prompt carry the same counts.</li>
+</ul>
+<p><strong>Verification:</strong> <code>cargo test -p iron orm::tests::falsifiers</code> (2 passed),
+<code>cargo test -p blog sql_values_are_bound_on_the_sqlite_route</code> (1 passed),
+<code>cargo test -p iron --test falsifier_index</code> (1 passed; 37 citations: 34 tests and 3 API names),
+<code>cargo test -p iron --test limit_index</code> (1 passed, 11 rows), <code>cargo fmt --check</code>,
+and the site&#39;s <code>bun run check</code> (docs current, 1,080 internal and 13 external
+links). The full gate is green: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code> (2,330 passed, 44
+ignored), and <code>cargo run -p rust-anything -- prove . --timeout 2400</code> (4 of 4
+stages proved; 2,330 passed, 0 failed). The 2,400-second limit is needed
+because the iron doc examples alone take about 16 minutes on this machine.
+Both generated-project tests run a fresh resolve; the generated manifest pins
+<code>socket2 = &quot;=0.6.5&quot;</code> because 0.6.6 fails to build on Windows.</p>
 <h3 id="what-is-not-in-the-plan">What is not in the plan</h3>
 <p>These are decisions, not deferred cards; the doctrine already records why.</p>
 <ul>

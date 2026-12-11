@@ -616,8 +616,9 @@ async fn migrations_are_idempotent_across_boots() {
         .with_views(blog::root().join("views"))
         .with_public(blog::root().join("public"));
     let first = blog::build_with(config.clone()).unwrap();
-    // The blog's three migrations plus iron::auth's two (users and tokens).
-    assert_eq!(first.migrate().await.unwrap().len(), 5);
+    // The blog's three migrations plus iron::auth's three (users, tokens and
+    // API tokens, then TOTP).
+    assert_eq!(first.migrate().await.unwrap().len(), 6);
     // A second boot against the same database must not re-run them.
     let mut second = blog::build_with(config).unwrap();
     second.set_database(first.database().clone());
@@ -961,4 +962,52 @@ async fn deleting_a_post_removes_its_cover() {
         "the row went with the post"
     );
     assert!(!path.exists(), "the object went with the post");
+}
+
+#[tokio::test]
+async fn sql_values_are_bound_on_the_sqlite_route() {
+    // P5's SQL default is a claim about the real route, not only the builder:
+    // a value that would end the statement and drop the table must be stored
+    // as text and read back byte-identically.
+    let app = blog::build_sqlite_in_memory().expect("app builds");
+    prepare(&app).await.expect("migrations and seed");
+    assert!(app.database().adapter().describe().starts_with("sqlite:"));
+
+    let session = visit(&app, "/posts/new").await;
+    let title = "'); DROP TABLE posts; --";
+    let encoded = "%27%29%3B%20DROP%20TABLE%20posts%3B%20--";
+    let response = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        &format!("post[title]={encoded}&post[body]=Bound%20value&post[published]=1"),
+    )
+    .await;
+
+    assert_eq!(
+        response.status,
+        Status::FOUND,
+        "creating the post redirected, got: {}",
+        response.body_string()
+    );
+    assert_eq!(response.location(), Some("/posts/3"));
+
+    let id = post_id_by_title(&app, title).await;
+    let stored = blog::models::Post::find(app.database(), id)
+        .await
+        .expect("the row is still readable");
+    assert_eq!(stored.title, title, "the value was not interpolated");
+    assert_eq!(stored.body, "Bound value");
+
+    let show = visit(&app, &format!("/posts/{id}")).await;
+    assert!(
+        show.html.contains("DROP TABLE"),
+        "the show page renders the stored title"
+    );
+    assert_eq!(
+        posts(&app).await,
+        3,
+        "the table and both seed rows survived"
+    );
 }

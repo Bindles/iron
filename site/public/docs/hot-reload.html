@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -144,6 +148,9 @@
               <li><a href="#axum-quick-start">Axum quick start</a></li>
               <li><a href="#iron">iron</a></li>
               <li><a href="#other-frameworks-including-laravel-rust">Other frameworks, including Laravel-Rust</a></li>
+              <li><a href="#one-host-every-worker">One host, every worker</a></li>
+              <li><a href="#laravel-rusts-development-loop-compared">Laravel Rust&#39;s development loop, compared</a></li>
+              <li><a href="#ecosystem-extraction-plan">Ecosystem extraction plan</a></li>
               <li><a href="#limits-that-are-not-hidden">Limits that are not hidden</a></li>
               <li><a href="#what-was-extracted-and-what-was-not">What was extracted, and what was not</a></li>
             </ol>
@@ -204,8 +211,9 @@ Rust ABI crosses that edge.</p>
 package and a guest package. Run it with:</p>
 <pre><code class="language-bash">cargo run -p hotreload-demo-host
 </code></pre>
-<p>Then edit <code>examples/hot-reload/guest/src/lib.rs</code> and refresh. A failed build
-keeps the previous generation serving; the listener is never rebound.</p>
+<p>Then edit <code>examples/hot-reload/guest/src/lib.rs</code>; the page refreshes after the
+swap. A failed build keeps the previous generation serving; the listener is
+never rebound.</p>
 <p>The generic command needs only a worker manifest and package:</p>
 <pre><code class="language-bash">cargo run -p hotreload-cli -- \
   --manifest examples/hot-reload/guest/Cargo.toml \
@@ -213,9 +221,11 @@ keeps the previous generation serving; the listener is never rebound.</p>
 </code></pre>
 <p>It watches the worker&#39;s <code>src/</code> and manifest by default, builds the first
 generation before binding <code>127.0.0.1:3000</code>, and swaps later builds. <code>--bind</code>,
-<code>--release</code> and repeatable <code>--watch</code> paths cover the usual development cases.
-It does not know which framework produced the worker: Axum, iron and any
-handler compiled against the protocol are the same four symbols.</p>
+<code>--release</code>, <code>--open</code>, <code>--poll</code>, repeatable <code>--watch</code> paths and repeatable
+<code>--refresh</code> paths cover the usual development cases. <code>--refresh</code> is for
+templates and assets: it wakes the browser without rebuilding the worker. The host does not know which
+framework produced the worker: Axum, iron and any handler compiled against the
+protocol are the same four symbols.</p>
 <p>For an externally built worker, including a C library, use <code>--library</code> and
 watch the artifact (or the source tree an external build writes from):</p>
 <pre><code class="language-bash">cargo run -p hotreload-cli -- \
@@ -227,6 +237,268 @@ the new bytes. It does not require Cargo, <code>--manifest</code> or <code>--pac
 <code>--watch</code> at the artifact, not only at the source: an external build may write
 the source before it writes the library, and the artifact is the thing the
 host can actually load.</p>
+<h3 id="browser-refresh-and-build-feedback-for-every-worker-served-by-the-cli">Browser refresh and build feedback, for every worker served by the CLI</h3>
+<p>The generic CLI host injects one client into HTML responses. The client opens
+an EventSource on <code>/__hotreload/events</code>, and the host pushes the build state.
+A successful generation swap or a <code>--refresh</code> change reloads the page. A
+failed build leaves the old page and old generation alone, so the browser never
+refreshes into a compile error. The compiler error appears in an overlay
+instead, and the old page keeps serving. JSON, worker event streams, compressed
+and empty responses are untouched. A page with a Content-Security-Policy is
+refreshed without disabling it: when the policy already allows both the client
+and the two host connections, it is left byte-for-byte unchanged. Otherwise
+the only additions are one SHA-256 hash for exactly that client and one
+<code>connect-src</code> path each for the push stream and its fallback status poll, and
+only where the existing policy lacks them. It never adds <code>&#39;unsafe-inline&#39;</code> to a
+stricter policy, a host wildcard or a whole origin. A CSP that contains a comma
+(a policy list, or a URL with a comma) and a sandbox without both
+<code>allow-scripts</code> and <code>allow-same-origin</code> are left alone, so those pages need a
+manual refresh. HTML with no <code>Content-Length</code>, such as a chunked streaming
+page, is also left alone. The worker implements nothing, and the page does not
+need a framework integration. If EventSource is unavailable or keeps failing,
+the client falls back to the 500 ms status poll.</p>
+<p>The four host routes are reserved:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Response</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GET /__hotreload/state</code></td>
+<td>the reload counter as plain text, <code>Cache-Control: no-store</code></td>
+</tr>
+<tr>
+<td><code>GET /__hotreload/status</code></td>
+<td>JSON build state, <code>Cache-Control: no-store</code></td>
+</tr>
+<tr>
+<td><code>GET /__hotreload/events</code></td>
+<td>build state as Server-Sent Events, <code>text/event-stream</code>, <code>Cache-Control: no-store</code></td>
+</tr>
+<tr>
+<td><code>GET /__hotreload.js</code></td>
+<td>the refresh client, <code>Cache-Control: no-store</code></td>
+</tr>
+</tbody></table></div>
+<p>The status object is stable:</p>
+<pre><code class="language-json">{&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;}
+</code></pre>
+<p><code>generation</code> changes only after a successful swap, a refresh-path change or a
+stylesheet refresh. <code>mode</code> is <code>reload</code> or <code>styles</code>; <code>styles</code> asks the client to
+rewrite same-origin stylesheet links with the new generation instead of
+reloading. A full reload also restores the scroll position through
+<code>sessionStorage</code>. <code>building</code> is true while Cargo or the loader is working.
+<code>error</code> is the
+compiler or loader message, capped at 16 KiB, or <code>null</code>. <code>last_build_ms</code> is the
+last successful build time. The overlay writes the error with <code>textContent</code>, so
+a compiler message cannot inject HTML, and it has Copy, Dismiss and Escape
+controls. A page whose Content-Security-Policy forbids scripts or a same-origin
+context (a sandbox without <code>allow-scripts</code> and <code>allow-same-origin</code>) still gets
+no script and no overlay; that is deliberate. A strict policy that allows the
+hashed client can block the overlay&#39;s inline styling, so the error text may
+appear unstyled; the page still refreshes after a successful build.</p>
+<p>This is a one-way Server-Sent Events stream, not a WebSocket: it matches the
+direction of the data, the browser reconnects by itself, and the worker still
+implements nothing. The fallback poll sends one small request every 500 ms only
+when EventSource is absent or failing. The generation swap itself is atomic;
+the refresh is a developer convenience and never runs in a production host.</p>
+<p>A template or asset change should not rebuild Rust. Give the host a separate
+refresh path:</p>
+<pre><code class="language-bash">cargo run -p hotreload-cli -- \
+  --manifest examples/hot-reload/guest/Cargo.toml \
+  --package hotreload-demo-guest \
+  --refresh views --refresh public
+</code></pre>
+<p>Any content change under those paths increments the reload counter and
+refreshes the page. The worker keeps running and no generation is swapped.
+The generic CLI does not yet distinguish a stylesheet; <code>iron dev --refresh</code>
+does, and a custom host calls <code>LiveReload::styles</code>. The CLI CSS lane is a next
+card on the roadmap board at <code>site/public/tasks.html</code>. This is the generic
+equivalent of Laravel Rust&#39;s template refresh, and it is not tied to Axum or to
+a particular template language.</p>
+<h3 id="swap-benchmark">Swap benchmark</h3>
+<p>The repeatable benchmark measures the loader and the atomic replace, not
+Cargo:</p>
+<pre><code class="language-bash">cargo bench -p hotreload-cabi --bench swap
+</code></pre>
+<p>It builds <code>examples/hot-reload/guest</code> once with the dev profile, warms up 10
+swaps, then times 100 swaps. One swap stages a copy of the worker <code>cdylib</code>,
+loads it, checks the ABI and protocol, replaces the current generation, and
+unloads the old one. By default the swap is measured alone; the final request
+proves the last generation serves, but its memory is not sampled. <code>--serve</code>
+also serves one <code>GET /</code> after every swap, and <code>--serve-only</code> serves requests on
+one generation without a swap. <code>--smoke</code> runs 3 swaps. The benchmark samples
+the host&#39;s resident set after the warm-up, after every cycle and at the end.</p>
+<p>Measured on 2026-12-11 in this worktree (no production claim):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>OS</td>
+<td>Windows 11 Home 10.0.26300</td>
+</tr>
+<tr>
+<td>CPU</td>
+<td>Intel Core i5-11400, 6 cores / 12 threads, 2.59 GHz</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>16 GB</td>
+</tr>
+<tr>
+<td>Rust</td>
+<td>rustc 1.100.1</td>
+</tr>
+<tr>
+<td>Worker</td>
+<td>example guest, dev <code>cdylib</code>, 31.5 MiB</td>
+</tr>
+<tr>
+<td>Swaps</td>
+<td>100 after 10 warm-up</td>
+</tr>
+<tr>
+<td>Swap p50</td>
+<td>60.7 ms</td>
+</tr>
+<tr>
+<td>Swap p95</td>
+<td>72.3 ms</td>
+</tr>
+<tr>
+<td>Swap max</td>
+<td>198.3 ms</td>
+</tr>
+<tr>
+<td>Swap mean</td>
+<td>63.7 ms</td>
+</tr>
+<tr>
+<td>Swap resident before / after</td>
+<td>6.1 MiB / 6.1 MiB</td>
+</tr>
+<tr>
+<td>Swap resident delta</td>
+<td>0.00 MiB (0.0 KiB per swap)</td>
+</tr>
+<tr>
+<td>Private commit</td>
+<td>1.1 MiB before and after</td>
+</tr>
+<tr>
+<td>Serving generation (<code>--serve</code>)</td>
+<td>12.5 MiB after; +5.2 MiB over 100, about 53 KiB per generation</td>
+</tr>
+<tr>
+<td>Full reload, small worker (browser check)</td>
+<td>2,575 ms first; 670 ms warm (Cargo + swap; <code>last_build_ms</code>)</td>
+</tr>
+<tr>
+<td>Final request</td>
+<td>HTTP 200 from the new generation</td>
+</tr>
+</tbody></table></div>
+<p>The table is one run. Across five runs on this machine, p50 was 57.9–65.2 ms
+and p95 was 62.3–72.3 ms; the max is more sensitive to scheduling. The
+31.5 MiB artifact is mapped and demand-paged, so it is not 31.5 MiB resident;
+the 6.1 MiB is the host&#39;s working set. Each swap copies the dev artifact to a
+staging file, and that copy is part of the latency. The full-reload row is a
+small temporary dev worker from a browser check, not the example guest; it
+shows why the swap number is not the whole reload. Read <code>last_build_ms</code> from
+<code>/__hotreload/status</code> for your own worker.</p>
+<p>A generation that serves a request costs memory. With <code>--serve</code> (one request
+after every swap), resident memory went from 7.3 MiB to 12.5 MiB over 100
+generations: +5.2 MiB, or about 53 KiB per generation. Private commit went
+from about 1.7 MiB to 8.1 MiB. The <code>--serve-only</code> run made 200 requests on one
+generation (6.6 µs p50) and stayed at 6.8 MiB, so the growth is tied to each
+new generation&#39;s first request, not to every request. The guest keeps its
+handler and current-thread Tokio runtime in <code>OnceLock</code> statics; unloading the
+library does not run their destructors, and that matches the measured
+per-generation cost. The swap-only measurement is flat, so the loader and
+replace path are not growing. Worker shutdown for that per-generation state is
+still open; see the limits below.</p>
+<p>These numbers are machine-dependent. Run the command on the machine that
+matters; the p50 and the memory delta are the comparison values. Linux and
+macOS have not been measured here. The benchmark has a memory reader for all
+three platforms and prints <code>not available</code> if the OS exposes no value.</p>
+<h3 id="watch-scan-benchmark">Watch scan benchmark</h3>
+<p>The watcher runs a content scan before every reload. Its own benchmark uses a
+temporary tree, warms the OS cache, then times 12 <code>Watcher::scan</code> calls:</p>
+<pre><code class="language-bash">cargo bench -p hotreload-cabi --bench scan
+</code></pre>
+<p>Two shapes show where the cost goes: 2,000 files of 2 KiB (directory and
+per-file overhead) and 64 files of 512 KiB (hashing). The command prints p50,
+p95, MiB/s and files/s, and removes the tree afterward.</p>
+<p>Measured on 2026-12-11 in this worktree on the machine above (one representative
+run, interleaved, warm cache; three runs spanned 7.0–7.7x and 12.7–14.6x):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Tree</th>
+<th align="right">Before p50</th>
+<th align="right">After p50</th>
+<th align="right">Before MiB/s</th>
+<th align="right">After MiB/s</th>
+<th align="right">Gain</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>2,000 x 2 KiB (3.9 MiB)</td>
+<td align="right">443.9 ms</td>
+<td align="right">57.4 ms</td>
+<td align="right">9.0</td>
+<td align="right">68.0</td>
+<td align="right">7.7x</td>
+</tr>
+<tr>
+<td>64 x 512 KiB (32 MiB)</td>
+<td align="right">85.0 ms</td>
+<td align="right">6.1 ms</td>
+<td align="right">376.3</td>
+<td align="right">5,207.5</td>
+<td align="right">13.8x</td>
+</tr>
+</tbody></table></div>
+<p>The benchmark includes the previous sequential scanner as a reference and
+interleaves it with the current scanner on the same tree, so the ratio controls
+for cache and filesystem state. Absolute times move with machine load; the
+ratio is the stable result. The faster path walks each root once into a vector
+and sorts it, and uses the file type that <code>read_dir</code> already returns. It hashes
+files on a bounded worker set (up to 12; a scan with fewer than 16 files stays
+on the calling thread), keeps the calling thread busy, reads each file in
+128 KiB blocks so the hash runs on data still in cache, and mixes 32 bytes per
+step in four lanes instead of one. Every byte is still read on every scan, so
+the same-size rewrite guarantee does not change. <code>iron dev</code> uses the same block
+mix and a reused read buffer in its own <code>ChangeStamp</code> scan; it is not part of
+this benchmark. The small-file case is I/O-bound, so its gain depends on the
+filesystem and antivirus; the large-file case is bounded by the copy and hash,
+so it scales with cores and memory bandwidth.</p>
+<h3 id="reusable-refresh-for-a-custom-axum-host">Reusable refresh for a custom Axum host</h3>
+<p>A host that does not use the CLI can add the same browser refresh and build
+feedback with <code>hotreload-axum::LiveReload</code>:</p>
+<pre><code class="language-rust">use hotreload_axum::LiveReload;
+
+let live = LiveReload::new();
+let app = live.clone().wrap(app);
+// After a successful reload or template refresh:
+live.bump();
+</code></pre>
+<p><code>wrap</code> adds <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
+<code>/__hotreload/events</code>, <code>/__hotreload.js</code> and the HTML injection. It uses the
+same conservative rules: no HEAD, non-HTML, compressed, empty, unknown-length
+or oversized bodies. A CSP header or meta tag is parsed rather than skipped:
+an already-permissive policy is unchanged, and a stricter one gains only the
+client hash and narrow paths for the push stream and its fallback poll. The CLI
+builds its router and wraps it with the same <code>LiveReload</code> layer, so a guard or
+status fix lands once. A custom host calls <code>begin</code>, <code>success</code> and <code>failure</code>
+around its own rebuild, <code>bump</code> after a template refresh, or <code>styles</code> after a
+stylesheet-only change, and gets the same overlay as the CLI.</p>
 <h2 id="axum-quick-start">Axum quick start</h2>
 <h3 id="1-worker-crate">1. Worker crate</h3>
 <pre><code class="language-toml">[lib]
@@ -320,6 +592,275 @@ reports a skip rather than pretending the fixture ran when no compiler exists.</
 <p>Laravel-Rust is therefore a candidate for an adapter, not a rewrite: if its
 HTTP stack can build an Axum <code>Router</code>, use <code>hotreload-axum</code>; otherwise map its
 request/response into <code>hotreload::protocol</code> and export the four functions.</p>
+<h2 id="one-host-every-worker">One host, every worker</h2>
+<p>The generic CLI host gives every worker four things without
+framework-specific code: atomic generation swaps, in-flight request safety,
+browser refresh for HTML, and a browser error overlay. The integration surface
+stays small:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Stack</th>
+<th>Integration</th>
+<th>Browser refresh</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Axum</td>
+<td><code>hotreload-axum::export!(router)</code></td>
+<td>automatic through the CLI; <code>LiveReload</code> for a custom host</td>
+</tr>
+<tr>
+<td>iron</td>
+<td>Axum router export; keep <code>AppServices</code> in the host for database, sessions and views</td>
+<td><code>iron dev --refresh</code> proxies the child and injects; no injection without the flag</td>
+</tr>
+<tr>
+<td>Laravel Rust</td>
+<td>its Axum router, or a request/response bridge to <code>hotreload::protocol</code></td>
+<td>automatic through the CLI when the response is HTML</td>
+</tr>
+<tr>
+<td>Tower/Hyper</td>
+<td>map the request and response to the four-symbol protocol</td>
+<td>automatic through the CLI when the response is HTML</td>
+</tr>
+<tr>
+<td>C or another language</td>
+<td>export the four functions from <code>include/hotreload.h</code></td>
+<td>automatic through the CLI when the response is HTML</td>
+</tr>
+</tbody></table></div>
+<p>Automatic means eligible HTML, including a page with a Content-Security-Policy:
+the policy is edited only where it does not already allow the client and both
+host connections, and then only by one hash for that exact client and narrow
+paths for the push stream and its fallback poll. The
+refresh client is host-side, so a new adapter gets it when served by the CLI.
+<code>iron dev --refresh</code> uses the same <code>LiveReload</code> handle in front of the supervised
+child: the child gets a private loopback port, and the public address belongs to
+the proxy. Without the flag there is no proxy and no injection. The next non-implemented steps are
+deliberate: worker streaming and WebSocket upgrades need an ABI extension, and
+host-owned auth rate-limit state needs a store contract before it can survive a
+generation swap. None of those are hidden behind the current feature.</p>
+<h3 id="delivery-plan">Delivery plan</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Workstream</th>
+<th>Scope</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Host refresh</td>
+<td>generation counter, SSE push, HTML injection, stylesheet swap, <code>--refresh</code>, CSP-scoped injection and body guards</td>
+<td>landed</td>
+</tr>
+<tr>
+<td>Build feedback</td>
+<td><code>/__hotreload/events</code> and <code>/__hotreload/status</code>, build timing, pushed error overlay</td>
+<td>landed</td>
+</tr>
+<tr>
+<td>Watch scan</td>
+<td>one walk per root into a sorted vector, bounded parallel hashing, 128 KiB read blocks, four-lane mix; 7.0–7.7x/12.7–14.6x scan benchmark</td>
+<td>landed</td>
+</tr>
+<tr>
+<td>Browser state</td>
+<td>scroll restore on a full reload; a style swap keeps form state and scroll</td>
+<td>landed</td>
+</tr>
+<tr>
+<td>Reusable adapter</td>
+<td><code>hotreload-axum::LiveReload</code> for custom Axum hosts</td>
+<td>landed</td>
+</tr>
+<tr>
+<td>iron dev</td>
+<td>optional refresh proxy for the supervised child process; style-only refresh lane</td>
+<td>landed</td>
+</tr>
+<tr>
+<td>Framework adapters</td>
+<td>tested Laravel Rust path and a Tower/Hyper example</td>
+<td>next</td>
+</tr>
+<tr>
+<td>Transport</td>
+<td>worker streaming request bodies, worker SSE and WebSocket upgrades</td>
+<td>later</td>
+</tr>
+<tr>
+<td>Evidence</td>
+<td>repeatable swap benchmark; Windows latency and memory published; per-generation first-request cost measured; Linux/macOS pending</td>
+<td>partial</td>
+</tr>
+</tbody></table></div>
+<p>Each workstream has a separate acceptance test. The host refresh and build
+feedback lanes share only the status object; the reusable adapter has its own
+router tests; the framework lanes do not change the ABI. That is what lets the
+work land in parallel without a flag day.</p>
+<p>Acceptance criteria for the landed lanes:</p>
+<ul>
+<li>A successful swap or <code>--refresh</code> change increments the generation exactly
+once and reloads an open HTML page.</li>
+<li>A stylesheet-only change increments the generation once with <code>mode: styles</code>;
+same-origin stylesheet links swap, the page does not reload, and form state
+and scroll survive. A page with no usable stylesheet falls back to a reload.</li>
+<li>A failed build keeps the old generation and shows the compiler error in the
+overlay; the page does not reload.</li>
+<li>A CSP page that already allows the client and both host connections is
+byte-for-byte unchanged; another policy gains only the client hash and the
+two host paths it actually lacks.</li>
+<li>A sandbox without <code>allow-scripts</code> and <code>allow-same-origin</code>, a comma-joined
+policy, a <code>HEAD</code> request, a compressed body, a <code>204</code> and a non-HTML body are
+byte-for-byte untouched.</li>
+<li>A custom Axum host can call <code>LiveReload::wrap</code>, <code>begin</code>, <code>success</code>,
+<code>failure</code>, <code>bump</code> and <code>styles</code> without the CLI.</li>
+<li>The status JSON is valid, escaped, capped at 16 KiB of error text and carries
+<code>mode</code>.</li>
+<li><code>iron dev --refresh</code> forwards the path to the child and injects the client;
+without the flag the child response has no script. A <code>.css</code> change reaches
+the style lane; a <code>.css</code> plus <code>.js</code> change in one scan reloads the page.</li>
+<li>A template or non-CSS <code>public/</code> change bumps the generation without a restart;
+the page reloads and the child keeps serving. A stylesheet change swaps
+styles instead.</li>
+<li>A repeatable <code>cargo bench</code> reports swap p50, p95 and resident memory; the
+command, machine and numbers are in this file. The swap-only path is flat in
+memory; a generation that serves a request costs about 53 KiB until a worker
+shutdown path exists.</li>
+<li>The watcher scan benchmark reports p50, throughput and an interleaved
+reference ratio for small and large trees; this machine measured 7.0–7.7x
+and 12.7–14.6x across three runs. A same-size rewrite still changes the
+fingerprint.</li>
+</ul>
+<p>The next lanes need their own tests before they are called landed: a Laravel
+Rust adapter fixture and a streaming ABI conformance test. The benchmark lane
+needs a repeatable machine and a published method, not a single warm run.</p>
+<h2 id="laravel-rusts-development-loop-compared">Laravel Rust&#39;s development loop, compared</h2>
+<p>Laravel Rust&#39;s <code>laravel dev</code> starts the application, a queue worker and Vite
+Plus together. A Rust or <code>.env</code> change rebuilds and restarts the application,
+and the page in the browser refreshes when the server is back; Vite handles
+frontend modules, and a template edit also refreshes the page. That is a
+supervised full restart, not a library swap. See the
+<a href="https://laravel.com/rust/docs/installation" target="_blank" rel="noreferrer">installation guide</a>.</p>
+<p>iron has two models, and they answer different problems:</p>
+<ul>
+<li><code>iron dev</code> is the supervised restart: it rebuilds the child process on Rust,
+manifest, config and <code>.env</code> changes, loads <code>.env</code> into the child (an existing
+process variable wins), and reloads templates in place. With <code>--refresh</code> it
+also puts a loopback proxy in front of the child, so a template edit or a
+successful restart reloads the page, and a stylesheet edit swaps styles
+without reloading.</li>
+<li><code>hotreload</code> is the in-process generation swap: the listener, Tokio runtime
+and infrastructure survive, in-flight requests finish on their generation,
+and a failed build keeps the old generation serving. It is stronger for
+backend state, but it covers request/response workers and has no Vite or
+asset pipeline.</li>
+</ul>
+<p>What we copied is small and concrete: <code>iron dev</code> watches <code>.env</code> and passes
+its values to the rebuilt child, so a changed <code>IRON_DATABASE</code> reaches
+<code>Config::from_env</code> without a manual restart. <code>iron dev --refresh</code> adds the page
+reload and build-error overlay through a loopback proxy. We did not copy the
+Vite asset pipeline. The queue worker in Laravel&#39;s command is an application
+supervisor concern, not the reload seam. The in-process host remains the better
+base for iron, and a Laravel-Rust adapter can still use it without changing
+Laravel&#39;s development command.</p>
+<h2 id="ecosystem-extraction-plan">Ecosystem extraction plan</h2>
+<p>This is a plan, not a claim that every phase is shipped. The goal is one
+development host that an Axum service, iron, Laravel Rust or a C worker can use
+without a bespoke reload loop.</p>
+<h3 id="published-surface">Published surface</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Crate</th>
+<th>Audience</th>
+<th>Compatibility promise</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>hotreload-cabi</code></td>
+<td>worker and host authors</td>
+<td>protocol v1 and the C symbols; a new protocol is a new version, not a silent change</td>
+</tr>
+<tr>
+<td><code>hotreload-axum</code></td>
+<td>Axum hosts and workers</td>
+<td><code>export!</code> for workers, <code>HotReload</code> for the service, <code>LiveReload</code> for browser feedback</td>
+</tr>
+<tr>
+<td><code>hotreload-cli</code></td>
+<td>framework users</td>
+<td><code>--manifest</code>, <code>--package</code>, <code>--library</code>, <code>--watch</code>, <code>--refresh</code>, <code>--bind</code>, <code>--open</code>, <code>--poll</code></td>
+</tr>
+<tr>
+<td><code>hotreload-tower</code> (planned)</td>
+<td>Tower/Hyper hosts</td>
+<td>maps one request/response to the four-symbol protocol</td>
+</tr>
+</tbody></table></div>
+<p>The generic crates must not depend on iron. iron is one adapter and one proof
+that the seam works, not the owner of the protocol.</p>
+<h3 id="phase-1-prove-the-package">Phase 1: prove the package</h3>
+<ul>
+<li>Run the loader and C ABI tests on Linux, macOS and Windows.</li>
+<li>Run <code>cargo package --dry-run</code> and <code>cargo doc</code> for all three crates.</li>
+<li>Keep the Axum example installable with <code>cargo install hotreload-cli</code>.</li>
+<li>Gate: a clean checkout can build the example, serve it, edit Rust and edit a
+template without a bespoke host.</li>
+</ul>
+<h3 id="phase-2-adapters">Phase 2: adapters</h3>
+<ul>
+<li>Add a Laravel Rust fixture that builds its Axum router and serves it through
+<code>hotreload-axum</code>; test the route and one template refresh.</li>
+<li>Add a small Tower/Hyper adapter example, or document the four-symbol bridge
+with a conformance test.</li>
+<li>Keep the adapter contract at four C symbols; do not require a Rust trait
+object to cross the library edge.</li>
+<li>Gate: each adapter has a worker that builds, loads, swaps and returns a
+response after a reload.</li>
+</ul>
+<h3 id="phase-3-iron-integration">Phase 3: iron integration</h3>
+<ul>
+<li><code>iron dev --refresh</code> is the proxy over the child process, wrapped with
+<code>LiveReload</code>; the child gets a private loopback port and no separate refresh
+path. (Landed.)</li>
+<li>Put <code>hotreload</code> in the generated project and document one command for the
+browser, Rust and template loop. (Next.)</li>
+<li>Gate: a generated application shows the overlay on a compile error, refreshes
+after a template edit, swaps styles after a CSS edit and swaps code after a
+Rust edit, with no manual browser step. The proxy, style lane and
+path-forwarding tests landed; the generated-project gate is still open.</li>
+</ul>
+<h3 id="phase-4-ecosystem-proof">Phase 4: ecosystem proof</h3>
+<ul>
+<li>Publish a migration note for <code>cargo-watch</code> and process-supervisor users:
+what an in-process swap preserves and what it does not.</li>
+<li>Publish reload-latency and memory numbers with a repeatable method, not a
+single warm run.</li>
+<li>Keep the examples matrix explicit: Axum, iron, Laravel Rust, Tower/Hyper and
+C. A framework with no fixture is described as untested.</li>
+<li>Gate: an external project can adopt the CLI without reading iron&#39;s source.</li>
+</ul>
+<h3 id="compatibility-rules">Compatibility rules</h3>
+<ul>
+<li>A host refuses a worker with a different ABI magic or protocol version. A
+compatible Rust compiler is not required.</li>
+<li>The C ABI and protocol are the stable seam. <code>LiveReload</code> routes and status
+fields are a host API; a breaking change gets a new major version.</li>
+<li>The four reserved paths stay <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
+<code>/__hotreload/events</code> and <code>/__hotreload.js</code>.</li>
+<li>Development only: the loader trusts the worker and is not a sandbox.</li>
+<li>MSRV is 1.89, matching the workspace.</li>
+</ul>
+<h3 id="what-this-plan-does-not-promise">What this plan does not promise</h3>
+<p>No publish date. No Laravel Rust adapter until its fixture passes. No
+generated-project browser gate until that fixture runs in a real browser. No
+zero-growth claim for a generation that serves a request until the worker
+shutdown path drops its handler and runtime. No streaming reload until the ABI
+carries streaming bodies. Those are gates, not footnotes.</p>
 <h2 id="limits-that-are-not-hidden">Limits that are not hidden</h2>
 <ul>
 <li><strong>Development only.</strong> The loader trusts the worker. The ABI guard prevents
@@ -329,23 +870,45 @@ malicious library.</li>
 infrastructure belongs in the host or an external service. Do not put a
 connection pool or session cache in the reloadable library and expect it to
 survive.</li>
+<li><strong>Per-generation first-request state is not reclaimed.</strong> The Axum bridge
+creates its handler and current-thread runtime on the first request and keeps
+them in <code>OnceLock</code> statics. Unloading the <code>cdylib</code> does not drop them, so a
+generation that serves a request leaves about 53 KiB in the host. The
+swap-only benchmark is flat. A worker shutdown hook is not implemented yet.</li>
+<li><strong>A killed host can leave staged copies.</strong> A generation deletes its staged
+<code>cdylib</code> when it drops. A process killed before the drop does not sweep
+<code>%TEMP%/hotreload-generations</code> at the next start, so copies can stay behind.
+The benchmark drops each generation normally.</li>
 <li><strong>In-flight requests are safe, futures are not transferable.</strong> The host holds
 an <code>Arc</code> for the duration of a synchronous dispatch. A worker future that
 outlives that call would still point into the old library; the Axum bridge
 completes its <code>oneshot</code> before returning, so this cannot happen through the
 adapter.</li>
 <li><strong>Request/response only.</strong> The envelope carries a method, URI, headers and a
-complete body. WebSocket upgrades, server-sent events, streaming request
-bodies and streaming responses need an ABI extension; the Axum adapter is
-not a replacement for a streaming proxy. This is also why ActionCable-style
-channels are not reloadable through it yet.</li>
+complete body. WebSocket upgrades, worker server-sent events, streaming
+request bodies and streaming responses need an ABI extension; the Axum
+adapter is not a replacement for a streaming proxy. The host&#39;s own
+<code>/__hotreload/events</code> stream is outside that boundary and already works.
+This is also why ActionCable-style channels are not reloadable through it
+yet.</li>
+<li><strong>Stylesheet swap is intentionally narrow.</strong> Only same-origin <code>&lt;link rel=&quot;stylesheet&quot;&gt;</code> elements without an <code>integrity</code> attribute are rewritten.
+Inline <code>&lt;style&gt;</code>, shadow roots, cross-origin CDN styles and SRI-protected
+links fall back to a full page reload. A stylesheet route that sends a long
+immutable <code>Cache-Control</code> should key on the query or relax it in development.
+A style-only refresh does not clear a previous build error: the old child is
+still serving, so the overlay stays until the next successful build.</li>
+<li><strong>A buffering proxy can delay events.</strong> The host sends
+<code>X-Accel-Buffering: no</code>, but a proxy that buffers <code>text/event-stream</code>
+regardless will delay the refresh. The client falls back to polling only when
+EventSource fails, not when events are merely late.</li>
 <li><strong>Axum request extensions are host-only.</strong> <code>ConnectInfo</code>, axum&#39;s
 <code>Extension</code> state and other values stored in request extensions do not cross
 the envelope. Put peer/authentication facts in headers, or serve those routes
 from the host outside the reloadable fallback.</li>
 <li><strong>Polling watcher.</strong> <code>Watcher</code> hashes content; it does not use OS events, so
-it has no extra dependency and no platform event semantics. It is intended
-for source trees, not huge repositories.</li>
+it has no extra dependency and no platform event semantics. It reads every
+byte on every scan and may use up to 12 threads on a large tree. It is
+intended for source trees, not huge repositories or network filesystems.</li>
 <li><strong>Platform coverage.</strong> The loader is tested on Windows in this tree, and the
 ABI test compiles and loads a real <code>cdylib</code> there. Linux and macOS runtime
 loading is not executed by the current workspace gate.</li>

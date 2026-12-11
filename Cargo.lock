@@ -693,8 +693,12 @@ name = "hotreload-axum"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
+ "futures-util",
  "hotreload-cabi",
  "http-body-util",
+ "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tower",
 ]
@@ -1072,7 +1076,11 @@ dependencies = [
 name = "iron-cli"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "hotreload-axum",
+ "hyper-util",
  "iron",
+ "tokio",
 ]
 
 [[package]]

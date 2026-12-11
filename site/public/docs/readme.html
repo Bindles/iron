@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -218,7 +222,7 @@ impl PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 2,273 — 1,087 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, <code>iron-auth-core</code>, <code>iron-auth-axum</code>, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
+<li><strong>Tests:</strong> 2,330 — 1,144 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, <code>iron-auth-core</code>, <code>iron-auth-axum</code>, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -432,7 +436,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,273 (1,087 tests + 1,186 doc examples)
+cargo test  --workspace                       # 2,330 (1,144 tests + 1,186 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -786,7 +790,7 @@ drive form submissions, flash and redirects.</p>
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
   abi-fingerprint/      compiler/feature ABI identity for iron&#39;s dynamic adapter
   hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
-  hotreload-axum/        Axum fallback service and worker `export!` macro
+  hotreload-axum/        Axum fallback service, worker `export!` macro and `LiveReload`
   hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
 examples/
   blog/                 the demo application and its end-to-end tests
@@ -863,12 +867,29 @@ hotreload_axum::export!(app());
 </code></pre>
 <p>The host is <code>hotreload_axum::HotReload</code>; <code>hotreload::CargoBuilder</code> and
 <code>hotreload::Watcher</code> provide the rebuild loop, and the <code>hotreload</code> CLI serves
-any worker without a bespoke host. The same byte protocol lets other
-frameworks — including a Laravel-Rust HTTP stack — implement four C functions
-from <code>include/hotreload.h</code> and reuse
-the host; the test suite builds and loads a real C worker. See
+any worker without a bespoke host. The CLI also injects a live-refresh client
+into HTML, so Axum, iron, Laravel-Rust and any other worker get an automatic
+browser refresh after a successful swap or a <code>--refresh</code> change, and a failed
+build does not refresh. <code>iron dev --refresh</code> also swaps styles for a
+stylesheet-only change; the generic CLI currently reloads on a refresh path.
+The client uses a server-sent event stream and falls back to a status poll. A page
+with a Content-Security-Policy is included: one that already allows the client
+and both host connections is unchanged, and another gains only a hash for the
+exact client and narrow paths for the push stream and the fallback poll. The CLI shows the compiler
+error in a browser overlay and keeps the old page serving. <code>--refresh</code> watches
+templates and assets and refreshes the page without a rebuild. <code>--open</code> opens
+the page after binding, and <code>--poll</code> sets the watcher interval for slow
+filesystems. The <code>hotreload</code> watcher hashes files in parallel with a fixed
+four-lane block mix and 128 KiB read blocks; three scan-benchmark runs measured
+7.0–7.7x on 2,000 small files and 12.7–14.6x on 32 MiB of large files. A custom Axum host can use
+<code>hotreload_axum::LiveReload</code> for the same refresh routes, injection and
+build-error overlay without the CLI. The
+same byte protocol lets other frameworks
+implement four C functions from
+<code>include/hotreload.h</code> and reuse the
+host; the test suite builds and loads a real C worker. See
 <code>HOT_RELOAD.md</code> for the protocol, the Axum quick start, the
-iron seam comparison and the limits.</p>
+ecosystem extraction plan, the iron seam comparison and the limits.</p>
 <hr>
 <h2 id="routing">Routing</h2>
 <p><code>src/routes.rs</code> is a function that receives the router. Every route registers a
@@ -1970,7 +1991,7 @@ let config = AuthConfig {
     base_url: &quot;https://blog.example&quot;.to_string(), // where mail links point
     ..AuthConfig::default()
 };
-app.install_auth(config)?;   // adds two migrations and /auth routes
+app.install_auth(config)?;   // adds three migrations and /auth routes
 app.migrate().await?;
 </code></pre>
 <p>Use <code>install_auth_with_mailer</code> when recovery, confirmation or magic links need
@@ -2351,10 +2372,17 @@ change is a typed migration: <code>iron generate migration add_body_to_posts bod
 removes a column with a reversible restore. The table comes from the
 <code>_to_</code>/<code>_from_</code> name; a name with fields that does not match either shape is
 refused rather than guessed.</p>
-<p><code>iron dev</code> builds the app and watches <code>src/</code>, <code>views/</code>, <code>config/</code> and
-<code>Cargo.toml</code>. Rust, config and manifest changes restart the child process;
-view changes are hot-reloaded and do not restart it. <code>iron assets:clobber</code>
-removes the compiled <code>public/assets</code> directory and never the sources.</p>
+<p><code>iron dev</code> builds the app and watches <code>src/</code>, <code>views/</code>, <code>public/</code>, <code>config/</code>,
+<code>.env</code> and <code>Cargo.toml</code>. It loads <code>.env</code> into the child process (an
+existing environment variable wins) so a changed <code>IRON_DATABASE</code> reaches
+<code>Config::from_env</code>. Rust, config, <code>.env</code> and manifest changes restart the child;
+view and compiled-asset changes are hot-reloaded and do not restart it. Add
+<code>--refresh</code> to put a loopback proxy in front of the child: a template or asset
+edit, or a successful restart, reloads the page,
+and a failed build shows the compiler error in an overlay. Without the flag no
+proxy runs and the application response is unchanged; production never imports
+the refresh client. <code>iron assets:clobber</code> removes the compiled
+<code>public/assets</code> directory and never the sources.</p>
 <p><code>iron routes</code> is a static scan of <code>src/routes.rs</code>: it reports what it can
 see in the source, not a compiled route table.</p>
 <p><code>iron console</code> runs the generated app&#39;s <code>cargo run -- console</code>, because only
@@ -2416,9 +2444,9 @@ cargo test -p iron-storage
 cargo test -p iron-pagination
 cargo test -p iron-policy
 </code></pre>
-<p>1,087 tests, plus 1,186 doc examples: 2,273 in the default gate. The tests include, among others:</p>
+<p>1,144 tests, plus 1,186 doc examples: 2,330 in the default gate. The tests include, among others:</p>
 <ul>
-<li><strong>572 unit tests</strong> across params, routing (including shallow nesting,
+<li><strong>575 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
 formats and streaming), the ORM (associations and conditions, nested
 attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -2429,13 +2457,13 @@ ranges, caps and deadlines), inflections and time formatting;</li>
 uses <code>find_by!</code> without passing a database (<code>crates/iron/tests/active_record.rs</code>);</li>
 <li><strong>8 tests</strong> for the code <code>#[derive(Model)]</code> generates
 (<code>crates/iron/tests/derive_model.rs</code>);</li>
-<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations), <strong>29
+<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations), <strong>30
 blog end-to-end tests</strong> through the real pipeline, one running the whole app
 on SQLite, and <strong>8 admin end-to-end tests</strong> on memory, JSON and SQLite;</li>
 <li><strong>41 tests</strong> for <code>iron-admin</code>: the index, search, sort and pagination; form
 resolution from <code>M::FIELDS</code>; validation errors; create, update and delete;
 CSRF; and the guard wrapper&#39;s context hand-back;</li>
-<li><strong>71 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, one that generates a typed
+<li><strong>77 CLI tests</strong>, one of which generates a project with <code>new</code> + <code>generate scaffold</code> and runs <code>cargo check</code> on it, one that generates a typed
 migration and builds the changed project, and one that adds an admin and
 builds the result;</li>
 <li><strong>113 tests</strong> in the four layer-5 crates: 40 mail (implicit TLS, and a fake
@@ -3253,7 +3281,9 @@ it did not run. If you need a winner, run the same conditions against every
 framework you care about; this suite will not declare one.</p>
 <hr>
 <h2 id="not-implemented">Not implemented</h2>
-<p>Honest omissions, roughly in order of how much you would miss them:</p>
+<p>Honest omissions, roughly in order of how much you would miss them. Each limit is
+indexed with the code that causes it and the prose that names it in
+<a href="LIMITATIONS.md"><code>LIMITATIONS.md</code></a>; the link is checked by a test.</p>
 <ul>
 <li><p><strong>A multi-provider social table and administrator UI.</strong> <code>iron::auth</code> covers
 the Devise core (password, sessions, recovery, confirmation, lockout,

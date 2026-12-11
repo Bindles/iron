@@ -45,7 +45,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,273 — 1,087 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,330 — 1,144 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -226,7 +226,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,273 (1,087 tests + 1,186 doc examples)
+cargo test  --workspace                       # 2,330 (1,144 tests + 1,186 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -629,7 +629,7 @@ crates/
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
   abi-fingerprint/      compiler/feature ABI identity for iron's dynamic adapter
   hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
-  hotreload-axum/        Axum fallback service and worker `export!` macro
+  hotreload-axum/        Axum fallback service, worker `export!` macro and `LiveReload`
   hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
 examples/
   blog/                 the demo application and its end-to-end tests
@@ -722,12 +722,29 @@ hotreload_axum::export!(app());
 
 The host is `hotreload_axum::HotReload`; `hotreload::CargoBuilder` and
 `hotreload::Watcher` provide the rebuild loop, and the `hotreload` CLI serves
-any worker without a bespoke host. The same byte protocol lets other
-frameworks — including a Laravel-Rust HTTP stack — implement four C functions
-from [`include/hotreload.h`](crates/hotreload/include/hotreload.h) and reuse
-the host; the test suite builds and loads a real C worker. See
+any worker without a bespoke host. The CLI also injects a live-refresh client
+into HTML, so Axum, iron, Laravel-Rust and any other worker get an automatic
+browser refresh after a successful swap or a `--refresh` change, and a failed
+build does not refresh. `iron dev --refresh` also swaps styles for a
+stylesheet-only change; the generic CLI currently reloads on a refresh path.
+The client uses a server-sent event stream and falls back to a status poll. A page
+with a Content-Security-Policy is included: one that already allows the client
+and both host connections is unchanged, and another gains only a hash for the
+exact client and narrow paths for the push stream and the fallback poll. The CLI shows the compiler
+error in a browser overlay and keeps the old page serving. `--refresh` watches
+templates and assets and refreshes the page without a rebuild. `--open` opens
+the page after binding, and `--poll` sets the watcher interval for slow
+filesystems. The `hotreload` watcher hashes files in parallel with a fixed
+four-lane block mix and 128 KiB read blocks; three scan-benchmark runs measured
+7.0–7.7x on 2,000 small files and 12.7–14.6x on 32 MiB of large files. A custom Axum host can use
+`hotreload_axum::LiveReload` for the same refresh routes, injection and
+build-error overlay without the CLI. The
+same byte protocol lets other frameworks
+implement four C functions from
+[`include/hotreload.h`](crates/hotreload/include/hotreload.h) and reuse the
+host; the test suite builds and loads a real C worker. See
 [`HOT_RELOAD.md`](HOT_RELOAD.md) for the protocol, the Axum quick start, the
-iron seam comparison and the limits.
+ecosystem extraction plan, the iron seam comparison and the limits.
 
 ---
 
@@ -1812,7 +1829,7 @@ let config = AuthConfig {
     base_url: "https://blog.example".to_string(), // where mail links point
     ..AuthConfig::default()
 };
-app.install_auth(config)?;   // adds two migrations and /auth routes
+app.install_auth(config)?;   // adds three migrations and /auth routes
 app.migrate().await?;
 ```
 
@@ -2145,10 +2162,17 @@ removes a column with a reversible restore. The table comes from the
 `_to_`/`_from_` name; a name with fields that does not match either shape is
 refused rather than guessed.
 
-`iron dev` builds the app and watches `src/`, `views/`, `config/` and
-`Cargo.toml`. Rust, config and manifest changes restart the child process;
-view changes are hot-reloaded and do not restart it. `iron assets:clobber`
-removes the compiled `public/assets` directory and never the sources.
+`iron dev` builds the app and watches `src/`, `views/`, `public/`, `config/`,
+`.env` and `Cargo.toml`. It loads `.env` into the child process (an
+existing environment variable wins) so a changed `IRON_DATABASE` reaches
+`Config::from_env`. Rust, config, `.env` and manifest changes restart the child;
+view and compiled-asset changes are hot-reloaded and do not restart it. Add
+`--refresh` to put a loopback proxy in front of the child: a template or asset
+edit, or a successful restart, reloads the page,
+and a failed build shows the compiler error in an overlay. Without the flag no
+proxy runs and the application response is unchanged; production never imports
+the refresh client. `iron assets:clobber` removes the compiled
+`public/assets` directory and never the sources.
 
 `iron routes` is a static scan of `src/routes.rs`: it reports what it can
 see in the source, not a compiled route table.
@@ -2220,9 +2244,9 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-1,087 tests, plus 1,186 doc examples: 2,273 in the default gate. The tests include, among others:
+1,144 tests, plus 1,186 doc examples: 2,330 in the default gate. The tests include, among others:
 
-- **572 unit tests** across params, routing (including shallow nesting,
+- **575 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -2233,13 +2257,13 @@ cargo test -p iron-policy
   uses `find_by!` without passing a database (`crates/iron/tests/active_record.rs`);
 - **8 tests** for the code `#[derive(Model)]` generates
   (`crates/iron/tests/derive_model.rs`);
-- **8 unit tests** inside the demo app (models, routes, migrations), **29
+- **8 unit tests** inside the demo app (models, routes, migrations), **30
   blog end-to-end tests** through the real pipeline, one running the whole app
   on SQLite, and **8 admin end-to-end tests** on memory, JSON and SQLite;
 - **41 tests** for `iron-admin`: the index, search, sort and pagination; form
   resolution from `M::FIELDS`; validation errors; create, update and delete;
   CSRF; and the guard wrapper's context hand-back;
-- **71 CLI tests**, one of which generates a project with `new` + `generate
+- **77 CLI tests**, one of which generates a project with `new` + `generate
   scaffold` and runs `cargo check` on it, one that generates a typed
   migration and builds the changed project, and one that adds an admin and
   builds the result;
@@ -2748,7 +2772,9 @@ framework you care about; this suite will not declare one.
 
 ## Not implemented
 
-Honest omissions, roughly in order of how much you would miss them:
+Honest omissions, roughly in order of how much you would miss them. Each limit is
+indexed with the code that causes it and the prose that names it in
+[`LIMITATIONS.md`](LIMITATIONS.md); the link is checked by a test.
 
 - **A multi-provider social table and administrator UI.** `iron::auth` covers
   the Devise core (password, sessions, recovery, confirmation, lockout,

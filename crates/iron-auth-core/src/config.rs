@@ -58,6 +58,11 @@ pub struct AuthConfig {
     pub throttle_attempts: u32,
     /// The cool-down window for [`AuthConfig::throttle_attempts`].
     pub throttle_window: Duration,
+    /// Trust `X-Forwarded-For` and `X-Real-IP` for the client address.
+    ///
+    /// Off by default: a client can set those headers itself. Turn this on only
+    /// when a reverse proxy overwrites them before the request reaches iron.
+    pub trust_proxy_headers: bool,
     /// Authenticator-app settings.
     pub totp: TotpConfig,
     /// Google one-click settings, or `None` to disable the provider.
@@ -118,6 +123,7 @@ impl Default for AuthConfig {
             after_sign_out_path: "/auth/login".to_string(),
             throttle_attempts: 10,
             throttle_window: Duration::from_secs(5 * 60),
+            trust_proxy_headers: false,
             totp: TotpConfig::default(),
             google: None,
         }

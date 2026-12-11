@@ -1,5 +1,7 @@
+use std::net::SocketAddr;
+
 use axum::body::{to_bytes, Body as AxumBody};
-use axum::extract::{Request as AxumRequest, State};
+use axum::extract::{ConnectInfo, Request as AxumRequest, State};
 use axum::http::header::{self, HeaderValue};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -30,11 +32,21 @@ async fn dispatch(State(auth): State<Auth>, request: AxumRequest) -> Response {
         Ok(bytes) => bytes,
         Err(_) => return text_response(PAYLOAD_TOO_LARGE),
     };
-    let request = match RequestData::parse(
+    let peer = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(address)| address.ip().to_string());
+    let client_ip = if auth.config().trust_proxy_headers {
+        RequestData::forwarded_client_ip(&parts.headers).or_else(|| peer.clone())
+    } else {
+        peer.clone()
+    };
+    let request = match RequestData::parse_with_client_ip(
         &parts,
         &bytes,
         auth.inner.core.config().path_prefix.as_str(),
         &auth.remember_cookie_name(),
+        client_ip,
     ) {
         Ok(request) => request,
         Err(status) => {
@@ -59,6 +71,7 @@ async fn dispatch(State(auth): State<Auth>, request: AxumRequest) -> Response {
         }
     }
     iron_request.body = bytes.to_vec();
+    iron_request.remote_addr = peer;
 
     let mut bridge = IronSession::new(auth.sessions().load(&iron_request));
     let reply = auth.inner.core.handle(request, &mut bridge).await;

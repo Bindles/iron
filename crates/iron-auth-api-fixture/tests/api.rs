@@ -2,8 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iron::auth::{
-    migration, migrations, router, totp_code, Auth, AuthConfig, AuthError, AuthResult, Email,
-    IronStore, Mailer, MemoryMailer, PublicUser, SignIn, TotpConfig,
+    migration, migrations, router, totp_code, ApiToken, Auth, AuthConfig, AuthError, AuthResult,
+    Email, IronStore, IssuedApiToken, Mailer, MemoryMailer, PublicUser, RequestGuard, SignIn,
+    TotpConfig,
 };
 use iron::orm::Database;
 use iron::session::SessionStore;
@@ -34,6 +35,7 @@ fn config() -> AuthConfig {
         after_sign_out_path: "/auth/login".to_string(),
         throttle_attempts: 10,
         throttle_window: Duration::from_secs(300),
+        trust_proxy_headers: false,
         totp: TotpConfig {
             issuer: "fixture".to_string(),
             period: Duration::from_secs(30),
@@ -63,7 +65,7 @@ async fn the_public_surface_builds_and_signs_in() {
     let store = IronStore::new(db.clone());
     let _: &Database = store.database();
 
-    let [first, second]: [iron::orm::Migration; 2] = Auth::migrations(&auth);
+    let [first, second, third]: [iron::orm::Migration; 3] = Auth::migrations(&auth);
     assert!(!auth.migration().name.is_empty());
 
     let no_mail = Auth::new(
@@ -76,6 +78,7 @@ async fn the_public_surface_builds_and_signs_in() {
     let _ = no_mail.migrations();
     assert!(!first.name.is_empty());
     assert!(!second.name.is_empty());
+    assert!(!third.name.is_empty());
     assert!(!migration().name.is_empty());
     assert_eq!(auth.remember_cookie_name(), "_fixture_session_remember");
     assert_eq!(auth.config().path_prefix, "/auth");
@@ -91,6 +94,25 @@ async fn the_public_surface_builds_and_signs_in() {
         .await
         .unwrap();
     assert_eq!(user.email, "ada@example.com");
+
+    let issued: IssuedApiToken = auth
+        .issue_api_token(user.id, "fixture", Duration::from_secs(3600))
+        .await
+        .unwrap();
+    let _: &ApiToken = &issued.token;
+    assert!(auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .is_some());
+    let mut headers = iron::http::HeaderMap::new();
+    headers.insert("authorization", format!("Bearer {}", issued.raw));
+    let guarded: Option<PublicUser> = RequestGuard::user(&auth, &headers).await.unwrap();
+    assert_eq!(guarded.unwrap().id, user.id);
+    assert!(auth
+        .revoke_api_token(user.id, issued.token.id.unwrap())
+        .await
+        .unwrap());
 
     let mut session = auth.sessions().load(&iron::http::Request::get("/"));
     let sign_in: SignIn = auth

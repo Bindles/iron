@@ -191,9 +191,9 @@ The JSON session response is:
   digests. Sign-out, password change and lockout revoke them.
 - The remember cookie is separate from the session cookie, so a host can revoke
   it without destroying the current session.
-- Client IPs come from `X-Forwarded-For` or `X-Real-IP` when the adapter sees
-  them. Trust those headers only behind a proxy that overwrites them; a direct
-  client can spoof the stored IP.
+- Client IPs come from the socket peer. With `trust_proxy_headers` on, the
+  adapter reads `X-Forwarded-For` or `X-Real-IP` instead. Enable it only behind
+  a proxy that overwrites those headers; a direct client can spoof the IP.
 - Responses set `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`.
 

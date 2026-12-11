@@ -5,10 +5,11 @@
 //! and maps the neutral reply back. It does not own auth policy.
 
 use std::fmt::Display;
+use std::net::SocketAddr;
 
 use async_trait::async_trait;
 use axum::body::{to_bytes, Body as AxumBody};
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::response::Response;
 use axum::routing::any;
 use axum::Router;
@@ -26,7 +27,9 @@ const CSRF_KEY: &str = "auth.csrf";
 ///
 /// The router includes `AuthConfig::path_prefix` and can be merged into an Axum
 /// app. The app must add a `tower-sessions` layer with the same session name as
-/// `CookieConfig::session_name`.
+/// `CookieConfig::session_name`. Serve it with
+/// `into_make_service_with_connect_info::<SocketAddr>()` so the login throttle
+/// can key the socket peer; without that extension the IP key is skipped.
 pub fn router(auth: Auth) -> Router {
     let prefix = auth.config().path_prefix.clone();
     let inner = Router::new()
@@ -58,11 +61,13 @@ async fn dispatch(State(auth): State<Auth>, session: TowerSession, request: Requ
             return text_response(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large.")
         }
     };
-    let request = match RequestData::parse(
+    let client_ip = client_ip(&parts, auth.config().trust_proxy_headers);
+    let request = match RequestData::parse_with_client_ip(
         &parts,
         &bytes,
         auth.config().path_prefix.as_str(),
         &auth.remember_cookie_name(),
+        client_ip,
     ) {
         Ok(request) => request,
         Err(status) => {
@@ -78,6 +83,18 @@ async fn dispatch(State(auth): State<Auth>, session: TowerSession, request: Requ
     };
     let reply = auth.handle(request, &mut bridge).await;
     into_response(reply, head)
+}
+
+fn client_ip(parts: &http::request::Parts, trust_proxy_headers: bool) -> Option<String> {
+    let peer = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(address)| address.ip().to_string());
+    if trust_proxy_headers {
+        RequestData::forwarded_client_ip(&parts.headers).or(peer)
+    } else {
+        peer
+    }
 }
 
 fn into_response(reply: Reply, head: bool) -> Response {
@@ -271,6 +288,22 @@ mod tests {
 
     async fn send(app: &Router, request: Request<AxumBody>) -> Response {
         app.clone().oneshot(request).await.unwrap()
+    }
+
+    #[test]
+    fn proxy_headers_are_used_only_when_trusted() {
+        let mut request = Request::builder()
+            .uri("/auth/login")
+            .header("x-forwarded-for", "203.0.113.7, 10.0.0.1")
+            .body(AxumBody::empty())
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 4000))));
+        let (parts, _) = request.into_parts();
+
+        assert_eq!(client_ip(&parts, false).as_deref(), Some("127.0.0.1"));
+        assert_eq!(client_ip(&parts, true).as_deref(), Some("203.0.113.7"));
     }
 
     fn cookie(response: &Response) -> Option<String> {

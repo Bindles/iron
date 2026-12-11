@@ -7,7 +7,7 @@ use std::fmt;
 
 use async_trait::async_trait;
 
-use crate::model::{AuthToken, AuthUser, TokenPurpose, Totp, UserPatch};
+use crate::model::{ApiToken, AuthToken, AuthUser, TokenPurpose, Totp, UserPatch};
 
 /// The result of a store operation.
 pub type StoreResult<T> = Result<T, StoreError>;
@@ -120,6 +120,25 @@ pub trait AuthStore: Send + Sync {
     /// Count the tokens for one user and purpose.
     async fn count_tokens(&self, user_id: i64, purpose: TokenPurpose) -> StoreResult<u64>;
 
+    /// Store a new API token and return it with its assigned id.
+    async fn insert_api_token(&self, token: ApiToken) -> StoreResult<ApiToken>;
+
+    /// Find an API token by digest.
+    async fn find_api_token(&self, digest: &str) -> StoreResult<Option<ApiToken>>;
+
+    /// Record that an API token authenticated a request.
+    async fn touch_api_token(&self, id: i64, used_at: &str) -> StoreResult<()>;
+
+    /// Revoke one API token owned by an account; return whether it existed.
+    async fn delete_api_token(&self, user_id: i64, id: i64) -> StoreResult<bool>;
+
+    /// List every API token owned by an account, oldest first.
+    ///
+    /// This is required, not optional: a silent empty list would make a store
+    /// look correct while hiding the account's live tokens. A store that does
+    /// not keep API tokens returns an empty list explicitly.
+    async fn list_api_tokens(&self, user_id: i64) -> StoreResult<Vec<ApiToken>>;
+
     /// Find the TOTP row for an account.
     async fn find_totp(&self, user_id: i64) -> StoreResult<Option<Totp>>;
 
@@ -137,8 +156,8 @@ pub trait AuthStore: Send + Sync {
         remember: Option<AuthToken>,
     ) -> StoreResult<()>;
 
-    /// Update the password hash and session version, and delete remember
-    /// tokens, in one transaction.
+    /// Update the password hash and session version, and delete remember and
+    /// API tokens, in one transaction.
     async fn set_password(&self, id: i64, patch: UserPatch) -> StoreResult<()>;
 
     /// Record a lockout and delete remember tokens in one transaction.

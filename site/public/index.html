@@ -37,6 +37,7 @@
       <a href="#performance">Performance</a>
       <a href="#doctrine">Doctrine</a>
       <a href="#edges">Honest edges</a>
+      <a href="/tasks.html">Roadmap</a>
     </nav>
     <a class="btn btn-small" href="/docs/readme">Docs</a>
   </header>
@@ -59,7 +60,7 @@
           <a class="btn btn-ghost" href="/docs/auth-ports">Rust vs Go</a>
         </div>
         <p class="hero-note">
-          2,273 tests and doc examples across iron, the extracted hotreload
+          2,330 tests and doc examples across iron, the extracted hotreload
           crates, the CLI, demo app, the admin, the auth core and Axum adapter,
           and prover. On tokio and axum. No hidden magic.
         </p>
@@ -87,7 +88,7 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>2,273</strong><span>tests and doc examples</span></div>
+      <div><strong>2,330</strong><span>tests and doc examples</span></div>
       <div><strong>5</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
@@ -104,7 +105,7 @@
         <article class="card">
           <span class="num">Rust</span>
           <h3>Part of the framework</h3>
-          <p><code>install_auth</code> adds two migrations, mounts <code>/auth</code> and reuses the application's database and session store. A controller reads <code>ctx.current_user()</code> through the same pipeline as every other action.</p>
+          <p><code>install_auth</code> adds three migrations, mounts <code>/auth</code> and reuses the application's database and session store. A controller reads <code>ctx.current_user()</code> through the same pipeline as every other action.</p>
           <p class="tagline">45 auth tests with <code>oauth</code></p>
         </article>
         <article class="card">
@@ -127,7 +128,7 @@
 <pre><code><span class="k">let mut</span> app = Application::<span class="f">new</span>(<span class="s">"notes"</span>);
 app.<span class="f">install_auth</span>(AuthConfig::<span class="f">default</span>())?;
 app.<span class="f">migrate</span>().<span class="k">await</span>?;</code></pre>
-          <p>Two migrations and the auth router. The application owns the database and session store.</p>
+          <p>Three migrations and the auth router. The application owns the database and session store.</p>
         </article>
         <article class="step">
           <div class="step-head"><span>2</span><h3>Go: one handler</h3></div>
@@ -488,7 +489,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <div class="edge"><h3>Layer 5, single host</h3><p>Mail, jobs, websockets and uploads are separate crates: no broker-backed cable and no built-in upload endpoint. STARTTLS and implicit TLS ship, signed URLs, direct uploads and attachments exist, and FileBus crosses OS processes on one host.</p></div>
         <div class="edge"><h3>Streaming uploads and brokers</h3><p>A route opts into a streaming body with <code>stream_bodies</code>; buffered routes keep the 8 MiB cap. A broker-backed queue is a separate contract, not a flag.</p></div>
         <div class="edge"><h3>MVCC and constraints</h3><p>Transactions are snapshots that serialise writers. Uniqueness and foreign keys are application-level. Column types and lengths are enforced.</p></div>
-        <div class="edge"><h3>Hot reload for Rust</h3><p>Templates reload in development; Rust code is rebuilt and restarted by <code>iron dev</code>. There is no in-place code swap.</p></div>
+        <div class="edge"><h3>Hot reload for Rust</h3><p>Templates reload in development. The generic <code>hotreload</code> CLI swaps worker generations in-process, refreshes HTML and shows compiler errors in an overlay; <code>iron dev</code> restarts the child.</p></div>
         <div class="edge"><h3>Performance ranking</h3><p>The suite measures more than twenty hot-path workloads and a bare-axum baseline on the same runtime. The numbers are machine-dependent; there is no Rails or Actix comparison and no “fastest” claim.</p></div>
       </div>
     </section>

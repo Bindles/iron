@@ -90,6 +90,7 @@ async fn migration_creates_the_user_and_token_tables() {
     let tables = db.tables().await.unwrap();
     assert!(tables.contains(&"users".to_string()));
     assert!(tables.contains(&"auth_tokens".to_string()));
+    assert!(tables.contains(&"auth_api_tokens".to_string()));
     assert!(tables.contains(&"auth_totp".to_string()));
     let _ = migration();
 }

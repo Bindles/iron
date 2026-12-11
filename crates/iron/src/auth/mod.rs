@@ -28,6 +28,12 @@
 //! | `two_factor_authenticatable` | `begin_totp`, `confirm_totp`, `sign_in_totp`, recovery codes |
 //! | account editing | `change_email`, `change_password`, `disconnect_google` |
 //!
+//! Hashed API tokens are a separate bearer credential for non-browser clients.
+//! Issue one with [`Auth::issue_api_token`](crate::auth::Auth::issue_api_token),
+//! authenticate with [`Auth::authenticate_api_token`](crate::auth::Auth::authenticate_api_token)
+//! or the [`RequestGuard`](crate::auth::RequestGuard) seam, and revoke by id.
+//! The raw token is shown once; only its digest is stored.
+//!
 //! The module also adds three things a modern auth layer is expected to have:
 //! passwordless **magic links** ([`Auth::request_magic_link`](crate::auth::Auth::request_magic_link)), an account
 //! page (`GET /account`) for email, password and second-factor changes, and a
@@ -67,7 +73,8 @@
 //!   hashed at rest.
 //! * A password change increments `session_version` and revokes remember
 //!   tokens, so old sessions and old browsers stop working.
-//! * A per-email cool-down sits in front of password and magic-link attempts.
+//! * A per-account and per-IP cool-down sits in front of password and
+//!   magic-link attempts.
 //! * TOTP challenges expire, limit attempts, and re-check the account version
 //!   before a session is created. Recovery codes are single-use digests.
 //!
@@ -83,6 +90,7 @@
 
 mod config;
 mod error;
+mod guard;
 mod http;
 mod mailer;
 mod migration;
@@ -98,8 +106,11 @@ mod token;
 mod totp;
 mod user;
 
+pub use iron_auth_core::{ApiToken, IssuedApiToken};
+
 pub use config::{AuthConfig, TotpConfig};
 pub use error::AuthError;
+pub use guard::{bearer_token, RequestGuard};
 pub use http::router;
 pub use mailer::{Email, Mailer, MemoryMailer};
 pub use migration::{migration, migrations};

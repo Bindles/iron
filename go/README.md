@@ -5,7 +5,9 @@
 > [documentation site](https://ironauth-oa2pif.freebuff.site/). New projects
 > should use `github.com/Bindles/ironauth/auth@v0.2.2`, which adds account
 > editing, TOTP and SMTP or queued mail. This page documents the `go/` copy at
-> tag `go/v0.1.0`, which remains available for existing users.
+> tag `go/v0.1.0`, which remains available for existing users. The local
+> checkout also contains the unpublished pluggable session backend in
+> [`auth/postgres`](auth/postgres/README.md).
 
 **A Devise-shaped authentication layer for `net/http`.**
 
@@ -17,7 +19,8 @@ import a web framework, an ORM or a template engine.
 
 - **Version:** v0.1.0
 - **Go:** 1.23 or newer
-- **Tests:** 30, all passing (`go test ./...`); `go test -race ./...` passes
+- **Tests:** 38, all passing (`go test ./...`); `go test -race ./...` passes. The
+  live PostgreSQL tests are opt-in; see [`auth/postgres`](auth/postgres/README.md).
 - **License:** MIT
 
 ## Install it
@@ -79,7 +82,10 @@ func main() {
 			http.Error(w, "authentication is unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		a.Sessions().Commit(sess, w)
+		if err := a.Sessions().CommitContext(r.Context(), sess, w); err != nil {
+			http.Error(w, "session is unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		if user == nil {
 			http.Redirect(w, r, "/auth/login", http.StatusSeeOther)
 			return
@@ -106,8 +112,14 @@ restart signs everyone out.
 sess := a.Sessions().Load(r)
 user, err := a.CurrentUser(r.Context(), sess)
 // ... render, authorize ...
-a.Sessions().Commit(sess, w)
+if err := a.Sessions().CommitContext(r.Context(), sess, w); err != nil {
+	http.Error(w, "session is unavailable", http.StatusServiceUnavailable)
+	return
+}
 ```
+
+`CommitContext` passes the request context to the backend. `Commit` keeps the
+older signature and uses a background context for compatibility.
 
 `Session` is explicit so one request can carry application state and auth state
 through one cookie. `Load` creates an empty session when the cookie is absent
@@ -316,9 +328,13 @@ service to surface them.
   becomes authenticated.
 - A password reset increments `session_version`; every older session then
   fails `CurrentUser`.
-- The session store is in memory. Every process has its own sessions, so a
-  multi-process deployment needs sticky sessions or a shared session
-  implementation, which this package does not ship.
+- The default backend is in memory. Every process has its own sessions; use
+  `NewSessionStoreWithBackend` with a shared backend for more than one process.
+  The reference PostgreSQL implementation is in
+  [`auth/postgres`](auth/postgres/README.md).
+  Its `Save` retires old ids and upserts the new record in one transaction.
+- `Commit` returns an error and records it on `Session.Err`. Check it before
+  writing a response. A backend failure never writes a new session cookie.
 - Two concurrent requests that load the same session both save their own copy;
   the last commit wins. Keep per-request session writes independent, or use an
   application-level lock when two writes must be ordered.
@@ -405,12 +421,12 @@ go test -race ./...
 go vet ./...
 ```
 
-The 30 tests cover registration, duplicate emails, sign-in tracking, credential
+The 38 tests cover registration, duplicate emails, sign-in tracking, credential
 enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
 session revocation, confirmation, remember-me, magic links, throttling,
-timeouts, the memory store, the HTTP surface, session regeneration and the
-Google link rules. They use `httptest` and a cookie jar, not mocks of the HTTP
-layer.
+timeouts, the memory store, the HTTP surface, session regeneration, backend
+expiry and failures, a session shared by two stores, and the Google link rules.
+They use `httptest` and a cookie jar, not mocks of the HTTP layer.
 
 ## Documentation
 
@@ -429,10 +445,12 @@ lockout, throttling, remember-me, tracking, magic links and optional Google.
 
 These are deliberately out of scope, not unfinished: WebAuthn/passkeys, TOTP,
 an administrator UI, account email editing, a provider table beyond Google,
-durable SQL or session adapters, background mail queues and a built-in mail
-transport. The `Store`, `Mailer`, `GoogleExchanger` and `SessionStore` seams are
-where an application adds them. The HTML pages are deliberately plain; they are
-a working surface, not a design system.
+durable SQL user stores, background mail queues and a built-in mail transport.
+The `Store`, `Mailer`, `GoogleExchanger` and `SessionBackend` seams are where an
+application adds them. A PostgreSQL session adapter is included for more than
+one process; other shared stores use the same `SessionBackend` interface. The
+HTML pages are deliberately plain; they are a working surface, not a design
+system.
 
 ## License
 

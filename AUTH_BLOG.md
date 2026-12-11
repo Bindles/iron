@@ -53,7 +53,7 @@ The host is different, so the seams are different.
 
 Rust has traits, `async`, a typed ORM and axum. The auth module can use the
 application's `Database` and `SessionStore` directly. `install_auth` adds the
-two migrations and mounts the router in one call. A controller asks its context
+three migrations and mounts the router in one call. A controller asks its context
 for the current user. The module is part of the framework because it depends on
 the framework in a way that would be artificial to hide.
 

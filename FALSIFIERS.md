@@ -36,12 +36,17 @@ makes the substitution impossible without editing `resources`.
 
 **Evidence.** `Model::save` in `crates/iron/src/orm/model.rs` calls only
 `before_save`, the adapter write and the after hooks; validation is a separate
-`validate` call made by the controller. The blog's
+`validate` call made by the controller. The test
+`orm::tests::falsifiers::save_writes_a_row_that_validation_would_reject`
+installs a test-only `Validate` impl that records a call, saves a title that
+validation rejects, and asserts the recorder stays untouched; calling
+`validate()` directly then sets it. The blog's
 `invalid_posts_re_render_the_form_with_errors` shows the controller taking the
 validation branch before `save`.
 
-**Status.** A source-level property, not a test assertion. There is no
-`save`-does-not-validate test; the falsifier is a grep of `save`.
+**Status.** Directly tested at the ORM seam: the row is written, the recorder
+proves `save` did not call validation, and the same validation rejects when the
+controller calls it.
 
 ## P3 — A query executes when it is awaited
 
@@ -55,10 +60,14 @@ points, and dropping a builder runs nothing.
 there is no `Drop` impl. Tests `query::tests::first_last_and_exists` and
 `query::tests::count_and_all_returns_both` exercise the builder's execution
 points; `sqlite::tests::selects_with_filters_ordering_and_paging` runs the
-same kind of query on the SQLite adapter.
+same kind of query on the SQLite adapter. The test
+`orm::tests::falsifiers::a_query_executes_only_when_awaited` wraps a counting
+adapter, builds and drops builders with no select or count, then observes
+exactly one select after `all().await` and `first().await`, and one count
+after `count().await`.
 
-**Status.** The absence of execution on drop is a source-level property. No
-test observes the adapter while holding an unawaited builder.
+**Status.** Directly tested: construction and drop leave both read counts
+unchanged, and only the awaited execution point reaches storage.
 
 ## P4 — An action's error becomes an HTTP response at one dispatch edge
 
@@ -98,14 +107,13 @@ disables one.
   `secure_mode_marks_every_cookie`, `destroying_clears_the_cookie_and_the_entry`.
 - Static traversal: `server::tests::static_files_are_served_and_traversal_is_refused`,
   `view::helpers::tests::include_tags_escape_paths_and_refuse_traversal`.
-- SQL binding: the bind path is `crates/iron/src/orm/sqlite/sql.rs`; no
-  dedicated injection test was found. The adapter contract test
-  `both_adapters_agree_on_the_query_script` exercises values through the same
-  builder but is not an injection test.
+- SQL binding: `crates/iron/src/orm/sqlite/sql.rs` binds every value; the
+  test `sql_values_are_bound_on_the_sqlite_route` posts a title that would drop
+  the table through the blog's real SQLite route, reads the row back by exact
+  title, and keeps all seeded rows.
 
-**Status.** Directly tested except SQL binding, which is a source-level claim
-with no named injection test. That gap should be closed with a test that posts
-a quote-bearing value through a route and reads it back.
+**Status.** Directly tested, including the route-level SQL-binding case that
+was previously a source-level claim.
 
 ## P6 — Storage is behind one `Adapter` contract
 
@@ -140,8 +148,12 @@ reading the source.
 template subset, the layer-5 crates' divergence sections; the README's "Not
 implemented"; `PORTING.md` for the remaining work.
 
-**Status.** A documentation property with no mechanical test. The new
-layer-5 limits (single-host `FileBus`, no broker, no spooled uploads) are
+**Status.** The index in [`LIMITATIONS.md`](LIMITATIONS.md) lists each edge
+with the code path that causes it and the prose that names it. The test
+`every_limitation_points_at_living_prose` in
+`crates/iron/tests/limit_index.rs` fails when an indexed path or sentence is
+moved or deleted; the completeness of the prose is still a review property.
+The layer-5 limits (single-host `FileBus`, no broker, no spooled uploads) are
 recorded in the module docs and in [`AUDIT.md`](AUDIT.md).
 
 ## P8 — Tests and the prover are evidence, not decoration
@@ -157,9 +169,13 @@ stages (`parse`, `build`, `lint`, `test`) and prints `proved` per stage, with
 the test count in the `test` line. `cargo run -p rust-anything -- prove .`
 is the gate command.
 
-**Status.** The prover reports stage verdicts, not mutation coverage: a test
-that survives deletion of its behaviour would still be counted. No mutation
-harness exists. The claim is evidence-in-good-faith, not a proof.
+**Status.** The test `every_test_named_in_the_falsifiers_still_exists` in
+`crates/iron/tests/falsifier_index.rs` extracts the test names cited in the
+Evidence paragraphs above and fails when one is renamed or deleted. That closes
+the dead-citation half. The prover still reports stage verdicts, not mutation
+coverage: a test that survives deletion of its behaviour would still be
+counted, and no mutation harness exists. The claim is evidence-in-good-faith,
+not a proof.
 
 ## P9 — Transactions are snapshots, not MVCC
 

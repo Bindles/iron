@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shared PostgreSQL sessions — iron</title>
+  <meta name="description" content="A pluggable Go session backend over database/sql: the auth_sessions schema, transactional rotation, cleanup, fail-closed errors and the opt-in two-handle integration test.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-postgres">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Shared PostgreSQL sessions — iron">
+  <meta property="og:description" content="A pluggable Go session backend over database/sql: the auth_sessions schema, transactional rotation, cleanup, fail-closed errors and the opt-in two-handle integration test.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/go-postgres">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres" aria-current="page" class="is-active">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#schema">Schema</a></li>
+              <li><a href="#wire-it-up">Wire it up</a></li>
+              <li><a href="#cleanup">Cleanup</a></li>
+              <li><a href="#operational-rules">Operational rules</a></li>
+              <li><a href="#verification">Verification</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Go sessions</p>
+<h1 id="shared-postgresql-sessions">Shared PostgreSQL sessions</h1>
+<p><code>auth/postgres</code> is the reference <code>auth.SessionBackend</code> for applications with
+more than one process. Every process points at the same <code>auth_sessions</code> table,
+so a cookie created by one process loads in another.</p>
+<p>The package uses only <code>database/sql</code>. It does not import a PostgreSQL driver;
+the application chooses one, such as <code>github.com/jackc/pgx/v5/stdlib</code>.</p>
+<h2 id="schema">Schema</h2>
+<p>Run this once with the application&#39;s normal migration path:</p>
+<pre><code class="language-sql">create table if not exists auth_sessions (
+    id           text primary key,
+    csrf_token   text not null,
+    data         jsonb not null default &#39;{}&#39;::jsonb,
+    last_seen_at timestamptz not null,
+    expires_at   timestamptz
+);
+
+create index if not exists auth_sessions_expires_at
+    on auth_sessions (expires_at);
+</code></pre>
+<p><code>auth/postgres</code> exports the same SQL as <code>postgres.Schema</code>. The auth package
+does not run migrations.</p>
+<h2 id="wire-it-up">Wire it up</h2>
+<pre><code class="language-go">import (
+    &quot;database/sql&quot;
+    &quot;time&quot;
+
+    &quot;github.com/Bindles/iron/go/auth&quot;
+    authpostgres &quot;github.com/Bindles/iron/go/auth/postgres&quot;
+    _ &quot;github.com/jackc/pgx/v5/stdlib&quot;
+)
+
+db, err := sql.Open(&quot;pgx&quot;, dsn)
+if err != nil {
+    log.Fatal(err)
+}
+
+sessions := auth.NewSessionStoreWithBackend(
+    &quot;_app_session&quot;,
+    30*time.Minute,
+    authpostgres.NewSessionBackend(db),
+)
+
+cfg := auth.DefaultConfig()
+cfg.Sessions = sessions
+cfg.SecureCookies = true
+cfg.BaseURL = &quot;https://app.example&quot;
+a, err := auth.New(cfg)
+</code></pre>
+<p>Mount <code>a.Handler()</code> as usual. Application handlers continue to use
+<code>a.Sessions().Load(r)</code> and check the commit error:</p>
+<pre><code class="language-go">sess := a.Sessions().Load(r)
+// ... use sess ...
+if err := a.Sessions().CommitContext(r.Context(), sess, w); err != nil {
+    http.Error(w, &quot;session is unavailable&quot;, http.StatusServiceUnavailable)
+    return
+}
+</code></pre>
+<p><code>Save</code> deletes retired ids and upserts the new record in one transaction, so a
+crash cannot leave a pre-login session id usable after rotation. <code>Load</code> treats
+an expired row as missing and returns <code>auth.ErrSessionNotFound</code>.</p>
+<h2 id="cleanup">Cleanup</h2>
+<p>Expired rows are ignored on read. Remove them on a schedule:</p>
+<pre><code class="language-go">if err := sessions.PruneExpired(ctx); err != nil {
+    log.Printf(&quot;session cleanup: %v&quot;, err)
+}
+</code></pre>
+<p>Use a bounded context for cleanup. A short interval, once a minute or once an
+hour depending on traffic, is enough.</p>
+<h2 id="operational-rules">Operational rules</h2>
+<ul>
+<li>Every process must use the same table and the same cookie name.</li>
+<li>Set <code>SecureCookies</code> or <code>Sessions.Secure</code>; PostgreSQL does not make the cookie
+secure.</li>
+<li>Keep the database connection pool bounded.</li>
+<li>Do not put session rows in a different database from the user store unless
+you accept the extra failure mode.</li>
+<li>A session load or commit error fails closed: the auth handler answers 503.
+Application handlers should check <code>sess.Err()</code> and the error from <code>Commit</code>.</li>
+<li><code>MaxAge</code> is the absolute record lifetime. <code>Config.Timeout</code> is the separate
+authenticated-session timeout; both must pass.</li>
+</ul>
+<h2 id="verification">Verification</h2>
+<pre><code class="language-bash">cd go
+go test ./...
+go vet ./...
+</code></pre>
+<p>The default suite tests the backend seam with a shared <code>MemorySessionBackend</code>.
+The live PostgreSQL tests are opt-in and need a <strong>disposable</strong> database:</p>
+<pre><code class="language-bash">AUTH_TEST_POSTGRES_DSN=&#39;postgres://user@127.0.0.1:5432/auth_test?sslmode=disable&#39; \
+  go test ./auth/postgres -v
+</code></pre>
+<p>The integration test opens two independent database handles and two HTTP
+handlers. A session created through one handler loads through the other, then
+rotates, destroys and expires through both handles. The test drops
+<code>auth_sessions</code>; never point it at a database with real sessions.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/go-guides"><span>Previous</span>Go guides</a>
+<a class="doc-pager-next" href="/docs/go-porting"><span>Next</span>Go creation →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

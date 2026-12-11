@@ -29,3 +29,11 @@ base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 libloading = { version = "0.8", optional = true }
+
+[[bench]]
+name = "swap"
+harness = false
+
+[[bench]]
+name = "scan"
+harness = false

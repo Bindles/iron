@@ -278,7 +278,19 @@ const docs = [
     kicker: "Documentation · Go guides",
     title: "Go auth guides — iron",
     description:
-      "Production guides for the Go port: a PostgreSQL store, transaction-safe token consumption, mail delivery, proxies, sessions, JSON clients, testing and the Devise mapping.",
+      "Production guides for the Go port: a PostgreSQL user store, transaction-safe token consumption, shared sessions, mail delivery, proxies, JSON clients, testing and the Devise mapping.",
+  },
+  {
+    key: "go-postgres",
+    source: "go/auth/postgres/README.md",
+    out: "go-postgres.html",
+    url: "/docs/go-postgres",
+    label: "Go sessions",
+    small: "PostgreSQL",
+    kicker: "Documentation · Go sessions",
+    title: "Shared PostgreSQL sessions — iron",
+    description:
+      "A pluggable Go session backend over database/sql: the auth_sessions schema, transactional rotation, cleanup, fail-closed errors and the opt-in two-handle integration test.",
   },
   {
     key: "go-porting",
@@ -320,7 +332,7 @@ const docs = [
 
 const goDocs = Object.fromEntries(
   docs
-    .filter((doc) => doc.key === "go" || doc.key.startsWith("go-"))
+    .filter((doc) => (doc.key === "go" || doc.key.startsWith("go-")) && /^go\/[^/]+$/.test(doc.source))
     .map((doc) => [doc.source.split("/").pop(), doc.url]),
 );
 
@@ -361,6 +373,7 @@ const rewriteLinks = (markdown, page) => {
     );
   if (page.key.startsWith("go")) {
     out = out
+      .replace(/\(auth\/postgres\/README\.md\)/g, "(/docs/go-postgres)")
       .replace(
         /\((?:\\.\/)?(README|TUTORIAL|GUIDES|PORTING|BLOG)\.md(#[^)]*)?\)/g,
         (_match, name, anchor = "") => `(${goDocs[`${name}.md`]}${anchor})`,
