@@ -419,6 +419,34 @@ impl HeaderMap {
         self.entries.insert(name, HeaderValue::from_static(value));
     }
 
+    /// Set `content-length` from a number, without a temporary `String`.
+    ///
+    /// The header value still owns its bytes; only the decimal text no longer
+    /// needs a heap `String` that is formatted, copied and dropped on every
+    /// response. The replacement rule is the same as [`HeaderMap::insert`].
+    pub(crate) fn insert_content_length(&mut self, len: usize) {
+        // usize::MAX is 20 digits on a 64-bit target and 20 on 32-bit too.
+        let mut buffer = [0u8; 20];
+        let mut start = buffer.len();
+        let mut value = len;
+        loop {
+            start -= 1;
+            buffer[start] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        let Ok(text) = std::str::from_utf8(&buffer[start..]) else {
+            return;
+        };
+        let Ok(value) = HeaderValue::from_str(text) else {
+            return;
+        };
+        self.entries
+            .insert(HeaderName::from_static("content-length"), value);
+    }
+
     /// Move an axum header map into this map, keeping only values that are
     /// visible text. Header names and values are already validated, so the
     /// move costs no per-header allocation. Repeated values keep their order.

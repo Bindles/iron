@@ -295,7 +295,7 @@ pub fn to_response(response: Response) -> axum::response::Response {
         && status.code() != 304
         && status.code() != 204
     {
-        headers.insert("content-length", body.len().to_string());
+        headers.insert_content_length(body.len());
     }
     let body = match stream.and_then(|stream| stream.take()) {
         Some(stream) => Body::from_stream(futures_util::StreamExt::map(stream, |chunk| {
