@@ -184,6 +184,23 @@ async fn a_dated_post_uses_the_date_widget_and_simple_format() {
         .html
         .contains("<input type=\"date\" name=\"post[published_on]\" id=\"post_published_on\">"));
 
+    // A date the widget would refuse is also refused by the model, and the
+    // re-render clears it instead of failing inside the date input.
+    let bad_date = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=Bad%20date&post[body]=Body&post[published_on]=2026-02-30&post[published]=1",
+    )
+    .await;
+    assert_eq!(bad_date.status, Status::UNPROCESSABLE_ENTITY);
+    let bad_html = bad_date.body_string();
+    assert!(bad_html.contains("is invalid"), "{bad_html}");
+    assert!(bad_html.contains("name=\"post[published_on]\""));
+    assert!(!bad_html.contains("value=\"2026-02-30\""));
+    assert_eq!(posts(&app).await, 2, "the bad date was not stored");
+
     let response = submit(
         &app,
         Method::Post,
@@ -197,13 +214,11 @@ async fn a_dated_post_uses_the_date_widget_and_simple_format() {
     assert_eq!(response.status, Status::FOUND);
     assert_eq!(response.location(), Some("/posts/3"));
 
-    let saved: Vec<blog::models::Post> = blog::models::Post::query(app.database())
-        .all()
+    let dated = blog::models::Post::query(app.database())
+        .where_eq("title", "A dated post")
+        .first()
         .await
-        .unwrap();
-    let dated = saved
-        .iter()
-        .find(|post| post.title == "A dated post")
+        .unwrap()
         .expect("the dated post was stored");
     assert_eq!(dated.published_on.as_deref(), Some("2026-12-12"));
 
@@ -217,6 +232,36 @@ async fn a_dated_post_uses_the_date_widget_and_simple_format() {
         .html
         .contains("<p>Second &lt;b&gt;paragraph&lt;/b&gt;.</p>"));
     assert!(show.html.contains("Published on 2026-12-12"));
+
+    // The edit form prefills the widget, and a blank submit clears the date.
+    let edit = visit(&app, "/posts/3/edit").await;
+    assert!(edit
+        .html
+        .contains("id=\"post_published_on\" value=\"2026-12-12\""));
+    let cleared = submit(
+        &app,
+        Method::Post,
+        "/posts/3",
+        &edit,
+        "_method=patch&post[title]=A%20dated%20post\
+         &post[body]=First%20line.%0A%0ASecond%20%3Cb%3Eparagraph%3C%2Fb%3E.\
+         &post[published_on]=&post[published]=1",
+    )
+    .await;
+    assert_eq!(cleared.status, Status::FOUND);
+
+    let after = visit(&app, "/posts/3").await;
+    assert!(after
+        .html
+        .contains("<div class=\"prose\"><p>First line.</p>"));
+    assert!(!after.html.contains("Published on"));
+    let cleared = blog::models::Post::query(app.database())
+        .where_eq("title", "A dated post")
+        .first()
+        .await
+        .unwrap()
+        .expect("the post survived the clear");
+    assert_eq!(cleared.published_on, None);
 }
 
 #[tokio::test]

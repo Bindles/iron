@@ -61,11 +61,12 @@ pretend otherwise.
   `nosniff`, and a refused upload re-renders the form without losing the typed
   post.
 - A layout with `content_for`, flash and path helpers.
-- The post form's `date_field` writes an optional publish date, and the show
-  page formats the body with `simple_format`; one end-to-end test drives both
-  through the real pipeline.
-- Migrations for posts, comments, iron-storage's `attachments` table and
-  `iron::auth`'s user/token tables.
+- The post form's `date_field` writes an optional publish date, checked as a
+  real calendar date on the server, and the show page formats the body with
+  `simple_format`; one end-to-end test drives create, a bad date, prefill and
+  clearing through the real pipeline.
+- Migrations for posts, comments, the publish date, iron-storage's
+  `attachments` table and `iron::auth`'s user/token tables.
 - Registration, sign-in, sign-out and the account pages from `iron::auth`.
 - A guarded `/admin/posts` CRUD screen from `iron-admin`: an anonymous request
   and a signed-in reader both get a 403; `IRON_ADMIN_EMAIL` decides who is an

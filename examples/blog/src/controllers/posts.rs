@@ -115,6 +115,17 @@ impl PostsController {
             ..Post::default()
         };
 
+        // Validate before reading the upload: an invalid date must re-render
+        // the form as an error, not fail inside the date widget.
+        let errors = post.validate();
+        if !errors.is_empty() {
+            post.clear_invalid_date();
+            self.assign_form(post, children.into_iter().next());
+            self.ctx.assign("errors", errors.to_json());
+            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+            return self.ctx.render_template("posts/new");
+        }
+
         // The upload is read before the row is written, and a refused cover
         // re-renders the form rather than answering with a bare 422 page: the
         // title and body the user typed are still in the request, so throwing
@@ -129,15 +140,6 @@ impl PostsController {
                 return self.ctx.render_template("posts/new");
             }
         };
-
-        let errors = post.validate();
-        if !errors.is_empty() {
-            // Re-render the typed child, not an empty one.
-            self.assign_form(post, children.into_iter().next());
-            self.ctx.assign("errors", errors.to_json());
-            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
-            return self.ctx.render_template("posts/new");
-        }
 
         // The nested rows are the form's `post[comments_attributes][0]`
         // object; a blank one is skipped by `reject_if_blank`, so the
@@ -186,6 +188,16 @@ impl PostsController {
         post.published = fields.bool("published");
         post.published_on = non_empty(fields.string("published_on"));
 
+        // Validate before reading the upload, as the create path does.
+        let errors = post.validate();
+        if !errors.is_empty() {
+            post.clear_invalid_date();
+            self.assign_form(post, None);
+            self.ctx.assign("errors", errors.to_json());
+            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+            return self.ctx.render_template("posts/edit");
+        }
+
         // A refused cover keeps the edit form and its typed values, as the
         // create path does.
         let cover = match self.cover_upload() {
@@ -198,16 +210,6 @@ impl PostsController {
                 return self.ctx.render_template("posts/edit");
             }
         };
-
-        let errors = post.validate();
-        if !errors.is_empty() {
-            // The edit form does not show the nested block, so there is no
-            // typed child to carry back.
-            self.assign_form(post, None);
-            self.ctx.assign("errors", errors.to_json());
-            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
-            return self.ctx.render_template("posts/edit");
-        }
 
         if let Err(error) = self.ctx.db().save_with_nested(&mut post, children).await {
             if error.kind() == "unprocessable_entity" {

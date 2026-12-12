@@ -203,11 +203,12 @@ PNG, JPEG, GIF and WebP are accepted; the stored type is served with
 <code>nosniff</code>, and a refused upload re-renders the form without losing the typed
 post.</li>
 <li>A layout with <code>content_for</code>, flash and path helpers.</li>
-<li>The post form&#39;s <code>date_field</code> writes an optional publish date, and the show
-page formats the body with <code>simple_format</code>; one end-to-end test drives both
-through the real pipeline.</li>
-<li>Migrations for posts, comments, iron-storage&#39;s <code>attachments</code> table and
-<code>iron::auth</code>&#39;s user/token tables.</li>
+<li>The post form&#39;s <code>date_field</code> writes an optional publish date, checked as a
+real calendar date on the server, and the show page formats the body with
+<code>simple_format</code>; one end-to-end test drives create, a bad date, prefill and
+clearing through the real pipeline.</li>
+<li>Migrations for posts, comments, the publish date, iron-storage&#39;s
+<code>attachments</code> table and <code>iron::auth</code>&#39;s user/token tables.</li>
 <li>Registration, sign-in, sign-out and the account pages from <code>iron::auth</code>.</li>
 <li>A guarded <code>/admin/posts</code> CRUD screen from <code>iron-admin</code>: an anonymous request
 and a signed-in reader both get a 403; <code>IRON_ADMIN_EMAIL</code> decides who is an
