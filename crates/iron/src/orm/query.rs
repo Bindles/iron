@@ -1153,8 +1153,15 @@ impl<M: Model> QueryBuilder<M> {
         // The model knows its columns; the adapters do not agree on what an
         // unknown one does, and SQLite would reject it only after the write
         // has started. Check once, before the backend sees the change set.
+        // A primary-key change is refused rather than silently skipped by the
+        // SQL adapters and applied by the row-loop default.
         for column in changes.keys() {
-            if column != "id" && !M::COLUMNS.contains(&column.as_str()) {
+            if column == "id" {
+                return Err(Error::database(
+                    "update_all cannot change the primary key `id`",
+                ));
+            }
+            if !M::COLUMNS.contains(&column.as_str()) {
                 return Err(Error::database(format!(
                     "unknown column `{column}` on `{}`",
                     M::table_name()
@@ -1597,6 +1604,19 @@ mod tests {
         assert_eq!(counting.update_wheres(), 1);
         assert_eq!(counting.updates(), 1);
 
+        // The primary key is not a bulk-writable column: the row loop would
+        // write it while the SQL adapters skip it.
+        let mut primary_key = JsonMap::new();
+        primary_key.insert("id".to_string(), json!(99));
+        let error = Post::query(&db).update_all(primary_key).await.unwrap_err();
+        assert!(
+            error.message().contains("primary key"),
+            "{}",
+            error.message()
+        );
+        assert_eq!(counting.update_wheres(), 1);
+        assert_eq!(counting.updates(), 1);
+
         // A joined update is refused before any adapter call.
         let mut joined_changes = JsonMap::new();
         joined_changes.insert("views".to_string(), json!(0));
@@ -1608,7 +1628,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_all_agrees_on_memory_file_and_sqlite() {
-        async fn exercise(db: &Database) -> (u64, Vec<String>) {
+        async fn exercise(db: &Database) -> (u64, u64, Vec<String>) {
             for (title, views, published) in [("a", 0, false), ("b", 0, false), ("c", 0, true)] {
                 Post::new(title, views, published).save(db).await.unwrap();
             }
@@ -1628,10 +1648,20 @@ mod tests {
                 .map(|post| post.title)
                 .collect();
             titles.sort();
-            (updated, titles)
+
+            // A no-op update still reports the rows it matched, as it does
+            // on SQL: `CLIENT_FOUND_ROWS` keeps MySQL in step with the rest.
+            let mut same = JsonMap::new();
+            same.insert("views".to_string(), json!(7));
+            let unchanged = Post::query(db)
+                .where_eq("views", 7)
+                .update_all(same)
+                .await
+                .unwrap();
+            (updated, unchanged, titles)
         }
 
-        let expected = (2, vec!["a".to_string(), "b".to_string()]);
+        let expected = (2, 2, vec!["a".to_string(), "b".to_string()]);
         assert_eq!(exercise(&Database::memory()).await, expected);
         assert_eq!(
             exercise(&Database::sqlite_memory().unwrap()).await,

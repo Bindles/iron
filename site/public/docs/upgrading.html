@@ -427,7 +427,11 @@ every adapter. A <code>match</code> over <code>SchemaOp</code> must add the arm 
 <p><code>QueryBuilder::update_all</code> keeps its signature and result, but now uses one
 <code>UPDATE</code> statement on SQL when the query has no limit or offset. With a limit
 or offset it still updates the selected rows one by one, so paging keeps its
-meaning. An adapter that does not override <code>update_where</code> keeps the row loop.</p>
+meaning. The count is the matched rows on every adapter, including a no-op
+update; MySQL connects with <code>CLIENT_FOUND_ROWS</code> to keep that promise. An
+adapter that does not override <code>update_where</code> keeps the row loop. <code>update_all</code>
+now refuses a change to <code>id</code>, which the SQL adapters skipped and the row loop
+wrote.</p>
 <h2 id="storage-1">Storage</h2>
 <h3 id="signedurl-directupload-signer--additive"><code>SignedUrl</code>, <code>DirectUpload</code>, <code>Signer</code> — additive</h3>
 <p><code>SignedUrl</code> signs <code>key\nexpires\nmethod</code>; <code>DirectUpload</code> adds <code>PUT</code>, content

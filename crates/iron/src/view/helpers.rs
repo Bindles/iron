@@ -975,6 +975,9 @@ pub fn content_tag(arguments: &[Json]) -> Option<Json> {
 /// Every attribute is escaped.
 pub fn image_tag(arguments: &[Json]) -> Option<Json> {
     let src = arguments.first().map(display)?;
+    if src.trim().is_empty() {
+        return None;
+    }
     let alt = arguments.get(1).map(display).unwrap_or_default();
     let class = arguments.get(2).map(display).unwrap_or_default();
 
@@ -1624,6 +1627,7 @@ mod tests {
             call("image_tag", &[json!("/x.png")]).unwrap(),
             json!("<img src=\"/x.png\">")
         );
+        assert!(call("image_tag", &[json!(" ")]).is_none());
     }
 
     #[test]

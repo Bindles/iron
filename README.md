@@ -1301,7 +1301,9 @@ and calls `f` for every row. The query's own order, limit and offset are
 ignored, as they are in Rails; the cursor is the last id, so a later page does
 not skip or repeat a row. `update_all` keeps its signature and writes one SQL
 statement when the query has no limit or offset; with paging it updates the
-selected rows one by one. `update_all` refuses a joined query.
+selected rows one by one. It reports the rows it matched, including an update
+that leaves a value unchanged, on every adapter. `update_all` refuses a joined
+query and a primary-key change.
 
 ### Associations
 

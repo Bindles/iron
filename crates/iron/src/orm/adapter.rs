@@ -657,9 +657,11 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>>;
 
-    /// Update every row a query matches, returning how many changed.
+    /// Update every row a query matches, returning how many matched.
     ///
-    /// The default reads the matching ids and updates each row, which is
+    /// A row that already holds the new values is still counted, so a no-op
+    /// update returns the same number on every adapter. The default reads the
+    /// matching ids and updates each row, which is
     /// correct on every adapter. A SQL adapter overrides it with one
     /// statement; `QueryBuilder::update_all` uses the bulk path only when the
     /// query has no limit and no offset. The adapter method itself is defined

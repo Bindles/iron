@@ -1492,7 +1492,9 @@ and calls <code>f</code> for every row. The query&#39;s own order, limit and off
 ignored, as they are in Rails; the cursor is the last id, so a later page does
 not skip or repeat a row. <code>update_all</code> keeps its signature and writes one SQL
 statement when the query has no limit or offset; with paging it updates the
-selected rows one by one. <code>update_all</code> refuses a joined query.</p>
+selected rows one by one. It reports the rows it matched, including an update
+that leaves a value unchanged, on every adapter. <code>update_all</code> refuses a joined
+query and a primary-key change.</p>
 <h3 id="associations">Associations</h3>
 <pre><code class="language-rust">let comments = db.has_many::&lt;Comment&gt;(&quot;post_id&quot;, post_id).await?;
 let published = db.has_many_where_eq::&lt;Comment&gt;(&quot;post_id&quot;, post_id, &quot;published&quot;, true).await?;
