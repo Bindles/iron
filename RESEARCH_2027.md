@@ -29,7 +29,8 @@ The short answer:
 
 ## Delivery status, 12 December 2026
 
-Landed in this tree:
+Landed in the project checkout on 12 December 2026; some items are not on
+`main` yet:
 
 - a hyper-util accept loop with header-read timeout, bounded header buffer,
   connection cap, maximum connection age with jitter, graceful SIGINT/SIGTERM
