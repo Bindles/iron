@@ -87,12 +87,15 @@ func (s *server) requireUser(next http.Handler) http.Handler {
 			http.Error(w, "authentication is unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if err := s.auth.Sessions().CommitContext(r.Context(), sess, w); err != nil {
+			log.Printf("auth: %v", err)
+			http.Error(w, "authentication is unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		if user == nil {
-			s.auth.Sessions().Commit(sess, w)
 			http.Redirect(w, r, "/auth/login", http.StatusSeeOther)
 			return
 		}
-		s.auth.Sessions().Commit(sess, w)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -127,12 +130,14 @@ func (devMailer) Deliver(_ context.Context, mail auth.Email) error {
 }
 ```
 
-Two details matter:
+Three details matter:
 
 - `a.Handler()` already owns every route under `/auth`. Register both `/auth`
   and `/auth/` so the exact path and the subtree both reach it.
-- `requireUser` calls `Commit` before writing a response. `http.SetCookie`
-  cannot add a header after `WriteHeader` has run.
+- `requireUser` calls `CommitContext` before writing a response.
+  `http.SetCookie` cannot add a header after `WriteHeader` has run.
+- `Commit` can fail when the session backend is unavailable. Check the error
+  and answer 503 instead of continuing without a session.
 
 ## 3. Run it
 
@@ -234,6 +239,10 @@ Before real users:
 - Set `BaseURL` to the public `https://` origin.
 - Set `SecureCookies: true`, or set `Sessions.Secure` yourself.
 - Plug in a durable `Store`; `MemoryStore` loses every account on restart.
+- For more than one process, pass a shared `SessionBackend` to
+  `NewSessionStoreWithBackend`; the
+  [PostgreSQL example](auth/postgres/README.md) is a reference. The default
+  session backend is in memory.
 - Plug in a real `Mailer`; the no-op mailer drops reset and confirmation mail.
 - Read the [production guides](GUIDES.md) and the [security model](README.md#security-model).
 

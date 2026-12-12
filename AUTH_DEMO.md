@@ -1,7 +1,7 @@
 # Try the auth layer
 
 This is the short path for a product demo. It runs a real iron application with
-the auth router, its two migrations and the account page. There is no mock
+the auth router, its three migrations and the account page. There is no mock
 login screen and no separate auth server. Phase 1 now runs the same core in the
 iron app and the Axum app.
 

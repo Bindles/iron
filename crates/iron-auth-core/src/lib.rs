@@ -3,7 +3,8 @@
 //! This crate owns the auth rules, the neutral HTTP values and the two host
 //! contracts:
 //!
-//! * [`AuthStore`] reads and writes users, one-time tokens and TOTP rows.
+//! * [`AuthStore`] reads and writes users, one-time tokens, API tokens and TOTP
+//!   rows.
 //! * [`Session`] reads and writes the per-request session.
 //!
 //! It has no dependency on Axum, Actix-web, Poem, Rocket, iron, SQLx, SeaORM or
@@ -16,12 +17,14 @@
 //!
 //! The crate includes the models, contracts, schema data, neutral HTTP values,
 //! a memory store and the full `Auth` service: registration, sessions, reset,
-//! confirmation, unlock, magic links, TOTP, account editing and Google. The
+//! confirmation, unlock, magic links, TOTP, account editing, Google and hashed
+//! API tokens with a request guard. The
 //! Axum adapter lives in `iron-auth-axum`; the core-backed iron adapter is in
 //! `iron`. See `AUTH_MULTI_FRAMEWORK.md` for the product map and
 //! `AUTH_CRATES.md` for the core, Axum and iron design.
 
 mod account;
+mod api_token;
 mod config;
 mod error;
 mod google;
@@ -40,12 +43,15 @@ mod time;
 mod totp;
 mod totp_service;
 
+pub use api_token::{bearer_token, RequestGuard};
 pub use config::{AuthConfig, CookieConfig, TotpConfig};
 pub use error::AuthError;
 pub use http::{Body, Cookie, Params, Reply, RequestData, SameSite, MAX_REQUEST_BODY};
 pub use mailer::{Email, Mailer, MailerError, MemoryMailer, NoopMailer};
 pub use memory::MemoryStore;
-pub use model::{AuthToken, AuthUser, Patch, PublicUser, TokenPurpose, Totp, UserPatch};
+pub use model::{
+    ApiToken, AuthToken, AuthUser, IssuedApiToken, Patch, PublicUser, TokenPurpose, Totp, UserPatch,
+};
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
 pub use schema::{table, Column, ColumnKind, Index, Table, SCHEMA};
 pub use service::{Auth, AuthResult, SignIn};

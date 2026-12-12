@@ -43,6 +43,52 @@ impl fmt::Display for BuildError {
 
 impl std::error::Error for BuildError {}
 
+/// Pull the human-readable compiler diagnostics out of cargo's JSON stream.
+///
+/// `--message-format=json` puts diagnostics on stdout; stderr has only the
+/// summary. The overlay needs the rendered error, not the summary.
+fn render_diagnostics(stdout: &[u8]) -> Option<String> {
+    let mut errors = String::new();
+    let mut all = String::new();
+    for line in stdout.split(|byte| *byte == b'\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(line) else {
+            continue;
+        };
+        if value.get("reason").and_then(|reason| reason.as_str()) != Some("compiler-message") {
+            continue;
+        }
+        let Some(message) = value.get("message") else {
+            continue;
+        };
+        let Some(text) = message
+            .get("rendered")
+            .and_then(|rendered| rendered.as_str())
+        else {
+            continue;
+        };
+        if text.is_empty() {
+            continue;
+        }
+        all.push_str(text);
+        if message.get("level").and_then(|level| level.as_str()) == Some("error") {
+            errors.push_str(text);
+        }
+    }
+    let rendered = if errors.trim().is_empty() {
+        all.trim()
+    } else {
+        errors.trim()
+    };
+    if rendered.is_empty() {
+        None
+    } else {
+        Some(rendered.to_string())
+    }
+}
+
 /// Build one workspace package as a `cdylib`.
 #[derive(Clone, Debug)]
 pub struct CargoBuilder {
@@ -110,7 +156,8 @@ impl CargoBuilder {
             .arg("--package")
             .arg(&self.package)
             .arg("--lib")
-            .arg("--message-format=json");
+            .arg("--message-format=json")
+            .arg("--color=never");
         if self.profile == Profile::Release {
             command.arg("--release");
         }
@@ -123,11 +170,12 @@ impl CargoBuilder {
         })?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            let stderr = stderr.trim();
-            return Err(BuildError::new(if stderr.is_empty() {
+            let diagnostics = render_diagnostics(&output.stdout);
+            let detail = diagnostics.as_deref().unwrap_or_else(|| stderr.trim());
+            return Err(BuildError::new(if detail.is_empty() {
                 format!("cargo build failed ({})", output.status)
             } else {
-                format!("cargo build failed ({}):\n{stderr}", output.status)
+                format!("cargo build failed ({}):\n{detail}", output.status)
             }));
         }
 
@@ -220,6 +268,25 @@ fn package_matches(package_id: &str, package: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostics_are_rendered_from_cargo_json() {
+        let message = serde_json::json!({
+            "reason": "compiler-message",
+            "message": {"level": "error", "rendered": "error[E0425]: cannot find value `x`\n"}
+        });
+        let warning = serde_json::json!({
+            "reason": "compiler-message",
+            "message": {"level": "warning", "rendered": "warning: unused variable `y`\n"}
+        });
+        let other = serde_json::json!({"reason": "build-finished", "success": false});
+        let stdout = format!("{warning}\n{message}\n{other}\n");
+        assert_eq!(
+            render_diagnostics(stdout.as_bytes()).as_deref(),
+            Some("error[E0425]: cannot find value `x`")
+        );
+        assert_eq!(render_diagnostics(b"not json\n"), None);
+    }
 
     #[test]
     fn a_cdylib_artifact_is_found_among_diagnostics() {

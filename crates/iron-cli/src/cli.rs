@@ -136,7 +136,9 @@ pub enum Command {
     },
     Routes,
     Console,
-    Dev,
+    Dev {
+        refresh: bool,
+    },
     AssetsClobber,
     DbMigrate,
     DbRollback {
@@ -168,8 +170,10 @@ COMMANDS:
 
     console                              Open the application console: routes, the
                                          database and migrations, loaded from the app
-    dev                                  Build and run the app, rebuilding on Rust or
-                                         Cargo.toml changes; templates reload live
+    dev [--refresh]                      Build and run the app, rebuilding on Rust,
+                                         config, .env or Cargo.toml changes;
+                                         templates reload live. --refresh adds
+                                         browser reload through a loopback proxy
     routes                               Print the routes declared in src/routes.rs
     assets:clobber                       Remove the compiled public/assets directory
     db:migrate                           Run `cargo run -- migrate` in the current directory
@@ -217,8 +221,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "generate" | "g" => parse_generate(&args[1..]),
         "console" if args.len() == 1 => Ok(Command::Console),
         "console" => Err("`console` takes no arguments".to_string()),
-        "dev" if args.len() == 1 => Ok(Command::Dev),
-        "dev" => Err("`dev` takes no arguments".to_string()),
+        "dev" => parse_dev(&args[1..]),
         "routes" => Ok(Command::Routes),
         "assets:clobber" if args.len() == 1 => Ok(Command::AssetsClobber),
         "assets:clobber" => Err("`assets:clobber` takes no arguments".to_string()),
@@ -232,6 +235,22 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "unknown command `{other}`\n\nRun `iron --help` for usage."
         )),
     }
+}
+
+/// `dev` accepts one optional browser-refresh switch.
+fn parse_dev(args: &[String]) -> Result<Command, String> {
+    let mut refresh = false;
+    for arg in args {
+        match arg.as_str() {
+            "--refresh" => refresh = true,
+            other => {
+                return Err(format!(
+                    "unknown dev argument `{other}`; expected --refresh"
+                ))
+            }
+        }
+    }
+    Ok(Command::Dev { refresh })
 }
 
 /// The `assets` command aliases: `assets clobber`.
@@ -780,9 +799,18 @@ mod tests {
 
     #[test]
     fn parses_dev() {
-        assert_eq!(parse(&args(&["dev"])).unwrap(), Command::Dev);
+        assert_eq!(
+            parse(&args(&["dev"])).unwrap(),
+            Command::Dev { refresh: false }
+        );
+        assert_eq!(
+            parse(&args(&["dev", "--refresh"])).unwrap(),
+            Command::Dev { refresh: true }
+        );
         assert!(parse(&args(&["dev", "extra"])).is_err());
+        assert!(parse(&args(&["dev", "--refresh", "extra"])).is_err());
         assert!(HELP.contains("iron dev") || HELP.contains("    dev"));
+        assert!(HELP.contains("--refresh"));
     }
 
     #[test]

@@ -5,16 +5,36 @@
 //! mode it builds a Cargo worker before binding, watches the worker's sources,
 //! and swaps generations as they rebuild. `--library` serves a prebuilt
 //! artifact instead, so a non-Cargo build step can replace it externally.
+//!
+//! ## Browser refresh
+//!
+//! The host injects a small client into eligible HTML responses. The client
+//! opens a no-store server-sent event stream; if EventSource is unavailable it
+//! falls back to the status endpoint. A successful generation swap or a
+//! `--refresh` path change reloads the page. A custom host can call
+//! `LiveReload::styles` for an in-place stylesheet swap; the generic CLI's
+//! refresh path reloads. A failed build does not change the generation, so the old
+//! page keeps serving; the compiler error appears in an overlay instead.
+//! Non-HTML, compressed, empty and unknown-length responses are not touched. A
+//! page with a Content-Security-Policy is refreshed without disabling it: a
+//! policy that already allows the client and both host connections is left
+//! unchanged, and otherwise the client is inlined with one SHA-256 hash for
+//! exactly that client and narrow `connect-src` paths for the push stream and
+//! its fallback poll. No `'unsafe-inline'`, wildcard or whole origin is added.
+//! This is host-side behavior: a worker does not need to know that it is being
+//! live-reloaded.
 
 use std::error::Error;
 use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use axum::Router;
 use hotreload::{CargoBuilder, Profile, Reloader, Watcher};
-use hotreload_axum::HotReload;
+use hotreload_axum::{HotReload, LiveReload};
 
 fn main() -> ExitCode {
     match run() {
@@ -34,10 +54,30 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    let watch_paths = options.watch_paths();
+    if let Some((refresh, watch)) = options.refresh.iter().find_map(|refresh| {
+        watch_paths
+            .iter()
+            .find(|watch| paths_overlap(refresh, watch))
+            .map(|watch| (refresh, watch))
+    }) {
+        return Err(format!(
+            "--refresh {} overlaps watched path {}; a template change would rebuild the worker",
+            refresh.display(),
+            watch.display()
+        )
+        .into());
+    }
+
     // Take the baseline before the first build. An edit made while cargo is
     // compiling is then a change the watcher reports, not part of its initial
     // snapshot.
-    let watcher = Watcher::new(options.watch_paths());
+    let watcher = Watcher::new(watch_paths);
+    let refresh_watcher = if options.refresh.is_empty() {
+        None
+    } else {
+        Some(Watcher::new(options.refresh.clone()))
+    };
 
     let (dylib, builder) = if let Some(library) = &options.library {
         println!("Loading {}", library.display());
@@ -59,33 +99,94 @@ fn run() -> Result<(), Box<dyn Error>> {
     let reloader = Arc::new(Reloader::open(dylib)?);
     println!("Loaded generation ABI {:#018x}", reloader.current().abi());
 
+    let poll = Duration::from_millis(options.poll_ms);
+    let status = LiveReload::new();
+    let status_for_watch = status.clone();
     let reloader_for_watch = Arc::clone(&reloader);
-    std::thread::spawn(move || development_loop(watcher, builder, reloader_for_watch));
+    std::thread::spawn(move || {
+        development_loop(watcher, builder, reloader_for_watch, status_for_watch, poll)
+    });
+    if let Some(refresh) = refresh_watcher {
+        let status_for_refresh = status.clone();
+        std::thread::spawn(move || refresh_loop(refresh, status_for_refresh, poll));
+    }
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async move {
-        let app = HotReload::new(reloader).into_router();
+        let app =
+            status.wrap(Router::new().fallback_service(HotReload::new(reloader).into_router()));
         let listener = tokio::net::TcpListener::bind(&options.bind).await?;
+        let address = listener.local_addr()?;
         println!(
             "Listening on http://{} — edit the worker and reload",
-            options.bind
+            address
         );
+        if options.open {
+            open_browser(&browser_url(address));
+        }
         axum::serve(listener, app).await?;
         Ok::<(), Box<dyn Error>>(())
     })?;
     Ok(())
 }
 
+/// Resolve the address a browser can actually reach. A wildcard bind or port
+/// zero is not a useful URL, so the host opens the loopback address and the
+/// kernel-assigned port instead.
+fn browser_url(address: SocketAddr) -> String {
+    let ip = match address.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ip => ip,
+    };
+    format!("http://{}", SocketAddr::new(ip, address.port()))
+}
+
+/// Open the development URL in the platform's default browser.
+///
+/// Failure is ignored: `--open` is a convenience, not a requirement for the
+/// server to run. There is no shell interpolation of the URL.
+fn open_browser(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = Command::new("xdg-open").arg(url).spawn();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
+    {
+        let _ = url;
+    }
+}
+
+fn paths_overlap(left: &std::path::Path, right: &std::path::Path) -> bool {
+    left == std::path::Path::new(".")
+        || right == std::path::Path::new(".")
+        || left == right
+        || left.starts_with(right)
+        || right.starts_with(left)
+}
+
 fn development_loop(
     mut watcher: Watcher,
     builder: Option<Arc<CargoBuilder>>,
     reloader: Arc<Reloader>,
+    status: LiveReload,
+    poll: Duration,
 ) {
     loop {
-        let changed = watcher.wait(Duration::from_millis(250));
+        let changed = watcher.wait(poll);
         println!("Change detected ({} files); reloading…", changed.files());
+        status.begin();
+        let started = Instant::now();
         let result = match &builder {
             Some(builder) => builder
                 .build()
@@ -100,9 +201,35 @@ fn development_loop(
                 .map_err(|error| format!("Reload refused; keeping the old generation: {error}")),
         };
         match result {
-            Ok(generation) => println!("Swapped generation; ABI {:#018x}", generation.abi()),
-            Err(error) => eprintln!("{error}"),
+            Ok(swapped) => {
+                // Only a successful swap wakes the browser. A failed build
+                // leaves the old page and its old generation serving.
+                let elapsed = started.elapsed();
+                status.success(elapsed);
+                println!(
+                    "Swapped generation; ABI {:#018x} in {} ms",
+                    swapped.abi(),
+                    elapsed.as_millis()
+                );
+            }
+            Err(error) => {
+                status.failure(error.clone());
+                eprintln!("{error}");
+            }
         }
+    }
+}
+
+/// Reload the browser when a template, asset or other refresh-only path
+/// changes. This does not rebuild or swap the worker.
+fn refresh_loop(mut watcher: Watcher, status: LiveReload, poll: Duration) {
+    loop {
+        let changed = watcher.wait(poll);
+        status.bump();
+        println!(
+            "Refresh: {} file(s) changed; browser reloads without a worker rebuild.",
+            changed.files()
+        );
     }
 }
 
@@ -114,6 +241,9 @@ struct Options {
     bind: String,
     profile: Profile,
     watch: Vec<PathBuf>,
+    refresh: Vec<PathBuf>,
+    open: bool,
+    poll_ms: u64,
     help: bool,
 }
 
@@ -126,6 +256,9 @@ impl Options {
         let mut profile = Profile::Dev;
         let mut release = false;
         let mut watch = Vec::new();
+        let mut refresh = Vec::new();
+        let mut open = false;
+        let mut poll_ms = 250;
         let mut help = false;
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
@@ -144,6 +277,19 @@ impl Options {
                 }
                 "--bind" => bind = args.next().ok_or("--bind needs an address")?,
                 "--watch" => watch.push(PathBuf::from(args.next().ok_or("--watch needs a path")?)),
+                "--refresh" => {
+                    refresh.push(PathBuf::from(args.next().ok_or("--refresh needs a path")?))
+                }
+                "--open" => open = true,
+                "--poll" => {
+                    let value = args.next().ok_or("--poll needs milliseconds")?;
+                    poll_ms = value.parse::<u64>().map_err(|_| {
+                        format!("--poll needs a number of milliseconds, got {value}")
+                    })?;
+                    if poll_ms == 0 {
+                        return Err("--poll must be at least 1 ms".into());
+                    }
+                }
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -155,6 +301,9 @@ impl Options {
                 bind,
                 profile,
                 watch,
+                refresh,
+                open,
+                poll_ms,
                 help,
             });
         }
@@ -175,6 +324,9 @@ impl Options {
                 bind,
                 profile,
                 watch,
+                refresh,
+                open,
+                poll_ms,
                 help,
             });
         }
@@ -190,6 +342,9 @@ impl Options {
             bind,
             profile,
             watch,
+            refresh,
+            open,
+            poll_ms,
             help,
         })
     }
@@ -234,8 +389,12 @@ fn usage() -> &'static str {
 Options:
   --bind <address>   address to listen on (default 127.0.0.1:3000)
   --release          build the worker with the release profile
-  --watch <path>     file or directory to watch; repeatable
+  --watch <path>     file or directory to rebuild the worker from; repeatable
                      (default: the manifest and its src/ directory)
+  --refresh <path>   file or directory that reloads the browser without
+                     rebuilding the worker; repeatable (templates, CSS)
+  --open             open the page in the default browser after binding
+  --poll <ms>        watcher interval in milliseconds (default 250)
   --library <path>   serve a prebuilt artifact; a non-Cargo build may replace
                      it and the watcher will load the new bytes
   -h, --help         print this help
@@ -243,7 +402,12 @@ Options:
 The worker must export hot_reload_abi, hot_reload_protocol,
 hot_reload_dispatch and hot_reload_free. `hotreload-axum::export!` does this
 for an Axum router; `hotreload::export_handler!` does it for a sync handler;
-include/hotreload.h describes the C contract."
+include/hotreload.h describes the C contract.
+
+HTML pages get a small automatic refresh client. It reloads after a
+successful generation swap and does not refresh after a failed build. A
+failed build appears in an overlay instead. The status endpoint is
+/__hotreload/status; /__hotreload/state stays a plain generation counter."
 }
 
 #[cfg(test)]
@@ -317,30 +481,69 @@ mod tests {
             "one",
             "--watch",
             "two",
+            "--refresh",
+            "views",
+            "--open",
+            "--poll",
+            "500",
             "--bind",
             "127.0.0.1:0",
         ])
         .unwrap();
         assert_eq!(options.profile, Profile::Release);
+        assert!(options.open);
+        assert_eq!(options.poll_ms, 500);
         assert_eq!(options.watch, [PathBuf::from("one"), PathBuf::from("two")]);
+        assert_eq!(options.refresh, [PathBuf::from("views")]);
         assert_eq!(options.bind, "127.0.0.1:0");
+        assert!(paths_overlap(
+            std::path::Path::new("src"),
+            std::path::Path::new("src/views")
+        ));
+        assert!(!paths_overlap(
+            std::path::Path::new("views"),
+            std::path::Path::new("src")
+        ));
         std::fs::remove_dir_all(temp).ok();
     }
 
     #[test]
     fn unknown_arguments_and_help_do_not_start_a_build() {
         assert!(parse(&["--nope"]).unwrap_err().contains("unknown argument"));
+        assert!(parse(&["--poll", "0"])
+            .unwrap_err()
+            .contains("at least 1 ms"));
+        assert!(parse(&["--poll", "soon"])
+            .unwrap_err()
+            .contains("number of milliseconds"));
         assert!(parse(&["--help"]).unwrap().help);
     }
 
+    #[test]
+    fn browser_url_is_reachable_for_wildcard_and_port_zero_binds() {
+        let cases = [
+            ("127.0.0.1:3000", "http://127.0.0.1:3000"),
+            ("0.0.0.0:49152", "http://127.0.0.1:49152"),
+            ("[::]:3000", "http://[::1]:3000"),
+            ("[::1]:3000", "http://[::1]:3000"),
+        ];
+        for (bind, expected) in cases {
+            let address: SocketAddr = bind.parse().unwrap();
+            assert_eq!(browser_url(address), expected, "bind {bind}");
+        }
+    }
+
     fn tempfile_dir() -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
-            "hotreload-cli-{}-{:x}",
+            "hotreload-cli-{}-{:x}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|duration| duration.as_nanos() as u64)
-                .unwrap_or(0)
+                .unwrap_or(0),
+            NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&path).unwrap();
         path

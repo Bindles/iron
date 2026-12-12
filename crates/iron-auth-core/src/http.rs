@@ -113,13 +113,30 @@ impl RequestData {
     ///
     /// `body` is already read and limited by the adapter. The helper parses the
     /// query string, a form or JSON body, JSON negotiation, the CSRF header or
-    /// field, the remember cookie, the forwarded client address and the path
-    /// below `path_prefix`. A malformed body is a [`StatusCode`].
+    /// field, the remember cookie and the path below `path_prefix`. It does not
+    /// read a client address: forwarded headers are client-controlled, so an
+    /// adapter passes a trusted address with [`RequestData::parse_with_client_ip`].
+    /// A malformed body is a [`StatusCode`].
     pub fn parse(
         parts: &http::request::Parts,
         body: &[u8],
         path_prefix: &str,
         remember_cookie: &str,
+    ) -> Result<Self, StatusCode> {
+        Self::parse_with_client_ip(parts, body, path_prefix, remember_cookie, None)
+    }
+
+    /// Parse a request and set the client address the host trusts.
+    ///
+    /// Pass the socket peer by default. Pass a forwarded address only when a
+    /// proxy overwrites `X-Forwarded-For` or `X-Real-IP`; see
+    /// [`RequestData::forwarded_client_ip`].
+    pub fn parse_with_client_ip(
+        parts: &http::request::Parts,
+        body: &[u8],
+        path_prefix: &str,
+        remember_cookie: &str,
+        client_ip: Option<String>,
     ) -> Result<Self, StatusCode> {
         let mut params = parse_query(parts.uri.query());
         parse_body(&mut params, content_type(&parts.headers).as_deref(), body)?;
@@ -133,9 +150,19 @@ impl RequestData {
             params,
             wants_json: wants_json(&parts.headers, parts.uri.query()),
             csrf_submitted,
-            client_ip: client_ip(&parts.headers),
+            client_ip,
             remember_token: cookie_value(&parts.headers, remember_cookie),
         })
+    }
+
+    /// Read the first forwarded client address, if any.
+    ///
+    /// Use this only when a reverse proxy overwrites the header. A direct
+    /// client can send any value it likes.
+    pub fn forwarded_client_ip(headers: &HeaderMap) -> Option<String> {
+        header_string(headers, "x-forwarded-for")
+            .and_then(|value| value.split(',').next().map(str::trim).map(str::to_string))
+            .or_else(|| header_string(headers, "x-real-ip"))
     }
 }
 
@@ -249,12 +276,6 @@ fn header_string(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
-}
-
-fn client_ip(headers: &HeaderMap) -> Option<String> {
-    header_string(headers, "x-forwarded-for")
-        .and_then(|value| value.split(',').next().map(str::trim).map(str::to_string))
-        .or_else(|| header_string(headers, "x-real-ip"))
 }
 
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -451,5 +472,32 @@ mod tests {
         assert_eq!(request.path, "/login");
         assert!(request.params.is_empty());
         assert!(!request.wants_json);
+    }
+
+    #[test]
+    fn forwarded_addresses_need_an_explicit_trust_decision() {
+        let request = http::Request::builder()
+            .uri("/auth/login")
+            .header("x-forwarded-for", "203.0.113.7, 10.0.0.1")
+            .body(())
+            .unwrap();
+        let (parts, _) = request.into_parts();
+
+        let parsed = RequestData::parse(&parts, b"", "/auth", "session").unwrap();
+        assert_eq!(parsed.client_ip, None);
+        assert_eq!(
+            RequestData::forwarded_client_ip(&parts.headers).as_deref(),
+            Some("203.0.113.7")
+        );
+
+        let parsed = RequestData::parse_with_client_ip(
+            &parts,
+            b"",
+            "/auth",
+            "session",
+            Some("198.51.100.9".to_string()),
+        )
+        .unwrap();
+        assert_eq!(parsed.client_ip.as_deref(), Some("198.51.100.9"));
     }
 }

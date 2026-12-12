@@ -160,6 +160,7 @@ pub(super) struct CountingAdapter {
     selects: AtomicUsize,
     updates: AtomicUsize,
     update_wheres: AtomicUsize,
+    counts: AtomicUsize,
 }
 
 impl CountingAdapter {
@@ -169,6 +170,7 @@ impl CountingAdapter {
             selects: AtomicUsize::new(0),
             updates: AtomicUsize::new(0),
             update_wheres: AtomicUsize::new(0),
+            counts: AtomicUsize::new(0),
         }
     }
 
@@ -182,6 +184,10 @@ impl CountingAdapter {
 
     pub(super) fn update_wheres(&self) -> usize {
         self.update_wheres.load(AtomicOrdering::SeqCst)
+    }
+
+    pub(super) fn counts(&self) -> usize {
+        self.counts.load(AtomicOrdering::SeqCst)
     }
 }
 
@@ -226,6 +232,7 @@ impl Adapter for CountingAdapter {
         self.inner.select(table, query).await
     }
     async fn count(&self, table: &str, query: &Query) -> Result<u64> {
+        self.counts.fetch_add(1, AtomicOrdering::SeqCst);
         self.inner.count(table, query).await
     }
     async fn delete_where(&self, table: &str, query: &Query) -> Result<u64> {

@@ -206,6 +206,64 @@ impl AuthToken {
     }
 }
 
+/// A hashed bearer token for API requests.
+///
+/// The database stores only the SHA-256 digest. A token can be revoked by its
+/// id, and an expired token authenticates no one. `last_used_at` is `None`
+/// until the token first authenticates a request.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ApiToken {
+    /// The primary key, assigned by the store.
+    pub id: Option<i64>,
+    /// The account that owns the token.
+    pub user_id: i64,
+    /// A label for the application, such as `cli` or `mobile`.
+    pub name: String,
+    /// The SHA-256 digest, as lowercase hex.
+    pub digest: String,
+    /// When the token stops working.
+    pub expires_at: String,
+    /// When the token last authenticated a request, or `None`.
+    pub last_used_at: Option<String>,
+    /// Creation timestamp.
+    pub created_at: String,
+    /// Update timestamp.
+    pub updated_at: String,
+}
+
+impl ApiToken {
+    /// Whether the token's stored expiry has passed.
+    pub fn expired(&self) -> bool {
+        let now = crate::time::now_unix();
+        crate::time::parse(&self.expires_at)
+            .map(|expires| expires <= now)
+            .unwrap_or(true)
+    }
+}
+
+/// A newly issued API token.
+///
+/// `raw` is the bearer value the client receives once. The stored [`ApiToken`]
+/// contains only its digest.
+#[derive(Clone, PartialEq, Eq)]
+pub struct IssuedApiToken {
+    /// The stored row.
+    pub token: ApiToken,
+    /// The raw bearer value. Show it once; it cannot be recovered.
+    pub raw: String,
+}
+
+impl std::fmt::Debug for IssuedApiToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("IssuedApiToken")
+            .field("token", &self.token)
+            .field("raw", &"[redacted]")
+            .finish()
+    }
+}
+
 /// What a token may be exchanged for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

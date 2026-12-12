@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -197,7 +201,7 @@ one-time credential is spent once.</p>
 <p>The host is different, so the seams are different.</p>
 <p>Rust has traits, <code>async</code>, a typed ORM and axum. The auth module can use the
 application&#39;s <code>Database</code> and <code>SessionStore</code> directly. <code>install_auth</code> adds the
-two migrations and mounts the router in one call. A controller asks its context
+three migrations and mounts the router in one call. A controller asks its context
 for the current user. The module is part of the framework because it depends on
 the framework in a way that would be artificial to hide.</p>
 <p>Go has interfaces, <code>context</code> and <code>net/http</code>. The port cannot assume a database

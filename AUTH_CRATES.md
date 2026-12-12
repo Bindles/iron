@@ -119,6 +119,16 @@ pub trait AuthStore: Send + Sync {
     async fn count_tokens(&self, user_id: i64, purpose: TokenPurpose)
         -> Result<u64, StoreError>;
 
+    // API tokens
+    async fn insert_api_token(&self, token: ApiToken)
+        -> Result<ApiToken, StoreError>;
+    async fn find_api_token(&self, digest: &str)
+        -> Result<Option<ApiToken>, StoreError>;
+    async fn touch_api_token(&self, id: i64, used_at: &str)
+        -> Result<(), StoreError>;
+    async fn delete_api_token(&self, user_id: i64, id: i64)
+        -> Result<bool, StoreError>;
+
     // TOTP
     async fn find_totp(&self, user_id: i64) -> Result<Option<Totp>, StoreError>;
     async fn upsert_totp(&self, totp: Totp) -> Result<(), StoreError>;
@@ -146,7 +156,7 @@ explicit:
 - `change_email` updates the address and revokes reset, confirmation, unlock and
   magic-link tokens in one transaction; remember tokens stay.
 - `set_password` updates the hash and `session_version`, and deletes remember
-  tokens, in one transaction.
+  and API tokens, in one transaction.
 - `lock_account` records the lock and revokes remember tokens together.
 
 `claim_totp_step` is not in the first cut. It arrives with the TOTP follow-up
@@ -275,8 +285,10 @@ impl Auth {
 
 `Auth::handle` owns the route table, CSRF check, page rendering, JSON shaping
 and security headers. It does not read a socket, a cookie or a header. The
-adapter reads the request and calls `RequestData::parse`, the one shared parser,
-before it passes the neutral value to `handle`.
+adapter reads the request and calls `RequestData::parse_with_client_ip`, the
+shared parser, before it passes the neutral value to `handle`. The adapter
+passes the socket peer, or a forwarded address only when the host trusts its
+proxy.
 
 ```rust
 pub struct RequestData {
@@ -392,11 +404,23 @@ impl Auth {
         &self, user: Option<&PublicUser>, session: &mut dyn Session,
     ) -> AuthResult<()>;
 
+    pub async fn issue_api_token(
+        &self, user_id: i64, name: &str, ttl: Duration,
+    ) -> AuthResult<IssuedApiToken>;
+    pub async fn revoke_api_token(&self, user_id: i64, token_id: i64)
+        -> AuthResult<bool>;
+    pub async fn authenticate_api_token(&self, raw: &str)
+        -> AuthResult<Option<PublicUser>>;
+
     pub fn config(&self) -> &AuthConfig;
     pub fn cookies(&self) -> &CookieConfig;
     pub fn remember_cookie_name(&self) -> String;
 }
 ```
+
+`RequestGuard::user(&auth, &headers)` reads `Authorization: Bearer …` and
+returns the same `PublicUser` or `None`. `IssuedApiToken.raw` is the only copy of
+the bearer value; the row stores its SHA-256 digest.
 
 `AuthError` uses `http::StatusCode`, keeps a client-safe message and field
 errors, and exposes `internal_detail()` for logs only. `SignIn` carries the
@@ -472,9 +496,9 @@ Rules:
 - A missing session layer is an extractor rejection; it is never a silent
   anonymous session.
 - The body cap is 64 KiB. A larger body is `413`.
-- The adapter reads `X-Forwarded-For` or `X-Real-IP` when present, for the
-  sign-in IP record. Trust those headers only behind a proxy that overwrites
-  them; a direct client can spoof them.
+- The adapter reads `X-Forwarded-For` or `X-Real-IP` only when
+  `trust_proxy_headers` is on, for the sign-in IP record. Enable it only behind
+  a proxy that overwrites those headers; a direct client can spoof them.
 - The preview uses `MemoryStore` for users and `tower_sessions::MemoryStore` for
   sessions. Neither survives a restart.
 
@@ -551,6 +575,7 @@ The module keeps these public exports:
 | `AuthConfig`, `TotpConfig` | Policy |
 | `AuthError` | Wrapped core error |
 | `PublicUser` | JSON-safe user |
+| `ApiToken`, `IssuedApiToken`, `RequestGuard`, `bearer_token` | Hashed API tokens and the bearer guard |
 | `Mailer`, `Email`, `MemoryMailer` | Mail interface |
 | `router`, `migration`, `migrations` | Router and migrations |
 | `totp_code` | Test and CLI helper |
@@ -569,6 +594,7 @@ The module keeps these public exports:
 | Magic links | `request_magic_link`, `magic_sign_in` |
 | TOTP | `sign_in_totp`, `begin_totp`, `confirm_totp`, `disable_totp`, `regenerate_totp_recovery_codes` |
 | Account | `change_email`, `change_password`, `disconnect_google` |
+| API tokens | `issue_api_token`, `revoke_api_token`, `authenticate_api_token` |
 | Google | `google_authorize_url`, `google_sign_in`, `google_callback` |
 | Router and migrations | `router`, `migration`, `migrations` |
 
@@ -627,8 +653,8 @@ boilerplate, not policy.
 `Auth::router()` keeps its return type. The handler:
 
 1. loads iron's `Session` from `SessionStore` using the request cookie;
-2. calls `RequestData::parse` for the query, form or JSON body, CSRF value,
-   remember cookie, client address and path prefix;
+2. calls `RequestData::parse_with_client_ip` for the query, form or JSON body,
+   CSRF value, remember cookie, trusted client address and path prefix;
 3. calls `core.handle`;
 4. commits the session to the response;
 5. writes the `Reply` headers, cookies and body.
@@ -660,9 +686,9 @@ re-exported from the core and keeps its fields.
 `auth.migrations()` and mounts `auth.router()`.
 
 `Auth::migration()` and `Auth::migrations()` stay at their current shapes.
-`migration()` returns the first; `migrations()` returns the two below. The free
-functions `iron::auth::migration()` and `iron::auth::migrations()` stay too. The
-TOTP follow-up adds `all_migrations()`; it does not change `migrations()`.
+`migration()` returns the first; `migrations()` returns all three below. The
+free functions `iron::auth::migration()` and `iron::auth::migrations()` stay
+too.
 
 ### Iron migrations
 
@@ -672,18 +698,17 @@ The iron layer converts the core schema into `orm::Migration` values:
 |---|---|
 | `20261208000001 create_auth` | `users`, `auth_tokens` |
 | `20261210000001 create_auth_totp` | `auth_totp` |
-
-The follow-up adds `20261212000001 add_totp_last_used_step`.
+| `20261211000001 create_auth_api_tokens` | `auth_api_tokens` |
 
 `Application::migrate()` runs them. The app still runs the migrations; install
-does not. After the follow-up, `install_auth` registers `all_migrations()`.
+does not. `install_auth` registers all three.
 
 ## Migration ownership
 
 | Artifact | Owner | Format | Who runs it |
 |---|---|---|---|
 | Schema contract | `iron-auth-core` | Rust data (`Table`, `Column`, `Index`) | Nobody |
-| `users`, `auth_tokens`, `auth_totp` | `iron` auth module | `orm::Migration` | `Application::migrate()` |
+| `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp` | `iron` auth module | `orm::Migration` | `Application::migrate()` |
 | Same tables | `iron-auth-sqlx` | SQL files per backend | The app's `MIGRATOR` |
 | Auth routes | `iron-auth-axum` | No schema | Nobody |
 
@@ -708,7 +733,7 @@ pub struct Index {
     pub columns: &'static [&'static str],
     pub unique: bool,
 }
-pub const SCHEMA: &[Table] = &[ /* users, auth_tokens, auth_totp */ ];
+pub const SCHEMA: &[Table] = &[ /* users, auth_tokens, auth_api_tokens, auth_totp */ ];
 ```
 
 The iron adapter turns `SCHEMA` into `Schema::create_table` calls. The SQLx
@@ -722,8 +747,8 @@ Rules:
 2. **The host runs the migration.** `install_auth` registers migrations; it does
    not apply them. `SqliteStore::new` does not migrate. A library that silently
    changes a database is not acceptable.
-3. **`auth_tokens` and `auth_totp` are auth-owned.** The app must not edit them.
-   Every new column is additive and versioned.
+3. **`auth_tokens`, `auth_api_tokens` and `auth_totp` are auth-owned.** The app
+   must not edit them. Every new column is additive and versioned.
 4. **`users` is the auth user table.** The app may add columns. The auth columns
    are required. An app with a different user table implements `AuthStore` for
    it; the built-in stores do not guess.
@@ -748,6 +773,7 @@ Rules:
 |---|---|---|
 | `users` | `id`, `email`, `encrypted_password`, `confirmed_at`, `failed_attempts`, `locked_at`, `sign_in_count`, `current_sign_in_at`, `last_sign_in_at`, `current_sign_in_ip`, `last_sign_in_ip`, `session_version`, `oauth_provider`, `oauth_subject`, `created_at`, `updated_at` | Unique `email`; unique `oauth_subject` |
 | `auth_tokens` | `id`, `user_id`, `purpose`, `digest`, `expires_at`, `created_at`, `updated_at` | Unique `digest`; index `(user_id, purpose)` |
+| `auth_api_tokens` | `id`, `user_id`, `name`, `digest`, `expires_at`, `last_used_at`, `created_at`, `updated_at` | Unique `digest`; index `(user_id)` |
 | `auth_totp` | `id`, `user_id`, `secret`, `enabled_at`, `created_at`, `updated_at` | Unique `user_id` |
 
 These are the current tables. The follow-up adds the nullable
@@ -784,10 +810,9 @@ Every successful TOTP check claims the step: sign-in, enrollment, disabling the
 factor and regenerating recovery codes. A code just used for enrollment cannot
 immediately sign in.
 
-The follow-up adds a third iron migration and `0002_totp_step.sql` for SQLx.
-`install_auth` switches to `all_migrations()`, which returns all three. The 45
-tests run before and after. This is a security fix, not a new feature, and it
-does not block the refactor.
+The follow-up adds a later iron migration and `0002_totp_step.sql` for SQLx.
+`install_auth` would then register all four. The 45 tests run before and after.
+This is a security fix, not a new feature, and it does not block the refactor.
 
 ## Test matrix
 

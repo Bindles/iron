@@ -338,9 +338,8 @@ column, type, nullability, key and index. The SQLx comparison lands with the
 SQLx store. A schema change is a change in one place and a failing test
 everywhere else.
 
-The refactor keeps the current schema and `migrations() -> [Migration; 2]`. The
-TOTP replay fix (`last_used_step`, `claim_totp_step`, a third migration) is a
-separate follow-up. It does not block the split. It ships with `all_migrations()`
+The refactor keeps the current schema and `migrations() -> [Migration; 3]`. The
+API-token table is the third migration and does not block the split.
 and `0002_totp_step.sql`.
 
 The SQLx SQL, the SeaORM entities and the Diesel schema must agree. The store
@@ -367,7 +366,7 @@ Rules:
 4. An existing `users` table works if it has the auth columns and an `id` key.
    The app adds the columns with its own migration. A different table name or
    key needs a custom `AuthStore`.
-5. `auth_tokens` and `auth_totp` are auth-owned. The app must not edit them.
+5. `auth_tokens`, `auth_api_tokens` and `auth_totp` are auth-owned. The app must not edit them.
 6. Every new column is additive and versioned.
 
 ## The adapter contract
@@ -703,7 +702,7 @@ This is the gate. If the current API breaks, the product is not done.
 | `Auth::new_with_mailer` | Same signature |
 | `Auth::new_with_google` | Same signature |
 | `Auth::router()` | Same return type |
-| `Auth::migration()` / `migrations()` | Same shape; two migrations |
+| `Auth::migration()` / `migrations()` | Same shape; three migrations |
 | `Application::install_auth` | Same call |
 | `ctx.current_user()` | Same call |
 | `AuthConfig` | Same fields; `CookieConfig` is separate |

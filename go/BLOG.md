@@ -82,10 +82,11 @@ working surface, not a design system.
 The Rust crate gates Google behind an `oauth` Cargo feature. Go has no build
 tags here: a nil `Config.Google` removes the routes and the button.
 
-There is also one honest limitation. The session store is in memory. One
-process is fine; several processes need sticky sessions or a shared
-implementation, which this package does not ship. The guides say so before the
-first load balancer does.
+The default session store is in memory. One process is fine. For several
+processes, the checkout includes a PostgreSQL `SessionBackend`: `Save` retires
+old ids and upserts the new record in one transaction, and `PruneExpired`
+removes stale rows. The published v0.1.0 tag predates it; the guides show the
+schema and the wiring before the first load balancer.
 
 ## Why not just use an existing Go auth library?
 

@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::Write;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -13,7 +14,7 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 
 use axum::body::{Body, Bytes};
-use axum::extract::Request as AxumRequest;
+use axum::extract::{ConnectInfo, Request as AxumRequest};
 
 use crate::controller::Format;
 use crate::error::{Error, Result};
@@ -202,7 +203,10 @@ fn request_from_parts_with(
         headers: HeaderMap::from_axum(parts.headers),
         body,
         path_params,
-        remote_addr: None,
+        remote_addr: parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(address)| address.ip().to_string()),
     })
 }
 

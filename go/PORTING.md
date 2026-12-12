@@ -26,7 +26,7 @@ The source of truth is the Rust auth module in
 | `page.rs` | self-contained HTML pages | `http.go` |
 | `oauth.rs` | Google authorization code + PKCE | `oauth.go` |
 | `migration.rs` | the `auth_tokens` table | not ported; see [GUIDES.md](GUIDES.md) |
-| `tests.rs` | 36 Rust tests | `auth_test.go` (30 Go tests) |
+| `tests.rs` | 36 Rust tests | `auth_test.go`, `session_backend_test.go` and the PostgreSQL integration test (38 Go tests) |
 
 The Go port lives in its own Go module, `github.com/Bindles/iron/go`, so an
 application can fetch the package without a Rust toolchain or the rest of the
@@ -90,6 +90,10 @@ covered by tests:
 - **No ORM.** The Rust service uses iron's database handle. The Go port takes a
   `Store` interface and ships a memory store. A SQL adapter is application
   code; [GUIDES.md](GUIDES.md) has the schema and the concurrency contract.
+- **Session persistence is a backend seam.** `SessionStore` keeps the cookie
+  and request behavior; `SessionBackend` persists records. Memory is the
+  default and [`auth/postgres`](auth/postgres/README.md) is the shared example.
+  `Commit` now returns an error so a failed write fails closed.
 - **No framework.** The HTTP surface is a `*http.ServeMux`. The pages are
   strings, not a template engine. The package imports only `net/http`, the
   standard library and `golang.org/x/crypto/argon2`.
@@ -118,7 +122,7 @@ covered by tests:
 ## The test port
 
 The Rust suite has 36 tests across the service, HTTP layer, OAuth and the
-migration. The Go suite has 30, organised around the same risks:
+migration. The Go suite has 38, organised around the same risks:
 
 - HTTP flows with `httptest` and a real cookie jar: register, sign in, session,
   logout, CSRF rejection.
@@ -131,6 +135,9 @@ migration. The Go suite has 30, organised around the same risks:
 - Memory-store uniqueness and field-only updates.
 - Session regeneration, throttle-map capacity, validation and the session
   policy.
+- Backend expiry and pruning, rotation through a custom backend, a save failure
+  that writes no cookie, a load failure that answers 503, and two stores that
+  share one session.
 
 The tests use a fake Google exchanger and `MemoryMailer`; nothing in the unit
 suite needs a network or a database. The package's `go test -race ./...` run is
@@ -152,7 +159,8 @@ products or policy, not auth core.
 - **Another OAuth provider:** implement `GoogleExchanger` for tests, or add a
   provider-specific exchanger and a second callback route. The current service
   is deliberately Google-shaped; a provider table is a larger change.
-- **A shared session store:** `Config.Sessions` is a concrete `*SessionStore`.
-  Changing it to an interface is the source change to make first.
+- **A different shared session store:** implement `SessionBackend` and pass it
+  to `NewSessionStoreWithBackend`. The PostgreSQL example is the reference; the
+  cookie and request behavior stay in `SessionStore`.
 - **Another page design:** the HTML builders are in `http.go`; keep the CSRF
   field and the `no-store` headers.

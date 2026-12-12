@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roadmap to 1.0 — iron</title>
+  <meta name="description" content="The delivery roadmap for iron hot reload and the Devise-shaped auth layer: every card, its status, and the evidence that will close it.">
+  <meta name="theme-color" content="#0a0b0d">
+  <style>
+    :root {
+      --bg: #0a0b0d;
+      --bg-2: #0f1115;
+      --panel: #12141a;
+      --panel-2: #161922;
+      --line: #242832;
+      --line-soft: #1b1e26;
+      --text: #eeeae2;
+      --muted: #9aa0ab;
+      --muted-2: #939aa6;
+      --accent: #e8623a;
+      --accent-2: #f0a15f;
+      --ok: #8fc9a8;
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+      --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --max: 1480px;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(1100px 520px at 82% -10%, rgba(232, 98, 58, 0.10), transparent 62%),
+        radial-gradient(900px 420px at 0% 6%, rgba(143, 201, 168, 0.05), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    ::selection { background: rgba(232, 98, 58, 0.32); color: #fff; }
+    a { color: inherit; }
+    code { font-family: var(--mono); }
+
+    .skip {
+      position: absolute;
+      left: -999px;
+      top: 0;
+      background: var(--accent);
+      color: #160a06;
+      padding: 10px 16px;
+      z-index: 100;
+      font-weight: 600;
+    }
+    .skip:focus { left: 16px; top: 16px; }
+
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      padding: 13px clamp(18px, 4vw, 44px);
+      border-bottom: 1px solid var(--line-soft);
+      background: rgba(10, 11, 13, 0.86);
+      backdrop-filter: blur(14px);
+    }
+
+    .wordmark {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      font-family: var(--mono);
+      font-size: 18px;
+      letter-spacing: -0.03em;
+      font-weight: 600;
+    }
+    .wordmark svg { width: 21px; height: 21px; fill: none; stroke: var(--accent); stroke-width: 2.4; }
+    .wordmark svg .ties { stroke: var(--text); stroke-width: 1.6; opacity: 0.65; }
+
+    .site-header nav {
+      display: flex;
+      gap: 22px;
+      margin-left: auto;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .site-header nav a { text-decoration: none; min-height: 24px; display: inline-flex; align-items: center; }
+    .site-header nav a:hover { color: var(--text); }
+
+    .wrap { width: min(var(--max), calc(100% - clamp(32px, 6vw, 88px))); margin-inline: auto; }
+
+    .hero { padding: clamp(44px, 6vw, 76px) 0 28px; }
+
+    .kicker {
+      margin: 0 0 18px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .kicker .sep { color: var(--muted-2); margin-inline: 6px; }
+    .kicker .date { color: var(--muted); letter-spacing: 0.08em; }
+
+    h1 {
+      font-family: var(--serif);
+      font-size: clamp(42px, 6vw, 74px);
+      line-height: 0.98;
+      letter-spacing: -0.035em;
+      margin: 0 0 20px;
+      font-weight: 560;
+    }
+    h1 em { font-style: italic; color: var(--accent); font-size: 0.72em; }
+
+    .lede { margin: 0; max-width: 78ch; color: var(--muted); font-size: 17px; }
+
+    .progress {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-top: 26px;
+      max-width: 620px;
+    }
+    .progress-track {
+      flex: 1;
+      height: 6px;
+      background: var(--line);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0;
+      background: linear-gradient(90deg, var(--ok), var(--accent-2));
+      border-radius: inherit;
+      transition: width 0.25s ease;
+    }
+    .progress-label {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .progress-label strong { color: var(--text); font-weight: 600; }
+
+    .northstars {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      padding: 14px 0 clamp(28px, 4vw, 44px);
+    }
+    .northstar {
+      position: relative;
+      background: linear-gradient(180deg, var(--panel-2), var(--panel));
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 20px 22px 18px;
+      overflow: hidden;
+    }
+    .northstar::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 3px;
+      background: var(--accent);
+    }
+    .northstar.devise::before { background: var(--ok); }
+    .northstar h2 {
+      margin: 0 0 8px;
+      font-family: var(--serif);
+      font-size: 21px;
+      font-weight: 560;
+      letter-spacing: -0.02em;
+    }
+    .northstar .tag {
+      display: inline-block;
+      margin-bottom: 9px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .northstar.devise .tag { color: var(--ok); }
+    .northstar p { margin: 0; color: var(--muted); font-size: 14.5px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+    .chip {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      padding: 3px 9px;
+      background: rgba(255, 255, 255, 0.015);
+      white-space: nowrap;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 58px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+      margin-bottom: 6px;
+      background: rgba(10, 11, 13, 0.93);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .filters { display: flex; flex-wrap: wrap; gap: 7px; }
+    .filter {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--muted);
+      border-radius: 99px;
+      padding: 7px 13px;
+      font: 500 13px/1 var(--sans);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+    .filter .count {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted-2);
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      padding: 1px 6px;
+    }
+    .filter:hover { color: var(--text); border-color: var(--muted-2); }
+    .filter[aria-pressed="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #180a05;
+      font-weight: 620;
+    }
+    .filter[aria-pressed="true"] .count {
+      color: #180a05;
+      border-color: rgba(24, 10, 5, 0.35);
+    }
+    .filter:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
+    .showing {
+      margin: 0 0 0 auto;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .showing strong { color: var(--text); }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 13px;
+      align-items: start;
+      padding: 16px 0 60px;
+    }
+
+    .lane {
+      background: rgba(15, 17, 21, 0.55);
+      border: 1px solid var(--line-soft);
+      border-radius: 7px;
+      min-width: 0;
+    }
+    .lane-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 14px 14px 12px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+    .lane-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-top: 7px;
+      flex: none;
+      background: var(--muted-2);
+    }
+    .lane[data-status="now"] .lane-dot { background: var(--accent); box-shadow: 0 0 0 4px rgba(232, 98, 58, 0.12); }
+    .lane[data-status="next"] .lane-dot { background: var(--accent-2); box-shadow: 0 0 0 4px rgba(240, 161, 95, 0.10); }
+    .lane[data-status="later"] .lane-dot { background: #6d7480; }
+    .lane[data-status="shipped"] .lane-dot { background: var(--ok); box-shadow: 0 0 0 4px rgba(143, 201, 168, 0.10); }
+
+    .lane-title { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -0.01em; }
+    .lane-note { margin: 2px 0 0; color: var(--muted-2); font-size: 11.5px; line-height: 1.4; }
+    .lane-count {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      padding: 1px 7px;
+      flex: none;
+    }
+
+    .lane-body { display: flex; flex-direction: column; gap: 9px; padding: 10px; }
+    .empty {
+      margin: 0;
+      border: 1px dashed var(--line);
+      border-radius: 6px;
+      padding: 14px 12px;
+      color: var(--muted-2);
+      font-size: 12px;
+      line-height: 1.45;
+      text-align: center;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 12px 12px 11px;
+      min-width: 0;
+    }
+    .lane[data-status="shipped"] .card { border-color: #26342c; background: linear-gradient(180deg, #121a16, var(--panel)); }
+    .lane[data-status="now"] .card { border-color: #3a2a24; }
+
+    .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+    .card-id { font-family: var(--mono); font-size: 10.5px; color: var(--accent-2); letter-spacing: 0.04em; }
+    .stream {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 2px 5px;
+      border-radius: 3px;
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .stream.hot { color: var(--accent-2); border-color: rgba(240, 161, 95, 0.28); background: rgba(232, 98, 58, 0.07); }
+    .stream.devise { color: var(--ok); border-color: rgba(143, 201, 168, 0.26); background: rgba(143, 201, 168, 0.06); }
+    .stream.doctrine { color: #9fb4d8; border-color: rgba(159, 180, 216, 0.26); background: rgba(159, 180, 216, 0.06); }
+    .effort {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--muted-2);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      padding: 1px 4px;
+      flex: none;
+    }
+
+    .card h3 { margin: 0 0 5px; font-size: 13.5px; line-height: 1.32; font-weight: 620; letter-spacing: -0.01em; }
+    .card .desc { margin: 0 0 9px; color: var(--muted); font-size: 12.3px; line-height: 1.45; }
+
+    .done {
+      margin: 0;
+      border-left: 2px solid var(--line);
+      padding: 1px 0 1px 8px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .done .label {
+      display: block;
+      margin-bottom: 1px;
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .lane[data-status="shipped"] .done .label { color: var(--ok); }
+    .lane[data-status="shipped"] .done { border-left-color: #2c4234; }
+
+    .dep {
+      margin: 8px 0 0;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted-2);
+    }
+    .dep span { color: var(--accent-2); }
+
+    .evidence {
+      margin: 8px 0 0;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted-2);
+    }
+    .evidence span { color: var(--ok); }
+
+    .board-footer {
+      border-top: 1px solid var(--line-soft);
+      padding: 22px 0 54px;
+      color: var(--muted-2);
+      font-size: 12.5px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 24px;
+      align-items: baseline;
+    }
+    .board-footer p { margin: 0; }
+    .board-footer .mono { font-family: var(--mono); font-size: 11px; }
+    .board-footer a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+    .board-footer a:hover { color: var(--text); }
+
+    @media (max-width: 1120px) {
+      .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .toolbar { position: static; }
+    }
+    @media (max-width: 760px) {
+      .northstars { grid-template-columns: 1fr; }
+      .board { grid-template-columns: 1fr; }
+      .showing { margin-left: 0; width: 100%; }
+      .site-header nav { gap: 14px; }
+      .site-header nav a:first-child { display: none; }
+      h1 { font-size: clamp(38px, 11vw, 54px); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22"></path>
+        <path class="ties" d="M3 11h26M3 21h26"></path>
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/">Site</a>
+      <a href="/docs/readme">Docs</a>
+      <a href="/docs/hot-reload">Hot reload</a>
+    </nav>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="hero" aria-labelledby="roadmap-title">
+      <p class="kicker">Delivery roadmap <span class="sep">·</span> <span class="date">11 December 2026</span></p>
+      <h1 id="roadmap-title">Roadmap <em>to 1.0</em></h1>
+      <p class="lede">
+        The work between today and 1.0, split into cards. Shipped means the implementation
+        and its repository tests pass. Browser gates are their own cards. Every other
+        card names the evidence that will close it.
+      </p>
+      <div class="progress" aria-label="Roadmap progress">
+        <div class="progress-track" role="presentation">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <p class="progress-label" id="progress-label"><strong>24</strong> of 38 shipped</p>
+      </div>
+    </section>
+
+    <section class="northstars" aria-label="What finished means">
+      <article class="northstar hot">
+        <span class="tag">North star · Hot reload</span>
+        <h2>One command. No manual step.</h2>
+        <p>
+          Edit Rust, a template or a stylesheet. The browser shows the result with no manual
+          step. p95 stale page under 100 ms after the new child is ready; CSS swap under
+          50 ms; no dropped requests; a failed build keeps the old page and shows the error;
+          Linux, macOS and Windows; a flat memory profile; a versioned protocol other
+          frameworks can adopt.
+        </p>
+        <div class="chips" aria-label="Targets">
+          <span class="chip">p95 &lt; 100 ms</span>
+          <span class="chip">CSS &lt; 50 ms</span>
+          <span class="chip">0 dropped requests</span>
+          <span class="chip">flat memory</span>
+          <span class="chip">3 operating systems</span>
+          <span class="chip">protocol v1</span>
+        </div>
+      </article>
+
+      <article class="northstar devise">
+        <span class="tag">North star · Devise</span>
+        <h2>One contract, two runtimes.</h2>
+        <p>
+          Zero undocumented differences; a shared conformance suite; 1.0 tags for both
+          ports; a published security review; reproducible performance numbers; docs
+          generated from one source.
+        </p>
+        <div class="chips" aria-label="Targets">
+          <span class="chip">0 undocumented differences</span>
+          <span class="chip">1 conformance suite</span>
+          <span class="chip">1.0 on both ports</span>
+          <span class="chip">published review</span>
+          <span class="chip">reproducible numbers</span>
+          <span class="chip">one doc source</span>
+        </div>
+      </article>
+    </section>
+
+    <div class="toolbar">
+      <div class="filters" role="group" aria-label="Filter cards by workstream">
+        <button type="button" class="filter" data-filter="all" aria-pressed="true">
+          All <span class="count" data-count="all">38</span>
+        </button>
+        <button type="button" class="filter" data-filter="hot" aria-pressed="false">
+          Hot reload <span class="count" data-count="hot">19</span>
+        </button>
+        <button type="button" class="filter" data-filter="devise" aria-pressed="false">
+          Devise <span class="count" data-count="devise">13</span>
+        </button>
+        <button type="button" class="filter" data-filter="doctrine" aria-pressed="false">
+          Doctrine <span class="count" data-count="doctrine">6</span>
+        </button>
+      </div>
+      <p class="showing" id="showing" aria-live="polite">Showing <strong>38</strong> of 38 cards</p>
+    </div>
+
+    <section class="board" id="board" aria-label="Roadmap cards"></section>
+
+    <footer class="board-footer">
+      <p>Status is a plan, not a promise. Shipped means the implementation and its repository tests pass; browser gates are separate cards.</p>
+      <p class="mono">H = hot reload · D = Devise · E = doctrine evidence · S / M / L = effort</p>
+      <p><a href="/docs/hot-reload">Hot reload manual</a> · <a href="/docs/auth-ports">Rust and Go auth</a> · <a href="/design/card-board/">Card-board system</a></p>
+    </footer>
+  </main>
+
+  <script>
+    "use strict";
+
+    const CARDS = [
+      // Hot reload — shipped.
+      { id: "H1", stream: "hot", status: "shipped", effort: "M", title: "In-process generation swap",
+        desc: "The host keeps its listener and runtime. In-flight requests finish on their old generation. A failed build keeps the old generation.",
+        done: "A Rust edit swaps a new library and an open request is never dropped." },
+      { id: "H2", stream: "hot", status: "shipped", effort: "M", title: "Build feedback",
+        desc: "Status JSON, build timing, and a compiler-error overlay with Copy, Dismiss and Escape.",
+        done: "A failed build shows the error and the page does not reload.",
+        evidence: "Server status tests pass. Browser-checked: the overlay shows the error and the page stays." },
+      { id: "H3", stream: "hot", status: "shipped", effort: "M", title: "CSP-safe injection",
+        desc: "The refresh client works under a strict Content-Security-Policy with one hash and scoped connect paths.",
+        done: "A strict-policy page refreshes without 'unsafe-inline' or a wildcard." },
+      { id: "H4", stream: "hot", status: "shipped", effort: "S", title: "iron dev --refresh",
+        desc: "An optional loopback proxy in front of the supervised child. Templates refresh; a Rust edit restarts the child.",
+        done: "The flag refreshes the page, and no flag leaves responses untouched." },
+      { id: "H5", stream: "hot", status: "shipped", effort: "M", title: "Swap benchmark",
+        desc: "A repeatable cargo bench with p50, p95 and memory numbers on Windows.",
+        done: "The command and machine are published, and the swap path is flat in memory." },
+      { id: "H6", stream: "hot", status: "shipped", effort: "M", title: "Push refresh (SSE)",
+        desc: "The host pushes status over /__hotreload/events. The client falls back to the 500 ms status poll when EventSource is unavailable.",
+        done: "A bump reaches a connected client without polling, and the fallback still passes.",
+        evidence: "SSE frame tests pass. Browser-checked: push reload and the polling fallback." },
+      { id: "H7", stream: "hot", status: "shipped", effort: "M", title: "CSS hot swap",
+        desc: "A stylesheet-only change rewrites same-origin stylesheet links with a cache-busting query. The page, form state and scroll stay.",
+        done: "A CSS edit changes the page with no reload, and a non-CSS asset still reloads.",
+        evidence: "Style-lane tests pass. Browser-checked: the swap keeps form state and scroll, and a non-CSS change reloads." },
+      { id: "H19", stream: "hot", status: "shipped", effort: "M", title: "Parallel watcher scan",
+        desc: "One walk per root into a sorted vector, bounded parallel file hashing, 128 KiB read blocks, and a four-lane block mix.",
+        done: "The scan benchmark shows at least 2x on small and large trees.",
+        evidence: "Benchmark: 7.0–7.7x on 2,000 small files and 12.7–14.6x on 32 MiB of large files (three runs)." },
+
+      // Devise — shipped.
+      { id: "D1", stream: "devise", status: "shipped", effort: "L", title: "Rust auth core",
+        desc: "Argon2id, server sessions, CSRF, lockable, confirmable, recoverable, rememberable, trackable, timeoutable, TOTP and Google.",
+        done: "The Rust auth suite passes." },
+      { id: "D2", stream: "devise", status: "shipped", effort: "L", title: "Go port of the core behavior",
+        desc: "The same behavior contract for Go's net/http, with a Store seam and a memory store.",
+        done: "go test ./... and go test -race ./... pass.", dep: "D1" },
+      { id: "D3", stream: "devise", status: "shipped", effort: "M", title: "Hashed API tokens in both ports",
+        desc: "Issue, revoke, authenticate, request guard, expiry and last-used time.",
+        done: "Both suites cover issue, use, revoke, expiry and lockout.", dep: "D1 · D2" },
+      { id: "D4", stream: "devise", status: "shipped", effort: "M", title: "Account editing, TOTP recovery and mail in Go",
+        desc: "Account email and password editing, TOTP recovery codes, SMTP and a bounded queue.",
+        done: "The Go feature tests pass." },
+
+      // Hot reload — now.
+      { id: "H8", stream: "hot", status: "now", effort: "L", title: "Generated-project browser gate",
+        desc: "An iron new app in a real browser: Rust edit, template edit, CSS edit and compile-error overlay, with no manual refresh.",
+        done: "CI runs that flow and fails if a reload is missed.", dep: "H4 · H6" },
+
+      // Hot reload — next.
+      { id: "H9", stream: "hot", status: "next", effort: "M", title: "Linux and macOS evidence",
+        desc: "The loader and benchmark run in a CI matrix, with published p50, p95 and memory.",
+        done: "A clean CI run links the artifacts.", dep: "H5" },
+      { id: "H10", stream: "hot", status: "next", effort: "L", title: "OS-event watching and CLI CSS lane",
+        desc: "An optional notify backend with ignore rules. hotreload-cli --refresh detects .css and calls the style lane.",
+        done: "The CLI demo swaps a stylesheet and detects a change in a 10k-file tree within 50 ms.", dep: "H7" },
+      { id: "H11", stream: "hot", status: "next", effort: "L", title: "Worker shutdown hook",
+        desc: "Reclaim the per-generation Axum handler and runtime.",
+        done: "200 served swaps add less than 1 MiB.", dep: "H5" },
+      { id: "H12", stream: "hot", status: "next", effort: "S", title: "Stale staged-copy sweep",
+        desc: "Clean leftover generation copies on start after a killed host.",
+        done: "A simulated crash leaves no stale copy after the next start." },
+      { id: "H13", stream: "hot", status: "next", effort: "M", title: "Reload queue",
+        desc: "Coalesce rapid saves and never serve a superseded build.",
+        done: "20 saves in one second produce at most two builds, and the last generation serves.", dep: "H1" },
+
+      // Devise — now.
+      { id: "D5", stream: "devise", status: "shipped", effort: "M", title: "Go per-IP login throttle",
+        desc: "Match the Rust account plus IP budget.",
+        done: "A distributed spray is throttled, and a shared office IP keeps the account budget.",
+        evidence: "Go throttle tests pass. The shared conformance case sends 8 addresses from a trusted IP and gets a 429 on the next; Go ignores forwarded headers unless TrustProxyHeaders is on, and Rust has the same 4x budget." },
+      { id: "D6", stream: "devise", status: "shipped", effort: "M", title: "Shared conformance vectors",
+        desc: "One JSON suite of request and response cases run by both ports.",
+        done: "Both run the same file, and a new case fails both until fixed.", dep: "D1 · D2",
+        evidence: "conformance/vectors.json has 3 cases: token lifecycle, bad credentials and the IP spray. The Go copy is canonical; Rust reads it side-by-side and keeps a vendored copy for standalone CI. Both pass, and a drift test compares the copies." },
+
+      // Devise — next.
+      { id: "D7", stream: "devise", status: "shipped", effort: "M", title: "Token management routes and account UI",
+        desc: "Issue, list, revoke, expiry and last-used in HTML and JSON for both ports, with CSRF.",
+        done: "A user can manage a token from the browser, and the API tests pass.", dep: "D3",
+        evidence: "Go HTTP token tests and Rust core route tests pass; the shared conformance case issues, lists, authenticates and revokes one token. HTML was exercised by the tests, not a browser." },
+      { id: "D9", stream: "devise", status: "shipped", effort: "M", title: "Published performance and security evidence",
+        desc: "Argon2id cost, session throughput, revocation and lockout tests, reproducible in CI.",
+        done: "The numbers are in the manual with the command.",
+        evidence: "ironauth/PERFORMANCE.md: Go 27.9 ms Argon2id verify and 410 ns session check; Rust 25.5 ms p50 sign-in and 1.70 us session check. Commands and test names are published." },
+      { id: "D11", stream: "devise", status: "shipped", effort: "M", title: "Pluggable Go session store",
+        desc: "A shared session store and a PostgreSQL example.",
+        done: "Two processes share a session in a test.",
+        evidence: "PostgreSQL 16.4 integration test passes: two independent database handles and two HTTP handlers share, rotate and destroy one session; adapter expiry and pruning pass. The default Go and race suites pass." },
+      { id: "D12", stream: "devise", status: "shipped", effort: "S", title: "Passkeys/WebAuthn decision",
+        desc: "A threat model and scope decision.",
+        done: "Accepted for 1.x, or explicitly out of scope.",
+        evidence: "ADR-001 in ironauth/DECISIONS.md: out of scope for 1.x, with a threat model and concrete revisit triggers." },
+
+      // Doctrine evidence — shipped.
+      { id: "E1", stream: "doctrine", status: "shipped", effort: "S", title: "P2/P3 runtime falsifiers",
+        desc: "A test-only Validate impl records whether save validates; a counting adapter watches construction, drop and the awaited execution point.",
+        done: "The P2/P3 tests fail if save validates or a dropped query selects.",
+        evidence: "orm::tests::falsifiers passes: save writes while the recorder stays false; build/drop select zero and all selects once." },
+      { id: "E2", stream: "doctrine", status: "shipped", effort: "S", title: "SQL-binding route proof",
+        desc: "A quote-bearing title that would drop the table goes through the blog's real SQLite route and is read back byte-identically.",
+        done: "The hostile title is stored unchanged and all seeded rows survive.",
+        evidence: "sql_values_are_bound_on_the_sqlite_route passes on the SQLite blog build; the table and its rows remain." },
+      { id: "E3", stream: "doctrine", status: "shipped", effort: "S", title: "Falsifier index check",
+        desc: "Extract every test named in FALSIFIERS.md and assert it still exists as a test function in the workspace.",
+        done: "Renaming or deleting a cited test fails the index test.",
+        evidence: "every_test_named_in_the_falsifiers_still_exists passes; 34 cited names checked." },
+      { id: "E4", stream: "doctrine", status: "shipped", effort: "S", title: "Limitation index guard",
+        desc: "LIMITATIONS.md points each edge at the code that causes it and the prose that names it; a test checks every path and needle.",
+        done: "A moved module or deleted limitation sentence fails the index test.",
+        evidence: "every_limitation_points_at_living_prose passes across 11 indexed limits." },
+      { id: "E5", stream: "doctrine", status: "shipped", effort: "S", title: "Ledger integration",
+        desc: "P2, P3, P5, P7 and P8 now cite the new evidence; the public README links the edge index.",
+        done: "The ledger, FALSIFIERS and task list describe the tested state.",
+        evidence: "FALSIFIERS, DOCTRINE and README updated; site docs and links checks pass." },
+      { id: "E6", stream: "doctrine", status: "shipped", effort: "S", title: "Board refresh",
+        desc: "The roadmap shows the doctrine evidence as a third stream and the snapshot data matches.",
+        done: "The board renders 24 of 38 shipped with all three filters.",
+        evidence: "tasks.html and roadmap-1.0.json updated to 24/38, 63%; no lane or filter loses a card." },
+
+      // Hot reload — later.
+      { id: "H14", stream: "hot", status: "later", effort: "L", title: "Framework adapters",
+        desc: "Tested Tower/Hyper and Laravel Rust fixtures, plus C conformance in CI.",
+        done: "Each adapter builds, swaps and serves after a reload." },
+      { id: "H15", stream: "hot", status: "later", effort: "L", title: "Streaming ABI",
+        desc: "Streaming request bodies and responses, SSE and WebSocket upgrades across the worker boundary.",
+        done: "A streaming route and a WebSocket pass the adapter test." },
+      { id: "H16", stream: "hot", status: "later", effort: "L", title: "Protocol v1 spec",
+        desc: "Version negotiation, refusal tests, a published C header, and two independent implementations.",
+        done: "Both implementations pass the same fixtures.", dep: "H14" },
+      { id: "H17", stream: "hot", status: "later", effort: "M", title: "Adoption pack",
+        desc: "A cargo install guide, migration from cargo-watch, a comparison table, and two external projects.",
+        done: "Two external repos are listed with a working config and CI.", dep: "H14 · H16" },
+      { id: "H18", stream: "hot", status: "later", effort: "L", title: "Security and failure model",
+        desc: "Threat model, loader fuzzing, and crash containment.",
+        done: "Fuzzing runs a large corrupted-input corpus with no host crash." },
+
+      // Devise — later.
+      { id: "D10", stream: "devise", status: "later", effort: "L", title: "External security review",
+        desc: "An independent review of both ports.",
+        done: "Findings are closed and published.", dep: "D8" },
+      { id: "D13", stream: "devise", status: "next", effort: "M", title: "Single-source parity docs",
+        desc: "One contract page rendered for both sites.",
+        done: "Both sites render it from one source, and CI fails on drift.", dep: "D6",
+        evidence: "ironauth/PARITY.md is the one contract page and both manuals link it. Site rendering and the drift check are not done." },
+      { id: "D8", stream: "devise", status: "later", effort: "M", title: "1.0 freeze",
+        desc: "Semver, API review, migration guide and deprecation policy.",
+        done: "A 1.0 tag passes the conformance suite and the docs build.", dep: "D6 · D7 · D9" }
+    ];
+
+    const LANES = [
+      { key: "now", label: "Now", note: "Active, or the next slice to start." },
+      { key: "next", label: "Next", note: "Scoped and accepted; starts after Now." },
+      { key: "later", label: "Later", note: "Horizon; needs a decision or a dependency." },
+      { key: "shipped", label: "Shipped", note: "Implementation and tests pass; browser gates are separate." }
+    ];
+
+    const STREAM_LABEL = { hot: "Hot reload", devise: "Devise", doctrine: "Doctrine" };
+    const board = document.getElementById("board");
+    const showing = document.getElementById("showing");
+    const progressFill = document.getElementById("progress-fill");
+    const progressLabel = document.getElementById("progress-label");
+    let activeFilter = "all";
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function cardNode(card) {
+      const article = element("article", "card");
+      article.setAttribute("aria-label", card.id + " " + card.title);
+
+      const top = element("div", "card-top");
+      top.append(element("span", "card-id", card.id));
+      top.append(element("span", "stream " + card.stream, STREAM_LABEL[card.stream]));
+      top.append(element("span", "effort", card.effort + " · effort"));
+      article.append(top);
+
+      article.append(element("h3", "", card.title));
+      article.append(element("p", "desc", card.desc));
+
+      const done = element("p", "done");
+      done.append(element("span", "label", "Finished when"));
+      done.append(document.createTextNode(card.done));
+      article.append(done);
+
+      if (card.evidence) {
+        const evidence = element("p", "evidence");
+        evidence.append(element("span", "", "Evidence"));
+        evidence.append(document.createTextNode(" " + card.evidence));
+        article.append(evidence);
+      }
+
+      if (card.dep) {
+        const dep = element("p", "dep");
+        dep.append(document.createTextNode("Depends on "));
+        dep.append(element("span", "", card.dep));
+        article.append(dep);
+      }
+      return article;
+    }
+
+    function render() {
+      board.replaceChildren();
+      const visible = CARDS.filter((card) => activeFilter === "all" || card.stream === activeFilter);
+      let totalVisible = 0;
+      const shippedVisible = visible.filter((card) => card.status === "shipped").length;
+
+      for (const lane of LANES) {
+        const cards = visible.filter((card) => card.status === lane.key);
+        totalVisible += cards.length;
+
+        const section = element("section", "lane");
+        section.dataset.status = lane.key;
+        section.setAttribute("aria-labelledby", "lane-" + lane.key);
+
+        const head = element("div", "lane-head");
+        head.append(element("span", "lane-dot"));
+        const titles = element("div");
+        const heading = element("h2", "lane-title", lane.label);
+        heading.id = "lane-" + lane.key;
+        titles.append(heading);
+        titles.append(element("p", "lane-note", lane.note));
+        head.append(titles);
+        const count = element("span", "lane-count", String(cards.length));
+        count.setAttribute("aria-label", cards.length + " cards");
+        head.append(count);
+        section.append(head);
+
+        const body = element("div", "lane-body");
+        if (cards.length === 0) {
+          body.append(element("p", "empty", lane.key === "next"
+            ? "Held for work that is scoped but not started."
+            : "No cards in this lane for this filter."));
+        } else {
+          for (const card of cards) body.append(cardNode(card));
+        }
+        section.append(body);
+        board.append(section);
+      }
+
+      showing.replaceChildren();
+      showing.append(document.createTextNode("Showing "));
+      showing.append(element("strong", "", String(totalVisible)));
+      showing.append(document.createTextNode(" of " + CARDS.length + " cards"));
+
+      const percent = Math.round((shippedVisible / Math.max(totalVisible, 1)) * 100);
+      progressFill.style.width = percent + "%";
+      progressLabel.replaceChildren();
+      progressLabel.append(element("strong", "", String(shippedVisible)));
+      progressLabel.append(document.createTextNode(" of " + totalVisible + " shipped · " + percent + "%"));
+    }
+
+    document.querySelectorAll(".filter").forEach((button) => {
+      button.addEventListener("click", () => {
+        activeFilter = button.dataset.filter;
+        document.querySelectorAll(".filter").forEach((other) => {
+          other.setAttribute("aria-pressed", String(other === button));
+        });
+        render();
+      });
+    });
+
+    // Counts in the filter buttons are derived from the data, not typed by hand.
+    for (const [key, count] of [
+      ["all", CARDS.length],
+      ["hot", CARDS.filter((card) => card.stream === "hot").length],
+      ["devise", CARDS.filter((card) => card.stream === "devise").length],
+      ["doctrine", CARDS.filter((card) => card.stream === "doctrine").length]
+    ]) {
+      const slot = document.querySelector('[data-count="' + key + '"]');
+      if (slot) slot.textContent = String(count);
+    }
+
+    render();
+  </script>
+</body>
+</html>

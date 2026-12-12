@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting" aria-current="page" class="is-active">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -225,7 +229,7 @@ behaviour</strong> and let each language hold it in its own shape.</p>
 <tr>
 <td><code>tests.rs</code></td>
 <td>36 Rust tests</td>
-<td><code>auth_test.go</code> (30 Go tests)</td>
+<td><code>auth_test.go</code>, <code>session_backend_test.go</code> and the PostgreSQL integration test (38 Go tests)</td>
 </tr>
 </tbody></table></div>
 <p>The Go port lives in its own Go module, <code>github.com/Bindles/iron/go</code>, so an
@@ -324,6 +328,10 @@ restrictive CSP, <code>HttpOnly</code>, <code>SameSite=Lax</code>.</li>
 <li><strong>No ORM.</strong> The Rust service uses iron&#39;s database handle. The Go port takes a
 <code>Store</code> interface and ships a memory store. A SQL adapter is application
 code; <a href="/docs/go-guides">GUIDES.md</a> has the schema and the concurrency contract.</li>
+<li><strong>Session persistence is a backend seam.</strong> <code>SessionStore</code> keeps the cookie
+and request behavior; <code>SessionBackend</code> persists records. Memory is the
+default and <a href="/docs/go-postgres"><code>auth/postgres</code></a> is the shared example.
+<code>Commit</code> now returns an error so a failed write fails closed.</li>
 <li><strong>No framework.</strong> The HTTP surface is a <code>*http.ServeMux</code>. The pages are
 strings, not a template engine. The package imports only <code>net/http</code>, the
 standard library and <code>golang.org/x/crypto/argon2</code>.</li>
@@ -351,7 +359,7 @@ upgrades the store&#39;s <code>Secure</code> flag.</li>
 </ul>
 <h2 id="the-test-port">The test port</h2>
 <p>The Rust suite has 36 tests across the service, HTTP layer, OAuth and the
-migration. The Go suite has 30, organised around the same risks:</p>
+migration. The Go suite has 38, organised around the same risks:</p>
 <ul>
 <li>HTTP flows with <code>httptest</code> and a real cookie jar: register, sign in, session,
 logout, CSRF rejection.</li>
@@ -364,6 +372,9 @@ address, another account&#39;s subject, an address change, a first-login race.</
 <li>Memory-store uniqueness and field-only updates.</li>
 <li>Session regeneration, throttle-map capacity, validation and the session
 policy.</li>
+<li>Backend expiry and pruning, rotation through a custom backend, a save failure
+that writes no cookie, a load failure that answers 503, and two stores that
+share one session.</li>
 </ul>
 <p>The tests use a fake Google exchanger and <code>MemoryMailer</code>; nothing in the unit
 suite needs a network or a database. The package&#39;s <code>go test -race ./...</code> run is
@@ -382,14 +393,15 @@ products or policy, not auth core.</p>
 <li><strong>Another OAuth provider:</strong> implement <code>GoogleExchanger</code> for tests, or add a
 provider-specific exchanger and a second callback route. The current service
 is deliberately Google-shaped; a provider table is a larger change.</li>
-<li><strong>A shared session store:</strong> <code>Config.Sessions</code> is a concrete <code>*SessionStore</code>.
-Changing it to an interface is the source change to make first.</li>
+<li><strong>A different shared session store:</strong> implement <code>SessionBackend</code> and pass it
+to <code>NewSessionStoreWithBackend</code>. The PostgreSQL example is the reference; the
+cookie and request behavior stay in <code>SessionStore</code>.</li>
 <li><strong>Another page design:</strong> the HTML builders are in <code>http.go</code>; keep the CSRF
 field and the <code>no-store</code> headers.</li>
 </ul>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-previous" href="/docs/go-guides"><span>Previous</span>Go guides</a>
+<a class="doc-pager-previous" href="/docs/go-postgres"><span>Previous</span>Go sessions</a>
 <a class="doc-pager-next" href="/docs/go-blog"><span>Next</span>Go blog →</a>
         </nav>
       </article>

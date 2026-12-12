@@ -94,6 +94,9 @@ edition = "2021"
 iron = { path = "%%IRON%%" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# socket2 0.6.6 does not build on Windows; pin the last good release until
+# the upstream fix reaches a transitive dependency.
+socket2 = "=0.6.5"
 tokio = { version = "1", features = ["full"] }
 "#,
         &pairs,

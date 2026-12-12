@@ -25,6 +25,7 @@ type incoming struct {
 	rememberRaw     string
 	rememberInvalid bool
 	forgetRemember  bool
+	serverErr       error
 }
 
 type reply struct {
@@ -95,6 +96,10 @@ func (a *Auth) Handler() http.Handler {
 func (a *Auth) handle(mutation bool, action func(*incoming) *reply) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		in := a.read(w, r)
+		if in.sess.Err() != nil || in.serverErr != nil {
+			a.finish(w, in, a.errorReply(in, &Error{Status: http.StatusServiceUnavailable, Message: "Authentication is temporarily unavailable."}))
+			return
+		}
 		if mutation && a.cfg.ProtectFromForgery && !a.csrfValid(in) {
 			a.finish(w, in, a.errorReply(in, &Error{Status: 403, Message: "Can't verify CSRF token authenticity."}))
 			return
@@ -107,13 +112,17 @@ func (a *Auth) read(w http.ResponseWriter, r *http.Request) *incoming {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	in := &incoming{r: r, wantsJSON: wantsJSON(r), clientIP: clientIP(r)}
 	in.sess = a.sess.Load(r)
+	if in.sess.Err() != nil {
+		return in
+	}
 	in.values = requestValues(r)
 	if c, cerr := r.Cookie(a.rememberCookieName()); cerr == nil {
 		in.rememberRaw = c.Value
 	}
 	u, err := a.CurrentUser(r.Context(), in.sess)
 	if err != nil {
-		u = nil
+		in.serverErr = err
+		return in
 	}
 	if u == nil && in.sess.Get(sessionUserID) != "" {
 		ClearStale(in.sess)
@@ -184,10 +193,12 @@ func (a *Auth) finish(w http.ResponseWriter, in *incoming, rep *reply) {
 	if in.rememberInvalid || in.forgetRemember {
 		rep.cookies = append(rep.cookies, a.rememberCookie("", -1))
 	}
+	if err := a.sess.CommitContext(in.r.Context(), in.sess, w); err != nil {
+		rep = a.errorReply(in, &Error{Status: http.StatusServiceUnavailable, Message: "Authentication is temporarily unavailable."})
+	}
 	for _, c := range rep.cookies {
 		http.SetCookie(w, c)
 	}
-	a.sess.Commit(in.sess, w)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")

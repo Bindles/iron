@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use async_trait::async_trait;
 
-use crate::model::{AuthToken, AuthUser, Patch, TokenPurpose, Totp, UserPatch};
+use crate::model::{ApiToken, AuthToken, AuthUser, Patch, TokenPurpose, Totp, UserPatch};
 use crate::store::{AuthStore, StoreError, StoreResult};
 use crate::time;
 
@@ -24,9 +24,11 @@ pub struct MemoryStore {
 struct Inner {
     users: BTreeMap<i64, AuthUser>,
     tokens: BTreeMap<String, AuthToken>,
+    api_tokens: BTreeMap<i64, ApiToken>,
     totp: BTreeMap<i64, Totp>,
     next_user_id: i64,
     next_token_id: i64,
+    next_api_token_id: i64,
     next_totp_id: i64,
 }
 
@@ -205,6 +207,68 @@ impl AuthStore for MemoryStore {
             .count() as u64)
     }
 
+    async fn insert_api_token(&self, token: ApiToken) -> StoreResult<ApiToken> {
+        let mut inner = self.lock()?;
+        if token.digest.is_empty() {
+            return Err(StoreError::Conflict("API token digest is empty"));
+        }
+        if inner
+            .api_tokens
+            .values()
+            .any(|existing| existing.digest == token.digest)
+        {
+            return Err(StoreError::Conflict("API token digest already exists"));
+        }
+        let id = next_id(&mut inner.next_api_token_id);
+        let mut token = token;
+        token.id = Some(id);
+        if token.created_at.is_empty() {
+            token.created_at = time::now();
+        }
+        token.updated_at = time::now();
+        inner.api_tokens.insert(id, token.clone());
+        Ok(token)
+    }
+
+    async fn find_api_token(&self, digest: &str) -> StoreResult<Option<ApiToken>> {
+        let inner = self.lock()?;
+        Ok(inner
+            .api_tokens
+            .values()
+            .find(|token| token.digest == digest)
+            .cloned())
+    }
+
+    async fn touch_api_token(&self, id: i64, used_at: &str) -> StoreResult<()> {
+        let mut inner = self.lock()?;
+        let token = inner
+            .api_tokens
+            .get_mut(&id)
+            .ok_or(StoreError::Conflict("API token not found"))?;
+        token.last_used_at = Some(used_at.to_string());
+        token.updated_at = time::now();
+        Ok(())
+    }
+
+    async fn delete_api_token(&self, user_id: i64, id: i64) -> StoreResult<bool> {
+        let mut inner = self.lock()?;
+        Ok(inner
+            .api_tokens
+            .get(&id)
+            .is_some_and(|token| token.user_id == user_id)
+            && inner.api_tokens.remove(&id).is_some())
+    }
+
+    async fn list_api_tokens(&self, user_id: i64) -> StoreResult<Vec<ApiToken>> {
+        let inner = self.lock()?;
+        Ok(inner
+            .api_tokens
+            .values()
+            .filter(|token| token.user_id == user_id)
+            .cloned()
+            .collect())
+    }
+
     async fn find_totp(&self, user_id: i64) -> StoreResult<Option<Totp>> {
         let inner = self.lock()?;
         Ok(inner.totp.get(&user_id).cloned())
@@ -268,6 +332,7 @@ impl AuthStore for MemoryStore {
         validate_identity(&inner, &user, Some(id))?;
         inner.users.insert(id, user);
         remove_tokens(&mut inner, id, TokenPurpose::Remember);
+        inner.api_tokens.retain(|_, token| token.user_id != id);
         Ok(())
     }
 

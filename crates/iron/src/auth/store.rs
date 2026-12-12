@@ -9,11 +9,11 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use iron_auth_core::{
-    AuthStore, AuthToken as CoreToken, AuthUser as CoreUser, Patch, StoreError, StoreResult,
-    TokenPurpose, Totp as CoreTotp, UserPatch,
+    ApiToken as CoreApiToken, AuthStore, AuthToken as CoreToken, AuthUser as CoreUser, Patch,
+    StoreError, StoreResult, TokenPurpose, Totp as CoreTotp, UserPatch,
 };
 
-use crate::auth::token::AuthToken as IronToken;
+use crate::auth::token::{AuthApiToken as IronApiToken, AuthToken as IronToken};
 use crate::auth::totp::AuthTotp as IronTotp;
 use crate::auth::user::AuthUser as IronUser;
 use crate::error::Error;
@@ -203,6 +203,52 @@ impl AuthStore for IronStore {
             .map_err(backend)
     }
 
+    async fn insert_api_token(&self, token: CoreApiToken) -> StoreResult<CoreApiToken> {
+        let mut row = iron_api_token(&token);
+        row.id = None;
+        row.save(&self.db).await.map_err(unique_token_error)?;
+        Ok(core_api_token(row))
+    }
+
+    async fn find_api_token(&self, digest: &str) -> StoreResult<Option<CoreApiToken>> {
+        let row = IronApiToken::query(&self.db)
+            .where_eq("digest", digest.to_string())
+            .first()
+            .await
+            .map_err(backend)?;
+        Ok(row.map(core_api_token))
+    }
+
+    async fn touch_api_token(&self, id: i64, used_at: &str) -> StoreResult<()> {
+        let mut row = IronApiToken::find_optional(&self.db, id)
+            .await
+            .map_err(backend)?
+            .ok_or(StoreError::Conflict("API token not found"))?;
+        row.last_used_at = Some(used_at.to_string());
+        row.save(&self.db).await.map_err(backend)
+    }
+
+    async fn delete_api_token(&self, user_id: i64, id: i64) -> StoreResult<bool> {
+        let deleted = IronApiToken::query(&self.db)
+            .where_eq("user_id", user_id)
+            .where_eq("id", id)
+            .delete_all()
+            .await
+            .map_err(backend)?;
+        Ok(deleted > 0)
+    }
+
+    async fn list_api_tokens(&self, user_id: i64) -> StoreResult<Vec<CoreApiToken>> {
+        let rows = IronApiToken::query(&self.db)
+            .where_eq("user_id", user_id)
+            .all()
+            .await
+            .map_err(backend)?;
+        let mut tokens: Vec<CoreApiToken> = rows.into_iter().map(core_api_token).collect();
+        tokens.sort_by_key(|token| token.id.unwrap_or(i64::MAX));
+        Ok(tokens)
+    }
+
     async fn find_totp(&self, user_id: i64) -> StoreResult<Option<CoreTotp>> {
         let row = IronTotp::find_by(&self.db, "user_id", user_id)
             .await
@@ -272,6 +318,11 @@ impl AuthStore for IronStore {
                 .await
                 .map_err(unique_user_error)?;
             delete_tokens_in(&db, id, TokenPurpose::Remember).await?;
+            IronApiToken::query(&db)
+                .where_eq("user_id", id)
+                .delete_all()
+                .await
+                .map_err(backend)?;
             Ok(())
         })
         .await
@@ -461,6 +512,32 @@ fn iron_token(token: &CoreToken) -> StoreResult<IronToken> {
         created_at: token.created_at.clone(),
         updated_at: token.updated_at.clone(),
     })
+}
+
+fn core_api_token(row: IronApiToken) -> CoreApiToken {
+    CoreApiToken {
+        id: row.id,
+        user_id: row.user_id,
+        name: row.name,
+        digest: row.digest,
+        expires_at: row.expires_at,
+        last_used_at: row.last_used_at,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }
+}
+
+fn iron_api_token(token: &CoreApiToken) -> IronApiToken {
+    IronApiToken {
+        id: token.id,
+        user_id: token.user_id,
+        name: token.name.clone(),
+        digest: token.digest.clone(),
+        expires_at: token.expires_at.clone(),
+        last_used_at: token.last_used_at.clone(),
+        created_at: token.created_at.clone(),
+        updated_at: token.updated_at.clone(),
+    }
 }
 
 fn core_totp(row: IronTotp) -> CoreTotp {

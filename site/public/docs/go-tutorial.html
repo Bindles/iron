@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -234,12 +238,15 @@ func (s *server) requireUser(next http.Handler) http.Handler {
 			http.Error(w, &quot;authentication is unavailable&quot;, http.StatusServiceUnavailable)
 			return
 		}
+		if err := s.auth.Sessions().CommitContext(r.Context(), sess, w); err != nil {
+			log.Printf(&quot;auth: %v&quot;, err)
+			http.Error(w, &quot;authentication is unavailable&quot;, http.StatusServiceUnavailable)
+			return
+		}
 		if user == nil {
-			s.auth.Sessions().Commit(sess, w)
 			http.Redirect(w, r, &quot;/auth/login&quot;, http.StatusSeeOther)
 			return
 		}
-		s.auth.Sessions().Commit(sess, w)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -273,12 +280,14 @@ func (devMailer) Deliver(_ context.Context, mail auth.Email) error {
 	return nil
 }
 </code></pre>
-<p>Two details matter:</p>
+<p>Three details matter:</p>
 <ul>
 <li><code>a.Handler()</code> already owns every route under <code>/auth</code>. Register both <code>/auth</code>
 and <code>/auth/</code> so the exact path and the subtree both reach it.</li>
-<li><code>requireUser</code> calls <code>Commit</code> before writing a response. <code>http.SetCookie</code>
-cannot add a header after <code>WriteHeader</code> has run.</li>
+<li><code>requireUser</code> calls <code>CommitContext</code> before writing a response.
+<code>http.SetCookie</code> cannot add a header after <code>WriteHeader</code> has run.</li>
+<li><code>Commit</code> can fail when the session backend is unavailable. Check the error
+and answer 503 instead of continuing without a session.</li>
 </ul>
 <h2 id="3-run-it">3. Run it</h2>
 <pre><code class="language-bash">go run .
@@ -362,6 +371,10 @@ clock to test expiry without sleeping.</p>
 <li>Set <code>BaseURL</code> to the public <code>https://</code> origin.</li>
 <li>Set <code>SecureCookies: true</code>, or set <code>Sessions.Secure</code> yourself.</li>
 <li>Plug in a durable <code>Store</code>; <code>MemoryStore</code> loses every account on restart.</li>
+<li>For more than one process, pass a shared <code>SessionBackend</code> to
+<code>NewSessionStoreWithBackend</code>; the
+<a href="/docs/go-postgres">PostgreSQL example</a> is a reference. The default
+session backend is in memory.</li>
 <li>Plug in a real <code>Mailer</code>; the no-op mailer drops reset and confirmation mail.</li>
 <li>Read the <a href="/docs/go-guides">production guides</a> and the <a href="/docs/go#security-model">security model</a>.</li>
 </ul>

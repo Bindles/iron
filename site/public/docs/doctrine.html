@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -572,7 +576,7 @@ source or by hitting it in production.</p>
 <hr>
 <h2 id="6-prove-dont-assert">6. Prove, don&#39;t assert</h2>
 <p>Tests are evidence, not decoration. A test that cannot fail is not a test.</p>
-<p><strong>In the code.</strong> 1,087 tests across the framework, the derive, the CLI, the demo
+<p><strong>In the code.</strong> 1,176 tests across the framework, the derive, the CLI, the demo
 and the prover. The adapter contract is tested by running the <em>same</em> operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog&#39;s end-to-end tests drive the real pipeline — routing, params, CSRF,
@@ -865,14 +869,14 @@ changes.</p>
 <tr>
 <td>P2</td>
 <td><strong><code>save</code> writes; it does not validate.</strong></td>
-<td><code>Model::save</code> calls the adapter; validation is a separate controller call.</td>
+<td><code>Model::save</code> calls the adapter; validation is a separate controller call. <code>orm::tests::falsifiers::save_writes_a_row_that_validation_would_reject</code> records that <code>save</code> never invokes the model&#39;s <code>Validate</code> impl and that a direct call does.</td>
 <td>Every controller that validates writes the call; a missed validation is a missed line, not a hidden failure.</td>
 <td><code>save</code> invokes a validation.</td>
 </tr>
 <tr>
 <td>P3</td>
 <td><strong>A query executes when it is awaited.</strong></td>
-<td>The query builder returns a builder; <code>all</code>, <code>first</code>, <code>count</code> are the execution points; no <code>Drop</code> or lazy execution path exists.</td>
+<td>The query builder returns a builder; <code>all</code>, <code>first</code>, <code>count</code> are the execution points; no <code>Drop</code> or lazy execution path exists. <code>orm::tests::falsifiers::a_query_executes_only_when_awaited</code> observes zero selects after construction and drop, then one after <code>all().await</code> and <code>first().await</code>, plus one count after <code>count().await</code>.</td>
 <td>Every read has an <code>.await</code>; composition is more verbose than a lazy relation.</td>
 <td>Constructing a query, or dropping it, executes SQL.</td>
 </tr>
@@ -886,7 +890,7 @@ changes.</p>
 <tr>
 <td>P5</td>
 <td><strong>The listed defaults are the safe ones.</strong> CSRF is on for state-changing requests; output is escaped unless <code>&lt;%-</code>; SQL values are bound; session cookies are <code>HttpOnly</code> and <code>SameSite=Lax</code>, and <code>Secure</code> in production; static paths that escape <code>public/</code> are refused.</td>
-<td><code>verify_csrf</code> with a constant-time comparison; the template engine&#39;s escape path; the SQL <code>bind</code> path; <code>SessionStore::cookie_header</code>; <code>serve_public_with</code>&#39;s canonical check.</td>
+<td><code>verify_csrf</code> with a constant-time comparison; the template engine&#39;s escape path; the SQL <code>bind</code> path plus the blog&#39;s <code>sql_values_are_bound_on_the_sqlite_route</code>; <code>SessionStore::cookie_header</code>; <code>serve_public_with</code>&#39;s canonical check.</td>
 <td><code>raw</code> is a visible opt-out; tests need <code>without_csrf</code>; some deployments need a relaxed cookie; the defaults constrain convenience.</td>
 <td>A default in that list is unsafe, or an escape hatch silently disables one.</td>
 </tr>
@@ -900,14 +904,14 @@ changes.</p>
 <tr>
 <td>P7</td>
 <td><strong>A limitation is named where it is caused.</strong></td>
-<td>The README&#39;s &quot;Not implemented&quot;; module docs next to snapshot transactions, file writes, SQLite strictness, <code>has_one</code>, and the template subset; <code>PORTING.md</code> for the remaining work.</td>
+<td>The README&#39;s &quot;Not implemented&quot;; module docs next to snapshot transactions, file writes, SQLite strictness, <code>has_one</code>, and the template subset; <a href="LIMITATIONS.md"><code>LIMITATIONS.md</code></a> indexes each edge and <code>every_limitation_points_at_living_prose</code> checks its links; <code>PORTING.md</code> for the remaining work.</td>
 <td>The project looks less finished; every new edge adds documentation work to the same change.</td>
 <td>A user can discover a limitation only in production or by reading the source.</td>
 </tr>
 <tr>
 <td>P8</td>
 <td><strong>Tests and the prover are evidence, not decoration.</strong> A test can fail; a skipped prover stage is reported as skipped.</td>
-<td>1,087 tests and 1,186 doc examples across the workspace; the five-adapter contract tests; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
+<td>The workspace suite (counted in the README); the five-adapter contract tests; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts; <code>every_test_named_in_the_falsifiers_still_exists</code> checks that the evidence names in <code>FALSIFIERS.md</code> still exist.</td>
 <td>The suite is slower and integration-heavy; a feature without a failing test is conspicuous.</td>
 <td>A test still passes when its behaviour is deleted, or a skipped stage is reported as proved.</td>
 </tr>

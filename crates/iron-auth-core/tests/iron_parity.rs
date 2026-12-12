@@ -9,8 +9,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use http::{Method, StatusCode};
 use iron_auth_core::{
-    totp_code, Auth, AuthConfig, AuthStore, AuthToken, Body, CookieConfig, Email, MemoryMailer,
-    MemorySession, MemoryStore, Params, Reply, RequestData, Session, TokenPurpose, SCHEMA,
+    totp_code, ApiToken, Auth, AuthConfig, AuthStore, AuthToken, Body, CookieConfig, Email,
+    MemoryMailer, MemorySession, MemoryStore, Params, Reply, RequestData, RequestGuard, Session,
+    TokenPurpose, SCHEMA,
 };
 use sha2::{Digest, Sha256};
 
@@ -116,6 +117,7 @@ async fn migration_creates_the_user_and_token_tables() {
     let names = SCHEMA.iter().map(|table| table.name).collect::<Vec<_>>();
     assert!(names.contains(&"users"));
     assert!(names.contains(&"auth_tokens"));
+    assert!(names.contains(&"auth_api_tokens"));
     assert!(names.contains(&"auth_totp"));
 }
 
@@ -414,6 +416,210 @@ async fn throttling_stops_repeated_guesses_before_lockout() {
         .unwrap_err();
     assert_eq!(throttled.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(throttled.message().contains("Too many attempts"));
+}
+
+#[tokio::test]
+async fn a_spray_across_emails_hits_the_ip_throttle() {
+    let config = AuthConfig {
+        maximum_attempts: 100,
+        throttle_attempts: 1,
+        ..AuthConfig::default()
+    };
+    let (auth, _, _) = setup_with(config);
+    let mut session = MemorySession::new();
+    let ip = Some("198.51.100.44");
+    for email in [
+        "one@example.com",
+        "two@example.com",
+        "three@example.com",
+        "four@example.com",
+    ] {
+        auth.sign_in(email, "wrong", false, ip, &mut session)
+            .await
+            .unwrap_err();
+    }
+    let throttled = auth
+        .sign_in("five@example.com", "wrong", false, ip, &mut session)
+        .await
+        .unwrap_err();
+    assert_eq!(throttled.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    let other = auth
+        .sign_in(
+            "six@example.com",
+            "wrong",
+            false,
+            Some("198.51.100.46"),
+            &mut session,
+        )
+        .await
+        .unwrap_err();
+    assert_ne!(other.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_successful_sign_in_does_not_reset_the_ip_budget() {
+    let config = AuthConfig {
+        maximum_attempts: 100,
+        throttle_attempts: 1,
+        ..AuthConfig::default()
+    };
+    let (auth, _, _) = setup_with(config);
+    register(&auth).await;
+    let mut session = MemorySession::new();
+    let ip = Some("198.51.100.45");
+    for email in ["one@example.com", "two@example.com", "three@example.com"] {
+        auth.sign_in(email, "wrong", false, ip, &mut session)
+            .await
+            .unwrap_err();
+    }
+    auth.sign_in("ada@example.com", PASSWORD, false, ip, &mut session)
+        .await
+        .unwrap();
+    let throttled = auth
+        .sign_in("four@example.com", "wrong", false, ip, &mut session)
+        .await
+        .unwrap_err();
+    assert_eq!(throttled.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn api_tokens_are_hashed_and_revocable() {
+    let (auth, _, store) = setup();
+    register(&auth).await;
+    let user = store
+        .find_user_by_email("ada@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    let user_id = user.id.unwrap();
+    let issued = auth
+        .issue_api_token(user_id, "cli", Duration::from_secs(3600))
+        .await
+        .unwrap();
+
+    assert!(issued.raw.starts_with("iron_api_"));
+    assert_eq!(issued.token.digest.len(), 64);
+    assert_ne!(issued.token.digest, issued.raw);
+    let stored = store
+        .find_api_token(&issued.token.digest)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.name, "cli");
+
+    let found = auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.email, "ada@example.com");
+    assert!(store
+        .find_api_token(&issued.token.digest)
+        .await
+        .unwrap()
+        .unwrap()
+        .last_used_at
+        .is_some());
+
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::AUTHORIZATION,
+        http::HeaderValue::from_str(&format!("Bearer {}", issued.raw)).unwrap(),
+    );
+    assert_eq!(
+        RequestGuard::user(&auth, &headers)
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+        user_id
+    );
+
+    auth.change_password(user_id, PASSWORD, "new-password-123", "new-password-123")
+        .await
+        .unwrap();
+    assert!(auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .is_none());
+    let issued = auth
+        .issue_api_token(user_id, "cli", Duration::from_secs(3600))
+        .await
+        .unwrap();
+
+    assert!(auth
+        .revoke_api_token(user_id, issued.token.id.unwrap())
+        .await
+        .unwrap());
+    assert!(auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!auth
+        .revoke_api_token(user_id, issued.token.id.unwrap())
+        .await
+        .unwrap());
+}
+
+#[tokio::test]
+async fn an_api_token_does_not_bypass_a_lockout() {
+    let config = AuthConfig {
+        maximum_attempts: 1,
+        ..AuthConfig::default()
+    };
+    let (auth, _, store) = setup_with(config);
+    register(&auth).await;
+    let user = store
+        .find_user_by_email("ada@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    let issued = auth
+        .issue_api_token(user.id.unwrap(), "cli", Duration::from_secs(3600))
+        .await
+        .unwrap();
+    let mut session = MemorySession::new();
+    auth.sign_in("ada@example.com", "wrong", false, None, &mut session)
+        .await
+        .unwrap_err();
+
+    assert!(auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn an_expired_api_token_is_deleted() {
+    let (auth, _, store) = setup();
+    register(&auth).await;
+    let user = store
+        .find_user_by_email("ada@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    let raw = "expired-api-token";
+    let digest = Sha256::digest(raw.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    store
+        .insert_api_token(ApiToken {
+            user_id: user.id.unwrap(),
+            name: "old".to_string(),
+            digest: digest.clone(),
+            expires_at: "2000-01-01 00:00:00".to_string(),
+            ..ApiToken::default()
+        })
+        .await
+        .unwrap();
+
+    assert!(auth.authenticate_api_token(raw).await.unwrap().is_none());
+    assert!(store.find_api_token(&digest).await.unwrap().is_none());
 }
 
 #[tokio::test]

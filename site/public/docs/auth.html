@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -145,8 +149,10 @@
               <li><a href="#configuration">Configuration</a></li>
               <li><a href="#service-api">Service API</a></li>
               <li><a href="#optional-google-one-click">Optional Google one-click</a></li>
+              <li><a href="#auth-under-hot-reload">Auth under hot reload</a></li>
               <li><a href="#security-model">Security model</a></li>
               <li><a href="#devise-mapping">Devise mapping</a></li>
+              <li><a href="#laravel-rust-auth-compared">Laravel Rust auth, compared</a></li>
               <li><a href="#what-is-not-included">What is not included</a></li>
               <li><a href="#prove-it">Prove it</a></li>
             </ol>
@@ -163,7 +169,8 @@ and in an axum service that mounts its router. It is not standalone: the service
 still uses iron&#39;s database and session store.</p>
 <p>It is a Rust implementation, not a Ruby compatibility layer. Passwords use
 Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
-digests, and every mutation is CSRF-protected.</p>
+digests, and every mutation is CSRF-protected. The Rust and Go ports share one
+contract, recorded in <a href="https://github.com/Bindles/ironauth/blob/main/PARITY.md" target="_blank" rel="noreferrer">PARITY.md</a>.</p>
 <blockquote>
 <p><strong>Build status, December 10, 2026.</strong> Phase 1 is complete. <code>iron-auth-core</code>
 owns the full auth service, <code>iron-auth-axum</code> mounts it on Tower sessions, and
@@ -185,8 +192,9 @@ implementation, and the <a href="/docs/auth-blog">auth blog</a> records why both
 let mut app = Application::new(&quot;blog&quot;);
 app.install_auth(AuthConfig::default())?;
 </code></pre>
-<p><code>install_auth</code> adds the two auth migrations, <code>create_auth</code> and
-<code>create_auth_totp</code>, and mounts the router under <code>/auth</code>. <code>app.migrate().await?</code>
+<p><code>install_auth</code> adds the three auth migrations, <code>create_auth</code>,
+<code>create_auth_totp</code> and <code>create_auth_api_tokens</code>, and mounts the router under
+<code>/auth</code>. <code>app.migrate().await?</code>
 creates the tables. The plain method uses a discarding mailer, so recovery,
 confirmation and magic-link messages are not delivered; for a real deployment
 use the mailer form:</p>
@@ -230,7 +238,7 @@ let router = auth.router(); // already nested under /auth
 <p>This is router-only use, not a standalone auth crate. <code>Auth::new</code> takes an
 <code>iron::orm::Database</code> and an <code>Arc&lt;iron::session::SessionStore&gt;</code>. The handlers
 read and write iron&#39;s <code>Session</code>, use iron&#39;s <code>Request</code>, <code>Response</code> and <code>Status</code>
-types, and the two migrations are iron migrations. You skip the controller
+types, and the three migrations are iron migrations. You skip the controller
 pipeline and the <code>Application</code> container. You do not skip iron&#39;s storage or
 session layer.</p>
 <h4 id="what-true-standalone-support-would-require">What true standalone support would require</h4>
@@ -250,7 +258,7 @@ types throughout.</li>
 as SQL files or through a migrator it calls. It must not be an
 <code>iron::orm::Migration</code>. The tables stay <code>users</code>, <code>auth_tokens</code> and
 <code>auth_totp</code>.</li>
-<li><strong>Tests without iron.</strong> The 45 auth tests must run without iron. Test the
+<li><strong>Tests without iron.</strong> The auth tests must run without iron. Test the
 service directly, and test the axum adapter separately. The iron adapter
 must keep the current tests.</li>
 </ol>
@@ -365,6 +373,21 @@ the pages. This manual describes the current iron code.</p>
 </tr>
 <tr>
 <td><code>GET</code></td>
+<td><code>/auth/api-tokens</code></td>
+<td>Signed-in token page, or the account&#39;s token list as JSON</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/api-tokens</code></td>
+<td>Issue a token; the raw value is shown once</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/api-tokens/{id}/revoke</code></td>
+<td>Revoke one token owned by the signed-in account</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
 <td><code>/auth/oauth/google/start</code></td>
 <td>Optional Google consent redirect (<code>oauth</code> feature)</td>
 </tr>
@@ -375,9 +398,9 @@ the pages. This manual describes the current iron code.</p>
 </tr>
 </tbody></table></div>
 <p>Every page is self-contained HTML with no JavaScript or asset pipeline. The
-page GET routes always render HTML. The state-changing actions, <code>/auth/session</code>
-and <code>/auth/account</code> also accept <code>Accept: application/json</code> (or a JSON request
-body) and return JSON. Successful JSON sign-ins return <code>{ &quot;user&quot;: …, &quot;remember&quot;: true|false, &quot;totp_required&quot;: false }</code>; the session is in the <code>Set-Cookie</code> header. An account with TOTP on
+page GET routes always render HTML. The state-changing actions, <code>/auth/session</code>,
+<code>/auth/account</code> and the token routes also accept <code>Accept: application/json</code> (or
+a JSON request body) and return JSON. Successful JSON sign-ins return <code>{ &quot;user&quot;: …, &quot;remember&quot;: true|false, &quot;totp_required&quot;: false }</code>; the session is in the <code>Set-Cookie</code> header. An account with TOTP on
 returns <code>totp_required: true</code> and no session until the second factor succeeds.
 Errors use one shape:</p>
 <pre><code class="language-json">{ &quot;error&quot;: { &quot;message&quot;: &quot;Invalid email or password.&quot;, &quot;fields&quot;: {} } }
@@ -492,12 +515,17 @@ Errors use one shape:</p>
 <tr>
 <td><code>throttle_attempts</code></td>
 <td>10</td>
-<td>Attempts allowed per key in the window</td>
+<td>Failed-login attempts allowed per account in the window</td>
 </tr>
 <tr>
 <td><code>throttle_window</code></td>
 <td>5 minutes</td>
-<td>Per-email cool-down window</td>
+<td>Cool-down window for the account and IP throttles</td>
+</tr>
+<tr>
+<td><code>trust_proxy_headers</code></td>
+<td><code>false</code></td>
+<td>Trust <code>X-Forwarded-For</code> / <code>X-Real-IP</code> for the client address</td>
 </tr>
 <tr>
 <td><code>totp.issuer</code></td>
@@ -577,6 +605,33 @@ single atomic delete, so concurrent requests cannot both spend it. Challenge
 attempts are limited, and a challenge whose account changed or expired is
 refused. The <a href="/docs/auth-ports#the-recovery-code-difference-is-real">Rust vs Go comparison</a>
 explains why the Go port uses a different storage shape for the same rule.</p>
+<h3 id="api-tokens">API tokens</h3>
+<p>An API token is a separate credential from the browser session. The client
+receives the raw value once; the database stores only its SHA-256 digest.</p>
+<pre><code class="language-rust">let issued = auth
+    .issue_api_token(user_id, &quot;cli&quot;, Duration::from_secs(30 * 24 * 60 * 60))
+    .await?;
+let user = auth.authenticate_api_token(&amp;issued.raw).await?;
+let tokens = auth.list_api_tokens(user_id).await?;
+auth.revoke_api_token(user_id, issued.token.id.unwrap()).await?;
+</code></pre>
+<p><code>RequestGuard::user(&amp;auth, &amp;headers)</code> reads <code>Authorization: Bearer …</code> and
+returns the account. Expired and revoked tokens return <code>None</code>; expired rows are
+deleted. A locked account does not authenticate, and neither does an
+unconfirmed one unless its grace window is on. A token has a name for the
+application, an expiry and a last-used time. It does not create a session or
+replace TOTP on the browser sign-in path.</p>
+<p>Changing or resetting a password revokes every API token for the account, as
+it already revokes remember tokens. <code>last_used_at</code> is best effort and writes on
+each successful request; a custom store can throttle that write.</p>
+<p>Signed-in users can manage tokens from <code>GET /auth/api-tokens</code>. The page lists
+only that account&#39;s rows, offers an issue form, and has a revoke form per token.
+<code>POST /auth/api-tokens</code> accepts <code>name</code> and <code>expires_in_days</code>; the raw value is
+shown once in the response. <code>POST /auth/api-tokens/{id}/revoke</code> removes a token
+only when it belongs to the signed-in account. The JSON list uses <code>id</code>, <code>name</code>,
+<code>created_at</code>, <code>expires_at</code> and <code>last_used_at</code>; it never includes the digest or
+the raw value.</p>
+<p>The fourth auth table is <code>auth_api_tokens</code>; <code>install_auth</code> adds its migration.</p>
 <p>Recovery and confirmation:</p>
 <pre><code class="language-rust">auth.request_password_reset(&quot;ada@example.com&quot;).await?;
 let user = auth.reset_password(&amp;token, new_password, new_password, &amp;mut session).await?;
@@ -634,6 +689,23 @@ refused anonymous callback links to the forgot-password page as well as back to
 sign in.</p>
 <p><code>AUTH_GOOGLE_SETUP.md</code> is a copy-paste brief for a free agent plus the exact
 free Google Cloud console steps. No paid Google API is involved.</p>
+<h2 id="auth-under-hot-reload">Auth under hot reload</h2>
+<p>A development generation swap does not log users out. Users, sessions,
+remember tokens, recovery tokens and TOTP rows live in the host-owned store, so
+a new generation reads the same rows. A pending TOTP challenge, Google state
+and CSRF token live in the session, which is also host-owned. The new
+generation therefore sees a valid signed-in user and an in-progress second
+factor.</p>
+<p>The per-generation memory does not survive: the auth service&#39;s throttle map and
+its Argon2 concurrency semaphore are rebuilt, and a new generation starts with
+no pending in-memory attempt counts. That is acceptable for development and is
+not a production mode. A host that runs auth behind a reload in a shared
+environment should keep rate-limit counters in a shared store, as it would for
+multiple production processes. The security rules that protect passwords,
+tokens and sessions are unchanged by the reload.</p>
+<p>For a hot-reloaded iron worker, keep the database, <code>SessionStore</code> and view
+engine in <code>AppServices</code>; the router and controllers are the replaceable part.
+That is the same host-owned-state rule as the rest of the reload seam.</p>
 <h2 id="security-model">Security model</h2>
 <ul>
 <li><strong>Passwords:</strong> Argon2id with a fresh random salt; a 12-character minimum and
@@ -672,8 +744,14 @@ a CSRF field, because mail clients open them directly.</li>
 expiring, single-use and stored only as SHA-256 digests. Remember-me tokens
 are also hashed and are revoked by sign-out or a password reset.</li>
 <li><strong>Lockout and throttling:</strong> consecutive failures lock the account and make
-its existing sessions fail <code>current_user</code>; a per-email cool-down sits in
-front of password, magic-link, confirmation-resend and unlock requests.</li>
+its existing sessions fail <code>current_user</code>; a per-account cool-down sits in
+front of password, magic-link, confirmation-resend and unlock requests.
+Login also has a per-IP window four times wider, so one client cannot spray
+many addresses while a shared office IP is not punished like one account.
+The IP is the socket peer unless <code>trust_proxy_headers</code> is on; turn that on
+only behind a proxy that overwrites the forwarded headers. Both counters are
+in memory and reset on a process restart, so a multi-instance deployment
+still needs a shared limiter.</li>
 <li><strong>One-click Google (optional):</strong> authorization code + PKCE S256, with the
 state and verifier in the server-side session. The callback requires a
 verified Google email, looks up the provider subject before the normalized
@@ -684,8 +762,8 @@ requests, confirmation resends and magic-link requests answer the same way
 whether or not the account exists. Signing in revokes the remember cookie
 the browser presented, so a stale cookie cannot resume an earlier account.</li>
 <li><strong>Headers:</strong> auth responses send <code>Cache-Control: no-store</code>,
-<code>Referrer-Policy: same-origin</code>, <code>X-Frame-Options: DENY</code> and a restrictive
-<code>Content-Security-Policy</code> (inline styles only; no scripts).</li>
+<code>X-Content-Type-Options: nosniff</code>, <code>Referrer-Policy: same-origin</code> and
+<code>X-Frame-Options: DENY</code>. The host owns the Content-Security-Policy.</li>
 </ul>
 <h2 id="devise-mapping">Devise mapping</h2>
 <div class="table-wrap"><table>
@@ -713,7 +791,7 @@ the browser presented, so a stale cookie cannot resume an earlier account.</li>
 </tr>
 <tr>
 <td><code>trackable</code></td>
-<td><code>sign_in_count</code>, current/last time and IP; the IP comes from the socket peer, <code>X-Forwarded-For</code> or <code>X-Real-IP</code>, so only trust those headers behind a proxy that overwrites them</td>
+<td><code>sign_in_count</code>, current/last time and IP; the IP is the socket peer, or <code>X-Forwarded-For</code> / <code>X-Real-IP</code> only when <code>trust_proxy_headers</code> is on</td>
 </tr>
 <tr>
 <td><code>validatable</code></td>
@@ -733,7 +811,7 @@ the browser presented, so a stale cookie cannot resume an earlier account.</li>
 </tr>
 <tr>
 <td><code>omniauthable</code></td>
-<td>optional Google one-click (<code>oauth</code> feature); other providers implement the <code>GoogleApi</code> seam</td>
+<td>optional Google one-click (<code>oauth</code> feature); a GitHub or Microsoft provider needs a provider-neutral OAuth seam first</td>
 </tr>
 <tr>
 <td>magic links</td>
@@ -748,13 +826,51 @@ the browser presented, so a stale cookie cannot resume an earlier account.</li>
 <td><code>change_email</code>, <code>change_password</code>, <code>disconnect_google</code>, <code>/auth/account</code></td>
 </tr>
 </tbody></table></div>
+<h2 id="laravel-rust-auth-compared">Laravel Rust auth, compared</h2>
+<p>Laravel Rust is the official Laravel stack for Rust. These are the differences
+that matter:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Laravel Rust</th>
+<th>iron</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>API auth</td>
+<td>Request guards for bearer tokens</td>
+<td><code>RequestGuard</code> with hashed API tokens</td>
+</tr>
+<tr>
+<td>Social login</td>
+<td>Google, GitHub and Microsoft</td>
+<td>Optional Google only</td>
+</tr>
+<tr>
+<td>Policies</td>
+<td>Policies</td>
+<td><code>iron-policy</code></td>
+</tr>
+<tr>
+<td>Built-in flows</td>
+<td>The official guide has fewer second-factor, magic-link and lockout flows</td>
+<td>TOTP, magic links, lockout and unlock are built in</td>
+</tr>
+</tbody></table></div>
+<p>The <code>RequestGuard</code> seam and hashed API tokens are implemented. GitHub and
+Microsoft support still need a provider-neutral OAuth seam first. See the
+<a href="https://laravel.com/rust/docs/authentication" target="_blank" rel="noreferrer">Laravel Rust authentication
+docs</a>.</p>
 <h2 id="what-is-not-included">What is not included</h2>
-<p>No WebAuthn/passkeys, a multi-provider OAuth table, administrator UI or a
-background mail queue in the framework itself. Those are products or
-application policy, not defaults. Google one-click auth is an optional
+<p>No WebAuthn/passkeys (the cross-port decision is
+<a href="https://github.com/Bindles/ironauth/blob/main/DECISIONS.md" target="_blank" rel="noreferrer">DECISIONS.md</a>), a
+multi-provider OAuth table, administrator UI or a background mail queue in the
+framework itself. Those are products or application policy, not defaults. Google one-click auth is an optional
 first-class provider (<code>oauth</code> feature, off by default); the <code>GoogleApi</code> trait is
-the seam for another provider. <code>iron-mail</code>&#39;s <code>AuthMailer</code> is the bridge to a
-real transport; the <code>Mailer</code> trait is the seam for anything else. TOTP covers
+Google-specific, so another provider needs a provider-neutral OAuth seam first.
+<code>iron-mail</code>&#39;s <code>AuthMailer</code> is the bridge to a real transport; the <code>Mailer</code> trait
+is the seam for anything else. TOTP covers
 one authenticator factor and recovery codes; SMS, push and hardware keys are
 not part of it.</p>
 <p>The shared <code>auth_tokens</code> table deliberately replaces Devise&#39;s per-purpose

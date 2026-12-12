@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -756,9 +760,8 @@ The iron module renders the same data into <code>orm::Migration</code> values.
 column, type, nullability, key and index. The SQLx comparison lands with the
 SQLx store. A schema change is a change in one place and a failing test
 everywhere else.</p>
-<p>The refactor keeps the current schema and <code>migrations() -&gt; [Migration; 2]</code>. The
-TOTP replay fix (<code>last_used_step</code>, <code>claim_totp_step</code>, a third migration) is a
-separate follow-up. It does not block the split. It ships with <code>all_migrations()</code>
+<p>The refactor keeps the current schema and <code>migrations() -&gt; [Migration; 3]</code>. The
+API-token table is the third migration and does not block the split.
 and <code>0002_totp_step.sql</code>.</p>
 <p>The SQLx SQL, the SeaORM entities and the Diesel schema must agree. The store
 contract&#39;s schema case runs against every backend.</p>
@@ -816,7 +819,7 @@ recording the SQL migration as already applied.</li>
 <li>An existing <code>users</code> table works if it has the auth columns and an <code>id</code> key.
 The app adds the columns with its own migration. A different table name or
 key needs a custom <code>AuthStore</code>.</li>
-<li><code>auth_tokens</code> and <code>auth_totp</code> are auth-owned. The app must not edit them.</li>
+<li><code>auth_tokens</code>, <code>auth_api_tokens</code> and <code>auth_totp</code> are auth-owned. The app must not edit them.</li>
 <li>Every new column is additive and versioned.</li>
 </ol>
 <h2 id="the-adapter-contract">The adapter contract</h2>
@@ -1266,7 +1269,7 @@ not. An external review is a later gate, not a marketing line.</p>
 </tr>
 <tr>
 <td><code>Auth::migration()</code> / <code>migrations()</code></td>
-<td>Same shape; two migrations</td>
+<td>Same shape; three migrations</td>
 </tr>
 <tr>
 <td><code>Application::install_auth</code></td>

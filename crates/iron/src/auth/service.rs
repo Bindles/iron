@@ -1,13 +1,13 @@
 use std::sync::Arc;
-#[cfg(test)]
 use std::time::Duration;
 
 use async_trait::async_trait;
 use iron_auth_core::{
-    Auth as CoreAuth, AuthConfig as CoreAuthConfig, CookieConfig as CoreCookies,
-    Email as CoreEmail, Mailer as CoreMailer, MailerError as CoreMailerError,
-    PublicUser as CorePublicUser, Session as CoreSession, SessionError as CoreSessionError,
-    SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
+    ApiToken as CoreApiToken, Auth as CoreAuth, AuthConfig as CoreAuthConfig,
+    CookieConfig as CoreCookies, Email as CoreEmail, IssuedApiToken as CoreIssuedApiToken,
+    Mailer as CoreMailer, MailerError as CoreMailerError, PublicUser as CorePublicUser,
+    Session as CoreSession, SessionError as CoreSessionError, SignIn as CoreSignIn,
+    TotpConfig as CoreTotpConfig,
 };
 #[cfg(feature = "oauth")]
 use iron_auth_core::{
@@ -203,8 +203,8 @@ impl Auth {
         super::migration()
     }
 
-    /// Every migration auth needs: users, tokens and TOTP state.
-    pub fn migrations(&self) -> [crate::orm::Migration; 2] {
+    /// Every migration auth needs: users, tokens, TOTP state and API tokens.
+    pub fn migrations(&self) -> [crate::orm::Migration; 3] {
         super::migrations()
     }
 
@@ -240,6 +240,51 @@ impl Auth {
             .await;
         *session = bridge.into_inner();
         result.map(sign_in).map_err(AuthError::from_core)
+    }
+
+    /// Issue a hashed bearer token for an account.
+    ///
+    /// The raw token is returned once. It is not tied to a browser session and
+    /// keeps working after sign-out until it expires or is revoked.
+    pub async fn issue_api_token(
+        &self,
+        user_id: i64,
+        name: &str,
+        ttl: Duration,
+    ) -> AuthResult<CoreIssuedApiToken> {
+        self.inner
+            .core
+            .issue_api_token(user_id, name, ttl)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
+    /// Revoke one API token owned by an account.
+    pub async fn revoke_api_token(&self, user_id: i64, token_id: i64) -> AuthResult<bool> {
+        self.inner
+            .core
+            .revoke_api_token(user_id, token_id)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
+    /// List every API token for an account, oldest first.
+    pub async fn list_api_tokens(&self, user_id: i64) -> AuthResult<Vec<CoreApiToken>> {
+        self.inner
+            .core
+            .list_api_tokens(user_id)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
+    /// Authenticate a raw bearer token and return its account.
+    pub async fn authenticate_api_token(&self, raw: &str) -> AuthResult<Option<PublicUser>> {
+        self.inner
+            .core
+            .authenticate_api_token(raw)
+            .await
+            .map(|user| user.map(public_user))
+            .map_err(AuthError::from_core)
     }
 
     /// The current user for a session.
@@ -764,6 +809,7 @@ fn core_config(config: &AuthConfig) -> CoreAuthConfig {
         after_sign_out_path: config.after_sign_out_path.clone(),
         throttle_attempts: config.throttle_attempts,
         throttle_window: config.throttle_window,
+        trust_proxy_headers: config.trust_proxy_headers,
         totp: core_totp(&config.totp),
         #[cfg(feature = "oauth")]
         google: config.google.as_ref().map(|google| CoreGoogleOAuth {

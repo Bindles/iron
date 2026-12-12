@@ -15,7 +15,8 @@ Before the first real user:
 - [ ] The database has the unique indexes below.
 - [ ] A trusted proxy sets `X-Forwarded-For`; otherwise the socket address is
       the client address.
-- [ ] One process, or sticky sessions. The included session store is in memory.
+- [ ] More than one process has a shared `SessionBackend` (the PostgreSQL
+      example) or sticky sessions. The default session store is in memory.
 - [ ] The login, reset and magic-link routes have edge rate limits as well as
       the package's per-email throttle.
 - [ ] Logs do not contain passwords, tokens, session ids or mail bodies.
@@ -219,16 +220,50 @@ headers at the edge.
 
 ## Sessions across processes
 
-The included `SessionStore` is an in-memory map protected by a mutex. Each
-process has its own sessions. For more than one process:
+`SessionStore` owns the cookie policy and the request lifecycle. The records
+live in a `SessionBackend`. The default `MemorySessionBackend` is a mutex-guarded
+map; each process has its own sessions.
 
-- use sticky sessions at the load balancer, or
-- keep one process for auth and forward to it, or
-- implement a shared session store.
+For more than one process, pass a shared backend:
 
-The package does not ship a shared session implementation. `Config.Sessions` is
-a concrete `*SessionStore`, not an interface, so a shared store is a source
-change, not a drop-in adapter. Plan for it before scaling out.
+```go
+sessions := auth.NewSessionStoreWithBackend(
+	"_app_session",
+	30*time.Minute,
+	authpostgres.NewSessionBackend(db),
+)
+cfg.Sessions = sessions
+```
+
+The PostgreSQL example uses this table ([full setup](auth/postgres/README.md)):
+
+```sql
+create table auth_sessions (
+    id           text primary key,
+    csrf_token   text not null,
+    data         jsonb not null default '{}'::jsonb,
+    last_seen_at timestamptz not null,
+    expires_at   timestamptz
+);
+
+create index auth_sessions_expires_at on auth_sessions (expires_at);
+```
+
+`Save` must retire the old ids and upsert the current record atomically. The
+PostgreSQL adapter does both in one transaction, so a crash cannot leave a
+pre-login cookie usable after rotation. `Load` returns
+`auth.ErrSessionNotFound` for an unknown or expired row. `SessionStore.Commit`
+returns an error on a backend failure and does not write a new cookie; the auth
+handler answers 503. Application handlers should make the same check.
+
+Run cleanup on a schedule with a bounded context:
+
+```go
+err := sessions.PruneExpired(ctx)
+```
+
+The memory backend and the PostgreSQL example implement `SessionPruner`. A
+custom backend can skip it and run its own cleanup job.
 
 Two requests that load the same session both write their own copy; the last
 commit wins. Keep session writes per request, or lock at the application level

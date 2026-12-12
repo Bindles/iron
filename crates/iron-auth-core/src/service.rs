@@ -20,7 +20,7 @@ use crate::config::{AuthConfig, CookieConfig};
 use crate::error::AuthError;
 use crate::http::{Cookie, Reply, RequestData, SameSite};
 use crate::mailer::{Mailer, NoopMailer};
-use crate::model::{AuthToken, AuthUser, PublicUser, TokenPurpose, UserPatch};
+use crate::model::{ApiToken, AuthToken, AuthUser, PublicUser, TokenPurpose, UserPatch};
 use crate::oauth::GoogleApi;
 use crate::page;
 use crate::session::Session;
@@ -239,8 +239,20 @@ impl Auth {
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
         let email = AuthUser::normalize_email(email);
-        if !self.throttle(&format!("login:{email}")) {
+        let email_key = format!("login:{email}");
+        if !self.throttle(&email_key) {
             return Err(AuthError::throttled());
+        }
+        // Laravel throttles a login by both the account and the client IP. The
+        // account key stops guesses against one address; the IP key stops one
+        // client from spraying many addresses. The IP budget is wider so a
+        // shared office address is not punished like a single account.
+        let ip_key = ip.map(|ip| format!("login-ip:{ip}"));
+        if let Some(key) = &ip_key {
+            let limit = self.inner.config.throttle_attempts.saturating_mul(4);
+            if !self.throttle_with_limit(key, limit) {
+                return Err(AuthError::throttled());
+            }
         }
         let Some(mut user) = self
             .find_by_email(&email)
@@ -271,7 +283,10 @@ impl Auth {
             return Err(AuthError::unconfirmed());
         }
 
-        self.clear_throttle(&format!("login:{email}"));
+        // Clear the account key after a success. The IP key is deliberately
+        // not cleared: an attacker with one valid account must not be able to
+        // reset the IP budget and keep spraying other accounts.
+        self.clear_throttle(&email_key);
         self.finish_sign_in(user, remember, ip, session).await
     }
 
@@ -567,6 +582,138 @@ impl Auth {
                     StatusCode::OK,
                     page::account(self.config(), &user, session.csrf_token(), None),
                 ))
+            }
+            Action::ApiTokens => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                match self.list_api_tokens(user.id).await {
+                    Ok(tokens) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({
+                                    "tokens": tokens.iter().map(public_api_token).collect::<Vec<_>>(),
+                                }),
+                            ))
+                        } else {
+                            self.finish(Reply::html(
+                                StatusCode::OK,
+                                page::api_tokens(
+                                    self.config(),
+                                    session.csrf_token(),
+                                    &tokens,
+                                    None,
+                                    None,
+                                ),
+                            ))
+                        }
+                    }
+                    Err(error) => self.token_error(error, &request, session),
+                }
+            }
+            Action::IssueApiToken => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                let days = match request.params.get("expires_in_days") {
+                    None | Some("") => 30,
+                    Some(value) => match value.trim().parse::<u32>() {
+                        Ok(days) if (1..=3650).contains(&days) => days,
+                        _ => {
+                            let error = AuthError::field(
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                "Check the form.",
+                                "expires_in_days",
+                                "must be between 1 and 3650 days",
+                            );
+                            return self.token_error(error, &request, session);
+                        }
+                    },
+                };
+                let name = request.params.string("name");
+                match self
+                    .issue_api_token(
+                        user.id,
+                        &name,
+                        Duration::from_secs(u64::from(days) * 86_400),
+                    )
+                    .await
+                {
+                    Ok(issued) => {
+                        if request.wants_json {
+                            let token = public_api_token(&issued.token);
+                            self.finish(Reply::json(
+                                StatusCode::CREATED,
+                                serde_json::json!({ "token": token, "raw": issued.raw }),
+                            ))
+                        } else {
+                            match self.list_api_tokens(user.id).await {
+                                Ok(tokens) => self.finish(Reply::html(
+                                    StatusCode::CREATED,
+                                    page::api_tokens(
+                                        self.config(),
+                                        session.csrf_token(),
+                                        &tokens,
+                                        Some(&issued.raw),
+                                        None,
+                                    ),
+                                )),
+                                Err(error) => self.token_error(error, &request, session),
+                            }
+                        }
+                    }
+                    Err(error) => self.token_error(error, &request, session),
+                }
+            }
+            Action::RevokeApiToken(id) => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                match self.revoke_api_token(user.id, id).await {
+                    Ok(true) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "revoked": true }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(
+                                self.inner.config.path("/api-tokens?revoked=1"),
+                            ))
+                        }
+                    }
+                    Ok(false) => self.token_error(
+                        AuthError::new(StatusCode::NOT_FOUND, "API token not found."),
+                        &request,
+                        session,
+                    ),
+                    Err(error) => self.token_error(error, &request, session),
+                }
             }
             Action::ForgotPage => self.finish(Reply::html(
                 StatusCode::OK,
@@ -1092,6 +1239,22 @@ impl Auth {
         ))
     }
 
+    fn token_error(&self, error: AuthError, request: &RequestData, session: &dyn Session) -> Reply {
+        if request.wants_json {
+            return self.finish(self.error_body(error, request, session));
+        }
+        let detail = form_error(&error);
+        self.finish(Reply::html(
+            error.status(),
+            page::message(
+                self.config(),
+                "Could not manage API tokens",
+                &detail,
+                Some((&self.inner.config.path("/api-tokens"), "Back to API tokens")),
+            ),
+        ))
+    }
+
     /// Complete a sign-in for a user the host has already authenticated.
     ///
     /// This is the seam for a custom provider. It re-checks the password
@@ -1483,6 +1646,10 @@ impl Auth {
     }
 
     pub(crate) fn throttle(&self, key: &str) -> bool {
+        self.throttle_with_limit(key, self.inner.config.throttle_attempts)
+    }
+
+    pub(crate) fn throttle_with_limit(&self, key: &str, limit: u32) -> bool {
         let now = crate::time::now_unix();
         let window = self.inner.config.throttle_window.as_secs() as i64;
         let mut map = self
@@ -1500,7 +1667,7 @@ impl Auth {
         }
         match map.get_mut(key) {
             Some(attempt) if now - attempt.started < window => {
-                if attempt.count >= self.inner.config.throttle_attempts {
+                if attempt.count >= limit {
                     false
                 } else {
                     attempt.count += 1;
@@ -1556,6 +1723,9 @@ enum Action {
     RequestMagic,
     Session,
     Account,
+    ApiTokens,
+    IssueApiToken,
+    RevokeApiToken(i64),
     ChangeEmail,
     ChangePassword,
     DisconnectGoogle,
@@ -1584,6 +1754,8 @@ impl Action {
                 | Action::ChangeEmail
                 | Action::ChangePassword
                 | Action::DisconnectGoogle
+                | Action::IssueApiToken
+                | Action::RevokeApiToken(_)
                 | Action::StartTotp
                 | Action::ConfirmTotp
                 | Action::DisableTotp
@@ -1607,6 +1779,7 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             | "/magic"
             | "/session"
             | "/account"
+            | "/api-tokens"
             | "/account/email"
             | "/account/password"
             | "/account/google/disconnect"
@@ -1630,6 +1803,7 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             "/magic" => Ok(Magic),
             "/session" => Ok(Session),
             "/account" => Ok(Account),
+            "/api-tokens" => Ok(ApiTokens),
             "/totp" => Ok(TotpPage),
             "/oauth/google/start" => Ok(OAuthStart),
             "/oauth/google/callback" => Ok(OAuthCallback),
@@ -1638,6 +1812,15 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
         };
     }
     if method == Method::POST {
+        if let Some(rest) = path.strip_prefix("/api-tokens/") {
+            let Some(id) = rest.strip_suffix("/revoke") else {
+                return Err(StatusCode::NOT_FOUND);
+            };
+            return match id.parse::<i64>() {
+                Ok(id) if id > 0 => Ok(RevokeApiToken(id)),
+                _ => Err(StatusCode::NOT_FOUND),
+            };
+        }
         return match path {
             "/login" => Ok(Login),
             "/register" => Ok(Register),
@@ -1647,6 +1830,7 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             "/confirmation" => Ok(ResendConfirmation),
             "/unlock" => Ok(RequestUnlock),
             "/magic" => Ok(RequestMagic),
+            "/api-tokens" => Ok(IssueApiToken),
             "/account/email" => Ok(ChangeEmail),
             "/account/password" => Ok(ChangePassword),
             "/account/google/disconnect" => Ok(DisconnectGoogle),
@@ -1745,6 +1929,17 @@ pub(crate) fn lock_expired(user: &AuthUser, unlock_in: Duration) -> bool {
         return true;
     };
     crate::time::now_unix() - locked >= unlock_in.as_secs() as i64
+}
+
+fn public_api_token(token: &ApiToken) -> serde_json::Value {
+    serde_json::json!({
+        "id": token.id,
+        "name": token.name,
+        "created_at": token.created_at,
+        "expires_at": token.expires_at,
+        "last_used_at": token.last_used_at,
+        "updated_at": token.updated_at,
+    })
 }
 
 fn form_error(error: &AuthError) -> String {

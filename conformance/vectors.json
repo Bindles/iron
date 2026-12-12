@@ -1,0 +1,333 @@
+{
+  "config": {
+    "throttle_attempts": 2
+  },
+  "cases": [
+    {
+      "name": "register-session-token-lifecycle",
+      "steps": [
+        {
+          "method": "GET",
+          "path": "/login",
+          "accept": "html",
+          "expect": {
+            "status": 200,
+            "html_contains": ["Welcome back"],
+            "headers": {
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "capture_csrf": "csrf"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/register",
+          "accept": "json",
+          "json": {
+            "email": "conformance@example.com",
+            "password": "correct horse battery staple",
+            "password_confirmation": "correct horse battery staple"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 201,
+            "json_subset": {
+              "user": {
+                "email": "conformance@example.com"
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/session",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "user": {
+                "email": "conformance@example.com"
+              }
+            }
+          },
+          "capture": {
+            "csrf": "/csrf_token"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api-tokens",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "tokens": []
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api-tokens",
+          "accept": "json",
+          "json": {
+            "name": "cli",
+            "expires_in_days": "30"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 201,
+            "json_subset": {
+              "token": {
+                "name": "cli"
+              }
+            },
+            "json_prefix": {
+              "/raw": "iron_api_"
+            },
+            "body_not_contains": ["digest"]
+          },
+          "capture": {
+            "id": "/token/id"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api-tokens",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "tokens": [
+                {
+                  "name": "cli"
+                }
+              ]
+            },
+            "body_not_contains": ["digest", "iron_api_"]
+          },
+          "capture": {
+            "id": "/tokens/0/id"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api-tokens/{{id}}/revoke",
+          "accept": "json",
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "revoked": true
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api-tokens",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "tokens": []
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/logout",
+          "accept": "json",
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "signed_out": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "login-csrf-and-bad-password",
+      "steps": [
+        {
+          "method": "GET",
+          "path": "/login",
+          "accept": "html",
+          "expect": {
+            "status": 200,
+            "html_contains": ["Welcome back"],
+            "headers": {
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "capture_csrf": "csrf"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "form": {
+            "email": "nobody@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401,
+            "json_subset": {
+              "error": {
+                "message": "Invalid email or password."
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ip-spray-is-throttled",
+      "steps": [
+        {
+          "method": "GET",
+          "path": "/login",
+          "accept": "html",
+          "expect": {
+            "status": 200,
+            "html_contains": ["Welcome back"],
+            "headers": {
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "capture_csrf": "csrf"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray0@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray1@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray2@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray3@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray4@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray5@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray6@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray7@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "client_ip": "198.51.100.7",
+          "json": {
+            "email": "spray8@example.com",
+            "password": "wrong-password"
+          },
+          "csrf": "{{csrf}}",
+          "expect": {
+            "status": 429
+          }
+        }
+      ]
+    }
+  ]
+}

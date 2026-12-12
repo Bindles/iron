@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -165,7 +169,9 @@ is a second implementation of the same surface for Go&#39;s <code>net/http</code
 <p>They share a <strong>behaviour contract</strong>, not source code. A person using the site,
 a browser holding the cookie, and a JSON client see the same operations. The
 integration seam and the data model are different because Rust and Go are
-different hosts.</p>
+different hosts. The canonical page is
+<a href="https://github.com/Bindles/ironauth/blob/main/PARITY.md" target="_blank" rel="noreferrer">PARITY.md</a>; this page
+is the longer comparison.</p>
 <p>This page is the long answer. The short one:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -178,7 +184,7 @@ different hosts.</p>
 <tbody><tr>
 <td>An iron or axum application in Rust</td>
 <td><code>iron::auth</code></td>
-<td>The router mounts in axum, but <code>Auth</code> still takes iron&#39;s <code>Database</code> and <code>SessionStore</code>. One install call in iron, two migrations.</td>
+<td>The router mounts in axum, but <code>Auth</code> still takes iron&#39;s <code>Database</code> and <code>SessionStore</code>. One install call in iron, three migrations.</td>
 </tr>
 <tr>
 <td>A Go service on <code>net/http</code></td>
@@ -202,6 +208,9 @@ credential error for an unknown email, a wrong password or a locked account.</li
 expiring, single-use, stored only as SHA-256 digests.</li>
 <li>Remember-me cookies are separate from the session cookie, hashed at rest and
 revoked by sign-out, password change, lockout and TOTP enrollment.</li>
+<li>Hashed API bearer tokens: issue, list, revoke, expiry, last-used time, a
+request guard, and HTML/JSON management routes. Only the SHA-256 digest is
+stored; the raw value is shown once.</li>
 <li>Trackable sign-in count, current and last time, and current and last IP.</li>
 <li>Account editing: email, password and the optional Google link, with the
 current password required where the account has one.</li>
@@ -212,16 +221,20 @@ A remember cookie never skips the second factor.</li>
 session, the provider subject as identity, and no silent adoption of an
 existing password account.</li>
 <li>The same route names: <code>/auth/login</code>, <code>/auth/register</code>, <code>/auth/account</code>,
-<code>/auth/totp</code>, <code>/auth/password/forgot</code>, <code>/auth/password/reset</code>,
-<code>/auth/confirmation</code>, <code>/auth/unlock</code>, <code>/auth/magic</code>, <code>/auth/session</code> and the
-optional <code>/auth/oauth/google/*</code> routes.</li>
+<code>/auth/totp</code>, <code>/auth/api-tokens</code>, <code>/auth/password/forgot</code>,
+<code>/auth/password/reset</code>, <code>/auth/confirmation</code>, <code>/auth/unlock</code>, <code>/auth/magic</code>,
+<code>/auth/session</code> and the optional <code>/auth/oauth/google/*</code> routes.</li>
 <li>The same JSON session shape (<code>user</code> plus <code>csrf_token</code>) and the same error
 shape (<code>error.message</code> plus <code>error.fields</code>).</li>
-<li>Auth responses set <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>,
-<code>X-Frame-Options: DENY</code> and a restrictive CSP.</li>
+<li>Auth responses set <code>Cache-Control: no-store</code>, <code>X-Content-Type-Options: nosniff</code> and <code>X-Frame-Options: DENY</code>. Rust adapters set <code>Referrer-Policy: same-origin</code>; Go sets <code>no-referrer</code> and a restrictive CSP. The header split
+is recorded in the <a href="https://github.com/Bindles/ironauth/blob/main/PARITY.md" target="_blank" rel="noreferrer">port contract</a>.</li>
 <li>Auth request bodies are capped at 64 KiB.</li>
 </ul>
-<p>The route list and field defaults are in the <a href="/docs/auth">Rust manual</a> and the
+<p>The route list, JSON fields and throttle budgets are in
+<a href="https://github.com/Bindles/ironauth/blob/main/PARITY.md" target="_blank" rel="noreferrer">PARITY.md</a>. Measured
+numbers and the commands that reproduce them are in
+<a href="https://github.com/Bindles/ironauth/blob/main/PERFORMANCE.md" target="_blank" rel="noreferrer">PERFORMANCE.md</a>.
+The host manuals have the local setup: <a href="/docs/auth">Rust</a> and the
 <a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">Go manual</a>. The pages are
 deliberately self-contained HTML; no JavaScript is required. The exact markup
 is not a compatibility promise; the operations and response data are.</p>
@@ -278,7 +291,7 @@ let router = auth.router(); // already includes /auth
 <pre><code class="language-rust">let user = self.ctx.current_user().await?;
 </code></pre>
 <p>The Rust module owns the schema because the framework owns migrations. The
-tables are <code>users</code>, <code>auth_tokens</code> and <code>auth_totp</code>.</p>
+tables are <code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code> and <code>auth_totp</code>.</p>
 <h3 id="go-a-handler-beside-the-application">Go: a handler beside the application</h3>
 <pre><code class="language-go">cfg := auth.DefaultConfig()
 cfg.AppName = &quot;notes&quot;
@@ -329,8 +342,8 @@ include a PostgreSQL schema and the concurrency rules for <code>Store</code>.</p
 </tr>
 <tr>
 <td>4. Check lockout and throttle</td>
-<td>account row and per-email window</td>
-<td>account row and per-email window</td>
+<td>account row, per-account and per-IP windows</td>
+<td>account row, per-account and per-IP windows</td>
 </tr>
 <tr>
 <td>5. Rotate the session</td>
@@ -376,8 +389,8 @@ sign in also stops at the challenge.</p>
 </tr>
 <tr>
 <td>Schema</td>
-<td>Two migrations create <code>users</code>, <code>auth_tokens</code>, <code>auth_totp</code></td>
-<td>No migrations; guide supplies <code>auth_users</code> and <code>auth_tokens</code></td>
+<td>Three migrations create <code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code></td>
+<td>No migrations; guide supplies <code>auth_users</code>, <code>auth_tokens</code> and <code>auth_api_tokens</code></td>
 <td>The framework can install tables; a library should not silently migrate an application.</td>
 </tr>
 <tr>
@@ -397,6 +410,18 @@ sign in also stops at the challenge.</p>
 <td>Session cookie flags live on <code>SessionStore</code>; <code>AuthConfig::secure_cookies</code> controls only the remember cookie</td>
 <td><code>Config.SecureCookies</code> marks both the session and remember cookies</td>
 <td>Rust shares the session store with controllers; Go owns the store it creates.</td>
+</tr>
+<tr>
+<td>Login throttle</td>
+<td>Account and client IP; the IP budget is four times the account budget</td>
+<td>Account and client IP; the same four-times budget</td>
+<td>Both use the socket peer by default; Go opts in with <code>TrustProxyHeaders</code>, Rust with <code>trust_proxy_headers</code>, only behind a header-overwriting proxy.</td>
+</tr>
+<tr>
+<td>API tokens</td>
+<td>Hashed bearer tokens, a request guard, expiry, revocation, last-used time and HTML/JSON management routes</td>
+<td>Same, including list/issue/revoke routes</td>
+<td>No difference in the contract; only the page markup and storage shape differ.</td>
 </tr>
 <tr>
 <td>Session timeout</td>
@@ -424,8 +449,8 @@ sign in also stops at the challenge.</p>
 </tr>
 <tr>
 <td>Tests</td>
-<td>45 auth tests with <code>oauth</code>; 18 cover Google</td>
-<td>39 tests, including Google and a stalled SMTP session</td>
+<td>Rust auth suite with <code>oauth</code>; 18 cover Google</td>
+<td>Go suite including Google, a stalled SMTP session and API tokens</td>
 <td>The same risks, not the same test code.</td>
 </tr>
 </tbody></table></div>
@@ -451,13 +476,21 @@ token rotate on sign-in and reset.</li>
 comparison.</li>
 <li>Lockout: consecutive failures lock the account, increment the session version
 and revoke remember tokens.</li>
+<li>Login throttling: both ports key the account and the client IP, with an IP
+budget four times the account budget, so a spray across many addresses is
+stopped without making a shared office IP as strict as a single account. A
+success clears the account window only.</li>
 <li>Enumeration: the same response for an unknown email, a wrong password and a
 locked account; the same answer for recovery, confirmation and magic-link
 requests whether or not the address exists.</li>
 <li>Google: verified email required; subject is the identity; no anonymous
 adoption of an existing password account; a locked account never gets a
 session; TOTP still applies.</li>
-<li>Headers: <code>no-store</code>, <code>no-referrer</code>, <code>X-Frame-Options: DENY</code>, restrictive CSP.</li>
+<li>API tokens: random 256-bit bearer values, SHA-256 at rest, expiring and
+revocable, and revoked by a password change or reset.</li>
+<li>Headers: <code>no-store</code>, <code>nosniff</code> and <code>X-Frame-Options: DENY</code> on both. Rust
+uses <code>Referrer-Policy: same-origin</code>; Go uses <code>no-referrer</code> and a restrictive
+CSP. The host owns CSP in the Rust adapters.</li>
 </ul>
 <p>The Rust manual has the <a href="/docs/auth#security-model">full security model</a>. The Go
 manual has the <a href="https://ironauth-oa2pif.freebuff.site/docs/readme#security-model" target="_blank" rel="noreferrer">matching model</a>.</p>
@@ -474,21 +507,20 @@ body. Measure the full application if response time matters.</p>
 <pre><code class="language-bash">cargo test -p iron --features oauth auth::
 cargo test --workspace
 </code></pre>
-<p>The auth suite is 45 tests. The workspace test run is 1,087 tests; the
-documentation suite contains 1,186 examples. The auth tests drive the real
-router with cookies, not mocks of the HTTP layer.</p>
+<p>The auth tests drive the real router with cookies, not mocks of the HTTP layer.
+The suite covers the shared contract and the port-specific adapters.</p>
 <p>Go:</p>
 <pre><code class="language-bash">go test ./...
 go test -race ./...
 </code></pre>
-<p>The Go suite is 39 tests. It uses <code>httptest</code> and a real cookie jar. It includes
-concurrent recovery-code use, a stalled SMTP session, the Google linking rules
-and the TOTP RFC vector.</p>
+<p>The Go suite uses <code>httptest</code> and a real cookie jar. It includes API tokens and
+their management routes, concurrent recovery-code use, a stalled SMTP session,
+the Google linking rules and the TOTP RFC vector.</p>
 <p>Neither suite is a security audit. Both projects say so in their own words.</p>
 <h2 id="choose-one-for-a-demo">Choose one for a demo</h2>
 <ul>
 <li><strong>Show the Rust layer</strong> when the story is &quot;auth is part of the framework&quot;:
-one <code>install_auth</code> call, two migrations, <code>ctx.current_user()</code>, and a TOTP
+one <code>install_auth</code> call, three migrations, <code>ctx.current_user()</code>, and a TOTP
 account page. Run <code>cargo run -p auth-demo</code> and open <code>/auth</code>.</li>
 <li><strong>Show the Go layer</strong> when the story is &quot;auth drops into an existing
 <code>net/http</code> service&quot;: no framework, a <code>Store</code> seam and a handler under
@@ -513,17 +545,20 @@ recovery digests as sensitive throughout.</p>
 <h2 id="shared-limits">Shared limits</h2>
 <p>Both are deliberately one-application auth layers:</p>
 <ul>
-<li>No WebAuthn or passkeys.</li>
+<li>No WebAuthn or passkeys; the cross-port decision is
+<a href="https://github.com/Bindles/ironauth/blob/main/DECISIONS.md" target="_blank" rel="noreferrer">DECISIONS.md</a>.</li>
 <li>No administrator UI.</li>
 <li>No provider table beyond optional Google.</li>
 <li>No SMS, push or hardware-key second factor.</li>
-<li>No durable session store. One process is fine; several processes need sticky
-sessions or a shared implementation, which neither package ships.</li>
+<li>No durable session store in the published Go module; the repository checkout
+adds a PostgreSQL <code>SessionBackend</code> example. Rust uses the host&#39;s session
+store. Without a shared backend, several processes need sticky sessions.</li>
 <li>No security audit. The interface is complete for the documented scope; the
 deployment is still yours to secure.</li>
 </ul>
 <h2 id="read-next">Read next</h2>
 <ul>
+<li><a href="https://github.com/Bindles/ironauth/blob/main/PARITY.md" target="_blank" rel="noreferrer">The port contract</a> — routes, JSON, throttle and headers.</li>
 <li><a href="/docs/auth">The Rust auth manual</a> — routes, config, service API, security model.</li>
 <li><a href="/docs/auth-demo">Try the Rust demo</a> — five minutes from a blank terminal.</li>
 <li><a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">The Go manual</a> — the

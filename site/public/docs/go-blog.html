@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -215,10 +219,11 @@ asset pipeline, no template engine. The pages are plain on purpose. They are a
 working surface, not a design system.</p>
 <p>The Rust crate gates Google behind an <code>oauth</code> Cargo feature. Go has no build
 tags here: a nil <code>Config.Google</code> removes the routes and the button.</p>
-<p>There is also one honest limitation. The session store is in memory. One
-process is fine; several processes need sticky sessions or a shared
-implementation, which this package does not ship. The guides say so before the
-first load balancer does.</p>
+<p>The default session store is in memory. One process is fine. For several
+processes, the checkout includes a PostgreSQL <code>SessionBackend</code>: <code>Save</code> retires
+old ids and upserts the new record in one transaction, and <code>PruneExpired</code>
+removes stale rows. The published v0.1.0 tag predates it; the guides show the
+schema and the wiring before the first load balancer.</p>
 <h2 id="why-not-just-use-an-existing-go-auth-library">Why not just use an existing Go auth library?</h2>
 <p>There are good ones. Most are either a framework (they own your routes,
 templates and database), a hosted service (they own your users), or a small

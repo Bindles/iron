@@ -124,6 +124,10 @@
             <span>Go guides</span>
             <small>Production</small>
           </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
           <a href="/docs/go-porting">
             <span>Go creation</span>
             <small>How it was made</small>
@@ -168,7 +172,9 @@
 <a href="https://ironauth-oa2pif.freebuff.site/" target="_blank" rel="noreferrer">documentation site</a>. New projects
 should use <code>github.com/Bindles/ironauth/auth@v0.2.2</code>, which adds account
 editing, TOTP and SMTP or queued mail. This page documents the <code>go/</code> copy at
-tag <code>go/v0.1.0</code>, which remains available for existing users.</p>
+tag <code>go/v0.1.0</code>, which remains available for existing users. The local
+checkout also contains the unpublished pluggable session backend in
+<a href="/docs/go-postgres"><code>auth/postgres</code></a>.</p>
 </blockquote>
 <p><strong>A Devise-shaped authentication layer for <code>net/http</code>.</strong></p>
 <p>Registration, Argon2id passwords, server-side sessions, CSRF, password
@@ -179,7 +185,8 @@ import a web framework, an ORM or a template engine.</p>
 <ul>
 <li><strong>Version:</strong> v0.1.0</li>
 <li><strong>Go:</strong> 1.23 or newer</li>
-<li><strong>Tests:</strong> 30, all passing (<code>go test ./...</code>); <code>go test -race ./...</code> passes</li>
+<li><strong>Tests:</strong> 38, all passing (<code>go test ./...</code>); <code>go test -race ./...</code> passes. The
+live PostgreSQL tests are opt-in; see <a href="/docs/go-postgres"><code>auth/postgres</code></a>.</li>
 <li><strong>License:</strong> MIT</li>
 </ul>
 <h2 id="install-it">Install it</h2>
@@ -228,7 +235,10 @@ func main() {
 			http.Error(w, &quot;authentication is unavailable&quot;, http.StatusServiceUnavailable)
 			return
 		}
-		a.Sessions().Commit(sess, w)
+		if err := a.Sessions().CommitContext(r.Context(), sess, w); err != nil {
+			http.Error(w, &quot;session is unavailable&quot;, http.StatusServiceUnavailable)
+			return
+		}
 		if user == nil {
 			http.Redirect(w, r, &quot;/auth/login&quot;, http.StatusSeeOther)
 			return
@@ -250,8 +260,13 @@ restart signs everyone out.</p>
 <pre><code class="language-go">sess := a.Sessions().Load(r)
 user, err := a.CurrentUser(r.Context(), sess)
 // ... render, authorize ...
-a.Sessions().Commit(sess, w)
+if err := a.Sessions().CommitContext(r.Context(), sess, w); err != nil {
+	http.Error(w, &quot;session is unavailable&quot;, http.StatusServiceUnavailable)
+	return
+}
 </code></pre>
+<p><code>CommitContext</code> passes the request context to the backend. <code>Commit</code> keeps the
+older signature and uses a background context for compatibility.</p>
 <p><code>Session</code> is explicit so one request can carry application state and auth state
 through one cookie. <code>Load</code> creates an empty session when the cookie is absent
 or expired; <code>Commit</code> saves the values and writes the cookie when the session is
@@ -595,9 +610,13 @@ The old store entry is retired on commit, so a fixed pre-login cookie never
 becomes authenticated.</li>
 <li>A password reset increments <code>session_version</code>; every older session then
 fails <code>CurrentUser</code>.</li>
-<li>The session store is in memory. Every process has its own sessions, so a
-multi-process deployment needs sticky sessions or a shared session
-implementation, which this package does not ship.</li>
+<li>The default backend is in memory. Every process has its own sessions; use
+<code>NewSessionStoreWithBackend</code> with a shared backend for more than one process.
+The reference PostgreSQL implementation is in
+<a href="/docs/go-postgres"><code>auth/postgres</code></a>.
+Its <code>Save</code> retires old ids and upserts the new record in one transaction.</li>
+<li><code>Commit</code> returns an error and records it on <code>Session.Err</code>. Check it before
+writing a response. A backend failure never writes a new session cookie.</li>
 <li>Two concurrent requests that load the same session both save their own copy;
 the last commit wins. Keep per-request session writes independent, or use an
 application-level lock when two writes must be ordered.</li>
@@ -675,12 +694,12 @@ go test ./...
 go test -race ./...
 go vet ./...
 </code></pre>
-<p>The 30 tests cover registration, duplicate emails, sign-in tracking, credential
+<p>The 38 tests cover registration, duplicate emails, sign-in tracking, credential
 enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
 session revocation, confirmation, remember-me, magic links, throttling,
-timeouts, the memory store, the HTTP surface, session regeneration and the
-Google link rules. They use <code>httptest</code> and a cookie jar, not mocks of the HTTP
-layer.</p>
+timeouts, the memory store, the HTTP surface, session regeneration, backend
+expiry and failures, a session shared by two stores, and the Google link rules.
+They use <code>httptest</code> and a cookie jar, not mocks of the HTTP layer.</p>
 <h2 id="documentation">Documentation</h2>
 <ul>
 <li><a href="/docs/go-tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>
@@ -696,10 +715,12 @@ sign-in, shared server-side sessions, CSRF, password recovery, confirmation,
 lockout, throttling, remember-me, tracking, magic links and optional Google.</p>
 <p>These are deliberately out of scope, not unfinished: WebAuthn/passkeys, TOTP,
 an administrator UI, account email editing, a provider table beyond Google,
-durable SQL or session adapters, background mail queues and a built-in mail
-transport. The <code>Store</code>, <code>Mailer</code>, <code>GoogleExchanger</code> and <code>SessionStore</code> seams are
-where an application adds them. The HTML pages are deliberately plain; they are
-a working surface, not a design system.</p>
+durable SQL user stores, background mail queues and a built-in mail transport.
+The <code>Store</code>, <code>Mailer</code>, <code>GoogleExchanger</code> and <code>SessionBackend</code> seams are where an
+application adds them. A PostgreSQL session adapter is included for more than
+one process; other shared stores use the same <code>SessionBackend</code> interface. The
+HTML pages are deliberately plain; they are a working surface, not a design
+system.</p>
 <h2 id="license">License</h2>
 <p>MIT. See the repository&#39;s <a href="/docs/license"><code>LICENSE</code></a>.</p>
 

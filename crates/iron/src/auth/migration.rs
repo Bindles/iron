@@ -8,19 +8,24 @@ use crate::orm::{Migration, Schema};
 /// Every flow hashes its token, gives it a purpose and an expiry, and deletes
 /// the row when it is consumed.
 ///
-/// This migration alone does not create `auth_totp`. Use [`migrations`] (or
-/// [`Application::install_auth`](crate::Application::install_auth), which adds
-/// both) for a full install.
+/// This migration alone does not create `auth_totp` or `auth_api_tokens`. Use
+/// [`migrations`] (or [`Application::install_auth`](crate::Application::install_auth),
+/// which adds all three) for a full install.
 pub fn migration() -> Migration {
     Migration::new("20261208000001", "create_auth", create_auth)
 }
 
-/// Every migration auth needs, in order: the users and token tables, then the
-/// TOTP secret table. Recovery codes use the token table.
-pub fn migrations() -> [Migration; 2] {
+/// Every migration auth needs, in order: the users and token tables, the TOTP
+/// secret table, then the API-token table. Recovery codes use the token table.
+pub fn migrations() -> [Migration; 3] {
     [
         migration(),
         Migration::new("20261210000001", "create_auth_totp", create_auth_totp),
+        Migration::new(
+            "20261211000001",
+            "create_auth_api_tokens",
+            create_auth_api_tokens,
+        ),
     ]
 }
 
@@ -65,4 +70,17 @@ fn create_auth_totp(schema: &mut Schema) {
         table.timestamps();
     });
     schema.add_unique_index("auth_totp", &["user_id"]);
+}
+
+fn create_auth_api_tokens(schema: &mut Schema) {
+    schema.create_table("auth_api_tokens", |table| {
+        table.references("user");
+        table.string("name", 100);
+        table.string("digest", 64);
+        table.timestamp("expires_at");
+        table.timestamp("last_used_at");
+        table.timestamps();
+    });
+    schema.add_unique_index("auth_api_tokens", &["digest"]);
+    schema.add_index("auth_api_tokens", &["user_id"]);
 }

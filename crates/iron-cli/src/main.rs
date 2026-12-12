@@ -90,7 +90,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         cli::Command::Console => project::console(),
-        cli::Command::Dev => dev::run(),
+        cli::Command::Dev { refresh } => dev::run(refresh),
         cli::Command::AssetsClobber => assets::clobber(),
         cli::Command::Routes => {
             print!("{}", project::routes_report(Path::new("."))?);

@@ -1,0 +1,74 @@
+/* Card Board tokens — the visual contract of the Roadmap 1.0 board.
+   Use this file alone if you only need the look. Prefer the semantic names
+   (surface, line, text, accent, ok, later) over the raw hue names. */
+
+:root {
+  color-scheme: dark;
+
+  /* Canvas and surfaces */
+  --cb-bg: #0a0b0d;
+  --cb-bg-2: #0f1115;
+  --cb-panel: #12141a;
+  --cb-panel-2: #161922;
+  --cb-shipped-panel: #121a16;
+
+  /* Lines and borders */
+  --cb-line: #242832;
+  --cb-line-soft: #1b1e26;
+  --cb-now-border: #3a2a24;
+  --cb-shipped-border: #26342c;
+  --cb-shipped-line: #2c4234;
+
+  /* Text */
+  --cb-text: #eeeae2;
+  --cb-muted: #9aa0ab;
+  --cb-muted-2: #939aa6;
+  --cb-on-accent: #180a05;
+  --cb-on-accent-skip: #160a06;
+
+  /* Accents and status */
+  --cb-accent: #e8623a;
+  --cb-accent-2: #f0a15f;
+  --cb-ok: #8fc9a8;
+  --cb-later: #6d7480;
+
+  /* Alpha helpers. They keep the dark glass layers consistent. */
+  --cb-selection: rgba(232, 98, 58, 0.32);
+  --cb-glow-accent: rgba(232, 98, 58, 0.10);
+  --cb-glow-ok: rgba(143, 201, 168, 0.05);
+  --cb-ring-accent: rgba(232, 98, 58, 0.12);
+  --cb-ring-accent-2: rgba(240, 161, 95, 0.10);
+  --cb-ring-ok: rgba(143, 201, 168, 0.10);
+  --cb-tint-white: rgba(255, 255, 255, 0.015);
+  --cb-tint-accent: rgba(232, 98, 58, 0.07);
+  --cb-border-accent-2: rgba(240, 161, 95, 0.28);
+  --cb-tint-ok: rgba(143, 201, 168, 0.06);
+  --cb-border-ok: rgba(143, 201, 168, 0.26);
+
+  /* Type */
+  --cb-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+  --cb-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --cb-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  /* Layout */
+  --cb-max: 1480px;
+  --cb-gutter: clamp(32px, 6vw, 88px);
+  --cb-pad-x: clamp(18px, 4vw, 44px);
+  --cb-sticky-offset: 58px;
+
+  /* Shapes */
+  --cb-radius-xs: 3px;
+  --cb-radius-sm: 6px;
+  --cb-radius-md: 7px;
+  --cb-radius-pill: 99px;
+
+  /* Effects */
+  --cb-bg-image:
+    radial-gradient(1100px 520px at 82% -10%, var(--cb-glow-accent), transparent 62%),
+    radial-gradient(900px 420px at 0% 6%, var(--cb-glow-ok), transparent 55%);
+  --cb-progress-gradient: linear-gradient(90deg, var(--cb-ok), var(--cb-accent-2));
+  --cb-blur: blur(14px);
+  --cb-blur-toolbar: blur(12px);
+  --cb-transition: 0.15s ease;
+  --cb-transition-progress: 0.25s ease;
+}

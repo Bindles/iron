@@ -873,7 +873,6 @@ mod tests {
         let registry = std::fs::read_to_string(app.join("src/migrations/mod.rs")).unwrap();
         assert!(registry.contains("add_body_to_posts"));
         assert!(registry.contains("Migration::reversible("));
-
         let status = std::process::Command::new("cargo")
             .arg("check")
             .arg("--quiet")
@@ -913,7 +912,6 @@ mod tests {
             Field::parse("published:boolean").unwrap(),
         ];
         generate_scaffold(&app, "post", &fields, false).unwrap();
-
         let status = std::process::Command::new("cargo")
             .arg("check")
             .arg("--quiet")

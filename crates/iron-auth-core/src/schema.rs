@@ -112,6 +112,18 @@ pub const AUTH_TOKENS_COLUMNS: &[Column] = &[
     column("updated_at", ColumnKind::Timestamp, false, false),
 ];
 
+/// The `auth_api_tokens` columns, in schema order.
+pub const AUTH_API_TOKENS_COLUMNS: &[Column] = &[
+    column("id", ColumnKind::BigInt, false, true),
+    column("user_id", ColumnKind::BigInt, true, false),
+    column("name", ColumnKind::Text, true, false),
+    column("digest", ColumnKind::Text, true, false),
+    column("expires_at", ColumnKind::Timestamp, true, false),
+    column("last_used_at", ColumnKind::Timestamp, true, false),
+    column("created_at", ColumnKind::Timestamp, false, false),
+    column("updated_at", ColumnKind::Timestamp, false, false),
+];
+
 /// The `auth_totp` columns, in schema order.
 pub const AUTH_TOTP_COLUMNS: &[Column] = &[
     column("id", ColumnKind::BigInt, false, true),
@@ -148,6 +160,19 @@ const AUTH_TOKENS_INDEXES: &[Index] = &[
     },
 ];
 
+const AUTH_API_TOKENS_INDEXES: &[Index] = &[
+    Index {
+        name: "index_auth_api_tokens_on_digest",
+        columns: &["digest"],
+        unique: true,
+    },
+    Index {
+        name: "index_auth_api_tokens_on_user_id",
+        columns: &["user_id"],
+        unique: false,
+    },
+];
+
 const AUTH_TOTP_INDEXES: &[Index] = &[Index {
     name: "index_auth_totp_on_user_id",
     columns: &["user_id"],
@@ -167,6 +192,11 @@ pub const SCHEMA: &[Table] = &[
         indexes: AUTH_TOKENS_INDEXES,
     },
     Table {
+        name: "auth_api_tokens",
+        columns: AUTH_API_TOKENS_COLUMNS,
+        indexes: AUTH_API_TOKENS_INDEXES,
+    },
+    Table {
         name: "auth_totp",
         columns: AUTH_TOTP_COLUMNS,
         indexes: AUTH_TOTP_INDEXES,
@@ -183,9 +213,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn schema_has_the_three_auth_tables() {
+    fn schema_has_the_four_auth_tables() {
         let names: Vec<&str> = SCHEMA.iter().map(|table| table.name).collect();
-        assert_eq!(names, ["users", "auth_tokens", "auth_totp"]);
+        assert_eq!(
+            names,
+            ["users", "auth_tokens", "auth_api_tokens", "auth_totp"]
+        );
     }
 
     #[test]

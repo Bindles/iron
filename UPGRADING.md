@@ -443,12 +443,22 @@ command.
 ### `iron dev` — additive
 
 `iron dev` builds the application, runs the binary, and watches `src/`,
-`views/`, `config/` and `Cargo.toml`. A `.rs`, config or manifest change stops
-the child, waits and rebuilds; a view change is reported and does not restart
-(the view engine hot-reloads templates). It is additive: no existing command
-changes. Limits: no signal handler (the child shares the console's process
-group; Ctrl+C reaches it), a custom `[[bin]]` name is refused, and a target
-directory configured only in `.cargo/config.toml` is not honoured.
+`views/`, `public/`, `config/`, `.env` and `Cargo.toml`. It loads `.env`
+into the child process (an existing environment variable wins). A `.rs`,
+config, `.env` or manifest change stops the child, waits and rebuilds; a view
+or compiled-asset change is reported and does not restart (the view engine
+hot-reloads templates and static files come from disk). `iron dev --refresh`
+adds an opt-in loopback proxy: the app uses a private `PORT`, the proxy keeps
+the public address, and HTML gets the live-reload client. A page with a
+Content-Security-Policy is refreshed too: a policy that already allows the
+client and both host connections is unchanged, and otherwise it gains only a
+hash for the exact client and narrow paths for the push stream and fallback
+poll. A stylesheet edit swaps styles without reloading. The flag
+is additive: no existing command changes, and without it no proxy or injection
+runs. Limits: no signal handler (the child shares the console's process group;
+Ctrl+C reaches it), a custom `[[bin]]` name is refused, a target directory
+configured only in `.cargo/config.toml` is not honoured, and `--refresh` needs
+the app to bind `HOST`/`PORT` from the environment (generated iron apps do).
 
 ## Stage 3 form and i18n additions (for completeness)
 
