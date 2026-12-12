@@ -242,6 +242,29 @@ pub(super) async fn create_index(client: &Client, table: &str, index: &Index) ->
         .map_err(pg_error)
 }
 
+/// Drop an index, checking first so the error names the problem rather than
+/// PostgreSQL's message.
+pub(super) async fn drop_index(client: &Client, table: &str, name: &str) -> Result<()> {
+    if !table_exists(client, table).await? {
+        return Err(Error::database(format!(
+            "cannot drop index `{name}`: `{table}` does not exist"
+        )));
+    }
+    if !indexes(client, table)
+        .await?
+        .iter()
+        .any(|index| index.name == name)
+    {
+        return Err(Error::database(format!(
+            "cannot drop index `{name}`: it does not exist on `{table}`"
+        )));
+    }
+    client
+        .batch_execute(&format!("DROP INDEX {}", quote_ident(name)))
+        .await
+        .map_err(pg_error)
+}
+
 /// The indexes created with `CREATE INDEX` on a table.
 ///
 /// A primary-key index is left out: it was not declared through `add_index`,

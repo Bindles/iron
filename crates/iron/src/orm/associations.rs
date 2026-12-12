@@ -328,6 +328,59 @@ impl Database {
         Ok(grouped)
     }
 
+    /// One child per parent in one query: Rails' `includes` for `has_one`.
+    ///
+    /// The result is keyed by the parent id. A parent with no child is
+    /// absent, and when two rows share a foreign key the first by `id` wins,
+    /// exactly as [`Database::has_one`] reads it. No parents means no query
+    /// and an empty map.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct User { id: Option<i64>, name: String }
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Profile { id: Option<i64>, user_id: i64, bio: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut user = User { id: None, name: "Ada".into() };
+    /// user.save(&db).await?;
+    /// let ids = vec![user.id.unwrap()];
+    /// Profile { id: None, user_id: ids[0], bio: "Engineer".into() }.save(&db).await?;
+    /// let profiles = db.preload_has_one::<Profile>("user_id", &ids).await?;
+    /// assert_eq!(profiles[&ids[0]].bio, "Engineer");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn preload_has_one<Child: Model>(
+        &self,
+        foreign_key: &str,
+        parents: &[i64],
+    ) -> Result<BTreeMap<i64, Child>> {
+        let wanted = distinct_ids(parents);
+        if wanted.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+
+        let children = Child::query(self)
+            .where_in(foreign_key, wanted.iter().copied())
+            .order_asc("id")
+            .all()
+            .await?;
+
+        let mut by_parent = BTreeMap::new();
+        for child in children {
+            let row = child.to_row()?;
+            let Json::Object(object) = &row else {
+                continue;
+            };
+            if let Some(key) = row_id(object, foreign_key) {
+                by_parent.entry(key).or_insert(child);
+            }
+        }
+        Ok(by_parent)
+    }
+
     /// Parents of several children in one query: Rails' `includes` for
     /// `belongs_to`.
     ///

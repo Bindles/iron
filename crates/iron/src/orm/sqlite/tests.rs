@@ -17,6 +17,72 @@ fn temp_path(name: &str) -> PathBuf {
 }
 
 #[tokio::test]
+async fn update_where_writes_every_match_in_one_statement() {
+    let adapter = SqliteAdapter::memory().unwrap();
+    adapter.ensure_table(&schema()).await.unwrap();
+    for (title, published) in [("a", false), ("b", false), ("c", true)] {
+        adapter
+            .insert(
+                "posts",
+                row(&[("title", json!(title)), ("published", json!(published))]),
+            )
+            .await
+            .unwrap();
+    }
+
+    let query = Query {
+        wheres: vec![Where::new("published", WhereOp::Eq, json!(false))],
+        ..Query::new()
+    };
+    assert_eq!(
+        adapter
+            .update_where("posts", &query, row(&[("published", json!(true))]))
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        adapter
+            .count(
+                "posts",
+                &Query {
+                    wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
+                    ..Query::new()
+                }
+            )
+            .await
+            .unwrap(),
+        3
+    );
+
+    // A value is checked against the declared limit before the statement, and
+    // an unknown column is named rather than left to SQLite's own error.
+    let too_long = row(&[("title", json!("x".repeat(141)))]);
+    assert!(adapter
+        .update_where("posts", &Query::new(), too_long)
+        .await
+        .is_err());
+    let unknown = row(&[("nope", json!(1))]);
+    let error = adapter
+        .update_where("posts", &Query::new(), unknown)
+        .await
+        .unwrap_err();
+    assert!(error.message().contains("nope"), "{}", error.message());
+
+    // A joined query is refused on every adapter: `update_all` refuses one
+    // first, and a bulk statement cannot tell which table a clause belongs to.
+    let joined = Query {
+        joins: vec![Join::new("comments", "id", "post_id")],
+        ..Query::new()
+    };
+    let error = adapter
+        .update_where("posts", &joined, row(&[("views", json!(1))]))
+        .await
+        .unwrap_err();
+    assert!(error.message().contains("joined"), "{}", error.message());
+}
+
+#[tokio::test]
 async fn inserts_assigns_ids_and_finds() {
     let adapter = SqliteAdapter::memory().unwrap();
     adapter.ensure_table(&schema()).await.unwrap();

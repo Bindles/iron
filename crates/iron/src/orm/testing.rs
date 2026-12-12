@@ -158,6 +158,8 @@ impl Model for Tagging {
 pub(super) struct CountingAdapter {
     inner: crate::orm::memory::MemoryAdapter,
     selects: AtomicUsize,
+    updates: AtomicUsize,
+    update_wheres: AtomicUsize,
 }
 
 impl CountingAdapter {
@@ -165,11 +167,21 @@ impl CountingAdapter {
         CountingAdapter {
             inner: crate::orm::memory::MemoryAdapter::new(),
             selects: AtomicUsize::new(0),
+            updates: AtomicUsize::new(0),
+            update_wheres: AtomicUsize::new(0),
         }
     }
 
     pub(super) fn selects(&self) -> usize {
         self.selects.load(AtomicOrdering::SeqCst)
+    }
+
+    pub(super) fn updates(&self) -> usize {
+        self.updates.load(AtomicOrdering::SeqCst)
+    }
+
+    pub(super) fn update_wheres(&self) -> usize {
+        self.update_wheres.load(AtomicOrdering::SeqCst)
     }
 }
 
@@ -191,7 +203,17 @@ impl Adapter for CountingAdapter {
         id: i64,
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>> {
+        self.updates.fetch_add(1, AtomicOrdering::SeqCst);
         self.inner.update(table, id, changes).await
+    }
+    async fn update_where(
+        &self,
+        table: &str,
+        query: &Query,
+        changes: JsonMap<String, Json>,
+    ) -> Result<u64> {
+        self.update_wheres.fetch_add(1, AtomicOrdering::SeqCst);
+        self.inner.update_where(table, query, changes).await
     }
     async fn delete(&self, table: &str, id: i64) -> Result<bool> {
         self.inner.delete(table, id).await

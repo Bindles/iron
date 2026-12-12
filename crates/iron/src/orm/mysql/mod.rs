@@ -80,7 +80,7 @@ mod rows;
 mod schema;
 mod sql;
 
-use schema::{create_index, ensure_table, indexes, schema_of, tables};
+use schema::{create_index, drop_index, ensure_table, indexes, schema_of, tables};
 
 /// An [`Adapter`] backed by MySQL or MariaDB.
 ///
@@ -194,6 +194,16 @@ impl Adapter for MysqlAdapter {
         rows::update(&mut conn, table, id, changes).await
     }
 
+    async fn update_where(
+        &self,
+        table: &str,
+        query: &Query,
+        changes: JsonMap<String, Json>,
+    ) -> Result<u64> {
+        let mut conn = self.conn.lock().await;
+        rows::update_where(&mut conn, table, query, changes).await
+    }
+
     async fn delete(&self, table: &str, id: i64) -> Result<bool> {
         let mut conn = self.conn.lock().await;
         let sql = format!(
@@ -252,6 +262,11 @@ impl Adapter for MysqlAdapter {
     async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
         let mut conn = self.conn.lock().await;
         create_index(&mut conn, table, index).await
+    }
+
+    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
+        let mut conn = self.conn.lock().await;
+        drop_index(&mut conn, table, name).await
     }
 
     async fn indexes(&self, table: &str) -> Result<Vec<Index>> {

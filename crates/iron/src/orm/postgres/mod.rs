@@ -76,7 +76,7 @@ mod rows;
 mod schema;
 mod sql;
 
-use schema::{create_index, ensure_table, indexes, schema_of, tables};
+use schema::{create_index, drop_index, ensure_table, indexes, schema_of, tables};
 
 /// An [`Adapter`] backed by PostgreSQL.
 ///
@@ -188,6 +188,15 @@ impl Adapter for PostgresAdapter {
         rows::update(&self.client, table, id, changes).await
     }
 
+    async fn update_where(
+        &self,
+        table: &str,
+        query: &Query,
+        changes: JsonMap<String, Json>,
+    ) -> Result<u64> {
+        rows::update_where(&self.client, table, query, changes).await
+    }
+
     async fn delete(&self, table: &str, id: i64) -> Result<bool> {
         let sql = format!(
             "DELETE FROM {} WHERE {} = $1",
@@ -239,6 +248,10 @@ impl Adapter for PostgresAdapter {
 
     async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
         create_index(&self.client, table, index).await
+    }
+
+    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
+        drop_index(&self.client, table, name).await
     }
 
     async fn indexes(&self, table: &str) -> Result<Vec<Index>> {

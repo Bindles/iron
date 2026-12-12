@@ -299,6 +299,26 @@ pub(super) fn create_index_sync(conn: &Connection, table: &str, index: &Index) -
     .map_err(sqlite_error)
 }
 
+/// Drop an index, checking first so the error names the problem rather than
+/// SQLite's message.
+pub(super) fn drop_index_sync(conn: &Connection, table: &str, name: &str) -> Result<()> {
+    if !table_exists(conn, table)? {
+        return Err(Error::database(format!(
+            "cannot drop index `{name}`: `{table}` does not exist"
+        )));
+    }
+    if !indexes_sync(conn, table)?
+        .iter()
+        .any(|index| index.name == name)
+    {
+        return Err(Error::database(format!(
+            "cannot drop index `{name}`: it does not exist on `{table}`"
+        )));
+    }
+    conn.execute_batch(&format!("DROP INDEX {}", quote_ident(name)))
+        .map_err(sqlite_error)
+}
+
 /// The indexes created with `CREATE INDEX` on a table.
 ///
 /// SQLite's own auto-indexes (a primary key, a `UNIQUE` column constraint)

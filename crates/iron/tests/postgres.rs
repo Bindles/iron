@@ -279,6 +279,12 @@ async fn exercise(adapter: &dyn Adapter) -> Vec<String> {
         .insert("posts", row(&[("title", json!("Rust"))]))
         .await;
     lines.push(format!("duplicate rejected {}", duplicate.is_err()));
+    adapter.drop_index("posts", &index.name).await.unwrap();
+    lines.push(format!(
+        "dropped indexes {:?}",
+        adapter.indexes("posts").await.unwrap()
+    ));
+    adapter.create_index("posts", &index).await.unwrap();
 
     let published = Query {
         wheres: vec![

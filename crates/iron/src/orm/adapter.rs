@@ -657,6 +657,66 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>>;
 
+    /// Update every row a query matches, returning how many changed.
+    ///
+    /// The default reads the matching ids and updates each row, which is
+    /// correct on every adapter. A SQL adapter overrides it with one
+    /// statement; `QueryBuilder::update_all` uses the bulk path only when the
+    /// query has no limit and no offset. The adapter method itself is defined
+    /// as "every match", so it ignores paging on every backend. A joined
+    /// query is an error, because `update_all` refuses one before it reaches
+    /// an adapter and the SQL adapters would otherwise guess which table the
+    /// clauses belong to.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Query, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"title": "Hello"}).as_object().unwrap().clone();
+    /// db.adapter().insert("posts", row).await?;
+    /// let changes = json!({"title": "Edited"}).as_object().unwrap().clone();
+    /// let updated = db.adapter().update_where("posts", &Query::new(), changes).await?;
+    /// assert_eq!(updated, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn update_where(
+        &self,
+        table: &str,
+        query: &Query,
+        changes: JsonMap<String, Json>,
+    ) -> Result<u64> {
+        if changes.is_empty() {
+            return Ok(0);
+        }
+        if !query.joins.is_empty() {
+            return Err(Error::database(
+                "update_where does not accept a joined query: update the rows a read selects",
+            ));
+        }
+        let mut query = query.clone();
+        query.limit = None;
+        query.offset = None;
+        let rows = self.select(table, &query).await?;
+        let mut updated = 0;
+        for row in rows {
+            if let Some(id) = row.get("id").and_then(Json::as_i64) {
+                self.update(table, id, changes.clone()).await?;
+                updated += 1;
+            }
+        }
+        Ok(updated)
+    }
+
     /// Delete one row. `false` when it did not exist.
     ///
     /// ```
@@ -916,6 +976,38 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// ```
     async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
         let _ = (table, index);
+        Err(Error::database("this adapter does not support indexes"))
+    }
+
+    /// Drop an index by name, or report why it is not there.
+    ///
+    /// The default is for an adapter that cannot drop indexes.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Index, TableSchema};
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let index = Index {
+    ///     name: "index_posts_on_title".into(),
+    ///     columns: vec!["title".into()],
+    ///     unique: false,
+    /// };
+    /// db.adapter().create_index("posts", &index).await?;
+    /// db.adapter().drop_index("posts", &index.name).await?;
+    /// assert!(db.adapter().indexes("posts").await?.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
+        let _ = (table, name);
         Err(Error::database("this adapter does not support indexes"))
     }
 

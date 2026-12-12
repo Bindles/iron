@@ -589,6 +589,72 @@ impl<M: Model> QueryBuilder<M> {
             .collect()
     }
 
+    /// Walk every matching row in id order, one batch at a time.
+    ///
+    /// The query's own order, limit and offset are ignored: the walk needs a
+    /// stable key, so it orders by `id` and pages with `id > last`. A batch of
+    /// zero is an error. The callback can stop the walk by returning an error.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut seen = 0;
+    /// Post::query(&db)
+    ///     .find_each(500, |_post| {
+    ///         seen += 1;
+    ///         Ok(())
+    ///     })
+    ///     .await?;
+    /// # assert_eq!(seen, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn find_each(
+        self,
+        batch: u32,
+        mut visit: impl FnMut(&M) -> Result<()>,
+    ) -> Result<()> {
+        if batch == 0 {
+            return Err(Error::database(
+                "find_each needs a batch size of at least 1",
+            ));
+        }
+        let batch_size = batch as usize;
+        let base = self.query;
+        let mut last = 0i64;
+        loop {
+            let mut page = base.clone();
+            page.orders = vec![Order {
+                column: "id".to_string(),
+                direction: Direction::Asc,
+            }];
+            // A cursor that is ANDed with the rest, not a `wheres` entry: an
+            // `or()` group would bypass a base clause and return old ids again.
+            page.and_or_groups
+                .push(vec![Where::new("id", WhereOp::Gt, Json::from(last))]);
+            // One extra row says whether another page exists without a second
+            // count query, so an exact multiple costs no empty round trip.
+            page.limit = Some(batch.saturating_add(1));
+            page.offset = None;
+            let rows = self.db.adapter().select(&M::table_name(), &page).await?;
+            let has_more = rows.len() > batch_size;
+            for row in rows.into_iter().take(batch_size) {
+                let model = M::from_row(Json::Object(row))?;
+                last = model
+                    .id()
+                    .ok_or_else(|| Error::database("find_each got a row without a primary key"))?;
+                visit(&model)?;
+            }
+            if !has_more {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// The first row, or `None`.
     ///
     /// ```
@@ -1081,10 +1147,33 @@ impl<M: Model> QueryBuilder<M> {
                 "update_all does not accept a joined query: update the rows a read selects",
             ));
         }
+        if changes.is_empty() {
+            return Ok(0);
+        }
+        // The model knows its columns; the adapters do not agree on what an
+        // unknown one does, and SQLite would reject it only after the write
+        // has started. Check once, before the backend sees the change set.
+        for column in changes.keys() {
+            if column != "id" && !M::COLUMNS.contains(&column.as_str()) {
+                return Err(Error::database(format!(
+                    "unknown column `{column}` on `{}`",
+                    M::table_name()
+                )));
+            }
+        }
         // `all` consumes the builder, so keep the handle before taking
         // anything from the builder that is being moved.
         let db = self.db.clone();
         let _writing = db.writing().await;
+        // One statement when the query has no paging. With a limit or an
+        // offset the matched set is still correct only in the row loop, so
+        // the bulk path must not run.
+        if self.query.limit.is_none() && self.query.offset.is_none() {
+            return db
+                .adapter()
+                .update_where(&M::table_name(), &self.query, changes)
+                .await;
+        }
         let rows = self.all().await?;
         let mut updated = 0;
         for row in rows {
@@ -1234,7 +1323,10 @@ fn non_numeric<M: Model>(column: &str, value: &Json) -> Error {
 
 #[cfg(all(test, feature = "sqlite"))]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::orm::testing::CountingAdapter;
     use crate::orm::{Database, Model};
     use serde::{Deserialize, Serialize};
     use serde_json::json;
@@ -1457,6 +1549,106 @@ mod tests {
             .unwrap()
             .iter()
             .all(|post| post.views == 0));
+    }
+
+    #[tokio::test]
+    async fn update_all_uses_one_bulk_call_until_paged() {
+        let counting = Arc::new(CountingAdapter::new());
+        let db = Database::with_adapter(counting.clone());
+        for (title, views, published) in [("a", 0, false), ("b", 0, false), ("c", 0, true)] {
+            Post::new(title, views, published).save(&db).await.unwrap();
+        }
+
+        let mut changes = JsonMap::new();
+        changes.insert("published".to_string(), json!(true));
+        assert_eq!(
+            Post::query(&db)
+                .where_eq("published", false)
+                .update_all(changes.clone())
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(counting.update_wheres(), 1, "one bulk call");
+        assert_eq!(counting.updates(), 0, "no per-row update");
+
+        // A limited update still touches only the rows it selects, so it must
+        // use the row loop even though a bulk statement would be faster.
+        assert_eq!(
+            Post::query(&db)
+                .limit(1)
+                .update_all(changes.clone())
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(counting.update_wheres(), 1, "no bulk call with a limit");
+        assert_eq!(counting.updates(), 1, "one row update");
+
+        // Empty changes and a typo never reach the adapter.
+        assert_eq!(
+            Post::query(&db).update_all(JsonMap::new()).await.unwrap(),
+            0
+        );
+        let mut unknown = JsonMap::new();
+        unknown.insert("nope".to_string(), json!(1));
+        let error = Post::query(&db).update_all(unknown).await.unwrap_err();
+        assert!(error.message().contains("nope"), "{}", error.message());
+        assert_eq!(counting.update_wheres(), 1);
+        assert_eq!(counting.updates(), 1);
+
+        // A joined update is refused before any adapter call.
+        let mut joined_changes = JsonMap::new();
+        joined_changes.insert("views".to_string(), json!(0));
+        let joined = Post::query(&db).joins::<Comment>("id", "post_id");
+        assert!(joined.update_all(joined_changes).await.is_err());
+        assert_eq!(counting.update_wheres(), 1);
+        assert_eq!(counting.updates(), 1);
+    }
+
+    #[tokio::test]
+    async fn update_all_agrees_on_memory_file_and_sqlite() {
+        async fn exercise(db: &Database) -> (u64, Vec<String>) {
+            for (title, views, published) in [("a", 0, false), ("b", 0, false), ("c", 0, true)] {
+                Post::new(title, views, published).save(db).await.unwrap();
+            }
+            let mut changes = JsonMap::new();
+            changes.insert("views".to_string(), json!(7));
+            let updated = Post::query(db)
+                .where_eq("published", false)
+                .update_all(changes)
+                .await
+                .unwrap();
+            let mut titles: Vec<String> = Post::query(db)
+                .where_eq("views", 7)
+                .all()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|post| post.title)
+                .collect();
+            titles.sort();
+            (updated, titles)
+        }
+
+        let expected = (2, vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(exercise(&Database::memory()).await, expected);
+        assert_eq!(
+            exercise(&Database::sqlite_memory().unwrap()).await,
+            expected
+        );
+
+        let path = std::env::temp_dir().join(format!(
+            "iron-update-all-{}.json",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let file_db = Database::file(&path).unwrap();
+        assert_eq!(exercise(&file_db).await, expected);
+        drop(file_db);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[tokio::test]
@@ -1977,5 +2169,129 @@ mod tests {
         let memory = Database::memory();
         let sqlite = Database::sqlite_memory().unwrap();
         assert_eq!(script(&memory).await, script(&sqlite).await);
+    }
+
+    #[tokio::test]
+    async fn find_each_makes_progress_through_an_or_query() {
+        let db = Database::memory();
+        for i in 0..5 {
+            Post::new(&format!("post {i}"), i, false)
+                .save(&db)
+                .await
+                .unwrap();
+        }
+
+        let mut seen = Vec::new();
+        let walked = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            Post::query(&db)
+                .where_eq("views", 0)
+                .or(Post::query(&db).where_eq("published", false))
+                .unwrap()
+                .find_each(2, |post| {
+                    seen.push(post.id.unwrap());
+                    Ok(())
+                })
+                .await
+        })
+        .await
+        .expect("a query with or() must still make progress");
+        walked.unwrap();
+        assert_eq!(seen.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn find_each_pages_by_id_and_ignores_the_query_order() {
+        let db = Database::memory();
+        for i in 0..1_001 {
+            Post::new(&format!("post {i}"), i, i % 2 == 0)
+                .save(&db)
+                .await
+                .unwrap();
+        }
+
+        let mut seen = Vec::new();
+        Post::query(&db)
+            .order_desc("views")
+            .find_each(500, |post| {
+                seen.push(post.id.unwrap());
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(seen.len(), 1_001);
+        assert!(
+            seen.windows(2).all(|pair| pair[0] < pair[1]),
+            "the walk is in id order whatever order the query asked for"
+        );
+
+        // A filter is honoured, and a zero batch is refused before any query.
+        let mut published = 0;
+        Post::query(&db)
+            .where_eq("published", true)
+            .find_each(100, |_post| {
+                published += 1;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(published, 501);
+        assert!(Post::query(&db).find_each(0, |_post| Ok(())).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn find_each_on_an_empty_table_visits_nothing() {
+        let db = Database::memory();
+        let mut seen = 0;
+        Post::query(&db)
+            .find_each(10, |_post| {
+                seen += 1;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(seen, 0);
+    }
+
+    #[tokio::test]
+    async fn a_find_each_callback_error_stops_the_walk() {
+        let db = seeded().await;
+        let mut seen = 0;
+        let error = Post::query(&db)
+            .find_each(2, |_post| {
+                seen += 1;
+                Err(Error::database("stop"))
+            })
+            .await
+            .unwrap_err();
+        assert!(error.message().contains("stop"));
+        assert_eq!(seen, 1);
+    }
+
+    #[tokio::test]
+    async fn find_each_reads_no_extra_page_on_an_exact_multiple() {
+        let counting = Arc::new(CountingAdapter::new());
+        let db = Database::with_adapter(counting.clone());
+        for i in 0..4 {
+            Post::new(&format!("post {i}"), i, false)
+                .save(&db)
+                .await
+                .unwrap();
+        }
+
+        let before = counting.selects();
+        let mut seen = 0;
+        Post::query(&db)
+            .find_each(2, |_post| {
+                seen += 1;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(seen, 4);
+        assert_eq!(
+            counting.selects() - before,
+            2,
+            "an exact multiple needs two selects, not a third empty page"
+        );
     }
 }
