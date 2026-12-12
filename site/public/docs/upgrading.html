@@ -149,6 +149,7 @@
               <li><a href="#request-handling">Request handling</a></li>
               <li><a href="#mail">Mail</a></li>
               <li><a href="#cable">Cable</a></li>
+              <li><a href="#orm">ORM</a></li>
               <li><a href="#storage-1">Storage</a></li>
               <li><a href="#assets">Assets</a></li>
               <li><a href="#cli">CLI</a></li>
@@ -410,6 +411,19 @@ while it has subscriptions. Off by default.</p>
 JSON-lines file that is polled; it is single-host, at-least-once, never
 compacted, and not a broker. A publisher&#39;s own subscribers are served locally
 once, and the poller skips its own records.</p>
+<h2 id="orm">ORM</h2>
+<h3 id="schemaopremoveindex--breaking-for-exhaustive-matches"><code>SchemaOp::RemoveIndex</code> — breaking for exhaustive matches</h3>
+<p><code>SchemaOp</code> gained a <code>RemoveIndex { table, name }</code> variant, so
+<code>Schema::remove_index</code> and <code>remove_named_index</code> can drop a declared index on
+every adapter. A <code>match</code> over <code>SchemaOp</code> must add the arm or a wildcard.</p>
+<p><strong>Action:</strong> add the variant arm, or keep a wildcard arm.</p>
+<p><code>Schema::remove_index</code>, <code>Schema::remove_named_index</code>, <code>Adapter::drop_index</code>,
+<code>Adapter::update_where</code>, <code>QueryBuilder::find_each</code>,
+<code>Database::preload_has_one</code> and <code>ViewEngine::with_embedded</code> are additive.</p>
+<p><code>QueryBuilder::update_all</code> keeps its signature and result, but now uses one
+<code>UPDATE</code> statement on SQL when the query has no limit or offset. With a limit
+or offset it still updates the selected rows one by one, so paging keeps its
+meaning. An adapter that does not override <code>update_where</code> keeps the row loop.</p>
 <h2 id="storage-1">Storage</h2>
 <h3 id="signedurl-directupload-signer--additive"><code>SignedUrl</code>, <code>DirectUpload</code>, <code>Signer</code> — additive</h3>
 <p><code>SignedUrl</code> signs <code>key\nexpires\nmethod</code>; <code>DirectUpload</code> adds <code>PUT</code>, content

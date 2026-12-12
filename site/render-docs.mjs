@@ -532,8 +532,10 @@ for (const page of docs) {
   let toc = "";
 
   if (page.plainText) {
+    // A Windows checkout can hand us CRLF; the committed HTML is LF.
+    const plain = source.replaceAll("\r\n", "\n").trimEnd();
     article = `<h1>License</h1>
-<pre class="license-text">${escapeHtml(source.trimEnd())}</pre>`;
+<pre class="license-text">${escapeHtml(plain)}</pre>`;
   } else {
     const markdown = rewriteLinks(source, page);
     const html = prepareHtml(await marked.parse(markdown));

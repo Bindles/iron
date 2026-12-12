@@ -362,6 +362,25 @@ JSON-lines file that is polled; it is single-host, at-least-once, never
 compacted, and not a broker. A publisher's own subscribers are served locally
 once, and the poller skips its own records.
 
+## ORM
+
+### `SchemaOp::RemoveIndex` — breaking for exhaustive matches
+
+`SchemaOp` gained a `RemoveIndex { table, name }` variant, so
+`Schema::remove_index` and `remove_named_index` can drop a declared index on
+every adapter. A `match` over `SchemaOp` must add the arm or a wildcard.
+
+**Action:** add the variant arm, or keep a wildcard arm.
+
+`Schema::remove_index`, `Schema::remove_named_index`, `Adapter::drop_index`,
+`Adapter::update_where`, `QueryBuilder::find_each`,
+`Database::preload_has_one` and `ViewEngine::with_embedded` are additive.
+
+`QueryBuilder::update_all` keeps its signature and result, but now uses one
+`UPDATE` statement on SQL when the query has no limit or offset. With a limit
+or offset it still updates the selected rows one by one, so paging keeps its
+meaning. An adapter that does not override `update_where` keeps the row loop.
+
 ## Storage
 
 ### `SignedUrl`, `DirectUpload`, `Signer` — additive

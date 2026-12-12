@@ -45,7 +45,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,273 — 1,087 tests and 1,186 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,312 — 1,119 tests and 1,193 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -226,7 +226,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,273 (1,087 tests + 1,186 doc examples)
+cargo test  --workspace                       # 2,312 (1,119 tests + 1,193 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -580,6 +580,7 @@ crates/
     src/session.rs       server-side sessions + CSRF tokens
     src/flash.rs         messages that survive one redirect
     src/view/            template engine (ERB subset), helper blocks, helpers
+      mod.rs             `ViewEngine`: roots, cache and embedded templates
       engine.rs          parser, renderer and the one capture owner
       helpers.rs         formatting/markup helpers, assets and i18n dispatch
       form.rs            `form_with` and the form builder
@@ -591,7 +592,7 @@ crates/
       database.rs        the handle: one adapter, one writer at a time
       associations.rs    `has_many`, `has_one`, `belongs_to`, `through`,
                          conditioned `has_many`, `preload`, `preload_belongs_to`,
-                         `preload_through`
+                         `preload_has_one`, `preload_through`
       callbacks.rs       Rails' callback order around a write
       dirty.rs           `Tracked<M>`: changes, direct updates, reload
       nested.rs          `accepts_nested_attributes_for`, blank-row rejection
@@ -1257,7 +1258,7 @@ let drafts = Post::query(db)
 | Composition | `or(other_query)`, `joins::<Other>(left, right)` |
 | Order | `order`, `order_asc`, `order_desc`, `reorder`, `reorder_asc`, `reorder_desc` |
 | Window | `limit`, `offset`, `page(page, per_page)` |
-| Fetch | `all`, `first`, `last`, `one`, `count`, `exists`, `count_and_all`, `find_by`, `find_or_create_by` |
+| Fetch | `all`, `first`, `last`, `one`, `count`, `exists`, `count_and_all`, `find_by`, `find_or_create_by`, `find_each(batch, f)` |
 | Projection | `pluck` |
 | Aggregates | `sum`, `average`, `minimum`, `maximum`, `group_by(column)` + `counts` (with `having`) |
 | Bulk | `update_all`, `delete_all` |
@@ -1277,6 +1278,13 @@ insert, so two callers can both miss and both insert; a unique index (below)
 is what makes the column unique. When the table has a declared schema, its
 lookup value is coerced to the column's type, so `"10"` finds the number 10.
 `or` needs both sides to carry the same joins.
+
+`find_each(batch, f)` walks a filtered query in id order, one batch at a time,
+and calls `f` for every row. The query's own order, limit and offset are
+ignored, as they are in Rails; the cursor is the last id, so a later page does
+not skip or repeat a row. `update_all` keeps its signature and writes one SQL
+statement when the query has no limit or offset; with paging it updates the
+selected rows one by one. `update_all` refuses a joined query.
 
 ### Associations
 
@@ -1308,6 +1316,16 @@ let posts = db.preload_belongs_to::<Post>(&post_ids).await?;  // one query
 
 The map is keyed by parent id: every id that names a row gets an entry, and a
 stale foreign key is left out, which is the `nil` Rails' `belongs_to` returns.
+
+`preload_has_one` is `includes` for `has_one`:
+
+```rust
+let authors = db.preload_has_one::<Author>("post_id", &post_ids).await?;  // one query
+```
+
+The map is keyed by parent id, and a parent with no child is absent. When two
+rows share a foreign key, the first by `id` wins, as `has_one` reads it. No
+parents means no query and an empty map.
 
 A conditioned association is explicit at the call site, because iron has no
 association proxy: `has_many_where` and `has_many_where_eq` are Rails'
@@ -1489,7 +1507,9 @@ pub fn down(schema: &mut Schema) {
 
 `Schema` supports `create_table`, `drop_table`, `add_column`, `remove_column`,
 `rename_column`, `change_column`, `change_column_with_limit`, `add_index`,
-`add_unique_index` and `add_named_index`. `remove_column`, `rename_column` and
+`add_unique_index`, `add_named_index`, `remove_index` and `remove_named_index`.
+`remove_index` drops the index `add_index` created, by the same generated name,
+and a missing index is an error that names it. `remove_column`, `rename_column` and
 `change_column` rebuild the table (schema + rows) through the `Adapter`
 contract, because the contract has no `ALTER` for them; the cost is O(rows),
 it is documented, and declared indexes are put back after the rebuild — one
@@ -1667,11 +1687,17 @@ blank text.
 
 Formatting: `pluralize`, `truncate`, `upcase`, `downcase`, `capitalize`,
 `titleize`, `humanize`, `slugify`, `escape`, `default`, `number_with_delimiter`,
-`number_to_currency`, `join_path`, `time_ago`, `date`, `year`, `tag`.
+`number_to_currency`, `number_to_percentage`, `number_with_precision`,
+`join_path`, `time_ago`, `date`, `year`, `tag`.
 
-Markup: `link_to`, `button_to`, `form_tag`/`form_end` and field helpers
-`text_field`, `text_area`, `hidden_field`, `label`, `check_box`, `select`,
-`submit`.
+Markup: `link_to`, `button_to`, `content_tag`, `image_tag`, `simple_format`,
+`dom_id`, `form_tag`/`form_end` and field helpers `text_field`, `text_area`,
+`hidden_field`, `label`, `check_box`, `select`, `submit`.
+
+`content_tag` accepts only the semantic tags a page uses; `script`, `style`
+and an unknown name are refused. `simple_format` escapes its input before it
+splits paragraphs, so no HTML in the text reaches the page. `dom_id("BlogPost",
+7)` is `blog_post_7`, and a missing id is an error.
 
 A helper that returns markup must be printed raw — `<%- button_to(...) %>` or
 `<%- text_field(...) %>` — because `<%= %>` escapes what it prints.
@@ -1713,7 +1739,8 @@ The builder adds `select` (options prepared by the controller as a JSON array,
 as the blockless helper takes them), `file_field` (which makes the form
 `multipart/form-data`, because the builder sees the field it wrote),
 `rich_text_area` (a textarea marked `data-rich-text` for a client editor,
-since no editor ships), and `fields_for`, which writes
+since no editor ships), `number_field`, `email_field`, `password_field`,
+`date_field` and `radio_button`, and `fields_for`, which writes
 `post[comments_attributes][0][body]` — the names `Params` nests and
 `accepts_nested_attributes_for` reads. `fields_for` is a top-level helper, not
 `form.fields_for`, because the engine's block syntax has no receiver. The fifth
@@ -1723,6 +1750,31 @@ form the ordinary way. A block helper is a seam (`form::call_block`); an
 unknown block helper is a template error that names the template. The blog's
 post and comment forms are the end-to-end proof, and a nested comment posted
 with a post round-trips through `Params` into `save_with_nested`.
+
+`number_field` takes an optional step (default `1`) and a value; `email_field`
+and `password_field` read the model, and a password value is never written back
+into the HTML. `date_field` cuts an RFC 3339 timestamp to `YYYY-MM-DD` and
+checks the calendar, so `2026-02-30` is a template error. `radio_button` needs
+the value it stands for and is checked when the model has it.
+
+### Embedded templates
+
+A crate can ship templates with `include_str!` and let an application override
+any of them on disk:
+
+```rust
+const ADMIN: &[(&str, &str)] = &[
+    ("admin/index", include_str!("../templates/admin/index.html.erb")),
+    ("layouts/admin", include_str!("../templates/layouts/admin.html.erb")),
+];
+
+let engine = ViewEngine::new("views", true).with_embedded(ADMIN);
+```
+
+Disk is read first, then the embedded set; `template_path` returns `None` for
+an embedded template because there is no file to name. `exists`, `preload` and
+the cache account for both sources, and a missing template error names the disk
+root and the embedded set.
 
 ### Assets
 
@@ -2220,9 +2272,9 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-1,087 tests, plus 1,186 doc examples: 2,273 in the default gate. The tests include, among others:
+1,119 tests, plus 1,193 doc examples: 2,312 in the default gate. The tests include, among others:
 
-- **572 unit tests** across params, routing (including shallow nesting,
+- **605 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -2397,6 +2449,7 @@ than left for a user to discover from a compiler error.
 | `belongs_to :author` / `post.author` | `#[model(belongs_to = "author:Author:author_id")]`; `ar!(post.author).await?` |
 | `post.comments` with a preloaded batch | `db.has_many::<Comment>("post_id", id).await?` |
 | `post.author` (`has_one`) | `db.has_one::<Author>("post_id", id).await?` |
+| `Post.all.includes(:author)` (`has_one`) | `db.preload_has_one::<Author>("post_id", &ids).await?` |
 | `has_many :comments, dependent: :destroy` | `db.has_many_dependent::<Comment>("post_id", id).await?` |
 | `has_and_belongs_to_many :tags` | `db.has_and_belongs_to_many::<Tag>("posts_tags", "post_id", id, "tag_id").await?` |
 | `Post.all.includes(:comments)` | `db.preload::<Comment>("post_id", &ids).await?` |
@@ -2407,6 +2460,7 @@ than left for a user to discover from a compiler error.
 | `db/migrate/*.rb` | `Migration::new(version, name, run_fn)`; `Migration::reversible(up, down)` + `Migrator::rollback` |
 | `remove_column` / `rename_column` | `Schema::remove_column` / `Schema::rename_column` |
 | `change_column` / `add_index` | `Schema::change_column` / `Schema::add_index` (and `add_unique_index`) |
+| `remove_index :posts, [:title]` | `Schema::remove_index` (or `remove_named_index`) |
 | `views/posts/index.html.erb` | `views/posts/index.html.erb` (same) |
 | `render "form"` / layouts / `yield` | same |
 | `content_for :head` | `<% content_for :head do %> … <% end %>` |
@@ -2770,7 +2824,8 @@ Honest omissions, roughly in order of how much you would miss them:
   unique. There is no association proxy that chains
   (`post.comments.published`), and includes stop at two levels. Those are the
   call-site helpers: `has_many_where`, `preload`, `preload_belongs_to`,
-  `preload_through`, `preload_through_where` and `preload_nested`.
+  `preload_has_one`, `preload_through`, `preload_through_where` and
+  `preload_nested`.
 - **The form builder's remaining edges.** `fields_for` is a top-level helper
   because a block head has no receiver; `remote` writes a marker but no client
   script ships; `rich_text_area` is a marked textarea with no editor; and the
