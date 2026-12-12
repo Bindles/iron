@@ -13,8 +13,8 @@
 //!   generation it started on, so an in-flight request can finish after the
 //!   swap; the old library unloads only when its last request is done.
 //! * [`builder`] drives `cargo build` and finds the `cdylib` artifact.
-//! * [`staging`] names the unique copy of a generation and sweeps abandoned
-//!   copies on the next start.
+//! * [`staging`] names the unique hard link of a generation and sweeps
+//!   abandoned links on the next start.
 //! * [`watch`] is a deterministic content watcher for development hosts.
 //!
 //! # Boundary

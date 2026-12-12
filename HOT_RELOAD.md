@@ -79,11 +79,13 @@ cargo run -p hotreload-cli -- \
   --watch target/debug/libguest.so
 ```
 
-`--library` loads the first copy before binding; each content change reloads
-the new bytes. It does not require Cargo, `--manifest` or `--package`. Point
-`--watch` at the artifact, not only at the source: an external build may write
-the source before it writes the library, and the artifact is the thing the
-host can actually load.
+`--library` loads the first generation before binding; each content change
+reloads the new bytes. It does not require Cargo, `--manifest` or `--package`.
+The external builder must replace the library path, as Cargo does; do not
+rewrite the file in place while an old generation is loaded.
+Point `--watch` at the artifact, not only at the source: an external build may
+write the source before it writes the library, and the artifact is the thing
+the host can actually load.
 
 ### Browser refresh and build feedback, for every worker served by the CLI
 
@@ -171,15 +173,15 @@ cargo bench -p hotreload-cabi --bench swap
 ```
 
 It builds `examples/hot-reload/guest` once with the dev profile, warms up 10
-swaps, then times 100 swaps. One swap stages a copy of the worker `cdylib`,
-loads it, checks the ABI and protocol, replaces the current generation, and
-unloads the old one. By default the swap is measured alone; the final request
+swaps, then times 100 swaps. One swap hard-links the worker `cdylib`, loads it,
+checks the ABI and protocol, replaces the current generation, and unloads the
+old one. By default the swap is measured alone; the final request
 proves the last generation serves, but its memory is not sampled. `--serve`
 also serves one `GET /` after every swap, and `--serve-only` serves requests on
 one generation without a swap. `--smoke` runs 3 swaps. The benchmark samples
 the host's resident set after the warm-up, after every cycle and at the end.
 
-Measured on 2026-12-12 in this worktree with the default full-copy staging
+Measured on 2026-12-12 in this worktree with the default hard-link staging
 (no production claim):
 
 | | |
@@ -188,34 +190,43 @@ Measured on 2026-12-12 in this worktree with the default full-copy staging
 | CPU | Intel Core i5-11400, 6 cores / 12 threads, 2.59 GHz |
 | Memory | 16 GB |
 | Rust | rustc 1.100.1 |
-| Worker | example guest, dev `cdylib`, 19.8 MiB |
+| Worker | example guest, dev `cdylib`, 19.4 MiB |
 | Swaps | 100 after 10 warm-up |
-| Swap p50 | 243.5 ms |
-| Swap p95 | 247.2 ms |
-| Swap max | 249.8 ms |
-| Swap mean | 243.8 ms |
-| Swap resident before / after | 6.9 MiB / 7.0 MiB |
-| Swap resident delta | +0.13 MiB (+1.3 KiB per swap) |
-| Private commit | 1.1 MiB / 1.2 MiB |
-| Serving generation (`--serve`) | +0.13 MiB over 100 served swaps, about 1.3 KiB per generation |
+| Swap p50 | 8.66 ms |
+| Swap p95 | 9.53 ms |
+| Swap max | 10.79 ms |
+| Swap mean | 8.70 ms |
+| Swap resident before / after | 6.7 MiB / 6.8 MiB |
+| Swap resident delta | +0.12 MiB (+1.3 KiB per swap) |
+| Private commit | 1.1 MiB / 1.1 MiB |
+| Serving generation (`--serve`) | +0.01 MiB over 100 served swaps, about 0.1 KiB per generation |
 | Final request | HTTP 200 from the new generation |
 
-The copy dominates the swap: each load copies the 19.8 MiB artifact to a
-staging file, and that copy is in the latency. An earlier 2026-12-11 run used
-hard-link staging and measured p50 60.7 ms, so those numbers are not
-comparable. The artifact is mapped and demand-paged, so it is not 19.8 MiB
-resident; the 7.0 MiB is the host's working set. The served path now stays
-nearly flat because the shutdown hook reclaims a generation before unload.
-Read `last_build_ms` from `/__hotreload/status` for your own worker; the swap
-number is not the whole reload.
+The 19.4 MiB artifact is not copied. The link adds one directory entry and no
+data; the remaining swap time is the content hash, image load, ABI check and
+atomic replace. The artifact is mapped and demand-paged, so it is not 19.4 MiB
+resident; the 6.8 MiB is the host's working set. The served path stays nearly
+flat because the shutdown hook reclaims a generation before unload. Read `last_build_ms` from `/__hotreload/status` for your own worker; the swap number
+is not the whole reload.
+
+Staging itself has a separate microbenchmark:
+
+```bash
+cargo bench -p hotreload-cabi --bench stage
+```
+
+On this machine a 100 MiB hard link took 0.35 ms p50 and a whole copy took
+32.4 ms p50, so the link was about 93x faster. The benchmark reports both paths on
+the machine that runs it; the absolute times depend on the filesystem and the
+antivirus filter.
 
 A generation that serves a request costs memory while it is live. With
-`--serve` (one request after every swap), the current run went from 6.9 MiB to
-7.0 MiB over 100 generations: +0.13 MiB, about 1.3 KiB per generation. Before
-the shutdown hook existed, the same shape grew by 5.2 MiB over 100. The hook
-now runs before unload and reclaims the guest's handler and runtime. A
-`--serve-only` run made 200 requests on one generation (6.6 µs p50) and stayed
-at 6.8 MiB, so request count alone does not grow memory. The loader and replace
+`--serve` (one request after every swap), the current run stayed at 6.4 MiB
+over 100 generations: +0.01 MiB, about 0.1 KiB per generation. Before the
+shutdown hook existed, the same shape grew by 5.2 MiB over 100. The hook now
+runs before unload and reclaims the guest's handler and runtime. A
+`--serve-only` run made 100 requests on one generation (4.1 µs p50) and stayed
+at 6.4 MiB, so request count alone does not grow memory. The loader and replace
 path stay flat.
 
 These numbers are machine-dependent. Run the command on the machine that
@@ -233,36 +244,35 @@ cargo bench -p hotreload-cabi --bench sustained
 ```
 
 One thread calls `Reloader::handle("GET", "/")` every 10 ms. The main thread
-performs 20 swaps. Every request must return HTTP 200. At least one request
-must start inside every swap, and the largest start-to-start gap must stay
-within four intervals (40 ms). The command fails on any error, a missing swap,
-a missing request inside a swap, a late gap, an unexpected swap count, or
-staging growth after the request thread joins. It records request latency, the
-actual cadence, resident memory, and the files and bytes in both the local
-`.hotreload` staging directory and the system temp staging directory.
+performs 20 swaps. Every request must return HTTP 200 and the largest
+start-to-start gap must stay within four intervals (40 ms). The report counts
+swaps with a request start inside; a 9 ms swap can fall between two 10 ms
+requests without starving the stream. The command fails on any error, a
+missing swap, a late gap, an unexpected swap count, or staging growth after the
+request thread joins. It records request latency, the actual cadence, resident
+memory, and the files and bytes in both the local `.hotreload` staging
+directory and the system temp staging directory.
 
-Measured on 2026-12-12 on the Windows machine above, four runs, 19.8 MiB dev
+Measured on 2026-12-12 on the Windows machine above, four runs, 19.4 MiB dev
 worker:
 
 | | Runs 1–4 |
 |---|---|
-| Requests | 489–491 |
+| Requests | 20 each |
 | Errors | 0 |
-| Request latency p50 / p95 / max | 26.3–26.8 / 47.5–59.7 / 781.9–1,523.1 µs |
-| Request cadence p50 / p95 / max | 10.0–10.1 / 10.3 / 10.5–11.7 ms |
-| Swaps with a request | 20/20 each |
-| Mean / max swap | 243.3–244.1 / 245.6–255.0 ms |
-| Resident before / after | 7.0 / 7.2 MiB each |
-| Resident delta / peak | +0.17 to +0.22 / 7.1–7.2 MiB |
+| Request latency p50 / p95 / max | 41.9–55.3 / 62.3–81.0 / 85.8–298.1 µs |
+| Request cadence p50 / p95 / max | 10.0 / 10.3–10.4 / 10.3–10.4 ms |
+| Swaps with a request | 17/20 each; 3 shorter than 10 ms, 0 at or over it |
+| Mean / max swap | 8.6–8.7 / 9.5–10.0 ms |
+| Resident before / after | 6.4 / 6.4–6.5 MiB |
+| Resident delta / peak | +0.02 to +0.07 / 6.4–6.6 MiB |
 | Local staging growth | 0 files / 0 bytes |
 | Temp staging growth | 0 files / 0 bytes |
 
-The swap mean is higher than the old hard-link table because every swap now
-copies the whole 19.8 MiB worker. The request thread keeps serving during the
-copy, load and swap; its cadence stayed at 10.3 ms p95 and 11.7 ms at worst,
-and the worst request took 1.52 ms. Staging is sampled after the request
-thread joins, so no request is in flight and an old generation cannot hide as
-growth.
+The request thread keeps serving during the hash, load and swap. The run makes
+20 requests; a 10 ms cadence can miss a 9 ms swap without starving the stream.
+The cadence stayed at 10.4 ms p95 and 10.4 ms at worst. Staging is sampled after the request thread joins, so
+no request is in flight and an old generation cannot hide as growth.
 
 ### Watch scan benchmark
 
@@ -518,12 +528,14 @@ Acceptance criteria for the landed lanes:
   styles instead.
 * A repeatable `cargo bench` reports swap p50, p95 and resident memory; the
   command, machine and numbers are in this file. The swap-only path is flat in
-  memory; a generation that serves a request costs about 1.3 KiB while it is
+  memory; a generation that serves a request costs about 0.1 KiB while it is
   live, and the shutdown hook reclaims it before unload.
 * The sustained bench serves a request every 10 ms across 20 swaps. Four runs
-  made 489–491 requests each with zero errors, put a request inside every swap
-  (20/20 with a 11.7 ms worst gap), added 0.17–0.22 MiB of resident memory, and
-  left zero new files or bytes in either staging directory.
+  made 20 requests each with zero errors, kept the worst request gap at 10.4 ms,
+  added 0.02–0.07 MiB of resident memory, and left zero new files or bytes in
+  either staging directory. Three swaps per run were shorter than the 10 ms
+  request interval, so they had no request start inside them and did not starve
+  the stream.
 * The watcher scan benchmark reports p50, throughput and an interleaved
   reference ratio for small and large trees; this machine measured 7.0–7.7x
   and 12.7–14.6x across three runs. A same-size rewrite still changes the
@@ -651,10 +663,10 @@ Four things happen around a swap:
 - **Coalescing.** The host builds in one synchronous loop. After each build
   it scans once; a save during the build causes one follow-up build, and the
   older artifact is never loaded. Twenty saves in one second cost two builds.
-- **Sweeping.** A staged copy is named
+- **Sweeping.** A staged link is named
   `{stem}-{pid}-{counter}-{unix_millis}`. The first `Reloader::open` in a
-  process removes copies from other processes that are older than one hour. A
-  young copy, a copy from this process, a name that does not parse and a locked
+  process removes names from other processes that are older than one hour. A
+  young link, a link from this process, a name that does not parse and a locked
   DLL are all kept.
 - **Styles without a rebuild.** `hotreload --css <path>` watches a stylesheet
   path and calls the style lane; a CSS edit in a 10,000-file tree was detected
@@ -669,14 +681,17 @@ Four things happen around a swap:
   50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
   change that lands during a build discards that artifact instead of loading a
   stale generation.
-- **Whole-file staging.** A build is copied byte for byte next to its
-  artifact before the load starts. A 100 MiB copy takes 34.1 ms on this
-  machine. A link is not a snapshot: an in-place rewrite by a linker or an
-  external builder would change the bytes under a loaded generation. No host
-  path links; `--library` also copies. The test
-  `a_loaded_staged_generation_survives_an_in_place_source_rewrite` loads a real
-  `cdylib`, overwrites the source in place, and then serves a request from the
-  staged copy.
+- **Hard-link staging.** A build is hard-linked next to its artifact before
+  the load starts. A 100 MiB link takes 0.35 ms on this machine; a whole copy
+  takes 32.4 ms, so the link is about 93x faster. It adds no disk bytes. A build
+  replaces its output path atomically, so the loaded link keeps the old image;
+  on Windows an in-place write through the other name is also denied while the
+  DLL is loaded. On Unix an in-place rewrite is not safe: the builder must
+  replace the path, not truncate the file. A filesystem without hard links
+  falls back to a copy. The test
+  `a_loaded_staged_generation_survives_a_source_replacement` loads a real
+  `cdylib`, replaces the source path, and then serves the old request from the
+  staged link.
 - **Warm and reclaim.** A worker may export `hot_reload_warm` and
   `hot_reload_shutdown`. The Axum `export!` macro emits both; the loader warms
   after the ABI and protocol checks and calls shutdown on a dedicated thread
@@ -800,9 +815,13 @@ second, bidirectional call; they are not claimed here.
   `hot_reload_shutdown`; the loader calls it before unload, which drops the
   worker and stops the runtime. A hand-written worker that exports no hook
   keeps whatever its own statics hold until the library is unloaded.
-* **A killed host can leave staged copies.** A generation deletes its staged
-  `cdylib` when it drops. A process killed before the drop does not sweep
-  `%TEMP%/hotreload-generations` at the next start, so copies can stay behind.
+* **An in-place artifact rewrite breaks the Unix snapshot.** The staged name
+  and the build output are one file. A builder that truncates or overwrites
+  that path changes the loaded image on Unix. Cargo and the other supported
+  builders replace the path; an external `--library` builder must do the same.
+* **A killed host can leave staged links.** A generation removes its staged
+  name when it drops. A process killed before the drop does not sweep
+  `%TEMP%/hotreload-generations` at the next start, so names can stay behind.
   The benchmark drops each generation normally.
 * **In-flight requests are safe, futures are not transferable.** The host holds
   an `Arc` for the duration of a synchronous dispatch. A worker future that

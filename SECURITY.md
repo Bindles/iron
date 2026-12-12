@@ -16,7 +16,7 @@ Covered:
 - the dynamic library boundary: `hot_reload_abi`, `hot_reload_protocol`,
   `hot_reload_dispatch`, `hot_reload_free`;
 - the JSON request and response envelope, including its 32 MiB body cap;
-- the loader, the staged copy, and generation lifetime;
+- the loader, the staged link, and generation lifetime;
 - the development endpoints under `/__hotreload/` and the refresh client;
 - the build step the host runs (`CargoBuilder`).
 
@@ -29,7 +29,7 @@ tool. It has no login and no TLS.
 | Asset | Why it matters |
 |---|---|
 | The host process and its memory | It holds the application, session cookies, database handles and, during a build, the developer's environment. |
-| The worker artifact and its staged copy | A replaced file is code execution in the host. |
+| The worker artifact and its staged link | A replaced file is code execution in the host; the link refers to the same bytes. |
 | The developer machine | `cargo build` runs build scripts and proc macros with the developer's privileges. |
 | Build diagnostics | They contain source paths and fragments of private code. |
 | The served page | An injected script would run in the developer's browser with the page's origin. |
@@ -100,25 +100,27 @@ unexpected registry and a licence the project has not accepted.
 
 ### R3 · A local user who can write the staging directory
 
-A generation is copied to
-`<temp>/hotreload-generations/<stem>-<pid>-<counter>-<millis>.<ext>` and then
-loaded. The copy exists because Windows cannot replace a loaded DLL. If another
-local user can write that directory, they can replace the staged bytes between
-the copy and the load, or pre-create the next name. On a single-user desktop
-this is the same trust as the developer's own account. On a shared machine it
-is a real time-of-check/time-of-use window.
+A generation is hard-linked next to the artifact in
+`.hotreload/<stem>-<pid>-<counter>-<millis>.<ext>` and then loaded. When the
+artifact directory is not writable, the link goes under
+`<temp>/hotreload-generations/`. The link exists because Windows cannot replace
+a loaded DLL. If another local user can write that directory, they can replace
+the staged name between the link and the load, or pre-create the next name. On
+a single-user desktop this is the same trust as the developer's own account.
+On a shared machine it is a real time-of-check/time-of-use window.
 
 Controls today: the name contains the process id, a monotonic counter and the
-creation time, the copy is created by the host's own account, and a copy is
-deleted when its generation drops. A startup sweep removes copies left by a
+creation time, the link is created by the host's own account, and a name is
+removed when its generation drops. A startup sweep removes links left by a
 killed host. It removes a file only when the name is well formed, the pid is
-not the current process, and the timestamp is older than one hour. A copy
+not the current process, and the timestamp is older than one hour. A name
 belonging to another live host is removed on Unix (the library is already
 mapped, so the mapping survives) and kept on Windows (the loaded DLL is locked
 and the delete fails). The sweep is a cleanup, not a security boundary.
 
 Guidance: do not run the development host on a multi-user machine with a shared
-`TMPDIR`, or point `TMPDIR` at a directory only you can write.
+artifact directory or `TMPDIR`, and keep both directories writable only by your
+account.
 
 ### R4 · The application's own mistake
 

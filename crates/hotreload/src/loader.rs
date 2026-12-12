@@ -1,7 +1,7 @@
 //! Loading and calling a worker generation.
 //!
 //! A [`Generation`] owns one loaded library. Hosts should normally use
-//! [`Reloader`](crate::Reloader), which stages a copy of each build and swaps
+//! [`Reloader`](crate::Reloader), which stages a link to each build and swaps
 //! generations atomically; this module exposes the raw loader for hosts with
 //! their own loading policy.
 
@@ -196,7 +196,7 @@ impl Generation {
     /// Load a library in place.
     ///
     /// On Windows a loaded DLL cannot be replaced; prefer [`Reloader`], which
-    /// loads a staged copy. This constructor is for hosts that already build
+    /// loads a staged link. This constructor is for hosts that already build
     /// to a unique path.
     ///
     /// # Safety
@@ -208,11 +208,11 @@ impl Generation {
         unsafe { Generation::open(path.as_ref(), None) }
     }
 
-    /// Load a unique copy of `path`, leaving the build artifact unlocked.
+    /// Load a unique hard link to `path`, leaving the build artifact unlocked.
     ///
     /// This is what [`Reloader`] uses so a running Windows host does not pin
     /// the file cargo is about to replace.
-    /// Adopt a copy that [`staging::stage`](crate::staging::stage) already
+    /// Adopt a link that [`staging::stage`](crate::staging::stage) already
     /// made. The caller hashes these exact bytes before loading, so the
     /// signature describes the image that is mapped, not the source file.
     pub(crate) fn adopt_staged(staged: &Path) -> Result<Generation, LoadError> {

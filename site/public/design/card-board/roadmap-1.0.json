@@ -210,7 +210,7 @@
       "desc": "The loader and benchmark run in a CI matrix, with published p50, p95 and memory.",
       "done": "A clean CI run links the artifacts.",
       "dep": "H5",
-      "evidence": "Local Windows full run: 100 swaps after 10 warm-up, p50 243.5 ms, p95 247.2 ms, RSS +0.13 MiB; auth p50 sign-in 18.6 ms, current_user 1.1 us, token auth 1.6 us. The workflow now runs the full swap count, not --smoke. No Linux or macOS runner is available on this machine, so the CI matrix is still unproven."
+      "evidence": "Local Windows full run: 100 swaps after 10 warm-up with hard-link staging, p50 8.66 ms, p95 9.53 ms, RSS +0.12 MiB; auth p50 sign-in 18.6 ms, current_user 1.1 us, token auth 1.6 us. The workflow now runs the full swap count, not --smoke. No Linux or macOS runner is available on this machine, so the CI matrix is still unproven."
     },
     {
       "id": "H10",
@@ -239,10 +239,10 @@
       "stream": "hot",
       "status": "shipped",
       "effort": "S",
-      "title": "Stale staged-copy sweep",
-      "desc": "Clean leftover generation copies on start after a killed host. The name carries pid and timestamp; the sweep keeps young, own-process and locked copies.",
+      "title": "Stale staged-link sweep",
+      "desc": "Clean leftover generation links on start after a killed host. The name carries pid and timestamp; the sweep keeps young, own-process and locked links.",
       "done": "A simulated crash leaves no stale copy after the next start.",
-      "evidence": "sweep_stale removes an old foreign copy and keeps fresh, current-pid and malformed names; Reloader::open sweeps once per process with a one-hour threshold. A 100 MiB build is copied next to its artifact in 34.1 ms before loading, so an in-place rebuild cannot change a loaded generation."
+      "evidence": "sweep_stale removes an old foreign link and keeps fresh, current-pid and malformed names; Reloader::open sweeps once per process with a one-hour threshold. A 100 MiB build is hard-linked next to its artifact in 0.35 ms instead of a 32.4 ms copy, and a build replaces its output path, so the loaded generation keeps the old image."
     },
     {
       "id": "H13",

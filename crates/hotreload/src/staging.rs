@@ -1,12 +1,14 @@
-//! Staged copies of a generation, and the cleanup of stale ones.
+//! Staged links of a generation, and the cleanup of stale ones.
 //!
-//! A host copies a `cdylib` to a unique path before loading it, because
-//! Windows will not replace a loaded DLL. The default path copies every byte.
-//! A link is not a snapshot: if a linker or an external builder rewrites the
-//! source in place, a hard link would change the bytes under a loaded
-//! generation. A copy costs more time once, and makes the loaded image
-//! immutable. A killed host leaves that copy behind. This module owns the
-//! naming rule, the copy, and the startup sweep.
+//! A host hard-links a `cdylib` to a unique path before loading it, because
+//! Windows will not replace a loaded DLL. A hard link costs no data copy and
+//! no extra disk: both names point at the same bytes. The build replaces its
+//! output path atomically, so the loaded link keeps the old image. On Windows
+//! the loaded image also blocks an in-place write through the other name. On
+//! Unix an in-place write is not safe: the build must replace the directory
+//! entry. A filesystem without hard links gets a copy as the last resort. A killed host
+//! can leave a staged name behind. This module owns the naming rule, the link,
+//! and the startup sweep.
 //!
 //! # Where it goes
 //!
@@ -16,18 +18,18 @@
 //!
 //! # The name
 //!
-//! A staged copy is named `{stem}-{pid}-{counter}-{unix_millis}{.ext}`. The pid
+//! A staged link is named `{stem}-{pid}-{counter}-{unix_millis}{.ext}`. The pid
 //! and the timestamp are in the name on purpose: a later host can decide what
 //! is stale without a lock file, a database, or a process liveness check.
 //!
 //! # What the sweep can and cannot know
 //!
-//! The sweep removes a copy only when its name is well formed, its pid is not
-//! this process, and its timestamp is older than the caller's threshold. It
-//! never removes a copy that this process staged, because that copy may be the
-//! generation this process is serving right now.
+//! The sweep removes a staged file only when its name is well formed, its pid
+//! is not this process, and its timestamp is older than the caller's threshold.
+//! It never removes a name that this process staged, because that name may be
+//! the generation this process is serving right now.
 //!
-//! A copy that belongs to another *live* host is a different case. On Unix,
+//! A name that belongs to another *live* host is a different case. On Unix,
 //! removing the name is always safe: the library is already mapped, so the
 //! running host keeps its mapping until it drops it. On Windows the loaded DLL
 //! is locked, so the delete fails and the file is counted as kept. The default
@@ -44,16 +46,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// The directory under the system temp folder that holds staged copies.
+/// The directory under the system temp folder that holds staged links.
 pub const DIRECTORY_NAME: &str = "hotreload-generations";
 
-/// The hidden directory next to an artifact that holds its staged copies.
+/// The hidden directory next to an artifact that holds its staged links.
 pub const STAGING_DIR: &str = ".hotreload";
 
 /// Read and hash in cache-sized blocks, the same boundary as the watcher.
 const HASH_CHUNK: usize = 128 * 1024;
 
-/// How old an abandoned copy must be before a startup sweep removes it.
+/// How old an abandoned staged file must be before a startup sweep removes it.
 pub const DEFAULT_SWEEP_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// What a sweep did.
@@ -85,31 +87,60 @@ pub fn staging_directory(source: &Path) -> PathBuf {
         .join(STAGING_DIR)
 }
 
-/// Stage a full copy of `source` for the host to load.
+/// Stage `source` for the host to load.
 ///
-/// This is the only staging path. The copy is complete before the load starts,
-/// so a later write to the source path cannot change the loaded image.
+/// The normal path is a hard link next to the artifact. It costs one directory
+/// entry, not a byte copy, and the build can replace its output path without
+/// touching the loaded image. A filesystem that does not support links, or a
+/// temp directory on another volume, gets a byte copy so staging still works.
 pub fn stage(source: &Path) -> std::io::Result<PathBuf> {
     match stage_in(&staging_directory(source), source) {
-        Ok(staged) => Ok(staged),
+        Ok((staged, _)) => Ok(staged),
         Err(_local_error) => {
-            // The artifact directory is not writable. The system temp copy is
-            // the fallback; every byte is still copied there.
+            // The artifact directory is not writable. The system temp directory
+            // is the fallback; a cross-volume link falls back to a copy.
             let fallback = directory();
             fs::create_dir_all(&fallback)?;
-            stage_in(&fallback, source)
+            stage_in(&fallback, source).map(|(staged, _)| staged)
         }
     }
 }
 
-fn stage_in(directory: &Path, source: &Path) -> std::io::Result<PathBuf> {
+/// How a staged name got its bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StagedBy {
+    /// A hard link: no data was copied.
+    Link,
+    /// A copy, used only when the filesystem cannot link.
+    Copy,
+}
+
+fn stage_in(directory: &Path, source: &Path) -> std::io::Result<(PathBuf, StagedBy)> {
     fs::create_dir_all(directory)?;
     let staged = directory.join(staged_name(source, next_counter(), now_millis()));
-    if let Err(error) = fs::copy(source, &staged) {
-        let _ = fs::remove_file(&staged);
-        return Err(error);
+    match fs::hard_link(source, &staged) {
+        Ok(()) => Ok((staged, StagedBy::Link)),
+        Err(error) if link_fallback(&error) => {
+            // FAT, exFAT or a cross-volume temp path. The fallback is still
+            // complete before the load starts.
+            if let Err(error) = fs::copy(source, &staged) {
+                let _ = fs::remove_file(&staged);
+                return Err(error);
+            }
+            Ok((staged, StagedBy::Copy))
+        }
+        // A permission or name error is not a reason to copy. The caller can
+        // try the temp directory, and that failure stays visible.
+        Err(error) => Err(error),
     }
-    Ok(staged)
+}
+
+/// Whether a failed hard link means this filesystem cannot link the source.
+fn link_fallback(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::Unsupported | ErrorKind::CrossesDevices
+    )
 }
 
 fn next_counter() -> u64 {
@@ -141,7 +172,7 @@ pub fn artifact_signature(path: &Path) -> std::io::Result<(u64, u64)> {
     Ok((hash.finish(), len))
 }
 
-/// Remove abandoned staged copies older than `older_than`.
+/// Remove abandoned staged links older than `older_than`.
 ///
 /// A missing directory is not an error: a host that has never staged anything
 /// has nothing to sweep. A file that cannot be removed (for example, a loaded
@@ -150,7 +181,7 @@ pub fn sweep_stale(older_than: Duration) -> std::io::Result<SweepReport> {
     sweep_stale_in(&directory(), older_than)
 }
 
-/// Remove abandoned staged copies in `root` older than `older_than`.
+/// Remove abandoned staged links in `root` older than `older_than`.
 pub fn sweep_stale_in(root: &Path, older_than: Duration) -> std::io::Result<SweepReport> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
@@ -169,7 +200,7 @@ pub fn sweep_stale_in(root: &Path, older_than: Duration) -> std::io::Result<Swee
             report.kept += 1;
             continue;
         };
-        // Directories and links are not staged copies; leave them alone and
+        // Directories and links are not staged files; leave them alone and
         // do not count them as either outcome.
         if !file_type.is_file() {
             continue;
@@ -208,7 +239,7 @@ pub(crate) fn sweep_once() -> Option<std::io::Result<SweepReport>> {
 
 /// Sweep the staging directory next to an artifact, ignoring a failure.
 ///
-/// A host that stages next to the artifact leaves old copies there after a
+/// A host that stages next to the artifact leaves old links there after a
 /// crash. This is the same age and pid rule as [`sweep_stale`], applied to the
 /// local directory.
 pub fn sweep_next_to(source: &Path, older_than: Duration) -> std::io::Result<SweepReport> {
@@ -251,7 +282,7 @@ struct StagedName {
 /// Parse `{stem}-{pid}-{counter}-{unix_millis}{.ext}` from the right.
 ///
 /// The stem may itself contain hyphens, so only the last three fields are
-/// positional. A name that does not fit the pattern is not a staged copy.
+/// positional. A name that does not fit the pattern is not a staged file.
 fn parse_staged_name(name: &str) -> Option<StagedName> {
     let mut fields = name.rsplit('-');
     let time_and_extension = fields.next()?;
@@ -315,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_staged_copy_is_removed_and_a_fresh_one_is_kept() {
+    fn a_stale_staged_file_is_removed_and_a_fresh_one_is_kept() {
         let mut planted = Planted::new();
         let other = std::process::id().wrapping_add(1);
         let stale = planted.write(format!(
@@ -334,14 +365,34 @@ mod tests {
 
         assert!(
             !stale.exists(),
-            "an old copy from another process is removed"
+            "an old link from another process is removed"
         );
-        assert!(fresh.exists(), "a young copy is kept");
-        assert!(ours.exists(), "a copy from this process is never removed");
+        assert!(fresh.exists(), "a young link is kept");
+        assert!(ours.exists(), "a link from this process is never removed");
         assert!(malformed.exists(), "an unrecognised name is kept");
         assert!(report.removed >= 1);
         assert!(report.bytes >= 10);
         planted.cleanup();
+    }
+
+    #[test]
+    fn the_public_stage_path_shares_bytes_with_the_artifact() {
+        let root = unique_dir("public-link");
+        let artifact = root.join("libworker.dll");
+        fs::write(&artifact, b"generation bytes").unwrap();
+        let (probe, kind) = stage_in(&staging_directory(&artifact), &artifact).expect("stage kind");
+        let _ = fs::remove_file(probe);
+        if kind == StagedBy::Copy {
+            eprintln!("skipping link assertion: this filesystem has no hard links");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+
+        let staged = stage(&artifact).expect("stage");
+        fs::write(&staged, b"written through the link").unwrap();
+        assert_eq!(fs::read(&artifact).unwrap(), b"written through the link");
+        let _ = fs::remove_file(&staged);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -392,18 +443,26 @@ mod tests {
     }
 
     #[test]
-    fn the_default_stage_copies_every_byte_before_loading() {
-        let root = unique_dir("full-copy");
+    fn the_default_stage_is_a_hard_link() {
+        let root = unique_dir("hard-link");
         let artifact = root.join("libworker.dll");
         fs::write(&artifact, b"generation bytes").unwrap();
 
-        let staged = stage(&artifact).expect("stage");
-
-        // A link would change with this in-place write. A full copy must keep
-        // the bytes it staged, even when the source is truncated and rewritten.
-        fs::write(&artifact, b"new bytes").unwrap();
+        let (staged, kind) = stage_in(&staging_directory(&artifact), &artifact).expect("stage");
+        assert_eq!(
+            kind,
+            StagedBy::Link,
+            "the default stage must not copy bytes"
+        );
         assert_eq!(fs::read(&staged).unwrap(), b"generation bytes");
-        assert_eq!(fs::metadata(&staged).unwrap().len(), 16);
+
+        // Replacing the build output path is the normal build action. The
+        // staged name keeps the old bytes because it is a separate entry.
+        let replacement = root.join("replacement.dll");
+        fs::write(&replacement, b"new bytes").unwrap();
+        fs::rename(&replacement, &artifact).unwrap();
+        assert_eq!(fs::read(&staged).unwrap(), b"generation bytes");
+        assert_eq!(fs::read(&artifact).unwrap(), b"new bytes");
         let _ = fs::remove_file(&staged);
         let _ = fs::remove_dir_all(&root);
     }

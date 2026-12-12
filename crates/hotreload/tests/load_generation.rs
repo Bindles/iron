@@ -100,14 +100,16 @@ pub unsafe extern "C" fn hot_reload_free(buffer: Buffer) {{
 }
 
 #[test]
-fn a_loaded_staged_generation_survives_an_in_place_source_rewrite() {
-    let temp = Temp::new("staged-copy");
+fn a_loaded_staged_generation_survives_a_source_replacement() {
+    let temp = Temp::new("staged-link");
     let library = compile_guest(&temp, hotreload::ABI_FINGERPRINT);
     let generation = Generation::load_staged(&library).expect("staged fixture loads");
 
-    // The host staged a complete copy before the load. An in-place rewrite of
-    // the source path must not change the bytes the generation reads.
-    std::fs::write(&library, b"replaced in place").expect("source rewrite");
+    // The build replaces its output path. The staged hard link must keep the
+    // old image, so the loaded generation still serves the old body.
+    let replacement = Temp::new("replacement");
+    let next = compile_guest_with_body(&replacement, hotreload::ABI_FINGERPRINT, "bmV3");
+    std::fs::rename(&next, &library).expect("source replacement");
     let response = generation
         .handle(Request::new("GET", "/"))
         .expect("the staged generation still serves");

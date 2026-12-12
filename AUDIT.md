@@ -318,9 +318,9 @@ the test suite when a C compiler is present.
 The review found the important failure mode before it shipped: a host would
 have freed a worker allocation with the host allocator. `Buffer` now carries a
 pointer, length and capacity, and the worker exports `hot_reload_free`; the
-host copies the JSON and calls that function. The loader also stages a copy of
-each artifact before loading it, so rebuilding does not fail on Windows while
-the previous generation is still mapped.
+host copies the JSON and calls that function. The loader also hard-links each
+artifact to a unique name before loading it, so rebuilding does not fail on
+Windows while the previous generation is still mapped.
 
 The evidence is real rather than synthetic. A test compiles a bare `rustc`
 `cdylib` with the four symbols, loads it through `libloading`, calls it and

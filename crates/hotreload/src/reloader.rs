@@ -89,9 +89,9 @@ impl std::fmt::Debug for Reloader {
 impl Reloader {
     /// Load the first generation from `path`.
     ///
-    /// The artifact is copied to a unique staging path before loading, so the
-    /// original stays replaceable even on Windows. The first open in a process
-    /// also sweeps abandoned staged copies from an earlier host that was
+    /// The artifact is hard-linked to a unique staging path before loading, so
+    /// the original stays replaceable even on Windows. The first open in a process
+    /// also sweeps abandoned staged links from an earlier host that was
     /// killed; a failed sweep is ignored because it must never stop a host
     /// from serving.
     pub fn open(path: impl Into<PathBuf>) -> Result<Reloader, LoadError> {
@@ -100,15 +100,16 @@ impl Reloader {
 
     fn open_inner(path: PathBuf) -> Result<Reloader, LoadError> {
         if let Some(Err(error)) = crate::staging::sweep_once() {
-            eprintln!("hotreload: could not sweep stale staged copies: {error}");
+            eprintln!("hotreload: could not sweep stale staged links: {error}");
         }
-        // Hash the copy that is actually mapped, not the source file: a write
-        // between the hash and the load must not become a false `Unchanged`.
+        // Hash the bytes that are actually mapped, not the source path: a
+        // replacement between the hash and the load must not become a false
+        // `Unchanged`.
         let staged = crate::staging::stage(&path).map_err(LoadError::Stage)?;
         let signature = crate::staging::artifact_signature(&staged).ok();
         let generation = Arc::new(Generation::adopt_staged(&staged)?);
         if let Err(error) = crate::staging::sweep_next_to(&path, DEFAULT_SWEEP_AGE) {
-            eprintln!("hotreload: could not sweep local staged copies: {error}");
+            eprintln!("hotreload: could not sweep local staged links: {error}");
         }
         Ok(Reloader {
             state: Mutex::new(State {
@@ -166,7 +167,7 @@ impl Reloader {
     ///
     /// The signature comes from the staged bytes, so the bytes that were
     /// hashed are the bytes that would be mapped. An unchanged artifact costs
-    /// one staged copy and one file read, not a new generation.
+    /// one staged link and one file read, not a new generation.
     pub fn reload_from_outcome(&self, path: impl AsRef<Path>) -> Result<Reloaded, LoadError> {
         let path = path.as_ref().to_path_buf();
         // Stage first, then hash the exact bytes that would be mapped. Hashing

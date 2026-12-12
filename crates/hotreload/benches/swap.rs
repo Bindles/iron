@@ -7,7 +7,7 @@
 //! ```
 //!
 //! The benchmark builds `examples/hot-reload/guest` once, warms up the loader,
-//! then times `Reloader::reload_from`. One swap stages a copy of the `cdylib`,
+//! then times `Reloader::reload_from`. One swap hard-links the `cdylib`,
 //! loads it, checks the ABI and protocol, replaces the current
 //! `Arc<Generation>`, and unloads the old generation. Cargo time is excluded:
 //! the CLI reports that separately as `last_build_ms`.
@@ -60,7 +60,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         std::env::consts::ARCH
     );
     println!("worker: examples/hot-reload/guest ({PACKAGE}, dev profile)");
-    println!("path: stage copy + load + ABI check + atomic swap; Cargo excluded");
+    println!("path: hard-link stage + load + ABI check + atomic swap; Cargo excluded");
 
     let manifest =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hot-reload/guest/Cargo.toml");
@@ -72,7 +72,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     let artifact_bytes = std::fs::metadata(&dylib)?.len();
     println!(
-        "worker artifact: {:.1} MiB (the staging copy is in the swap latency)",
+        "worker artifact: {:.1} MiB (the hard link is in the swap latency)",
         artifact_bytes as f64 / MIB
     );
 

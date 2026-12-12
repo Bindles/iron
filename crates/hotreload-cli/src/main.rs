@@ -101,9 +101,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         );
         (builder.build()?, Some(builder))
     };
-    // Every mode copies the whole artifact before loading. `--library` points
-    // at an external builder's file, which may be rewritten in place; a link
-    // would change the bytes under a loaded generation.
+    // Every mode hard-links the artifact before loading. `--library` expects
+    // an external builder to replace its output path; an in-place rewrite is
+    // not safe on Unix. Windows denies that write while the image is loaded.
     let reloader = Arc::new(Reloader::open(dylib)?);
     println!("Loaded generation ABI {:#018x}", reloader.current().abi());
 
