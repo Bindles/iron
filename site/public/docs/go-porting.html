@@ -149,6 +149,7 @@
               <li><a href="#what-was-kept">What was kept</a></li>
               <li><a href="#what-changed-on-purpose">What changed on purpose</a></li>
               <li><a href="#the-test-port">The test port</a></li>
+              <li><a href="#performance">Performance</a></li>
               <li><a href="#what-the-port-does-not-do">What the port does not do</a></li>
               <li><a href="#how-to-extend-it">How to extend it</a></li>
             </ol>
@@ -358,8 +359,8 @@ upgrades the store&#39;s <code>Secure</code> flag.</li>
 <code>fmt.Sscanf</code>, so <code>12junk</code> is not a user id.</li>
 </ul>
 <h2 id="the-test-port">The test port</h2>
-<p>The Rust suite has 36 tests across the service, HTTP layer, OAuth and the
-migration. The Go suite has 38, organised around the same risks:</p>
+<p>The Rust auth suite has 45 tests across the service, HTTP layer, OAuth and the
+migration. The Go v0.1 suite has 38, organised around the same core risks:</p>
 <ul>
 <li>HTTP flows with <code>httptest</code> and a real cookie jar: register, sign in, session,
 logout, CSRF rejection.</li>
@@ -379,6 +380,20 @@ share one session.</li>
 <p>The tests use a fake Google exchanger and <code>MemoryMailer</code>; nothing in the unit
 suite needs a network or a database. The package&#39;s <code>go test -race ./...</code> run is
 part of the release check.</p>
+<h2 id="performance">Performance</h2>
+<p>The hot read path is benchmarked in <code>auth/bench_test.go</code>:</p>
+<pre><code class="language-bash">cd go
+go test ./auth -run &#39;^$&#39; -bench . -benchmem
+</code></pre>
+<p>On the reference Windows host, <code>BenchmarkCurrentUser</code> is 571–589 ns/op with two
+allocations; the parallel variant is 438–461 ns/op. <code>MemoryStore</code> uses a
+<code>sync.RWMutex</code> so session checks share the read lock. The session id and
+session version are formatted with <code>strconv.FormatInt</code>, not <code>fmt.Sprintf</code>.
+Sign-in is dominated by Argon2id (43.7 ms/op) and is not optimized by weakening
+the hash.</p>
+<p>This is the v0.1 copy. Its benchmark covers the core session path only; API
+tokens, TOTP and account editing are in the canonical <code>ironauth</code> v0.2.2 module,
+not here.</p>
 <h2 id="what-the-port-does-not-do">What the port does not do</h2>
 <p>It does not port the ORM, migrations, templates, the Rust <code>Auth</code> middleware for
 iron controllers, or the <code>oauth</code> Cargo feature boundary. It does not add

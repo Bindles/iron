@@ -152,6 +152,7 @@
               <li><a href="#day-5--december-10-2026">Day 5 — December 10, 2026</a></li>
               <li><a href="#day-6--december-10-2026">Day 6 — December 10, 2026</a></li>
               <li><a href="#day-7--december-10-2026">Day 7 — December 10, 2026</a></li>
+              <li><a href="#day-8--december-11-2026">Day 8 — December 11, 2026</a></li>
             </ol>
           </details>
       </aside>
@@ -639,6 +640,65 @@ debug and test profiles are unchanged.</li>
 <ul>
 <li>Add the SQLx store and the remaining framework adapters in Phase 2.</li>
 <li>Rotate remember tokens on resume.</li>
+</ul>
+<hr>
+<h2 id="day-8--december-11-2026">Day 8 — December 11, 2026</h2>
+<p><strong>Status:</strong> Week 1. Devise hot paths measured and optimized, matching the
+hot-reload work.</p>
+<p><strong>Changed</strong></p>
+<ul>
+<li>API-token auth targets one <code>last_used_at</code> write per minute per token, not
+one per successful request. Concurrent first requests can race on that
+write. The digest, expiry, revocation and account state are still checked
+each time. The response keeps the real TOTP status and recovery-code count.</li>
+<li>The recovery-code count is queried only when TOTP is enabled.</li>
+<li>Added a test that API-token auth returns the real TOTP status and recovery-code
+count.</li>
+<li>Added <code>crates/iron-auth-core/benches/auth.rs</code> and the <code>auth</code> bench target.
+Removed the ignored <code>tests/bench_evidence.rs</code>; the benchmark is now the
+evidence.</li>
+<li>Go <code>MemoryStore</code> reads use <code>sync.RWMutex</code>; session ids and versions use
+<code>strconv.FormatInt</code>. Added sequential and parallel <code>CurrentUser</code> benchmarks.</li>
+<li><code>AUTH.md</code>, <code>AUTH_PORTS.md</code>, <code>README.md</code>, the Go manuals and the site now use
+the measured numbers and name the in-repo Go v0.1 scope.</li>
+</ul>
+<p><strong>Checks</strong></p>
+<ul>
+<li><code>cargo test -p iron-auth-core</code> — pass, including the TOTP projection test.</li>
+<li><code>cargo bench -p iron-auth-core --bench auth</code> — three runs: sign-in 35–41 ms
+p50; <code>current_user</code> 1.7–2.3 µs; API-token auth 2.1–3.4 µs.</li>
+<li><code>go test ./...</code> and <code>go test -race ./...</code> — pass.</li>
+<li><code>go vet ./...</code> — pass.</li>
+<li><code>go test ./auth -run &#39;^$&#39; -bench . -benchmem</code> — <code>CurrentUser</code> 571–589 ns/op,
+2 allocs; parallel 438–461 ns/op; sign-in 43.7 ms/op, 66 allocs.</li>
+<li><code>cargo fmt --all -- --check</code> — clean.</li>
+<li><code>cargo clippy --workspace --all-targets -- -D warnings</code> — clean.</li>
+<li><code>cargo test --workspace</code> — 2,332 passed (1,146 tests and 1,186 doc
+examples), 0 failed, 43 ignored. The final unit and integration rerun after
+the last code change was <code>cargo test --workspace --lib --tests</code>: 1,146
+passed, 0 failed, 2 ignored; the doc examples were unchanged.</li>
+<li><code>cargo test -p iron --features auth,oauth auth::</code> — pass.</li>
+<li><code>cargo test -p iron-auth-api-fixture --features oauth</code> — pass.</li>
+<li><code>bun run docs</code>, <code>bun run check:docs</code> and <code>bun run check:links</code> — pass; 24
+pages and 1,080 internal links checked.</li>
+</ul>
+<p><strong>Decisions</strong></p>
+<ul>
+<li>Sign-in stays Argon2id-bound. No cost parameter changed. It is slower than a
+session check because that is the security property.</li>
+<li>The API-token win comes from removing a write per request, not from skipping
+token verification.</li>
+<li>The in-repo Go copy stays v0.1. It has no TOTP, API tokens or account editing.
+Account editing and TOTP are in <code>ironauth</code> v0.2.2. API tokens are Rust-only;
+no Go release ships them. The local benchmark measures the session path only.</li>
+<li>The first full workspace run failed 29 doc tests at the linker because <code>C:</code>
+was full, not because of the code. I removed Cargo&#39;s incremental cache, then reran the
+<code>iron</code> docs and the full workspace; both passed.</li>
+</ul>
+<p><strong>Next</strong></p>
+<ul>
+<li>Add the SQLx store and the remaining framework adapters in Phase 2.</li>
+<li>Keep the auth bench in the release gate.</li>
 </ul>
 <hr>
 <!--

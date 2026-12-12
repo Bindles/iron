@@ -156,6 +156,7 @@
               <li><a href="#optional-one-click-google-auth">Optional one-click Google auth</a></li>
               <li><a href="#security-model">Security model</a></li>
               <li><a href="#tests">Tests</a></li>
+              <li><a href="#performance">Performance</a></li>
               <li><a href="#documentation">Documentation</a></li>
               <li><a href="#scope-for-this-release">Scope for this release</a></li>
               <li><a href="#license">License</a></li>
@@ -700,6 +701,41 @@ session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, the memory store, the HTTP surface, session regeneration, backend
 expiry and failures, a session shared by two stores, and the Google link rules.
 They use <code>httptest</code> and a cookie jar, not mocks of the HTTP layer.</p>
+<h2 id="performance">Performance</h2>
+<pre><code class="language-bash">cd go
+go test ./auth -run &#39;^$&#39; -bench . -benchmem
+go test ./auth -run &#39;^$&#39; -bench . -benchmem -benchtime=3s
+</code></pre>
+<p>Reference run on Windows x86_64, Intel i5-11400, Go 1.27.5:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Benchmark</th>
+<th align="right">ns/op</th>
+<th align="right">Allocations</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>BenchmarkCurrentUser</code></td>
+<td align="right">571–589</td>
+<td align="right">2</td>
+</tr>
+<tr>
+<td><code>BenchmarkCurrentUserParallel</code></td>
+<td align="right">438–461</td>
+<td align="right">2</td>
+</tr>
+<tr>
+<td><code>BenchmarkPasswordSignIn</code></td>
+<td align="right">43,700,000</td>
+<td align="right">66</td>
+</tr>
+</tbody></table></div>
+<p><code>CurrentUser</code> takes one <code>RLock</code> on the memory store and formats the session
+version with <code>strconv</code>, not <code>fmt.Sprintf</code>. The parallel number is lower
+because the read lock is shared. Sign-in includes the deliberate Argon2id cost
+(19 MiB, two iterations); the benchmark is there to keep that cost visible,
+not to suggest it should be reduced.</p>
 <h2 id="documentation">Documentation</h2>
 <ul>
 <li><a href="/docs/go-tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>

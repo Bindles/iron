@@ -45,7 +45,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,369 — 1,176 tests and 1,193 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,371 — 1,178 tests and 1,193 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -226,7 +226,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,369 (1,176 tests + 1,193 doc examples)
+cargo test  --workspace                       # 2,371 (1,178 tests + 1,193 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -1905,6 +1905,13 @@ manages the Google link, and turns on TOTP with recovery codes; the second
 factor gates password, magic-link and Google sign-in alike. A remember cookie
 never skips it: a remembered browser must sign in again and pass the challenge.
 
+The hot paths are measured, not guessed. `cargo bench -p iron-auth-core --bench
+auth` signs in real accounts, then samples `current_user` and API-token auth.
+On the reference machine, session checks are 1.7–2.3 µs p50 and API-token auth
+is 2.1–3.4 µs p50 (5.6 µs before the write sampling); sign-in stays 35–41 ms
+because Argon2id is deliberate. A successful API request writes `last_used_at`
+at most once a minute, and does not count recovery codes when TOTP is off.
+
 ### How the flow works
 
 1. **Register.** The email is normalized, the password is hashed with Argon2id,
@@ -2051,7 +2058,7 @@ installs auth, gates `/admin/posts` on `IRON_ADMIN_EMAIL` (default
 
 ## Go port
 
-The same Devise-shaped auth surface ships for Go's `net/http` as a standalone
+The same Devise-shaped core auth surface ships for Go's `net/http` as a standalone
 module, [`github.com/Bindles/ironauth`](https://github.com/Bindles/ironauth),
 with its own [documentation site](https://ironauth-oa2pif.freebuff.site/). One
 command adds it to another project:
@@ -2065,6 +2072,12 @@ lockout, throttling, remember-me, magic links, account editing, TOTP with
 recovery codes, and SMTP or queued mail; Google one-click is optional and off
 by default. A `Store`/`Mailer` seam replaces the ORM, so it drops into a normal
 `http.Handler` stack. The module has 39 tests and no framework dependency.
+
+The [`go/`](go/) directory in this repository is the original v0.1.0 core, kept
+for the porting record and existing users. It has no TOTP, API tokens or
+account editing; those are in the canonical module above. It now carries its
+own benchmarks: a session check is 571–589 ns (438–461 ns under parallel load)
+on the same reference machine.
 
 The two versions share a behaviour contract, not a database or source code:
 
@@ -2296,7 +2309,7 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-1,176 tests, plus 1,193 doc examples: 2,369 in the default gate. The tests include, among others:
+1,178 tests, plus 1,193 doc examples: 2,371 in the default gate. The tests include, among others:
 
 - **607 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,

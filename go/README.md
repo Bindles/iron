@@ -428,6 +428,28 @@ timeouts, the memory store, the HTTP surface, session regeneration, backend
 expiry and failures, a session shared by two stores, and the Google link rules.
 They use `httptest` and a cookie jar, not mocks of the HTTP layer.
 
+## Performance
+
+```bash
+cd go
+go test ./auth -run '^$' -bench . -benchmem
+go test ./auth -run '^$' -bench . -benchmem -benchtime=3s
+```
+
+Reference run on Windows x86_64, Intel i5-11400, Go 1.27.5:
+
+| Benchmark | ns/op | Allocations |
+|---|---:|---:|
+| `BenchmarkCurrentUser` | 571–589 | 2 |
+| `BenchmarkCurrentUserParallel` | 438–461 | 2 |
+| `BenchmarkPasswordSignIn` | 43,700,000 | 66 |
+
+`CurrentUser` takes one `RLock` on the memory store and formats the session
+version with `strconv`, not `fmt.Sprintf`. The parallel number is lower
+because the read lock is shared. Sign-in includes the deliberate Argon2id cost
+(19 MiB, two iterations); the benchmark is there to keep that cost visible,
+not to suggest it should be reduced.
+
 ## Documentation
 
 - [`TUTORIAL.md`](TUTORIAL.md) — add auth to a Go application in 15 minutes.

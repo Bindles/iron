@@ -1,10 +1,9 @@
-//! Shared HTTP conformance vectors.
+//! HTTP conformance vectors for the Rust core.
 //!
-//! The Go repository holds the canonical fixture. In a side-by-side checkout
-//! this test reads that file; a vendored copy in this repository keeps a
-//! standalone Rust checkout runnable. The drift test compares the two copies.
-//! This test exercises the neutral core dispatcher, so both Rust adapters
-//! inherit the contract without duplicating it.
+//! The fixture lives in this repository. A future Go harness can read the same
+//! file; until then the API-token case is Rust-only. This test exercises the
+//! neutral core dispatcher, so both Rust adapters inherit the contract without
+//! duplicating it.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,27 +16,15 @@ use iron_auth_core::{
 use serde_json::Value;
 
 #[test]
-fn conformance_fixture_matches_go_checkout() {
+fn conformance_fixture_matches_optional_go_copy() {
     let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/vectors.json");
-    let go = std::env::var("AUTH_GO_CONFORMANCE_VECTORS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../../ironauth/conformance/vectors.json")
-        });
+    let Ok(go) = std::env::var("AUTH_GO_CONFORMANCE_VECTORS").map(PathBuf::from) else {
+        eprintln!("skipping: set AUTH_GO_CONFORMANCE_VECTORS to compare a future Go copy");
+        return;
+    };
     let local =
         std::fs::read(&local).unwrap_or_else(|error| panic!("read {}: {error}", local.display()));
-    let other = match std::fs::read(&go) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!(
-                "skipping: no Go checkout at {}; set AUTH_GO_CONFORMANCE_VECTORS",
-                go.display()
-            );
-            return;
-        }
-        Err(error) => panic!("read {}: {error}", go.display()),
-    };
+    let other = std::fs::read(&go).unwrap_or_else(|error| panic!("read {}: {error}", go.display()));
     assert_eq!(
         local,
         other,
@@ -49,11 +36,9 @@ fn conformance_fixture_matches_go_checkout() {
 #[tokio::test]
 async fn shared_conformance_vectors() {
     let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/vectors.json");
-    let sibling = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../ironauth/conformance/vectors.json");
     let path = std::env::var("AUTH_CONFORMANCE_VECTORS")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| if sibling.exists() { sibling } else { local });
+        .unwrap_or(local);
     let data = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
     let suite: Value = serde_json::from_str(&data)

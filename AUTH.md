@@ -9,7 +9,8 @@ still uses iron's database and session store.
 It is a Rust implementation, not a Ruby compatibility layer. Passwords use
 Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
 digests, and every mutation is CSRF-protected. The Rust and Go ports share one
-contract, recorded in [PARITY.md](https://github.com/Bindles/ironauth/blob/main/PARITY.md).
+core contract; this manual is the Rust side, and the
+[canonical Go README](https://github.com/Bindles/ironauth) is the Go side.
 
 > **Build status, December 10, 2026.** Phase 1 is complete. `iron-auth-core`
 > owns the full auth service, `iron-auth-axum` mounts it on Tower sessions, and
@@ -284,8 +285,13 @@ application, an expiry and a last-used time. It does not create a session or
 replace TOTP on the browser sign-in path.
 
 Changing or resetting a password revokes every API token for the account, as
-it already revokes remember tokens. `last_used_at` is best effort and writes on
-each successful request; a custom store can throttle that write.
+it already revokes remember tokens. `last_used_at` is best effort and is
+refreshed at most once a minute for a sequential client, so a busy client does
+not write on every request; a simultaneous cold burst can write more than once.
+Authentication is never sampled: the digest, expiry, revocation and account
+state are checked each time. The returned account is the same safe view as
+`current_user`, including the real TOTP status and remaining recovery-code
+count when TOTP is on.
 
 Signed-in users can manage tokens from `GET /auth/api-tokens`. The page lists
 only that account's rows, offers an issue form, and has a revoke form per token.
@@ -325,6 +331,33 @@ assert_eq!(response.status, Status::OK);
 For a signed-in controller, `Context::current_user()` loads the account and
 `Context::auth()` returns the installed service. A filter can reject `None`
 in the usual way.
+
+## Performance
+
+The two per-request hot paths have a repeatable benchmark:
+
+```bash
+cargo bench -p iron-auth-core --bench auth
+cargo bench -p iron-auth-core --bench auth -- --smoke   # one pass
+```
+
+The harness creates real accounts and signs them in, then samples
+`current_user` and `authenticate_api_token` 2,000 times each. It prints p50,
+p95 and mean. Reference run on Windows x86_64, Intel i5-11400, release
+profile, three runs:
+
+| Path | Earlier evidence | Current p50 | What dominates |
+|---|---:|---:|---|
+| Password sign-in | 42.1 ms | 35–41 ms | Argon2id; unchanged on purpose |
+| `current_user` | 2.2 µs | 1.7–2.3 µs | one user read, TOTP state, session |
+| API-token auth | 5.6 µs | 2.1–3.4 µs | SHA-256 digest and one user read |
+
+The earlier column came from a single ignored evidence test, not a controlled
+A/B, so read it as a direction. The API-token path fell by about 2.3x because a
+successful request no longer writes `last_used_at` every time. The session
+check reads the same keys as before. The sign-in range is the Argon2id cost
+plus normal
+machine noise; no Argon2 parameter was reduced.
 
 ## Optional Google one-click
 
@@ -488,9 +521,8 @@ docs](https://laravel.com/rust/docs/authentication).
 
 ## What is not included
 
-No WebAuthn/passkeys (the cross-port decision is
-[DECISIONS.md](https://github.com/Bindles/ironauth/blob/main/DECISIONS.md)), a
-multi-provider OAuth table, administrator UI or a background mail queue in the
+No WebAuthn/passkeys in either port (both manuals list it as out of scope for
+1.x), a multi-provider OAuth table, administrator UI or a background mail queue in the
 framework itself. Those are products or application policy, not defaults. Google one-click auth is an optional
 first-class provider (`oauth` feature, off by default); the `GoogleApi` trait is
 Google-specific, so another provider needs a provider-neutral OAuth seam first.

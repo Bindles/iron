@@ -121,8 +121,8 @@ covered by tests:
 
 ## The test port
 
-The Rust suite has 36 tests across the service, HTTP layer, OAuth and the
-migration. The Go suite has 38, organised around the same risks:
+The Rust auth suite has 45 tests across the service, HTTP layer, OAuth and the
+migration. The Go v0.1 suite has 38, organised around the same core risks:
 
 - HTTP flows with `httptest` and a real cookie jar: register, sign in, session,
   logout, CSRF rejection.
@@ -142,6 +142,26 @@ migration. The Go suite has 38, organised around the same risks:
 The tests use a fake Google exchanger and `MemoryMailer`; nothing in the unit
 suite needs a network or a database. The package's `go test -race ./...` run is
 part of the release check.
+
+## Performance
+
+The hot read path is benchmarked in `auth/bench_test.go`:
+
+```bash
+cd go
+go test ./auth -run '^$' -bench . -benchmem
+```
+
+On the reference Windows host, `BenchmarkCurrentUser` is 571–589 ns/op with two
+allocations; the parallel variant is 438–461 ns/op. `MemoryStore` uses a
+`sync.RWMutex` so session checks share the read lock. The session id and
+session version are formatted with `strconv.FormatInt`, not `fmt.Sprintf`.
+Sign-in is dominated by Argon2id (43.7 ms/op) and is not optimized by weakening
+the hash.
+
+This is the v0.1 copy. Its benchmark covers the core session path only; API
+tokens, TOTP and account editing are in the canonical `ironauth` v0.2.2 module,
+not here.
 
 ## What the port does not do
 

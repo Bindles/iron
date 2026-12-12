@@ -174,10 +174,11 @@
       "stream": "devise",
       "status": "shipped",
       "effort": "M",
-      "title": "Hashed API tokens in both ports",
+      "title": "Hashed API tokens in Rust",
       "desc": "Issue, revoke, authenticate, request guard, expiry and last-used time.",
-      "done": "Both suites cover issue, use, revoke, expiry and lockout.",
-      "dep": "D1 · D2"
+      "done": "The Rust suite covers issue, use, revoke, expiry and lockout.",
+      "dep": "D1",
+      "evidence": "No Go release has API tokens: not the in-repo v0.1 and not canonical v0.2.2."
     },
     {
       "id": "D4",
@@ -186,7 +187,8 @@
       "effort": "M",
       "title": "Account editing, TOTP recovery and mail in Go",
       "desc": "Account email and password editing, TOTP recovery codes, SMTP and a bounded queue.",
-      "done": "The Go feature tests pass."
+      "done": "The canonical ironauth v0.2.2 feature tests pass.",
+      "evidence": "These features are not in the in-repo go/ v0.1 copy; they live in github.com/Bindles/ironauth v0.2.2."
     },
     {
       "id": "H8",
@@ -255,29 +257,29 @@
       "title": "Go per-IP login throttle",
       "desc": "Match the Rust account plus IP budget.",
       "done": "A distributed spray is throttled, and a shared office IP keeps the account budget.",
-      "evidence": "Go throttle tests pass. The shared conformance case sends 8 addresses from a trusted IP and gets a 429 on the next; Go ignores forwarded headers unless TrustProxyHeaders is on, and Rust has the same 4x budget."
+      "evidence": "Go throttle tests pass. The Rust conformance case sends 8 addresses from a trusted IP and gets a 429 on the next; Go ignores forwarded headers unless TrustProxyHeaders is on, and Rust has the same 4x budget."
     },
     {
       "id": "D6",
       "stream": "devise",
-      "status": "shipped",
+      "status": "next",
       "effort": "M",
       "title": "Shared conformance vectors",
-      "desc": "One JSON suite of request and response cases run by both ports.",
-      "done": "Both run the same file, and a new case fails both until fixed.",
+      "desc": "One JSON suite of request and response cases, runnable in this repository.",
+      "done": "Rust runs all 3 cases; a Go harness is needed before this is shared.",
       "dep": "D1 · D2",
-      "evidence": "conformance/vectors.json has 3 cases: token lifecycle, bad credentials and the IP spray. The Go copy is canonical; Rust reads it side-by-side and keeps a vendored copy for standalone CI. Both pass, and a drift test compares the copies."
+      "evidence": "conformance/vectors.json has 3 cases: API-token lifecycle, bad credentials and the IP spray. Rust passes all 3. Canonical Go v0.2.2 has no conformance directory or API tokens, so no case is run by Go yet."
     },
     {
       "id": "D7",
       "stream": "devise",
       "status": "shipped",
       "effort": "M",
-      "title": "Token management routes and account UI",
-      "desc": "Issue, list, revoke, expiry and last-used in HTML and JSON for both ports, with CSRF.",
-      "done": "A user can manage a token from the browser, and the API tests pass.",
+      "title": "Token management routes and account UI (Rust)",
+      "desc": "Issue, list, revoke, expiry and last-used in Rust HTML and JSON, with CSRF.",
+      "done": "A Rust user can manage a token from the browser, and the Rust route tests pass.",
       "dep": "D3",
-      "evidence": "Go HTTP token tests and Rust core route tests pass; the shared conformance case issues, lists, authenticates and revokes one token. HTML was exercised by the tests, not a browser."
+      "evidence": "Rust core route tests pass; the conformance case issues, lists, authenticates and revokes one token. No Go release has token routes. HTML was exercised by the tests, not a browser."
     },
     {
       "id": "D9",
@@ -285,9 +287,9 @@
       "status": "shipped",
       "effort": "M",
       "title": "Published performance and security evidence",
-      "desc": "Argon2id cost, session throughput, revocation and lockout tests, reproducible in CI.",
+      "desc": "Argon2id cost, session throughput, revocation and lockout tests, runnable with committed commands.",
       "done": "The numbers are in the manual with the command.",
-      "evidence": "ironauth/PERFORMANCE.md: Go 27.9 ms Argon2id verify and 410 ns session check; Rust 25.5 ms p50 sign-in and 1.70 us session check. Commands and test names are published."
+      "evidence": "Same-host rerun: Rust p50 sign-in 35–41 ms, current_user 1.7–2.3 us, API-token auth 2.1–3.4 us (was 5.6 us); legacy Go v0.1 current_user 571–589 ns (438–461 ns parallel), sign-in 43.7 ms. Commands: cargo bench -p iron-auth-core --bench auth; go test ./auth -run '^$' -bench . -benchmem. Canonical Go v0.2.2 publishes no benchmark table."
     },
     {
       "id": "D11",
@@ -307,7 +309,7 @@
       "title": "Passkeys/WebAuthn decision",
       "desc": "A threat model and scope decision.",
       "done": "Accepted for 1.x, or explicitly out of scope.",
-      "evidence": "ADR-001 in ironauth/DECISIONS.md: out of scope for 1.x, with a threat model and concrete revisit triggers."
+      "evidence": "Both manuals list WebAuthn/passkeys as out of scope for 1.x; no separate ADR is published."
     },
     {
       "id": "H14",
@@ -375,7 +377,7 @@
       "desc": "One contract page rendered for both sites.",
       "done": "Both sites render it from one source, and CI fails on drift.",
       "dep": "D6",
-      "evidence": "ironauth/PARITY.md is the one contract page and both manuals link it. Site rendering and the drift check are not done."
+      "evidence": "Both manuals link each other; canonical Go has no single contract page, so this Rust page is the only full comparison. Site rendering and the drift check are not done."
     },
     {
       "id": "D8",
@@ -444,8 +446,8 @@
       "effort": "S",
       "title": "Board refresh",
       "desc": "The roadmap shows the doctrine evidence as a third stream and the snapshot data matches.",
-      "done": "The board renders 24 of 38 shipped with all three filters.",
-      "evidence": "tasks.html and roadmap-1.0.json updated to 24/38, 63%; no lane or filter loses a card."
+      "done": "The board renders 23 of 38 shipped with all three filters.",
+      "evidence": "tasks.html and roadmap-1.0.json updated to 23/38, 61%; no lane or filter loses a card."
     }
   ],
   "footer": {

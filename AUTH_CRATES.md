@@ -912,6 +912,7 @@ The commands for crates and features marked planned do not exist in the preview.
 
 ```bash
 cargo test -p iron-auth-core
+cargo bench -p iron-auth-core --bench auth   # sign-in, session, API token
 cargo test -p iron-auth-axum
 cargo test -p iron-auth-sqlx --features sqlite
 cargo test -p iron-auth-sqlx --features postgres   # CI service

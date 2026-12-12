@@ -421,9 +421,9 @@ func (a *Auth) ensureCurrentCredentials(ctx context.Context, u *User) error {
 
 func (a *Auth) startSession(u *User, sess *Session) {
 	sess.Regenerate()
-	sess.Set(sessionUserID, fmt.Sprintf("%d", u.ID))
-	sess.Set(sessionVersion, fmt.Sprintf("%d", u.SessionVersion))
-	sess.Set(sessionSignedIn, fmt.Sprintf("%d", a.now().Unix()))
+	sess.Set(sessionUserID, strconv.FormatInt(u.ID, 10))
+	sess.Set(sessionVersion, strconv.FormatInt(int64(u.SessionVersion), 10))
+	sess.Set(sessionSignedIn, strconv.FormatInt(a.now().Unix(), 10))
 }
 
 // CurrentUser returns nil, nil for an anonymous or expired session.
@@ -446,7 +446,7 @@ func (a *Auth) CurrentUser(ctx context.Context, sess *Session) (*PublicUser, err
 	if err != nil {
 		return nil, internalError(err)
 	}
-	if sess.Get(sessionVersion) != fmt.Sprintf("%d", u.SessionVersion) {
+	if sess.Get(sessionVersion) != strconv.FormatInt(int64(u.SessionVersion), 10) {
 		return nil, nil
 	}
 	if a.blocked(u) {

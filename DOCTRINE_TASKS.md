@@ -29,11 +29,11 @@ Run on 2026-12-11 on the integrated tree:
 
 - `cargo fmt --check` — clean.
 - `cargo clippy --workspace --all-targets -- -D warnings` — clean.
-- `cargo test --workspace` — 2,369 passed, 44 ignored.
+- `cargo test --workspace` — 2,371 passed, 43 ignored.
 - `cargo test -p iron-cli generated_project_compiles` — 2 passed from a fresh
   resolve; the generated manifest pins `socket2 = "=0.6.5"`.
 - `cargo run -p rust-anything -- prove . --timeout 2400` — 4 of 4 stages
-  proved; 2,369 passed, 0 failed. The longer timeout is needed because the
+  proved; 2,371 passed, 0 failed. The longer timeout is needed because the
   iron doc examples alone take about 16 minutes on this machine.
 - Site `bun run check` — docs regenerated; internal and external links pass.
 
@@ -153,7 +153,7 @@ wave in the same style as A–E.
 prose that quotes its counts.
 
 **Acceptance.** A third stream, **Doctrine**, shows the six cards as shipped.
-The board totals move from 18 of 32 to 24 of 38, the filter counts include the
+The board totals move from 18 of 32 to 23 of 38, the filter counts include the
 new stream, and no lane or filter loses a card. The roadmap snapshot agrees.
 
 **Done when.** The site checks pass and the board renders the new stream at
