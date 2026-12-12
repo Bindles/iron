@@ -145,8 +145,10 @@
             <summary>On this page</summary>
             <ol>
               <li><a href="#why-the-iron-layer-is-a-module-not-a-crate">Why the iron layer is a module, not a crate</a></li>
+              <li><a href="#the-semantic-plane">The semantic plane</a></li>
               <li><a href="#iron-auth-core">iron-auth-core</a></li>
               <li><a href="#iron-auth-axum">iron-auth-axum</a></li>
+              <li><a href="#iron-auth-actix">iron-auth-actix</a></li>
               <li><a href="#iron-auth-sqlx">iron-auth-sqlx</a></li>
               <li><a href="#iron-adapter">iron adapter</a></li>
               <li><a href="#migration-ownership">Migration ownership</a></li>
@@ -161,10 +163,14 @@
 
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Auth · Crates</p>
-<h1 id="auth-crates-core-axum-and-iron">Auth crates: core, Axum and iron</h1>
-<p>Status: <strong>Phase 1 complete</strong>. The core <code>Auth</code> service, the <code>iron-auth-axum</code>
-adapter, the runnable <code>auth-axum</code> demo and the core-backed <code>iron::auth</code> service
-are in the tree. The surface covers registration, password and Google
+<h1 id="auth-crates-core-http-axum-and-iron">Auth crates: core, HTTP, Axum and iron</h1>
+<p>Status: <strong>Phase 1 core, typed decisions, passkey ceremonies and two native
+adapters are in the tree; the passkey UI is not wired into the main router.</strong>
+The core <code>Auth</code> service, the typed <code>Principal</code>/<code>Decision</code> API, the neutral
+<code>iron-auth-http</code> seam, the <code>iron-auth-passkey</code> ceremony crate, the
+<code>iron-auth-axum</code> adapter, the <code>iron-auth-actix</code> bearer extractor, the runnable
+<code>auth-axum</code> demo and the core-backed
+<code>iron::auth</code> service are in the tree. The surface covers registration, password and Google
 sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
 unlock, magic links, TOTP, account editing and the JSON session endpoint. The
 Axum adapter and the iron adapter pass one HTTP parity suite, and
@@ -172,7 +178,7 @@ Axum adapter and the iron adapter pass one HTTP parity suite, and
 stores are next. This page is the core/Axum/iron slice of
 <a href="/docs/auth-multi-framework">the multi-framework product</a>. Read
 <a href="/docs/auth">the auth manual</a> for the current behaviour.</p>
-<p>The first three hosts are:</p>
+<p>The hosts and the shared HTTP seam are:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -187,9 +193,24 @@ stores are next. This page is the core/Axum/iron slice of
 <td>Rules, pages, hashing, errors, traits</td>
 </tr>
 <tr>
+<td>Any HTTP host</td>
+<td><code>iron-auth-http</code></td>
+<td>Neutral status, headers, cookies, security headers, body bytes and challenge rendering</td>
+</tr>
+<tr>
+<td>Passkey hosts</td>
+<td><code>iron-auth-passkey</code></td>
+<td>WebAuthn registration/authentication, store trait, last-factor and step-up guards</td>
+</tr>
+<tr>
 <td>Axum</td>
 <td><code>iron-auth-axum</code></td>
 <td><code>axum::Router</code>, <code>tower-sessions</code> bridge, current-user helper</td>
+</tr>
+<tr>
+<td>Actix Web</td>
+<td><code>iron-auth-actix</code></td>
+<td>Native bearer extractor, <code>FromRequest</code> principal, <code>Next</code> middleware and challenge response</td>
 </tr>
 <tr>
 <td>iron</td>
@@ -200,12 +221,22 @@ stores are next. This page is the core/Axum/iron slice of
 <p><code>iron-auth-sqlx</code> is a fourth, optional crate. It gives the Axum path a real SQL
 store. Without it, an Axum app only has the core&#39;s in-memory store, which is for
 tests and demos.</p>
-<pre><code class="language-text">                 iron-auth-core
-                /       |       \
-     iron-auth-axum  iron-auth-sqlx  iron::auth (module)
-        |                |                |
-  tower-sessions       sqlx          Database + SessionStore
+<pre><code class="language-text">                         iron-auth-core
+                        /              \
+                iron-auth-http     iron-auth-sqlx
+                        |
+                  iron-auth-axum
+                        |
+                  tower-sessions
+
+iron::auth (module) ── iron-auth-core
+        |
+  Database + SessionStore
 </code></pre>
+<p><code>iron-auth-http</code> owns the rules every adapter shares: the content type for an
+HTML or JSON reply, <code>Set-Cookie</code> rendering, the four auth security headers and
+<code>HEAD</code> body suppression. The Axum adapter now wraps those neutral bytes in its
+own body type; it no longer keeps a second copy of those rules.</p>
 <h2 id="why-the-iron-layer-is-a-module-not-a-crate">Why the iron layer is a module, not a crate</h2>
 <p>A separate <code>iron-auth-iron</code> crate would depend on <code>iron</code> for <code>Database</code> and
 <code>SessionStore</code>. <code>iron</code> would then depend on that crate to keep
@@ -242,6 +273,17 @@ response. It uses the same core <code>Auth::handle</code> as the Axum adapter.</
 <code>Application::install_auth</code>, <code>ctx.current_user</code> and an application&#39;s calls do
 not change. <code>AUTH_CRATES.md</code> lists the surface below.</li>
 </ul>
+<p>API tokens now carry optional scopes. An empty list is an unrestricted legacy
+token; a scoped token must contain the exact scope a caller requires. Rotation
+issues a replacement with the old name and scopes and keeps the old token valid
+for an explicit overlap. The memory and iron stores perform the replacement in
+one operation. The schema column is nullable, so an existing table upgrades in
+place.</p>
+<p>The passkey crate&#39;s tests cover configuration validation, single-use and
+expiring ceremony state, the last-factor guard and the step-up guard. They do
+not run a browser or a hardware authenticator; a real registration and
+authentication need an end-to-end browser test before the UI is called
+shipped.</p>
 <p>The 45 old tests are unchanged and pass through the new service.
 <code>crates/iron/tests/auth_iron_store.rs</code> is the store contract suite, including a
 SQLite rollback check. <code>crates/iron/tests/auth_http_parity.rs</code> sends the same
@@ -249,6 +291,24 @@ HTML and JSON flows to the Axum adapter and the iron adapter and compares
 statuses, redirects, JSON, cookies, remember <code>Max-Age</code>, the four security
 headers, HEAD bodies, anonymous page checks, remember-cookie resume, the
 404/405 answers and the 64 KiB body cap.</p>
+<h2 id="the-semantic-plane">The semantic plane</h2>
+<p>Framework-agnostic does not mean one universal request or response type. The
+core exposes typed decisions, and each adapter keeps its native extractor,
+guard or middleware:</p>
+<pre><code class="language-rust">pub enum Decision {
+    Allow(Principal),
+    Deny(Challenge),
+    StepUp(Challenge),
+}
+</code></pre>
+<p><code>Principal</code> carries the subject, tenant, authentication methods, authentication
+time, expiry, scopes and assurance level. <code>Challenge</code> carries a protocol-aware
+kind, a realm, a safe message and the required scope. <code>Authenticator</code> turns a
+session or bearer credential into a <code>Decision</code>; <code>Authorizer</code> checks a principal
+after extraction. An adapter maps a challenge to its own rejection type.
+<code>iron-auth-http</code> maps the kinds to HTTP statuses and RFC 6750 challenge headers.
+This is why the Axum and Actix adapters share policy without sharing a body
+type.</p>
 <h2 id="iron-auth-core"><code>iron-auth-core</code></h2>
 <p>The core has no axum, no tower, no SQL and no iron types. It has one job: apply
 the auth rules to a store and a session.</p>
@@ -398,6 +458,10 @@ the rule that a sign-in rotates both.</p>
 <td>Unix time of sign-in</td>
 </tr>
 <tr>
+<td><code>auth.methods</code></td>
+<td>Comma-separated names of the methods that authenticated this session</td>
+</tr>
+<tr>
 <td><code>auth.totp_user_id</code></td>
 <td>Pending second-factor user id</td>
 </tr>
@@ -412,6 +476,10 @@ the rule that a sign-in rotates both.</p>
 <tr>
 <td><code>auth.totp_remember</code></td>
 <td>Whether remember-me was requested</td>
+</tr>
+<tr>
+<td><code>auth.totp_method</code></td>
+<td>Method that started the challenge, before the second factor</td>
 </tr>
 <tr>
 <td><code>auth.totp_ip</code></td>
@@ -655,6 +723,30 @@ Google injects <code>new_with_mailer</code> or <code>new_with_google</code>.</p>
 <p><code>axum-login</code> is not a dependency. The auth layer has its own lockout,
 session-version and CSRF rules. A later feature can add an optional
 <code>axum-login</code> bridge.</p>
+<h2 id="iron-auth-actix"><code>iron-auth-actix</code></h2>
+<p>The Actix adapter is the second native seam. It does not reuse Axum&#39;s body or
+rejection types. It reads the native <code>Authorization</code> header, calls
+<code>Auth::authenticate</code> with a <code>Credential::Bearer</code>, inserts a typed <code>Principal</code>
+into the request extensions, and renders a <code>Challenge</code> as an Actix
+<code>ResponseError</code> with a <code>WWW-Authenticate</code> header.</p>
+<pre><code class="language-rust">use actix_web::{web, App};
+use iron_auth_actix::{ActixAuth, Authenticated};
+
+let app = App::new()
+    .app_data(web::Data::new(ActixAuth::new(auth)))
+    .route(&quot;/api/me&quot;, web::get().to(|user: Authenticated| async move {
+        user.principal().subject.to_string()
+    }));
+</code></pre>
+<p><code>Authenticated</code> works as a <code>FromRequest</code> guard. <code>principal_middleware</code> can
+insert the principal earlier for several routes, and
+<code>ActixAuth::authorize(&amp;principal, scope)</code> is the separate scope check. A
+missing or invalid token is a native <code>401</code>; a missing scope is the challenge&#39;s
+<code>403</code>; an unavailable store is <code>503</code>.</p>
+<p>This adapter covers bearer API tokens and principals inserted by host
+middleware. The full browser flow (cookie session, CSRF form, reset and TOTP
+pages) remains in <code>iron-auth-axum</code> and <code>iron::auth</code>; porting those routes to
+Actix is tracked in <code>RESEARCH_2027.md</code>.</p>
 <h2 id="iron-auth-sqlx"><code>iron-auth-sqlx</code></h2>
 <p>Status: planned for Phase 2; this crate is not in the Phase 1 preview.</p>
 <p>The SQLx crate gives the Axum path a real store:</p>
@@ -1019,7 +1111,7 @@ configurable.</li>
 </tr>
 <tr>
 <td><code>auth_api_tokens</code></td>
-<td><code>id</code>, <code>user_id</code>, <code>name</code>, <code>digest</code>, <code>expires_at</code>, <code>last_used_at</code>, <code>created_at</code>, <code>updated_at</code></td>
+<td><code>id</code>, <code>user_id</code>, <code>name</code>, <code>digest</code>, <code>scopes</code>, <code>expires_at</code>, <code>last_used_at</code>, <code>created_at</code>, <code>updated_at</code></td>
 <td>Unique <code>digest</code>; index <code>(user_id)</code></td>
 </tr>
 <tr>
@@ -1165,7 +1257,7 @@ for a newer step, an older step and two concurrent claims.</p>
 <li>A TOTP account gets <code>totp_required: true</code> before a session exists.</li>
 <li><code>GET /auth/account</code> requires a session.</li>
 <li>Email, password and Google account edits keep their rules.</li>
-<li>Every auth response has <code>Cache-Control: no-store</code>, <code>Referrer-Policy: same-origin</code>, <code>X-Frame-Options: DENY</code> and the CSP.</li>
+<li>Every auth response has <code>Cache-Control: no-store</code>, <code>Referrer-Policy: same-origin</code> and <code>X-Frame-Options: DENY</code>. The host owns the CSP.</li>
 <li>A body over 64 KiB returns <code>413</code>.</li>
 <li><code>HEAD</code> returns headers and no body.</li>
 <li>An unknown path returns <code>404</code>; a wrong method returns <code>405</code>.</li>
@@ -1220,7 +1312,8 @@ a separate follow-up.</li>
 </ul>
 <h2 id="non-goals">Non-goals</h2>
 <ul>
-<li>Passkeys and WebAuthn.</li>
+<li>Passkey ceremony routes and pages inside the existing adapters; the separate
+<code>iron-auth-passkey</code> crate provides the ceremony and storage layer.</li>
 <li>An administrator UI.</li>
 <li>A provider table beyond optional Google.</li>
 <li>SMS, push or hardware keys.</li>

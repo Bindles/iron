@@ -70,15 +70,18 @@ pub(crate) fn generate_recovery(count: usize) -> (Vec<String>, Vec<String>) {
     let mut codes = Vec::with_capacity(count);
     let mut hashes = Vec::with_capacity(count);
     for _ in 0..count {
-        let uuid = Uuid::new_v4();
-        let encoded = base32_encode(&uuid.as_bytes()[..10]);
-        let code = format!(
-            "{}-{}-{}-{}",
-            &encoded[0..4],
-            &encoded[4..8],
-            &encoded[8..12],
-            &encoded[12..16]
-        );
+        // 160 bits, above the 112-bit floor for a plain SHA-256 recovery
+        // digest. Two UUIDs supply 20 random bytes without another RNG.
+        let mut bytes = Vec::with_capacity(20);
+        bytes.extend_from_slice(Uuid::new_v4().as_bytes());
+        bytes.extend_from_slice(&Uuid::new_v4().as_bytes()[..4]);
+        let encoded = base32_encode(&bytes);
+        let code = encoded
+            .as_bytes()
+            .chunks(4)
+            .map(|chunk| std::str::from_utf8(chunk).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("-");
         hashes.push(hash_recovery(&code));
         codes.push(code);
     }
@@ -184,6 +187,7 @@ mod tests {
         assert_eq!(codes.len(), 2);
         assert_eq!(hashes.len(), 2);
         assert_ne!(codes[0], codes[1]);
+        assert_eq!(codes[0].len(), 39, "160 bits in eight Base32 groups");
         assert_eq!(hashes[0], hash_recovery(&codes[0]));
         assert_eq!(hashes[1], hash_recovery(&codes[1]));
     }

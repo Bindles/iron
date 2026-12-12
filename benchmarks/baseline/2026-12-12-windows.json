@@ -1,0 +1,121 @@
+{
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "release": "10.0.26300",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz"
+  },
+  "smoke": false,
+  "enforcing": true,
+  "override": null,
+  "budgets": {
+    "routedNs": 5000,
+    "overheadNs": 3500,
+    "allocations": 32,
+    "allocBytes": 8000,
+    "authCurrentUserUs": 10,
+    "authApiTokenUs": 20,
+    "loadP50Us": 500,
+    "loadP99Us": 2000,
+    "loadWorkingMib": 64
+  },
+  "measured": {
+    "request": {
+      "routed_ns": 3324.7,
+      "axum_ns": 1156.1,
+      "overhead_ns": 2168.6
+    },
+    "alloc": {
+      "allocations": 26.02,
+      "bytes": 6889.6
+    },
+    "auth": {
+      "current_user_us": 1.1,
+      "api_token_us": 1.6
+    },
+    "load": {
+      "accept_loop": "iron",
+      "allocator": "system",
+      "target_rate_rps": 20000,
+      "p50_us": 100.5,
+      "p99_us": 197.1,
+      "throughput_rps": 19994.6,
+      "working_mib": 7.9,
+      "errors": 0
+    }
+  },
+  "checks": [
+    {
+      "name": "routed GET /",
+      "measured": 3324.7,
+      "unit": "ns/op",
+      "budget": 5000,
+      "passed": true
+    },
+    {
+      "name": "overhead over axum",
+      "measured": 2168.6,
+      "unit": "ns/op",
+      "budget": 3500,
+      "passed": true
+    },
+    {
+      "name": "routed allocations",
+      "measured": 26.02,
+      "unit": "allocs/op",
+      "budget": 32,
+      "passed": true
+    },
+    {
+      "name": "routed allocation bytes",
+      "measured": 6889.6,
+      "unit": "bytes/op",
+      "budget": 8000,
+      "passed": true
+    },
+    {
+      "name": "current_user p50",
+      "measured": 1.1,
+      "unit": "us",
+      "budget": 10,
+      "passed": true
+    },
+    {
+      "name": "API-token auth p50",
+      "measured": 1.6,
+      "unit": "us",
+      "budget": 20,
+      "passed": true
+    },
+    {
+      "name": "load p50 (logging off)",
+      "measured": 100.5,
+      "unit": "us",
+      "budget": 500,
+      "passed": true
+    },
+    {
+      "name": "load p99 (logging off)",
+      "measured": 197.1,
+      "unit": "us",
+      "budget": 2000,
+      "passed": true
+    },
+    {
+      "name": "load working set",
+      "measured": 7.9,
+      "unit": "MiB",
+      "budget": 64,
+      "passed": true
+    },
+    {
+      "name": "load errors",
+      "measured": 0,
+      "unit": "requests",
+      "budget": 0,
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "note": "Windows reference baseline for the 5% local gate. CI uses the absolute ceilings because the runner class differs."
+}

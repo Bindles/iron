@@ -12,7 +12,7 @@ use iron::prelude::*;
 /// The email the demo's guard treats as an administrator.
 const ADMIN_EMAIL: &str = "admin@example.com";
 /// The seeded admin's password, with form encoding, for the login request.
-const PASSWORD_FORM: &str = "admin-password";
+const PASSWORD_FORM: &str = "admin-password-15";
 
 async fn app() -> Application {
     let app = build_in_memory(Environment::Test).expect("app builds");

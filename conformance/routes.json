@@ -1,0 +1,157 @@
+{
+  "about": "The public auth routes both ports mount, as one list both ports check. Paths are relative to the mount prefix. An unauthenticated request to a listed route must answer with one of the codes in `expect` and must never be a 404.",
+  "config": {
+    "prefix": "/auth"
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/",
+      "expect": [
+        303
+      ],
+      "note": "Signed out, the root redirects to the sign-in page."
+    },
+    {
+      "method": "GET",
+      "path": "/login",
+      "expect": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "expect": [
+        400,
+        401,
+        403,
+        422
+      ],
+      "note": "Without a CSRF token the request is refused before the password is checked."
+    },
+    {
+      "method": "GET",
+      "path": "/register",
+      "expect": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/register",
+      "expect": [
+        400,
+        401,
+        403,
+        422
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/logout",
+      "expect": [
+        400,
+        401,
+        403,
+        422
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/password/forgot",
+      "expect": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/password/forgot",
+      "expect": [
+        400,
+        401,
+        403,
+        422
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/password/reset",
+      "expect": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/password/reset",
+      "expect": [
+        400,
+        401,
+        403,
+        422
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/confirmation",
+      "expect": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/confirmation",
+      "expect": [
+        400,
+        401,
+        403,
+        422
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/unlock",
+      "expect": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/unlock",
+      "expect": [
+        400,
+        401,
+        403,
+        422
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/magic",
+      "expect": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/magic",
+      "expect": [
+        400,
+        401,
+        403,
+        422
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/session",
+      "expect": [
+        200,
+        302,
+        303,
+        401
+      ],
+      "note": "HTML is a redirect to sign in; a JSON client gets 401."
+    }
+  ]
+}

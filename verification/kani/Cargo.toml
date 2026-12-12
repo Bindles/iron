@@ -1,0 +1,15 @@
+[package]
+name = "iron-kani"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Keep this crate out of the main workspace. Kani supplies its own cfg and
+# solver; a normal workspace build must not try to link a proof harness.
+[workspace]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[dependencies]
+iron-auth-core = { path = "../../crates/iron-auth-core" }

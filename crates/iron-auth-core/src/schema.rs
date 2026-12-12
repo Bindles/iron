@@ -122,6 +122,8 @@ pub const AUTH_API_TOKENS_COLUMNS: &[Column] = &[
     column("last_used_at", ColumnKind::Timestamp, true, false),
     column("created_at", ColumnKind::Timestamp, false, false),
     column("updated_at", ColumnKind::Timestamp, false, false),
+    // Added after the first API-token table, so it is last physically too.
+    column("scopes", ColumnKind::Text, true, false),
 ];
 
 /// The `auth_totp` columns, in schema order.

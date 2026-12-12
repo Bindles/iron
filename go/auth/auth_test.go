@@ -245,6 +245,137 @@ func TestJSONBodyLoginAndGoogleButton(t *testing.T) {
 	}
 }
 
+func TestResetRevokesEveryOlderSession(t *testing.T) {
+	e := newEnv(t, nil)
+	defer e.close()
+	e.register(t, "ada@example.com")
+
+	first := serviceSession(e.auth)
+	if _, err := e.auth.SignIn(context.Background(), "ada@example.com", password, false, "", first); err != nil {
+		t.Fatal(err)
+	}
+	second := serviceSession(e.auth)
+	if _, err := e.auth.SignIn(context.Background(), "ada@example.com", password, false, "", second); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.auth.RequestPasswordReset(context.Background(), "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	raw := lastToken(t, e.mailer, PurposeReset)
+	newPassword := "a brand new password"
+	if _, err := e.auth.ResetPassword(context.Background(), raw, newPassword, newPassword, second); err != nil {
+		t.Fatal(err)
+	}
+	for name, sess := range map[string]*Session{"first": first, "second": second} {
+		user, err := e.auth.CurrentUser(context.Background(), sess)
+		if err != nil {
+			t.Fatalf("%s session after reset: %v", name, err)
+		}
+		if user != nil {
+			t.Fatalf("%s session survived a password reset", name)
+		}
+	}
+}
+
+type failingRememberDeleteStore struct {
+	Store
+}
+
+func (s failingRememberDeleteStore) DeleteTokens(ctx context.Context, userID int64, purpose string) error {
+	if purpose == PurposeRemember {
+		return errors.New("remember-token store unavailable")
+	}
+	return s.Store.DeleteTokens(ctx, userID, purpose)
+}
+
+func TestResetFailsClosedWhenRememberTokensCannotBeDeleted(t *testing.T) {
+	base := NewMemoryStore()
+	e := newEnv(t, func(c *Config) { c.Store = failingRememberDeleteStore{Store: base} })
+	defer e.close()
+	e.register(t, "ada@example.com")
+
+	if err := e.auth.RequestPasswordReset(context.Background(), "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	raw := lastToken(t, e.mailer, PurposeReset)
+	newPassword := "a completely new password"
+	if _, err := e.auth.ResetPassword(context.Background(), raw, newPassword, newPassword, nil); err == nil {
+		t.Fatal("reset succeeded while remember tokens could not be revoked")
+	}
+
+	// The password update must not have happened.
+	if _, err := e.auth.SignIn(context.Background(), "ada@example.com", password, false, "", serviceSession(e.auth)); err != nil {
+		t.Fatalf("old password stopped working after a failed reset: %v", err)
+	}
+	if _, err := e.auth.SignIn(context.Background(), "ada@example.com", newPassword, false, "", serviceSession(e.auth)); err == nil {
+		t.Fatal("new password was accepted after a failed reset")
+	}
+}
+
+func TestOneTimeTokensAreStoredAsDigests(t *testing.T) {
+	store := NewMemoryStore()
+	e := newEnv(t, func(c *Config) { c.Store = store })
+	defer e.close()
+	e.register(t, "ada@example.com")
+	if err := e.auth.RequestPasswordReset(context.Background(), "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	raw := lastToken(t, e.mailer, PurposeReset)
+	if _, ok := store.tokens[raw]; ok {
+		t.Fatal("the raw reset token reached the store")
+	}
+	if _, ok := store.tokens[digestToken(raw)]; !ok {
+		t.Fatal("the reset token digest is missing from the store")
+	}
+}
+
+func TestCrossOriginProtectionBlocksAForeignStateChange(t *testing.T) {
+	e := newEnv(t, func(c *Config) { c.CrossOriginProtection = true })
+	defer e.close()
+	e.register(t, "ada@example.com")
+	token := e.csrf(t)
+	form := url.Values{"authenticity_token": {token}, "email": {"ada@example.com"}}.Encode()
+
+	foreign, _ := http.NewRequest(http.MethodPost, e.server.URL+"/auth/password/forgot", strings.NewReader(form))
+	foreign.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	foreign.Header.Set("Origin", "https://evil.example")
+	resp, err := e.client.Do(foreign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("foreign origin status = %s, want 403", resp.Status)
+	}
+	resp.Body.Close()
+
+	same, _ := http.NewRequest(http.MethodPost, e.server.URL+"/auth/password/forgot", strings.NewReader(form))
+	same.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	same.Header.Set("Origin", e.server.URL)
+	resp, err = e.client.Do(same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("same-origin status = %s, want 200", resp.Status)
+	}
+	resp.Body.Close()
+}
+
+func TestTrailingSlashDoesNotRedirectALoginPost(t *testing.T) {
+	e := newEnv(t, nil)
+	defer e.close()
+	req := httptest.NewRequest(http.MethodPost, "/auth/login/", strings.NewReader("email=ada%40example.com&password=wrong"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+	e.auth.Handler().ServeHTTP(recorder, req)
+	if recorder.Code >= 300 && recorder.Code < 400 {
+		t.Fatalf("POST /auth/login/ redirected with %d to %q", recorder.Code, recorder.Header().Get("Location"))
+	}
+	if recorder.Code != http.StatusNotFound && recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /auth/login/ status = %d, want 404 or 405", recorder.Code)
+	}
+}
+
 func TestRememberMeResumesInNewClient(t *testing.T) {
 	e := newEnv(t, nil)
 	defer e.close()
@@ -417,6 +548,123 @@ func TestLockoutUnlockAndThrottle(t *testing.T) {
 		t.Fatalf("throttled login: %s", resp.Status)
 	}
 	resp.Body.Close()
+}
+
+// authStatus returns the HTTP status an auth error carries.
+func authStatus(t *testing.T, err error) int {
+	t.Helper()
+	if err == nil {
+		t.Fatal("want an auth error, got nil")
+	}
+	var failure *Error
+	if !errors.As(err, &failure) {
+		t.Fatalf("want an auth error, got %v", err)
+	}
+	return failure.Status
+}
+
+func TestSignInBudgetsTheClientIP(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxAttempts = 100
+	cfg.ThrottleAttempts = 2
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	// Eight distinct addresses from one host are one bucket, four times the
+	// account budget.
+	for i := 0; i < 8; i++ {
+		_, err := a.SignIn(ctx, fmt.Sprintf("ipspray%d@example.com", i), "wrong-password", false, "198.51.100.7", nil)
+		if got := authStatus(t, err); got != http.StatusUnauthorized {
+			t.Fatalf("spray attempt %d: %d, want 401", i+1, got)
+		}
+	}
+	_, err = a.SignIn(ctx, "ipspray8@example.com", "wrong-password", false, "198.51.100.7", nil)
+	if got := authStatus(t, err); got != http.StatusTooManyRequests {
+		t.Fatalf("ninth address from one host: %d, want 429", got)
+	}
+	// A different address starts with its own budget.
+	_, err = a.SignIn(ctx, "ipspray9@example.com", "wrong-password", false, "198.51.100.8", nil)
+	if got := authStatus(t, err); got != http.StatusUnauthorized {
+		t.Fatalf("a new address: %d, want 401", got)
+	}
+}
+
+func TestSharedIPKeepsThePerAccountBudget(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxAttempts = 100
+	cfg.ThrottleAttempts = 2
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, email := range []string{"ada@example.com", "grace@example.com"} {
+		if _, err := a.Register(ctx, email, password, password); err != nil {
+			t.Fatalf("register %s: %v", email, err)
+		}
+	}
+
+	for i := 0; i < 2; i++ {
+		_, err := a.SignIn(ctx, "ada@example.com", "wrong-password", false, "203.0.113.7", nil)
+		if got := authStatus(t, err); got != http.StatusUnauthorized {
+			t.Fatalf("ada attempt %d: %d, want 401", i+1, got)
+		}
+	}
+	_, err = a.SignIn(ctx, "ada@example.com", password, false, "203.0.113.7", nil)
+	if got := authStatus(t, err); got != http.StatusTooManyRequests {
+		t.Fatalf("ada over the account budget: %d, want 429", got)
+	}
+
+	// The second account shares the address but not the account window.
+	_, err = a.SignIn(ctx, "grace@example.com", "wrong-password", false, "203.0.113.7", nil)
+	if got := authStatus(t, err); got != http.StatusUnauthorized {
+		t.Fatalf("grace on the shared address: %d, want 401", got)
+	}
+
+	// A successful sign-in clears the account window, not the address one.
+	if _, err := a.SignIn(ctx, "grace@example.com", password, false, "203.0.113.7", serviceSession(a)); err != nil {
+		t.Fatalf("grace signs in: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		_, err := a.SignIn(ctx, "grace@example.com", "wrong-password", false, "203.0.113.7", nil)
+		if got := authStatus(t, err); got != http.StatusUnauthorized {
+			t.Fatalf("grace after the clear, attempt %d: %d, want 401", i+1, got)
+		}
+	}
+}
+
+func TestForwardedClientIPIsOnlyTrustedWhenConfigured(t *testing.T) {
+	build := func(trust bool) *Auth {
+		cfg := DefaultConfig()
+		cfg.TrustProxyHeaders = trust
+		a, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	request := httptest.NewRequest(http.MethodPost, "/auth/login", nil)
+	request.RemoteAddr = "192.0.2.5:4321"
+	request.Header.Set("X-Forwarded-For", "203.0.113.9, 10.0.0.1")
+	request.Header.Set("X-Real-IP", "203.0.113.10")
+
+	if got := build(false).clientIP(request); got != "192.0.2.5" {
+		t.Fatalf("untrusted headers: %q, want the socket peer", got)
+	}
+	trusted := build(true)
+	if got := trusted.clientIP(request); got != "203.0.113.9" {
+		t.Fatalf("trusted X-Forwarded-For: %q, want the first hop", got)
+	}
+	request.Header.Del("X-Forwarded-For")
+	if got := trusted.clientIP(request); got != "203.0.113.10" {
+		t.Fatalf("trusted X-Real-IP: %q", got)
+	}
+	request.Header.Del("X-Real-IP")
+	if got := trusted.clientIP(request); got != "192.0.2.5" {
+		t.Fatalf("trusted proxy without a header: %q, want the socket peer", got)
+	}
 }
 
 type fakeGoogle struct {
@@ -914,6 +1162,17 @@ func TestThrottleMapFailsClosedAtCapacity(t *testing.T) {
 	}
 	if a.allowAttempt("new-key") {
 		t.Fatal("a full throttle map must fail closed, not clear every cool-down")
+	}
+}
+
+func TestPasswordWorkIsBounded(t *testing.T) {
+	a, err := New(DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots := cap(a.passwordSlots)
+	if slots < 1 || slots > 8 {
+		t.Fatalf("password slots = %d, want 1..8", slots)
 	}
 }
 

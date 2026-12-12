@@ -1,0 +1,20 @@
+[package]
+name = "iron-auth-passkey"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "WebAuthn passkey ceremonies for iron auth."
+repository.workspace = true
+
+[dependencies]
+iron-auth-core = { path = "../iron-auth-core" }
+webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation"] }
+async-trait.workspace = true
+base64 = "0.22"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }

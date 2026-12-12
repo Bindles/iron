@@ -222,6 +222,8 @@ pub struct ApiToken {
     pub name: String,
     /// The SHA-256 digest, as lowercase hex.
     pub digest: String,
+    /// What this token may do. An empty list is an unrestricted legacy token.
+    pub scopes: Vec<String>,
     /// When the token stops working.
     pub expires_at: String,
     /// When the token last authenticated a request, or `None`.
@@ -240,6 +242,49 @@ impl ApiToken {
             .map(|expires| expires <= now)
             .unwrap_or(true)
     }
+
+    /// Whether the token allows `scope`.
+    ///
+    /// An empty scope list is the legacy unrestricted token. A non-empty list
+    /// must contain the exact scope; there is no implicit hierarchy.
+    pub fn allows(&self, scope: &str) -> bool {
+        self.scopes.is_empty() || self.scopes.iter().any(|candidate| candidate == scope)
+    }
+}
+
+/// Normalize a scope list for storage.
+///
+/// Scope names are short, stable identifiers such as `posts:read`. They are
+/// trimmed, lowercased, deduplicated and sorted. An empty list is allowed and
+/// means unrestricted, which keeps tokens issued before scopes existed valid.
+pub fn normalize_scopes<I, S>(scopes: I) -> Result<Vec<String>, &'static str>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut normalized = Vec::new();
+    for raw in scopes {
+        let scope = raw.as_ref().trim().to_ascii_lowercase();
+        if scope.is_empty() {
+            continue;
+        }
+        if scope.len() > 64
+            || !scope
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_:-.".contains(&byte))
+        {
+            return Err(
+                "scope names must be at most 64 characters of letters, digits, _, :, -, or .",
+            );
+        }
+        normalized.push(scope);
+    }
+    normalized.sort();
+    normalized.dedup();
+    if normalized.len() > 32 {
+        return Err("an API token may have at most 32 scopes");
+    }
+    Ok(normalized)
 }
 
 /// A newly issued API token.
@@ -471,5 +516,21 @@ mod tests {
     fn patch_defaults_to_keep() {
         assert_eq!(Patch::<String>::default(), Patch::Keep);
         assert_eq!(UserPatch::default().oauth_subject, Patch::Keep);
+    }
+
+    #[test]
+    fn scopes_are_normalized_and_validated() {
+        assert_eq!(
+            normalize_scopes([" Posts:Write ", "posts:read", "posts:read"]).unwrap(),
+            ["posts:read", "posts:write"]
+        );
+        assert_eq!(
+            normalize_scopes(Vec::<String>::new()).unwrap(),
+            Vec::<String>::new()
+        );
+        assert!(normalize_scopes(["posts/read"]).is_err());
+        assert!(normalize_scopes(["a b"]).is_err());
+        let empty: Vec<String> = (0..33).map(|index| format!("scope{index}")).collect();
+        assert!(normalize_scopes(empty).is_err());
     }
 }

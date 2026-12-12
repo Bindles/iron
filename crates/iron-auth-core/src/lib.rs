@@ -8,9 +8,11 @@
 //! * [`Session`] reads and writes the per-request session.
 //!
 //! It has no dependency on Axum, Actix-web, Poem, Rocket, iron, SQLx, SeaORM or
-//! Diesel. An adapter translates a framework request into [`RequestData`] and
-//! a framework response from [`Reply`]. A store implements [`AuthStore`]. The
-//! host supplies the session. Password hashing and verification run on tokio's
+//! Diesel. An adapter can use the typed [`Principal`], [`Decision`] and
+//! [`Challenge`] API for native extractors and guards, or translate a framework
+//! request into [`RequestData`] and a framework response from [`Reply`] for the
+//! full HTML flow. A store implements [`AuthStore`]. The host supplies the
+//! session. Password hashing and verification run on tokio's
 //! blocking pool with a bounded number in flight, so a slow Argon2 hash never
 //! occupies an async worker or starts unbounded blocking threads. The service
 //! needs a tokio runtime; every planned host provides one.
@@ -26,6 +28,7 @@
 mod account;
 mod api_token;
 mod config;
+mod decision;
 mod error;
 mod google;
 mod http;
@@ -45,12 +48,17 @@ mod totp_service;
 
 pub use api_token::{bearer_token, RequestGuard};
 pub use config::{AuthConfig, CookieConfig, TotpConfig};
+pub use decision::{
+    AssuranceLevel, AuthContext, AuthenticationMethod, Authenticator, Authorizer, Challenge,
+    ChallengeKind, Credential, Decision, Principal,
+};
 pub use error::AuthError;
 pub use http::{Body, Cookie, Params, Reply, RequestData, SameSite, MAX_REQUEST_BODY};
 pub use mailer::{Email, Mailer, MailerError, MemoryMailer, NoopMailer};
 pub use memory::MemoryStore;
 pub use model::{
-    ApiToken, AuthToken, AuthUser, IssuedApiToken, Patch, PublicUser, TokenPurpose, Totp, UserPatch,
+    normalize_scopes, ApiToken, AuthToken, AuthUser, IssuedApiToken, Patch, PublicUser,
+    TokenPurpose, Totp, UserPatch,
 };
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
 pub use schema::{table, Column, ColumnKind, Index, Table, SCHEMA};

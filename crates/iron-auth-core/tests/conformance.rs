@@ -1,9 +1,9 @@
 //! HTTP conformance vectors for the Rust core.
 //!
-//! The fixture lives in this repository. A future Go harness can read the same
-//! file; until then the API-token case is Rust-only. This test exercises the
-//! neutral core dispatcher, so both Rust adapters inherit the contract without
-//! duplicating it.
+//! The fixture is shared with the Go runner. This test exercises the neutral
+//! core dispatcher, so both Rust adapters inherit the contract without
+//! duplicating it. Rust-only API-token behavior is covered by the normal Rust
+//! test suite, not by this shared file.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,30 +15,9 @@ use iron_auth_core::{
 };
 use serde_json::Value;
 
-#[test]
-fn conformance_fixture_matches_optional_go_copy() {
-    let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/vectors.json");
-    let Ok(go) = std::env::var("AUTH_GO_CONFORMANCE_VECTORS").map(PathBuf::from) else {
-        eprintln!("skipping: set AUTH_GO_CONFORMANCE_VECTORS to compare a future Go copy");
-        return;
-    };
-    let local =
-        std::fs::read(&local).unwrap_or_else(|error| panic!("read {}: {error}", local.display()));
-    let other = std::fs::read(&go).unwrap_or_else(|error| panic!("read {}: {error}", go.display()));
-    assert_eq!(
-        local,
-        other,
-        "conformance copies drifted: {}; update both vectors.json files in one change",
-        go.display()
-    );
-}
-
 #[tokio::test]
 async fn shared_conformance_vectors() {
-    let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/vectors.json");
-    let path = std::env::var("AUTH_CONFORMANCE_VECTORS")
-        .map(PathBuf::from)
-        .unwrap_or(local);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/vectors.json");
     let data = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
     let suite: Value = serde_json::from_str(&data)
@@ -46,7 +25,7 @@ async fn shared_conformance_vectors() {
 
     let throttle_attempts = suite["config"]["throttle_attempts"].as_u64().unwrap_or(10) as u32;
     let cases = suite["cases"].as_array().expect("cases array");
-    assert!(!cases.is_empty(), "fixture has no cases");
+    assert_eq!(cases.len(), 3, "the shared suite has 3 cases");
 
     for case in cases {
         let name = case["name"].as_str().unwrap_or("unnamed case");
@@ -127,14 +106,6 @@ async fn run_step(
             index + 1
         );
     }
-    for needle in expect["body_not_contains"].as_array().into_iter().flatten() {
-        let needle = needle.as_str().unwrap_or_default();
-        assert!(
-            !body_text.contains(needle),
-            "{case} step {}: body contains forbidden {needle:?}\nbody: {body_text}",
-            index + 1
-        );
-    }
     if let Some(headers) = expect["headers"].as_object() {
         for (name, want) in headers {
             let want = want.as_str().unwrap_or_default();
@@ -163,28 +134,6 @@ async fn run_step(
             expect["json_subset"]
         );
     }
-    if let Some(prefixes) = expect["json_prefix"].as_object() {
-        let Some(document) = document else {
-            panic!("{case} step {}: expected JSON, got {body_text}", index + 1);
-        };
-        for (pointer, prefix) in prefixes {
-            let value = pointer_value(document, pointer).unwrap_or_else(|| {
-                panic!(
-                    "{case} step {}: JSON pointer {pointer} is missing\nbody: {body_text}",
-                    index + 1
-                )
-            });
-            let prefix = prefix.as_str().unwrap_or_default();
-            assert!(
-                value
-                    .as_str()
-                    .is_some_and(|value| value.starts_with(prefix)),
-                "{case} step {}: JSON pointer {pointer} = {value}, want prefix {prefix:?}",
-                index + 1
-            );
-        }
-    }
-
     if let Some(name) = expect["capture_csrf"].as_str() {
         let token = csrf_from_html(&body_text).unwrap_or_else(|| {
             panic!(
@@ -193,21 +142,6 @@ async fn run_step(
             )
         });
         vars.insert(name.to_string(), token);
-    }
-    if let Some(captures) = step["capture"].as_object() {
-        let Some(document) = document else {
-            panic!("{case} step {}: capture needs JSON", index + 1);
-        };
-        for (name, pointer) in captures {
-            let pointer = pointer.as_str().unwrap_or_default();
-            let value = pointer_value(document, pointer).unwrap_or_else(|| {
-                panic!(
-                    "{case} step {}: capture {name}: JSON pointer {pointer} is missing\nbody: {body_text}",
-                    index + 1
-                )
-            });
-            vars.insert(name.clone(), json_scalar(value));
-        }
     }
 }
 
@@ -242,34 +176,6 @@ fn csrf_from_html(body: &str) -> Option<String> {
     let (_, rest) = body.split_once("name=\"authenticity_token\" value=\"")?;
     let (token, _) = rest.split_once('"')?;
     Some(token.to_string())
-}
-
-fn pointer_value<'a>(value: &'a Value, pointer: &str) -> Option<&'a Value> {
-    if pointer.is_empty() || pointer == "/" {
-        return Some(value);
-    }
-    let mut current = value;
-    for part in pointer.trim_start_matches('/').split('/') {
-        if part.is_empty() {
-            continue;
-        }
-        current = match current {
-            Value::Object(map) => map.get(part)?,
-            Value::Array(array) => array.get(part.parse::<usize>().ok()?)?,
-            _ => return None,
-        };
-    }
-    Some(current)
-}
-
-fn json_scalar(value: &Value) -> String {
-    match value {
-        Value::String(value) => value.clone(),
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
 }
 
 fn json_subset(expected: &Value, actual: &Value) -> bool {

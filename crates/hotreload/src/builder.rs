@@ -89,6 +89,22 @@ fn render_diagnostics(stdout: &[u8]) -> Option<String> {
     }
 }
 
+/// What the fast development profile changes for one build.
+///
+/// It is computed, not stored, so a test can exercise the policy without a
+/// manifest or a linker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct DevTuning {
+    /// Pass `profile.dev.debug=1` for this invocation only.
+    reduced_debug: bool,
+    /// Pass `profile.dev.split-debuginfo="unpacked"` for this invocation only,
+    /// unless the manifest already chooses a value or turns debug info off.
+    split_debug: bool,
+    /// A linker found on `PATH`, used as `-fuse-ld=<name>` (Unix) or as the
+    /// linker driver (MSVC).
+    linker: Option<&'static str>,
+}
+
 /// Build one workspace package as a `cdylib`.
 #[derive(Clone, Debug)]
 pub struct CargoBuilder {
@@ -96,6 +112,7 @@ pub struct CargoBuilder {
     package: String,
     profile: Profile,
     features: Vec<String>,
+    fast_dev: bool,
 }
 
 impl CargoBuilder {
@@ -110,7 +127,18 @@ impl CargoBuilder {
             package: package.into(),
             profile: Profile::Dev,
             features: Vec::new(),
+            fast_dev: true,
         }
+    }
+
+    /// Turn the fast development profile on or off for this builder.
+    ///
+    /// It is on by default for the dev profile and never applies to a release
+    /// build. The only effects are per-invocation cargo flags: the worker
+    /// manifest is never edited.
+    pub fn fast_dev(mut self, enabled: bool) -> Self {
+        self.fast_dev = enabled;
+        self
     }
 
     /// Select the release profile.
@@ -164,6 +192,29 @@ impl CargoBuilder {
         if !self.features.is_empty() {
             command.arg("--features").arg(self.features.join(","));
         }
+        if self.profile == Profile::Dev && self.fast_dev {
+            let manifest = std::fs::read_to_string(&self.manifest_path).unwrap_or_default();
+            let tuning = dev_tuning(&manifest, probe_linker);
+            let user_flags = std::env::var_os("RUSTFLAGS").is_some()
+                || std::env::var_os("CARGO_ENCODED_RUSTFLAGS").is_some();
+            for argument in dev_arguments(tuning, host_triple().as_deref(), user_flags) {
+                command.arg(argument);
+            }
+            println!(
+                "fast dev: debuginfo {}, split debuginfo {}, linker {}",
+                if tuning.reduced_debug {
+                    "1 (faster link)"
+                } else {
+                    "kept (the manifest sets [profile.dev])"
+                },
+                if tuning.split_debug {
+                    "unpacked"
+                } else {
+                    "kept (the manifest or debug level decides)"
+                },
+                tuning.linker.unwrap_or("system default")
+            );
+        }
 
         let output = command.output().map_err(|error| {
             BuildError::new(format!("could not run cargo for {}: {error}", self.package))
@@ -180,6 +231,7 @@ impl CargoBuilder {
         }
 
         let artifact = find_artifact(&output.stdout, &self.package).ok_or_else(|| {
+            // A build that succeeds but reports no cdylib is a manifest problem.
             BuildError::new(format!(
                 "cargo built {}, but reported no cdylib; add \
                  [lib] crate-type = [\"cdylib\"] to {}",
@@ -195,6 +247,165 @@ impl CargoBuilder {
         }
         Ok(artifact)
     }
+}
+
+/// The development-profile keys this builder reads from a manifest.
+///
+/// The manifest is only scanned. A key outside `[profile.dev]`, a subsection
+/// such as `[profile.dev.package]`, and an inline table are ignored.
+#[derive(Clone, Copy, Debug, Default)]
+struct DevProfile<'a> {
+    /// A `[profile.dev]` section or a dotted `[profile] dev.*` key exists.
+    present: bool,
+    debug: Option<&'a str>,
+    split_debuginfo: Option<&'a str>,
+}
+
+fn dev_profile(manifest: &str) -> DevProfile<'_> {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Section {
+        Other,
+        Dev,
+        Profile,
+    }
+
+    let mut profile = DevProfile::default();
+    let mut section = Section::Other;
+    for line in manifest.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            section = match line {
+                "[profile.dev]" => {
+                    profile.present = true;
+                    Section::Dev
+                }
+                "[profile]" => Section::Profile,
+                _ => Section::Other,
+            };
+            continue;
+        }
+        if line.is_empty() || section == Section::Other {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let key = if section == Section::Profile {
+            let Some(key) = key.strip_prefix("dev.") else {
+                continue;
+            };
+            profile.present = true;
+            key
+        } else {
+            key
+        };
+        match key {
+            "debug" if profile.debug.is_none() => profile.debug = Some(value.trim()),
+            "split-debuginfo" if profile.split_debuginfo.is_none() => {
+                profile.split_debuginfo = Some(value.trim());
+            }
+            _ => {}
+        }
+    }
+    profile
+}
+
+/// Whether a manifest value explicitly turns debug information off.
+fn debug_off(value: Option<&str>) -> bool {
+    value.is_some_and(|value| {
+        let value = value.trim_matches('"');
+        value == "0" || value.eq_ignore_ascii_case("false") || value == "none"
+    })
+}
+
+/// Decide the per-invocation tuning for a development build.
+///
+/// The caller has already checked that the build is a dev build with fast
+/// development enabled. This function only decides what to add.
+fn dev_tuning(manifest: &str, probe: impl FnOnce() -> Option<&'static str>) -> DevTuning {
+    let profile = dev_profile(manifest);
+    DevTuning {
+        reduced_debug: !profile.present,
+        // Set split DWARF when the developer did not choose a value and debug
+        // info is on. Cargo rejects split debug info when debug is off, so an
+        // explicit `debug = 0` also leaves this alone.
+        split_debug: profile.split_debuginfo.is_none() && !debug_off(profile.debug),
+        linker: probe(),
+    }
+}
+
+/// The cargo arguments for one tuning choice. Nothing is written to a manifest.
+///
+/// `user_flags` says whether the developer already set `RUSTFLAGS` or
+/// `CARGO_ENCODED_RUSTFLAGS`. In that case a Unix linker change is skipped,
+/// because cargo has no additive way to add one flag to those variables.
+fn dev_arguments(tuning: DevTuning, host_triple: Option<&str>, user_flags: bool) -> Vec<String> {
+    let mut arguments = Vec::new();
+    if tuning.reduced_debug {
+        arguments.push("--config".to_string());
+        arguments.push("profile.dev.debug=1".to_string());
+    }
+    if tuning.split_debug {
+        arguments.push("--config".to_string());
+        arguments.push("profile.dev.split-debuginfo=\"unpacked\"".to_string());
+    }
+    if let Some(linker) = tuning.linker {
+        if cfg!(target_env = "msvc") {
+            if let Some(triple) = host_triple {
+                arguments.push("--config".to_string());
+                arguments.push(format!("target.{triple}.linker=\"{linker}\""));
+            }
+        } else if !user_flags {
+            arguments.push("--config".to_string());
+            arguments.push(format!(
+                "build.rustflags=[\"-C\",\"link-arg=-fuse-ld={linker}\"]"
+            ));
+        }
+    }
+    arguments
+}
+
+/// The fastest linker that is on `PATH`, if any.
+///
+/// The probe is one process per candidate, cached by the caller's build. A
+/// missing candidate is not an error: the system default stays in use.
+fn probe_linker() -> Option<&'static str> {
+    static LINKER: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    *LINKER.get_or_init(probe_linker_once)
+}
+
+/// Probe once per process: every rebuild would otherwise spawn one process
+/// per candidate linker before cargo starts.
+fn probe_linker_once() -> Option<&'static str> {
+    let candidates: &[&'static str] = if cfg!(target_env = "msvc") {
+        &["lld-link"]
+    } else if cfg!(windows) {
+        &["lld", "rust-lld"]
+    } else {
+        &["mold", "lld"]
+    };
+    candidates.iter().copied().find(|name| linker_present(name))
+}
+
+fn linker_present(name: &str) -> bool {
+    Command::new(name)
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+/// The host triple, for a cargo `--config target.<triple>.…` key.
+fn host_triple() -> Option<String> {
+    static HOST: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| {
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let output = Command::new(rustc).arg("-vV").output().ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        text.lines()
+            .find_map(|line| line.strip_prefix("host: ").map(str::to_string))
+    })
+    .clone()
 }
 
 #[derive(Debug, Deserialize)]
@@ -338,6 +549,125 @@ mod tests {
     #[test]
     fn malformed_cargo_lines_are_ignored() {
         assert_eq!(find_artifact(b"not json\n\n", "guest"), None);
+    }
+
+    #[test]
+    fn a_manifest_with_a_dev_profile_is_not_overridden() {
+        let manifest = "[package]\nname = \"guest\"\n\n[profile.dev]\ndebug = true\n";
+        let tuning = dev_tuning(manifest, || Some("lld"));
+        assert!(!tuning.reduced_debug, "the developer's debug choice wins");
+        assert!(tuning.split_debug, "split debug info is still set");
+        assert_eq!(tuning.linker, Some("lld"));
+        let arguments = dev_arguments(tuning, Some("x86_64-unknown-linux-gnu"), false);
+        assert!(
+            !arguments
+                .iter()
+                .any(|argument| argument.contains("profile.dev.debug")),
+            "no debug-level override: {arguments:?}"
+        );
+        assert!(
+            arguments
+                .iter()
+                .any(|argument| argument.contains("profile.dev.split-debuginfo")),
+            "split debug info is set: {arguments:?}"
+        );
+        #[cfg(not(target_env = "msvc"))]
+        assert!(
+            arguments
+                .iter()
+                .any(|argument| argument.contains("fuse-ld=lld")),
+            "the fast linker is kept: {arguments:?}"
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_a_dev_profile_gets_reduced_debug_info() {
+        let tuning = dev_tuning("[package]\nname = \"guest\"\n", || None);
+        assert!(tuning.reduced_debug);
+        assert!(tuning.split_debug);
+        let arguments = dev_arguments(tuning, None, false);
+        assert_eq!(
+            arguments,
+            [
+                "--config",
+                "profile.dev.debug=1",
+                "--config",
+                "profile.dev.split-debuginfo=\"unpacked\""
+            ]
+        );
+    }
+
+    #[test]
+    fn an_explicit_split_debuginfo_choice_is_kept() {
+        let manifest =
+            "[package]\nname = \"guest\"\n\n[profile.dev]\nsplit-debuginfo = \"packed\"\n";
+        let tuning = dev_tuning(manifest, || None);
+        assert!(!tuning.split_debug, "the manifest's choice wins");
+        let arguments = dev_arguments(tuning, None, false);
+        assert!(
+            !arguments
+                .iter()
+                .any(|argument| argument.contains("split-debuginfo")),
+            "{arguments:?}"
+        );
+    }
+
+    #[test]
+    fn split_debuginfo_is_not_added_when_debug_info_is_off() {
+        for value in ["0", "false", "\"none\""] {
+            let manifest =
+                format!("[package]\nname = \"guest\"\n\n[profile.dev]\ndebug = {value}\n");
+            let tuning = dev_tuning(&manifest, || None);
+            assert!(
+                !tuning.split_debug,
+                "Cargo rejects split info with debug = {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dotted_profile_dev_debug_is_kept() {
+        let manifest = "[profile]\ndev.debug = 0\n";
+        let tuning = dev_tuning(manifest, || None);
+        assert!(!tuning.reduced_debug, "the dotted profile is present");
+        assert!(!tuning.split_debug, "debug is off in the dotted key");
+    }
+
+    #[test]
+    fn default_tuning_adds_no_argument() {
+        let tuning = DevTuning::default();
+        assert_eq!(tuning, DevTuning::default());
+        assert!(dev_arguments(tuning, Some("x86_64-unknown-linux-gnu"), false).is_empty());
+    }
+
+    #[test]
+    fn a_found_linker_becomes_a_per_invocation_flag() {
+        let tuning = DevTuning {
+            reduced_debug: false,
+            split_debug: false,
+            linker: Some("lld"),
+        };
+        let arguments = dev_arguments(tuning, Some("x86_64-unknown-linux-gnu"), false);
+        if cfg!(target_env = "msvc") {
+            assert!(
+                arguments
+                    .iter()
+                    .any(|argument| argument.contains("linker=\"lld\"")),
+                "{arguments:?}"
+            );
+        } else {
+            assert!(
+                arguments
+                    .iter()
+                    .any(|argument| argument.contains("fuse-ld=lld")),
+                "{arguments:?}"
+            );
+        }
+        // The developer's own flags are never replaced.
+        let kept = dev_arguments(tuning, Some("x86_64-unknown-linux-gnu"), true);
+        if !cfg!(target_env = "msvc") {
+            assert!(kept.is_empty(), "{kept:?}");
+        }
     }
 
     #[test]

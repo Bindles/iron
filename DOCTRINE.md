@@ -347,8 +347,9 @@ Every limitation is named in the README, in the module docs, or in
 [`PORTING.md`](PORTING.md). "Not implemented" is a first-class section, not an
 embarrassment to hide.
 
-**In the code.** The README states that transactions are snapshots that
-serialise writers, not MVCC. It states that SQLite is stricter about `NOT NULL`
+**In the code.** The README states that SQLite transactions are native, that
+the memory and file adapters snapshot and serialise writers, and that neither
+claims MVCC. It states that SQLite is stricter about `NOT NULL`
 than the JSON adapters. It states that a `has_one` reads the first row rather
 than enforcing uniqueness. It states that database-level constraints and
 MVCC do not exist, and that mail, jobs, websockets and uploads are
@@ -380,8 +381,8 @@ source or by hitting it in production.
 
 Tests are evidence, not decoration. A test that cannot fail is not a test.
 
-**In the code.** 1,179 tests across the framework, the derive, the CLI, the demo
-and the prover. The adapter contract is tested by running the *same* operation
+**In the code.** 2,557 tests and doc examples across the framework, the derive,
+the CLI, the demo and the prover. The adapter contract is tested by running the *same* operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog's end-to-end tests drive the real pipeline — routing, params, CSRF,
 filters, controller, ORM, template, session — and one of them runs the whole
@@ -450,7 +451,7 @@ inside an action.
 a 401, `Error::unprocessable` a 422. Actions use `?` freely. A controller that
 wants a different answer overrides `rescue_from`, which the dispatcher consults
 before the framework's error page. Inside a transaction, a returned `Err` rolls
-the snapshot back; a panic rolls it back *and* resumes unwinding, because a
+the transaction back; a panic rolls it back *and* resumes unwinding, because a
 panic is a bug and must stay visible.
 
 **Why this is not just Rust idiom.** With exceptions, an error can leave the
@@ -640,9 +641,9 @@ changes.
 | P4 | **An action's error becomes an HTTP response at one dispatch edge.** | `dispatch` converts an action's, filter's or CSRF `Err` through `rescue_from` or the framework error page; request-build and parameter-parse errors are converted before dispatch; tests cover 404, 422 and a custom `rescue_from`. | Errors must be `Result`; a panic is not an error response and is not promised to be caught. | An action error bypasses dispatch and escapes as a panic or an unformatted body. |
 | P5 | **The listed defaults are the safe ones.** CSRF is on for state-changing requests; output is escaped unless `<%-`; SQL values are bound; session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production; static paths that escape `public/` are refused. | `verify_csrf` with a constant-time comparison; the template engine's escape path; the SQL `bind` path plus the blog's `sql_values_are_bound_on_the_sqlite_route`; `SessionStore::cookie_header`; `serve_public_with`'s canonical check. | `raw` is a visible opt-out; tests need `without_csrf`; some deployments need a relaxed cookie; the defaults constrain convenience. | A default in that list is unsafe, or an escape hatch silently disables one. |
 | P6 | **Storage is behind one `Adapter` contract.** The framework does not branch on which adapter is loaded. | `Adapter` is the only storage seam; the same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL and compares answers; `Database` holds an adapter, not a concrete backend. | The contract is the intersection of the adapters' capabilities; there is no backend-only feature and no adapter-specific shortcut above the seam. | Framework code outside an adapter matches on a concrete backend, or an adapter-only behaviour leaks into the core. |
-| P7 | **A limitation is named where it is caused.** | The README's "Not implemented"; module docs next to snapshot transactions, file writes, SQLite strictness, `has_one`, and the template subset; [`LIMITATIONS.md`](LIMITATIONS.md) indexes each edge and `every_limitation_points_at_living_prose` checks its links; `PORTING.md` for the remaining work. | The project looks less finished; every new edge adds documentation work to the same change. | A user can discover a limitation only in production or by reading the source. |
+| P7 | **A limitation is named where it is caused.** | The README's "Not implemented"; module docs next to the transaction fallback, file writes, SQLite strictness, `has_one`, and the template subset; [`LIMITATIONS.md`](LIMITATIONS.md) indexes each edge and `every_limitation_points_at_living_prose` checks its links; `PORTING.md` for the remaining work. | The project looks less finished; every new edge adds documentation work to the same change. | A user can discover a limitation only in production or by reading the source. |
 | P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | The workspace suite (counted in the README); the five-adapter contract tests; the blog's end-to-end tests; the prover's per-stage verdicts; `every_test_named_in_the_falsifiers_still_exists` checks that the evidence names in `FALSIFIERS.md` still exist. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
-| P9 | **Transactions are snapshots, not MVCC.** They copy the database before the work, restore it on error, serialise writers, and nest as savepoints. | `Database::transaction`, `snapshot` and `restore`; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback. | O(database size) per transaction, an exclusive write lock, and a reader can observe a restore. | The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction. |
+| P9 | **Transactions are native where the adapter supports them, snapshots otherwise.** SQLite uses `BEGIN`/`COMMIT` and savepoints; the memory and file adapters copy and restore, serialise writers, and nest as savepoints. Neither claims MVCC. | `Database::transaction` and its native branch; `snapshot` and `restore`; the module docs state both costs; tests cover rollback, nesting, panic rollback and a dropped future. | SQLite pays one round trip. The fallback is O(database size) with an exclusive write lock, and a reader can observe a restore. | The docs claim MVCC, or they call a snapshot a native SQL transaction (or the reverse). |
 | P10 | **No performance claim without a measurement.** A dependency-free suite measures more than twenty hot-path workloads and prints machine-dependent numbers; a socket target measures the same routes in process and over a real keep-alive loopback socket; both include a bare-axum baseline on the same runtime, and the README quotes the results as measurements, not as a ranking. | `crates/iron/benches/request.rs`, `crates/iron/benches/socket.rs`; the README's measured numbers; the site's "Performance ranking" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure, or turns a one-machine baseline into a "fastest" claim. |
 
 ### What is not promised
@@ -660,7 +661,7 @@ sentence in the README that implies it exists.
 | **SQLite WAL mode and busy timeout** | The adapter requests both but ignores the results; if SQLite refuses either, the database continues with its default journal mode or timeout. | Return both errors, or prove the settings with tests. |
 | **Multi-process access to the file adapter** | The write lock is in memory; two processes do not coordinate. | An OS file lock and a concurrency test. |
 | **Streaming for every route** | Buffered bodies are the default and keep the 8 MiB cap. A route registered inside `stream_bodies` reads a `RequestBodyStream`; the action contract changes. | Making streaming the default, or applying it to form/JSON/multipart routes without a parse. |
-| **Row-level isolation / MVCC** | Transactions are snapshots. | A real transactional adapter contract; that is an adapter project. |
+| **Row-level isolation / MVCC** | SQLite and fallback transactions serialise writers; neither is row-level isolation. | A real MVCC adapter; that is an adapter project. |
 | **Referential integrity and uniqueness at the database level** | Uniqueness and foreign keys are application-level; column types and lengths are enforced. | Database constraints in the adapter contract, with migration support. |
 | **Encrypted or signed session payloads** | The server-side store holds data; the cookie is an opaque random ID. The ID is a bearer token. | Encryption at rest, a key-management story and a threat model. |
 | **A security audit** | No security audit exists. | An audit, published findings and fixes. |
@@ -683,7 +684,7 @@ promise is credible.
 | P6 one adapter contract | The intersection of capabilities; no backend-only features above the seam. |
 | P7 named edges | Documentation work in every change; a less finished-looking project. |
 | P8 evidence | A slower, integration-heavy suite. |
-| P9 snapshot transactions | A full copy per transaction and serialised writers. |
+| P9 snapshot fallback | SQLite is one round trip; memory and file copy and serialise writers. |
 | P10 no unmeasured claim | No speed marketing. |
 
 ## The porting test
@@ -707,7 +708,7 @@ or reshape the feature.
 5. **Can it be undone?** Migrations get a `down`; public API changes are
    additive; a new default gets an opt-out. A feature that cannot be undone
    needs a written argument, not a hope.
-6. **What does it cost at the edges?** Snapshot transactions cost a copy;
+6. **What does it cost at the edges?** The snapshot fallback costs a copy;
    eager loading costs a query; a convention costs an escape hatch. Write the
    cost down next to the feature, not in a follow-up issue.
 
@@ -755,7 +756,7 @@ A "no" is a feature. It keeps the surface small enough to document.
   explicit builder is the shape.
 - **MySQL adapter — landed.** PostgreSQL and MySQL are behind the same
   contract and each is proven against a live server; the remaining database
-  item is D1, the documented snapshot-transaction limit.
+  item is D1, the documented transaction-fallback limit.
 
 ## The performance model
 
@@ -816,7 +817,7 @@ with the request:
   future, the session load, the response conversion, the log call.
 - **Variable:** body size, parameter count, session size, template size, loop
   iterations, rows returned, file size.
-- **Superlinear:** a transaction snapshot (O(database size)), a file-adapter
+- **Superlinear:** the snapshot transaction fallback (O(database size)), a file-adapter
   write (O(database size)), repeated string growth in a large template
   (amortised O(output²) in the worst case if not preallocated), and a schema
   read per row operation (O(operations × schema)).
@@ -996,27 +997,29 @@ size. The crossover is what the benchmark is for.
 
 #### Transactions
 
-**What happens.** `Database::transaction` takes the exclusive write lock,
+**What happens.** `Database::transaction` takes the exclusive write lock.
+When the adapter supports native transactions, SQLite runs
+`BEGIN IMMEDIATE`/`COMMIT` and uses `SAVEPOINT` for nesting. Otherwise it
 copies every table's schema and rows into a JSON snapshot, runs the work, and
 on error restores the snapshot. Restoring drops tables that appeared after
 the snapshot, rebuilds every table from its schema, and restores its rows.
-Nested transactions take their own snapshot and act as savepoints. Readers are
-not blocked; a reader can observe the database mid-restore. The cost is
-O(database size) per transaction, and writers are serialised for the duration.
+Nested fallback transactions take their own snapshot and act as savepoints.
+On the fallback, readers are not blocked but a reader can observe the database
+mid-restore. The cost is one round trip on SQLite, and O(database size) plus
+serialised writers on the fallback.
 
-**Theoretical improvement.** An adapter-native `BEGIN`/`COMMIT` contract, with
-savepoints for nesting. For SQLite, a real transaction; for the file adapter,
-a lock plus a write-ahead log or copy-on-write file. The cost becomes
-O(changes) or O(log), and writers are no longer serialised by a full copy. A
-real MVCC engine would remove the reader window too, but that is an adapter
+**Theoretical improvement.** The native contract exists for SQLite. The
+remaining work is a native transaction for PostgreSQL and MySQL, and a lock
+plus a write-ahead log or copy-on-write file for the file adapter. A real MVCC
+engine would remove the fallback reader window too, but that is an adapter
 project, not a patch.
 
-**Cost and risk.** The `Adapter` contract grows a transaction API; every
-adapter must implement it, including nesting and panic behaviour. The file
-adapter needs durability and crash recovery, not just a temp file rename. The
-in-memory adapter's snapshot is already cheap; a native transaction must not
-make it slower. A reader-visible restore is a correctness limitation; a native
-transaction must not claim MVCC without implementing it.
+**Cost and risk.** The `Adapter` contract has the transaction API, with
+defaults for adapters that cannot use it yet. The file adapter needs durability
+and crash recovery, not just a temp file rename. The in-memory adapter's
+snapshot is already cheap; a native transaction must not make it slower. A
+reader-visible restore is a correctness limitation; a native transaction must
+not claim MVCC without implementing it.
 
 **Falsifier.** A transaction benchmark on the database sizes the JSON adapter
 is meant for shows the snapshot is acceptable; then the native transaction is
@@ -1146,8 +1149,8 @@ These are also theoretical, and they are the reason the project does not say
 - **A schema-version check on file databases.** The schema memo removes
   `PRAGMA table_info`; a file database still reads `PRAGMA schema_version`
   before a hit so out-of-process DDL is seen.
-- **Snapshot transactions.** A transaction copies the whole database; a native
-  transaction does not.
+- **Transaction fallback.** SQLite runs a native transaction; the memory and
+  file adapters copy the whole database.
 - **Whole-file static reads and hashes.** A large static file is read and
   hashed in full before the response; a streaming server can do less.
 
@@ -1291,8 +1294,8 @@ These are decisions, not a backlog:
   no "fastest" claim. The model is not a result.
 - **Database-level constraints and MVCC.** Column types and string lengths are
   enforced on write; uniqueness and foreign keys are application-level.
-  Transactions are snapshots. A real MVCC engine is an adapter project, not a
-  patch.
+  SQLite transactions are native; the memory and file adapters snapshot. A
+  real MVCC engine is an adapter project, not a patch.
 - **A plugin ecosystem before the core is honest.** Extensibility follows
   stable seams; it does not precede them.
 - **A Rails compatibility suite.** The shape is ported; the archaeology is not.

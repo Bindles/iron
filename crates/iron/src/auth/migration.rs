@@ -16,13 +16,18 @@ pub fn migration() -> Migration {
 }
 
 /// Every migration auth needs, in order: the users and token tables, the TOTP
-/// secret table, then the API-token table. Recovery codes use the token table.
+/// secret table, then the API-token table. The API-token migration adds the
+/// `scopes` column to an existing table as well as a new one. Recovery codes use
+/// the token table.
 pub fn migrations() -> [Migration; 3] {
     [
         migration(),
         Migration::new("20261210000001", "create_auth_totp", create_auth_totp),
+        // The new version also adds `scopes` to a table created by the older
+        // 20261211000001 migration. A changed migration body alone is not
+        // enough: an already-recorded version would never run again.
         Migration::new(
-            "20261211000001",
+            "20261212000001",
             "create_auth_api_tokens",
             create_auth_api_tokens,
         ),
@@ -80,7 +85,59 @@ fn create_auth_api_tokens(schema: &mut Schema) {
         table.timestamp("expires_at");
         table.timestamp("last_used_at");
         table.timestamps();
+        // Creating a table also adds a missing column to an existing table,
+        // so an older auth_api_tokens table gains scopes here. Text has no
+        // 255-byte ceiling: 32 scopes can exceed a VARCHAR(255).
+        table.text("scopes");
     });
     schema.add_unique_index("auth_api_tokens", &["digest"]);
     schema.add_index("auth_api_tokens", &["user_id"]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::orm::Database;
+
+    fn old_api_tokens(schema: &mut Schema) {
+        schema.create_table("auth_api_tokens", |table| {
+            table.references("user");
+            table.string("name", 100);
+            table.string("digest", 64);
+            table.timestamp("expires_at");
+            table.timestamp("last_used_at");
+            table.timestamps();
+        });
+        schema.add_unique_index("auth_api_tokens", &["digest"]);
+        schema.add_index("auth_api_tokens", &["user_id"]);
+    }
+
+    #[tokio::test]
+    async fn a_new_version_adds_scopes_to_an_existing_api_token_table() {
+        let db = Database::memory();
+        db.migrate(&[
+            migration(),
+            Migration::new("20261210000001", "create_auth_totp", create_auth_totp),
+            Migration::new("20261211000001", "create_auth_api_tokens", old_api_tokens),
+        ])
+        .await
+        .unwrap();
+        let before = db
+            .adapter()
+            .schema("auth_api_tokens")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(before.columns.iter().all(|column| column.name != "scopes"));
+
+        db.migrate(&migrations()).await.unwrap();
+        let after = db
+            .adapter()
+            .schema("auth_api_tokens")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(after.columns.iter().any(|column| column.name == "scopes"));
+        assert!(after.columns.iter().any(|column| column.name == "digest"));
+    }
 }

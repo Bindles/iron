@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use http::{HeaderMap, StatusCode};
 
 use crate::error::AuthError;
-use crate::model::{ApiToken, IssuedApiToken, PublicUser};
+use crate::model::{normalize_scopes, ApiToken, IssuedApiToken, PublicUser};
 use crate::recovery::digest;
 use crate::service::{lock_expired, Auth, AuthResult};
 
@@ -69,12 +69,36 @@ impl Auth {
         name: &str,
         ttl: Duration,
     ) -> AuthResult<IssuedApiToken> {
+        self.issue_api_token_with_scopes(user_id, name, ttl, &[])
+            .await
+    }
+
+    /// Issue a scoped bearer token for an account.
+    ///
+    /// An empty `scopes` list is an unrestricted legacy token. A non-empty
+    /// list is normalized and stored with the token; authentication with a
+    /// required scope then needs an exact match. See [`ApiToken::allows`].
+    pub async fn issue_api_token_with_scopes(
+        &self,
+        user_id: i64,
+        name: &str,
+        ttl: Duration,
+        scopes: &[String],
+    ) -> AuthResult<IssuedApiToken> {
         if ttl.is_zero() {
             return Err(AuthError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "API token expiry must be greater than zero.",
             ));
         }
+        let scopes = normalize_scopes(scopes).map_err(|message| {
+            AuthError::field(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Check the form.",
+                "scopes",
+                message,
+            )
+        })?;
         if self
             .find_by_id(user_id)
             .await
@@ -90,11 +114,7 @@ impl Auth {
         } else {
             name.chars().take(100).collect()
         };
-        let raw = format!(
-            "iron_api_{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        );
+        let raw = new_raw_token();
         let seconds = i64::try_from(ttl.as_secs()).unwrap_or(i64::MAX);
         let expires_at = crate::time::format(crate::time::now_unix().saturating_add(seconds));
         let now = crate::time::now();
@@ -105,11 +125,73 @@ impl Auth {
                 user_id,
                 name,
                 digest: digest(&raw),
+                scopes,
                 expires_at,
                 created_at: now.clone(),
                 updated_at: now,
                 ..ApiToken::default()
             })
+            .await
+            .map_err(AuthError::from_store)?;
+        Ok(IssuedApiToken { token, raw })
+    }
+
+    /// Replace a token while keeping it valid for `overlap`.
+    ///
+    /// The new token has the old token's name and scopes. The old token stops
+    /// working after `overlap`; zero means immediately. This lets a client
+    /// deploy the new value before the old one is refused. Both writes are one
+    /// store operation where the store supports it.
+    pub async fn rotate_api_token(
+        &self,
+        user_id: i64,
+        token_id: i64,
+        ttl: Duration,
+        overlap: Duration,
+    ) -> AuthResult<IssuedApiToken> {
+        if ttl.is_zero() {
+            return Err(AuthError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "API token expiry must be greater than zero.",
+            ));
+        }
+        let tokens = self.list_api_tokens(user_id).await?;
+        let old = tokens
+            .into_iter()
+            .find(|token| token.id == Some(token_id))
+            .ok_or_else(|| AuthError::new(StatusCode::NOT_FOUND, "API token not found."))?;
+        if old.expired() {
+            return Err(AuthError::new(
+                StatusCode::NOT_FOUND,
+                "API token not found.",
+            ));
+        }
+
+        let raw = new_raw_token();
+        let now = crate::time::now();
+        let seconds = i64::try_from(ttl.as_secs()).unwrap_or(i64::MAX);
+        let replacement = ApiToken {
+            user_id,
+            name: old.name.clone(),
+            digest: digest(&raw),
+            scopes: old.scopes.clone(),
+            expires_at: crate::time::format(crate::time::now_unix().saturating_add(seconds)),
+            created_at: now.clone(),
+            updated_at: now,
+            ..ApiToken::default()
+        };
+        // Rotation may shorten the old token's life, never extend it. A token
+        // that had one minute left must not gain a month because the caller
+        // passed a longer overlap than the remaining lifetime.
+        let now_unix = crate::time::now_unix();
+        let overlap_end =
+            now_unix.saturating_add(i64::try_from(overlap.as_secs()).unwrap_or(i64::MAX));
+        let original_end = crate::time::parse(&old.expires_at).unwrap_or(overlap_end);
+        let old_expires = crate::time::format(overlap_end.min(original_end).max(now_unix));
+        let token = self
+            .inner
+            .store
+            .rotate_api_token(user_id, token_id, replacement, old_expires)
             .await
             .map_err(AuthError::from_store)?;
         Ok(IssuedApiToken { token, raw })
@@ -158,6 +240,30 @@ impl Auth {
     /// The returned account is the same safe view as `current_user`, including
     /// the TOTP status and remaining recovery-code count when TOTP is on.
     pub async fn authenticate_api_token(&self, raw: &str) -> AuthResult<Option<PublicUser>> {
+        self.authenticate_api_token_with_scope_option(raw, None)
+            .await
+    }
+
+    /// Authenticate a token and require one scope.
+    ///
+    /// An unrestricted legacy token (empty scope list) passes. A scoped token
+    /// must contain the exact name. The user is returned only after the token,
+    /// expiry, account lock and confirmation checks pass.
+    pub async fn authenticate_api_token_with_scope(
+        &self,
+        raw: &str,
+        required_scope: &str,
+    ) -> AuthResult<Option<PublicUser>> {
+        self.authenticate_api_token_with_scope_option(raw, Some(required_scope))
+            .await
+    }
+
+    async fn authenticate_api_token_with_scope_option(
+        &self,
+        raw: &str,
+        required_scope: Option<&str>,
+    ) -> AuthResult<Option<PublicUser>> {
+        let required_scope = required_scope.map(|scope| scope.trim().to_ascii_lowercase());
         let raw = raw.trim();
         if raw.is_empty() {
             return Ok(None);
@@ -176,6 +282,11 @@ impl Auth {
                 let _ = self.inner.store.delete_api_token(token.user_id, id).await;
             }
             return Ok(None);
+        }
+        if let Some(scope) = required_scope.as_deref() {
+            if !token.allows(scope) {
+                return Ok(None);
+            }
         }
         let Some(user) = self
             .find_by_id(token.user_id)
@@ -207,4 +318,12 @@ impl Auth {
         }
         Ok(Some(self.public_user(&user).await?))
     }
+}
+
+fn new_raw_token() -> String {
+    format!(
+        "iron_api_{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
 }

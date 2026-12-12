@@ -61,12 +61,8 @@ pretend otherwise.
   `nosniff`, and a refused upload re-renders the form without losing the typed
   post.
 - A layout with `content_for`, flash and path helpers.
-- The post form's `date_field` writes an optional publish date, checked as a
-  real calendar date on the server, and the show page formats the body with
-  `simple_format`; one end-to-end test drives create, a bad date, prefill and
-  clearing through the real pipeline.
-- Migrations for posts, comments, the publish date, iron-storage's
-  `attachments` table and `iron::auth`'s user/token tables.
+- Migrations for posts, comments, iron-storage's `attachments` table and
+  `iron::auth`'s user/token tables.
 - Registration, sign-in, sign-out and the account pages from `iron::auth`.
 - A guarded `/admin/posts` CRUD screen from `iron-admin`: an anonymous request
   and a signed-in reader both get a 403; `IRON_ADMIN_EMAIL` decides who is an
@@ -79,7 +75,7 @@ pretend otherwise.
 cargo test -p blog
 ```
 
-The 31 blog integration tests and 8 admin end-to-end tests drive
+The 29 blog integration tests and 8 admin end-to-end tests drive
 `Application::call`; the SQLite variant runs the whole application on a real
 SQL engine. To run only one end-to-end file:
 
@@ -109,7 +105,7 @@ examples/blog/
 | `IRON_ENV` | `development`, `test` or `production` |
 | `IRON_MAX_BODY_BYTES` | the request-body cap (8 MiB by default) |
 | `IRON_ADMIN_EMAIL` | the account allowed into `/admin/posts` (default `admin@example.com`) |
-| `IRON_ADMIN_PASSWORD` | the password `prepare` gives the seeded admin (default `admin-password`; change it outside the demo) |
+| `IRON_ADMIN_PASSWORD` | the password `prepare` gives the seeded admin (default `admin-password-15`; change it outside the demo) |
 
 The framework-level variables and their defaults are in
 [`Config::from_env`](../../crates/iron/src/config.rs).

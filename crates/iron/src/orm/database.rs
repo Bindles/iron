@@ -11,8 +11,8 @@ use super::mysql;
 use super::postgres;
 #[cfg(feature = "sqlite")]
 use super::sqlite;
-use super::{file, memory, Adapter, Migration, Migrator, Model, Query};
-use crate::error::Result;
+use super::{file, memory, Adapter, Index, Migration, Migrator, Model, Query, TableSchema};
+use crate::error::{Error, Result};
 
 /// A database handle. Cheap to clone; the adapter is shared.
 ///
@@ -46,7 +46,7 @@ pub struct Database {
 }
 
 impl Database {
-    fn from_adapter(adapter: Arc<dyn Adapter>) -> Database {
+    pub(super) fn from_adapter(adapter: Arc<dyn Adapter>) -> Database {
         Database {
             adapter,
             transactions: Arc::new(tokio::sync::Mutex::new(())),
@@ -64,6 +64,14 @@ impl Database {
             transactions: self.transactions.clone(),
             depth: self.depth + 1,
         }
+    }
+
+    /// Whether this handle is already inside a transaction.
+    ///
+    /// A transaction on such a handle is a savepoint: the write lock is held
+    /// by the outer transaction and must not be taken again.
+    pub(super) fn is_nested(&self) -> bool {
+        self.depth > 0
     }
 
     /// Hold the write lock, unless this handle is already inside a
@@ -318,6 +326,107 @@ impl Database {
     pub async fn destroy<M: Model>(&self, model: &mut M) -> Result<bool> {
         super::callbacks::destroy(model, self).await
     }
+
+    /// A schema-only dump of every table and its indexes.
+    ///
+    /// The shape is `{"tables": {name: {"schema": ..., "indexes": [...]}}}`.
+    /// It holds no rows, so it is the schema half of a backup: pair it with the
+    /// data you already keep, or use it to create an empty database with the
+    /// same shape. Tables are sorted by name.
+    ///
+    /// ```
+    /// # use iron::orm::Database;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let dump = Database::memory().schema_dump().await?;
+    /// assert!(dump["tables"].is_object());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn schema_dump(&self) -> Result<serde_json::Value> {
+        let mut tables = self.adapter.tables().await?;
+        tables.sort();
+        let mut dumped = serde_json::Map::new();
+        for table in tables {
+            let schema =
+                self.adapter.schema(&table).await?.ok_or_else(|| {
+                    Error::database(format!("table `{table}` has no schema to dump"))
+                })?;
+            let indexes = self.adapter.indexes(&table).await?;
+            dumped.insert(
+                table,
+                serde_json::json!({"schema": schema, "indexes": indexes}),
+            );
+        }
+        Ok(serde_json::json!({"tables": dumped}))
+    }
+
+    /// Create the tables and indexes in a [`Database::schema_dump`].
+    ///
+    /// It adds missing tables and indexes and leaves existing tables and rows
+    /// alone. Running it twice is safe. A dump without an object under
+    /// `"tables"` is refused before anything is written.
+    ///
+    /// ```
+    /// # use iron::orm::Database;
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let source = Database::memory();
+    /// let dump = source.schema_dump().await?;
+    /// Database::memory().restore_schema(&dump).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn restore_schema(&self, dump: &serde_json::Value) -> Result<()> {
+        let tables = dump
+            .get("tables")
+            .and_then(serde_json::Value::as_object)
+            .ok_or_else(|| Error::database("a schema dump needs an object under `tables`"))?
+            .clone();
+
+        // One transaction: a bad later table or index leaves no earlier one
+        // behind, and the restore takes the same writer lock as every write.
+        self.transaction(|db| async move {
+            for (table, entry) in &tables {
+                let schema_value = entry.get("schema").ok_or_else(|| {
+                    Error::database(format!("the schema dump for `{table}` has no `schema`"))
+                })?;
+                let mut schema: TableSchema = serde_json::from_value(schema_value.clone())
+                    .map_err(|error| {
+                        Error::database(format!(
+                            "the schema dump for `{table}` is invalid: {error}"
+                        ))
+                    })?;
+                // The map key is the table that exists; the embedded name is
+                // only a hint, so a moved dump cannot create a second table by
+                // accident.
+                schema.name = table.clone();
+                db.adapter().ensure_table(&schema).await?;
+
+                let indexes: Vec<Index> = match entry.get("indexes") {
+                    Some(value) => serde_json::from_value(value.clone()).map_err(|error| {
+                        Error::database(format!("the index dump for `{table}` is invalid: {error}"))
+                    })?,
+                    None => Vec::new(),
+                };
+                let existing = db.adapter().indexes(table).await?;
+                for index in indexes {
+                    if let Some(current) = existing.iter().find(|it| it.name == index.name) {
+                        if current.columns != index.columns || current.unique != index.unique {
+                            return Err(Error::database(format!(
+                                "index `{}` already exists with a different definition",
+                                index.name
+                            )));
+                        }
+                        continue;
+                    }
+                    db.adapter().create_index(table, &index).await?;
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
 }
 
 impl std::fmt::Debug for Database {
@@ -331,5 +440,138 @@ impl std::fmt::Debug for Database {
 impl Default for Database {
     fn default() -> Self {
         Database::memory()
+    }
+}
+
+#[cfg(test)]
+mod schema_dump_tests {
+    use super::Database;
+    use crate::orm::{Column, ColumnType, Index, Query, TableSchema};
+    use serde_json::json;
+
+    fn posts_schema() -> TableSchema {
+        let mut schema = TableSchema::new("posts");
+        schema.push(Column {
+            name: "id".to_string(),
+            kind: ColumnType::BigInt,
+            nullable: false,
+            primary_key: true,
+            limit: None,
+        });
+        schema.push(Column {
+            name: "title".to_string(),
+            kind: ColumnType::Text,
+            nullable: false,
+            primary_key: false,
+            limit: None,
+        });
+        schema
+    }
+
+    fn title_index() -> Index {
+        Index {
+            name: "index_posts_on_title".to_string(),
+            columns: vec!["title".to_string()],
+            unique: true,
+        }
+    }
+
+    async fn round_trip(source: Database, fresh: Database) {
+        source
+            .adapter()
+            .ensure_table(&posts_schema())
+            .await
+            .unwrap();
+        source
+            .adapter()
+            .create_index("posts", &title_index())
+            .await
+            .unwrap();
+
+        let dump = source.schema_dump().await.unwrap();
+        restores_the_shape(&fresh, &dump).await;
+    }
+
+    async fn restores_the_shape(fresh: &Database, dump: &serde_json::Value) {
+        fresh.restore_schema(dump).await.unwrap();
+        let schema = fresh.adapter().schema("posts").await.unwrap().unwrap();
+        assert_eq!(schema.name, "posts");
+        assert!(schema.columns.iter().any(|column| column.name == "title"));
+        // SQLite reads `BIGINT` back as `INTEGER`, so compare the dump to a
+        // second dump, not to the schema this test asked for.
+        assert_eq!(&fresh.schema_dump().await.unwrap(), dump);
+        assert!(fresh
+            .adapter()
+            .indexes("posts")
+            .await
+            .unwrap()
+            .iter()
+            .any(|index| index.name == "index_posts_on_title" && index.unique));
+
+        // A second restore is idempotent, and it must not delete a row.
+        fresh
+            .adapter()
+            .insert(
+                "posts",
+                json!({"title": "kept"}).as_object().unwrap().clone(),
+            )
+            .await
+            .unwrap();
+        fresh.restore_schema(dump).await.unwrap();
+        let rows = fresh
+            .adapter()
+            .select("posts", &Query::new())
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["title"], json!("kept"));
+    }
+
+    #[tokio::test]
+    async fn schema_dump_round_trips_on_memory() {
+        round_trip(Database::memory(), Database::memory()).await;
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn schema_dump_round_trips_on_sqlite() {
+        round_trip(
+            Database::sqlite_memory().unwrap(),
+            Database::sqlite_memory().unwrap(),
+        )
+        .await;
+    }
+
+    async fn bad_later_table_rolls_back(fresh: Database) {
+        let source = Database::memory();
+        source
+            .adapter()
+            .ensure_table(&posts_schema())
+            .await
+            .unwrap();
+        let mut dump = source.schema_dump().await.unwrap();
+        // `tables` is sorted: `posts` is created first, then this entry fails
+        // to deserialize. The restore must not leave `posts` behind.
+        dump["tables"]["zz_bad"] = json!({"schema": "not a schema"});
+        assert!(fresh.restore_schema(&dump).await.is_err());
+        assert!(fresh.adapter().schema("posts").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_bad_later_table_rolls_the_restore_back_on_memory() {
+        bad_later_table_rolls_back(Database::memory()).await;
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn a_bad_later_table_rolls_the_restore_back_on_sqlite() {
+        bad_later_table_rolls_back(Database::sqlite_memory().unwrap()).await;
+    }
+
+    #[tokio::test]
+    async fn restore_rejects_a_dump_without_tables() {
+        let db = Database::memory();
+        assert!(db.restore_schema(&json!({"not_tables": {}})).await.is_err());
+        assert!(db.restore_schema(&json!({"tables": []})).await.is_err());
     }
 }

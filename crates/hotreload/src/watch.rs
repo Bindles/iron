@@ -1,18 +1,38 @@
 //! Content-based watching for a development reload loop.
 //!
-//! A timestamp is not enough: filesystems can have coarse clocks, and a
+//! A timestamp alone is not enough: filesystems can have coarse clocks, and a
 //! same-size rewrite can keep the mtime. This watcher hashes names and bytes
 //! under the paths it was given. It is polling rather than an OS event API,
-//! which keeps it dependency-free and deterministic in tests; the cost is a
-//! few file reads every interval over source trees, not a production database.
+//! which keeps it dependency-free and deterministic in tests.
 //!
-//! A tree with enough files is hashed on a bounded worker set: each file gets
-//! an independent hash, and the file hashes are combined in sorted path order.
-//! The result is deterministic and independent of thread scheduling.
+//! # The stamp cache
+//!
+//! Reading and hashing every file on every tick is the old cost: O(source
+//! bytes) per interval. A [`Watcher`] keeps one [`Stamp`] and one content hash
+//! per path, and re-reads a file only when its stamp moved.
+//!
+//! A stamp is the length, the modification time and, on Unix, the inode change
+//! time (`ctime`, which a user cannot set back). Windows has no change time in
+//! `std`, so a file whose mtime is inside [`RECENT_WINDOW`] is hashed again.
+//! That window is the guard for a same-size rewrite inside one filesystem clock
+//! tick: a save is seen whether or not the clock moved. The cost is bounded —
+//! only files touched in the last two seconds are read again, not the tree.
+//!
+//! The listing buffer, the stamp map and the scan buffers are reused between
+//! scans. A [`Watcher`] clone starts with an empty cache, so two threads never
+//! contend on one scan.
+//!
+//! # Determinism
+//!
+//! Each file gets an independent hash, and the file hashes are combined in
+//! sorted path order. The result does not depend on directory order or on
+//! which worker hashed which file.
 
+use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 
 /// Initial state for FNV-style mixing; it is a seed, not a persisted contract.
 const SEED: u64 = 0xcbf2_9ce4_8422_2325;
@@ -26,6 +46,29 @@ const MAX_WORKERS: usize = 12;
 /// memory once and then read it back to hash it; a 128 KiB block stays in L2.
 /// The boundary is fixed, so the fingerprint does not depend on partial reads.
 const READ_CHUNK: usize = 128 * 1024;
+/// A file modified this recently is hashed again even when its stamp matches.
+///
+/// This covers a same-size rewrite inside one filesystem clock tick, and it is
+/// the only guard on a platform without a change time. Two seconds is above
+/// the usual 1 s FAT and 2 s SMB granularity and well below a human's next
+/// save.
+pub const RECENT_WINDOW: Duration = Duration::from_secs(2);
+
+/// Directory names that are never watched.
+///
+/// Build output, version control and tool caches are the common sources of a
+/// self-triggered reload loop.
+const SKIPPED: [&str; 9] = [
+    "target",
+    ".git",
+    "node_modules",
+    ".hotreload",
+    "dist",
+    "tmp",
+    "coverage",
+    ".next",
+    ".cache",
+];
 
 /// A content fingerprint of the watched files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +98,65 @@ impl Fingerprint {
             files: 0,
         }
     }
+}
+
+/// Everything about a file that a cheap `stat` reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    /// Inode change time in nanoseconds on Unix; `None` where `std` cannot
+    /// read one. It is part of the stamp comparison, so a matched stamp means
+    /// a matched change time too.
+    changed: Option<i128>,
+}
+
+impl Stamp {
+    fn of(metadata: &std::fs::Metadata) -> Stamp {
+        let modified = metadata.modified().ok();
+        #[cfg(unix)]
+        let changed = {
+            use std::os::unix::fs::MetadataExt;
+            Some(i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec()))
+        };
+        #[cfg(not(unix))]
+        let changed = None;
+        Stamp {
+            len: metadata.len(),
+            modified,
+            changed,
+        }
+    }
+
+    /// A recently modified file is re-read even when the stamp is unchanged.
+    fn is_recent(&self, now: SystemTime) -> bool {
+        match self.modified {
+            Some(modified) => now
+                .duration_since(modified)
+                .map_or(true, |age| age < RECENT_WINDOW),
+            None => true,
+        }
+    }
+}
+
+/// One cached file: its stamp, its content hash and the scan that saw it.
+#[derive(Clone, Copy, Debug)]
+struct Entry {
+    stamp: Stamp,
+    hash: u64,
+    seen: u64,
+}
+
+/// The state behind the mutex. Every buffer is reused between scans.
+#[derive(Default)]
+struct Cache {
+    entries: HashMap<PathBuf, Entry>,
+    listing: Vec<(PathBuf, Option<Stamp>)>,
+    selected: Vec<usize>,
+    hashes: Vec<u64>,
+    computed: Vec<u64>,
+    sweep: u64,
+    last_hashed: usize,
 }
 
 /// Hash one path and its bytes with a fixed seed.
@@ -95,41 +197,45 @@ fn hash_file(path: &Path, buffer: &mut [u8]) -> u64 {
     hash
 }
 
-/// Hash every file, in parallel when the tree is large enough.
-fn hash_files(files: &[PathBuf]) -> Vec<u64> {
+/// Hash only the selected paths, in parallel when the selection is large
+/// enough. The result is written in selection order, not path order.
+fn hash_selected(files: &[(PathBuf, Option<Stamp>)], selected: &[usize], hashes: &mut Vec<u64>) {
+    hashes.clear();
+    hashes.resize(selected.len(), 0);
+    if selected.is_empty() {
+        return;
+    }
     let parallelism = std::thread::available_parallelism()
         .map(|workers| workers.get())
         .unwrap_or(1);
     let workers = parallelism
-        .min(files.len() / FILES_PER_WORKER)
+        .min(selected.len() / FILES_PER_WORKER)
         .clamp(1, MAX_WORKERS);
     if workers == 1 {
         let mut buffer = vec![0u8; READ_CHUNK];
-        return files
-            .iter()
-            .map(|path| hash_file(path, &mut buffer))
-            .collect();
+        for (slot, index) in hashes.iter_mut().zip(selected) {
+            *slot = hash_file(&files[*index].0, &mut buffer);
+        }
+        return;
     }
 
-    let chunk = files.len().div_ceil(workers);
-    let mut hashes = vec![0; files.len()];
-    let mut chunks = hashes.chunks_mut(chunk).zip(files.chunks(chunk));
+    let chunk = selected.len().div_ceil(workers);
+    let mut chunks = hashes.chunks_mut(chunk).zip(selected.chunks(chunk));
     // Keep the calling thread busy with one chunk. This saves a spawn and a
     // context switch without changing the amount of work in parallel.
-    let (last_hash_chunk, last_file_chunk) = chunks.next_back().unwrap();
+    let (last_hash_chunk, last_selected_chunk) = chunks.next_back().expect("at least one chunk");
     std::thread::scope(|scope| {
-        for (hash_chunk, file_chunk) in chunks {
-            scope.spawn(move || hash_chunk_of(hash_chunk, file_chunk));
+        for (hash_chunk, selected_chunk) in chunks {
+            scope.spawn(move || hash_chunk_selected(hash_chunk, files, selected_chunk));
         }
-        hash_chunk_of(last_hash_chunk, last_file_chunk);
+        hash_chunk_selected(last_hash_chunk, files, last_selected_chunk);
     });
-    hashes
 }
 
-fn hash_chunk_of(hashes: &mut [u64], files: &[PathBuf]) {
+fn hash_chunk_selected(slots: &mut [u64], files: &[(PathBuf, Option<Stamp>)], selected: &[usize]) {
     let mut buffer = vec![0u8; READ_CHUNK];
-    for (slot, path) in hashes.iter_mut().zip(files) {
-        *slot = hash_file(path, &mut buffer);
+    for (slot, index) in slots.iter_mut().zip(selected) {
+        *slot = hash_file(&files[*index].0, &mut buffer);
     }
 }
 
@@ -181,14 +287,38 @@ fn mix8(hash: &mut u64, bytes: &[u8]) {
 
 /// Watch a set of files and directories for content changes.
 ///
-/// Directories are read recursively. Build-output and repository directories
-/// named `target`, `.git` and `node_modules` are skipped everywhere, so a
-/// workspace root can be watched without a rebuild loop caused by its own
-/// artifacts.
-#[derive(Clone, Debug)]
+/// Directories are read recursively. Build-output, version control and tool
+/// caches are skipped everywhere: `target`, `.git`, `node_modules`,
+/// `.hotreload`, `dist`, `tmp`, `coverage`, `.next` and `.cache`.
+///
+/// A scan reads a file only when its stamp moved, or when it was modified in
+/// the last [`RECENT_WINDOW`]. A clone starts with an empty cache.
 pub struct Watcher {
     paths: Vec<PathBuf>,
     last: Fingerprint,
+    cache: Mutex<Cache>,
+}
+
+impl Clone for Watcher {
+    fn clone(&self) -> Watcher {
+        Watcher {
+            paths: self.paths.clone(),
+            last: self.last,
+            // A clone gets its own cache: two threads must never hash one
+            // tree through one lock. Its first scan re-reads every file.
+            cache: Mutex::new(Cache::default()),
+        }
+    }
+}
+
+impl std::fmt::Debug for Watcher {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Watcher")
+            .field("paths", &self.paths)
+            .field("last", &self.last)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Watcher {
@@ -198,6 +328,7 @@ impl Watcher {
         let mut watcher = Watcher {
             paths,
             last: Fingerprint::empty(),
+            cache: Mutex::new(Cache::default()),
         };
         watcher.last = watcher.scan();
         watcher
@@ -208,23 +339,119 @@ impl Watcher {
         &self.paths
     }
 
+    /// How many files the most recent [`Watcher::scan`] read.
+    ///
+    /// A stat-only scan reports zero. This is a diagnostic for the watcher
+    /// bench and for a test that proves the cache is used; it is not a
+    /// contract about how the next scan behaves.
+    pub fn last_hashed(&self) -> usize {
+        self.lock_cache().last_hashed
+    }
+
+    fn lock_cache(&self) -> std::sync::MutexGuard<'_, Cache> {
+        self.cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Take a fresh fingerprint without waiting.
     pub fn scan(&self) -> Fingerprint {
-        let mut files = Vec::new();
+        let mut cache = self.lock_cache();
+        let Cache {
+            entries,
+            listing,
+            selected,
+            hashes,
+            computed,
+            sweep,
+            last_hashed,
+        } = &mut *cache;
+        *sweep = sweep.wrapping_add(1);
+        let sweep_now = *sweep;
+
+        listing.clear();
         for path in &self.paths {
-            collect(path, &mut files);
+            collect(path, listing);
         }
-        // A vector plus one sort is several times cheaper than inserting into
-        // a tree for a flat source tree. Overlapping roots can add the same
-        // path twice; `dedup` restores the set semantics.
-        files.sort_unstable();
-        files.dedup();
-        let count = files.len();
+        // A vector plus one sort is cheaper than inserting into a tree, and
+        // sorting is what makes the combined hash independent of directory
+        // order. Sort the OS string, not `Path`: `Path` compares component by
+        // component, which is seven times slower for a flat source tree.
+        // Overlapping roots can add the same path twice; `dedup_by` restores
+        // the set semantics.
+        listing.sort_unstable_by(|left, right| left.0.as_os_str().cmp(right.0.as_os_str()));
+        listing.dedup_by(|left, right| left.0 == right.0);
+
+        let now = SystemTime::now();
+        hashes.clear();
+        hashes.resize(listing.len(), 0);
+        selected.clear();
+        for (index, (path, stamp)) in listing.iter().enumerate() {
+            let reusable = match (stamp, entries.get_mut(path)) {
+                (Some(stamp), Some(entry)) if entry.stamp == *stamp && !stamp.is_recent(now) => {
+                    entry.seen = sweep_now;
+                    Some(entry.hash)
+                }
+                _ => None,
+            };
+            match reusable {
+                Some(hash) => hashes[index] = hash,
+                None => selected.push(index),
+            }
+        }
+
+        hash_selected(listing, selected, computed);
+        for (slot, index) in selected.iter().enumerate() {
+            let hash = computed[slot];
+            hashes[*index] = hash;
+            if let Some(stamp) = listing[*index].1 {
+                entries.insert(
+                    listing[*index].0.clone(),
+                    Entry {
+                        stamp,
+                        hash,
+                        seen: sweep_now,
+                    },
+                );
+            }
+        }
+        *last_hashed = selected.len();
+        // A file that is gone, or that lost its stamp, leaves the cache here.
+        entries.retain(|_, entry| entry.seen == sweep_now);
+
         let mut hash = SEED;
-        for file_hash in hash_files(&files) {
+        for file_hash in &*hashes {
             hash = (hash.rotate_left(7) ^ file_hash).wrapping_mul(PRIME);
         }
-        Fingerprint { hash, files: count }
+        Fingerprint {
+            hash,
+            files: listing.len(),
+        }
+    }
+
+    /// Block until the tree has stopped changing.
+    ///
+    /// The first difference is returned only after `quiet` passes with no
+    /// further change, so a save burst that writes several files becomes one
+    /// wake-up. `poll` is the scan interval; `quiet` is the settling window.
+    pub fn wait_settled(&mut self, poll: Duration, quiet: Duration) -> Fingerprint {
+        let poll = poll.max(Duration::from_millis(1));
+        let mut changed = loop {
+            std::thread::sleep(poll);
+            let next = self.scan();
+            if next != self.last {
+                break next;
+            }
+        };
+        loop {
+            std::thread::sleep(quiet);
+            let next = self.scan();
+            if next == changed {
+                self.last = next;
+                return next;
+            }
+            changed = next;
+        }
     }
 
     /// Block until the fingerprint changes, then return the new value.
@@ -244,40 +471,97 @@ impl Watcher {
     }
 }
 
-fn collect(path: &Path, files: &mut Vec<PathBuf>) {
+/// Read the type that `read_dir` already carries and the metadata that the
+/// directory entry may already have.
+///
+/// The old walk asked for each entry's `symlink_metadata` by path, which is an
+/// extra syscall per file. `DirEntry::metadata` uses the directory handle, and
+/// on Windows the find data, so the stamp comes with the listing.
+///
+/// Sibling directories are independent, so they are walked on a bounded set of
+/// threads. The first level is found on the calling thread; each round then
+/// splits the frontier into one group per worker. A directory with no siblings
+/// stays on the calling thread, which is the common case for a tiny tree.
+fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>) {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
         return;
     };
     if metadata.is_file() {
-        files.push(path.to_path_buf());
+        files.push((path.to_path_buf(), Some(Stamp::of(&metadata))));
         return;
     }
     if !metadata.is_dir() {
         return;
     }
 
-    // Walk iteratively and use the type that `read_dir` already carries. The
-    // old recursive form asked for each entry's metadata again, which is an
-    // extra syscall per file on Windows.
-    let mut pending = vec![path.to_path_buf()];
-    while let Some(directory) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&directory) else {
+    let mut frontier = vec![path.to_path_buf()];
+    while !frontier.is_empty() {
+        if frontier.len() < MIN_PARALLEL_DIRECTORIES {
+            let mut next = Vec::new();
+            for directory in frontier.drain(..) {
+                walk_directory(&directory, files, &mut next);
+            }
+            frontier = next;
+            continue;
+        }
+
+        // A walk spends most of its time in `read_dir`, so eight workers
+        // saturate the disk without paying for twelve thread starts per scan.
+        let workers = frontier.len().min(WALK_WORKERS);
+        let chunk = frontier.len().div_ceil(workers);
+        let mut next = Vec::new();
+        std::thread::scope(|scope| {
+            let mut handles = Vec::with_capacity(workers);
+            for group in frontier.chunks(chunk) {
+                handles.push(scope.spawn(move || {
+                    let mut local_files = Vec::new();
+                    let mut local_directories = Vec::new();
+                    for directory in group {
+                        walk_directory(directory, &mut local_files, &mut local_directories);
+                    }
+                    (local_files, local_directories)
+                }));
+            }
+            for handle in handles {
+                let (local_files, local_directories) =
+                    handle.join().expect("a directory walk does not panic");
+                files.extend(local_files);
+                next.extend(local_directories);
+            }
+        });
+        frontier = next;
+    }
+}
+
+/// Fewer sibling directories than this are cheaper on the calling thread than
+/// on a spawned one.
+const MIN_PARALLEL_DIRECTORIES: usize = 4;
+/// Threads for one directory-walk round. Thread starts are part of the scan,
+/// so this is lower than the hashing cap.
+const WALK_WORKERS: usize = 8;
+
+fn walk_directory(
+    directory: &Path,
+    files: &mut Vec<(PathBuf, Option<Stamp>)>,
+    directories: &mut Vec<PathBuf>,
+) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if matches!(name.to_str(), Some(name) if SKIPPED.contains(&name)) {
+            continue;
+        }
+        let Ok(file_type) = entry.file_type() else {
             continue;
         };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if matches!(name.to_str(), Some("target" | ".git" | "node_modules")) {
-                continue;
-            }
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            let entry_path = entry.path();
-            if file_type.is_dir() {
-                pending.push(entry_path);
-            } else if file_type.is_file() {
-                files.push(entry_path);
-            }
+        let entry_path = entry.path();
+        if file_type.is_dir() {
+            directories.push(entry_path);
+        } else if file_type.is_file() {
+            let stamp = entry.metadata().ok().map(|metadata| Stamp::of(&metadata));
+            files.push((entry_path, stamp));
         }
     }
 }
@@ -330,6 +614,37 @@ mod tests {
     }
 
     #[test]
+    fn identical_bytes_are_not_read_again() {
+        let temp = Temp::new("reuse");
+        for index in 0..16 {
+            temp.write(&format!("src/f{index:02}.rs"), "pub fn same() {}\n");
+        }
+        let watcher = Watcher::new([temp.0.join("src")]);
+        // Let the recent-mtime window pass, so the next scan is the steady
+        // state a poll actually sees.
+        std::thread::sleep(RECENT_WINDOW + Duration::from_millis(100));
+        let first = watcher.scan();
+        assert_eq!(watcher.last_hashed(), 0, "an unchanged tree is stat-only");
+        assert_eq!(first, watcher.scan());
+        assert_eq!(first.files(), 16);
+    }
+
+    #[test]
+    fn a_changed_file_is_read_again_after_the_window() {
+        let temp = Temp::new("read-again");
+        let file = temp.write("src/main.rs", "short");
+        let watcher = Watcher::new([file.clone()]);
+        std::thread::sleep(RECENT_WINDOW + Duration::from_millis(100));
+        let before = watcher.scan();
+        assert_eq!(watcher.last_hashed(), 0);
+        // A different length moves the stamp even when the clock is coarse.
+        std::fs::write(&file, "a longer body").unwrap();
+        let after = watcher.scan();
+        assert_ne!(before, after);
+        assert!(watcher.last_hashed() >= 1, "the changed file is re-read");
+    }
+
+    #[test]
     fn directory_order_does_not_change_the_fingerprint() {
         let temp = Temp::new("order");
         temp.write("src/b.rs", "b");
@@ -341,12 +656,40 @@ mod tests {
     }
 
     #[test]
-    fn build_directories_are_skipped() {
+    fn build_and_tool_directories_are_skipped() {
         let temp = Temp::new("skip");
         temp.write("src/main.rs", "fn main() {}");
-        temp.write("target/debug/generated.rs", "generated");
+        for skipped in [
+            "target",
+            ".git",
+            "node_modules",
+            ".hotreload",
+            "dist",
+            "coverage",
+        ] {
+            temp.write(&format!("{skipped}/generated.rs"), "generated");
+        }
         let fingerprint = Watcher::new([temp.0.clone()]).scan();
         assert_eq!(fingerprint.files(), 1);
+    }
+
+    #[test]
+    fn sibling_directories_are_walked_and_agree() {
+        let temp = Temp::new("siblings");
+        // Eight sibling directories take the parallel walk; the two watchers
+        // must still produce one deterministic fingerprint.
+        for directory in 0..8 {
+            for file in 0..8 {
+                temp.write(
+                    &format!("src/d{directory}/f{file}.rs"),
+                    &format!("d{directory} f{file}"),
+                );
+            }
+        }
+        let first = Watcher::new([temp.0.join("src")]).scan();
+        let second = Watcher::new([temp.0.join("src")]).scan();
+        assert_eq!(first.files(), 64);
+        assert_eq!(first, second);
     }
 
     #[test]
@@ -395,5 +738,28 @@ mod tests {
         let changed = watcher.wait(Duration::from_millis(10));
         assert_eq!(changed.files(), 1);
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn wait_settled_returns_after_the_tree_is_quiet() {
+        let temp = Temp::new("settled");
+        let file = temp.write("src/main.rs", "one");
+        let mut watcher = Watcher::new([file.clone()]);
+        let before = watcher.scan();
+        let writer = std::thread::spawn(move || {
+            for step in 0..3 {
+                std::thread::sleep(Duration::from_millis(20));
+                std::fs::write(&file, format!("step {step}")).unwrap();
+            }
+        });
+        let started = std::time::Instant::now();
+        let settled = watcher.wait_settled(Duration::from_millis(10), Duration::from_millis(60));
+        let elapsed = started.elapsed();
+        assert_ne!(before, settled, "the settled fingerprint sees the edits");
+        assert!(
+            elapsed >= Duration::from_millis(60),
+            "a quiet window is observed, took {elapsed:?}"
+        );
+        writer.join().unwrap();
     }
 }

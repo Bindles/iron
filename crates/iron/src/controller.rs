@@ -229,6 +229,10 @@ impl Format {
 /// The two travel together — `posts`, `show` — so they are one argument
 /// rather than two that could be passed in the wrong order.
 ///
+/// Both fields are `Arc<str>` so a routed request can clone its target without
+/// allocating. Code that compared a field to a string literal should use
+/// `.as_ref()`; code that needs an owned `String` can call `.to_string()`.
+///
 /// # Examples
 ///
 /// ```rust
@@ -236,15 +240,16 @@ impl Format {
 /// use iron::controller::Action;
 ///
 /// let action = Action::new("posts", "show");
-/// assert_eq!(action.controller, "posts");
-/// assert_eq!(action.action, "show");
+/// assert_eq!(action.controller.as_ref(), "posts");
+/// assert_eq!(action.action.as_ref(), "show");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
     /// Resource/controller name, also the view directory: `posts`.
-    pub controller: String,
+    /// Shared so a request can clone its target without allocating twice.
+    pub controller: Arc<str>,
     /// Action name as written in the route: `show`.
-    pub action: String,
+    pub action: Arc<str>,
 }
 
 impl Action {
@@ -257,9 +262,9 @@ impl Action {
     /// use iron::controller::Action;
     ///
     /// let action = Action::new("admin/posts", "index");
-    /// assert_eq!(action.controller, "admin/posts");
+    /// assert_eq!(action.controller.as_ref(), "admin/posts");
     /// ```
-    pub fn new(controller: impl Into<String>, action: impl Into<String>) -> Action {
+    pub fn new(controller: impl Into<Arc<str>>, action: impl Into<Arc<str>>) -> Action {
         Action {
             controller: controller.into(),
             action: action.into(),
@@ -1029,11 +1034,11 @@ impl Context {
         );
         assigns.insert(
             "controller".to_string(),
-            Json::String(self.target.controller.clone()),
+            Json::String(self.target.controller.to_string()),
         );
         assigns.insert(
             "action".to_string(),
-            Json::String(self.target.action.clone()),
+            Json::String(self.target.action.to_string()),
         );
         assigns.insert(
             "current_path".to_string(),
@@ -2232,10 +2237,10 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
 
     // A form posted with `_method=delete` reached the POST member route; the
     // request method has already been rewritten, so pick the real action.
-    if action == "__method_override" {
+    if action.as_ref() == "__method_override" {
         action = match controller.context().request.method {
-            Method::Delete => "destroy".to_string(),
-            _ => "update".to_string(),
+            Method::Delete => Arc::from("destroy"),
+            _ => Arc::from("update"),
         };
     }
 
@@ -2247,12 +2252,12 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
     let skips = controller.skipped_filters();
     let filters = controller.filters();
     for filter in filters {
-        if !filter.applies_to(&action) {
+        if !filter.applies_to(action.as_ref()) {
             continue;
         }
         if skips
             .iter()
-            .any(|skip| skip.name == filter.name && skip.applies_to(&action))
+            .any(|skip| skip.name == filter.name && skip.applies_to(action.as_ref()))
         {
             continue;
         }
@@ -2269,7 +2274,7 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
     // see the assignment, and is never returned.
     let mut result: Result<Response> = Err(Error::internal("around filters did not run"));
     for filter in &arounds {
-        if !filter.applies_to(&action) {
+        if !filter.applies_to(action.as_ref()) {
             continue;
         }
         match controller.around_filter(filter.name).await {
@@ -2287,7 +2292,7 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
         }
     }
     if !stopped {
-        result = run_action(&mut controller, &action).await;
+        result = run_action(&mut controller, action.as_ref()).await;
     }
     for name in entered.iter().rev() {
         controller.after_around_filter(name, &mut result).await;
@@ -2336,7 +2341,9 @@ fn handle_error<C: Controller>(controller: &mut C, error: &Error) -> Response {
 }
 
 async fn finish<C: Controller>(controller: &mut C, mut response: Response) -> Result<Response> {
-    controller.context_mut().commit_session(&mut response);
+    if !controller.context().session().is_unused() {
+        controller.context_mut().commit_session(&mut response);
+    }
     Ok(response)
 }
 
@@ -2416,7 +2423,7 @@ mod tests {
     #[tokio::test]
     async fn errors_become_responses() {
         let mut ctx = context(state(), Method::Get, "/posts/1");
-        ctx.target.action = "show".to_string();
+        ctx.target.action = "show".into();
         let response = dispatch::<Probe>(ctx).await.unwrap();
         assert_eq!(response.status, Status::NOT_FOUND);
     }
@@ -2424,7 +2431,7 @@ mod tests {
     #[tokio::test]
     async fn unimplemented_actions_are_404s() {
         let mut ctx = context(state(), Method::Get, "/posts/new");
-        ctx.target.action = "new".to_string();
+        ctx.target.action = "new".into();
         let response = dispatch::<Probe>(ctx).await.unwrap();
         assert_eq!(response.status, Status::NOT_FOUND);
         assert!(response.body_string().contains("PostsController#new"));
@@ -2633,9 +2640,13 @@ mod tests {
         });
 
         // Mint a session so there is a token to submit.
-        let bootstrap = state.sessions.load(&Request::get("/"));
+        let mut bootstrap = state.sessions.load(&Request::get("/"));
         let token = bootstrap.csrf_token().to_string();
         let id = bootstrap.id().to_string();
+        let mut bootstrap_response = Response::ok();
+        state
+            .sessions
+            .commit(&mut bootstrap, &mut bootstrap_response);
 
         let request = Request::post("/posts")
             .header("cookie", format!("_test={id}"))
@@ -2718,7 +2729,7 @@ mod tests {
     #[tokio::test]
     async fn rescue_from_answers_the_errors_it_handles() {
         let mut ctx = context(state(), Method::Get, "/posts/1");
-        ctx.target.action = "show".to_string();
+        ctx.target.action = "show".into();
         let response = dispatch::<Rescuing>(ctx).await.unwrap();
         assert_eq!(response.status, Status::NOT_FOUND);
         assert_eq!(response.body_string(), "no such post");
@@ -2762,7 +2773,7 @@ mod tests {
             "does-not-exist",
         );
         let mut ctx = context(state, Method::Post, "/posts");
-        ctx.target.action = "create".to_string();
+        ctx.target.action = "create".into();
         let response = dispatch::<RescuingCsrf>(ctx).await.unwrap();
         assert_eq!(response.status, Status::UNAUTHORIZED);
         assert_eq!(response.body_string(), "expired form");
@@ -3053,7 +3064,7 @@ mod tests {
 
         reset_log();
         let mut ctx = context(state(), Method::Get, "/posts/1");
-        ctx.target.action = "show".to_string();
+        ctx.target.action = "show".into();
         dispatch::<Skipping>(ctx).await.unwrap();
         assert_eq!(log_entries(), vec!["auth", "track"]);
     }

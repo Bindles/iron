@@ -1,0 +1,108 @@
+name: Bench
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  hot-paths:
+    name: Swap and auth (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Record the machine
+        shell: bash
+        run: |
+          mkdir -p bench-output
+          {
+            uname -a
+            rustc --version
+            cargo --version
+          } | tee "bench-output/machine-${{ matrix.os }}.txt"
+      - name: Worker swap benchmark
+        shell: bash
+        run: |
+          cargo bench -p hotreload-cabi --bench swap -- --serve 2>&1 \
+            | tee "bench-output/swap-${{ matrix.os }}.txt"
+      - name: Auth hot-path benchmark
+        shell: bash
+        run: |
+          cargo bench -p iron-auth-core --bench auth 2>&1 \
+            | tee "bench-output/auth-${{ matrix.os }}.txt"
+      - name: Upload the numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.os }}
+          path: bench-output
+          if-no-files-found: warn
+
+  budget:
+    name: Performance budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Record the machine
+        run: |
+          mkdir -p bench-output
+          {
+            uname -a
+            rustc --version
+            cargo --version
+          } | tee bench-output/machine-budget.txt
+      - name: Run the request, auth and load budgets
+        run: node scripts/perf-budget.mjs --json bench-output/budget.json
+      - name: Upload the budget result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-budget
+          path: bench-output
+          if-no-files-found: warn
+
+  ab:
+    name: Allocator and accept-loop A/B
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Run the A/B matrix
+        run: node scripts/bench-harness.mjs --json bench-output/ab.json
+      - name: Upload the A/B result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-ab
+          path: bench-output
+          if-no-files-found: warn

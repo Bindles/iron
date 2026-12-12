@@ -21,11 +21,15 @@ there, and the old library unloads only after its last request is done.
   └──────────────────────────┘              └──────────────────────────┘
 ```
 
-The boundary is four C symbols plus a versioned JSON envelope. No `Router`,
+The boundary is four required C symbols, an optional v2 stream call, and a
+versioned JSON envelope. No `Router`,
 `String`, `Vec`, `AppState` or Rust trait object crosses the dynamic-library
 edge. A wrong C-ABI magic or wire version is a refused load rather than
 undefined behaviour; a different Rust compiler is not a mismatch, because no
 Rust ABI crosses that edge.
+
+For install, cargo-watch migration, a comparison table and the external-project
+checklist, read [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md).
 
 ## The crates
 
@@ -37,7 +41,9 @@ Rust ABI crosses that edge.
 | [`hotreload-cli`](crates/hotreload-cli) | the `hotreload` server: build, watch and serve any worker without a bespoke host |
 
 The flagship demo is [`examples/hot-reload`](examples/hot-reload): a host
-package and a guest package. Run it with:
+package and a guest package. A raw Tower/Hyper worker lives at
+[`examples/hot-reload/hyper-guest`](examples/hot-reload/hyper-guest); its test
+builds two generations, swaps them and serves the new body. Run the demo with:
 
 ```bash
 cargo run -p hotreload-demo-host
@@ -61,7 +67,8 @@ generation before binding `127.0.0.1:3000`, and swaps later builds. `--bind`,
 `--refresh` paths cover the usual development cases. `--refresh` is for
 templates and assets: it wakes the browser without rebuilding the worker. The host does not know which
 framework produced the worker: Axum, iron and any handler compiled against the
-protocol are the same four symbols.
+protocol are the same required symbols, with the stream call when the worker
+opts into v2.
 
 For an externally built worker, including a C library, use `--library` and
 watch the artifact (or the source tree an external build writes from):
@@ -148,11 +155,11 @@ cargo run -p hotreload-cli -- \
 
 Any content change under those paths increments the reload counter and
 refreshes the page. The worker keeps running and no generation is swapped.
-The generic CLI does not yet distinguish a stylesheet; `iron dev --refresh`
-does, and a custom host calls `LiveReload::styles`. The CLI CSS lane is a next
-card on the roadmap board at `site/public/tasks.html`. This is the generic
-equivalent of Laravel Rust's template refresh, and it is not tied to Axum or to
-a particular template language.
+For stylesheets, add `--css public`: a CSS change swaps the link in place and
+keeps form state and scroll, while `--refresh` alone stays a full reload. A
+custom host calls `LiveReload::styles`. This is the generic equivalent of
+Laravel Rust's template refresh, and it is not tied to Axum or to a particular
+template language.
 
 ### Swap benchmark
 
@@ -172,7 +179,8 @@ also serves one `GET /` after every swap, and `--serve-only` serves requests on
 one generation without a swap. `--smoke` runs 3 swaps. The benchmark samples
 the host's resident set after the warm-up, after every cycle and at the end.
 
-Measured on 2026-12-11 in this worktree (no production claim):
+Measured on 2026-12-12 in this worktree with the default full-copy staging
+(no production claim):
 
 | | |
 |---|---|
@@ -180,44 +188,81 @@ Measured on 2026-12-11 in this worktree (no production claim):
 | CPU | Intel Core i5-11400, 6 cores / 12 threads, 2.59 GHz |
 | Memory | 16 GB |
 | Rust | rustc 1.100.1 |
-| Worker | example guest, dev `cdylib`, 31.5 MiB |
+| Worker | example guest, dev `cdylib`, 19.8 MiB |
 | Swaps | 100 after 10 warm-up |
-| Swap p50 | 60.7 ms |
-| Swap p95 | 72.3 ms |
-| Swap max | 198.3 ms |
-| Swap mean | 63.7 ms |
-| Swap resident before / after | 6.1 MiB / 6.1 MiB |
-| Swap resident delta | 0.00 MiB (0.0 KiB per swap) |
-| Private commit | 1.1 MiB before and after |
-| Serving generation (`--serve`) | 12.5 MiB after; +5.2 MiB over 100, about 53 KiB per generation |
-| Full reload, small worker (browser check) | 2,575 ms first; 670 ms warm (Cargo + swap; `last_build_ms`) |
+| Swap p50 | 243.5 ms |
+| Swap p95 | 247.2 ms |
+| Swap max | 249.8 ms |
+| Swap mean | 243.8 ms |
+| Swap resident before / after | 6.9 MiB / 7.0 MiB |
+| Swap resident delta | +0.13 MiB (+1.3 KiB per swap) |
+| Private commit | 1.1 MiB / 1.2 MiB |
+| Serving generation (`--serve`) | +0.13 MiB over 100 served swaps, about 1.3 KiB per generation |
 | Final request | HTTP 200 from the new generation |
 
-The table is one run. Across five runs on this machine, p50 was 57.9–65.2 ms
-and p95 was 62.3–72.3 ms; the max is more sensitive to scheduling. The
-31.5 MiB artifact is mapped and demand-paged, so it is not 31.5 MiB resident;
-the 6.1 MiB is the host's working set. Each swap copies the dev artifact to a
-staging file, and that copy is part of the latency. The full-reload row is a
-small temporary dev worker from a browser check, not the example guest; it
-shows why the swap number is not the whole reload. Read `last_build_ms` from
-`/__hotreload/status` for your own worker.
+The copy dominates the swap: each load copies the 19.8 MiB artifact to a
+staging file, and that copy is in the latency. An earlier 2026-12-11 run used
+hard-link staging and measured p50 60.7 ms, so those numbers are not
+comparable. The artifact is mapped and demand-paged, so it is not 19.8 MiB
+resident; the 7.0 MiB is the host's working set. The served path now stays
+nearly flat because the shutdown hook reclaims a generation before unload.
+Read `last_build_ms` from `/__hotreload/status` for your own worker; the swap
+number is not the whole reload.
 
-A generation that serves a request costs memory. With `--serve` (one request
-after every swap), resident memory went from 7.3 MiB to 12.5 MiB over 100
-generations: +5.2 MiB, or about 53 KiB per generation. Private commit went
-from about 1.7 MiB to 8.1 MiB. The `--serve-only` run made 200 requests on one
-generation (6.6 µs p50) and stayed at 6.8 MiB, so the growth is tied to each
-new generation's first request, not to every request. The guest keeps its
-handler and current-thread Tokio runtime in `OnceLock` statics; unloading the
-library does not run their destructors, and that matches the measured
-per-generation cost. The swap-only measurement is flat, so the loader and
-replace path are not growing. Worker shutdown for that per-generation state is
-still open; see the limits below.
+A generation that serves a request costs memory while it is live. With
+`--serve` (one request after every swap), the current run went from 6.9 MiB to
+7.0 MiB over 100 generations: +0.13 MiB, about 1.3 KiB per generation. Before
+the shutdown hook existed, the same shape grew by 5.2 MiB over 100. The hook
+now runs before unload and reclaims the guest's handler and runtime. A
+`--serve-only` run made 200 requests on one generation (6.6 µs p50) and stayed
+at 6.8 MiB, so request count alone does not grow memory. The loader and replace
+path stay flat.
 
 These numbers are machine-dependent. Run the command on the machine that
 matters; the p50 and the memory delta are the comparison values. Linux and
 macOS have not been measured here. The benchmark has a memory reader for all
 three platforms and prints `not available` if the OS exposes no value.
+
+### Sustained request acceptance
+
+The swap table measures one request at a time. The acceptance proof keeps a
+request running every 10 ms across 20 swaps:
+
+```bash
+cargo bench -p hotreload-cabi --bench sustained
+```
+
+One thread calls `Reloader::handle("GET", "/")` every 10 ms. The main thread
+performs 20 swaps. Every request must return HTTP 200. At least one request
+must start inside every swap, and the largest start-to-start gap must stay
+within four intervals (40 ms). The command fails on any error, a missing swap,
+a missing request inside a swap, a late gap, an unexpected swap count, or
+staging growth after the request thread joins. It records request latency, the
+actual cadence, resident memory, and the files and bytes in both the local
+`.hotreload` staging directory and the system temp staging directory.
+
+Measured on 2026-12-12 on the Windows machine above, four runs, 19.8 MiB dev
+worker:
+
+| | Runs 1–4 |
+|---|---|
+| Requests | 489–491 |
+| Errors | 0 |
+| Request latency p50 / p95 / max | 26.3–26.8 / 47.5–59.7 / 781.9–1,523.1 µs |
+| Request cadence p50 / p95 / max | 10.0–10.1 / 10.3 / 10.5–11.7 ms |
+| Swaps with a request | 20/20 each |
+| Mean / max swap | 243.3–244.1 / 245.6–255.0 ms |
+| Resident before / after | 7.0 / 7.2 MiB each |
+| Resident delta / peak | +0.17 to +0.22 / 7.1–7.2 MiB |
+| Local staging growth | 0 files / 0 bytes |
+| Temp staging growth | 0 files / 0 bytes |
+
+The swap mean is higher than the old hard-link table because every swap now
+copies the whole 19.8 MiB worker. The request thread keeps serving during the
+copy, load and swap; its cadence stayed at 10.3 ms p95 and 11.7 ms at worst,
+and the worst request took 1.52 ms. Staging is sampled after the request
+thread joins, so no request is in flight and an old generation cannot hide as
+growth.
 
 ### Watch scan benchmark
 
@@ -379,23 +424,25 @@ The protocol is deliberately not Rust-specific: JSON with base64 bodies and a
 4. Export `hot_reload_free(Buffer)` that releases memory allocated by that
    worker.
 
-For a synchronous framework, `hotreload::export_handler!` writes all four.
-For an async framework, wrap its runtime in the handler as `hotreload-axum`
-does. The C header gives the exact struct layout and status values; the test
-suite compiles and loads a C worker when a C compiler is available, and fails
-if a present compiler cannot build the fixture. Any language
-that can produce a shared library and allocate a byte buffer can do the same;
-the host only calls C symbols.
+For a synchronous framework, `hotreload::export_handler!` writes the required
+symbols and the v2 stream symbol. For an async framework, wrap its runtime in
+the handler as `hotreload-axum` does. The C header gives the exact struct
+layout, frame order and status values; the test suite compiles and loads a C
+worker when a C compiler is available, and fails if a present compiler cannot
+build the fixture. Any language that can produce a shared library and allocate
+a byte buffer can do the same; the host only calls C symbols.
 
 The buffer is `{ ptr, len, cap, status }`, four fields in that order; `status`
-is 0 for a response, 1 for a bad request, 2 for a panic and 3 for an invalid
-response. The worker owns the allocation and exports `hot_reload_free`.
+is 0 for a response, 1 for a bad request, 2 for a panic, 3 for an invalid
+response and 4 for a stream the host closed. The worker owns the allocation and
+exports `hot_reload_free`.
 The C worker conformance test is conditional on a C compiler being present; it
 reports a skip rather than pretending the fixture ran when no compiler exists.
 
 Laravel-Rust is therefore a candidate for an adapter, not a rewrite: if its
 HTTP stack can build an Axum `Router`, use `hotreload-axum`; otherwise map its
-request/response into `hotreload::protocol` and export the four functions.
+request/response into `hotreload::protocol` and export the required functions,
+plus `hot_reload_dispatch_stream` for a streaming response.
 
 ## One host, every worker
 
@@ -409,8 +456,8 @@ stays small:
 | Axum | `hotreload-axum::export!(router)` | automatic through the CLI; `LiveReload` for a custom host |
 | iron | Axum router export; keep `AppServices` in the host for database, sessions and views | `iron dev --refresh` proxies the child and injects; no injection without the flag |
 | Laravel Rust | its Axum router, or a request/response bridge to `hotreload::protocol` | automatic through the CLI when the response is HTML |
-| Tower/Hyper | map the request and response to the four-symbol protocol | automatic through the CLI when the response is HTML |
-| C or another language | export the four functions from `include/hotreload.h` | automatic through the CLI when the response is HTML |
+| Tower/Hyper | map the request and response to the byte protocol | automatic through the CLI when the response is HTML |
+| C or another language | export the required functions from `include/hotreload.h`; the stream call is optional | automatic through the CLI when the response is HTML |
 
 Automatic means eligible HTML, including a page with a Content-Security-Policy:
 the policy is edited only where it does not already allow the client and both
@@ -419,10 +466,11 @@ paths for the push stream and its fallback poll. The
 refresh client is host-side, so a new adapter gets it when served by the CLI.
 `iron dev --refresh` uses the same `LiveReload` handle in front of the supervised
 child: the child gets a private loopback port, and the public address belongs to
-the proxy. Without the flag there is no proxy and no injection. The next non-implemented steps are
-deliberate: worker streaming and WebSocket upgrades need an ABI extension, and
-host-owned auth rate-limit state needs a store contract before it can survive a
-generation swap. None of those are hidden behind the current feature.
+the proxy. Without the flag there is no proxy and no injection. Worker SSE and `101`
+server-push responses now cross the boundary; Axum's `WebSocketUpgrade`
+extractor is not bridged. Streamed request bodies, full-duplex WebSocket
+messages, and host-owned auth rate-limit state are still separate contracts;
+none of those are hidden behind the current feature.
 
 ### Delivery plan
 
@@ -435,7 +483,7 @@ generation swap. None of those are hidden behind the current feature.
 | Reusable adapter | `hotreload-axum::LiveReload` for custom Axum hosts | landed |
 | iron dev | optional refresh proxy for the supervised child process; style-only refresh lane | landed |
 | Framework adapters | tested Laravel Rust path and a Tower/Hyper example | next |
-| Transport | worker streaming request bodies, worker SSE and WebSocket upgrades | later |
+| Transport | worker SSE, response streaming and `101` server-push WebSocket; request bodies and client messages still buffered | partial |
 | Evidence | repeatable swap benchmark; Windows latency and memory published; per-generation first-request cost measured; Linux/macOS pending | partial |
 
 Each workstream has a separate acceptance test. The host refresh and build
@@ -470,15 +518,20 @@ Acceptance criteria for the landed lanes:
   styles instead.
 * A repeatable `cargo bench` reports swap p50, p95 and resident memory; the
   command, machine and numbers are in this file. The swap-only path is flat in
-  memory; a generation that serves a request costs about 53 KiB until a worker
-  shutdown path exists.
+  memory; a generation that serves a request costs about 1.3 KiB while it is
+  live, and the shutdown hook reclaims it before unload.
+* The sustained bench serves a request every 10 ms across 20 swaps. Four runs
+  made 489–491 requests each with zero errors, put a request inside every swap
+  (20/20 with a 11.7 ms worst gap), added 0.17–0.22 MiB of resident memory, and
+  left zero new files or bytes in either staging directory.
 * The watcher scan benchmark reports p50, throughput and an interleaved
   reference ratio for small and large trees; this machine measured 7.0–7.7x
   and 12.7–14.6x across three runs. A same-size rewrite still changes the
   fingerprint.
 
-The next lanes need their own tests before they are called landed: a Laravel
-Rust adapter fixture and a streaming ABI conformance test. The benchmark lane
+The next lane needs its own test before it is called landed: a Laravel Rust
+adapter fixture. The streaming ABI has a conformance test against a real
+`cdylib`, and the adapter has real SSE and raw-`101` WebSocket tests. The benchmark lane
 needs a repeatable machine and a published method, not a single warm run.
 
 ## Laravel Rust's development loop, compared
@@ -523,7 +576,7 @@ without a bespoke reload loop.
 
 | Crate | Audience | Compatibility promise |
 |---|---|---|
-| [`hotreload-cabi`](crates/hotreload) | worker and host authors | protocol v1 and the C symbols; a new protocol is a new version, not a silent change |
+| [`hotreload-cabi`](crates/hotreload) | worker and host authors | protocol v1 and v2, the required C symbols and the optional stream call; a new protocol is a new version, not a silent change |
 | [`hotreload-axum`](crates/hotreload-axum) | Axum hosts and workers | `export!` for workers, `HotReload` for the service, `LiveReload` for browser feedback |
 | [`hotreload-cli`](crates/hotreload-cli) | framework users | `--manifest`, `--package`, `--library`, `--watch`, `--refresh`, `--bind`, `--open`, `--poll` |
 | `hotreload-tower` (planned) | Tower/Hyper hosts | maps one request/response to the four-symbol protocol |
@@ -545,8 +598,8 @@ template without a bespoke host.
   `hotreload-axum`; test the route and one template refresh.
 * Add a small Tower/Hyper adapter example, or document the four-symbol bridge
   with a conformance test.
-* Keep the adapter contract at four C symbols; do not require a Rust trait
-  object to cross the library edge.
+* Keep the adapter contract at the required C symbols plus the optional v2
+  stream call; do not require a Rust trait object to cross the library edge.
 * Gate: each adapter has a worker that builds, loads, swaps and returns a
   response after a reload.
 
@@ -588,8 +641,150 @@ template without a bespoke host.
 No publish date. No Laravel Rust adapter until its fixture passes. No
 generated-project browser gate until that fixture runs in a real browser. No
 zero-growth claim for a generation that serves a request until the worker
-shutdown path drops its handler and runtime. No streaming reload until the ABI
-carries streaming bodies. Those are gates, not footnotes.
+shutdown path drops its handler and runtime. No streamed request bodies and no
+full-duplex WebSocket messages yet. Those are gates, not footnotes.
+
+## The development loop, measured
+
+Four things happen around a swap:
+
+- **Coalescing.** The host builds in one synchronous loop. After each build
+  it scans once; a save during the build causes one follow-up build, and the
+  older artifact is never loaded. Twenty saves in one second cost two builds.
+- **Sweeping.** A staged copy is named
+  `{stem}-{pid}-{counter}-{unix_millis}`. The first `Reloader::open` in a
+  process removes copies from other processes that are older than one hour. A
+  young copy, a copy from this process, a name that does not parse and a locked
+  DLL are all kept.
+- **Styles without a rebuild.** `hotreload --css <path>` watches a stylesheet
+  path and calls the style lane; a CSS edit in a 10,000-file tree was detected
+  in 1.2 ms. `--refresh` still does a full page reload.
+- **Stat-gated scan.** The watcher keeps `(len, mtime, ctime, hash)` per path and
+  re-reads only a file whose stamp moved, plus any file modified in the last
+  2 seconds. A warm scan of 1,000 files takes 1.5 ms; 10,000 files take 6.2 ms
+  with zero files re-read. The handoff target was 5 ms at 10,000 files; the
+  remaining cost is directory enumeration, and reaching 5 ms needs OS events,
+  which the handoff defers. An OS-event backend is not adopted.
+- **Settled wait.** The loop polls at 16 ms and reports a change only after
+  50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
+  change that lands during a build discards that artifact instead of loading a
+  stale generation.
+- **Whole-file staging.** A build is copied byte for byte next to its
+  artifact before the load starts. A 100 MiB copy takes 34.1 ms on this
+  machine. A link is not a snapshot: an in-place rewrite by a linker or an
+  external builder would change the bytes under a loaded generation. No host
+  path links; `--library` also copies. The test
+  `a_loaded_staged_generation_survives_an_in_place_source_rewrite` loads a real
+  `cdylib`, overwrites the source in place, and then serves a request from the
+  staged copy.
+- **Warm and reclaim.** A worker may export `hot_reload_warm` and
+  `hot_reload_shutdown`. The Axum `export!` macro emits both; the loader warms
+  after the ABI and protocol checks and calls shutdown on a dedicated thread
+  before unload. The first request after a load takes 0.64 ms (target: under
+  10 ms). 200 handler-shutdown cycles each release one worker; 20 warm/shutdown
+  cycles leave nothing to shut down; 200 served swaps add 0.02 MiB of resident
+  memory.
+- **Fast dev profile.** A dev build adds `debuginfo=1` and
+  `split-debuginfo="unpacked"` through `--config` for that invocation only. It
+  uses a probed fast linker even when the worker manifest already has a
+  `[profile.dev]` section. An explicit manifest choice for `debug` or
+  `split-debuginfo` wins, and an explicit `debug = 0` skips split info because
+  Cargo rejects that pair. It never edits the application manifest. The demo
+  worker shrank from 32.2 MiB to 18.5 MiB, and a whole reload cycle measures
+  cargo+build 280 ms, stage+load+warm 3.1 ms, first request 0.64 ms.
+- **Host-owned routes.** Health checks, assets, the favicon and source maps
+  belong on the host router, merged around `HotReload`. They then never cross
+  the dynamic boundary. The test `a_host_route_never_reaches_a_generation`
+  proves a matched host route leaves the generation untouched:
+
+  ```rust
+  let app = Router::new()
+      .route("/health", get(health))
+      .route("/assets/{*path}", get(asset))
+      .fallback_service(HotReload::new(reloader).into_router());
+  ```
+
+  A request for `/assets/app.css` is answered by the host and never encoded.
+
+## Protocol v1, proved by a C worker
+
+`crates/hotreload/tests/fixtures/protocol_cases.json` is a small set of
+requests. A hand-written C worker loads through the real host and returns the
+expected status and byte-identical body. Two more C builds export protocol 99
+and a foreign ABI; the loader refuses both with a named error. `CC=cc` in CI
+makes the C test fail instead of skip when no compiler is present.
+
+## Protocol v2, streaming by bounded callback
+
+Protocol 2 keeps the v1 buffered call and adds one optional export:
+
+```c
+typedef int32_t (*hot_reload_emit_fn)(void *context, const uint8_t *bytes, size_t len);
+int32_t hot_reload_dispatch_stream(const uint8_t *request, size_t len,
+                                   hot_reload_emit_fn emit, void *context);
+```
+
+A host accepts protocol 1 or 2. A v1 worker has no stream symbol, so the host
+adapts its one response into a head and one body chunk. A v2 worker uses the
+stream call and keeps `hot_reload_dispatch` for a v1 host. The C header and
+`hotreload::protocol` define both versions. `PROTOCOL_VERSION` is 2 and
+`MIN_PROTOCOL_VERSION` is 1.
+
+The stream is a sequence of frames. Each frame is one tag byte and a payload:
+
+| Tag | Payload | Rule |
+|---|---|---|
+| `0` | JSON response head with an empty body | exactly one, first |
+| `1` | one raw body chunk | zero or more, at most 64 KiB each |
+
+A handler that returns success without a head is a bad response. The return
+value is the dispatch status: `0` complete, `1` bad request, `2` panic, `3` bad
+response, `4` host closed. A `4` is normal when the client disconnects.
+
+`emit` returns zero when the host accepted the frame. A non-zero value means the
+receiver is gone; the worker must stop. Each host stage holds eight chunks: a
+bounded standard channel for the worker callback (safe inside the worker's
+runtime), then a forwarding thread to a bounded async channel for the body. At
+most 17 body chunks are outstanding (8 + 8 + one in flight), and then the worker
+blocks at its next emit. There is no unbounded body buffer. A dropped response
+drops the receiver; the next `emit` fails and the worker stops.
+
+In the Axum guest:
+
+* A `text/event-stream` response is read frame by frame and each frame is sent
+  as it arrives. An SSE route is now live, not buffered.
+* A `101 Switching Protocols` response whose body is a data stream is read the
+  same way. The host upgrades the connection and sends each body chunk as one
+  binary WebSocket message. This is a route-level contract: the guest must
+  return `101` plus the body stream. Axum's `WebSocketUpgrade` extractor is not
+  bridged, because its upgrade future belongs to the guest connection.
+* Every other response is read into one chunk. A small response pays one frame.
+
+The host waits up to 30 seconds for the head, then returns `504`. The call is
+synchronous and not cancellable; dropping the receiver makes the worker's next
+`emit` fail, but a worker stuck before that still holds its generation. A
+WebSocket test uses a real `tokio-tungstenite` client against a real Axum
+server. The client sends a close frame; the pump reads it and closes the socket.
+Client messages are read only to detect close, not delivered to the worker.
+
+Evidence:
+
+* `crates/hotreload/tests/load_generation.rs::a_v2_cdylib_streams_through_the_loader`
+  builds a real v2 `cdylib`, loads it, and checks the head and two chunks.
+* `crates/hotreload/tests/load_generation.rs::a_raw_cdylib_can_be_loaded_and_called`
+  loads a v1 worker and checks the fallback.
+* `crates/hotreload/tests/export_macro.rs` checks the exported stream symbol
+  and refuses a null `emit`.
+* `crates/hotreload/tests/load_generation.rs::a_v2_stream_stops_when_the_host_closes`
+  checks that a refused frame stops the worker.
+* `crates/hotreload-axum/tests/streaming.rs` runs a real SSE route and a real
+  `tokio-tungstenite` client against a real `101` route through the adapter.
+* `crates/hotreload-axum/src/host.rs::the_stream_channel_applies_backpressure`
+  checks that 100 fast chunks do not all queue.
+
+This is response streaming. A request body is still read completely before the
+call, and WebSocket client messages are not carried to the worker. Those need a
+second, bidirectional call; they are not claimed here.
 
 ## Limits that are not hidden
 
@@ -600,11 +795,11 @@ carries streaming bodies. Those are gates, not footnotes.
   infrastructure belongs in the host or an external service. Do not put a
   connection pool or session cache in the reloadable library and expect it to
   survive.
-* **Per-generation first-request state is not reclaimed.** The Axum bridge
-  creates its handler and current-thread runtime on the first request and keeps
-  them in `OnceLock` statics. Unloading the `cdylib` does not drop them, so a
-  generation that serves a request leaves about 53 KiB in the host. The
-  swap-only benchmark is flat. A worker shutdown hook is not implemented yet.
+* **First-request state depends on the shutdown hook.** The Axum bridge
+  creates its handler and current-thread runtime on first use. `export!` emits
+  `hot_reload_shutdown`; the loader calls it before unload, which drops the
+  worker and stops the runtime. A hand-written worker that exports no hook
+  keeps whatever its own statics hold until the library is unloaded.
 * **A killed host can leave staged copies.** A generation deletes its staged
   `cdylib` when it drops. A process killed before the drop does not sweep
   `%TEMP%/hotreload-generations` at the next start, so copies can stay behind.
@@ -612,15 +807,22 @@ carries streaming bodies. Those are gates, not footnotes.
 * **In-flight requests are safe, futures are not transferable.** The host holds
   an `Arc` for the duration of a synchronous dispatch. A worker future that
   outlives that call would still point into the old library; the Axum bridge
-  completes its `oneshot` before returning, so this cannot happen through the
-  adapter.
-* **Request/response only.** The envelope carries a method, URI, headers and a
-  complete body. WebSocket upgrades, worker server-sent events, streaming
-  request bodies and streaming responses need an ABI extension; the Axum
-  adapter is not a replacement for a streaming proxy. The host's own
-  `/__hotreload/events` stream is outside that boundary and already works.
-  This is also why ActionCable-style channels are not reloadable through it
-  yet.
+  completes its response body before returning, so this cannot happen through
+  the adapter.
+* **Streaming responses, buffered requests.** A v2 worker can send a response
+  head and body chunks. It still receives a complete request body. Worker SSE
+  and a route-level `101` body stream work; streamed request bodies do not.
+* **WebSocket is a 101 body stream, server-push only.** The host upgrades the
+  connection and sends each body chunk as one binary message. It reads client
+  frames to detect a close, but does not deliver them to the worker. A standard
+  Axum `WebSocketUpgrade` handler is not bridged: its upgrade belongs to the
+  guest connection. Full-duplex WebSocket messages need a second call;
+  ActionCable-style channels are not reloadable through this boundary yet.
+* **A silent stream can delay shutdown.** A worker that is waiting for its own
+  next event does not notice a dropped client until it tries to emit. The host
+  channel closes at once, but an in-flight worker body can hold its generation
+  until the source yields or the runtime is stopped. A production proxy would
+  add a cancellation token; the development host does not claim one yet.
 * **Stylesheet swap is intentionally narrow.** Only same-origin `<link
   rel="stylesheet">` elements without an `integrity` attribute are rewritten.
   Inline `<style>`, shadow roots, cross-origin CDN styles and SRI-protected

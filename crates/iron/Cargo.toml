@@ -29,6 +29,10 @@ auth = ["dep:argon2", "dep:sha2", "dep:hmac", "dep:sha1", "dep:iron-auth-core"]
 # Optional one-click Google sign-in. Off by default: applications that only
 # need email/password pay neither the OAuth routes nor the HTTP client.
 oauth = ["auth", "dep:reqwest", "dep:base64"]
+# Benchmark-only allocator choices. They are never enabled in a normal build.
+# The two choices are mutually exclusive; `benches/load.rs` rejects both.
+bench-jemalloc = ["dep:tikv-jemallocator"]
+bench-mimalloc = ["dep:mimalloc"]
 
 [dependencies]
 abi-fingerprint = { path = "../abi-fingerprint" }
@@ -44,6 +48,10 @@ futures-util = "0.3"
 uuid.workspace = true
 
 axum = { version = "0.8", features = ["http1", "tokio", "query"] }
+# The serving edge owns its accept loop so header timeouts, connection caps
+# and connection age are explicit. axum still owns routing and extraction.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["server-auto", "http1", "tokio"] }
 # The two encodings S3 negotiates for static files; neither is in the
 # standard library, and a hand-written codec would not be worth trusting.
 flate2 = "1"
@@ -72,6 +80,9 @@ sha1 = { version = "0.11", optional = true }
 # dependency on every platform iron supports.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
 base64 = { version = "0.22", optional = true }
+# Optional global allocators, linked only by the load benchmark feature.
+tikv-jemallocator = { version = "0.6", optional = true }
+mimalloc = { version = "0.1", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }

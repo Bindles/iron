@@ -128,7 +128,9 @@ func (a *Auth) GoogleCallback(ctx context.Context, code, state, ip string, sess 
 		if serr != nil {
 			return nil, internalError(serr)
 		}
+		release := a.passwordSlot()
 		hash, herr := hashPassword("oauth-" + profile.Subject + "-" + suffix)
+		release()
 		if herr != nil {
 			return nil, internalError(herr)
 		}

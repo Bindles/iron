@@ -404,6 +404,10 @@ const rewriteLinks = (markdown, page) => {
     )
     .replace(/\[([^\]]+)\]\((?:crates|examples)\/[^)]+\)/g, "`$1`")
     .replace(/\(\.\.\/\.\.\/README\.md\)/g, "(/docs/readme)")
+    .replace(
+      /\(benchmarks\/README\.md\)/g,
+      "(https://github.com/Bindles/iron/blob/main/benchmarks/README.md)",
+    )
     .replace(/\(\.\.\/\.\.\/PORTING\.md\)/g, "(/docs/porting)")
     .replace(/\[`Config::from_env`\]\(\.\.\/\.\.\/crates\/iron\/src\/config\.rs\)/g, "`Config::from_env`")
     .replace(

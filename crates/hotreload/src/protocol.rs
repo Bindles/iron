@@ -27,14 +27,33 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 
 /// The wire version. Bump this whenever a field is added, removed or changes
-/// meaning; a host refuses a generation with a different value.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// meaning; a host supports every version from [`MIN_PROTOCOL_VERSION`] to this
+/// one.
+pub const PROTOCOL_VERSION: u32 = 2;
+
+/// The oldest wire version this host still accepts. A v1 worker has no
+/// `hot_reload_dispatch_stream`; the host falls back to the buffered call.
+pub const MIN_PROTOCOL_VERSION: u32 = 1;
 
 /// The largest request or response body a generation may exchange.
 ///
 /// Hot reload is a development tool, not a production data plane. The limit
 /// keeps an accidental unbounded upload from crossing the dynamic boundary.
 pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+
+/// The tag before a streamed response head. The payload is a JSON
+/// [`Response`] with an empty body.
+pub const STREAM_FRAME_HEAD: u8 = 0;
+
+/// The tag before one streamed body chunk.
+pub const STREAM_FRAME_BODY: u8 = 1;
+
+/// The largest body chunk a worker may emit in one callback. A larger body is
+/// split; the cap keeps one host allocation and one channel slot bounded.
+pub const MAX_STREAM_CHUNK: usize = 64 * 1024;
+
+/// The largest JSON response head a worker may emit.
+pub const MAX_STREAM_HEAD_BYTES: usize = 1024 * 1024;
 
 /// An HTTP request in the generation protocol.
 ///
@@ -95,6 +114,16 @@ impl Response {
         }
     }
 
+    /// The same response with an empty body. A streamed response sends this as
+    /// its head, before any body chunks.
+    pub fn head_only(&self) -> Response {
+        Response {
+            status: self.status,
+            headers: self.headers.clone(),
+            body: Vec::new(),
+        }
+    }
+
     /// A `text/plain` response.
     pub fn text(status: u16, body: impl Into<String>) -> Response {
         Response {
@@ -113,9 +142,78 @@ impl Response {
     }
 }
 
+/// One event a streaming worker sends to its host.
+///
+/// The first event is always a head. A worker that cannot produce a head
+/// returns a non-zero dispatch status instead. [`StreamEvent::Error`] is a host
+/// event, not a wire frame: it reports that the worker call failed after the
+/// head was accepted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamEvent {
+    /// Status and headers, with an empty body.
+    Head(Response),
+    /// One body chunk, at most [`MAX_STREAM_CHUNK`] bytes.
+    Body(Vec<u8>),
+    /// The stream ended with an error after the head was sent.
+    Error(String),
+}
+
+/// One decoded stream frame, before order checking.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamFrame {
+    /// A response head with an empty body.
+    Head(Response),
+    /// One body chunk.
+    Body(Vec<u8>),
+}
+
+/// Validate the frame order a stream must obey: exactly one head first, then
+/// body chunks.
+#[derive(Debug, Default)]
+pub struct StreamReader {
+    head: bool,
+}
+
+impl StreamReader {
+    /// Decode one frame and return the event it represents.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<StreamEvent, CodecError> {
+        match decode_stream_frame(bytes)? {
+            StreamFrame::Head(head) if !self.head => {
+                self.head = true;
+                Ok(StreamEvent::Head(head))
+            }
+            StreamFrame::Body(body) if self.head => Ok(StreamEvent::Body(body)),
+            _ => Err(CodecError::StreamOrder),
+        }
+    }
+
+    /// Whether a head has already been accepted.
+    pub fn saw_head(&self) -> bool {
+        self.head
+    }
+}
+
 /// A protocol encoding or decoding failure.
 #[derive(Debug)]
 pub enum CodecError {
+    /// A stream frame had an unknown tag or an invalid payload.
+    InvalidStreamFrame,
+    /// A stream head had a non-empty body, or a body preceded the head.
+    StreamOrder,
+    /// A streamed body chunk exceeded [`MAX_STREAM_CHUNK`].
+    StreamChunkTooLarge {
+        /// The chunk length.
+        len: usize,
+        /// The configured cap.
+        max: usize,
+    },
+    /// A stream head exceeded [`MAX_STREAM_HEAD_BYTES`].
+    StreamHeadTooLarge {
+        /// The head length.
+        len: usize,
+        /// The configured cap.
+        max: usize,
+    },
     /// The JSON or base64 payload was invalid.
     Json(serde_json::Error),
     /// A decoded body exceeded [`MAX_BODY_BYTES`].
@@ -139,6 +237,18 @@ impl fmt::Display for CodecError {
             CodecError::InvalidStatus(status) => {
                 write!(formatter, "invalid HTTP status {status}")
             }
+            CodecError::InvalidStreamFrame => {
+                write!(formatter, "invalid hotreload stream frame")
+            }
+            CodecError::StreamOrder => {
+                write!(formatter, "a stream needs one head before its body chunks")
+            }
+            CodecError::StreamChunkTooLarge { len, max } => {
+                write!(formatter, "stream chunk is {len} bytes; the cap is {max}")
+            }
+            CodecError::StreamHeadTooLarge { len, max } => {
+                write!(formatter, "stream head is {len} bytes; the cap is {max}")
+            }
         }
     }
 }
@@ -147,7 +257,12 @@ impl std::error::Error for CodecError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             CodecError::Json(error) => Some(error),
-            CodecError::BodyTooLarge { .. } | CodecError::InvalidStatus(_) => None,
+            CodecError::BodyTooLarge { .. }
+            | CodecError::InvalidStatus(_)
+            | CodecError::InvalidStreamFrame
+            | CodecError::StreamOrder
+            | CodecError::StreamChunkTooLarge { .. }
+            | CodecError::StreamHeadTooLarge { .. } => None,
         }
     }
 }
@@ -190,6 +305,77 @@ pub fn decode_response(bytes: &[u8]) -> Result<Response, CodecError> {
     Ok(response)
 }
 
+/// Encode a streamed response head. The body must be empty and the status must
+/// be a valid HTTP status.
+pub fn encode_stream_head(head: &Response) -> Result<Vec<u8>, CodecError> {
+    if !(100..=599).contains(&head.status) {
+        return Err(CodecError::InvalidStatus(head.status));
+    }
+    if !head.body.is_empty() {
+        return Err(CodecError::StreamOrder);
+    }
+    let payload = serde_json::to_vec(head)?;
+    if payload.len() > MAX_STREAM_HEAD_BYTES {
+        return Err(CodecError::StreamHeadTooLarge {
+            len: payload.len(),
+            max: MAX_STREAM_HEAD_BYTES,
+        });
+    }
+    let mut frame = Vec::with_capacity(1 + payload.len());
+    frame.push(STREAM_FRAME_HEAD);
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// Encode one streamed body chunk.
+pub fn encode_stream_body(chunk: &[u8]) -> Result<Vec<u8>, CodecError> {
+    if chunk.len() > MAX_STREAM_CHUNK {
+        return Err(CodecError::StreamChunkTooLarge {
+            len: chunk.len(),
+            max: MAX_STREAM_CHUNK,
+        });
+    }
+    let mut frame = Vec::with_capacity(1 + chunk.len());
+    frame.push(STREAM_FRAME_BODY);
+    frame.extend_from_slice(chunk);
+    Ok(frame)
+}
+
+/// Decode one stream frame. Order is checked by [`StreamReader`].
+pub fn decode_stream_frame(bytes: &[u8]) -> Result<StreamFrame, CodecError> {
+    let Some((&tag, payload)) = bytes.split_first() else {
+        return Err(CodecError::InvalidStreamFrame);
+    };
+    match tag {
+        STREAM_FRAME_HEAD => {
+            if payload.len() > MAX_STREAM_HEAD_BYTES {
+                return Err(CodecError::StreamHeadTooLarge {
+                    len: payload.len(),
+                    max: MAX_STREAM_HEAD_BYTES,
+                });
+            }
+            let head: Response = serde_json::from_slice(payload)?;
+            if !(100..=599).contains(&head.status) {
+                return Err(CodecError::InvalidStatus(head.status));
+            }
+            if !head.body.is_empty() {
+                return Err(CodecError::StreamOrder);
+            }
+            Ok(StreamFrame::Head(head))
+        }
+        STREAM_FRAME_BODY => {
+            if payload.len() > MAX_STREAM_CHUNK {
+                return Err(CodecError::StreamChunkTooLarge {
+                    len: payload.len(),
+                    max: MAX_STREAM_CHUNK,
+                });
+            }
+            Ok(StreamFrame::Body(payload.to_vec()))
+        }
+        _ => Err(CodecError::InvalidStreamFrame),
+    }
+}
+
 fn check_body(len: usize) -> Result<(), CodecError> {
     if len > MAX_BODY_BYTES {
         Err(CodecError::BodyTooLarge {
@@ -208,6 +394,11 @@ mod base64_body {
     where
         S: serde::Serializer,
     {
+        // Every GET has an empty body. Base64 of nothing is nothing, so skip
+        // the encoder and its intermediate `String`.
+        if body.is_empty() {
+            return serializer.serialize_str("");
+        }
         serializer.serialize_str(&STANDARD.encode(body))
     }
 
@@ -228,6 +419,11 @@ mod base64_body {
             where
                 E: serde::de::Error,
             {
+                // The common case: an empty body. `decode("")` is correct but
+                // still walks the engine; an empty `Vec` is the same value.
+                if value.is_empty() {
+                    return Ok(Vec::new());
+                }
                 STANDARD
                     .decode(value)
                     .map_err(|error| E::custom(format!("invalid base64 body: {error}")))
@@ -292,6 +488,22 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_body_round_trips_without_base64_work() {
+        let request = Request::new("GET", "/health");
+        let encoded = encode_request(&request).expect("encode");
+        let json: serde_json::Value = serde_json::from_slice(&encoded).expect("json");
+        assert_eq!(json["body"], "", "an empty body is one empty JSON string");
+        let decoded = decode_request(&encoded).expect("decode");
+        assert!(decoded.body.is_empty());
+        assert_eq!(decoded, request);
+
+        let response = Response::new(204, Vec::new());
+        let encoded = encode_response(&response).expect("encode");
+        let decoded = decode_response(&encoded).expect("decode");
+        assert!(decoded.body.is_empty());
+    }
+
+    #[test]
     fn header_lookup_is_case_insensitive() {
         let request = Request {
             headers: vec![("Content-Type".into(), "text/html".into())],
@@ -299,5 +511,84 @@ mod tests {
         };
         assert_eq!(request.header("content-type"), Some("text/html"));
         assert_eq!(request.header("missing"), None);
+    }
+
+    #[test]
+    fn stream_frames_round_trip_in_order() {
+        let head = Response {
+            status: 200,
+            headers: vec![("content-type".into(), "text/event-stream".into())],
+            body: Vec::new(),
+        };
+        let mut reader = StreamReader::default();
+        let first = encode_stream_head(&head).unwrap();
+        assert_eq!(reader.push(&first).unwrap(), StreamEvent::Head(head));
+
+        let second = encode_stream_body(b"data: one\n\n").unwrap();
+        assert_eq!(
+            reader.push(&second).unwrap(),
+            StreamEvent::Body(b"data: one\n\n".to_vec())
+        );
+        assert!(reader.saw_head());
+    }
+
+    #[test]
+    fn a_body_before_the_head_is_refused() {
+        let mut reader = StreamReader::default();
+        let body = encode_stream_body(b"early").unwrap();
+        assert!(matches!(reader.push(&body), Err(CodecError::StreamOrder)));
+    }
+
+    #[test]
+    fn a_head_with_a_body_and_an_oversized_chunk_are_refused() {
+        let head = Response::new(200, b"not empty".to_vec());
+        assert!(matches!(
+            encode_stream_head(&head),
+            Err(CodecError::StreamOrder)
+        ));
+        assert!(matches!(
+            encode_stream_body(&vec![0; MAX_STREAM_CHUNK + 1]),
+            Err(CodecError::StreamChunkTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn an_unknown_tag_and_an_empty_frame_are_refused() {
+        assert!(matches!(
+            decode_stream_frame(&[]),
+            Err(CodecError::InvalidStreamFrame)
+        ));
+        assert!(matches!(
+            decode_stream_frame(&[2, 0]),
+            Err(CodecError::InvalidStreamFrame)
+        ));
+    }
+
+    #[test]
+    fn a_second_head_and_an_oversized_decoded_frame_are_refused() {
+        let head = encode_stream_head(&Response::new(200, Vec::new())).unwrap();
+        let mut reader = StreamReader::default();
+        assert!(reader.push(&head).is_ok());
+        assert!(matches!(reader.push(&head), Err(CodecError::StreamOrder)));
+
+        let mut oversized_chunk = vec![1u8];
+        oversized_chunk.extend(std::iter::repeat_n(0, MAX_STREAM_CHUNK + 1));
+        assert!(matches!(
+            decode_stream_frame(&oversized_chunk),
+            Err(CodecError::StreamChunkTooLarge { .. })
+        ));
+
+        let mut oversized_head = vec![0u8];
+        oversized_head.extend(std::iter::repeat_n(0, MAX_STREAM_HEAD_BYTES + 1));
+        assert!(matches!(
+            decode_stream_frame(&oversized_head),
+            Err(CodecError::StreamHeadTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn the_host_accepts_v1_and_speaks_v2() {
+        assert_eq!(PROTOCOL_VERSION, 2);
+        assert_eq!(MIN_PROTOCOL_VERSION, 1);
     }
 }

@@ -204,6 +204,8 @@ impl Auth {
     }
 
     /// Every migration auth needs: users, tokens, TOTP state and API tokens.
+    /// The API-token table carries scopes and adds the column to an existing
+    /// table.
     pub fn migrations(&self) -> [crate::orm::Migration; 3] {
         super::migrations()
     }
@@ -259,6 +261,36 @@ impl Auth {
             .map_err(AuthError::from_core)
     }
 
+    /// Issue a scoped bearer token for an account.
+    pub async fn issue_api_token_with_scopes(
+        &self,
+        user_id: i64,
+        name: &str,
+        ttl: Duration,
+        scopes: &[String],
+    ) -> AuthResult<CoreIssuedApiToken> {
+        self.inner
+            .core
+            .issue_api_token_with_scopes(user_id, name, ttl, scopes)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
+    /// Rotate a token, keeping the old value valid for an overlap.
+    pub async fn rotate_api_token(
+        &self,
+        user_id: i64,
+        token_id: i64,
+        ttl: Duration,
+        overlap: Duration,
+    ) -> AuthResult<CoreIssuedApiToken> {
+        self.inner
+            .core
+            .rotate_api_token(user_id, token_id, ttl, overlap)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
     /// Revoke one API token owned by an account.
     pub async fn revoke_api_token(&self, user_id: i64, token_id: i64) -> AuthResult<bool> {
         self.inner
@@ -282,6 +314,20 @@ impl Auth {
         self.inner
             .core
             .authenticate_api_token(raw)
+            .await
+            .map(|user| user.map(public_user))
+            .map_err(AuthError::from_core)
+    }
+
+    /// Authenticate a token and require one exact scope.
+    pub async fn authenticate_api_token_with_scope(
+        &self,
+        raw: &str,
+        scope: &str,
+    ) -> AuthResult<Option<PublicUser>> {
+        self.inner
+            .core
+            .authenticate_api_token_with_scope(raw, scope)
             .await
             .map(|user| user.map(public_user))
             .map_err(AuthError::from_core)
@@ -339,6 +385,20 @@ impl Auth {
         self.inner
             .core
             .request_password_reset(email)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
+    /// Start an administrator-initiated password reset.
+    ///
+    /// The caller must authorize the administrator. The method takes no
+    /// password and returns no token: the owner chooses the password from the
+    /// link. It revokes current sessions, remember/API credentials, the old
+    /// password and other one-time links first.
+    pub async fn admin_request_password_reset(&self, email: &str) -> AuthResult<()> {
+        self.inner
+            .core
+            .admin_request_password_reset(email)
             .await
             .map_err(AuthError::from_core)
     }

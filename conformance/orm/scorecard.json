@@ -1,0 +1,849 @@
+{
+  "method": "conformance/orm/README.md",
+  "rails_version": "8.1.4.1",
+  "rails_bench": "conformance/orm/rails.json",
+  "iron_bench": "conformance/orm/iron.json",
+  "weights": {
+    "capability": 0.6,
+    "performance": 0.4
+  },
+  "targets": {
+    "parity": 100,
+    "surpassed": 110,
+    "capability_parity": 80
+  },
+  "categories": [
+    {
+      "name": "CRUD and identity",
+      "items": [
+        {
+          "id": "create_save",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "saves_insert_and_update_with_timestamps"
+        },
+        {
+          "id": "read_finders",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "finds_and_404s"
+        },
+        {
+          "id": "update",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crud_smoke_covers_create_read_update_destroy_and_bulk"
+        },
+        {
+          "id": "destroy",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crud_smoke_covers_create_read_update_destroy_and_bulk"
+        },
+        {
+          "id": "find_or_create_by",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "create_or_find_by",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "create_or_find_by_inserts_then_reads_a_unique_conflict"
+        },
+        {
+          "id": "find_or_initialize_by",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "any_none_find_or_initialize_and_batches_work"
+        },
+        {
+          "id": "exists_any_none",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "any_none_find_or_initialize_and_batches_work"
+        },
+        {
+          "id": "reload",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/dirty.rs"
+        }
+      ]
+    },
+    {
+      "name": "Query composition",
+      "items": [
+        {
+          "id": "comparisons",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "row_matching_covers_every_operator"
+        },
+        {
+          "id": "not_in_null",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "row_matching_covers_every_operator"
+        },
+        {
+          "id": "like_and_multi_column_search",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "filters_orders_and_pages"
+        },
+        {
+          "id": "in_lists",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "row_matching_covers_every_operator"
+        },
+        {
+          "id": "or_groups",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "joins_exists",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "order_reorder",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "filters_orders_and_pages"
+        },
+        {
+          "id": "limit_offset",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "filters_orders_and_pages"
+        },
+        {
+          "id": "distinct",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "projections_distinct_and_aggregates_agree"
+        },
+        {
+          "id": "unscope_except",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "unscope_strips_one_column_from_every_group"
+        },
+        {
+          "id": "merge",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0.5,
+          "evidence": "merge_ands_conditions_and_takes_the_other_window",
+          "why": "A documented subset: a builder with or_groups, group_by or having is refused."
+        }
+      ]
+    },
+    {
+      "name": "Projection and aggregates",
+      "items": [
+        {
+          "id": "pluck_one",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "projections_distinct_and_aggregates_agree"
+        },
+        {
+          "id": "pluck_many",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "projections_distinct_and_aggregates_agree"
+        },
+        {
+          "id": "select_partial_models",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "A typed model needs every field; pluck is the projection."
+        },
+        {
+          "id": "count",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "filters_orders_and_pages"
+        },
+        {
+          "id": "sum",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "projections_distinct_and_aggregates_agree"
+        },
+        {
+          "id": "average_minimum_maximum",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "aggregates_cover_text_columns"
+        },
+        {
+          "id": "group_having",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        }
+      ]
+    },
+    {
+      "name": "Batching and bulk writes",
+      "items": [
+        {
+          "id": "find_each",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "any_none_find_or_initialize_and_batches_work"
+        },
+        {
+          "id": "in_batches",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "any_none_find_or_initialize_and_batches_work"
+        },
+        {
+          "id": "insert_all",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "bulk_writes_insert_and_upsert_on_both_adapters"
+        },
+        {
+          "id": "upsert_all",
+          "weight": 2,
+          "rails": 1,
+          "iron": 0.5,
+          "evidence": "bulk_writes_insert_and_upsert_on_both_adapters",
+          "why": "The conflict target is id only, and timestamps are not maintained."
+        },
+        {
+          "id": "update_all",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crud_smoke_covers_create_read_update_destroy_and_bulk"
+        },
+        {
+          "id": "delete_all",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crud_smoke_covers_create_read_update_destroy_and_bulk"
+        },
+        {
+          "id": "update_columns",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "touch_and_update_columns_write_only_what_they_name"
+        }
+      ]
+    },
+    {
+      "name": "Associations",
+      "items": [
+        {
+          "id": "belongs_to",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "has_many",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/associations.rs"
+        },
+        {
+          "id": "has_one",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/associations.rs"
+        },
+        {
+          "id": "has_many_through",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "has_and_belongs_to_many",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/associations.rs"
+        },
+        {
+          "id": "polymorphic",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "A polymorphic type column needs a registry Rust does not have here."
+        },
+        {
+          "id": "association_scopes",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/associations.rs"
+        },
+        {
+          "id": "includes_eager_loading",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/associations.rs"
+        },
+        {
+          "id": "nested_preload",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "counter_cache",
+          "weight": 0.5,
+          "rails": 1,
+          "iron": 0,
+          "why": "A count column is maintained by the application, not the association."
+        },
+        {
+          "id": "dependent_destroy",
+          "weight": 0.5,
+          "rails": 1,
+          "iron": 0.5,
+          "evidence": "crates/iron/src/orm/tests/associations.rs",
+          "why": "has_many_dependent is an explicit call, not a declaration."
+        },
+        {
+          "id": "inverse_of",
+          "weight": 0.5,
+          "rails": 1,
+          "iron": 0,
+          "why": "Rust values are not shared identities; preload maps replace it."
+        },
+        {
+          "id": "touch_belongs_to",
+          "weight": 0.5,
+          "rails": 1,
+          "iron": 0,
+          "why": "touch writes the record; it does not walk to its parent."
+        }
+      ]
+    },
+    {
+      "name": "Callbacks and lifecycle",
+      "items": [
+        {
+          "id": "before_after_save_create_update",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/callbacks.rs"
+        },
+        {
+          "id": "before_after_destroy",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/callbacks.rs"
+        },
+        {
+          "id": "conditional_callbacks",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/callbacks.rs"
+        },
+        {
+          "id": "around_callbacks",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "A hook runs before or after; there is no wrapper hook."
+        },
+        {
+          "id": "after_commit_rollback",
+          "weight": 1.5,
+          "rails": 1,
+          "iron": 0,
+          "why": "A synchronous hook has no transaction outcome to observe."
+        },
+        {
+          "id": "after_find_initialize",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0.5,
+          "evidence": "after_find_runs_on_load_only",
+          "why": "after_find only; there is no separate after_initialize hook."
+        },
+        {
+          "id": "abort_semantics",
+          "weight": 0.5,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/callbacks.rs"
+        }
+      ]
+    },
+    {
+      "name": "Validations",
+      "items": [
+        {
+          "id": "presence",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/validation.rs"
+        },
+        {
+          "id": "absence",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "absence_and_acceptance_join_the_validation_set"
+        },
+        {
+          "id": "length",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/validation.rs"
+        },
+        {
+          "id": "numericality",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/validation.rs"
+        },
+        {
+          "id": "inclusion_exclusion",
+          "weight": 1.5,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/validation.rs"
+        },
+        {
+          "id": "format",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/validation.rs"
+        },
+        {
+          "id": "confirmation",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/validation.rs"
+        },
+        {
+          "id": "acceptance",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "absence_and_acceptance_join_the_validation_set"
+        },
+        {
+          "id": "uniqueness",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "Uniqueness is a database index here, not a validation."
+        },
+        {
+          "id": "validation_contexts",
+          "weight": 0.5,
+          "rails": 1,
+          "iron": 0,
+          "why": "The model calls one validate method; contexts are not modelled."
+        }
+      ]
+    },
+    {
+      "name": "Dirty tracking",
+      "items": [
+        {
+          "id": "changed",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/dirty.rs"
+        },
+        {
+          "id": "changes",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/dirty.rs"
+        },
+        {
+          "id": "saved_changes",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/dirty.rs"
+        },
+        {
+          "id": "attribute_was",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "attribute_was_and_restore_attributes_follow_the_baseline"
+        },
+        {
+          "id": "restore_attributes",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "attribute_was_and_restore_attributes_follow_the_baseline"
+        }
+      ]
+    },
+    {
+      "name": "Transactions and concurrency",
+      "items": [
+        {
+          "id": "transaction_rollback",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "native_transactions_roll_back_commit_and_nest"
+        },
+        {
+          "id": "nested_savepoints",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "native_transactions_roll_back_commit_and_nest"
+        },
+        {
+          "id": "native_begin_commit",
+          "weight": 2,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "native_transactions_roll_back_commit_and_nest"
+        },
+        {
+          "id": "optimistic_locking",
+          "weight": 2,
+          "rails": 1,
+          "iron": 0,
+          "why": "lock_version is not read or checked on update."
+        },
+        {
+          "id": "pessimistic_locking",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "SQLite has no row locks; lock! is not exposed."
+        },
+        {
+          "id": "multiple_databases",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0.5,
+          "evidence": "crates/iron/src/orm/database.rs",
+          "why": "Explicit handles exist, but a model cannot switch connections."
+        }
+      ]
+    },
+    {
+      "name": "Migrations and schema",
+      "items": [
+        {
+          "id": "create_drop_table",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "add_remove_column",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/migrations.rs"
+        },
+        {
+          "id": "change_column",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "rename_column",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/migrations.rs"
+        },
+        {
+          "id": "indexes_unique",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "stage_one_operations_agree_on_every_adapter"
+        },
+        {
+          "id": "foreign_keys",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "references declares an integer column, not a FOREIGN KEY."
+        },
+        {
+          "id": "reversible_up_down",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/migrations.rs"
+        },
+        {
+          "id": "schema_dump",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "schema_dump_round_trips_on_sqlite"
+        }
+      ]
+    },
+    {
+      "name": "Adapters and infrastructure",
+      "items": [
+        {
+          "id": "sqlite",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/sqlite/mod.rs"
+        },
+        {
+          "id": "postgresql",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/postgres/mod.rs"
+        },
+        {
+          "id": "mysql",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/mysql/mod.rs"
+        },
+        {
+          "id": "in_memory",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/memory.rs"
+        },
+        {
+          "id": "json_file",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/file.rs"
+        },
+        {
+          "id": "connection_pool",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "One shared connection per adapter, serialised by a mutex."
+        },
+        {
+          "id": "query_cache",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "No per-request query cache."
+        },
+        {
+          "id": "raw_sql_escape_hatch",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0.5,
+          "evidence": "select_raw_binds_parameters_and_uses_column_names",
+          "why": "SQLite only; the memory and file adapters have no raw statement path."
+        }
+      ]
+    },
+    {
+      "name": "Model mapping",
+      "items": [
+        {
+          "id": "typed_derive",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/model.rs"
+        },
+        {
+          "id": "table_naming_inflection",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/model.rs"
+        },
+        {
+          "id": "field_metadata",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/adapter.rs"
+        },
+        {
+          "id": "normalizes",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "No normalizes declaration; a before_save hook is the explicit form."
+        },
+        {
+          "id": "serialization",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "A typed field or JSON column; there is no custom serialize declaration."
+        },
+        {
+          "id": "composite_primary_keys",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "The primary key is one `id: Option<i64>`."
+        },
+        {
+          "id": "strict_loading",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "No per-query strict-loading mode."
+        },
+        {
+          "id": "enums",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "Enum labels and their scopes are not generated."
+        },
+        {
+          "id": "single_table_inheritance",
+          "weight": 1,
+          "rails": 1,
+          "iron": 0,
+          "why": "A type column does not select a Rust type."
+        }
+      ]
+    },
+    {
+      "name": "Query safety",
+      "items": [
+        {
+          "id": "bound_parameters",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/sqlite/sql.rs"
+        },
+        {
+          "id": "unknown_column_errors",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "projections_distinct_and_aggregates_agree"
+        },
+        {
+          "id": "not_found_errors",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "finds_and_404s"
+        }
+      ]
+    },
+    {
+      "name": "Rails-shaped call surface",
+      "items": [
+        {
+          "id": "named_attribute_macros",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/active_record.rs"
+        },
+        {
+          "id": "nested_attributes",
+          "weight": 1,
+          "rails": 1,
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/tests/nested.rs"
+        }
+      ]
+    }
+  ],
+  "performance": {
+    "weights": {
+      "find_by_id": 2,
+      "where_limit": 2,
+      "count": 1,
+      "pluck": 1,
+      "preload": 2,
+      "find_each": 1,
+      "where_in": 1,
+      "exists": 1,
+      "sum": 1,
+      "insert": 2,
+      "update": 2,
+      "destroy": 1,
+      "transaction_insert": 2,
+      "bulk_insert": 2,
+      "upsert_all": 2,
+      "update_all": 1,
+      "delete_all": 1
+    }
+  }
+}

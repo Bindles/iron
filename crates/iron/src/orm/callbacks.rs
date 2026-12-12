@@ -35,6 +35,33 @@ use crate::error::{Error, Result};
 /// `before_update`, the write, then `after_create` or `after_update`, then
 /// `after_save`.
 pub(super) async fn save<M: Model>(model: &mut M, db: &Database) -> Result<()> {
+    save_inner(model, db, None).await.map(|_| ())
+}
+
+/// Save with the callbacks, writing only the columns that differ from
+/// `baseline`, and return the row as storage now holds it.
+///
+/// A tracked record knows the row it was loaded from, so it can send an
+/// `UPDATE` for the columns it changed instead of the whole row. The
+/// filtering happens after the hooks, so a field a hook edits is written
+/// too. A hook that edits a field after the write changes only the model;
+/// the returned baseline keeps that field changed, so a later save writes
+/// it instead of losing it.
+pub(super) async fn save_changes<M: Model>(
+    model: &mut M,
+    db: &Database,
+    baseline: &JsonMap<String, Json>,
+) -> Result<JsonMap<String, Json>> {
+    save_inner(model, db, Some(baseline))
+        .await?
+        .ok_or_else(|| Error::database("a tracked save did not return its stored row"))
+}
+
+async fn save_inner<M: Model>(
+    model: &mut M,
+    db: &Database,
+    baseline: Option<&JsonMap<String, Json>>,
+) -> Result<Option<JsonMap<String, Json>>> {
     // A write outside a transaction takes the write lock, so it cannot be
     // committed halfway through someone else's rollback.
     let _writing = db.writing().await;
@@ -49,13 +76,28 @@ pub(super) async fn save<M: Model>(model: &mut M, db: &Database) -> Result<()> {
 
     let now = crate::time::now_rfc3339();
     let table = M::table_name();
-    match model.id() {
+    let stored = match model.id() {
         Some(id) => {
             model.set_timestamps("", &now);
             let row = model.to_row()?;
-            let changes = into_object(row)?;
-            db.adapter().update(&table, id, changes).await?;
+            let mut changes = into_object(row)?;
+            let stored = if let Some(baseline) = baseline {
+                changes.retain(|column, value| baseline.get(column) != Some(value));
+                let mut stored = baseline.clone();
+                for (column, value) in &changes {
+                    stored.insert(column.clone(), value.clone());
+                }
+                Some(stored)
+            } else {
+                None
+            };
+            // `save` does not use the stored row. On SQLite this skips
+            // `RETURNING *` and decoding every column just to throw it away.
+            db.adapter()
+                .update_discarding_row(&table, id, changes)
+                .await?;
             model.after_update()?;
+            stored
         }
         None => {
             model.set_timestamps(&now, &now);
@@ -68,11 +110,16 @@ pub(super) async fn save<M: Model>(model: &mut M, db: &Database) -> Result<()> {
             }
             // `after_create` sees the primary key the insert assigned.
             model.after_create()?;
+            if baseline.is_some() {
+                Some(created)
+            } else {
+                None
+            }
         }
-    }
+    };
 
     model.after_save()?;
-    Ok(())
+    Ok(stored)
 }
 
 /// Destroy with the callbacks: `before_destroy`, the delete,
@@ -122,6 +169,8 @@ mod tests {
         log: Vec<&'static str>,
         #[serde(skip)]
         fail: Option<&'static str>,
+        #[serde(skip)]
+        late_title: Option<String>,
     }
 
     impl Callback {
@@ -131,6 +180,7 @@ mod tests {
                 title: title.to_string(),
                 log: Vec::new(),
                 fail: None,
+                late_title: None,
             }
         }
 
@@ -185,6 +235,9 @@ mod tests {
         }
 
         fn after_update(&mut self) -> Result<()> {
+            if let Some(title) = self.late_title.take() {
+                self.title = title;
+            }
             self.record("after_update")
         }
 
@@ -328,6 +381,37 @@ mod tests {
 
         assert!(result.is_err());
         assert!(Callback::all(&db).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_tracked_save_keeps_an_after_update_change_dirty() {
+        use crate::orm::Tracked;
+        use serde_json::json;
+
+        let db = Database::sqlite_memory().unwrap();
+        db.adapter().ensure_table(&schema()).await.unwrap();
+        let mut model = Callback::new("first");
+        model.save(&db).await.unwrap();
+        let id = model.id.unwrap();
+
+        let mut tracked: Tracked<Callback> = Tracked::load(&db, id).await.unwrap();
+        tracked.model_mut().title = "edited".to_string();
+        tracked.model_mut().late_title = Some("late".to_string());
+        tracked.save(&db).await.unwrap();
+
+        // The write used `edited`; `after_update` then changed the model.
+        // That late value was never stored, so it must not become clean.
+        assert_eq!(Callback::find(&db, id).await.unwrap().title, "edited");
+        assert_eq!(tracked.model().title, "late");
+        assert_eq!(tracked.changed().unwrap(), vec!["title".to_string()]);
+        assert_eq!(
+            tracked.saved_changes().get("title").unwrap().new,
+            json!("edited")
+        );
+
+        tracked.save(&db).await.unwrap();
+        assert_eq!(Callback::find(&db, id).await.unwrap().title, "late");
+        assert!(!tracked.is_changed().unwrap());
     }
 
     #[tokio::test]

@@ -7,12 +7,27 @@
 //!
 //! A failed load leaves the previous generation serving. That is the property
 //! a development loop needs: a typo must not take the app down.
+//!
+//! A rebuild that produces the same artifact bytes is not swapped at all: the
+//! generation would be equivalent, and a fresh runtime would construct fresh
+//! state for nothing.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::loader::{Generation, HandleError, LoadError};
-use crate::protocol::{Request, Response};
+use crate::protocol::{Request, Response, StreamEvent};
+use crate::staging::DEFAULT_SWEEP_AGE;
+
+/// What a reload did.
+#[derive(Debug)]
+pub enum Reloaded {
+    /// A new generation is current.
+    Swapped(Arc<Generation>),
+    /// The artifact bytes equal the loaded generation; nothing was staged,
+    /// loaded or swapped.
+    Unchanged,
+}
 
 /// A source of generated responses.
 ///
@@ -22,6 +37,25 @@ use crate::protocol::{Request, Response};
 pub trait GenerationSource: Send + Sync {
     /// Handle one request through the current generation.
     fn handle(&self, request: Request) -> Result<Response, HandleError>;
+
+    /// Handle one request and deliver a head plus body chunks.
+    ///
+    /// The default adapts a buffered source, so a test or a v1-only host still
+    /// works with the streaming service. A real generation overrides it.
+    fn dispatch_stream(
+        &self,
+        request: Request,
+        mut emit: Box<dyn FnMut(StreamEvent) -> bool + Send>,
+    ) -> Result<(), HandleError> {
+        let response = self.handle(request)?;
+        if !emit(StreamEvent::Head(response.head_only())) {
+            return Ok(());
+        }
+        if !response.body.is_empty() && !emit(StreamEvent::Body(response.body)) {
+            return Ok(());
+        }
+        Ok(())
+    }
 }
 
 /// The current generation plus the artifact path most recently loaded.
@@ -32,6 +66,10 @@ pub struct Reloader {
 struct State {
     path: PathBuf,
     current: Arc<Generation>,
+    /// Length and content hash of the artifact the current generation came
+    /// from. `None` when the signature could not be read, which forces a load
+    /// rather than a skipped one.
+    signature: Option<(u64, u64)>,
 }
 
 impl std::fmt::Debug for Reloader {
@@ -52,14 +90,31 @@ impl Reloader {
     /// Load the first generation from `path`.
     ///
     /// The artifact is copied to a unique staging path before loading, so the
-    /// original stays replaceable even on Windows.
+    /// original stays replaceable even on Windows. The first open in a process
+    /// also sweeps abandoned staged copies from an earlier host that was
+    /// killed; a failed sweep is ignored because it must never stop a host
+    /// from serving.
     pub fn open(path: impl Into<PathBuf>) -> Result<Reloader, LoadError> {
-        let path = path.into();
-        let generation = Arc::new(Generation::load_staged(&path)?);
+        Reloader::open_inner(path.into())
+    }
+
+    fn open_inner(path: PathBuf) -> Result<Reloader, LoadError> {
+        if let Some(Err(error)) = crate::staging::sweep_once() {
+            eprintln!("hotreload: could not sweep stale staged copies: {error}");
+        }
+        // Hash the copy that is actually mapped, not the source file: a write
+        // between the hash and the load must not become a false `Unchanged`.
+        let staged = crate::staging::stage(&path).map_err(LoadError::Stage)?;
+        let signature = crate::staging::artifact_signature(&staged).ok();
+        let generation = Arc::new(Generation::adopt_staged(&staged)?);
+        if let Err(error) = crate::staging::sweep_next_to(&path, DEFAULT_SWEEP_AGE) {
+            eprintln!("hotreload: could not sweep local staged copies: {error}");
+        }
         Ok(Reloader {
             state: Mutex::new(State {
                 path,
                 current: generation,
+                signature,
             }),
         })
     }
@@ -90,13 +145,51 @@ impl Reloader {
         self.reload_from(self.path())
     }
 
+    /// Rebuild-less reload that reports whether the artifact changed.
+    pub fn reload_outcome(&self) -> Result<Reloaded, LoadError> {
+        self.reload_from_outcome(self.path())
+    }
+
     /// Load `path` and make it current if it passes validation.
     ///
     /// The old generation is dropped after the lock is released, so its
     /// unload cannot block a concurrent request behind the mutex.
     pub fn reload_from(&self, path: impl AsRef<Path>) -> Result<Arc<Generation>, LoadError> {
+        match self.reload_from_outcome(path)? {
+            Reloaded::Swapped(generation) => Ok(generation),
+            Reloaded::Unchanged => Ok(self.current()),
+        }
+    }
+
+    /// Like [`Reloader::reload_from`], but tells the caller whether a swap
+    /// happened.
+    ///
+    /// The signature comes from the staged bytes, so the bytes that were
+    /// hashed are the bytes that would be mapped. An unchanged artifact costs
+    /// one staged copy and one file read, not a new generation.
+    pub fn reload_from_outcome(&self, path: impl AsRef<Path>) -> Result<Reloaded, LoadError> {
         let path = path.as_ref().to_path_buf();
-        let generation = Arc::new(Generation::load_staged(&path)?);
+        // Stage first, then hash the exact bytes that would be mapped. Hashing
+        // the source path can describe bytes that a concurrent write replaced.
+        let staged = crate::staging::stage(&path).map_err(LoadError::Stage)?;
+        let signature = match crate::staging::artifact_signature(&staged) {
+            Ok(signature) => signature,
+            Err(error) => {
+                let _ = std::fs::remove_file(&staged);
+                return Err(LoadError::Stage(error));
+            }
+        };
+        {
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.path == path && state.signature == Some(signature) {
+                let _ = std::fs::remove_file(&staged);
+                return Ok(Reloaded::Unchanged);
+            }
+        }
+        let generation = Arc::new(Generation::adopt_staged(&staged)?);
         let old = {
             let mut state = self
                 .state
@@ -104,10 +197,11 @@ impl Reloader {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let old = std::mem::replace(&mut state.current, Arc::clone(&generation));
             state.path = path;
+            state.signature = Some(signature);
             old
         };
         drop(old);
-        Ok(generation)
+        Ok(Reloaded::Swapped(generation))
     }
 
     /// Handle a request through a snapshot of the current generation.
@@ -119,5 +213,115 @@ impl Reloader {
 impl GenerationSource for Reloader {
     fn handle(&self, request: Request) -> Result<Response, HandleError> {
         Reloader::handle(self, request)
+    }
+
+    fn dispatch_stream(
+        &self,
+        request: Request,
+        emit: Box<dyn FnMut(StreamEvent) -> bool + Send>,
+    ) -> Result<(), HandleError> {
+        self.current().dispatch_stream(request, emit)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tiny worker that always answers 200 with body `hi`.
+    const OK_WORKER: &str = r#"
+#include <stdlib.h>
+#include <string.h>
+#include "hotreload.h"
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT __attribute__((visibility("default")))
+#endif
+uint64_t hot_reload_abi(void) { return HOT_RELOAD_ABI; }
+uint32_t hot_reload_protocol(void) { return HOT_RELOAD_PROTOCOL; }
+hot_reload_buffer_t hot_reload_dispatch(const uint8_t *request, size_t len) {
+    (void)request; (void)len;
+    const char *json = "{\"status\":200,\"headers\":[],\"body\":\"aGk=\"}";
+    size_t size = strlen(json);
+    uint8_t *bytes = (uint8_t *)malloc(size);
+    memcpy(bytes, json, size);
+    hot_reload_buffer_t buffer = {bytes, size, size, 0};
+    return buffer;
+}
+void hot_reload_free(hot_reload_buffer_t buffer) { free(buffer.ptr); }
+EXPORT int32_t hot_reload_warm(void) { return 0; }
+"#;
+
+    fn ok_worker() -> Option<PathBuf> {
+        let compiler = std::env::var_os("CC").or_else(|| {
+            ["cc", "gcc", "clang"].into_iter().find_map(|candidate| {
+                std::process::Command::new(candidate)
+                    .arg("--version")
+                    .output()
+                    .is_ok_and(|output| output.status.success())
+                    .then(|| candidate.into())
+            })
+        })?;
+        let root = std::env::temp_dir().join(format!(
+            "hotreload-reloader-{}-{:x}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos() as u64)
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&root).ok()?;
+        let source = root.join("ok_worker.c");
+        std::fs::write(&source, OK_WORKER).ok()?;
+        let library = root.join(format!("ok_worker{}", std::env::consts::DLL_SUFFIX));
+        let mut command = std::process::Command::new(compiler);
+        command.arg("-shared");
+        if !cfg!(windows) {
+            command.arg("-fPIC");
+        }
+        let built = command
+            .arg("-O1")
+            .arg("-I")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("include"))
+            .arg("-o")
+            .arg(&library)
+            .arg(&source)
+            .output()
+            .ok()?;
+        if !built.status.success() {
+            eprintln!(
+                "skipping reloader test: fixture did not build: {}",
+                String::from_utf8_lossy(&built.stderr)
+            );
+            return None;
+        }
+        Some(library)
+    }
+
+    #[test]
+    fn identical_artifact_bytes_do_not_swap() {
+        let Some(dylib) = ok_worker() else {
+            eprintln!("skipping reloader test: no C compiler");
+            return;
+        };
+        let reloader = Reloader::open(&dylib).expect("open the fixture");
+        let before = reloader.current();
+
+        let outcome = reloader
+            .reload_from_outcome(&dylib)
+            .expect("reload the same bytes");
+
+        assert!(
+            matches!(outcome, Reloaded::Unchanged),
+            "the same artifact must not build a new generation"
+        );
+        assert!(
+            Arc::ptr_eq(&before, &reloader.current()),
+            "the current generation must be the same value"
+        );
+        let response = reloader.handle(Request::new("GET", "/")).unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"hi");
     }
 }

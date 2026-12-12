@@ -6,6 +6,7 @@
 //! other's fixtures. Visible only inside `orm`, and only in tests.
 
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+use std::sync::Mutex;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -161,6 +162,7 @@ pub(super) struct CountingAdapter {
     updates: AtomicUsize,
     update_wheres: AtomicUsize,
     counts: AtomicUsize,
+    last_update: Mutex<Option<JsonMap<String, Json>>>,
 }
 
 impl CountingAdapter {
@@ -171,6 +173,7 @@ impl CountingAdapter {
             updates: AtomicUsize::new(0),
             update_wheres: AtomicUsize::new(0),
             counts: AtomicUsize::new(0),
+            last_update: Mutex::new(None),
         }
     }
 
@@ -188,6 +191,10 @@ impl CountingAdapter {
 
     pub(super) fn counts(&self) -> usize {
         self.counts.load(AtomicOrdering::SeqCst)
+    }
+
+    pub(super) fn last_update(&self) -> Option<JsonMap<String, Json>> {
+        self.last_update.lock().unwrap().clone()
     }
 }
 
@@ -210,6 +217,7 @@ impl Adapter for CountingAdapter {
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>> {
         self.updates.fetch_add(1, AtomicOrdering::SeqCst);
+        *self.last_update.lock().unwrap() = Some(changes.clone());
         self.inner.update(table, id, changes).await
     }
     async fn update_where(

@@ -222,7 +222,7 @@ impl PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 2,372 — 1,179 tests and 1,193 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, <code>iron-auth-core</code>, <code>iron-auth-axum</code>, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
+<li><strong>Tests:</strong> 2,557 passing tests and doc examples (43 ignored), measured on 2026-12-12, across iron, the extracted hotreload crates, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -436,7 +436,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,372 (1,179 tests + 1,193 doc examples)
+cargo test  --workspace                       # 2,557 tests and doc examples; 43 ignored
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -757,7 +757,7 @@ drive form submissions, flash and redirects.</p>
       callbacks.rs       Rails&#39; callback order around a write
       dirty.rs           `Tracked&lt;M&gt;`: changes, direct updates, reload
       nested.rs          `accepts_nested_attributes_for`, blank-row rejection
-      transaction.rs     snapshot transactions and savepoints
+      transaction.rs     native SQLite transactions, snapshot fallback, savepoints
       validation.rs      collected validation failures, with its tests
       adapter.rs         the storage contract, and the JSON row semantics
       memory.rs          in-memory adapter (tests)
@@ -793,9 +793,14 @@ drive form submissions, flash and redirects.</p>
   hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
   hotreload-axum/        Axum fallback service, worker `export!` macro and `LiveReload`
   hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
+  iron-auth-core/        neutral auth rules, models, stores and pages
+  iron-auth-http/        neutral status, headers, cookies and sanitised body bytes
+  iron-auth-passkey/     WebAuthn ceremonies, credential store and factor guards
+  iron-auth-axum/        Axum router, tower-sessions bridge and current user
+  iron-auth-actix/       native Actix bearer extractor, middleware and challenge
 examples/
   blog/                 the demo application and its end-to-end tests
-  hot-reload/           host + reloadable Axum guest, verified without a restart
+  hot-reload/           host + reloadable Axum guest and a Tower/Hyper guest
 </code></pre>
 <p>Dependencies are deliberately few: axum, tokio, serde/serde_json, async-trait,
 percent-encoding, uuid, futures-util, and the two codecs (flate2, brotli)
@@ -821,8 +826,11 @@ async fn main() -&gt; Result&lt;()&gt; {
 </code></pre>
 <p><code>Application::with_config</code> creates the database handle and the view engine;
 <code>build_router</code> translates the route table into axum routes; <code>run</code> serves until
-Ctrl-C. In production, templates are parsed eagerly at boot so a typo fails
-before the first request.</p>
+SIGINT or SIGTERM (Ctrl-C on Windows). The accept loop sets a header-read
+timeout, a bounded header buffer, a connection cap and a maximum connection
+age with jitter; a slow or excess connection does not stop the listener. In
+production, templates are parsed eagerly at boot so a typo fails before the
+first request.</p>
 <h3 id="embedding-across-generations">Embedding across generations</h3>
 <p><code>Application::with_config</code> is the one-shot path. A host that rebuilds
 application code in the same process can own the infrastructure once and make a
@@ -857,7 +865,19 @@ does not pass <code>Router</code>, <code>String</code>, <code>Vec</code> or appl
 dynamic-library edge; a host keeps its listener and runtime while a rebuilt
 <code>cdylib</code> serves the next generation. <code>hotreload-axum</code> supplies the Axum host
 service and the worker macro, so iron (which builds on Axum) can use it without
-an iron-only adapter:</p>
+an iron-only adapter. A warm scan of 1,000 files takes 1.5 ms and 10,000 files
+take 6.2 ms, because the watcher re-reads only a file whose stamp moved. A
+burst of saves becomes one build (twenty saves cost two builds), a 100 MiB
+build is copied in 34 ms before loading so an in-place rebuild cannot change a
+loaded generation, a worker can export
+<code>hot_reload_warm</code> and an optional <code>hot_reload_shutdown</code> hook, the first request
+after a load takes 0.64 ms, and a dev build adds <code>debuginfo=1</code> and split debug
+info through <code>--config</code> so the demo worker is 18.5 MiB instead of 32.2 MiB. A second,
+hand-written C implementation passes the same six protocol fixtures as the Rust
+guest. A v2 worker streams the response head and body chunks; an SSE route
+arrives as it is produced, and a route that returns <code>101</code> plus a body stream is
+served as binary WebSocket messages. The request body is still complete before
+the call:</p>
 <pre><code class="language-rust">// worker
 fn app() -&gt; axum::Router {
     let mut app = iron::Application::new(&quot;blog&quot;);
@@ -885,12 +905,14 @@ four-lane block mix and 128 KiB read blocks; three scan-benchmark runs measured
 7.0–7.7x on 2,000 small files and 12.7–14.6x on 32 MiB of large files. A custom Axum host can use
 <code>hotreload_axum::LiveReload</code> for the same refresh routes, injection and
 build-error overlay without the CLI. The
-same byte protocol lets other frameworks
-implement four C functions from
+same byte protocol lets other frameworks implement the required C functions,
+plus the optional v2 stream call, from
 <code>include/hotreload.h</code> and reuse the
-host; the test suite builds and loads a real C worker. See
+host; the test suite builds and loads a real C worker and a real v2 <code>cdylib</code>. See
 <code>HOT_RELOAD.md</code> for the protocol, the Axum quick start, the
-ecosystem extraction plan, the iron seam comparison and the limits.</p>
+ecosystem extraction plan, the iron seam comparison and the limits. Install,
+cargo-watch migration and the external-project checklist are in
+<a href="HOT_RELOAD_ADOPTION.md"><code>HOT_RELOAD_ADOPTION.md</code></a>.</p>
 <hr>
 <h2 id="routing">Routing</h2>
 <p><code>src/routes.rs</code> is a function that receives the router. Every route registers a
@@ -1242,8 +1264,9 @@ it becomes a 413. Query and path params still parse, but a form, JSON or
 multipart body is not parsed into <code>Params</code>; read those from the stream if the
 action needs them. For a state-changing streaming route, send the CSRF token
 in the <code>X-CSRF-Token</code> header, because the form field is not read. The
-hot-reload envelope still carries a complete body, so true streaming is for
-the normal server path.</p>
+hot-reload request body is still complete, but a v2 worker can stream the
+response body. A standard Axum <code>WebSocketUpgrade</code> handler is not bridged; the
+supported WebSocket contract is <code>101</code> plus a body stream, server to client.</p>
 <h3 id="live-updates-api-errors-and-cors">Live updates, API errors and CORS</h3>
 <p>Three opt-in pieces cover the modern browser and API edges. They add no
 dependency and are off until an action or the application uses them.</p>
@@ -1447,7 +1470,11 @@ Rust spelling is <code>find_by!(Post, id: 1)</code>.</p>
 </tr>
 <tr>
 <td>Composition</td>
-<td><code>or(other_query)</code>, <code>joins::&lt;Other&gt;(left, right)</code></td>
+<td><code>or(other_query)</code>, <code>joins::&lt;Other&gt;(left, right)</code>, <code>distinct()</code>, <code>merge(other)</code></td>
+</tr>
+<tr>
+<td>Chain surgery</td>
+<td><code>unscope(column)</code>, <code>unscope_where()</code>, <code>except_where()</code>, <code>unscope_order()</code>, <code>unscope_limit()</code>, <code>unscope_offset()</code></td>
 </tr>
 <tr>
 <td>Order</td>
@@ -1459,11 +1486,11 @@ Rust spelling is <code>find_by!(Post, id: 1)</code>.</p>
 </tr>
 <tr>
 <td>Fetch</td>
-<td><code>all</code>, <code>first</code>, <code>last</code>, <code>one</code>, <code>count</code>, <code>exists</code>, <code>count_and_all</code>, <code>find_by</code>, <code>find_or_create_by</code>, <code>find_each(batch, f)</code></td>
+<td><code>all</code>, <code>first</code>, <code>last</code>, <code>one</code>, <code>sole</code>, <code>find_sole_by</code>, <code>any</code>, <code>none</code>, <code>count</code>, <code>exists</code>, <code>count_and_all</code>, <code>find_by</code>, <code>find_or_create_by</code>, <code>create_or_find_by</code>, <code>find_or_initialize_by</code>, <code>find_each(batch, f)</code>, <code>in_batches(batch, f)</code></td>
 </tr>
 <tr>
 <td>Projection</td>
-<td><code>pluck</code></td>
+<td><code>pluck</code>, <code>pluck_many(columns)</code></td>
 </tr>
 <tr>
 <td>Aggregates</td>
@@ -1471,13 +1498,32 @@ Rust spelling is <code>find_by!(Post, id: 1)</code>.</p>
 </tr>
 <tr>
 <td>Bulk</td>
-<td><code>update_all</code>, <code>delete_all</code></td>
+<td><code>insert_all(rows)</code>, <code>upsert_all(rows)</code>, <code>update_all</code>, <code>delete_all</code></td>
 </tr>
 </tbody></table></div>
 <p>Queries execute when you await them; there is no lazy query object with a
-hidden lifetime. Aggregates read the matching rows and compute in Rust, so they
-are correct on every adapter at the cost of not using SQL&#39;s aggregate functions
-for now.</p>
+hidden lifetime. On SQLite the aggregates are <code>SUM</code>, <code>AVG</code>, <code>MIN</code> and <code>MAX</code> in
+the statement, and <code>pluck</code>/<code>pluck_many</code> select only the named columns; the
+memory and file adapters read the rows and compute there. Both paths answer the
+same. <code>minimum</code> and <code>maximum</code> order any stored value; <code>sum</code> and <code>average</code> need a
+number.</p>
+<p><code>sole()</code> is Rails 7.1&#39;s exactly-one rule: no row is a 404, two rows are a 409,
+and the query stops after two. <code>any()</code>/<code>none()</code> answer the collection question
+without counting every match. <code>distinct()</code> makes <code>count()</code> count distinct rows
+and makes <code>pluck</code>/<code>pluck_many</code> return each value or tuple once.
+<code>create_or_find_by</code> inserts first and reads only on a conflict, which needs a
+unique index; <code>find_or_initialize_by</code> returns the built row without saving it.
+<code>in_batches</code> hands over a <code>Vec</code> per batch instead of one row at a time.</p>
+<p><code>insert_all</code> and <code>upsert_all</code> are multi-row statements on SQLite and one
+insert per row on the memory and file adapters. The SQLite chunks run inside
+one savepoint, so a failure in a later chunk leaves no earlier chunk behind.
+Every row in a call must name the same columns. <code>upsert_all</code> needs an <code>id</code> in
+every row, because that is its conflict target. Neither runs callbacks or
+timestamps, which is what makes a bulk write cheap; <code>update_all</code> and
+<code>delete_all</code> have the same rule. A filtered builder is refused, because a
+bulk write has no rows to filter. The <code>conformance/orm</code> benchmark and
+<code>scripts/orm-score.mjs</code> measure these paths against ActiveRecord 8.1; the
+result is in <code>ORM_SCORECARD.md</code>.</p>
 <p><code>or</code> ORs another query&#39;s conditions with this one&#39;s. <code>joins::&lt;Other&gt;(left, right)</code> keeps rows that have a matching row in another table without
 duplicating them: it is an EXISTS-style predicate, not a row multiplier.
 <code>group_by(&quot;published&quot;).counts()</code> returns a map from value to count, and
@@ -1488,13 +1534,12 @@ is what makes the column unique. When the table has a declared schema, its
 lookup value is coerced to the column&#39;s type, so <code>&quot;10&quot;</code> finds the number 10.
 <code>or</code> needs both sides to carry the same joins.</p>
 <p><code>find_each(batch, f)</code> walks a filtered query in id order, one batch at a time,
-and calls <code>f</code> for every row. The query&#39;s own order, limit and offset are
-ignored, as they are in Rails; the cursor is the last id, so a later page does
-not skip or repeat a row. <code>update_all</code> keeps its signature and writes one SQL
-statement when the query has no limit or offset; with paging it updates the
-selected rows one by one. It reports the rows it matched, including an update
-that leaves a value unchanged, on every adapter. <code>update_all</code> refuses a joined
-query and a primary-key change.</p>
+and calls <code>f</code> for every row; <code>in_batches</code> passes the batch itself. The query&#39;s
+own order, limit and offset are ignored, as they are in Rails; the cursor is
+the last id, so a later page does not skip or repeat a row. <code>update_all</code> keeps
+its signature and writes one SQL statement when the query has no limit or
+offset; with paging it updates the selected rows one by one. <code>update_all</code>
+refuses a joined query.</p>
 <h3 id="associations">Associations</h3>
 <pre><code class="language-rust">let comments = db.has_many::&lt;Comment&gt;(&quot;post_id&quot;, post_id).await?;
 let published = db.has_many_where_eq::&lt;Comment&gt;(&quot;post_id&quot;, post_id, &quot;published&quot;, true).await?;
@@ -1584,6 +1629,11 @@ error stops the write (<code>throw(:abort)</code>); an <code>after_*</code> erro
 write applied unless the save runs inside a transaction. Hooks are synchronous
 and get no database handle, so a callback that writes another record is done
 after <code>save</code> returns — there is no <code>around_*</code>.</p>
+<p><code>after_find</code> runs after every row is loaded. A derived model names it with
+<code>#[model(after_find = &quot;method&quot;)]</code>; <code>from_row_loaded</code> calls it, and <code>find</code>,
+<code>all</code>, queries and association loads use that path. <code>from_row</code> stays a pure
+codec, so building a new record and a direct write do not run the hook. There
+is no separate <code>after_initialize</code> hook.</p>
 <h3 id="dirty-tracking-and-direct-updates">Dirty tracking and direct updates</h3>
 <p>Rails records a dirty attribute when its setter runs. A Rust field has no
 setter to intercept, so iron&#39;s shape is explicit: <code>Tracked&lt;M&gt;</code> keeps the row
@@ -1611,7 +1661,14 @@ columns stay local; unlike Rails, the written columns are also recorded in
 explicit policy:
 <code>Reload::DiscardChanges</code> is Rails&#39; reload, and <code>Reload::KeepChanges</code>
 refreshes unchanged columns while keeping local values for changed ones.
-<code>saved_changes</code> survives later local edits until the next write.</p>
+<code>saved_changes</code> survives later local edits until the next write.
+<code>attribute_was(column)</code> is Rails&#39; <code>attribute_was</code>: the baseline value when the
+column changed, or the current one when it did not. <code>restore_attributes()</code>
+puts every field back to the baseline and clears the local changes.</p>
+<p>A bare model has two direct-write methods with the same no-callback rule:
+<code>Model::touch</code> writes only <code>updated_at</code>, and <code>Model::update_columns</code> writes only
+the named columns after checking that each is one of <code>COLUMNS</code>. Both leave
+local edits to other fields local.</p>
 <p>What is not here: dirty tracking on a bare model — the baseline is
 <code>Tracked</code>&#39;s. <code>save</code> still writes the whole row; dirty tracking records what
 changed, it does not make <code>save</code> partial.</p>
@@ -1658,10 +1715,11 @@ rows the caller passes.</p>
         .greater_than_or_equal_to(&quot;views&quot;, &amp;self.views.to_string(), 0.0)
 }
 </code></pre>
-<p><code>Validation</code> collects <code>presence</code>, <code>length_min</code>/<code>length_max</code>/<code>length_in</code>,
-<code>numeric</code> (and <code>only_integer</code>, <code>greater_than</code>, <code>greater_than_or_equal_to</code>,
-<code>less_than</code>, <code>less_than_or_equal_to</code>), <code>inclusion</code>, <code>exclusion</code>, <code>format</code> (a
-predicate, not a regex) and <code>confirmation</code>. The <code>Validation</code> it returns is
+<p><code>Validation</code> collects <code>presence</code>, <code>absence</code>, <code>acceptance</code>,
+<code>length_min</code>/<code>length_max</code>/<code>length_in</code>, <code>numeric</code> (and <code>only_integer</code>,
+<code>greater_than</code>, <code>greater_than_or_equal_to</code>, <code>less_than</code>,
+<code>less_than_or_equal_to</code>), <code>inclusion</code>, <code>exclusion</code>, <code>format</code> (a predicate, not
+a regex) and <code>confirmation</code>. The <code>Validation</code> it returns is
 <code>to_json()</code>-able for a form and carries Rails&#39; message wording where the
 project has adopted it.</p>
 <p>Validation is explicit: the controller calls it and decides what to do. <code>save</code>
@@ -1711,6 +1769,10 @@ one change or make it safe to retry. A migration
 registered with <code>Migration::reversible(version, name, up, down)</code> can be rolled
 back; one registered with <code>Migration::new</code> cannot, and rollback says so before
 undoing anything.</p>
+<p><code>db.schema_dump()</code> returns every table&#39;s schema and indexes as JSON.
+<code>db.restore_schema(&amp;dump)</code> creates the tables and missing indexes without
+dropping data, so a dump can seed a new database or be checked into a test
+fixture. It is idempotent; it is not a migration history.</p>
 <pre><code class="language-bash">iron db:migrate
 iron db:rollback 2
 iron db:status
@@ -1725,24 +1787,32 @@ iron db:status
     })
     .await?;
 </code></pre>
-<p>This is a <strong>snapshot transaction</strong>: it copies the database before the closure
-runs and restores that copy if the closure returns an error, rebuilding tables
-from their schemas so a migration inside is undone too. It is built entirely on
-the <code>Adapter</code> trait, so it works on every adapter, including ones written
-later, and it restores ids exactly, so a rollback cannot leave a foreign key
-pointing at a row that no longer exists.</p>
-<p>The cost is stated plainly: a transaction copies the database, writers through
-this handle are serialised (a <code>Model::save</code> or a migration outside a
-transaction takes the same lock), and readers are never blocked but see
-committed data only — a reader that runs during a rollback can see the database
-mid-restore. That is not MVCC. On a large database, a real
-<code>BEGIN</code>/<code>COMMIT</code> on a connection pool would be better; for a JSON-file
-database, or any database whose size makes a copy cheap, it is exact.</p>
-<p>Nesting is supported: a nested transaction is a savepoint. It takes its own
-snapshot, restores only that snapshot when it fails, and leaves the outer
-transaction running. A panic inside the closure rolls back and then resumes
-unwinding, because a panic is a bug and must stay visible without leaving half
-a write applied.</p>
+<p>SQLite runs the database&#39;s own <code>BEGIN IMMEDIATE</code> and <code>COMMIT</code>, and a nested
+transaction is a <code>SAVEPOINT</code> (released on commit, rolled back to and released
+on error). That makes a transaction one round trip instead of a copy. A SQL
+adapter opts in through <code>Adapter::supports_transactions</code>; the memory and file
+adapters keep the snapshot path.</p>
+<p>The <strong>snapshot transaction</strong> copies the database before the closure runs and
+restores that copy if the closure returns an error, rebuilding tables from
+their schemas so a migration inside is undone too. It is built entirely on the
+<code>Adapter</code> trait, so it works on every adapter, including ones written later,
+and it restores ids exactly, so a rollback cannot leave a foreign key pointing
+at a row that no longer exists.</p>
+<p>The cost is stated plainly: a snapshot transaction copies the database, and
+writers through this handle are serialised (a <code>Model::save</code> or a migration
+outside a transaction takes the same lock). A reader through a snapshot path is
+never blocked but sees committed data only — a reader that runs during a
+rollback can see the database mid-restore, which is not MVCC. On SQLite the
+shared connection serialises reads while the transaction is open.</p>
+<p>Nesting is supported: on SQLite a nested transaction is a savepoint; on the
+snapshot path it takes its own snapshot, restores only that snapshot when it
+fails, and leaves the outer transaction running. A panic inside the closure
+rolls back and then resumes unwinding, because a panic is a bug and must stay
+visible without leaving half a write applied.</p>
+<p>If the future is dropped before it finishes — a request deadline, a <code>select!</code>
+— a drop guard rolls the transaction back. When the connection is busy, the
+adapter marks it for recovery and the next operation rolls back first, so one
+timed-out request cannot poison the shared SQLite connection.</p>
 <hr>
 <h2 id="storage-adapters">Storage adapters</h2>
 <div class="table-wrap"><table>
@@ -1803,6 +1873,11 @@ from <code>PRAGMA table_info</code>, so <code>t.string &quot;title&quot;, 140</c
 <code>rusqlite</code> work on tokio&#39;s blocking pool instead of a reactor thread for file
 databases. The in-memory test adapter runs its short statements inline, because
 moving them to another thread costs more than the statement.</p>
+<p><code>SqliteAdapter::select_raw(sql, params)</code> is the raw escape hatch: it binds
+every parameter, returns rows keyed by column name, and refuses a statement
+with no result columns. The SQL text is the caller&#39;s responsibility, and this
+path exists only on SQLite; the memory and file adapters have no raw statement
+path.</p>
 <p>WAL is requested when the connection opens, but the pragma&#39;s result is not
 checked: if SQLite refuses it, the adapter continues in its default journal
 mode. The five-second busy timeout is best-effort too: if SQLite refuses it,
@@ -2016,14 +2091,21 @@ iron ships <code>iron::auth</code> as part of the framework: registration, Argon
 passwords, server-side sessions, password recovery, confirmation, lockout,
 remember-me, tracking, passwordless magic links, account editing and TOTP with
 recovery codes. It is one <code>install_auth</code> call, and the same router mounts in an
-axum service. That service still uses iron&#39;s database and session store; the
-auth layer is not a standalone crate. Optional Google one-click auth is behind
-the non-default <code>oauth</code> feature, so the simple build pays nothing for it.</p>
-<p><strong>Build status, December 10, 2026.</strong> The multi-framework product has started.
-The first slice is <code>crates/iron-auth-core</code>: neutral models, the <code>AuthStore</code> and
-<code>Session</code> contracts, schema data and a memory store. No adapter or SQL store is
-released yet. The committed plan covers Axum, Actix-web, Poem, Rocket and iron,
-with SQLx, SeaORM and a Diesel go/no-go. Read
+axum service. The core rules, the neutral HTTP seam and the Axum adapter are extracted crates;
+iron&#39;s module is the core-backed adapter over iron&#39;s database and session
+store. Optional Google one-click auth is behind the non-default <code>oauth</code>
+feature, so the simple build pays nothing for it.</p>
+<p><strong>Build status, December 12, 2026.</strong> The core rules, the typed
+<code>Principal</code>/<code>Decision</code> API, the neutral <code>iron-auth-http</code> seam, the Axum adapter
+and a native Actix bearer extractor are in the tree. <code>iron-auth-axum</code> owns the
+browser flow and the <code>tower-sessions</code> bridge; <code>iron-auth-actix</code> owns a native
+Actix extractor and challenge response for bearer principals. The full Actix
+browser-route adapter is still open. <code>iron-auth-http</code> owns status, headers,
+cookies, security headers and body bytes. API tokens now carry optional scopes
+and can rotate with an explicit overlap. <code>iron-auth-passkey</code> adds WebAuthn
+registration and authentication ceremonies, but its routes are not yet wired
+into the main auth router. The SQLx, SeaORM and Diesel stores are still open.
+Read
 <a href="/docs/auth-multi-framework">the product map</a>,
 <a href="/docs/auth-multi-framework-blog">the kickoff story</a> and
 <a href="/docs/auth-build-log">the build log</a>.</p>
@@ -2456,8 +2538,7 @@ errors re-rendered with a 422, flash messages and redirects;</li>
 integration test and the same escaped renderer an application would use;</li>
 <li>CSRF-protected forms, including a raw <code>button_to</code> delete;</li>
 <li>the post form is a <code>form_with ... do |form|</code> builder, so a block helper is
-exercised by the end-to-end suite; its <code>date_field</code> writes an optional
-publish date, and the show page formats the body with <code>simple_format</code>;</li>
+exercised by the end-to-end suite;</li>
 <li>a cover image uploaded as <code>multipart/form-data</code>, stored through
 <code>iron-storage</code>&#39;s <code>DiskService</code> and served back by the <code>cover</code> member route.
 <code>form.file_field</code> makes the form multipart, <code>Params</code> reads the text parts,
@@ -2469,12 +2550,11 @@ client chose freely would let one upload be a document that scripts another.
 The file field offers exactly those four, and a refused upload re-renders the
 form with the message rather than losing the typed post:</li>
 <li>a layout with <code>content_for</code>, flash and path helpers;</li>
-<li>migrations for posts, comments, the publish date and iron-storage&#39;s
-<code>attachments</code> table;</li>
+<li>migrations for posts, comments and iron-storage&#39;s <code>attachments</code> table;</li>
 <li>a JSON-file database by default, and one end-to-end test that runs the
 whole app on SQLite.</li>
 </ul>
-<p>Its 31 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
+<p>Its 29 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 <code>cargo run -p blog</code>, or its tests with <code>cargo test -p blog</code>. The demo has its
 own guide: <a href="/docs/blog"><code>examples/blog/README.md</code></a>.</p>
@@ -2497,9 +2577,9 @@ cargo test -p iron-storage
 cargo test -p iron-pagination
 cargo test -p iron-policy
 </code></pre>
-<p>1,179 tests, plus 1,193 doc examples: 2,372 in the default gate. The tests include, among others:</p>
+<p>The default gate passed 2,557 tests and doc examples on 2026-12-12, with 43 ignored. The tests include, among others:</p>
 <ul>
-<li><strong>607 unit tests</strong> across params, routing (including shallow nesting,
+<li><strong>647 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
 formats and streaming), the ORM (associations and conditions, nested
 attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -2510,7 +2590,7 @@ ranges, caps and deadlines), inflections and time formatting;</li>
 uses <code>find_by!</code> without passing a database (<code>crates/iron/tests/active_record.rs</code>);</li>
 <li><strong>8 tests</strong> for the code <code>#[derive(Model)]</code> generates
 (<code>crates/iron/tests/derive_model.rs</code>);</li>
-<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations), <strong>31
+<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations), <strong>30
 blog end-to-end tests</strong> through the real pipeline, one running the whole app
 on SQLite, and <strong>8 admin end-to-end tests</strong> on memory, JSON and SQLite;</li>
 <li><strong>41 tests</strong> for <code>iron-admin</code>: the index, search, sort and pagination; form
@@ -2537,6 +2617,22 @@ source-compatibility change since 0.1).</p>
 <a href="/docs/doctrine"><code>DOCTRINE.md</code></a>, <code>MARKETING.md</code> and the site.
 When one changes, change all four — the duplication is deliberate for the
 launch documents, not a source of truth.</p>
+<h3 id="performance-and-supply-chain-gates">Performance and supply-chain gates</h3>
+<pre><code class="language-bash">node scripts/perf-budget.mjs              # request, allocation, auth and load budgets
+cargo bench -p iron --bench load -- --accept iron --smoke --rate 200 --json load.json
+node scripts/bench-harness.mjs --allow-unavailable  # allocator and accept-loop A/B
+cargo deny check                          # when cargo-deny is installed
+node scripts/sbom.mjs target/sbom.cdx.json
+</code></pre>
+<p><code>PERFORMANCE_BUDGET.md</code> records the ceilings and the override policy;
+<a href="https://github.com/Bindles/iron/blob/main/benchmarks/README.md" target="_blank" rel="noreferrer"><code>benchmarks/README.md</code></a> records the baseline and the
+Phase 0 A/B. The <code>bench</code> workflow runs the hot-path and load budgets, and the
+<code>supply-chain</code> workflow
+runs cargo-deny, cargo-audit, an auditable binary build and the SBOM job. A
+budget failure or a new advisory fails the gate; neither is a warning.</p>
+<p>The release profile keeps thin LTO and one codegen unit, splits line-table
+debug info and strips the shipped executable. Static musl builds and PGO/BOLT
+are not release requirements.</p>
 <p>Some conventions worth knowing:</p>
 <ul>
 <li>Tests live next to their subject; the ORM&#39;s bigger suites are under
@@ -2606,9 +2702,9 @@ from the tool itself.</p>
 <td>no work happens after the line you wrote</td>
 </tr>
 <tr>
-<td>snapshot transactions</td>
+<td>native SQLite transactions, snapshot fallback</td>
 <td><code>BEGIN</code>/<code>COMMIT</code> per transaction</td>
-<td>one contract for all adapters; the cost is a copy and serialised writers</td>
+<td>SQLite pays one round trip; the memory and file adapters keep the one-contract copy</td>
 </tr>
 <tr>
 <td>five adapters behind one trait</td>
@@ -2655,7 +2751,7 @@ from the tool itself.</p>
 <ul>
 <li>More controller lines than Rails; fewer surprises.</li>
 <li>No dynamic finders, no <code>method_missing</code>, no open classes.</li>
-<li>Snapshot transactions are exact but expensive on large datasets.</li>
+<li>A native SQLite transaction is one round trip; the snapshot fallback is exact but expensive on large datasets.</li>
 <li>The template engine is small on purpose; complex views may want more.</li>
 <li>One obvious way means some edge cases are awkward rather than handled twice.</li>
 </ul>
@@ -2941,6 +3037,59 @@ test</a>, the next artefact is a task card, not a pull
 request.</p>
 <hr>
 <h2 id="the-measured-performance-model">The measured performance model</h2>
+<h3 id="final-measured-pass">Final measured pass</h3>
+<p>The final allocation pass measured these values on the Windows reference host.
+They are one-host medians, not a cross-framework ranking.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Workload</th>
+<th align="right">Final measured</th>
+<th align="right">Before this pass</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>In-process routed <code>GET /</code>, prebuilt router</td>
+<td align="right">3.19 µs</td>
+<td align="right">3.34 µs</td>
+</tr>
+<tr>
+<td>Iron overhead over bare axum</td>
+<td align="right">2.04 µs</td>
+<td align="right">2.23 µs</td>
+</tr>
+<tr>
+<td>Bare axum route, same runtime</td>
+<td align="right">1.15 µs</td>
+<td align="right">1.11 µs</td>
+</tr>
+<tr>
+<td>Routed request allocations</td>
+<td align="right">20.00</td>
+<td align="right">26.02</td>
+</tr>
+<tr>
+<td>Routed allocation bytes</td>
+<td align="right">6,559</td>
+<td align="right">6,890</td>
+</tr>
+<tr>
+<td>Load p50 / p99, logging off, fixed 20k/s</td>
+<td align="right">99.0 / 194.9 µs</td>
+<td align="right">—</td>
+</tr>
+<tr>
+<td>Working set after load</td>
+<td align="right">7.9 MiB</td>
+<td align="right">—</td>
+</tr>
+</tbody></table></div>
+<p>The 20-allocation target is met. The 2.5 µs routed target is still open. The
+fixed-rate load run uses the production hyper-util loop and the system
+allocator. The allocator A/B and its raw samples are in
+<a href="https://github.com/Bindles/iron/blob/main/benchmarks/README.md" target="_blank" rel="noreferrer"><code>benchmarks/README.md</code></a>.</p>
+<p>The ranges below are earlier passes. They are kept as a record; do not mix a
+row from one period with a row from another.</p>
 <h3 id="what-repeated-runs-measured">What repeated runs measured</h3>
 <p><code>crates/iron/benches/request.rs</code> measures more than twenty hot-path workloads
 with a dependency-free harness (<code>cargo bench -p iron --bench request</code>). The
@@ -3085,7 +3234,11 @@ p50 164.7–170.7 µs with the one-line production log, and 53.4–55.5k at p50
 (its logging-off rate fell from 92.4–92.8k to 56.9k), so compare these rows to
 each other: batching the three lines halves the logged p50 and doubles its
 throughput, and the logging-off path is within host noise. The load target runs
-no TLS, proxy or external generator either.</p>
+no TLS, proxy or external generator either. <code>--accept iron</code> uses the production
+hyper-util loop and is the load bench default; <code>--accept axum</code> keeps the old
+<code>axum::serve</code> baseline. The repeatable A/B harness is
+<code>node scripts/bench-harness.mjs</code>; its Phase 0 result and the allocator decision
+are in <a href="https://github.com/Bindles/iron/blob/main/benchmarks/README.md" target="_blank" rel="noreferrer"><code>benchmarks/README.md</code></a>.</p>
 <p>A fresh three-run check of this tree, on a slower host, measured the same three
 phases: three lines 26.2–28.0k requests/s at p50 214.2–221.9 µs, one line
 27.7–28.6k at p50 210.0–214.5 µs, and off 34.0–38.8k at p50 166.1–177.9 µs.
@@ -3160,11 +3313,12 @@ added after a call is still visible. Form parsing also stopped building a path
 vector for flat keys and one-level <code>post[title]</code> keys; the simple form fell
 from 1.6 µs to about 0.67–0.71 µs and the nested form from 7.2 µs to 2.83–2.88
 µs in the later runs.</p>
-<h3 id="the-latest-allocation-and-release-pass">The latest allocation and release pass</h3>
-<p>The latest pass stores each <code>Params</code> level in one sorted allocation instead of
+<h3 id="the-earlier-allocation-and-release-pass">The earlier allocation and release pass</h3>
+<p>The earlier pass stores each <code>Params</code> level in one sorted allocation instead of
 one tree node per key, stops an empty session and a disabled request log from
 allocating on every request, and lets dispatch reuse the method, path and
-format it already parsed. Release and bench builds now use one codegen unit
+format it already parsed. The final pass and its numbers are at the top of this
+section. Release and bench builds now use one codegen unit
 and thin LTO. The same machine measured:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -3279,10 +3433,11 @@ tokio&#39;s blocking pool. A connection shares table schemas by <code>Arc</code>
 fixed find SQL, invalidates both on adapter DDL, and uses a bounded prepared-
 statement cache; an update returns its row from the same <code>UPDATE ... RETURNING</code>
 statement.</li>
-<li>Query aggregates read matching rows and compute in Rust; they do not use SQL
-aggregate functions.</li>
-<li>A transaction copies the database. It is exact and O(database size), it
-serialises writers, and a reader can observe a restore.</li>
+<li>SQLite pushes <code>SUM</code>, <code>AVG</code>, <code>MIN</code> and <code>MAX</code> into the statement. The memory
+and file adapters read the matching rows and compute in Rust.</li>
+<li>SQLite transactions are <code>BEGIN</code>/<code>COMMIT</code>; the memory and file adapters copy
+the database. The copy is exact and O(database size), it serialises writers,
+and a reader can observe a restore.</li>
 <li>A static file is still read and hashed in full, and a large file is not
 streamed. The public root is canonicalised once, a warm full body shares the
 cached allocation through <code>Bytes</code>, and compressed variants are cached by
@@ -3298,9 +3453,9 @@ strong ETag in a bounded process cache.</li>
 </tr>
 </thead>
 <tbody><tr>
-<td>Snapshot transactions</td>
-<td>One contract for every adapter</td>
-<td>A native <code>BEGIN</code>/<code>COMMIT</code> and savepoints</td>
+<td>Snapshot fallback transactions</td>
+<td>One contract for the memory and file adapters</td>
+<td>Native <code>BEGIN</code>/<code>COMMIT</code> everywhere (SQLite has it)</td>
 <td>A bigger adapter contract and crash recovery</td>
 </tr>
 <tr>
@@ -3333,7 +3488,7 @@ lookup, a route table built once, and templates parsed once in production.
 <strong>Where it predicts a disadvantage:</strong> whole-body buffering by default (streaming
 is opt-in), eager parameter parsing, a session lookup, one boxed future per
 action, a filesystem probe per template render, schema reads per SQLite row
-operation, snapshot transactions, and whole-file static reads.</p>
+operation, the snapshot fallback, and whole-file static reads.</p>
 <p>The long version, including the request equation, the layer-by-layer analysis
 and the seven benchmark cards that would falsify it, is <a href="/docs/doctrine#the-performance-model">the performance
 model</a>.</p>
@@ -3349,17 +3504,20 @@ indexed with the code that causes it and the prose that names it in
 <li><p><strong>A multi-provider social table and administrator UI.</strong> <code>iron::auth</code> covers
 the Devise core (password, sessions, recovery, confirmation, lockout,
 remember-me, tracking and magic links), account editing, TOTP with recovery
-codes and optional Google one-click auth. It deliberately does not ship
-WebAuthn/passkeys, a multi-provider OAuth table, SMS/push second factors or an
-administrator UI; <code>AUTH.md</code> records the seam.</p>
+codes and optional Google one-click auth. It deliberately does not mount
+WebAuthn/passkey routes or UI, and it does not ship a multi-provider OAuth
+table, SMS/push second factors or an administrator UI; <code>AUTH.md</code> records the
+seam, and the separate <code>iron-auth-passkey</code> crate holds the ceremony layer
+that is not wired in.</p>
 </li>
 <li><p><strong>Database-level constraints, and MVCC.</strong> Foreign keys are application-level
 only, and there is no <code>CHECK</code> constraint. Uniqueness is enforced by a declared
 unique index on every adapter, but it is an index rule, not a replacement for
 foreign keys. Column types and declared string lengths are the only other
-schema rules enforced on write. Transactions are snapshots that serialise
-writers, not row-level isolation. This is the documented limit of the
-single-writer adapter, not an omission waiting for a card.</p>
+schema rules enforced on write. SQLite transactions are native; the memory
+and file adapters snapshot, and all of them serialise writers. None is
+row-level isolation. This is the documented limit of the single-writer
+adapter, not an omission waiting for a card.</p>
 </li>
 <li><p><strong>The edges of the query language.</strong> <code>group_by</code>/<code>having</code> only drive
 <code>counts</code>, not <code>all</code>; <code>joins</code> is a presence filter, so it does not duplicate
@@ -3442,7 +3600,7 @@ checked by <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>, <a href="/
 benchmark suite and <a href="/docs/upgrading"><code>UPGRADING.md</code></a>. The remaining feature gaps
 are the list above, not undecided cards. The extracted <code>hotreload</code> crates are
 outside this five-crate criterion; their one runnable example and seven
-<code>ignore</code>d examples bring the workspace to 1,193 doc examples.</p>
+<code>ignore</code>d examples bring the workspace to 1,235 doc examples.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
 assets, formats and streaming, compression, ranges, caps and deadlines,

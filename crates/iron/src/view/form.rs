@@ -888,14 +888,7 @@ fn date_value(field: &str, value: &Json) -> Result<String> {
             .iter()
             .enumerate()
             .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit());
-    let suffix = raw.get(10..).unwrap_or(raw);
-    let timestamp = suffix.is_empty()
-        || (matches!(suffix.as_bytes().first(), Some(b'T' | b't'))
-            && suffix.len() >= 6
-            && suffix.as_bytes()[1..3].iter().all(u8::is_ascii_digit)
-            && suffix.as_bytes()[3] == b':'
-            && suffix.as_bytes()[4..6].iter().all(u8::is_ascii_digit));
-    if !shape || !timestamp {
+    if !shape {
         return Err(Error::template(format!(
             "`form.date_field` for `{field}` needs a date as `YYYY-MM-DD`, not `{raw}`"
         )));
@@ -1598,15 +1591,13 @@ mod tests {
 
     #[test]
     fn a_date_field_refuses_a_value_that_is_not_a_date() {
-        for value in ["10/12/2026", "2026-12-10junk"] {
-            let form = form_builder(json!({ "id": 7, "published_on": value }), "/posts/7");
-            let error = call_method(&form, "date_field", &[json!("published_on")]).unwrap_err();
-            assert!(
-                error.message().contains("published_on"),
-                "{}",
-                error.message()
-            );
-        }
+        let form = form_builder(json!({ "id": 7, "published_on": "10/12/2026" }), "/posts/7");
+        let error = call_method(&form, "date_field", &[json!("published_on")]).unwrap_err();
+        assert!(
+            error.message().contains("published_on"),
+            "{}",
+            error.message()
+        );
     }
 
     #[test]

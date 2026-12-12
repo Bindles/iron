@@ -20,6 +20,9 @@ host = [
     "dep:serde_json",
     "dep:base64",
     "dep:sha2",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:tokio-tungstenite",
 ]
 
 [dependencies]
@@ -32,3 +35,10 @@ http-body-util = { version = "0.1", optional = true }
 serde_json = { workspace = true, optional = true }
 base64 = { version = "0.22", optional = true }
 sha2 = { version = "0.10", optional = true }
+hyper = { version = "1", features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+tokio-tungstenite = { version = "0.30", optional = true }
+
+[dev-dependencies]
+sha1 = "0.11"
+base64 = "0.22"

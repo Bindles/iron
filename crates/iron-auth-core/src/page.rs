@@ -325,8 +325,13 @@ pub(crate) fn api_tokens(
             let id = token.id.unwrap_or_default();
             let state = if token.expired() { "expired" } else { "active" };
             let last_used = token.last_used_at.as_deref().unwrap_or("never");
+            let scopes = if token.scopes.is_empty() {
+                "unrestricted".to_string()
+            } else {
+                escape_html(&token.scopes.join(", "))
+            };
             list.push_str(&format!(
-                r#"<li><strong>{}</strong> <span class="muted">({state})</span><p class="muted">Created {} · Expires {} · Last used {}</p><form method="post" action="{}">{csrf}<button type="submit" class="secondary">Revoke</button></form></li>"#,
+                r#"<li><strong>{}</strong> <span class="muted">({state})</span><p class="muted">Scopes {scopes} · Created {} · Expires {} · Last used {}</p><form method="post" action="{}">{csrf}<button type="submit" class="secondary">Revoke</button></form></li>"#,
                 escape_html(&token.name),
                 escape_html(&token.created_at),
                 escape_html(&token.expires_at),
@@ -338,7 +343,7 @@ pub(crate) fn api_tokens(
         list.push_str("</ul>");
         list
     };
-    let fields = r#"<label>Name<input type="text" name="name" placeholder="CLI" autocomplete="off"></label><label>Expires in days<input type="number" name="expires_in_days" value="30" min="1" max="3650" required></label>"#;
+    let fields = r#"<label>Name<input type="text" name="name" placeholder="CLI" autocomplete="off"></label><label>Scopes<input type="text" name="scopes" placeholder="posts:read, posts:write" autocomplete="off"></label><p class="muted">Leave scopes empty for an unrestricted token.</p><label>Expires in days<input type="number" name="expires_in_days" value="30" min="1" max="3650" required></label>"#;
     page(
         config,
         "API tokens",

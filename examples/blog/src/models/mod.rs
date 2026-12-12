@@ -19,8 +19,6 @@ pub struct Post {
     pub title: String,
     pub body: String,
     pub published: bool,
-    /// The optional date shown on the post, as `YYYY-MM-DD`.
-    pub published_on: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -61,23 +59,6 @@ impl Post {
             .presence("title", &self.title)
             .length_max("title", &self.title, 140)
             .presence("body", &self.body)
-            .format(
-                "published_on",
-                self.published_on.as_deref().unwrap_or(""),
-                valid_date,
-            )
-    }
-
-    /// Drop a stored value the date widget cannot render, so a validation
-    /// error re-renders the form instead of failing inside the template.
-    pub(crate) fn clear_invalid_date(&mut self) {
-        if self
-            .published_on
-            .as_deref()
-            .is_some_and(|date| !valid_date(date))
-        {
-            self.published_on = None;
-        }
     }
 
     /// `true` when this post has a database row.
@@ -94,34 +75,6 @@ impl Post {
         let cut: String = body.chars().take(limit).collect();
         format!("{}…", cut.trim_end())
     }
-}
-
-/// `true` for a real `YYYY-MM-DD` date. The form widget applies the same
-/// rule; the model owns it again because a request can bypass the widget.
-pub(crate) fn valid_date(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return false;
-    }
-    if !bytes
-        .iter()
-        .enumerate()
-        .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
-    {
-        return false;
-    }
-    let year: u32 = value[..4].parse().unwrap_or(0);
-    let month: u32 = value[5..7].parse().unwrap_or(0);
-    let day: u32 = value[8..10].parse().unwrap_or(0);
-    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
-    let last_day = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => 0,
-    };
-    day >= 1 && day <= last_day
 }
 
 /// A comment on a post.
@@ -177,7 +130,6 @@ mod tests {
                 "title",
                 "body",
                 "published",
-                "published_on",
                 "created_at",
                 "updated_at"
             ]

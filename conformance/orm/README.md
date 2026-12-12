@@ -1,0 +1,197 @@
+# ORM scorecard: iron vs ActiveRecord
+
+This directory holds one measurable answer to two questions:
+
+1. When is iron's ORM **on par** with modern ActiveRecord?
+2. When has it **surpassed** ActiveRecord by at least 10%?
+
+The answer is a score out of 100, where 100 is ActiveRecord 8.1.4.1 on the
+same machine, schema and workloads. `scripts/orm-score.mjs` computes it from
+three checked-in files:
+
+| File | What it holds |
+|---|---|
+| `scorecard.json` | the weighted feature matrix and the performance weights |
+| `rails.json` | the measured ActiveRecord 8.1.4.1 run |
+| `iron.json` | the measured iron run |
+
+Run it with Bun (the site and the project's other scripts use Bun):
+
+```bash
+bun scripts/orm-score.mjs            # human-readable
+bun scripts/orm-score.mjs --json     # machine-readable
+bun scripts/orm-score.mjs --check    # exit 1 below the +10% target
+```
+
+## The formula
+
+```
+capability  = 100 * sum(iron points) / sum(Rails points)
+performance = 100 * weighted geometric mean(iron throughput / Rails throughput)
+total       = 0.60 * capability + 0.40 * performance
+```
+
+The weights are 60% capability and 40% speed. Capability gets the larger share
+because a fast ORM that cannot express the application is not more powerful.
+Speed gets 40% because the work still has to finish: a feature that exists but
+is an order of magnitude slower is not parity.
+
+The targets are fixed in `scorecard.json`: `100` is total parity, `110` is
+"surpassed by at least 10%", and `capability_parity` is **80**. The script
+exits non-zero below 110 or below 80% capability when `--check` is passed, so
+both the 80% feature-parity goal and the 10% total goal can gate a release.
+
+## Capability: what counts
+
+`scorecard.json` lists the modern ActiveRecord core-ORM surface in 14
+categories and 123 weighted points: CRUD and identity, query composition,
+projection and aggregates, batching and bulk writes, associations, callbacks,
+validations, dirty tracking, transactions and concurrency, migrations and
+schema, adapters, model mapping, query safety, and the Rails-shaped call
+surface. It includes four model-mapping features that are still missing
+(`normalizes`, custom serialization, composite primary keys and strict
+loading), so the 81.5 is not produced by leaving hard features out.
+
+Each item has a weight. `rails` is 1 when Rails 8.1 has the feature (the
+baseline). `iron` is 1 for a full equivalent, 0.5 for a partial equivalent,
+and 0 for a missing feature. The `why` field on a missing item says what is
+missing, in one sentence.
+
+An item with `iron > 0` must name its evidence:
+
+- a test name, which must exist as `fn <name>` under
+  `crates/iron/src/orm/`, or
+- a source file under `crates/iron/src/orm/`.
+
+The scorer fails when evidence is missing. A feature is not counted because a
+doc comment says so; it is counted because a test or the implementation is in
+the tree.
+
+Equivalent shapes count as equivalents, and the matrix says when. For example,
+`has_many` is a generated method with an ambient database rather than a proxy,
+`dependent: :destroy` is an explicit call, and one `validate` method takes the
+place of Rails' conditional validation options. Missing features are not
+renamed as equivalents: STI, polymorphic associations, optimistic locking,
+`after_commit`, enums, foreign keys and a connection pool are marked 0.
+
+## Performance: what is measured
+
+Both scripts create the same SQLite file schema, seed the same rows and run the
+same 17 scenarios with the same operation counts:
+
+| Scenario | Work |
+|---|---|
+| `find_by_id` | 20,000 primary-key finds |
+| `where_limit` | 2,000 "published, newest 20" lists |
+| `count` | 5,000 filtered counts |
+| `pluck` | 300 two-column plucks of 100 rows |
+| `preload` | 300 two-query eager loads over 20 parents |
+| `find_each` | 3 full walks of 10,000 rows |
+| `where_in` | 1,000 queries over 50 ids |
+| `exists` | 5,000 existence checks |
+| `sum` | 1,000 sums |
+| `insert` | 1,000 single-row creates |
+| `update` | 1,000 single-row saves |
+| `destroy` | 1,000 single-row deletes |
+| `transaction_insert` | 3,000 inserts in one transaction |
+| `bulk_insert` | 10,000 rows through `insert_all` |
+| `upsert_all` | 10,000 rows through `upsert_all` |
+| `update_all` | 300 bulk updates |
+| `delete_all` | one delete of 10,000 rows |
+
+Rules that keep the comparison fair:
+
+- Same schema, same indexes, same seed (10,000 posts, 20,000 comments), same
+  operation counts. Seed time is not measured.
+- File-backed SQLite in WAL mode for both. `synchronous` keeps the SQLite
+  default on both sides.
+- Both sides run one warm-up pass and then one timed pass. The run order is
+  sequential, never side by side, so the two processes do not compete for CPU
+  or disk.
+- Ruby 4.0.6 (`x64-mingw-ucrt`), ActiveRecord 8.1.4.1, sqlite3 2.10.2 on the
+  SQLite 3.54.1 library, against a Rust release build (`lto = "thin"`, one
+  codegen unit) on the bundled SQLite 3.46.0. The library versions differ, so
+  a query planner change can move a ratio; the reports record both.
+- A scenario's score is `iron throughput / Rails throughput`. The performance
+  score is the weighted geometric mean of those ratios, so one slow scenario
+  cannot be hidden by an unrelated fast one.
+- `upsert_all` passes complete timestamp columns on both sides and disables
+  Rails' automatic timestamp maintenance (`record_timestamps: false`), so the
+  comparison measures the same write.
+
+## Current result
+
+Measured on Windows x86_64 on December 12, 2026:
+
+```
+capability                       81.5 / 100  (target 80.0)
+performance (geometric mean)    283.2 / 100
+total (60% / 40%)               162.2 / 100
+```
+
+That is **81.5% capability parity** and **62.2% above ActiveRecord** on the
+total score, against the 80% capability and +10% targets. By item, 79 of the
+105 are full, 6 are partial and 20 are missing; the weighted score is higher
+than a raw feature count because heavily used features carry more weight. The
+result is not a claim that iron implements every Rails feature: it does not. It
+is a claim that the combination of supported features and measured speed is
+ahead on this expanded core-ORM matrix.
+
+The three scenarios where iron is slower are named rather than hidden:
+
+- `update` 0.70x: `Model::save` writes the whole row; Rails writes only the
+  changed attributes.
+- `delete_all` 0.80x: both run one `DELETE`; Rails' run was 13 ms against
+  iron's 17 ms in this measurement.
+- `sum` 0.90x: both run one `SUM`; Rails' run was 337 ms against iron's
+  356 ms in this measurement.
+
+`insert` is at parity (1.00x). The large gains are in transactions (9.8x),
+bulk insert (11.9x) and upsert (8.1x), where multi-row statements replace a
+statement per row, and in eager loading (5.8x), where one query replaces one
+per parent.
+
+## Reproduce
+
+Prerequisites: Rust, Ruby with the `activerecord`, `activemodel` and `sqlite3`
+gems, and Bun or Node 20+ for the scorer. The benchmark scripts pin
+ActiveRecord 8.1.4.1 in the checked-in reports.
+
+```bash
+# 1. ActiveRecord side (uses a temporary SQLite file)
+ruby conformance/orm/rails_bench.rb --out conformance/orm/rails.json
+
+# 2. iron side, release build
+cargo run --release -p iron --example orm_bench -- --out conformance/orm/iron.json
+
+# 3. score
+bun scripts/orm-score.mjs --check
+```
+
+Install the two gems once when they are not present:
+
+```bash
+gem install activemodel -v 8.1.4.1 --no-document --ignore-dependencies
+gem install activerecord -v 8.1.4.1 --no-document --ignore-dependencies
+gem install sqlite3 --no-document
+```
+
+`--quick` on the Rails script runs 10% of every scenario for a smoke test; do
+not score a `--quick` report.
+
+## Limits, stated plainly
+
+- The performance numbers are one machine, one operating system (Windows
+  x86_64), one SQLite file and one run. Absolute throughput will differ on
+  another machine; the ratio is the claim.
+- Only SQLite is benchmarked. The PostgreSQL and MySQL adapters exist, but a
+  fair network database comparison needs a server and a latency budget that
+  this repository does not pin.
+- `--check` verifies the targets and that every supported item has evidence;
+  it does not run the tests. Run `cargo test -p iron --lib orm` (or the wider
+  suite) before you trust a score.
+- The capability scale is a judgement. The weights and the missing list are in
+  `scorecard.json`, so a reader can disagree item by item instead of arguing
+  with a single number.
+- ActiveRecord is the baseline, not the ceiling. If Rails adds a feature, add
+  it to the matrix before claiming more.

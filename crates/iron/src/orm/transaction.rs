@@ -1,5 +1,5 @@
-//! Transactions: a snapshot taken before `work`, restored when it fails, and a
-//! savepoint for every nested transaction.
+//! Transactions: `BEGIN`/`COMMIT` on SQLite, a snapshot fallback on the memory
+//! and file adapters, and a savepoint for every nested transaction.
 //!
 //! The write lock lives on the handle (`Database::writing`); this module only
 //! runs the protocol around it.
@@ -10,6 +10,23 @@ use serde_json::{Map as JsonMap, Value as Json};
 use super::adapter::{Index, Query, TableSchema};
 use super::Database;
 use crate::error::{Error, Result};
+
+/// Aborts a native transaction whose future is dropped before the explicit
+/// commit or rollback runs. `Drop` is synchronous; the adapter decides how
+/// much it can do without awaiting.
+struct AbortOnDrop<'a> {
+    db: &'a Database,
+    nested: bool,
+    armed: bool,
+}
+
+impl Drop for AbortOnDrop<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.db.adapter().abort_transaction(self.nested);
+        }
+    }
+}
 
 impl Database {
     /// Run `work` as one transaction: either every write in it survives, or
@@ -33,32 +50,38 @@ impl Database {
     /// # }
     /// ```
     ///
-    /// This is a snapshot transaction, and the limitation is worth stating
-    /// plainly: it copies the database before `work` runs and restores that copy
-    /// if `work` returns an error. That is correct for every adapter, because
-    /// it is built on [`Adapter::tables`](super::Adapter::tables),
+    /// A SQL adapter that reports
+    /// [`supports_transactions`](super::Adapter::supports_transactions) runs
+    /// the database's own `BEGIN`/`COMMIT`, and a nested call becomes a
+    /// `SAVEPOINT`. SQLite does, so a transaction there costs one round trip
+    /// rather than a copy of the database.
+    ///
+    /// The memory and file adapters keep the snapshot promise: the database is
+    /// copied before `work` runs and restored if it fails. That is correct for
+    /// any adapter, because it is built on
+    /// [`Adapter::tables`](super::Adapter::tables),
     /// [`Adapter::select`](super::Adapter::select) and
     /// [`Adapter::restore_rows`](super::Adapter::restore_rows) rather than on
-    /// per-adapter `BEGIN`/`COMMIT`.
+    /// per-adapter `BEGIN`/`COMMIT`. The price is that such a transaction
+    /// costs a full copy of the database.
     ///
-    /// The price is that a transaction costs a full copy of the database, and
-    /// that it serialises writers: a second transaction waits for the first
-    /// to finish, and so does a write made outside one through this handle.
-    /// For a large database a real SQL transaction (or a `begin`/`commit`
-    /// pair on a connection pool) would be better; for a JSON-file database,
-    /// or for the size of database that fits in one, this is exact and needs
-    /// nothing from the adapter beyond what it already implements.
+    /// Either way a transaction serialises writers: a second transaction
+    /// waits for the first to finish, and so does a write made outside one
+    /// through this handle.
     ///
-    /// Transactions **nest**, and a nested transaction is a savepoint: it
-    /// takes its own snapshot, restores only that snapshot when it fails,
-    /// and leaves the outer transaction running. Without that, the inner
-    /// call would wait for the write lock its own caller is holding.
+    /// Transactions **nest**. On a native adapter a nested transaction is a
+    /// savepoint: it rolls back only its own writes and leaves the outer one
+    /// running. The snapshot path takes its own snapshot and restores only
+    /// that when it fails. Without nesting, the inner call would wait for the
+    /// write lock its own caller is holding.
     ///
-    /// Readers are never blocked, so this is not MVCC: they see committed
-    /// data. A rollback is not atomic with respect to a reader that runs
-    /// while the snapshot is being rebuilt, so that reader can see the
-    /// database mid-restore — a window that a database needing row-level
-    /// isolation should not accept.
+    /// Neither path is MVCC. The snapshot path never blocks readers, but a
+    /// reader can see the database mid-restore. On SQLite the shared
+    /// connection serialises reads while a transaction is open.
+    ///
+    /// If the future is dropped before it finishes, a drop guard aborts the
+    /// transaction. When the connection is busy, the adapter marks it for
+    /// recovery and the next operation rolls back first.
     ///
     /// Do not await a write on a *different* handle from inside `work`: a
     /// handle at depth 0 waits for the write lock this transaction is
@@ -75,12 +98,66 @@ impl Database {
         Fut: std::future::Future<Output = Result<T>>,
     {
         let _writing = self.writing().await;
+        let nested = self.is_nested();
+
+        if self.adapter().supports_transactions() {
+            // If this future is dropped (a request deadline, a `select!`),
+            // `Drop` aborts the transaction. Without it the connection stays
+            // inside BEGIN and the next transaction cannot start.
+            // Armed before `BEGIN`: a drop while that await is in flight can
+            // still leave the connection inside the transaction.
+            let mut abort = AbortOnDrop {
+                db: self,
+                nested,
+                armed: true,
+            };
+            self.adapter().begin_transaction(nested).await?;
+            let inner = self.nested();
+            // A panic rolls back like an error and then resumes unwinding: a
+            // panic is a bug and must stay visible, but it must not leave half
+            // a write applied.
+            let outcome = std::panic::AssertUnwindSafe(work(inner))
+                .catch_unwind()
+                .await;
+            return match outcome {
+                Ok(Ok(value)) => match self.adapter().commit_transaction(nested).await {
+                    Ok(()) => {
+                        abort.armed = false;
+                        Ok(value)
+                    }
+                    Err(commit) => {
+                        // A failed COMMIT may leave the transaction open; a
+                        // rollback makes the connection usable again. If that
+                        // fails too, the drop guard tries once more.
+                        if self.adapter().rollback_transaction(nested).await.is_ok() {
+                            abort.armed = false;
+                        }
+                        Err(commit)
+                    }
+                },
+                Ok(Err(error)) => match self.adapter().rollback_transaction(nested).await {
+                    Ok(()) => {
+                        abort.armed = false;
+                        Err(error)
+                    }
+                    Err(rollback) => Err(Error::database(format!(
+                        "transaction failed ({}) and could not be rolled back: {}",
+                        error.message(),
+                        rollback.message()
+                    ))),
+                },
+                Err(panic) => {
+                    if self.adapter().rollback_transaction(nested).await.is_ok() {
+                        abort.armed = false;
+                    }
+                    std::panic::resume_unwind(panic);
+                }
+            };
+        }
+
         let snapshot = self.snapshot().await?;
         let inner = self.nested();
 
-        // A panic rolls back like an error and then resumes unwinding: a
-        // panic is a bug and must stay visible, but it must not leave half a
-        // write applied. Without this it unwinds straight through `restore`.
         let outcome = std::panic::AssertUnwindSafe(work(inner))
             .catch_unwind()
             .await;

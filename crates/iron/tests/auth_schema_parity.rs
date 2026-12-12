@@ -38,6 +38,13 @@ fn the_core_schema_is_the_iron_auth_migration() {
                         (index.columns.clone(), index.unique),
                     );
                 }
+                SchemaOp::AddColumn { table, column } => {
+                    tables
+                        .get_mut(table.as_str())
+                        .unwrap_or_else(|| panic!("add column to missing table `{table}`"))
+                        .columns
+                        .push(column.clone());
+                }
                 other => panic!(
                     "auth migration `{}` contains an unexpected operation: {other:?}",
                     migration.name

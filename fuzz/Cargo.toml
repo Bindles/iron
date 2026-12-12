@@ -1,0 +1,36 @@
+[workspace]
+# Keep fuzzing out of the main workspace: it needs nightly and libFuzzer, and a
+# normal `cargo test --workspace` must not try to link a fuzz target.
+
+[package]
+name = "iron-fuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+default = []
+auth = ["dep:iron-auth-core"]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+hotreload = { package = "hotreload-cabi", path = "../crates/hotreload", default-features = false }
+iron-auth-core = { path = "../crates/iron-auth-core", optional = true }
+
+[[bin]]
+name = "hotreload_protocol"
+path = "fuzz_targets/hotreload_protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "auth_parsers"
+path = "fuzz_targets/auth_parsers.rs"
+test = false
+doc = false
+bench = false
+required-features = ["auth"]

@@ -43,6 +43,36 @@ impl Validation {
         self
     }
 
+    /// The value must be empty, Rails' `absence: true`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().absence("discount", "10");
+    /// assert_eq!(errors.on("discount"), Some("must be blank"));
+    /// ```
+    pub fn absence(mut self, field: &str, value: &str) -> Validation {
+        if !value.trim().is_empty() {
+            self.errors
+                .push((field.to_string(), "must be blank".to_string()));
+        }
+        self
+    }
+
+    /// A confirmation box must be ticked, Rails' `acceptance: true`.
+    ///
+    /// ```
+    /// # use iron::orm::Validation;
+    /// let errors = Validation::new().acceptance("terms", false);
+    /// assert_eq!(errors.on("terms"), Some("must be accepted"));
+    /// ```
+    pub fn acceptance(mut self, field: &str, accepted: bool) -> Validation {
+        if !accepted {
+            self.errors
+                .push((field.to_string(), "must be accepted".to_string()));
+        }
+        self
+    }
+
     /// The value must not exceed `max` characters.
     ///
     /// ```

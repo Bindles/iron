@@ -267,6 +267,37 @@ impl Error {
         }
     }
 
+    /// Whether this is a uniqueness conflict from a unique index.
+    ///
+    /// SQLite says `UNIQUE constraint failed`; the in-memory adapter says
+    /// `unique index`. Both are the only errors `create_or_find_by` may
+    /// rescue; a hook or a different constraint must stay visible.
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert!(Error::database("UNIQUE constraint failed: posts.title").is_unique_violation());
+    /// assert!(!Error::database("row 1 does not exist").is_unique_violation());
+    /// ```
+    pub fn is_unique_violation(&self) -> bool {
+        self.message().to_ascii_lowercase().contains("unique")
+    }
+
+    /// Whether this is a uniqueness conflict that names `column`.
+    ///
+    /// `create_or_find_by` uses this to rescue only the index it is racing
+    /// on. A conflict on another column is a real error, not a reason to
+    /// return an unrelated row.
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// assert!(Error::database("UNIQUE constraint failed: posts.title").is_unique_violation_on("title"));
+    /// assert!(!Error::database("UNIQUE constraint failed: posts.slug").is_unique_violation_on("title"));
+    /// ```
+    pub fn is_unique_violation_on(&self, column: &str) -> bool {
+        let message = self.message().to_ascii_lowercase();
+        message.contains("unique") && message.contains(&column.to_ascii_lowercase())
+    }
+
     /// True for errors that indicate a server-side problem, which the
     /// production exception handler hides behind a generic page.
     ///

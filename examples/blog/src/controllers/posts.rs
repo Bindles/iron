@@ -98,10 +98,7 @@ impl PostsController {
     }
 
     async fn create(&mut self) -> Result<Response> {
-        let fields = strong_params!(
-            self.ctx,
-            post: title, body, published, published_on, comments_attributes
-        );
+        let fields = strong_params!(self.ctx, post: title, body, published, comments_attributes);
         // The demo's nested boundary: a comment row may name only the keys a
         // comment owns, in the index order the form sent. Rails' nested strong
         // parameters say the same thing; without this, a client could set
@@ -111,20 +108,8 @@ impl PostsController {
             title: fields.string("title").trim().to_string(),
             body: fields.string("body").trim().to_string(),
             published: fields.bool("published"),
-            published_on: non_empty(fields.string("published_on")),
             ..Post::default()
         };
-
-        // Validate before reading the upload: an invalid date must re-render
-        // the form as an error, not fail inside the date widget.
-        let errors = post.validate();
-        if !errors.is_empty() {
-            post.clear_invalid_date();
-            self.assign_form(post, children.into_iter().next());
-            self.ctx.assign("errors", errors.to_json());
-            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
-            return self.ctx.render_template("posts/new");
-        }
 
         // The upload is read before the row is written, and a refused cover
         // re-renders the form rather than answering with a bare 422 page: the
@@ -140,6 +125,15 @@ impl PostsController {
                 return self.ctx.render_template("posts/new");
             }
         };
+
+        let errors = post.validate();
+        if !errors.is_empty() {
+            // Re-render the typed child, not an empty one.
+            self.assign_form(post, children.into_iter().next());
+            self.ctx.assign("errors", errors.to_json());
+            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+            return self.ctx.render_template("posts/new");
+        }
 
         // The nested rows are the form's `post[comments_attributes][0]`
         // object; a blank one is skipped by `reject_if_blank`, so the
@@ -176,27 +170,13 @@ impl PostsController {
 
     async fn update(&mut self) -> Result<Response> {
         let id = self.ctx.id()?;
-        let fields = strong_params!(
-            self.ctx,
-            post: title, body, published, published_on, comments_attributes
-        );
+        let fields = strong_params!(self.ctx, post: title, body, published, comments_attributes);
         let children = nested_params!(fields, comments_attributes: id, author, body);
 
         let mut post = Post::find(self.ctx.db(), id).await?;
         post.title = fields.string("title").trim().to_string();
         post.body = fields.string("body").trim().to_string();
         post.published = fields.bool("published");
-        post.published_on = non_empty(fields.string("published_on"));
-
-        // Validate before reading the upload, as the create path does.
-        let errors = post.validate();
-        if !errors.is_empty() {
-            post.clear_invalid_date();
-            self.assign_form(post, None);
-            self.ctx.assign("errors", errors.to_json());
-            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
-            return self.ctx.render_template("posts/edit");
-        }
 
         // A refused cover keeps the edit form and its typed values, as the
         // create path does.
@@ -210,6 +190,16 @@ impl PostsController {
                 return self.ctx.render_template("posts/edit");
             }
         };
+
+        let errors = post.validate();
+        if !errors.is_empty() {
+            // The edit form does not show the nested block, so there is no
+            // typed child to carry back.
+            self.assign_form(post, None);
+            self.ctx.assign("errors", errors.to_json());
+            self.ctx.set_status(Status::UNPROCESSABLE_ENTITY);
+            return self.ctx.render_template("posts/edit");
+        }
 
         if let Err(error) = self.ctx.db().save_with_nested(&mut post, children).await {
             if error.kind() == "unprocessable_entity" {
@@ -379,12 +369,6 @@ impl PostsController {
             .assign("nested_comment", json!({ "author": author, "body": body }));
         self.ctx.assign("errors", json!({}));
     }
-}
-
-/// A trimmed form value, or `None` when the optional field was left blank.
-fn non_empty(value: String) -> Option<String> {
-    let value = value.trim().to_string();
-    (!value.is_empty()).then_some(value)
 }
 
 /// One uploaded cover, detached from the request body.

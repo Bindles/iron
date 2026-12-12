@@ -198,9 +198,16 @@ side.</p>
 </tr>
 </tbody></table></div>
 <p>The canonical Go package is v0.2.2. The <code>go/</code> directory in this repository is
-the original v0.1.0 core, kept for the porting record and existing users. It
+the original v0.1.0 core, kept for the porting record and existing users. Its
+local module now requires Go 1.25, stores 256-bit session ids only as SHA-256
+digests in the backend, and offers opt-in <code>http.CrossOriginProtection</code> for
+state-changing requests. A password reset rotates the session and invalidates
+the older sessions. <code>POST /auth/login</code> is registered explicitly; a trailing
+slash request is not redirected into the login handler. It
 stops before account editing and TOTP; those are in <code>ironauth</code> v0.2.2. API
-tokens are Rust-only and are in neither Go package. This page describes the
+tokens are Rust-only and are in neither Go package. The in-repo copy now also
+keys the login throttle by client IP; published v0.2.2 still keys by account
+only, so its per-IP protection is an open gap in the other repository. This page describes the
 canonical package unless a sentence says &quot;in-repo v0.1&quot;.</p>
 <h2 id="what-same-contract-means">What &quot;same contract&quot; means</h2>
 <p>These are the rules the canonical Go package and Rust hold. The in-repo v0.1
@@ -236,10 +243,17 @@ intentional.</li>
 <li>Auth request bodies are capped at 64 KiB.</li>
 </ul>
 <p>Rust also ships hashed API bearer tokens: issue, list, revoke, expiry,
-last-used time, a request guard and HTML/JSON management routes. The raw value
-is shown once and only the SHA-256 digest is stored. Canonical Go v0.2.2 and
-in-repo v0.1 do not have this surface; <code>/auth/api-tokens</code> is Rust-only.</p>
-<p>The route names and JSON shapes are below; the canonical Go README has the
+last-used time, optional scopes, rotation with overlap, a request guard and
+HTML/JSON management routes. The raw value is shown once and only the SHA-256
+digest is stored. Canonical Go v0.2.2 and in-repo v0.1 do not have this surface;
+<code>/auth/api-tokens</code> is Rust-only.</p>
+<p>The route names and JSON shapes are below. One machine-readable list is the
+source for both ports: <a href="conformance/routes.json"><code>conformance/routes.json</code></a> has
+the 17 routes both ports mount. A Rust test and a Go test read the same file and
+fail if a listed route stops answering. Rust-only routes are covered by the Rust
+tests. The
+request and response contract is <a href="conformance/vectors.json"><code>conformance/vectors.json</code></a>:
+three cases, all run on Go. The canonical Go README has the
 full Go route table. Measured numbers for this repository are in the
 performance and test sections below; the canonical Go v0.2.2 README publishes
 no benchmark table. The host manuals have the local setup: <a href="/docs/auth">Rust</a> and the
@@ -422,8 +436,8 @@ sign in also stops at the challenge.</p>
 <tr>
 <td>Login throttle</td>
 <td>Account and client IP; the IP budget is four times the account budget</td>
-<td>Account and client IP; the same four-times budget</td>
-<td>Both use the socket peer by default; Go opts in with <code>TrustProxyHeaders</code>, Rust with <code>trust_proxy_headers</code>, only behind a header-overwriting proxy.</td>
+<td>Account and client IP in in-repo v0.1; account only in published v0.2.2</td>
+<td>Both in-repo ports use the socket peer by default; Go opts in with <code>TrustProxyHeaders</code>, Rust with <code>trust_proxy_headers</code>, only behind a header-overwriting proxy. The published Go package does not have the IP budget yet.</td>
 </tr>
 <tr>
 <td>API tokens</td>
@@ -476,7 +490,7 @@ store requirement, not a detail the library can hide.</p>
 name the seam the host must provide, and do not pretend the seam is not there.</p>
 <h2 id="security-rules">Security rules</h2>
 <ul>
-<li>Passwords: Argon2id, fresh salt, 12-character minimum, no composition rules.</li>
+<li>Passwords: Argon2id, fresh salt, 15-character minimum, no composition rules.</li>
 <li>Sessions: opaque, server-side, <code>HttpOnly</code> and <code>SameSite=Lax</code>; id and CSRF
 token rotate on sign-in and reset.</li>
 <li>One-time tokens: random, expiring, single-use, SHA-256 at rest.</li>
@@ -595,8 +609,9 @@ recovery digests as sensitive throughout.</p>
 <h2 id="shared-limits">Shared limits</h2>
 <p>Both are deliberately one-application auth layers:</p>
 <ul>
-<li>No WebAuthn or passkeys in either port; both manuals say it is out of scope
-for 1.x.</li>
+<li>No passkey UI in either port; both manuals say it is out of scope for 1.x.
+The Rust-only <code>iron-auth-passkey</code> crate provides WebAuthn ceremonies, but no
+auth route mounts them yet.</li>
 <li>No administrator UI.</li>
 <li>No provider table beyond optional Google.</li>
 <li>No SMS, push or hardware-key second factor.</li>

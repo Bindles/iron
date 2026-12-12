@@ -1,0 +1,55 @@
+# Supply-chain policy for the workspace.
+#
+# `cargo deny check` reads this file. The policy is deliberately conservative
+# for sources and wildcards, while licence review remains a warning-free allow
+# list of the reviewed licences used by the dependency tree.
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+]
+all-features = false
+
+[advisories]
+version = 2
+# A new advisory should fail the gate. A reviewed exception belongs here with
+# the advisory id and the reason, never as a blanket ignore.
+ignore = []
+yanked = "warn"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "0BSD",
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "OpenSSL",
+    "Zlib",
+    "MPL-2.0",
+    "CC0-1.0",
+    "Unlicense",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+# No crate is exempt from a source or wildcard check. Add a skip only with a
+# reviewed reason in this file.
+skip = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

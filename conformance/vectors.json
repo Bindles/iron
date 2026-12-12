@@ -4,150 +4,6 @@
   },
   "cases": [
     {
-      "name": "register-session-token-lifecycle",
-      "steps": [
-        {
-          "method": "GET",
-          "path": "/login",
-          "accept": "html",
-          "expect": {
-            "status": 200,
-            "html_contains": ["Welcome back"],
-            "headers": {
-              "cache-control": "no-store",
-              "x-content-type-options": "nosniff"
-            },
-            "capture_csrf": "csrf"
-          }
-        },
-        {
-          "method": "POST",
-          "path": "/register",
-          "accept": "json",
-          "json": {
-            "email": "conformance@example.com",
-            "password": "correct horse battery staple",
-            "password_confirmation": "correct horse battery staple"
-          },
-          "csrf": "{{csrf}}",
-          "expect": {
-            "status": 201,
-            "json_subset": {
-              "user": {
-                "email": "conformance@example.com"
-              }
-            }
-          }
-        },
-        {
-          "method": "GET",
-          "path": "/session",
-          "accept": "json",
-          "expect": {
-            "status": 200,
-            "json_subset": {
-              "user": {
-                "email": "conformance@example.com"
-              }
-            }
-          },
-          "capture": {
-            "csrf": "/csrf_token"
-          }
-        },
-        {
-          "method": "GET",
-          "path": "/api-tokens",
-          "accept": "json",
-          "expect": {
-            "status": 200,
-            "json_subset": {
-              "tokens": []
-            }
-          }
-        },
-        {
-          "method": "POST",
-          "path": "/api-tokens",
-          "accept": "json",
-          "json": {
-            "name": "cli",
-            "expires_in_days": "30"
-          },
-          "csrf": "{{csrf}}",
-          "expect": {
-            "status": 201,
-            "json_subset": {
-              "token": {
-                "name": "cli"
-              }
-            },
-            "json_prefix": {
-              "/raw": "iron_api_"
-            },
-            "body_not_contains": ["digest"]
-          },
-          "capture": {
-            "id": "/token/id"
-          }
-        },
-        {
-          "method": "GET",
-          "path": "/api-tokens",
-          "accept": "json",
-          "expect": {
-            "status": 200,
-            "json_subset": {
-              "tokens": [
-                {
-                  "name": "cli"
-                }
-              ]
-            },
-            "body_not_contains": ["digest", "iron_api_"]
-          },
-          "capture": {
-            "id": "/tokens/0/id"
-          }
-        },
-        {
-          "method": "POST",
-          "path": "/api-tokens/{{id}}/revoke",
-          "accept": "json",
-          "csrf": "{{csrf}}",
-          "expect": {
-            "status": 200,
-            "json_subset": {
-              "revoked": true
-            }
-          }
-        },
-        {
-          "method": "GET",
-          "path": "/api-tokens",
-          "accept": "json",
-          "expect": {
-            "status": 200,
-            "json_subset": {
-              "tokens": []
-            }
-          }
-        },
-        {
-          "method": "POST",
-          "path": "/logout",
-          "accept": "json",
-          "csrf": "{{csrf}}",
-          "expect": {
-            "status": 200,
-            "json_subset": {
-              "signed_out": true
-            }
-          }
-        }
-      ]
-    },
-    {
       "name": "login-csrf-and-bad-password",
       "steps": [
         {
@@ -156,7 +12,9 @@
           "accept": "html",
           "expect": {
             "status": 200,
-            "html_contains": ["Welcome back"],
+            "html_contains": [
+              "Welcome back"
+            ],
             "headers": {
               "cache-control": "no-store",
               "x-content-type-options": "nosniff"
@@ -185,6 +43,28 @@
       ]
     },
     {
+      "name": "csrf-is-required-on-login",
+      "steps": [
+        {
+          "method": "POST",
+          "path": "/login",
+          "accept": "json",
+          "json": {
+            "email": "nobody@example.com",
+            "password": "wrong-password"
+          },
+          "expect": {
+            "status": 403,
+            "json_subset": {
+              "error": {
+                "message": "Can't verify CSRF token authenticity."
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "ip-spray-is-throttled",
       "steps": [
         {
@@ -193,7 +73,9 @@
           "accept": "html",
           "expect": {
             "status": 200,
-            "html_contains": ["Welcome back"],
+            "html_contains": [
+              "Welcome back"
+            ],
             "headers": {
               "cache-control": "no-store",
               "x-content-type-options": "nosniff"

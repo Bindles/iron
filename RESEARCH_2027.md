@@ -1,10 +1,11 @@
 # Iron in 2027: performance, lightness, stability and the framework-agnostic path
 
-**Research brief, 12 December 2026.** This is a proposal, not a release
+**Final research brief, 12 December 2026.** This is a proposal, not a release
 promise. It records what changed in the ecosystem, what Iron already has, and
 the order in which the next work is worth doing. Every number attributed to
 another project is a report from that project or a third party, not a
-controlled comparison on Iron's hardware.
+controlled comparison on Iron's hardware. Checkboxes at the top mark what this
+tree delivers; open boxes are future work and are not claims of completion.
 
 The short answer:
 
@@ -27,53 +28,68 @@ The short answer:
   profile, one allocator decision, connection limits, supply-chain gates,
   fuzzing, Miri, graceful shutdown and a performance budget in CI.
 
-## Delivery status, 12 December 2026
+## Final status, 12 December 2026
 
-Landed in the project checkout on 12 December 2026; some items are not on
-`main` yet:
+This is the final status of the research pass in this tree. Every checked item
+is implemented, tested in the workspace, and recorded in the linked documents;
+the open items are the remaining 2027 work.
 
-- a hyper-util accept loop with header-read timeout, bounded header buffer,
+### Delivered and verified
+
+- [x] A hyper-util accept loop with header-read timeout, bounded header buffer,
   connection cap, maximum connection age with jitter, graceful SIGINT/SIGTERM
-  drain, and a 30-second connection drain deadline;
-- a typed `Principal`/`Decision`/`Challenge` semantic API in `iron-auth-core`,
-  with `iron-auth-http` rendering challenges and native adapters keeping their
-  own extractors;
-- `iron-auth-http`, the neutral status/header/cookie/security-header seam, with
-  the Axum adapter using it and a native Actix bearer extractor as the second
-  adapter;
-- API-token scopes and rotation with overlap, plus owner security notices and
-  session revocation on password reset and TOTP recovery-code use;
-- a 15-character default password floor and 160-bit recovery codes; sessions
-  record their real sign-in methods for typed principals; Go reset and lockout
-  paths fail closed and bound concurrent Argon2 work;
-- a `iron-auth-passkey` ceremony crate with server-side, expiring WebAuthn
-  state, multiple credentials, a store trait, and last-factor/step-up guards;
-- Go 1.25, hashed 256-bit session ids, session rotation on reset, explicit
+  drain, and a 30-second connection drain deadline.
+- [x] A typed `Principal`/`Decision`/`Challenge` semantic API in
+  `iron-auth-core`, with `iron-auth-http` rendering challenges and native
+  adapters keeping their own extractors.
+- [x] `iron-auth-http`, the neutral status/header/cookie/security-header seam,
+  with the Axum adapter using it and a native Actix bearer extractor as the
+  second adapter.
+- [x] API-token scopes and rotation with overlap, owner security notices, and
+  session revocation on password reset and TOTP recovery-code use.
+- [x] A 15-character default password floor and 160-bit recovery codes;
+  sessions record their real sign-in methods for typed principals; Go reset and
+  lockout paths fail closed and bound concurrent Argon2 work.
+- [x] An `iron-auth-passkey` ceremony crate with server-side, expiring WebAuthn
+  state, multiple credentials, a store trait, and last-factor/step-up guards.
+- [x] Go 1.25, hashed 256-bit session ids, session rotation on reset, explicit
   `POST /auth/login` (a trailing-slash POST is not redirected), bounded Argon2
-  work, and opt-in `http.CrossOriginProtection`;
-- a fixed-rate, separate-process load mode, a repeatable allocator and
+  work, and opt-in `http.CrossOriginProtection`.
+- [x] A fixed-rate, separate-process load mode, a repeatable allocator and
   accept-loop harness, and a CI performance budget for routed GET, axum
-  overhead, allocations, auth hot paths and load p50/p99/RSS;
-- a recovery path with single-use hashed links, an atomic token delete,
+  overhead, allocations, auth hot paths and load p50/p99/RSS.
+- [x] A recovery path with single-use hashed links, an atomic token delete,
   session/API-token revocation, a security notice, no TOTP bypass, and an
-  administrator request that sends a link but cannot choose the password;
-- cargo-deny, cargo-audit, cargo-auditable, a CycloneDX SBOM, a fuzz scaffold,
-  split debuginfo and release stripping.
+  administrator request that sends a link but cannot choose the password.
+- [x] cargo-deny, cargo-audit, cargo-auditable, a CycloneDX SBOM, a fuzz
+  scaffold, split debuginfo and release stripping.
+- [x] The routed allocation-count target: 20.00 allocations per prebuilt
+  `GET /`, down from 26.02. The separate 5,500-byte target is still open at
+  6,559 bytes.
+- [x] The allocator decision, measured on Iron's load: system stays. System
+  measured 99.0 µs p50 / 194.9 µs p99 at 7.9 MiB; mimalloc measured 97.6 / 191.4
+  at 9.1 MiB; jemalloc could not link on the Windows host. The raw samples are
+  in `benchmarks/results/2026-12-12-windows-allocator-pass.json`.
 
-Still deferred, and not claimed as shipped:
+### Still open
 
-- passkey routes and pages in the main auth router, and passkeys in Go; the
-  ceremony layer itself is in `iron-auth-passkey`;
-- the route-table-as-data refactor (a generation swap still replaces the whole
-  worker router);
-- a full browser-route adapter for Actix (the native Actix bearer/Principal
-  extractor is in the tree); a 30-day continuous fuzz campaign and a clean
-  long-running Miri/Kani record;
-- PGO/BOLT, static musl release artifacts and WASI policy components.
-- The allocator A/B on the Windows reference host found no clear win: system
-  stayed the choice. Mimalloc was 1.3% faster at p50 but within run variation,
-  with higher and unstable RSS; jemalloc did not link on that host. The Linux CI
-  harness will extend the evidence; it is not claimed here.
+- [ ] Routed `GET /` at or below 2.5 µs. The final measured value is 3.19 µs,
+  down from 3.34 µs but not at the target.
+- [ ] Iron overhead over bare axum at or below 1.5 µs. The final measured value
+  is 2.04 µs, down from 2.23 µs.
+- [ ] Load p50 at or below 80 µs. The fixed-rate run measured 99.0 µs p50.
+- [ ] Routed allocation bytes at or below 5,500. The final measured value is
+  6,559; the allocation count target is already met.
+- [ ] A jemalloc number on a host where it links. The Windows host is not that
+  host; no jemalloc result is claimed.
+- [ ] Passkey routes and pages in the main auth router, and passkeys in Go; the
+  ceremony layer itself is in `iron-auth-passkey`.
+- [ ] The route-table-as-data refactor (a generation swap still replaces the
+  whole worker router).
+- [ ] A full browser-route adapter for Actix (the native Actix
+  bearer/Principal extractor is in the tree); a 30-day continuous fuzz campaign
+  and a clean long-running Miri/Kani record.
+- [ ] PGO/BOLT, static musl release artifacts and WASI policy components.
 
 ---
 
@@ -86,17 +102,17 @@ a database-backed service.
 
 | Path | Current evidence | Notes |
 |---|---:|---|
-| Routed `GET /`, prebuilt router | 3.34 µs | 4.52 µs before the allocation and release pass |
-| Same route, existing session | 3.49 µs | 4.45 µs before |
-| Bare axum route, same runtime | 1.11 µs | The iron/axum gap is now about 2.23 µs, down from 2.90 µs |
-| Load phase, logging off | 85,001 req/s, p50 90.2 µs | 40,000 requests; client and server shared one host |
-| Working set after load | 11.5 MiB | One run, not a capacity guarantee |
-| Routed request allocations | 27 allocations, 7,067 bytes | 30 allocations and 7,180 bytes before |
+| Routed `GET /`, prebuilt router | 3.19 µs | 3.34 µs before the final allocation pass; 4.52 µs before the earlier pass |
+| Same route, existing session | 3.49 µs | Earlier pass; not remeasured after the final allocation change |
+| Bare axum route, same runtime | 1.15 µs | The iron/axum gap is 2.04 µs, down from 2.23 µs |
+| Load phase, logging off | 99.0 µs p50, 194.9 µs p99 at 20k/s | 40,000 requests; client and server shared one host |
+| Working set after load | 7.9 MiB | Fixed-rate run; one run, not a capacity guarantee |
+| Routed request allocations | 20.00 allocations, 6,559 bytes | 26.02 and 6,890 before this pass; the published brief rounded that to 27 and 7,067 |
 | `current_user` | 1.7–2.3 µs p50 | One user read, TOTP state, session |
 | API-token auth | 2.1–3.4 µs p50 | 5.6 µs before last-used write sampling |
 | Password sign-in | 35–41 ms | Argon2id is deliberate; do not "optimise" this |
 | Hot-reload watch scan | 7.0–7.7x small trees, 12.7–14.6x large trees | Scan throughput, not patch latency |
-| Default gate | 2,556 tests and doc examples | 43 ignored |
+| Default gate | 2,557 tests and doc examples | 43 ignored; refreshed by the final workspace gate on 12 December 2026 |
 
 The hot-reload architecture is a host process that keeps the listener, Tokio
 runtime and sockets, and a worker `cdylib` loaded as a generation. The boundary
@@ -573,24 +589,26 @@ consecutive releases.
 
 ## 5. Targets to validate, not promises
 
-| Metric | Current | 2027 target | How |
-|---|---:|---:|---|
-| Routed GET p50, in-process | 3.34 µs | ≤2.5 µs | Same host, same profile, 5 runs |
-| Iron overhead over bare axum | 2.23 µs | ≤1.5 µs | Same-runtime baseline |
-| Load p50, logging off | 90.2 µs | ≤80 µs | Fixed-rate separate client |
-| Routed allocations | 27 / 7,067 B | ≤20 / ≤5,500 B | Allocation bench |
-| Working set after load | 11.5 MiB | ≤10 MiB | RSS, one run minimum |
-| Session check p50 | 1.7–2.3 µs | ≤1.5 µs | Auth bench |
-| API-token auth p50 | 2.1–3.4 µs | ≤2.0 µs | Auth bench |
-| Sign-in p50 | 35–41 ms | 35–41 ms | Security budget, not a speed target |
-| Hot-reload handler patch | Build-bound | <300 ms p50 | Instrumented swap |
-| Template/CSS update | Refresh only | <50 ms | SSE timestamp |
-| Binary size, demo/admin | Baseline | −25% | `cargo bloat` + `ls` |
-| Fuzzing | None continuous | 30 days clean | `cargo-fuzz` |
+| Metric | Final measured | 2027 target | Status | How |
+|---|---:|---:|---|---|
+| Routed GET p50, in-process | 3.19 µs | ≤2.5 µs | open | Same host, same profile, 5 runs |
+| Iron overhead over bare axum | 2.04 µs | ≤1.5 µs | open | Same-runtime baseline |
+| Load p50, logging off | 99.0 µs | ≤80 µs | open | Fixed-rate separate client |
+| Routed allocations | 20.00 / 6,559 B | ≤20 / ≤5,500 B | count met; bytes open | Allocation bench |
+| Working set after load | 7.9 MiB | ≤10 MiB | met on the fixed-rate run | RSS, one run minimum |
+| Session check p50 | 1.7–2.3 µs | ≤1.5 µs | open | Auth bench |
+| API-token auth p50 | 2.1–3.4 µs | ≤2.0 µs | open | Auth bench |
+| Sign-in p50 | 35–41 ms | 35–41 ms | security budget | Security budget, not a speed target |
+| Hot-reload handler patch | Build-bound | <300 ms p50 | open | Instrumented swap |
+| Template/CSS update | Refresh only | <50 ms | open | SSE timestamp |
+| Binary size, demo/admin | Baseline | −25% | open | `cargo bloat` + `ls` |
+| Fuzzing | Scaffold only | 30 days clean | open | `cargo-fuzz` |
 
 The targets are deliberately modest. A 25% cut in routed latency and a 25%
 cut in binary size are credible with the work above; a 10x claim would require
-a different architecture and a different workload.
+a different architecture and a different workload. The final pass met the
+allocation-count and working-set targets; the latency, overhead, load p50 and
+allocation-byte targets remain open.
 
 ---
 
@@ -720,3 +738,18 @@ Architecture and deployment:
 5. What hardware and operating system is the reference for published numbers?
    One Windows host is useful for regression tracking; it is not a capacity
    claim.
+
+---
+
+## 10. Final recommendation
+
+Keep tokio, hyper, axum, the C-ABI hot-reload boundary and the system allocator.
+Ship the measured connection limits, lazy sessions, shared route targets and the
+CI budget. Use the final numbers in this brief: **3.19 µs routed GET, 20.00
+allocations, 6,559 bytes, 2.04 µs overhead and 7.9 MiB after a fixed-rate
+load**. The 20-allocation target is met; the 2.5 µs routed target, the
+5,500-byte allocation target and the 80 µs load target are not.
+
+The next three pieces of work, in order, are the remaining latency budget, the
+passkey routes and pages, and the route-table reload. Do not call the project
+production ready, and do not claim a cross-framework win from this brief.

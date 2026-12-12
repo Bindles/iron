@@ -1,0 +1,78 @@
+{
+  "runtime": "ruby 4.0.6",
+  "activerecord": "8.1.4.1",
+  "sqlite3": "2.10.2",
+  "sqlite_library": "3.54.1",
+  "platform": "x64-mingw-ucrt",
+  "measured_at": "2026-12-12T03:32:31Z",
+  "scenarios": {
+    "find_by_id": {
+      "ops": 20000,
+      "seconds": 1.2121899999910966
+    },
+    "where_limit": {
+      "ops": 2000,
+      "seconds": 0.3859554000082426
+    },
+    "count": {
+      "ops": 5000,
+      "seconds": 1.0752742000040598
+    },
+    "pluck": {
+      "ops": 300,
+      "seconds": 0.07178440000279807
+    },
+    "preload": {
+      "ops": 300,
+      "seconds": 0.3071256999974139
+    },
+    "find_each": {
+      "ops": 30003,
+      "seconds": 0.09207650000462309
+    },
+    "where_in": {
+      "ops": 1000,
+      "seconds": 0.3696607000019867
+    },
+    "exists": {
+      "ops": 5000,
+      "seconds": 0.607437700004084
+    },
+    "sum": {
+      "ops": 1000,
+      "seconds": 0.3364978000172414
+    },
+    "insert": {
+      "ops": 1000,
+      "seconds": 0.5460378999996465
+    },
+    "update": {
+      "ops": 1000,
+      "seconds": 0.41142290001153015
+    },
+    "destroy": {
+      "ops": 1000,
+      "seconds": 0.7271642000123393
+    },
+    "transaction_insert": {
+      "ops": 3000,
+      "seconds": 1.0560737999912817
+    },
+    "bulk_insert": {
+      "ops": 10000,
+      "seconds": 0.9949686999898404
+    },
+    "upsert_all": {
+      "ops": 10000,
+      "seconds": 1.0553043999825604
+    },
+    "update_all": {
+      "ops": 300,
+      "seconds": 0.040211399988038465
+    },
+    "delete_all": {
+      "ops": 10000,
+      "seconds": 0.012948099989444017
+    }
+  }
+}

@@ -115,7 +115,7 @@ pub async fn prepare(app: &Application) -> Result<()> {
 /// This is a demo credential. Production applications create the first
 /// administrator themselves; the guard still decides who may enter.
 pub fn admin_password() -> String {
-    std::env::var("IRON_ADMIN_PASSWORD").unwrap_or_else(|_| "admin-password".to_string())
+    std::env::var("IRON_ADMIN_PASSWORD").unwrap_or_else(|_| "admin-password-15".to_string())
 }
 
 /// Create the demo administrator before the server starts.

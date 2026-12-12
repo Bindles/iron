@@ -5,7 +5,9 @@
 
 mod associations;
 mod dirty;
+mod extras;
 mod falsifiers;
+mod lifecycle;
 mod nested;
 mod stage_one;
 mod transactions;

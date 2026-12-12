@@ -31,7 +31,7 @@ The process prints the URL and those limits before it starts.
 Use a fresh browser profile so the cookie jar starts empty.
 
 1. **Create an account.** Open `/auth/register`, enter an email and a password
-   of at least 12 characters. The demo signs in and opens `/dashboard`.
+   of at least 15 characters. The demo signs in and opens `/dashboard`.
 2. **Show the application page.** `/dashboard` is an ordinary controller that
    calls `ctx.current_user()`. Open `/auth/account` from its link to show the
    email, password, Google and TOTP sections. This build has no Google client,

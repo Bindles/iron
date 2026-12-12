@@ -38,6 +38,59 @@ impl Auth {
         .await
     }
 
+    /// Start a password reset for an administrator.
+    ///
+    /// The caller must have authorized the administrator. This method takes
+    /// no password and returns no token: the account owner chooses the new
+    /// password from the single-use link. Current browser sessions,
+    /// remember/API credentials, the old password and other one-time links are
+    /// revoked immediately, and a security notice is sent. The normal reset
+    /// path still applies, so TOTP accounts must complete the second-factor
+    /// challenge before they get a session. An unknown address returns
+    /// `Ok(())`; do not use this result as an account-existence check.
+    pub async fn admin_request_password_reset(&self, email: &str) -> AuthResult<()> {
+        let email = crate::model::AuthUser::normalize_email(email);
+        let Some(mut user) = self
+            .find_by_email(&email)
+            .await
+            .map_err(AuthError::from_store)?
+        else {
+            return Ok(());
+        };
+        // The administrator chooses no password. A random, unparseable hash
+        // replaces the old one, so the old password stops working until the
+        // owner completes the link. The value is never returned or logged.
+        let unusable = format!("!admin-reset-{}", uuid::Uuid::new_v4().simple());
+        user.session_version = self
+            .inner
+            .store
+            .reset_password(user.id.unwrap_or_default(), unusable.clone())
+            .await
+            .map_err(AuthError::from_store)?;
+        user.encrypted_password = unusable;
+        let link = self
+            .send_link(
+                &user,
+                TokenPurpose::ResetPassword,
+                self.inner.config.reset_within,
+                "reset_password",
+                "Reset your password",
+                "An administrator started a password reset for",
+                "/password/reset",
+            )
+            .await;
+        self.notify_security(
+            &user,
+            "An administrator started a password reset",
+            &format!(
+                "An administrator started a password reset for your {} account. The old password no longer works. If you did not expect this, contact the application owner.",
+                self.inner.config.app_name
+            ),
+        )
+        .await;
+        link
+    }
+
     /// Exchange a reset token for a new password.
     pub async fn reset_password(
         &self,
@@ -51,30 +104,41 @@ impl Auth {
             .consume_user(token, TokenPurpose::ResetPassword)
             .await?;
         user.encrypted_password = self.hash_password(password).await?;
-        user.session_version += 1;
-        user.failed_attempts = 0;
-        user.locked_at.clear();
-        self.inner
+        user.session_version = self
+            .inner
             .store
-            .set_password(
-                user.id.unwrap_or_default(),
-                UserPatch {
-                    encrypted_password: Some(user.encrypted_password.clone()),
-                    session_version: Some(user.session_version),
-                    failed_attempts: Some(0),
-                    locked_at: Some(String::new()),
-                    ..UserPatch::default()
-                },
-            )
+            .reset_password(user.id.unwrap_or_default(), user.encrypted_password.clone())
             .await
             .map_err(AuthError::from_store)?;
+        user.failed_attempts = 0;
+        user.locked_at.clear();
         session.destroy().await.map_err(AuthError::from_session)?;
+        self.notify_security(
+            &user,
+            "Your password was reset",
+            &format!(
+                "The password for your {} account was reset. Every other session, API token and one-time link was revoked. If you did not do this, contact the application owner.",
+                self.inner.config.app_name
+            ),
+        )
+        .await;
         if self.inner.config.sign_in_after_reset {
             if self.totp_enabled(user.id.unwrap_or_default()).await? {
-                self.start_totp_challenge(&user, false, None, session)
-                    .await?;
+                self.start_totp_challenge(
+                    &user,
+                    crate::decision::AuthenticationMethod::Password,
+                    false,
+                    None,
+                    session,
+                )
+                .await?;
             } else {
-                self.start_session(&user, session).await?;
+                self.start_session(
+                    &user,
+                    session,
+                    &[crate::decision::AuthenticationMethod::Password],
+                )
+                .await?;
             }
         }
         self.public_user(&user).await
@@ -210,7 +274,14 @@ impl Auth {
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Err(AuthError::unconfirmed());
         }
-        self.finish_sign_in(user, remember, ip, session).await
+        self.finish_sign_in_as(
+            user,
+            crate::decision::AuthenticationMethod::MagicLink,
+            remember,
+            ip,
+            session,
+        )
+        .await
     }
 
     pub(crate) async fn ensure_current_credentials(
@@ -273,6 +344,20 @@ impl Auth {
         )
         .await;
         Ok(())
+    }
+
+    /// Tell the account owner that a security-sensitive change happened.
+    ///
+    /// Delivery is best effort, like the token mail: a mail outage must not
+    /// roll back a password change or a recovery-code use that already
+    /// committed. The purpose is `security`, so a test can find it.
+    pub(crate) async fn notify_security(
+        &self,
+        user: &crate::model::AuthUser,
+        subject: &str,
+        body: &str,
+    ) {
+        self.send(user, "security", subject, body).await;
     }
 
     async fn send(&self, user: &crate::model::AuthUser, purpose: &str, subject: &str, body: &str) {

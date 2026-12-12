@@ -11,9 +11,10 @@
 //! The server runs in a child process. Its CPU time and working set therefore
 //! belong to the server alone; the client threads in the parent cannot be
 //! mistaken for server work. The child is this same binary started with
-//! `--server`; it serves the router with `axum::serve`, writes its listening
-//! address to a ready file, and sends request log lines to a file, as a
-//! container sends stdout to its log collector.
+//! `--server`; it serves the router with either `axum::serve` (`--accept axum`)
+//! or the production `iron::server` hyper-util loop (`--accept iron`), writes
+//! its listening address to a ready file, and sends request log lines to a
+//! file, as a container sends stdout to its log collector.
 //!
 //! Each phase is a fresh server process, so phases share no warmed route table
 //! or session store. Every connection warms up, mints one session and keeps
@@ -22,6 +23,16 @@
 //! write, the response read and the header parse. The report prints p50, p99,
 //! mean and max, throughput, the child's CPU seconds and cores busy, its
 //! working set and peak, and the request log's lines and bytes.
+//!
+//! `--rate N` schedules the whole load at N requests per second instead of
+//! letting each connection run as fast as it can. The parent gives every
+//! worker a shared start instant and request index; workers sleep until their
+//! request is due, so the rate is aggregate across connections. This is a
+//! fixed-rate load, not a closed-loop throughput run.
+//!
+//! `--json PATH` writes the same numbers as machine-readable JSON. The budget
+//! script reads this shape and the text output of the request and allocation
+//! benches.
 //!
 //! The default run sends 8 connections × 5,000 requests = 40,000 requests, the
 //! doctrine's floor of 10,000. Three phases repeat the load: the production
@@ -42,10 +53,37 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Barrier;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, OnceLock};
 use std::time::{Duration, Instant};
 
 use iron::prelude::*;
+
+#[cfg(all(feature = "bench-jemalloc", feature = "bench-mimalloc"))]
+compile_error!("enable at most one benchmark allocator");
+
+#[cfg(feature = "bench-jemalloc")]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+#[cfg(feature = "bench-mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+const fn allocator_name() -> &'static str {
+    #[cfg(feature = "bench-jemalloc")]
+    {
+        "jemalloc"
+    }
+    #[cfg(feature = "bench-mimalloc")]
+    {
+        "mimalloc"
+    }
+    #[cfg(not(any(feature = "bench-jemalloc", feature = "bench-mimalloc")))]
+    {
+        "system"
+    }
+}
 
 const BODY: &[u8] = b"<h1>ok</h1>";
 
@@ -58,17 +96,50 @@ impl Controller for LoadController {
     iron::controller_context!();
 
     async fn index(&mut self) -> Result<Response> {
+        // The load keeps one session cookie per connection, as a signed-in
+        // browser would. Reading the id marks the new session as used, so the
+        // framework sends its cookie during warmup and keeps the store entry.
+        let _ = self.ctx.session().id();
         Ok(Response::html("<h1>ok</h1>"))
     }
 }
 
 // ----- command line --------------------------------------------------------
 
+/// The HTTP accept loop under test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Accept {
+    /// The `axum::serve` baseline.
+    Axum,
+    /// The production `iron::server` hyper-util loop.
+    Iron,
+}
+
+impl Accept {
+    fn parse(value: &str) -> Option<Accept> {
+        match value {
+            "axum" => Some(Accept::Axum),
+            "iron" => Some(Accept::Iron),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Accept::Axum => "axum",
+            Accept::Iron => "iron",
+        }
+    }
+}
+
 struct Options {
     connections: usize,
     requests: usize,
     warmup: usize,
     threads: usize,
+    rate: Option<f64>,
+    accept: Accept,
+    json: Option<PathBuf>,
 }
 
 impl Options {
@@ -82,6 +153,9 @@ impl Options {
             requests: 5_000,
             warmup: 100,
             threads,
+            rate: None,
+            accept: Accept::Iron,
+            json: None,
         };
 
         let mut index = 0;
@@ -96,6 +170,29 @@ impl Options {
                 "--requests" => options.requests = number(args, &mut index, "--requests"),
                 "--warmup" => options.warmup = number(args, &mut index, "--warmup"),
                 "--threads" => options.threads = number(args, &mut index, "--threads"),
+                "--rate" => {
+                    let value = value(args, &mut index, "--rate");
+                    let rate = value.parse::<f64>().unwrap_or_else(|_| {
+                        eprintln!("--rate expects a number of requests per second, got {value:?}");
+                        std::process::exit(2);
+                    });
+                    if !rate.is_finite() || rate <= 0.0 {
+                        eprintln!("--rate must be a finite number greater than zero");
+                        std::process::exit(2);
+                    }
+                    options.rate = Some(rate);
+                }
+                "--accept" => {
+                    let value = value(args, &mut index, "--accept");
+                    options.accept = Accept::parse(value).unwrap_or_else(|| {
+                        eprintln!("--accept expects axum or iron, got {value:?}");
+                        std::process::exit(2);
+                    });
+                }
+                "--json" => {
+                    let value = value(args, &mut index, "--json");
+                    options.json = Some(PathBuf::from(value));
+                }
                 "--help" | "-h" => {
                     print_help();
                     std::process::exit(0);
@@ -120,12 +217,16 @@ impl Options {
     }
 }
 
-fn number(args: &[String], index: &mut usize, flag: &str) -> usize {
+fn value<'a>(args: &'a [String], index: &mut usize, flag: &str) -> &'a str {
     *index += 1;
-    let value = args.get(*index).unwrap_or_else(|| {
-        eprintln!("{flag} needs a number");
+    args.get(*index).map(String::as_str).unwrap_or_else(|| {
+        eprintln!("{flag} needs a value");
         std::process::exit(2);
-    });
+    })
+}
+
+fn number(args: &[String], index: &mut usize, flag: &str) -> usize {
+    let value = value(args, index, flag);
     value.parse().unwrap_or_else(|_| {
         eprintln!("{flag} expects a number, got {value:?}");
         std::process::exit(2);
@@ -142,6 +243,11 @@ fn print_help() {
     println!("  --requests N      requests per connection (default 5000)");
     println!("  --warmup N        warmup requests per connection (default 100)");
     println!("  --threads N       server worker threads (default: up to 8)");
+    println!(
+        "  --rate N          fixed aggregate requests per second (default: as fast as possible)"
+    );
+    println!("  --accept LOOP     axum (baseline) or iron (production hyper-util loop)");
+    println!("  --json PATH       write machine-readable results to PATH");
     println!("  --smoke           tiny workload for CI");
     println!("  --help            show this text");
 }
@@ -151,8 +257,8 @@ fn print_help() {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--server") {
-        let (ready, threads, logging, verbose) = server_options(&args[1..]);
-        server_main(ready, threads, logging, verbose);
+        let (ready, threads, logging, verbose, accept) = server_options(&args[1..]);
+        server_main(ready, threads, logging, verbose, accept);
         return;
     }
 
@@ -160,11 +266,12 @@ fn main() {
     run_report(&options);
 }
 
-fn server_options(args: &[String]) -> (PathBuf, usize, bool, bool) {
+fn server_options(args: &[String]) -> (PathBuf, usize, bool, bool, Accept) {
     let mut ready = None;
     let mut threads = 8;
     let mut logging = true;
     let mut verbose = false;
+    let mut accept = Accept::Iron;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -204,6 +311,16 @@ fn server_options(args: &[String]) -> (PathBuf, usize, bool, bool) {
                     }
                 };
             }
+            "--accept" => {
+                index += 1;
+                accept = args
+                    .get(index)
+                    .and_then(|value| Accept::parse(value))
+                    .unwrap_or_else(|| {
+                        eprintln!("--accept expects axum or iron");
+                        std::process::exit(2);
+                    });
+            }
             other => {
                 eprintln!("unknown server argument {other:?}");
                 std::process::exit(2);
@@ -215,7 +332,7 @@ fn server_options(args: &[String]) -> (PathBuf, usize, bool, bool) {
         eprintln!("--ready is required");
         std::process::exit(2);
     });
-    (ready, threads, logging, verbose)
+    (ready, threads, logging, verbose, accept)
 }
 
 fn run_report(options: &Options) {
@@ -236,7 +353,11 @@ fn run_report(options: &Options) {
         "{total} requests per phase, {} per connection after {} warmup requests on each",
         options.requests, options.warmup
     );
-    println!("GET / with an HTML response; one session per connection; release build");
+    println!(
+        "GET / with an HTML response; one session per connection; release build; accept loop: {}; allocator: {}",
+        options.accept.as_str(),
+        allocator_name()
+    );
     println!("machine-dependent numbers; run with `--smoke` for a fast CI check\n");
 
     let verbose = run_phase(options, true, true);
@@ -283,9 +404,82 @@ fn run_report(options: &Options) {
     report_errors(&terse);
     report_errors(&without_logging);
 
+    if let Some(path) = &options.json {
+        write_json(path, options, &[&verbose, &terse, &without_logging]);
+    }
+
     if verbose.errors > 0 || terse.errors > 0 || without_logging.errors > 0 {
         std::process::exit(1);
     }
+}
+
+/// Write the same measurements as JSON, without a crate dependency in this
+/// target. Every latency is microseconds; memory is MiB.
+fn write_json(path: &Path, options: &Options, runs: &[&Run]) {
+    let workloads: Vec<String> = runs
+        .iter()
+        .map(|run| {
+            let (p50, p99, mean, max) = run.stats();
+            format!(
+                concat!(
+                    "{{\"label\":\"{}\",\"requests\":{},\"errors\":{},",
+                    "\"throughput_rps\":{:.1},\"p50_us\":{:.1},\"p99_us\":{:.1},",
+                    "\"mean_us\":{:.1},\"max_us\":{:.1},",
+                    "\"cpu_seconds\":{},\"cores_busy\":{},",
+                    "\"working_mib\":{},\"peak_mib\":{},",
+                    "\"log_lines\":{},\"log_bytes\":{}}}"
+                ),
+                run.label,
+                run.completed,
+                run.errors,
+                run.throughput(),
+                micros(p50),
+                micros(p99),
+                micros(mean),
+                micros(max),
+                optional_json(run.cpu_seconds, 3),
+                optional_json(run.cores_busy, 3),
+                optional_json(run.memory.map(|(working, _)| mib(working)), 1),
+                optional_json(run.memory.map(|(_, peak)| mib(peak)), 1),
+                run.log_lines,
+                run.log_bytes
+            )
+        })
+        .collect();
+    let json = format!(
+        concat!(
+            "{{\"machine\":{{\"os\":\"{}\",\"arch\":\"{}\"}},",
+            "\"accept_loop\":\"{}\",\"allocator\":\"{}\",",
+            "\"connections\":{},\"requests_per_connection\":{},",
+            "\"total_requests\":{},\"target_rate_rps\":{},",
+            "\"workloads\":[{}]}}\n"
+        ),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        options.accept.as_str(),
+        allocator_name(),
+        options.connections,
+        options.requests,
+        options.connections * options.requests,
+        options
+            .rate
+            .map(|rate| format!("{rate:.1}"))
+            .unwrap_or_else(|| "null".to_string()),
+        workloads.join(",")
+    );
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    if let Err(error) = std::fs::write(path, json) {
+        eprintln!("could not write {}: {error}", path.display());
+        std::process::exit(1);
+    }
+}
+
+fn optional_json(value: Option<f64>, decimals: usize) -> String {
+    value
+        .map(|value| format!("{value:.decimals$}"))
+        .unwrap_or_else(|| "null".to_string())
 }
 
 fn print_latency_row(run: &Run) {
@@ -448,6 +642,8 @@ fn run_phase(options: &Options, logging: bool, verbose: bool) -> Run {
         .arg(if logging { "on" } else { "off" })
         .arg("--log-verbose")
         .arg(if verbose { "on" } else { "off" })
+        .arg("--accept")
+        .arg(options.accept.as_str())
         .stdin(Stdio::null())
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::piped())
@@ -457,9 +653,26 @@ fn run_phase(options: &Options, logging: bool, verbose: bool) -> Run {
     let address = wait_for_ready(&mut child, &ready);
 
     let barrier = Barrier::new(options.connections + 1);
+    let barrier_ref = &barrier;
+    let start = Arc::new(OnceLock::<Instant>::new());
+    let next = Arc::new(AtomicUsize::new(0));
     let (reports, wall, cpu_before, log_offset) = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..options.connections)
-            .map(|_| scope.spawn(|| worker(address, options.requests, options.warmup, &barrier)))
+            .map(|_| {
+                let start = Arc::clone(&start);
+                let next = Arc::clone(&next);
+                scope.spawn(move || {
+                    worker(
+                        address,
+                        options.requests,
+                        options.warmup,
+                        barrier_ref,
+                        start,
+                        next,
+                        options.rate,
+                    )
+                })
+            })
             .collect();
 
         // Every worker is connected, warm and holds its session. The CPU
@@ -471,6 +684,7 @@ fn run_phase(options: &Options, logging: bool, verbose: bool) -> Run {
             .map(|metadata| metadata.len())
             .unwrap_or(0);
         let started = Instant::now();
+        let _ = start.set(started);
         barrier.wait();
 
         let reports: Vec<WorkerReport> = handles
@@ -586,7 +800,15 @@ struct WorkerReport {
     first_error: Option<String>,
 }
 
-fn worker(address: SocketAddr, requests: usize, warmup: usize, barrier: &Barrier) -> WorkerReport {
+fn worker(
+    address: SocketAddr,
+    requests: usize,
+    warmup: usize,
+    barrier: &Barrier,
+    start: Arc<OnceLock<Instant>>,
+    next: Arc<AtomicUsize>,
+    rate: Option<f64>,
+) -> WorkerReport {
     let mut report = WorkerReport {
         latencies: Vec::with_capacity(requests),
         errors: 0,
@@ -644,7 +866,18 @@ fn worker(address: SocketAddr, requests: usize, warmup: usize, barrier: &Barrier
         return report;
     }
 
+    let scheduled_start = start.get().copied();
     for _ in 0..requests {
+        if let (Some(rate), Some(scheduled_start)) = (rate, scheduled_start) {
+            let position = next.fetch_add(1, Ordering::Relaxed);
+            // The first request is due one interval after the start, so the
+            // whole run spans the intended number of intervals instead of
+            // bursting at time zero.
+            let due = scheduled_start + Duration::from_secs_f64((position + 1) as f64 / rate);
+            if let Some(wait) = due.checked_duration_since(Instant::now()) {
+                std::thread::sleep(wait);
+            }
+        }
         let started = Instant::now();
         match client.exchange(&request) {
             Ok(reply) => {
@@ -817,7 +1050,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 // ----- server child --------------------------------------------------------
 
-fn server_main(ready: PathBuf, threads: usize, logging: bool, verbose: bool) {
+fn server_main(ready: PathBuf, threads: usize, logging: bool, verbose: bool, accept: Accept) {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(threads)
         .enable_all()
@@ -831,6 +1064,7 @@ fn server_main(ready: PathBuf, threads: usize, logging: bool, verbose: bool) {
             .without_csrf();
         config.log_requests = logging;
         config.log_verbose_requests = verbose;
+        let server_config = config.clone();
         let mut app = Application::with_config(config).expect("benchmark application");
         app.routes().root::<LoadController>("index");
         let router = app.build_router();
@@ -844,12 +1078,26 @@ fn server_main(ready: PathBuf, threads: usize, logging: bool, verbose: bool) {
             std::process::exit(1);
         });
 
-        axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await
-        .expect("serve the benchmark router");
+        match accept {
+            Accept::Axum => {
+                axum::serve(
+                    listener,
+                    router.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .await
+                .expect("serve the benchmark router with axum::serve");
+            }
+            Accept::Iron => {
+                iron::server::serve_with_shutdown(
+                    router,
+                    listener,
+                    &server_config,
+                    std::future::pending(),
+                )
+                .await
+                .expect("serve the benchmark router with the iron accept loop");
+            }
+        }
     });
 }
 

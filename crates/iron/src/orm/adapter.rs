@@ -325,6 +325,52 @@ pub struct Index {
     pub unique: bool,
 }
 
+/// The aggregate functions the query builder can push into storage.
+///
+/// ```
+/// # use iron::orm::Aggregate;
+/// assert_eq!(Aggregate::Sum, Aggregate::Sum);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aggregate {
+    /// The total of a numeric column.
+    Sum,
+    /// The mean of a numeric column.
+    Average,
+    /// The smallest value in a column.
+    Minimum,
+    /// The largest value in a column.
+    Maximum,
+}
+
+/// Compare two stored values for `MIN`/`MAX`.
+///
+/// `null` sorts first, then booleans, numbers and strings; numbers compare
+/// numerically and strings compare lexicographically. Arrays and objects are
+/// not normal column values, so they compare by their JSON text after strings.
+fn aggregate_value_order(left: &Json, right: &Json) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+
+    match (left, right) {
+        (Json::Null, Json::Null) => Ordering::Equal,
+        (Json::Null, _) => Ordering::Less,
+        (_, Json::Null) => Ordering::Greater,
+        (Json::Bool(left), Json::Bool(right)) => left.cmp(right),
+        (Json::Bool(_), _) => Ordering::Less,
+        (_, Json::Bool(_)) => Ordering::Greater,
+        (Json::Number(left), Json::Number(right)) => left
+            .as_f64()
+            .partial_cmp(&right.as_f64())
+            .unwrap_or(Ordering::Equal),
+        (Json::Number(_), _) => Ordering::Less,
+        (_, Json::Number(_)) => Ordering::Greater,
+        (Json::String(left), Json::String(right)) => left.cmp(right),
+        (Json::String(_), _) => Ordering::Less,
+        (_, Json::String(_)) => Ordering::Greater,
+        (Json::Array(_), _) | (Json::Object(_), _) => left.to_string().cmp(&right.to_string()),
+    }
+}
+
 /// Comparison operators available to queries.
 ///
 /// ```
@@ -657,11 +703,25 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>>;
 
-    /// Update every row a query matches, returning how many matched.
+    /// Update a row when the caller does not need the stored row back.
     ///
-    /// A row that already holds the new values is still counted, so a no-op
-    /// update returns the same number on every adapter. The default reads the
-    /// matching ids and updates each row, which is
+    /// `save` ignores the returned row. A SQL adapter can then skip a
+    /// `RETURNING` clause and its JSON decode. The default keeps every
+    /// adapter correct by calling [`update`](Adapter::update) and dropping
+    /// the row.
+    #[doc(hidden)]
+    async fn update_discarding_row(
+        &self,
+        table: &str,
+        id: i64,
+        changes: JsonMap<String, Json>,
+    ) -> Result<()> {
+        self.update(table, id, changes).await.map(|_| ())
+    }
+
+    /// Update every row a query matches, returning how many changed.
+    ///
+    /// The default reads the matching ids and updates each row, which is
     /// correct on every adapter. A SQL adapter overrides it with one
     /// statement; `QueryBuilder::update_all` uses the bulk path only when the
     /// query has no limit and no offset. The adapter method itself is defined
@@ -815,6 +875,355 @@ pub trait Adapter: Send + Sync + std::fmt::Debug {
     /// # }
     /// ```
     async fn count(&self, table: &str, query: &Query) -> Result<u64>;
+
+    /// Insert several rows at once, returning how many were written.
+    ///
+    /// The default inserts one row at a time. A SQL adapter overrides it with
+    /// a multi-row `INSERT`, which is the difference between one round trip
+    /// and one per row. Every row must have the same columns; that is what a
+    /// single statement can write without inventing values for missing ones.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let rows = vec![
+    ///     json!({"title": "One"}).as_object().unwrap().clone(),
+    ///     json!({"title": "Two"}).as_object().unwrap().clone(),
+    /// ];
+    /// assert_eq!(db.adapter().insert_many("posts", rows).await?, 2);
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn insert_many(&self, table: &str, rows: Vec<JsonMap<String, Json>>) -> Result<u64> {
+        let mut written = 0;
+        for row in rows {
+            self.insert(table, row).await?;
+            written += 1;
+        }
+        Ok(written)
+    }
+
+    /// Insert or update rows by primary key, returning how many were written.
+    ///
+    /// Every row must carry an `id`. The default looks each row up and then
+    /// updates or inserts it. A SQL adapter overrides it with one
+    /// `INSERT ... ON CONFLICT(id) DO UPDATE` statement.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let rows = vec![json!({"id": 1, "title": "One"}).as_object().unwrap().clone()];
+    /// let written = db.adapter().upsert_many("posts", rows.clone()).await?;
+    /// assert_eq!(written, 1);
+    /// let written = db.adapter().upsert_many("posts", rows).await?;
+    /// assert_eq!(written, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn upsert_many(&self, table: &str, rows: Vec<JsonMap<String, Json>>) -> Result<u64> {
+        let mut written = 0;
+        for row in rows {
+            let id = row
+                .get("id")
+                .and_then(Json::as_i64)
+                .ok_or_else(|| Error::database("upsert_many needs an `id` in every row"))?;
+            let mut changes = row.clone();
+            changes.remove("id");
+            if self.find(table, id).await?.is_some() {
+                self.update(table, id, changes).await?;
+            } else {
+                self.insert(table, row).await?;
+            }
+            written += 1;
+        }
+        Ok(written)
+    }
+
+    /// Read the named columns from every matching row, in order.
+    ///
+    /// The default reads whole rows and keeps the named values. A SQL adapter
+    /// overrides it with a projection, so a pluck of two columns does not
+    /// carry every other column over the boundary. `distinct` removes
+    /// duplicate tuples, which is Rails' `distinct.pluck`.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Query, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "title".into(), kind: ColumnType::Text, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"title": "Hello"}).as_object().unwrap().clone();
+    /// db.adapter().insert("posts", row).await?;
+    /// let columns = vec!["title".to_string()];
+    /// let rows = db.adapter().project("posts", &Query::new(), &columns, false).await?;
+    /// assert_eq!(rows[0][0], json!("Hello"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn project(
+        &self,
+        table: &str,
+        query: &Query,
+        columns: &[String],
+        distinct: bool,
+    ) -> Result<Vec<Vec<Json>>> {
+        let rows = self.select(table, query).await?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let values: Vec<Json> = columns
+                .iter()
+                .map(|column| row.get(column).cloned().unwrap_or(Json::Null))
+                .collect();
+            if distinct {
+                let key = serde_json::to_string(&values).unwrap_or_default();
+                if !seen.insert(key) {
+                    continue;
+                }
+            }
+            out.push(values);
+        }
+        Ok(out)
+    }
+
+    /// One aggregate over a column, or `None` when no row matched.
+    ///
+    /// `Sum` and `Average` need numeric values. `Minimum` and `Maximum`
+    /// accept any column and use [`aggregate_value_order`].
+    ///
+    /// The default reads every matching row and computes the answer in Rust.
+    /// A SQL adapter overrides it with `SUM`, `AVG`, `MIN` or `MAX`, so the
+    /// work stays where the data is. `Sum` answers `0` for an empty set, as
+    /// SQL's `SUM` does through the query builder.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Aggregate, Column, ColumnType, Database, Query, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "views".into(), kind: ColumnType::Integer, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// let row = json!({"views": 7}).as_object().unwrap().clone();
+    /// db.adapter().insert("posts", row).await?;
+    /// let total = db.adapter().aggregate("posts", &Query::new(), "views", Aggregate::Sum).await?;
+    /// assert_eq!(total, Some(json!(7)));
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn aggregate(
+        &self,
+        table: &str,
+        query: &Query,
+        column: &str,
+        function: Aggregate,
+    ) -> Result<Option<Json>> {
+        let rows = self.select(table, query).await?;
+        let mut raw: Vec<Json> = Vec::with_capacity(rows.len());
+        for row in rows {
+            match row.get(column) {
+                None | Some(Json::Null) => continue,
+                Some(value) => raw.push(value.clone()),
+            }
+        }
+
+        match function {
+            Aggregate::Sum | Aggregate::Average => {
+                let mut values: Vec<f64> = Vec::with_capacity(raw.len());
+                let mut integer_sum: Option<i128> = Some(0);
+                for value in &raw {
+                    let Json::Number(number) = value else {
+                        return Err(Error::database(format!(
+                            "column `{column}` on `{table}` holds a value that is not a number: {value}"
+                        )));
+                    };
+                    let float = number.as_f64().ok_or_else(|| {
+                        Error::database(format!(
+                            "column `{column}` on `{table}` holds a value that is not a number: {value}"
+                        ))
+                    })?;
+                    integer_sum = match (
+                        integer_sum,
+                        number
+                            .as_i64()
+                            .map(i128::from)
+                            .or_else(|| number.as_u64().map(i128::from)),
+                    ) {
+                        (Some(total), Some(integer)) => total.checked_add(integer),
+                        _ => None,
+                    };
+                    values.push(float);
+                }
+
+                if function == Aggregate::Sum {
+                    if let Some(total) = integer_sum {
+                        if let Ok(total) = i64::try_from(total) {
+                            return Ok(Some(Json::from(total)));
+                        }
+                    }
+                    return Ok(Some(Json::from(values.iter().sum::<f64>())));
+                }
+
+                if values.is_empty() {
+                    return Ok(None);
+                }
+                let total: f64 = values.iter().sum();
+                Ok(Some(Json::from(total / values.len() as f64)))
+            }
+            Aggregate::Minimum | Aggregate::Maximum => {
+                let want_minimum = function == Aggregate::Minimum;
+                let mut best: Option<&Json> = None;
+                for value in &raw {
+                    best = match best {
+                        Some(current) => {
+                            let ordering = aggregate_value_order(value, current);
+                            let replace = if want_minimum {
+                                ordering == std::cmp::Ordering::Less
+                            } else {
+                                ordering == std::cmp::Ordering::Greater
+                            };
+                            Some(if replace { value } else { current })
+                        }
+                        None => Some(value),
+                    };
+                }
+                Ok(best.cloned())
+            }
+        }
+    }
+
+    /// Count distinct rows, or distinct values of `column` when one is named.
+    ///
+    /// The default reads the matching rows and counts unique ids or values.
+    /// A SQL adapter overrides it with `COUNT(DISTINCT ...)`.
+    ///
+    /// ```
+    /// # use iron::orm::{Adapter, Column, ColumnType, Database, Query, TableSchema};
+    /// # use serde_json::json;
+    /// # fn schema() -> TableSchema {
+    /// #     let mut schema = TableSchema::new("posts");
+    /// #     schema.push(Column { name: "id".into(), kind: ColumnType::BigInt, nullable: false, primary_key: true, limit: None });
+    /// #     schema.push(Column { name: "published".into(), kind: ColumnType::Boolean, nullable: true, primary_key: false, limit: None });
+    /// #     schema
+    /// # }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// db.adapter().ensure_table(&schema()).await?;
+    /// for published in [true, true, false] {
+    ///     let row = json!({"published": published}).as_object().unwrap().clone();
+    ///     db.adapter().insert("posts", row).await?;
+    /// }
+    /// let distinct = db.adapter().count_distinct("posts", &Query::new(), Some("published")).await?;
+    /// assert_eq!(distinct, 2);
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn count_distinct(
+        &self,
+        table: &str,
+        query: &Query,
+        column: Option<&str>,
+    ) -> Result<u64> {
+        let rows = self.select(table, query).await?;
+        let mut seen = std::collections::HashSet::new();
+        for row in rows {
+            let key = match column {
+                Some(column) => serde_json::to_string(row.get(column).unwrap_or(&Json::Null))
+                    .unwrap_or_default(),
+                None => serde_json::to_string(&row).unwrap_or_default(),
+            };
+            seen.insert(key);
+        }
+        Ok(seen.len() as u64)
+    }
+
+    /// Whether this adapter can run a real transaction of its own.
+    ///
+    /// The default is `false`, and [`Database::transaction`](super::Database::transaction)
+    /// then keeps its snapshot promise. A SQL adapter returns `true` and
+    /// implements [`Adapter::begin_transaction`] and friends, so a transaction
+    /// is `BEGIN`/`COMMIT` rather than a full copy.
+    ///
+    /// ```
+    /// # use iron::orm::{memory::MemoryAdapter, Adapter};
+    /// assert!(!MemoryAdapter::new().supports_transactions());
+    /// ```
+    fn supports_transactions(&self) -> bool {
+        false
+    }
+
+    /// Start a transaction, or a savepoint when `nested` is true.
+    ///
+    /// Only called when [`Adapter::supports_transactions`] returns `true`.
+    /// The default is an error so a new adapter cannot silently claim the
+    /// capability without implementing the protocol.
+    async fn begin_transaction(&self, nested: bool) -> Result<()> {
+        let _ = nested;
+        Err(Error::database(
+            "this adapter does not support native transactions",
+        ))
+    }
+
+    /// Commit the transaction `begin_transaction` started.
+    ///
+    /// Only called when [`Adapter::supports_transactions`] returns `true`.
+    async fn commit_transaction(&self, nested: bool) -> Result<()> {
+        let _ = nested;
+        Err(Error::database(
+            "this adapter does not support native transactions",
+        ))
+    }
+
+    /// Roll back the transaction `begin_transaction` started.
+    ///
+    /// Only called when [`Adapter::supports_transactions`] returns `true`.
+    async fn rollback_transaction(&self, nested: bool) -> Result<()> {
+        let _ = nested;
+        Err(Error::database(
+            "this adapter does not support native transactions",
+        ))
+    }
+
+    /// Best-effort synchronous abort for a transaction whose future was
+    /// dropped before it could commit or roll back.
+    ///
+    /// Called from `Drop`, so it cannot await. The default does nothing; a
+    /// SQL adapter rolls back now when it can, or marks the connection for
+    /// recovery on the next operation.
+    fn abort_transaction(&self, _nested: bool) {}
 
     /// Delete every row matching `query`, returning how many were removed.
     ///

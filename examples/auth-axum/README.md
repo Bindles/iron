@@ -11,7 +11,7 @@ Open <http://127.0.0.1:3000>. The app listens on `127.0.0.1:3000` only.
 ## Try it
 
 1. Open the home page and choose **Create an account**.
-2. Use an email such as `ada@example.com` and a password with at least 12
+2. Use an email such as `ada@example.com` and a password with at least 15
    characters, for example `correct horse battery staple`.
 3. Sign in. The dashboard shows the account email and sign-in count.
 4. Open `/auth/account` and use the sign-out form.

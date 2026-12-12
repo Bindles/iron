@@ -29,6 +29,9 @@ pub(crate) struct AuthApiToken {
     pub user_id: i64,
     pub name: String,
     pub digest: String,
+    /// Comma-separated scopes. `None` or empty means unrestricted, including
+    /// for rows written before scopes existed.
+    pub scopes: Option<String>,
     pub expires_at: String,
     pub last_used_at: Option<String>,
     pub created_at: String,

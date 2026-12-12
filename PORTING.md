@@ -451,7 +451,7 @@ cannot.
 
 The extracted `hotreload` crates are outside this five-crate criterion. Their
 public API is documented in `HOT_RELOAD.md`; their one runnable example and
-seven `ignore`d examples are part of the workspace's current 1,193 doc
+seven `ignore`d examples are part of the workspace's current 1,235 doc
 examples, not retroactively part of the original 926-declaration count.
 
 ### Card — embedding across generations and optional SQL drivers (done)
@@ -600,8 +600,8 @@ CORS on a framework route; the new doc examples; the workspace gate.
 ### Still open
 
 - **D1 · Database-level constraints and MVCC** — documented as a limit of the
-  snapshot transaction model rather than a card: lifting it is a different
-  storage engine, not another feature on this one.
+  snapshot fallback and the lack of MVCC rather than a card: lifting it is a
+  different storage engine, not another feature on this one.
 
 No adapter card is open: A6's PostgreSQL and MySQL halves are both landed and
 proven against live servers.
@@ -907,9 +907,9 @@ live board is [`DOCTRINE_TASKS.md`](DOCTRINE_TASKS.md).
 `cargo test -p iron --test limit_index` (1 passed, 11 rows), `cargo fmt --check`,
 and the site's `bun run check` (docs current, 1,080 internal and 13 external
 links). The full gate is green: `cargo fmt --check`, `cargo clippy --workspace
---all-targets -- -D warnings`, `cargo test --workspace` (2,372 passed, 43
+--all-targets -- -D warnings`, `cargo test --workspace` (2,557 passed, 43
 ignored), and `cargo run -p rust-anything -- prove . --timeout 2400` (4 of 4
-stages proved; 2,372 passed, 0 failed). The 2,400-second limit is needed
+stages proved; 2,557 passed, 0 failed). The 2,400-second limit is needed
 because the iron doc examples alone take about 16 minutes on this machine.
 Both generated-project tests run a fresh resolve; the generated manifest pins
 `socket2 = "=0.6.5"` because 0.6.6 fails to build on Windows.

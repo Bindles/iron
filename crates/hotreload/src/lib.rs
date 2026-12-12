@@ -5,14 +5,16 @@
 //! a versioned JSON HTTP envelope, not Rust's unstable ABI:
 //!
 //! * [`protocol`] defines the request/response wire format.
-//! * [`guest`] runs inside the worker, exports the four C symbols and owns the
-//!   response allocator.
+//! * [`guest`] runs inside the worker, exports the required C symbols (and the
+//!   optional v2 stream call) and owns the response allocator.
 //! * [`loader`] runs inside the host, verifies [`ABI_FINGERPRINT`] and the
 //!   protocol version, then calls the worker.
 //! * [`reloader`] swaps generations atomically. A request holds an `Arc` to the
 //!   generation it started on, so an in-flight request can finish after the
 //!   swap; the old library unloads only when its last request is done.
 //! * [`builder`] drives `cargo build` and finds the `cdylib` artifact.
+//! * [`staging`] names the unique copy of a generation and sweeps abandoned
+//!   copies on the next start.
 //! * [`watch`] is a deterministic content watcher for development hosts.
 //!
 //! # Boundary
@@ -85,6 +87,7 @@ compile_error!(
 
 pub mod guest;
 pub mod protocol;
+pub mod staging;
 pub mod watch;
 
 #[cfg(feature = "builder")]

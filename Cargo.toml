@@ -14,7 +14,10 @@ members = [
     "crates/iron-pagination",
     "crates/iron-policy",
     "crates/iron-auth-core",
+    "crates/iron-auth-http",
+    "crates/iron-auth-passkey",
     "crates/iron-auth-axum",
+    "crates/iron-auth-actix",
     "crates/iron-auth-api-fixture",
     "crates/iron-cable",
     "crates/iron-storage",
@@ -23,6 +26,7 @@ members = [
     "examples/auth-demo",
     "examples/auth-axum",
     "examples/hot-reload/guest",
+    "examples/hot-reload/hyper-guest",
     "examples/hot-reload/host",
 ]
 
@@ -57,6 +61,13 @@ uuid = { version = "1", features = ["v4"] }
 # units. The release build is slower to compile; the served binary is faster.
 lto = "thin"
 codegen-units = 1
+# Keep line tables for a useful backtrace, put them in a separate debug file on
+# platforms that support split DWARF, and strip the shipped executable. On a
+# platform without split DWARF, `strip = "symbols"` still gives the smaller
+# artifact; the choice is deliberate, not an accidental loss of debug data.
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+strip = "symbols"
 
 [profile.bench]
 # The benchmarks measure the same optimisation shape as a release build, so a

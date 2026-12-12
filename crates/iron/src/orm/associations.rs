@@ -103,7 +103,7 @@ impl Database {
             .await?;
 
         rows.into_iter()
-            .map(|row| Child::from_row(Json::Object(row)))
+            .map(|row| Child::from_row_loaded(Json::Object(row)))
             .collect()
     }
 
@@ -633,7 +633,7 @@ impl Database {
             let mut targets = Vec::new();
             for id in ids {
                 if let Some(row) = rows_by_id.get(&id) {
-                    targets.push(Target::from_row(row.clone())?);
+                    targets.push(Target::from_row_loaded(row.clone())?);
                 }
             }
             grouped.insert(parent, targets);

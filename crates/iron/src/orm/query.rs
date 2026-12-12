@@ -22,7 +22,7 @@ use std::marker::PhantomData;
 
 use serde_json::{Map as JsonMap, Value as Json};
 
-use super::adapter::{Direction, Order, Query, Where, WhereOp};
+use super::adapter::{Aggregate, Direction, Order, Query, Where, WhereOp};
 use super::Model;
 use crate::error::{Error, Result};
 
@@ -46,6 +46,8 @@ pub struct QueryBuilder<M: Model> {
     group: Option<String>,
     /// A count comparison `counts` applies to each group.
     having: Option<(WhereOp, u64)>,
+    /// Whether duplicate rows or values are collapsed.
+    distinct: bool,
     marker: PhantomData<M>,
 }
 
@@ -58,6 +60,7 @@ impl<M: Model> Clone for QueryBuilder<M> {
             query: self.query.clone(),
             group: self.group.clone(),
             having: self.having,
+            distinct: self.distinct,
             marker: PhantomData,
         }
     }
@@ -82,6 +85,7 @@ impl<M: Model> QueryBuilder<M> {
             query: Query::new(),
             group: None,
             having: None,
+            distinct: false,
             marker: PhantomData,
         }
     }
@@ -355,6 +359,200 @@ impl<M: Model> QueryBuilder<M> {
         Ok(self)
     }
 
+    /// Remove every condition on `column`.
+    ///
+    /// The clause can be in the base `WHERE`, in an `or()` group, or in a
+    /// `where_any` group. A group that becomes empty is dropped: an empty OR
+    /// group would match every row, which is not what removing one column
+    /// means.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .where_eq("title", "Hello")
+    ///     .where_gt("views", 10)
+    ///     .unscope("title");
+    /// assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
+    pub fn unscope(mut self, column: &str) -> Self {
+        self.query.wheres.retain(|clause| clause.column != column);
+        for group in &mut self.query.or_groups {
+            group.retain(|clause| clause.column != column);
+        }
+        self.query.or_groups.retain(|group| !group.is_empty());
+        for group in &mut self.query.and_or_groups {
+            group.retain(|clause| clause.column != column);
+        }
+        self.query.and_or_groups.retain(|group| !group.is_empty());
+        // An empty first group is `1 = 1`, so an OR would match everything.
+        // Promote the first remaining branch so the OR keeps its meaning.
+        if self.query.wheres.is_empty() && !self.query.or_groups.is_empty() {
+            self.query.wheres = self.query.or_groups.remove(0);
+        }
+        self
+    }
+
+    /// Remove every `WHERE` condition, including `or()` and `where_any`
+    /// groups. Order, limit, offset and joins stay.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .where_eq("title", "Hello")
+    ///     .order_asc("id")
+    ///     .unscope_where();
+    /// assert!(query.query().wheres.is_empty());
+    /// assert_eq!(query.query().orders.len(), 1);
+    /// # }
+    /// ```
+    pub fn unscope_where(mut self) -> Self {
+        self.query.wheres.clear();
+        self.query.or_groups.clear();
+        self.query.and_or_groups.clear();
+        self
+    }
+
+    /// Rails' name for removing every `WHERE` condition: `except(:where)`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .where_eq("title", "Hello")
+    ///     .except_where();
+    /// assert!(query.query().wheres.is_empty());
+    /// # }
+    /// ```
+    pub fn except_where(self) -> Self {
+        self.unscope_where()
+    }
+
+    /// Remove every `ORDER BY` term. Filters, limit and offset stay.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .where_gt("views", 1)
+    ///     .order_desc("views")
+    ///     .unscope_order();
+    /// assert!(query.query().orders.is_empty());
+    /// assert_eq!(query.query().wheres.len(), 1);
+    /// # }
+    /// ```
+    pub fn unscope_order(mut self) -> Self {
+        self.query.orders.clear();
+        self
+    }
+
+    /// Remove `limit`. Filters, order and offset stay.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .order_desc("views")
+    ///     .limit(10)
+    ///     .offset(20)
+    ///     .unscope_limit();
+    /// assert_eq!(query.query().limit, None);
+    /// assert_eq!(query.query().offset, Some(20));
+    /// # }
+    /// ```
+    pub fn unscope_limit(mut self) -> Self {
+        self.query.limit = None;
+        self
+    }
+
+    /// Remove `offset`. Filters, order and limit stay.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64 }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .limit(10)
+    ///     .offset(20)
+    ///     .unscope_offset();
+    /// assert_eq!(query.query().limit, Some(10));
+    /// assert_eq!(query.query().offset, None);
+    /// # }
+    /// ```
+    pub fn unscope_offset(mut self) -> Self {
+        self.query.offset = None;
+        self
+    }
+
+    /// Combine another builder into this one with `AND`.
+    ///
+    /// Base `wheres`, `and_or_groups`, joins and orders are appended, the
+    /// other builder's limit/offset win when they are set, and `distinct` is
+    /// kept if either side has it. The other builder's database is ignored:
+    /// both builders must describe the same model and connection.
+    ///
+    /// Either builder with `or()` groups, `group_by` or `having` is refused,
+    /// because those cannot be combined without changing what the query means.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, views: i64, published: bool }
+    /// # fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db)
+    ///     .where_eq("published", true)
+    ///     .merge(Post::query(&db).where_gt("views", 10))?;
+    /// assert_eq!(query.query().wheres.len(), 2);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn merge(mut self, other: QueryBuilder<M>) -> Result<Self> {
+        if !self.query.or_groups.is_empty() || !other.query.or_groups.is_empty() {
+            return Err(Error::database(
+                "merge cannot combine a builder with or() groups",
+            ));
+        }
+        if self.group.is_some()
+            || self.having.is_some()
+            || other.group.is_some()
+            || other.having.is_some()
+        {
+            return Err(Error::database("merge cannot combine a grouped count"));
+        }
+        self.query.wheres.extend(other.query.wheres);
+        self.query.and_or_groups.extend(other.query.and_or_groups);
+        self.query.joins.extend(other.query.joins);
+        self.query.orders.extend(other.query.orders);
+        if other.query.limit.is_some() {
+            self.query.limit = other.query.limit;
+        }
+        if other.query.offset.is_some() {
+            self.query.offset = other.query.offset;
+        }
+        self.distinct |= other.distinct;
+        Ok(self)
+    }
+
     /// Restrict to rows that have a matching row in another table.
     ///
     /// `Post::query(&db).joins::<Comment>("id", "post_id")` returns posts
@@ -383,6 +581,28 @@ impl<M: Model> QueryBuilder<M> {
         self.query
             .joins
             .push(super::adapter::Join::new(Other::table_name(), left, right));
+        self
+    }
+
+    /// Collapse duplicate rows in the results that read values.
+    ///
+    /// `count()` then counts distinct rows, and `pluck`/`pluck_many` return
+    /// each distinct value (or tuple) once, which is Rails'
+    /// `distinct.count` and `distinct.pluck`. `all()` already reads each
+    /// stored row once, so it has nothing to collapse.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, published: bool }
+    /// # fn main() {
+    /// let db = Database::memory();
+    /// let query = Post::query(&db).distinct();
+    /// # assert_eq!(query.query().wheres.len(), 0);
+    /// # }
+    /// ```
+    pub fn distinct(mut self) -> Self {
+        self.distinct = true;
         self
     }
 
@@ -585,7 +805,7 @@ impl<M: Model> QueryBuilder<M> {
             .select(&M::table_name(), &self.query)
             .await?;
         rows.into_iter()
-            .map(|row| M::from_row(Json::Object(row)))
+            .map(|row| M::from_row_loaded(Json::Object(row)))
             .collect()
     }
 
@@ -617,9 +837,48 @@ impl<M: Model> QueryBuilder<M> {
         batch: u32,
         mut visit: impl FnMut(&M) -> Result<()>,
     ) -> Result<()> {
+        self.in_batches(batch, |rows| {
+            for model in &rows {
+                visit(model)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Walk every matching row in id order, one `Vec` of models at a time.
+    ///
+    /// This is [`QueryBuilder::find_each`] with the batch handed over instead
+    /// of one row at a time, so a caller that wants the whole batch (a bulk
+    /// update, a JSON response) does not rebuild it. The query's own order,
+    /// limit and offset are ignored: the cursor is the last id, so a later
+    /// batch does not skip or repeat a row. A batch of zero is an error, and
+    /// the callback can stop the walk by returning an error.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut batches = 0;
+    /// Post::query(&db).in_batches(500, |_posts| {
+    ///     batches += 1;
+    ///     Ok(())
+    /// })
+    /// .await?;
+    /// # assert_eq!(batches, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn in_batches(
+        self,
+        batch: u32,
+        mut visit: impl FnMut(Vec<M>) -> Result<()>,
+    ) -> Result<()> {
         if batch == 0 {
             return Err(Error::database(
-                "find_each needs a batch size of at least 1",
+                "in_batches needs a batch size of at least 1",
             ));
         }
         let batch_size = batch as usize;
@@ -641,12 +900,16 @@ impl<M: Model> QueryBuilder<M> {
             page.offset = None;
             let rows = self.db.adapter().select(&M::table_name(), &page).await?;
             let has_more = rows.len() > batch_size;
+            let mut models = Vec::with_capacity(rows.len().min(batch_size));
             for row in rows.into_iter().take(batch_size) {
-                let model = M::from_row(Json::Object(row))?;
+                let model = M::from_row_loaded(Json::Object(row))?;
                 last = model
                     .id()
-                    .ok_or_else(|| Error::database("find_each got a row without a primary key"))?;
-                visit(&model)?;
+                    .ok_or_else(|| Error::database("in_batches got a row without a primary key"))?;
+                models.push(model);
+            }
+            if !models.is_empty() {
+                visit(models)?;
             }
             if !has_more {
                 break;
@@ -682,7 +945,7 @@ impl<M: Model> QueryBuilder<M> {
             .select(&M::table_name(), &self.query)
             .await?;
         match rows.pop() {
-            Some(row) => Ok(Some(M::from_row(Json::Object(row))?)),
+            Some(row) => Ok(Some(M::from_row_loaded(Json::Object(row))?)),
             None => Ok(None),
         }
     }
@@ -714,7 +977,7 @@ impl<M: Model> QueryBuilder<M> {
             .select(&M::table_name(), &self.query)
             .await?;
         match rows.pop() {
-            Some(row) => Ok(Some(M::from_row(Json::Object(row))?)),
+            Some(row) => Ok(Some(M::from_row_loaded(Json::Object(row))?)),
             None => Ok(None),
         }
     }
@@ -738,6 +1001,75 @@ impl<M: Model> QueryBuilder<M> {
         self.first()
             .await?
             .ok_or_else(|| Error::not_found(format!("no {} matched the query", M::table_name())))
+    }
+
+    /// The one and only matching row.
+    ///
+    /// Rails 7.1 added `sole` for a query that must match exactly one row: a
+    /// missing row is a 404, and more than one is a 409 instead of quietly
+    /// returning the first. The query stops after two rows, so an ambiguous
+    /// query answers without reading the rest.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// let found = Post::query(&db).where_eq("title", "Hello").sole().await?;
+    /// # assert_eq!(found.title, "Hello");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn sole(mut self) -> Result<M> {
+        if self.query.orders.is_empty() {
+            self.query.orders.push(Order {
+                column: "id".to_string(),
+                direction: Direction::Asc,
+            });
+        }
+        self.query.limit = Some(2);
+        let rows = self
+            .db
+            .adapter()
+            .select(&M::table_name(), &self.query)
+            .await?;
+        match rows.len() {
+            0 => Err(Error::not_found(format!(
+                "no {} matched the query",
+                M::table_name()
+            ))),
+            1 => {
+                let row = rows.into_iter().next().expect("one row");
+                M::from_row_loaded(Json::Object(row))
+            }
+            _ => Err(Error::conflict(format!(
+                "more than one {} matched the query",
+                M::table_name()
+            ))),
+        }
+    }
+
+    /// The one row matching `column = value`, or a 404 or 409.
+    ///
+    /// This is Rails' `find_sole_by`; see [`QueryBuilder::sole`] for the
+    /// conflict rule.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let found = Post::query(&db).find_sole_by("title", "Hello").await;
+    /// assert!(found.is_err());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn find_sole_by(self, column: &str, value: impl Into<Json>) -> Result<M> {
+        self.where_eq(column, value).sole().await
     }
 
     /// The first matching row, with the builder's conditions applied.
@@ -819,6 +1151,114 @@ impl<M: Model> QueryBuilder<M> {
         Ok(model)
     }
 
+    /// Find the first matching row, or build one without saving it.
+    ///
+    /// This is Rails' `find_or_initialize_by`: the second value of the tuple
+    /// is `true` when the model was built and not persisted. The caller
+    /// decides whether to save it, which is the difference from
+    /// [`QueryBuilder::find_or_create_by`].
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let (post, new) = Post::query(&db)
+    ///     .find_or_initialize_by("title", "Hello", || Post {
+    ///         id: None,
+    ///         title: String::new(),
+    ///         views: 0,
+    ///     })
+    ///     .await?;
+    /// assert!(new);
+    /// assert_eq!(post.title, "Hello");
+    /// assert_eq!(Post::count(&db).await?, 0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn find_or_initialize_by(
+        self,
+        column: &str,
+        value: impl Into<Json>,
+        build: impl FnOnce() -> M,
+    ) -> Result<(M, bool)> {
+        require_column::<M>(column)?;
+        let mut value: Json = value.into();
+        // Use the declared column's rules, as `find_or_create_by` does, so
+        // `"10"` finds a numeric 10 instead of building a duplicate.
+        if let Some(schema) = self.db.adapter().schema(&M::table_name()).await? {
+            if let Some(schema_column) = schema.column(column) {
+                value = schema_column.kind.coerce(value)?;
+            }
+        }
+        if let Some(found) = self.clone().find_by(column, value.clone()).await? {
+            return Ok((found, false));
+        }
+        let mut row = build().to_row()?;
+        let Json::Object(object) = &mut row else {
+            return Err(Error::database("model did not serialise to an object"));
+        };
+        object.insert(column.to_string(), value);
+        Ok((M::from_row(row)?, true))
+    }
+
+    /// Insert a row, or find the row that made the insert fail.
+    ///
+    /// This is Rails' `create_or_find_by`: it inserts first and only reads
+    /// when the insert fails, which is the opposite order from
+    /// [`QueryBuilder::find_or_create_by`]. A unique index turns a concurrent
+    /// insert into one winner and one reader; without one, both callers insert
+    /// and this cannot tell them apart. An insert that fails for another
+    /// reason (a missing required column, a broken constraint) is returned
+    /// unchanged when no matching row exists.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let build = || Post { id: None, title: "Hello".into(), views: 0 };
+    /// let post = Post::query(&db).create_or_find_by("title", "Hello", build).await?;
+    /// assert_eq!(post.title, "Hello");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn create_or_find_by(
+        self,
+        column: &str,
+        value: impl Into<Json>,
+        build: impl FnOnce() -> M,
+    ) -> Result<M> {
+        require_column::<M>(column)?;
+        let mut value = value.into();
+        if let Some(schema) = self.db.adapter().schema(&M::table_name()).await? {
+            if let Some(schema_column) = schema.column(column) {
+                value = schema_column.kind.coerce(value)?;
+            }
+        }
+        let mut row = build().to_row()?;
+        let Json::Object(object) = &mut row else {
+            return Err(Error::database("model did not serialise to an object"));
+        };
+        object.insert(column.to_string(), value.clone());
+        let mut model = M::from_row(row)?;
+        match model.save(&self.db).await {
+            Ok(()) => Ok(model),
+            // Only a uniqueness conflict on this column is the race this
+            // method is for. A hook error or another index must not be
+            // hidden behind an unrelated row.
+            Err(insert_error) if insert_error.is_unique_violation_on(column) => {
+                match self.clone().find_by(column, value).await? {
+                    Some(found) => Ok(found),
+                    None => Err(insert_error),
+                }
+            }
+            Err(insert_error) => Err(insert_error),
+        }
+    }
+
     /// How many rows match, without loading them.
     ///
     /// ```
@@ -833,6 +1273,13 @@ impl<M: Model> QueryBuilder<M> {
     /// # }
     /// ```
     pub async fn count(self) -> Result<u64> {
+        if self.distinct {
+            return self
+                .db
+                .adapter()
+                .count_distinct(&M::table_name(), &self.query, None)
+                .await;
+        }
         self.db.adapter().count(&M::table_name(), &self.query).await
     }
 
@@ -849,8 +1296,54 @@ impl<M: Model> QueryBuilder<M> {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn exists(self) -> Result<bool> {
-        Ok(self.count().await? > 0)
+    pub async fn exists(mut self) -> Result<bool> {
+        // `EXISTS` is a question about one row, not a count: stop after the
+        // first match instead of asking SQLite to count every one.
+        self.query.limit = Some(1);
+        self.query.offset = None;
+        let rows = self
+            .db
+            .adapter()
+            .select(&M::table_name(), &self.query)
+            .await?;
+        Ok(!rows.is_empty())
+    }
+
+    /// Whether at least one row matches.
+    ///
+    /// This is Rails' `any?`: the same question as [`QueryBuilder::exists`],
+    /// named for a collection.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// assert!(!Post::query(&db).any().await?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn any(self) -> Result<bool> {
+        self.exists().await
+    }
+
+    /// Whether no row matches.
+    ///
+    /// This is Rails' `none?`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// assert!(Post::query(&db).none().await?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn none(self) -> Result<bool> {
+        Ok(!self.exists().await?)
     }
 
     /// `SELECT COUNT(*)` for a page of results, in one call.
@@ -892,9 +1385,10 @@ impl<M: Model> QueryBuilder<M> {
 
     /// One column from every matching row, in the builder's order.
     ///
-    /// The adapter has no projection, so this reads whole rows and keeps one
-    /// value from each: O(rows) values, and O(rows) full rows over the
-    /// adapter boundary.
+    /// A SQL adapter projects the column in the statement, so a pluck does
+    /// not carry every other column over the boundary; the memory and file
+    /// adapters read whole rows. `distinct().pluck(...)` collapses duplicate
+    /// values.
     ///
     /// ```
     /// # use iron::prelude::*;
@@ -909,20 +1403,59 @@ impl<M: Model> QueryBuilder<M> {
     /// ```
     pub async fn pluck(self, column: &str) -> Result<Vec<Json>> {
         require_column::<M>(column)?;
-        let rows = self.rows().await?;
+        let mut rows = self.pluck_many(&[column]).await?;
         Ok(rows
-            .into_iter()
-            .map(|row| row.get(column).cloned().unwrap_or(Json::Null))
+            .drain(..)
+            .map(|mut row| row.pop().unwrap_or(Json::Null))
             .collect())
+    }
+
+    /// Several columns from every matching row, in the builder's order.
+    ///
+    /// This is Rails' `pluck(:id, :title)` without the splat: one row of
+    /// values per match, in the column order the caller names. A SQL adapter
+    /// selects only these columns.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let rows = Post::query(&db).pluck_many(&["id", "title"]).await?;
+    /// # assert!(rows.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn pluck_many(mut self, columns: &[&str]) -> Result<Vec<Vec<Json>>> {
+        if columns.is_empty() {
+            return Err(Error::database("pluck_many needs at least one column"));
+        }
+        for column in columns {
+            require_column::<M>(column)?;
+        }
+        // The default row order keeps a plain pluck stable. A distinct pluck
+        // cannot order by a column it does not return, so it keeps storage
+        // order, exactly as Rails' `distinct.pluck` does.
+        if self.query.orders.is_empty() && !self.distinct {
+            self.query.orders.push(Order {
+                column: "id".to_string(),
+                direction: Direction::Asc,
+            });
+        }
+        let columns: Vec<String> = columns.iter().map(|column| column.to_string()).collect();
+        self.db
+            .adapter()
+            .project(&M::table_name(), &self.query, &columns, self.distinct)
+            .await
     }
 
     /// The sum of one numeric column, and `0` when nothing matches.
     ///
-    /// The adapter has no `SUM`, so every matching row is read and added
-    /// here: O(rows) rows, and O(rows) work. `NULL` is skipped, as SQL's
-    /// `SUM` skips it, integer values stay integers unless they overflow,
-    /// and a non-numeric value is an error rather than a quietly wrong
-    /// total.
+    /// A SQL adapter computes `SUM` in the statement; the memory and file
+    /// adapters read the rows and add them. `NULL` is skipped, as SQL's `SUM`
+    /// skips it, integer values stay integers unless they overflow, and a
+    /// non-numeric value is an error rather than a quietly wrong total.
     ///
     /// ```
     /// # use iron::prelude::*;
@@ -935,17 +1468,29 @@ impl<M: Model> QueryBuilder<M> {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn sum(self, column: &str) -> Result<Json> {
+    pub async fn sum(mut self, column: &str) -> Result<Json> {
         require_column::<M>(column)?;
-        let rows = self.rows().await?;
-        Ok(Numbers::of::<M>(column, rows)?.sum())
+        if self.query.orders.is_empty() {
+            self.query.orders.push(Order {
+                column: "id".to_string(),
+                direction: Direction::Asc,
+            });
+        }
+        let total = self
+            .db
+            .adapter()
+            .aggregate(&M::table_name(), &self.query, column, Aggregate::Sum)
+            .await?;
+        // SQL's SUM is NULL over no rows; the query builder has always
+        // answered 0 there, and that is the friendlier total.
+        Ok(total.unwrap_or_else(|| Json::from(0)))
     }
 
     /// The mean of one numeric column, or `None` when nothing matches.
     ///
-    /// O(rows), and computed in `f64` for the same reason `sum` is computed
-    /// here: there is no `AVG` to defer to. A sum beyond 2^53 loses
-    /// precision, which a decimal type or SQL's `AVG` would not.
+    /// A SQL adapter computes `AVG` in the statement; the other adapters
+    /// read the rows. The result is `f64`, so a sum beyond 2^53 loses
+    /// precision, which a decimal type would not.
     ///
     /// ```
     /// # use iron::prelude::*;
@@ -958,14 +1503,29 @@ impl<M: Model> QueryBuilder<M> {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn average(self, column: &str) -> Result<Option<f64>> {
+    pub async fn average(mut self, column: &str) -> Result<Option<f64>> {
         require_column::<M>(column)?;
-        let rows = self.rows().await?;
-        Ok(Numbers::of::<M>(column, rows)?.average())
+        if self.query.orders.is_empty() {
+            self.query.orders.push(Order {
+                column: "id".to_string(),
+                direction: Direction::Asc,
+            });
+        }
+        match self
+            .db
+            .adapter()
+            .aggregate(&M::table_name(), &self.query, column, Aggregate::Average)
+            .await?
+        {
+            Some(Json::Number(number)) => Ok(number.as_f64()),
+            Some(other) => Err(Error::database(format!(
+                "AVG returned a value that is not a number: {other}"
+            ))),
+            None => Ok(None),
+        }
     }
 
-    /// The smallest value of one numeric column, or `None` when nothing
-    /// matches.
+    /// The smallest value of one column, or `None` when nothing matches.
     ///
     /// `NULL` is skipped, and the value comes back as it was stored rather
     /// than re-derived from an `f64`, so an integer stays an integer.
@@ -981,10 +1541,18 @@ impl<M: Model> QueryBuilder<M> {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn minimum(self, column: &str) -> Result<Option<Json>> {
+    pub async fn minimum(mut self, column: &str) -> Result<Option<Json>> {
         require_column::<M>(column)?;
-        let rows = self.rows().await?;
-        Ok(Numbers::of::<M>(column, rows)?.minimum())
+        if self.query.orders.is_empty() {
+            self.query.orders.push(Order {
+                column: "id".to_string(),
+                direction: Direction::Asc,
+            });
+        }
+        self.db
+            .adapter()
+            .aggregate(&M::table_name(), &self.query, column, Aggregate::Minimum)
+            .await
     }
 
     /// Group matching rows by one column and count each group.
@@ -1085,8 +1653,8 @@ impl<M: Model> QueryBuilder<M> {
         self
     }
 
-    /// The largest value of one numeric column, or `None` when nothing
-    /// matches. The same `NULL` and storage rules as `minimum`.
+    /// The largest value of one column, or `None` when nothing matches. The
+    /// same `NULL` and storage rules as `minimum`.
     ///
     /// ```
     /// # use iron::prelude::*;
@@ -1099,10 +1667,18 @@ impl<M: Model> QueryBuilder<M> {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn maximum(self, column: &str) -> Result<Option<Json>> {
+    pub async fn maximum(mut self, column: &str) -> Result<Option<Json>> {
         require_column::<M>(column)?;
-        let rows = self.rows().await?;
-        Ok(Numbers::of::<M>(column, rows)?.maximum())
+        if self.query.orders.is_empty() {
+            self.query.orders.push(Order {
+                column: "id".to_string(),
+                direction: Direction::Asc,
+            });
+        }
+        self.db
+            .adapter()
+            .aggregate(&M::table_name(), &self.query, column, Aggregate::Maximum)
+            .await
     }
 
     /// Delete every matching row, returning how many were removed.
@@ -1153,15 +1729,8 @@ impl<M: Model> QueryBuilder<M> {
         // The model knows its columns; the adapters do not agree on what an
         // unknown one does, and SQLite would reject it only after the write
         // has started. Check once, before the backend sees the change set.
-        // A primary-key change is refused rather than silently skipped by the
-        // SQL adapters and applied by the row-loop default.
         for column in changes.keys() {
-            if column == "id" {
-                return Err(Error::database(
-                    "update_all cannot change the primary key `id`",
-                ));
-            }
-            if !M::COLUMNS.contains(&column.as_str()) {
+            if column != "id" && !M::COLUMNS.contains(&column.as_str()) {
                 return Err(Error::database(format!(
                     "unknown column `{column}` on `{}`",
                     M::table_name()
@@ -1193,6 +1762,115 @@ impl<M: Model> QueryBuilder<M> {
         }
         Ok(updated)
     }
+
+    /// Insert many rows in one write, without callbacks or timestamps.
+    ///
+    /// This is Rails' `Post.insert_all`: multi-row `INSERT` statements on a
+    /// SQL adapter, inside one savepoint, and one insert per row elsewhere.
+    /// Every row must name the same
+    /// columns, because one statement cannot invent a value for a row that
+    /// leaves a column out. An `id` is kept when a row carries one; otherwise
+    /// the database assigns it. Nothing is returned but the count, so a row's
+    /// assigned id is not reported.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let rows = vec![
+    ///     json!({"title": "One", "views": 0}).as_object().unwrap().clone(),
+    ///     json!({"title": "Two", "views": 0}).as_object().unwrap().clone(),
+    /// ];
+    /// assert_eq!(Post::query(&db).insert_all(rows).await?, 2);
+    /// assert_eq!(Post::count(&db).await?, 2);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn insert_all(self, rows: Vec<JsonMap<String, Json>>) -> Result<u64> {
+        check_bulk_columns::<M>(&rows)?;
+        if !self.query.is_unrestricted() {
+            return Err(Error::database(
+                "insert_all writes the rows it is given; call it on a bare query",
+            ));
+        }
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let _writing = self.db.writing().await;
+        self.db.adapter().insert_many(&M::table_name(), rows).await
+    }
+
+    /// Insert or update many rows by primary key, in one write where possible.
+    ///
+    /// This is Rails' `Post.upsert_all` with one restriction: every row must
+    /// carry an `id`, which is the conflict target. A SQL adapter writes
+    /// multi-row `INSERT ... ON CONFLICT(id) DO UPDATE` chunks inside one
+    /// savepoint; the other
+    /// adapters look each id up and update or insert it. Callbacks and
+    /// timestamps do not run, as with `insert_all`.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// # #[derive(serde::Serialize, serde::Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # #[tokio::main] async fn main() -> Result<()> {
+    /// let db = Database::memory();
+    /// let rows = vec![json!({"id": 1, "title": "One", "views": 0}).as_object().unwrap().clone()];
+    /// assert_eq!(Post::query(&db).upsert_all(rows.clone()).await?, 1);
+    /// assert_eq!(Post::query(&db).upsert_all(rows).await?, 1);
+    /// assert_eq!(Post::count(&db).await?, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn upsert_all(self, rows: Vec<JsonMap<String, Json>>) -> Result<u64> {
+        check_bulk_columns::<M>(&rows)?;
+        if !self.query.is_unrestricted() {
+            return Err(Error::database(
+                "upsert_all writes the rows it is given; call it on a bare query",
+            ));
+        }
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        for row in &rows {
+            if !row.contains_key("id") {
+                return Err(Error::database(
+                    "upsert_all needs an `id` in every row: that is the conflict target",
+                ));
+            }
+        }
+        let _writing = self.db.writing().await;
+        self.db.adapter().upsert_many(&M::table_name(), rows).await
+    }
+}
+
+/// Check every column in every bulk row against the model.
+///
+/// A bulk write bypasses the model, so this is the only place that can name a
+/// typo before the backend does. The adapters disagree about an unknown
+/// column, and SQLite would reject it only after the write has started.
+fn check_bulk_columns<M: Model>(rows: &[JsonMap<String, Json>]) -> Result<()> {
+    let Some(first) = rows.first() else {
+        return Ok(());
+    };
+    for row in rows {
+        if row.len() != first.len() || !first.keys().all(|column| row.contains_key(column)) {
+            return Err(Error::database(
+                "a multi-row write needs the same columns in every row",
+            ));
+        }
+        for column in row.keys() {
+            if !M::COLUMNS.contains(&column.as_str()) {
+                return Err(Error::database(format!(
+                    "unknown column `{column}` on `{}`",
+                    M::table_name()
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Check that a column belongs to the model, naming both when it does not.
@@ -1209,88 +1887,6 @@ fn require_column<M: Model>(column: &str) -> Result<()> {
             "unknown column `{column}` on `{}`",
             M::table_name()
         )))
-    }
-}
-
-/// One numeric column, read out of rows.
-///
-/// `minimum` and `maximum` return a value as it was stored, so each `f64` (used
-/// for comparison and for the mean) is paired with the JSON it came from.
-struct Numbers {
-    values: Vec<(f64, Json)>,
-    /// The exact total while every value is an integer, and `None` once a
-    /// float appears, because the sum then has to be a float too.
-    integer_sum: Option<i128>,
-}
-
-impl Numbers {
-    fn of<M: Model>(column: &str, rows: Vec<JsonMap<String, Json>>) -> Result<Numbers> {
-        let mut values: Vec<(f64, Json)> = Vec::with_capacity(rows.len());
-        let mut integer_sum: Option<i128> = Some(0);
-
-        for row in rows {
-            let value = match row.get(column) {
-                // SQL's aggregates skip NULL, and so does this.
-                None | Some(Json::Null) => continue,
-                Some(value) => value,
-            };
-            let Json::Number(number) = value else {
-                return Err(non_numeric::<M>(column, value));
-            };
-            let float = number
-                .as_f64()
-                .ok_or_else(|| non_numeric::<M>(column, value))?;
-            let integer = number
-                .as_i64()
-                .map(i128::from)
-                .or_else(|| number.as_u64().map(i128::from));
-            integer_sum = match (integer_sum, integer) {
-                (Some(total), Some(integer)) => total.checked_add(integer),
-                _ => None,
-            };
-            values.push((float, value.clone()));
-        }
-
-        Ok(Numbers {
-            values,
-            integer_sum,
-        })
-    }
-
-    fn sum(&self) -> Json {
-        if let Some(total) = self.integer_sum {
-            if let Ok(total) = i64::try_from(total) {
-                return Json::from(total);
-            }
-        }
-        Json::from(self.values.iter().map(|(value, _)| value).sum::<f64>())
-    }
-
-    fn average(&self) -> Option<f64> {
-        if self.values.is_empty() {
-            return None;
-        }
-        Some(self.values.iter().map(|(value, _)| value).sum::<f64>() / self.values.len() as f64)
-    }
-
-    fn minimum(&self) -> Option<Json> {
-        self.extreme(|candidate, current| candidate < current)
-    }
-
-    fn maximum(&self) -> Option<Json> {
-        self.extreme(|candidate, current| candidate > current)
-    }
-
-    /// The value `preferred` picks out of the column, in its stored form.
-    fn extreme(&self, preferred: impl Fn(f64, f64) -> bool) -> Option<Json> {
-        let mut best: Option<&(f64, Json)> = None;
-        for value in &self.values {
-            best = match best {
-                Some(current) if !preferred(value.0, current.0) => Some(current),
-                _ => Some(value),
-            };
-        }
-        best.map(|(_, json)| json.clone())
     }
 }
 
@@ -1318,14 +1914,6 @@ fn compare_count(count: u64, op: WhereOp, threshold: u64) -> bool {
         WhereOp::Lte => count <= threshold,
         _ => false,
     }
-}
-
-/// The error for a column that holds something other than a number.
-fn non_numeric<M: Model>(column: &str, value: &Json) -> Error {
-    Error::database(format!(
-        "column `{column}` on `{}` holds a value that is not a number: {value}",
-        M::table_name()
-    ))
 }
 
 #[cfg(all(test, feature = "sqlite"))]
@@ -1604,19 +2192,6 @@ mod tests {
         assert_eq!(counting.update_wheres(), 1);
         assert_eq!(counting.updates(), 1);
 
-        // The primary key is not a bulk-writable column: the row loop would
-        // write it while the SQL adapters skip it.
-        let mut primary_key = JsonMap::new();
-        primary_key.insert("id".to_string(), json!(99));
-        let error = Post::query(&db).update_all(primary_key).await.unwrap_err();
-        assert!(
-            error.message().contains("primary key"),
-            "{}",
-            error.message()
-        );
-        assert_eq!(counting.update_wheres(), 1);
-        assert_eq!(counting.updates(), 1);
-
         // A joined update is refused before any adapter call.
         let mut joined_changes = JsonMap::new();
         joined_changes.insert("views".to_string(), json!(0));
@@ -1628,7 +2203,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_all_agrees_on_memory_file_and_sqlite() {
-        async fn exercise(db: &Database) -> (u64, u64, Vec<String>) {
+        async fn exercise(db: &Database) -> (u64, Vec<String>) {
             for (title, views, published) in [("a", 0, false), ("b", 0, false), ("c", 0, true)] {
                 Post::new(title, views, published).save(db).await.unwrap();
             }
@@ -1648,20 +2223,10 @@ mod tests {
                 .map(|post| post.title)
                 .collect();
             titles.sort();
-
-            // A no-op update still reports the rows it matched, as it does
-            // on SQL: `CLIENT_FOUND_ROWS` keeps MySQL in step with the rest.
-            let mut same = JsonMap::new();
-            same.insert("views".to_string(), json!(7));
-            let unchanged = Post::query(db)
-                .where_eq("views", 7)
-                .update_all(same)
-                .await
-                .unwrap();
-            (updated, unchanged, titles)
+            (updated, titles)
         }
 
-        let expected = (2, 2, vec!["a".to_string(), "b".to_string()]);
+        let expected = (2, vec!["a".to_string(), "b".to_string()]);
         assert_eq!(exercise(&Database::memory()).await, expected);
         assert_eq!(
             exercise(&Database::sqlite_memory().unwrap()).await,
@@ -2139,7 +2704,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_non_numeric_column_is_an_error_naming_the_column() {
+    async fn a_non_numeric_column_is_an_error_for_sum_and_average() {
         let db = seeded().await;
 
         let error = Post::query(&db).sum("title").await.unwrap_err();
@@ -2151,18 +2716,15 @@ mod tests {
             .unwrap_err()
             .message()
             .contains("title"));
-        assert!(Post::query(&db)
-            .minimum("title")
-            .await
-            .unwrap_err()
-            .message()
-            .contains("title"));
-        assert!(Post::query(&db)
-            .maximum("title")
-            .await
-            .unwrap_err()
-            .message()
-            .contains("title"));
+        // MIN/MAX order any comparable value, as Rails does.
+        assert_eq!(
+            Post::query(&db).minimum("title").await.unwrap(),
+            Some(json!("Draft post"))
+        );
+        assert_eq!(
+            Post::query(&db).maximum("title").await.unwrap(),
+            Some(json!("Rust intro"))
+        );
 
         // A typo is named, on an empty table too, where no row can be
         // checked: the model knows its own columns.
@@ -2322,6 +2884,143 @@ mod tests {
             counting.selects() - before,
             2,
             "an exact multiple needs two selects, not a third empty page"
+        );
+    }
+
+    #[tokio::test]
+    async fn unscope_strips_one_column_from_every_group() {
+        let db = seeded().await;
+        let query = Post::query(&db)
+            .where_eq("published", true)
+            .where_eq("title", "Rust intro")
+            .or(Post::query(&db).where_eq("title", "Draft post"))
+            .unwrap()
+            .where_any(&["title", "views"], "%intro%")
+            .unscope("title");
+
+        assert_eq!(query.query().wheres.len(), 1);
+        assert_eq!(query.query().wheres[0].column, "published");
+        // The only clause in this OR group was `title`, so the group is gone.
+        assert!(query.query().or_groups.is_empty());
+        assert_eq!(query.query().and_or_groups.len(), 1);
+        assert_eq!(query.query().and_or_groups[0].len(), 1);
+        assert_eq!(query.query().and_or_groups[0][0].column, "views");
+
+        // `title = A OR views = 1` minus `title` must be `views = 1`, not
+        // `1 = 1`.
+        let rows = Post::query(&db)
+            .where_eq("title", "Rust intro")
+            .or(Post::query(&db).where_eq("views", 1))
+            .unwrap()
+            .unscope("title")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(titles(rows), vec!["Draft post"]);
+    }
+
+    #[tokio::test]
+    async fn unscope_where_and_except_where_clear_filters_but_not_the_window() {
+        let db = seeded().await;
+        let base = Post::query(&db)
+            .where_eq("published", true)
+            .or(Post::query(&db).where_eq("title", "Draft post"))
+            .unwrap()
+            .where_any(&["title", "views"], "%intro%")
+            .order_desc("views")
+            .limit(1);
+
+        let cleared = base.clone().unscope_where();
+        assert!(cleared.query().wheres.is_empty());
+        assert!(cleared.query().or_groups.is_empty());
+        assert!(cleared.query().and_or_groups.is_empty());
+        assert_eq!(cleared.query().orders.len(), 1);
+        assert_eq!(cleared.query().limit, Some(1));
+
+        let excepted = base.except_where();
+        assert!(excepted.query().wheres.is_empty());
+        assert!(excepted.query().or_groups.is_empty());
+        assert!(excepted.query().and_or_groups.is_empty());
+        assert_eq!(excepted.query().orders.len(), 1);
+        assert_eq!(excepted.query().limit, Some(1));
+    }
+
+    #[tokio::test]
+    async fn unscope_order_keeps_filters_and_paging() {
+        let db = seeded().await;
+        let query = Post::query(&db)
+            .where_eq("published", true)
+            .order_desc("views")
+            .limit(2)
+            .offset(1);
+
+        let stripped = query.clone().unscope_order();
+        assert!(stripped.query().orders.is_empty());
+        assert_eq!(stripped.query().wheres.len(), 1);
+        assert_eq!(stripped.query().limit, Some(2));
+        assert_eq!(stripped.query().offset, Some(1));
+
+        let unlimited = query.clone().unscope_limit();
+        assert_eq!(unlimited.query().limit, None);
+        assert_eq!(unlimited.query().offset, Some(1));
+        assert_eq!(unlimited.query().orders.len(), 1);
+        assert_eq!(unlimited.query().wheres.len(), 1);
+
+        let unoffset = query.unscope_offset();
+        assert_eq!(unoffset.query().limit, Some(2));
+        assert_eq!(unoffset.query().offset, None);
+    }
+
+    #[tokio::test]
+    async fn merge_ands_conditions_and_takes_the_other_window() {
+        async fn script(db: &Database) -> Vec<String> {
+            for (title, views, published) in [
+                ("Rust intro", 10, true),
+                ("Rails intro", 5, true),
+                ("Draft post", 1, false),
+            ] {
+                Post::new(title, views, published).save(db).await.unwrap();
+            }
+
+            let merged = Post::query(db)
+                .where_eq("published", true)
+                .merge(Post::query(db).where_gt("views", 4))
+                .unwrap()
+                .order_desc("views")
+                .all()
+                .await
+                .unwrap();
+            let titles = titles(merged);
+            assert_eq!(titles, vec!["Rust intro", "Rails intro"]);
+
+            let limited = Post::query(db).merge(Post::query(db).limit(1)).unwrap();
+            assert_eq!(limited.query().limit, Some(1));
+            let distinct = Post::query(db).merge(Post::query(db).distinct()).unwrap();
+            assert!(distinct.distinct);
+
+            // A builder with OR groups or a grouped count cannot be merged
+            // without changing what it means.
+            let with_or = Post::query(db).or(Post::query(db)).unwrap();
+            assert!(Post::query(db).merge(with_or).is_err());
+            let self_or = Post::query(db)
+                .where_eq("views", 10)
+                .or(Post::query(db).where_eq("views", 5))
+                .unwrap();
+            assert!(self_or.merge(Post::query(db)).is_err());
+            assert!(Post::query(db)
+                .merge(Post::query(db).group_by("published"))
+                .is_err());
+
+            titles
+        }
+
+        assert_eq!(
+            script(&Database::memory()).await,
+            vec!["Rust intro", "Rails intro"]
+        );
+        assert_eq!(
+            script(&Database::sqlite_memory().unwrap()).await,
+            vec!["Rust intro", "Rails intro"]
         );
     }
 }

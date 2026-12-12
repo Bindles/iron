@@ -1,0 +1,64 @@
+{
+  "machine": {
+    "os": "windows",
+    "arch": "x86_64",
+    "logical_cores": 12
+  },
+  "connections": 8,
+  "requests_per_connection": 5000,
+  "total_requests": 40000,
+  "target_rate_rps": 20000,
+  "workloads": [
+    {
+      "label": "logging on (verbose)",
+      "requests": 40000,
+      "errors": 0,
+      "throughput_rps": 19998.6,
+      "p50_us": 133.1,
+      "p99_us": 286.2,
+      "mean_us": 140.2,
+      "max_us": 846,
+      "cpu_seconds": 3.125,
+      "cores_busy": 1.562,
+      "working_mib": 7.8,
+      "peak_mib": 7.9,
+      "log_lines": 120000,
+      "log_bytes": 5040000
+    },
+    {
+      "label": "logging on (terse)",
+      "requests": 40000,
+      "errors": 0,
+      "throughput_rps": 19993.9,
+      "p50_us": 129.9,
+      "p99_us": 273.5,
+      "mean_us": 136.7,
+      "max_us": 1407.3,
+      "cpu_seconds": 2.812,
+      "cores_busy": 1.406,
+      "working_mib": 12.7,
+      "peak_mib": 12.7,
+      "log_lines": 40000,
+      "log_bytes": 1280000
+    },
+    {
+      "label": "logging off (control)",
+      "requests": 40000,
+      "errors": 0,
+      "throughput_rps": 19998.6,
+      "p50_us": 99.6,
+      "p99_us": 194.5,
+      "mean_us": 104.7,
+      "max_us": 1230.9,
+      "cpu_seconds": 1.656,
+      "cores_busy": 0.828,
+      "working_mib": 12.6,
+      "peak_mib": 12.7,
+      "log_lines": 0,
+      "log_bytes": 0
+    }
+  ],
+  "accept_loop": "axum",
+  "allocator": "system",
+  "note": "Captured before the Phase 0 benchmark changes; 3 phases, 40000 requests each, fixed rate 20000 req/s."
+}

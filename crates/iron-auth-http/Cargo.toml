@@ -1,0 +1,14 @@
+[package]
+name = "iron-auth-http"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Framework-neutral HTTP values and response helpers for iron auth."
+repository.workspace = true
+
+[dependencies]
+iron-auth-core = { path = "../iron-auth-core" }
+http = "1"
+serde_json.workspace = true

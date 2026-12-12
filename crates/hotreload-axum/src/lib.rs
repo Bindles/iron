@@ -1,8 +1,9 @@
 //! Hot reload for Axum through the framework-neutral [`hotreload`] ABI.
 //!
 //! The host keeps its listener and Tokio runtime. A worker `cdylib` exports an
-//! Axum [`Router`](axum::Router) through four C symbols; the host serves it as
-//! a fallback service. Rebuilding the worker and calling
+//! Axum [`Router`](axum::Router) through the C ABI; the host serves it as a
+//! fallback service. The v2 path streams the response head and body chunks.
+//! Rebuilding the worker and calling
 //! [`HotReload::open`]`/`Reloader::reload` swaps the router without rebinding
 //! the socket.
 //!
@@ -94,18 +95,55 @@ pub use live::{inject, LiveReload};
 /// `axum::Router` with no state type parameter (`Router<()>`), i.e. one whose
 /// state has been applied with `.with_state(...)`.
 ///
-/// This macro emits the same four symbols as
-/// [`hotreload::export_handler!`], with a runtime bridge for async handlers.
-/// It delegates the symbol surface to `hotreload::export_symbols!`.
+/// This macro emits the same required symbols as
+/// [`hotreload::export_handler!`], with a runtime bridge for async handlers,
+/// plus the optional v2 stream call, `hot_reload_warm` and
+/// `hot_reload_shutdown`. It delegates the symbols to
+/// `hotreload::export_symbols!` and `hotreload::export_stream_symbol!` and
+/// defines the hooks in the worker crate, so the linker cannot drop them as
+/// unused dependency symbols. Warm builds the runtime and sends one synthetic
+/// request through the router, so the first real request is already warm.
 #[macro_export]
 macro_rules! export {
     ($router:expr) => {
-        fn __hotreload_handler() -> &'static $crate::hotreload::guest::Handler {
-            static HANDLER: ::std::sync::OnceLock<$crate::hotreload::guest::Handler> =
+        fn __hotreload_handlers() -> &'static $crate::guest::Handlers {
+            static HANDLERS: ::std::sync::OnceLock<$crate::guest::Handlers> =
                 ::std::sync::OnceLock::new();
-            HANDLER.get_or_init(|| ::std::boxed::Box::new($crate::guest::handler($router)))
+            HANDLERS.get_or_init(|| $crate::guest::handlers($router))
         }
 
-        $crate::hotreload::export_symbols!(__hotreload_handler);
+        fn __hotreload_handler() -> &'static $crate::hotreload::guest::Handler {
+            &__hotreload_handlers().sync
+        }
+
+        fn __hotreload_stream_handler() -> &'static $crate::hotreload::guest::StreamHandler {
+            &__hotreload_handlers().stream
+        }
+
+        $crate::hotreload::export_symbols!(@core_only __hotreload_handler);
+        $crate::hotreload::export_stream_symbol!(__hotreload_stream_handler);
+
+        /// Warm the worker: build the runtime, the router state and the first
+        /// service, then return `0`. A failure is `1`; a panic is caught here.
+        #[no_mangle]
+        pub extern "C" fn hot_reload_warm() -> i32 {
+            match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+                // Build and register the handler first: warm works on the
+                // worker the handler registers. Without this call the worker
+                // slot is empty and warm is a no-op.
+                __hotreload_handler();
+                $crate::guest::warm()
+            })) {
+                Ok(status) => status,
+                Err(_) => 1,
+            }
+        }
+
+        /// Stop the worker's runtime and drop its router. The host calls this
+        /// after the last request and before it unloads the library.
+        #[no_mangle]
+        pub extern "C" fn hot_reload_shutdown() -> usize {
+            $crate::guest::shutdown()
+        }
     };
 }

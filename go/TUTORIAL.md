@@ -6,7 +6,7 @@ page, sign out and request a password reset. The whole program is one file.
 
 ## What you need
 
-- Go 1.23 or newer.
+- Go 1.25 or newer.
 - A terminal.
 - A browser.
 
@@ -149,7 +149,7 @@ Open <http://localhost:3000/>. The root page redirects to
 <http://localhost:3000/auth/login>.
 
 1. Choose **Create an account**.
-2. Enter `ada@example.com` and a password of 12 characters or more.
+2. Enter `ada@example.com` and a password of 15 characters or more.
 3. Submit. The handler creates the account, signs it in and redirects to `/`.
 4. The page greets you and shows a **Sign out** button.
 5. Sign out, then sign in again with the same address and password.

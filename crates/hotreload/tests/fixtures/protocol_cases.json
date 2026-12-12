@@ -1,0 +1,47 @@
+{
+  "about": "Protocol cases the hand-written C worker must pass through the real loader. Bodies are standard base64, matching the envelope.",
+  "cases": [
+    {
+      "name": "root",
+      "request": {
+        "method": "GET",
+        "uri": "/",
+        "headers": [["accept", "text/plain"]],
+        "body": ""
+      },
+      "expect": {
+        "status": 200,
+        "headers": { "content-type": "text/plain; charset=utf-8" },
+        "body": "aGVsbG8="
+      }
+    },
+    {
+      "name": "echo keeps a binary body byte-identical",
+      "request": {
+        "method": "POST",
+        "uri": "/echo",
+        "headers": [["content-type", "application/octet-stream"]],
+        "body": "AAEC+v8="
+      },
+      "expect": {
+        "status": 200,
+        "headers": { "content-type": "application/octet-stream" },
+        "body": "AAEC+v8="
+      }
+    },
+    {
+      "name": "an unknown route is a 404",
+      "request": {
+        "method": "GET",
+        "uri": "/nope",
+        "headers": [],
+        "body": ""
+      },
+      "expect": {
+        "status": 404,
+        "headers": { "content-type": "text/plain; charset=utf-8" },
+        "body": "bm90IGZvdW5k"
+      }
+    }
+  ]
+}

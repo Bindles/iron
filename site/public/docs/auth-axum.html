@@ -185,7 +185,7 @@ does <strong>not</strong> cover SQL stores, Actix-web, Poem or Rocket. The iron 
 <p>The demo prints its local URL. Open <code>/</code> and follow these steps:</p>
 <ol>
 <li>Select <strong>Create an account</strong>.</li>
-<li>Register with an email and a password of at least 12 characters.</li>
+<li>Register with an email and a password of at least 15 characters.</li>
 <li>Sign in. The dashboard shows the account email.</li>
 <li>Open the account page.</li>
 <li>Sign out.</li>
@@ -256,6 +256,24 @@ async fn dashboard(
 <p>The helper reads the same session keys as <code>Auth::handle</code>. It is a read, not a
 second auth model. A route that needs <code>State&lt;Auth&gt;</code> must receive it from the
 application router. The auth router already carries its own clone.</p>
+<h3 id="require-a-principal">Require a principal</h3>
+<p>The native extractor accepts a bearer token or the host session and returns a
+typed principal:</p>
+<pre><code class="language-rust">use axum::routing::get;
+use iron_auth_axum::Authenticated;
+
+async fn me(user: Authenticated) -&gt; String {
+    format!(&quot;user {} with AAL {:?}&quot;, user.principal().subject, user.assurance())
+}
+
+let app = Router::new()
+    .route(&quot;/api/me&quot;, get(me))
+    .with_state(auth);
+</code></pre>
+<p>A missing credential is <code>401</code>, a bad token is <code>401</code> with a
+<code>WWW-Authenticate: Bearer error=&quot;invalid_token&quot;</code> header, and a required second
+factor is <code>403</code>. The extractor inserts no state and owns no middleware; the
+host keeps its Axum routing and <code>tower-sessions</code> layer.</p>
 <h2 id="routes">Routes</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -385,8 +403,9 @@ uses the default discarding mailer.</li>
 expiring, and revoked by sign-out, password change and lockout.</li>
 <li>TOTP is implemented and available on the account page. Google sign-in is
 implemented behind the <code>oauth</code> feature; the demo has no Google client.</li>
-<li>It does not provide an app-route <code>CurrentUser</code> extractor yet. Use
-<code>current_user(&amp;auth, &amp;session)</code> for now.</li>
+<li>It provides a native <code>Authenticated</code> extractor for bearer tokens and
+<code>tower-sessions</code> sessions. Use <code>current_user(&amp;auth, &amp;session)</code> when you only
+want the account and not the full principal.</li>
 <li>The adapter API is a preview and may change before the first release.</li>
 </ul>
 <h2 id="test-the-preview">Test the preview</h2>

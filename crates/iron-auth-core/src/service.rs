@@ -17,6 +17,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::config::{AuthConfig, CookieConfig};
+use crate::decision::AuthenticationMethod;
 use crate::error::AuthError;
 use crate::http::{Cookie, Reply, RequestData, SameSite};
 use crate::mailer::{Mailer, NoopMailer};
@@ -32,7 +33,8 @@ pub type AuthResult<T> = Result<T, AuthError>;
 
 const SESSION_USER_ID: &str = "auth.user_id";
 const SESSION_VERSION: &str = "auth.session_version";
-const SESSION_SIGNED_IN_AT: &str = "auth.signed_in_at";
+pub(crate) const SESSION_SIGNED_IN_AT: &str = "auth.signed_in_at";
+pub(crate) const SESSION_METHODS: &str = "auth.methods";
 
 /// Argon2 needs about 19 MiB per hash. Bound the number that run at once so a
 /// login burst waits for a permit instead of starting an unbounded set of
@@ -382,7 +384,8 @@ impl Auth {
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Ok(None);
         }
-        self.start_session(&user, session).await?;
+        self.start_session(&user, session, &[AuthenticationMethod::Remember])
+            .await?;
         Ok(Some(self.public_user(&user).await?))
     }
 
@@ -648,11 +651,20 @@ impl Auth {
                     },
                 };
                 let name = request.params.string("name");
+                let scopes: Vec<String> = request
+                    .params
+                    .string("scopes")
+                    .split([',', ' '])
+                    .map(str::trim)
+                    .filter(|scope| !scope.is_empty())
+                    .map(str::to_string)
+                    .collect();
                 match self
-                    .issue_api_token(
+                    .issue_api_token_with_scopes(
                         user.id,
                         &name,
                         Duration::from_secs(u64::from(days) * 86_400),
+                        &scopes,
                     )
                     .await
                 {
@@ -1267,9 +1279,26 @@ impl Auth {
         ip: Option<&str>,
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
+        self.finish_sign_in_as(user, AuthenticationMethod::Password, remember, ip, session)
+            .await
+    }
+
+    /// Complete a sign-in that used a specific method.
+    ///
+    /// A custom provider uses this so the principal records the real method.
+    /// When the account has TOTP on, the returned sign-in is a pending challenge
+    /// and the completed session records the second factor after `sign_in_totp`.
+    pub async fn finish_sign_in_as(
+        &self,
+        user: AuthUser,
+        method: AuthenticationMethod,
+        remember: bool,
+        ip: Option<&str>,
+        session: &mut dyn Session,
+    ) -> AuthResult<SignIn> {
         if self.totp_enabled(user.id.unwrap_or_default()).await? {
             self.ensure_current_credentials(&user).await?;
-            self.start_totp_challenge(&user, remember, ip, session)
+            self.start_totp_challenge(&user, method, remember, ip, session)
                 .await?;
             return Ok(SignIn {
                 user: self.public_user(&user).await?,
@@ -1277,12 +1306,14 @@ impl Auth {
                 totp_required: true,
             });
         }
-        self.complete_sign_in(user, remember, ip, session).await
+        self.complete_sign_in_as(user, &[method], remember, ip, session)
+            .await
     }
 
-    pub(crate) async fn complete_sign_in(
+    pub(crate) async fn complete_sign_in_as(
         &self,
         mut user: AuthUser,
+        methods: &[AuthenticationMethod],
         remember: bool,
         ip: Option<&str>,
         session: &mut dyn Session,
@@ -1327,7 +1358,7 @@ impl Auth {
         user.current_sign_in_at = now;
         user.current_sign_in_ip = ip.unwrap_or("").to_string();
 
-        self.start_session(&user, session).await?;
+        self.start_session(&user, session, methods).await?;
         Ok(SignIn {
             user: self.public_user(&user).await?,
             remember_token: raw_remember,
@@ -1339,6 +1370,7 @@ impl Auth {
         &self,
         user: &AuthUser,
         session: &mut dyn Session,
+        methods: &[AuthenticationMethod],
     ) -> AuthResult<()> {
         session
             .regenerate()
@@ -1354,6 +1386,15 @@ impl Auth {
             .map_err(AuthError::from_session)?;
         session
             .set(SESSION_SIGNED_IN_AT, crate::time::now())
+            .await
+            .map_err(AuthError::from_session)?;
+        let methods = methods
+            .iter()
+            .map(|method| method.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
+        session
+            .set(SESSION_METHODS, methods)
             .await
             .map_err(AuthError::from_session)?;
         Ok(())
@@ -1937,6 +1978,7 @@ fn public_api_token(token: &ApiToken) -> serde_json::Value {
     serde_json::json!({
         "id": token.id,
         "name": token.name,
+        "scopes": token.scopes,
         "created_at": token.created_at,
         "expires_at": token.expires_at,
         "last_used_at": token.last_used_at,

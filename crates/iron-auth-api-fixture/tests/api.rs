@@ -26,7 +26,7 @@ fn config() -> AuthConfig {
         remember_for: Duration::from_secs(86400),
         timeout: Duration::from_secs(1800),
         maximum_attempts: 5,
-        minimum_password_length: 12,
+        minimum_password_length: 15,
         maximum_password_length: 128,
         secure_cookies: false,
         protect_from_forgery: true,

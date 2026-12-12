@@ -143,7 +143,7 @@ in the named edge list), not discovered in production.
 **Falsifier.** A user can discover a limitation only in production or by
 reading the source.
 
-**Evidence.** Module docs beside the snapshot transaction
+**Evidence.** Module docs beside the transaction code
 (`crates/iron/src/orm/`), the file adapter, SQLite strictness, `has_one`, the
 template subset, the layer-5 crates' divergence sections; the README's "Not
 implemented"; `PORTING.md` for the remaining work.
@@ -177,22 +177,27 @@ coverage: a test that survives deletion of its behaviour would still be
 counted, and no mutation harness exists. The claim is evidence-in-good-faith,
 not a proof.
 
-## P9 — Transactions are snapshots, not MVCC
+## P9 — Transactions are native where possible, snapshots otherwise
 
-**Promise.** A transaction copies the database, restores it on error,
-serialises writers and nests as savepoints; it is not row-level isolation.
+**Promise.** SQLite uses `BEGIN`/`COMMIT` and savepoints for nesting; the
+memory and file adapters copy the database and restore it on error. Both
+serialise writers. Neither claims row-level isolation or MVCC.
 
-**Falsifier.** The docs claim row-level isolation or MVCC, or the code calls
-the snapshot a real SQL transaction.
+**Falsifier.** The docs claim MVCC, or they call a snapshot a native SQL
+transaction (or the reverse).
 
-**Evidence.** `Database::transaction`/`snapshot`/`restore` and the module docs;
+**Evidence.** `Database::transaction`, the native branch, `snapshot`/`restore`,
+and the module docs;
+`orm::tests::extras::native_transactions_roll_back_commit_and_nest`,
+`orm::tests::extras::a_cancelled_transaction_leaves_the_connection_usable`,
 `orm::tests::transactions::a_transaction_undoes_every_write_when_it_fails`,
 `nested_transactions_are_savepoints`,
 `a_panic_rolls_back_before_it_unwinds`, `two_transactions_serialise`,
 `a_write_on_another_handle_waits_for_a_rollback`.
 
-**Status.** Directly tested. The cost (a full copy and an exclusive write
-lock) is documented in the same module.
+**Status.** Directly tested. The native path is one round trip; the fallback's
+cost (a full copy and an exclusive write lock) is documented in the same
+module.
 
 ## P10 — No performance claim without a measurement
 
@@ -230,7 +235,7 @@ The ledger's boundary list, checked against the tree:
 | **SQLite WAL mode and busy timeout** | Yes. The adapter requests both and ignores the results. |
 | **Multi-process access to the file adapter** | Yes for the ORM file adapter (in-memory lock). The jobs `FileAdapter` is also documented single-host; the cable `FileBus` is multi-process but single-host and at-least-once. |
 | **Streaming for every route** | Partly. A route registered with `stream_bodies` reads a `RequestBodyStream` and its cap is checked per chunk, with no disk spool. Buffered routes still assemble the body with the 8 MiB cap. |
-| **Row-level isolation / MVCC** | Yes. Transactions are snapshots. |
+| **Row-level isolation / MVCC** | Yes. SQLite is native; memory and file are snapshots. Neither is MVCC. |
 | **Referential integrity and uniqueness at the database level** | Yes. Application-level only. |
 | **Encrypted or signed session payloads** | Yes. The cookie is an opaque bearer ID. |
 | **A security audit** | Yes. The rounds in [`AUDIT.md`](AUDIT.md) are code reviews by an independent agent, not a security audit. |

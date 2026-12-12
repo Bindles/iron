@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 iron-auth-core = { path = "../iron-auth-core" }
+iron-auth-http = { path = "../iron-auth-http" }
 axum = { version = "0.8", features = ["http1", "tokio", "query", "macros"] }
 http = "1"
 tower-sessions = "0.15"

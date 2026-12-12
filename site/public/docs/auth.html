@@ -481,8 +481,8 @@ Errors use one shape:</p>
 </tr>
 <tr>
 <td><code>minimum_password_length</code></td>
-<td>12</td>
-<td>Minimum, in characters</td>
+<td>15</td>
+<td>Minimum, in characters; NIST single-factor floor</td>
 </tr>
 <tr>
 <td><code>maximum_password_length</code></td>
@@ -585,6 +585,13 @@ the session and return <code>totp_required: true</code>; no user is signed in ye
 <code>sign_in_totp(code, ip, &amp;mut session)</code> accepts an authenticator code or an
 unused recovery code and finishes the sign-in. A password reset is also held at
 the challenge until the second factor is given.</p>
+<p>The application can start a reset for an administrator with
+<code>auth.admin_request_password_reset(email)</code>. Authorize the administrator before
+you call it. The method revokes the account&#39;s current sessions, API
+credentials, the old password and other one-time links, sends the owner a
+single-use reset link and a security notice, and takes no password. The owner
+chooses the password through the normal reset flow, so the administrator
+cannot set it, and a TOTP account still needs the second factor.</p>
 <p>Account editing checks the current password, except that a Google-created
 account may set its first local password without one:</p>
 <pre><code class="language-rust">auth.change_email(user_id, &quot;new@example.com&quot;, current_password).await?;
@@ -601,8 +608,9 @@ let recovery_codes = auth.confirm_totp(user_id, &amp;code).await?;
 auth.regenerate_totp_recovery_codes(user_id, &amp;code).await?;
 auth.disable_totp(user_id, &amp;code).await?;
 </code></pre>
-<p>The secret is shown once. Recovery codes are returned once and stored only as
-SHA-256 digests in individual <code>totp_recovery</code> token rows. Consuming one is a
+<p>The secret is shown once. Each recovery code carries 160 random bits and is
+returned once; only a SHA-256 digest is stored in an individual <code>totp_recovery</code>
+token row. That is above the 112-bit floor for an unsalted digest. Consuming one is a
 single atomic delete, so concurrent requests cannot both spend it. Challenge
 attempts are limited, and a challenge whose account changed or expired is
 refused. The <a href="/docs/auth-ports#the-recovery-code-difference-is-real">Rust vs Go comparison</a>
@@ -616,6 +624,22 @@ receives the raw value once; the database stores only its SHA-256 digest.</p>
 let user = auth.authenticate_api_token(&amp;issued.raw).await?;
 let tokens = auth.list_api_tokens(user_id).await?;
 auth.revoke_api_token(user_id, issued.token.id.unwrap()).await?;
+
+// A scoped token, and a rotation that keeps the old value alive for one hour.
+let scoped = auth
+    .issue_api_token_with_scopes(
+        user_id,
+        &quot;deploy&quot;,
+        Duration::from_secs(90 * 24 * 60 * 60),
+        &amp;[&quot;posts:read&quot;.to_string(), &quot;posts:write&quot;.to_string()],
+    )
+    .await?;
+let user = auth
+    .authenticate_api_token_with_scope(&amp;scoped.raw, &quot;posts:write&quot;)
+    .await?;
+let replacement = auth
+    .rotate_api_token(user_id, scoped.token.id.unwrap(), Duration::from_secs(90 * 24 * 60 * 60), Duration::from_secs(60 * 60))
+    .await?;
 </code></pre>
 <p><code>RequestGuard::user(&amp;auth, &amp;headers)</code> reads <code>Authorization: Bearer …</code> and
 returns the account. Expired and revoked tokens return <code>None</code>; expired rows are
@@ -623,6 +647,13 @@ deleted. A locked account does not authenticate, and neither does an
 unconfirmed one unless its grace window is on. A token has a name for the
 application, an expiry and a last-used time. It does not create a session or
 replace TOTP on the browser sign-in path.</p>
+<p>A rotation creates a new token with the old name and scopes and gives the old
+token an explicit overlap before it expires. <code>POST /auth/api-tokens</code> accepts an
+optional <code>scopes</code> field, separated by commas or spaces; the JSON list returns
+the normalised scopes. A password reset now also sends an owner security notice,
+revokes browser and API credentials, and invalidates outstanding reset,
+confirmation, unlock and magic links. Using a TOTP recovery code does the same
+before the new session starts.</p>
 <p>Changing or resetting a password revokes every API token for the account, as
 it already revokes remember tokens. <code>last_used_at</code> is best effort and is
 refreshed at most once a minute for a sequential client, so a busy client does
@@ -758,13 +789,14 @@ engine in <code>AppServices</code>; the router and controllers are the replaceab
 That is the same host-owned-state rule as the rest of the reload seam.</p>
 <h2 id="security-model">Security model</h2>
 <ul>
-<li><strong>Passwords:</strong> Argon2id with a fresh random salt; a 12-character minimum and
+<li><strong>Passwords:</strong> Argon2id with a fresh random salt; a 15-character minimum and
 no composition rules. Unknown emails still verify a dummy hash, so the
 unknown-email and wrong-password paths cost roughly the same.</li>
 <li><strong>Sessions:</strong> opaque, server-side, <code>HttpOnly</code>, <code>SameSite=Lax</code>. The session id
 regenerates on sign-in, so a fixated id never becomes authenticated. A
 password reset increments <code>session_version</code>, making every older session fail
-<code>current_user</code>. Sign-in and OAuth link writes re-check the password hash
+<code>current_user</code>, and removes confirmation, unlock and magic links. Sign-in and
+OAuth link writes re-check the password hash
 and session version before saving, and account mutations update only the
 columns they own, so a reset that lands mid-request is not overwritten.</li>
 <li><strong>Google linking:</strong> the provider subject is the identity, not the address. An
@@ -774,8 +806,9 @@ address. A changed Google address rehomes the account only when the new
 address is unused.</li>
 <li><strong>Second factor:</strong> RFC 6238 TOTP over HMAC-SHA1, 30-second periods, one
 period of clock skew and constant-time comparison. The secret is shown once
-and stored on the <code>auth_totp</code> row. Each recovery code is a SHA-256 digest in
-its own <code>auth_tokens</code> row with the <code>totp_recovery</code> purpose; consuming one is
+and stored on the <code>auth_totp</code> row. Each recovery code has 160 random bits and
+only its SHA-256 digest is stored in its own <code>auth_tokens</code> row with the
+<code>totp_recovery</code> purpose; consuming one is
 an atomic delete, so two requests cannot spend the same code. Enrollment is
 inert until a code confirms it, and disabling or regenerating requires a
 current authenticator or recovery code. A remember cookie is one factor only:
@@ -913,8 +946,9 @@ Microsoft support still need a provider-neutral OAuth seam first. See the
 <a href="https://laravel.com/rust/docs/authentication" target="_blank" rel="noreferrer">Laravel Rust authentication
 docs</a>.</p>
 <h2 id="what-is-not-included">What is not included</h2>
-<p>No WebAuthn/passkeys in either port (both manuals list it as out of scope for
-1.x), a multi-provider OAuth table, administrator UI or a background mail queue in the
+<p>Passkey ceremonies are in the separate <code>iron-auth-passkey</code> crate. They are not
+wired into iron&#39;s auth routes or pages, and the Go port has no passkeys. Both
+manuals still list passkey UI as out of scope for 1.x., a multi-provider OAuth table, administrator UI or a background mail queue in the
 framework itself. Those are products or application policy, not defaults. Google one-click auth is an optional
 first-class provider (<code>oauth</code> feature, off by default); the <code>GoogleApi</code> trait is
 Google-specific, so another provider needs a provider-neutral OAuth seam first.

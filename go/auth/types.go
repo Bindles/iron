@@ -44,11 +44,22 @@ type Config struct {
 	MaxPasswordLength  int
 	SecureCookies      bool
 	ProtectFromForgery bool
-	SignInAfterReset   bool
-	AfterSignInPath    string
-	AfterSignOutPath   string
-	ThrottleAttempts   int
-	ThrottleWindow     time.Duration
+	// CrossOriginProtection also applies net/http's fetch-metadata CSRF check.
+	// It rejects a state-changing request whose Origin does not match the
+	// request host, without reading a CSRF form field. Off by default so an
+	// existing deployment keeps its current contract; turn it on when the
+	// browser client sends fetch metadata. It requires Go 1.25 or newer.
+	CrossOriginProtection bool
+	SignInAfterReset      bool
+	AfterSignInPath       string
+	AfterSignOutPath      string
+	ThrottleAttempts      int
+	ThrottleWindow        time.Duration
+
+	// TrustProxyHeaders makes the login throttle and the sign-in record read
+	// X-Forwarded-For and X-Real-IP. Leave it off unless a proxy you control
+	// overwrites both headers: otherwise any client can choose its own bucket.
+	TrustProxyHeaders bool
 
 	// Google enables one-click Google OAuth only when non-nil. The default is
 	// nil: no OAuth routes, no provider dependency, no extra setup.
@@ -72,7 +83,7 @@ func DefaultConfig() Config {
 		RememberFor:               30 * 24 * time.Hour,
 		Timeout:                   30 * time.Minute,
 		MaxAttempts:               5,
-		MinPasswordLength:         12,
+		MinPasswordLength:         15,
 		MaxPasswordLength:         128,
 		ProtectFromForgery:        true,
 		AfterSignInPath:           "/",

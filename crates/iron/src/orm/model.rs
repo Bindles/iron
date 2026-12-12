@@ -80,6 +80,9 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
 
     /// Build a model from a stored row.
     ///
+    /// This is a pure codec: it does not run [`Model::after_find`]. The load
+    /// paths use [`Model::from_row_loaded`] instead.
+    ///
     /// ```
     /// # use iron::orm::Model;
     /// # use serde::{Deserialize, Serialize};
@@ -90,6 +93,18 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// assert_eq!(post.title, "Hello");
     /// ```
     fn from_row(row: Json) -> Result<Self>;
+
+    /// Build a model from a stored row and run [`Model::after_find`].
+    ///
+    /// `find`, `all`, a query and an association load call this. A direct call
+    /// is the explicit "this is a loaded row" constructor; `from_row` stays a
+    /// pure codec, so building a new record and a direct write do not run the
+    /// hook.
+    fn from_row_loaded(row: Json) -> Result<Self> {
+        let mut record = Self::from_row(row)?;
+        record.after_find()?;
+        Ok(record)
+    }
 
     /// Serialise the model to a row.
     ///
@@ -416,6 +431,49 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// # fn main() {}
     /// ```
     fn after_save(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs after a row is deserialized from storage.
+    ///
+    /// [`Model::from_row_loaded`] calls this, and the load paths (`find`,
+    /// `all`, a query, an association) use that. A derived model names an
+    /// inherent method with `#[model(after_find = "method")]`; a hand-written
+    /// model overrides this method. An error stops the load.
+    ///
+    /// `from_row` stays a pure codec, so building a new record and a direct
+    /// write do not run the hook. It also does not run after a save writes the
+    /// row; the model already holds that state.
+    ///
+    /// ```
+    /// # use iron::orm::Model;
+    /// # use serde::{Deserialize, Serialize};
+    /// # use serde_json::json;
+    /// #[derive(Serialize, Deserialize)]
+    /// struct Post { id: Option<i64>, title: String, loaded: bool }
+    /// impl Model for Post {
+    /// #     const COLUMNS: &'static [&'static str] = &["id", "title", "loaded"];
+    /// #     fn id(&self) -> Option<i64> { self.id }
+    /// #     fn set_id(&mut self, id: i64) { self.id = Some(id); }
+    /// #     fn to_row(&self) -> iron::Result<serde_json::Value> {
+    /// #         serde_json::to_value(self).map_err(|e| iron::Error::database(e.to_string()))
+    /// #     }
+    ///     fn from_row(row: serde_json::Value) -> iron::Result<Self> {
+    ///         serde_json::from_value(row).map_err(|e| iron::Error::database(e.to_string()))
+    ///     }
+    ///     fn after_find(&mut self) -> iron::Result<()> {
+    ///         self.loaded = true;
+    ///         Ok(())
+    ///     }
+    /// }
+    /// # fn main() {
+    /// let built = Post::from_row(json!({"id": 1, "title": "Hello", "loaded": false})).unwrap();
+    /// assert!(!built.loaded);
+    /// let loaded = Post::from_row_loaded(json!({"id": 1, "title": "Hello", "loaded": false})).unwrap();
+    /// assert!(loaded.loaded);
+    /// # }
+    /// ```
+    fn after_find(&mut self) -> Result<()> {
         Ok(())
     }
 
@@ -811,6 +869,141 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
         if let Some(id) = self.id() {
             *self = Self::find(db, id).await?;
         }
+        Ok(())
+    }
+
+    /// Update `updated_at` without running callbacks or touching other columns.
+    ///
+    /// This is Rails' `record.touch`: the row must exist, and the model must
+    /// have an `updated_at` column. Only that column is written, so a local
+    /// edit to another field stays local and unsaved. A model with no
+    /// `updated_at` is an error rather than a silent no-op.
+    ///
+    /// ```
+    /// # use iron::orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, updated_at: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into(), updated_at: String::new() };
+    /// post.save(&db).await?;
+    /// post.touch(&db).await?;
+    /// assert!(!post.updated_at.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn touch(&mut self, db: &Database) -> Result<()> {
+        if !Self::COLUMNS.contains(&"updated_at") {
+            return Err(Error::database(format!(
+                "`{}` has no updated_at column to touch",
+                Self::table_name()
+            )));
+        }
+        let id = self
+            .id()
+            .ok_or_else(|| Error::database("cannot touch a record that was never saved"))?;
+        let now = Json::String(crate::time::now_rfc3339());
+        let mut changes = JsonMap::new();
+        changes.insert("updated_at".to_string(), now.clone());
+
+        // Keep local edits other than `updated_at`; only the timestamp is
+        // written. Apply the merged row after the write succeeds, so a failed
+        // touch leaves the model unchanged.
+        let mut row = self.to_row()?;
+        let Json::Object(object) = &mut row else {
+            return Err(Error::database("model did not serialise to an object"));
+        };
+        object.insert("updated_at".to_string(), now);
+
+        let _writing = db.writing().await;
+        let stored = db
+            .adapter()
+            .update(&Self::table_name(), id, changes)
+            .await?;
+        // Take the stored spelling of the timestamp (the adapter may coerce
+        // it), while every other field keeps its local value.
+        if let (Json::Object(object), Some(value)) = (&mut row, stored.get("updated_at")) {
+            object.insert("updated_at".to_string(), value.clone());
+        }
+        *self = Self::from_row(row)?;
+        Ok(())
+    }
+
+    /// Write only the named columns, with no callbacks and no timestamps.
+    ///
+    /// This is Rails' `record.update_columns`: the row must exist, and each
+    /// name must be a column other than `id`. The model's other fields keep
+    /// their current values, including local edits that are not named here;
+    /// only the named columns are sent to storage. A `before_save` hook does
+    /// not run, which is the point of the direct write.
+    ///
+    /// ```
+    /// # use iron::orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String, views: i64 }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// let db = Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into(), views: 0 };
+    /// post.save(&db).await?;
+    /// post.update_columns(&db, vec![("views", serde_json::json!(7))]).await?;
+    /// assert_eq!(Post::find(&db, 1).await?.views, 7);
+    /// # Ok(())
+    /// # }
+    /// ```
+    async fn update_columns(
+        &mut self,
+        db: &Database,
+        columns: Vec<(&'static str, Json)>,
+    ) -> Result<()> {
+        let id = self.id().ok_or_else(|| {
+            Error::database("cannot update columns on a record that was never saved")
+        })?;
+        if columns.is_empty() {
+            return Ok(());
+        }
+        let mut changes = JsonMap::new();
+        let mut changed = Vec::new();
+        for (column, value) in columns {
+            if column == "id" || !Self::COLUMNS.contains(&column) {
+                return Err(Error::database(format!(
+                    "`{column}` is not a writable column of `{}`",
+                    Self::table_name()
+                )));
+            }
+            changes.insert(column.to_string(), value);
+            changed.push(column.to_string());
+        }
+
+        // Keep local edits to other fields; only the named columns are
+        // written. Apply the merged row after the write succeeds, so a failed
+        // update leaves the model unchanged.
+        let mut row = self.to_row()?;
+        let Json::Object(object) = &mut row else {
+            return Err(Error::database("model did not serialise to an object"));
+        };
+        for (column, value) in &changes {
+            object.insert(column.clone(), value.clone());
+        }
+
+        let _writing = db.writing().await;
+        let stored = db
+            .adapter()
+            .update(&Self::table_name(), id, changes)
+            .await?;
+        // Take the stored spelling of each named column (the adapter may
+        // coerce it); every other field keeps its local value.
+        if let Json::Object(object) = &mut row {
+            for column in &changed {
+                if let Some(value) = stored.get(column) {
+                    object.insert(column.clone(), value.clone());
+                }
+            }
+        }
+        *self = Self::from_row(row)?;
         Ok(())
     }
 }

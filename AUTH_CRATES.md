@@ -1,8 +1,12 @@
-# Auth crates: core, Axum and iron
+# Auth crates: core, HTTP, Axum and iron
 
-Status: **Phase 1 complete**. The core `Auth` service, the `iron-auth-axum`
-adapter, the runnable `auth-axum` demo and the core-backed `iron::auth` service
-are in the tree. The surface covers registration, password and Google
+Status: **Phase 1 core, typed decisions, passkey ceremonies and two native
+adapters are in the tree; the passkey UI is not wired into the main router.**
+The core `Auth` service, the typed `Principal`/`Decision` API, the neutral
+`iron-auth-http` seam, the `iron-auth-passkey` ceremony crate, the
+`iron-auth-axum` adapter, the `iron-auth-actix` bearer extractor, the runnable
+`auth-axum` demo and the core-backed
+`iron::auth` service are in the tree. The surface covers registration, password and Google
 sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
 unlock, magic links, TOTP, account editing and the JSON session endpoint. The
 Axum adapter and the iron adapter pass one HTTP parity suite, and
@@ -11,12 +15,15 @@ stores are next. This page is the core/Axum/iron slice of
 [the multi-framework product](AUTH_MULTI_FRAMEWORK.md). Read
 [the auth manual](AUTH.md) for the current behaviour.
 
-The first three hosts are:
+The hosts and the shared HTTP seam are:
 
 | Host | Layer | What it adds |
 |---|---|---|
 | Any async Rust service | `iron-auth-core` | Rules, pages, hashing, errors, traits |
+| Any HTTP host | `iron-auth-http` | Neutral status, headers, cookies, security headers, body bytes and challenge rendering |
+| Passkey hosts | `iron-auth-passkey` | WebAuthn registration/authentication, store trait, last-factor and step-up guards |
 | Axum | `iron-auth-axum` | `axum::Router`, `tower-sessions` bridge, current-user helper |
+| Actix Web | `iron-auth-actix` | Native bearer extractor, `FromRequest` principal, `Next` middleware and challenge response |
 | iron | `iron::auth` module | Core-backed adapter over iron's `Database` and `SessionStore` |
 
 `iron-auth-sqlx` is a fourth, optional crate. It gives the Axum path a real SQL
@@ -24,12 +31,23 @@ store. Without it, an Axum app only has the core's in-memory store, which is for
 tests and demos.
 
 ```text
-                 iron-auth-core
-                /       |       \
-     iron-auth-axum  iron-auth-sqlx  iron::auth (module)
-        |                |                |
-  tower-sessions       sqlx          Database + SessionStore
+                         iron-auth-core
+                        /              \
+                iron-auth-http     iron-auth-sqlx
+                        |
+                  iron-auth-axum
+                        |
+                  tower-sessions
+
+iron::auth (module) ── iron-auth-core
+        |
+  Database + SessionStore
 ```
+
+`iron-auth-http` owns the rules every adapter shares: the content type for an
+HTML or JSON reply, `Set-Cookie` rendering, the four auth security headers and
+`HEAD` body suppression. The Axum adapter now wraps those neutral bytes in its
+own body type; it no longer keeps a second copy of those rules.
 
 ## Why the iron layer is a module, not a crate
 
@@ -76,6 +94,19 @@ let router = auth.router();
   `Application::install_auth`, `ctx.current_user` and an application's calls do
   not change. `AUTH_CRATES.md` lists the surface below.
 
+API tokens now carry optional scopes. An empty list is an unrestricted legacy
+token; a scoped token must contain the exact scope a caller requires. Rotation
+issues a replacement with the old name and scopes and keeps the old token valid
+for an explicit overlap. The memory and iron stores perform the replacement in
+one operation. The schema column is nullable, so an existing table upgrades in
+place.
+
+The passkey crate's tests cover configuration validation, single-use and
+expiring ceremony state, the last-factor guard and the step-up guard. They do
+not run a browser or a hardware authenticator; a real registration and
+authentication need an end-to-end browser test before the UI is called
+shipped.
+
 The 45 old tests are unchanged and pass through the new service.
 `crates/iron/tests/auth_iron_store.rs` is the store contract suite, including a
 SQLite rollback check. `crates/iron/tests/auth_http_parity.rs` sends the same
@@ -83,6 +114,29 @@ HTML and JSON flows to the Axum adapter and the iron adapter and compares
 statuses, redirects, JSON, cookies, remember `Max-Age`, the four security
 headers, HEAD bodies, anonymous page checks, remember-cookie resume, the
 404/405 answers and the 64 KiB body cap.
+
+## The semantic plane
+
+Framework-agnostic does not mean one universal request or response type. The
+core exposes typed decisions, and each adapter keeps its native extractor,
+guard or middleware:
+
+```rust
+pub enum Decision {
+    Allow(Principal),
+    Deny(Challenge),
+    StepUp(Challenge),
+}
+```
+
+`Principal` carries the subject, tenant, authentication methods, authentication
+time, expiry, scopes and assurance level. `Challenge` carries a protocol-aware
+kind, a realm, a safe message and the required scope. `Authenticator` turns a
+session or bearer credential into a `Decision`; `Authorizer` checks a principal
+after extraction. An adapter maps a challenge to its own rejection type.
+`iron-auth-http` maps the kinds to HTTP statuses and RFC 6750 challenge headers.
+This is why the Axum and Actix adapters share policy without sharing a body
+type.
 
 ## `iron-auth-core`
 
@@ -240,10 +294,12 @@ The session keys stay the same:
 | `auth.user_id` | Signed-in user id |
 | `auth.session_version` | Version captured at sign-in |
 | `auth.signed_in_at` | Unix time of sign-in |
+| `auth.methods` | Comma-separated names of the methods that authenticated this session |
 | `auth.totp_user_id` | Pending second-factor user id |
 | `auth.totp_version` | Version captured at the challenge |
 | `auth.totp_started` | Challenge start time |
 | `auth.totp_remember` | Whether remember-me was requested |
+| `auth.totp_method` | Method that started the challenge, before the second factor |
 | `auth.totp_ip` | Bound client address |
 | `auth.totp_attempts` | Bad codes so far |
 | `auth.csrf` | CSRF token, in the axum adapter |
@@ -511,6 +567,36 @@ Google injects `new_with_mailer` or `new_with_google`.
 session-version and CSRF rules. A later feature can add an optional
 `axum-login` bridge.
 
+## `iron-auth-actix`
+
+The Actix adapter is the second native seam. It does not reuse Axum's body or
+rejection types. It reads the native `Authorization` header, calls
+`Auth::authenticate` with a `Credential::Bearer`, inserts a typed `Principal`
+into the request extensions, and renders a `Challenge` as an Actix
+`ResponseError` with a `WWW-Authenticate` header.
+
+```rust
+use actix_web::{web, App};
+use iron_auth_actix::{ActixAuth, Authenticated};
+
+let app = App::new()
+    .app_data(web::Data::new(ActixAuth::new(auth)))
+    .route("/api/me", web::get().to(|user: Authenticated| async move {
+        user.principal().subject.to_string()
+    }));
+```
+
+`Authenticated` works as a `FromRequest` guard. `principal_middleware` can
+insert the principal earlier for several routes, and
+`ActixAuth::authorize(&principal, scope)` is the separate scope check. A
+missing or invalid token is a native `401`; a missing scope is the challenge's
+`403`; an unavailable store is `503`.
+
+This adapter covers bearer API tokens and principals inserted by host
+middleware. The full browser flow (cookie session, CSRF form, reset and TOTP
+pages) remains in `iron-auth-axum` and `iron::auth`; porting those routes to
+Actix is tracked in `RESEARCH_2027.md`.
+
 ## `iron-auth-sqlx`
 
 Status: planned for Phase 2; this crate is not in the Phase 1 preview.
@@ -773,7 +859,7 @@ Rules:
 |---|---|---|
 | `users` | `id`, `email`, `encrypted_password`, `confirmed_at`, `failed_attempts`, `locked_at`, `sign_in_count`, `current_sign_in_at`, `last_sign_in_at`, `current_sign_in_ip`, `last_sign_in_ip`, `session_version`, `oauth_provider`, `oauth_subject`, `created_at`, `updated_at` | Unique `email`; unique `oauth_subject` |
 | `auth_tokens` | `id`, `user_id`, `purpose`, `digest`, `expires_at`, `created_at`, `updated_at` | Unique `digest`; index `(user_id, purpose)` |
-| `auth_api_tokens` | `id`, `user_id`, `name`, `digest`, `expires_at`, `last_used_at`, `created_at`, `updated_at` | Unique `digest`; index `(user_id)` |
+| `auth_api_tokens` | `id`, `user_id`, `name`, `digest`, `scopes`, `expires_at`, `last_used_at`, `created_at`, `updated_at` | Unique `digest`; index `(user_id)` |
 | `auth_totp` | `id`, `user_id`, `secret`, `enabled_at`, `created_at`, `updated_at` | Unique `user_id` |
 
 These are the current tables. The follow-up adds the nullable
@@ -888,7 +974,7 @@ Run every case against both routers:
 13. `GET /auth/account` requires a session.
 14. Email, password and Google account edits keep their rules.
 15. Every auth response has `Cache-Control: no-store`, `Referrer-Policy:
-    same-origin`, `X-Frame-Options: DENY` and the CSP.
+    same-origin` and `X-Frame-Options: DENY`. The host owns the CSP.
 16. A body over 64 KiB returns `413`.
 17. `HEAD` returns headers and no body.
 18. An unknown path returns `404`; a wrong method returns `405`.
@@ -948,7 +1034,8 @@ Also:
 
 ## Non-goals
 
-- Passkeys and WebAuthn.
+- Passkey ceremony routes and pages inside the existing adapters; the separate
+  `iron-auth-passkey` crate provides the ceremony and storage layer.
 - An administrator UI.
 - A provider table beyond optional Google.
 - SMS, push or hardware keys.

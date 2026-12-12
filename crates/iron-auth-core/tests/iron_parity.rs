@@ -259,13 +259,18 @@ async fn a_reset_is_single_use_and_revokes_old_sessions_and_remember_tokens() {
     let (auth, mailer, _) = setup();
     register(&auth).await;
     let mut old_session = MemorySession::new();
-    let remember = auth
+    let sign_in = auth
         .sign_in("ada@example.com", PASSWORD, true, None, &mut old_session)
         .await
-        .unwrap()
-        .remember_token
+        .unwrap();
+    let remember = sign_in.remember_token.unwrap();
+    let api = auth
+        .issue_api_token(sign_in.user.id, "reset-test", Duration::from_secs(3600))
+        .await
         .unwrap();
 
+    auth.request_magic_link("ada@example.com").await.unwrap();
+    let old_magic = token(&mailer.last_for("magic_link").expect("magic link"));
     auth.request_password_reset("ada@example.com")
         .await
         .unwrap();
@@ -282,6 +287,21 @@ async fn a_reset_is_single_use_and_revokes_old_sessions_and_remember_tokens() {
         .unwrap();
     assert!(user.id > 0);
     assert!(auth.current_user(&old_session).await.unwrap().is_none());
+    assert!(auth
+        .authenticate_api_token(&api.raw)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(
+        mailer.last_for("security").is_some(),
+        "a completed reset must notify the owner"
+    );
+    assert!(
+        auth.magic_sign_in(&old_magic, false, None, &mut MemorySession::new())
+            .await
+            .is_err(),
+        "a completed reset must invalidate older one-time links"
+    );
     assert!(auth
         .resume(&remember, &mut MemorySession::new())
         .await
@@ -310,6 +330,183 @@ async fn a_reset_is_single_use_and_revokes_old_sessions_and_remember_tokens() {
         )
         .await
         .is_ok());
+}
+
+#[tokio::test]
+async fn two_password_resets_with_one_token_have_one_winner() {
+    let (auth, mailer, _) = setup();
+    register(&auth).await;
+    auth.request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+    let raw = token(&mailer.last_for("reset_password").expect("reset mail"));
+    let mut first = MemorySession::new();
+    let mut second = MemorySession::new();
+    let (first, second) = tokio::join!(
+        auth.reset_password(
+            &raw,
+            "a brand new long password",
+            "a brand new long password",
+            &mut first,
+        ),
+        auth.reset_password(
+            &raw,
+            "another brand new password",
+            "another brand new password",
+            &mut second,
+        ),
+    );
+    assert_eq!(
+        usize::from(first.is_ok()) + usize::from(second.is_ok()),
+        1,
+        "a one-time reset token must have exactly one winner"
+    );
+}
+
+#[tokio::test]
+async fn admin_reset_revokes_credentials_and_leaves_the_password_to_the_owner() {
+    let (auth, mailer, store) = setup();
+    register(&auth).await;
+    let user = store
+        .find_user_by_email("ada@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    let id = user.id.unwrap();
+    let mut old_session = MemorySession::new();
+    auth.sign_in("ada@example.com", PASSWORD, true, None, &mut old_session)
+        .await
+        .unwrap();
+    let api = auth
+        .issue_api_token(id, "admin-reset-test", Duration::from_secs(3600))
+        .await
+        .unwrap();
+    auth.request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+    let old_link = token(&mailer.last_for("reset_password").expect("old reset mail"));
+
+    auth.admin_request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+    assert!(
+        auth.current_user(&old_session).await.unwrap().is_none(),
+        "an administrator reset must revoke existing sessions"
+    );
+    assert!(
+        auth.authenticate_api_token(&api.raw)
+            .await
+            .unwrap()
+            .is_none(),
+        "an administrator reset must revoke API credentials"
+    );
+    let mail = mailer
+        .last_for("reset_password")
+        .expect("the administrator sends the reset link to the owner");
+    assert!(mail
+        .body
+        .contains("An administrator started a password reset"));
+    assert!(
+        mailer.last_for("security").is_some(),
+        "the owner must receive a security notice"
+    );
+    assert!(
+        auth.sign_in(
+            "ada@example.com",
+            PASSWORD,
+            false,
+            None,
+            &mut MemorySession::new(),
+        )
+        .await
+        .is_err(),
+        "an administrator reset must invalidate the old password"
+    );
+
+    assert!(
+        auth.reset_password(
+            &old_link,
+            "a stale long password",
+            "a stale long password",
+            &mut MemorySession::new(),
+        )
+        .await
+        .is_err(),
+        "an administrator restart must invalidate the older reset link"
+    );
+    let mut reset_session = MemorySession::new();
+    let reset_user = auth
+        .reset_password(
+            &token(&mail),
+            "a brand new long password",
+            "a brand new long password",
+            &mut reset_session,
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset_user.id, id);
+    assert!(auth.current_user(&reset_session).await.unwrap().is_none());
+    assert!(auth
+        .sign_in("ada@example.com", PASSWORD, false, None, &mut old_session)
+        .await
+        .is_err());
+    assert!(auth
+        .sign_in(
+            "ada@example.com",
+            "a brand new long password",
+            false,
+            None,
+            &mut old_session,
+        )
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
+async fn admin_reset_does_not_bypass_totp() {
+    let config = AuthConfig {
+        sign_in_after_reset: true,
+        ..AuthConfig::default()
+    };
+    let (auth, mailer, store) = setup_with(config);
+    register(&auth).await;
+    let (secret, _) = enable_totp(&auth, &store).await;
+
+    auth.admin_request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+    let mail = mailer.last_for("reset_password").expect("reset mail");
+    let mut session = MemorySession::new();
+    let user = auth
+        .reset_password(
+            &token(&mail),
+            "a brand new long password",
+            "a brand new long password",
+            &mut session,
+        )
+        .await
+        .unwrap();
+    assert!(user.totp_enabled);
+    assert!(
+        auth.current_user(&session).await.unwrap().is_none(),
+        "a reset on a TOTP account must not create a session"
+    );
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let code = totp_code(&secret, now).unwrap();
+    auth.sign_in_totp(&code, None, &mut session).await.unwrap();
+    assert!(auth.current_user(&session).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn admin_reset_does_not_reveal_an_unknown_address() {
+    let (auth, mailer, _) = setup();
+    auth.admin_request_password_reset("missing@example.com")
+        .await
+        .unwrap();
+    assert!(mailer.messages().is_empty());
 }
 
 #[tokio::test]
@@ -868,6 +1065,10 @@ async fn application_resets_a_password_over_http() {
         .await;
     assert_eq!(reset.status, StatusCode::SEE_OTHER);
     assert!(auth.current_user(&session).await.unwrap().is_some());
+    assert!(
+        mailer.last_for("security").is_some(),
+        "a completed password reset must notify the account owner"
+    );
 }
 
 fn token_from(mailer: &MemoryMailer) -> String {
@@ -889,9 +1090,20 @@ async fn application_installs_a_mailer_for_recovery() {
 
 #[tokio::test]
 async fn totp_stops_password_and_magic_sign_in() {
-    let (auth, _mailer, store) = setup();
+    let (auth, mailer, store) = setup();
     register(&auth).await;
     let (secret, codes) = enable_totp(&auth, &store).await;
+    let account = store
+        .find_user_by_email("ada@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    let user_id = account.id.unwrap();
+    let version_before = account.session_version;
+    let api = auth
+        .issue_api_token(user_id, "recovery-test", Duration::from_secs(3600))
+        .await
+        .unwrap();
     assert_eq!(codes.len(), 10);
 
     let mut session = MemorySession::new();
@@ -922,6 +1134,36 @@ async fn totp_stops_password_and_magic_sign_in() {
     auth.sign_in_totp(&codes[0], None, &mut session)
         .await
         .unwrap();
+    let decision = auth
+        .authenticate_session(&session, &iron_auth_core::AuthContext::new())
+        .await
+        .unwrap();
+    let principal = decision.principal().expect("recovery sign-in is allowed");
+    assert!(principal
+        .methods
+        .contains(&iron_auth_core::AuthenticationMethod::RecoveryCode));
+    assert_eq!(principal.assurance, iron_auth_core::AssuranceLevel::Aal2);
+    assert!(
+        mailer.last_for("security").is_some(),
+        "recovery-code use must notify the account owner"
+    );
+    assert!(
+        auth.authenticate_api_token(&api.raw)
+            .await
+            .unwrap()
+            .is_none(),
+        "recovery-code use must revoke API tokens"
+    );
+    let version_after = store
+        .find_user_by_email("ada@example.com")
+        .await
+        .unwrap()
+        .unwrap()
+        .session_version;
+    assert!(
+        version_after > version_before,
+        "recovery-code use must revoke existing sessions"
+    );
     auth.sign_out(None, &mut session).await.unwrap();
     auth.sign_in("ada@example.com", PASSWORD, false, None, &mut session)
         .await
@@ -930,7 +1172,12 @@ async fn totp_stops_password_and_magic_sign_in() {
         .sign_in_totp(&codes[0], None, &mut session)
         .await
         .unwrap_err();
-    assert_eq!(reused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        reused.status(),
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "reused code: {}",
+        reused.message()
+    );
 
     let mut first = MemorySession::new();
     auth.sign_in("ada@example.com", PASSWORD, false, None, &mut first)
@@ -947,7 +1194,17 @@ async fn totp_stops_password_and_magic_sign_in() {
     let successes = usize::from(one.is_ok()) + usize::from(two.is_ok());
     assert_eq!(successes, 1, "one recovery code produced two sessions");
     let rejected = one.err().or(two.err()).expect("one attempt fails");
-    assert_eq!(rejected.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    // The winning recovery use bumps the session version. The loser can see
+    // that as an expired challenge (401) or an already-spent code (422); both
+    // refuse the second session.
+    assert!(
+        matches!(
+            rejected.status(),
+            StatusCode::UNAUTHORIZED | StatusCode::UNPROCESSABLE_ENTITY
+        ),
+        "unexpected rejection: {}",
+        rejected.message()
+    );
 }
 
 #[tokio::test]
@@ -1147,6 +1404,14 @@ async fn totp_routes_ask_for_a_code_after_a_password() {
         .await;
     assert_eq!(pending.status, StatusCode::SEE_OTHER);
     assert_eq!(pending.headers[0].1.to_str().unwrap(), "/auth/totp");
+    let step_up = auth
+        .authenticate_session(&session, &iron_auth_core::AuthContext::new())
+        .await
+        .unwrap();
+    assert!(
+        matches!(step_up, iron_auth_core::Decision::StepUp(_)),
+        "a pending second factor is a step-up decision"
+    );
     let page = auth
         .handle(request(Method::GET, "/totp"), &mut session)
         .await;
@@ -1170,6 +1435,21 @@ async fn totp_routes_ask_for_a_code_after_a_password() {
         .await;
     assert_eq!(signed_in.status, StatusCode::SEE_OTHER);
     assert!(auth.current_user(&session).await.unwrap().is_some());
+    let decision = auth
+        .authenticate_session(&session, &iron_auth_core::AuthContext::new())
+        .await
+        .unwrap();
+    let principal = decision
+        .principal()
+        .expect("the completed session is allowed");
+    assert_eq!(
+        principal.methods,
+        [
+            iron_auth_core::AuthenticationMethod::Password,
+            iron_auth_core::AuthenticationMethod::Totp,
+        ]
+    );
+    assert_eq!(principal.assurance, iron_auth_core::AssuranceLevel::Aal2);
 }
 
 #[tokio::test]

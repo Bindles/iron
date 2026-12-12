@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use hotreload::protocol::StreamEvent;
 use hotreload::{Generation, LoadError, Request};
 
 struct Temp(PathBuf);
@@ -99,6 +100,22 @@ pub unsafe extern "C" fn hot_reload_free(buffer: Buffer) {{
 }
 
 #[test]
+fn a_loaded_staged_generation_survives_an_in_place_source_rewrite() {
+    let temp = Temp::new("staged-copy");
+    let library = compile_guest(&temp, hotreload::ABI_FINGERPRINT);
+    let generation = Generation::load_staged(&library).expect("staged fixture loads");
+
+    // The host staged a complete copy before the load. An in-place rewrite of
+    // the source path must not change the bytes the generation reads.
+    std::fs::write(&library, b"replaced in place").expect("source rewrite");
+    let response = generation
+        .handle(Request::new("GET", "/"))
+        .expect("the staged generation still serves");
+    assert_eq!(response.status, 200);
+    assert_eq!(response.body, b"hello");
+}
+
+#[test]
 fn a_raw_cdylib_can_be_loaded_and_called() {
     let temp = Temp::new("load");
     let library = compile_guest(&temp, hotreload::ABI_FINGERPRINT);
@@ -106,12 +123,142 @@ fn a_raw_cdylib_can_be_loaded_and_called() {
     // documented ABI.
     let generation = unsafe { Generation::load(&library) }.unwrap();
     assert_eq!(generation.abi(), hotreload::ABI_FINGERPRINT);
-    assert_eq!(generation.protocol(), hotreload::protocol::PROTOCOL_VERSION);
+    assert_eq!(generation.protocol(), 1);
+    assert!(
+        !generation.supports_streaming(),
+        "a v1 fixture has no stream symbol"
+    );
     let response = generation
         .handle(Request::new("GET", "/"))
         .expect("fixture returns a response");
     assert_eq!(response.status, 200);
     assert_eq!(response.body, b"hello");
+
+    let mut events = Vec::new();
+    generation
+        .dispatch_stream(Request::new("GET", "/"), |event| {
+            events.push(event);
+            true
+        })
+        .expect("a v1 worker streams through the fallback");
+    assert!(matches!(&events[0], StreamEvent::Head(head) if head.status == 200));
+    assert_eq!(events[1], StreamEvent::Body(b"hello".to_vec()));
+}
+
+fn compile_stream_guest(temp: &Temp) -> PathBuf {
+    let source = temp.0.join("stream_guest.rs");
+    let output = temp
+        .0
+        .join(format!("stream_guest{}", std::env::consts::DLL_SUFFIX));
+    let source_text = format!(
+        r##"
+use std::ffi::c_void;
+
+#[repr(C)]
+pub struct Buffer {{
+    ptr: *mut u8,
+    len: usize,
+    cap: usize,
+    status: i32,
+}}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_abi() -> u64 {{
+    {}
+}}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_protocol() -> u32 {{
+    2
+}}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_dispatch(_request: *const u8, _len: usize) -> Buffer {{
+    Buffer {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, status: 1 }}
+}}
+
+#[no_mangle]
+pub unsafe extern "C" fn hot_reload_free(_buffer: Buffer) {{}}
+
+#[no_mangle]
+pub unsafe extern "C" fn hot_reload_dispatch_stream(
+    _request: *const u8,
+    _len: usize,
+    emit: unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32,
+    context: *mut c_void,
+) -> i32 {{
+    let mut head = vec![0u8];
+    head.extend_from_slice(br#"{{"status":200,"headers":[["content-type","text/event-stream"]],"body":""}}"#);
+    if emit(context, head.as_ptr(), head.len()) != 0 {{ return 4; }}
+    for chunk in [b"data: one\n\n".as_slice(), b"data: two\n\n".as_slice()] {{
+        let mut frame = vec![1u8];
+        frame.extend_from_slice(chunk);
+        if emit(context, frame.as_ptr(), frame.len()) != 0 {{ return 4; }}
+    }}
+    0
+}}
+"##,
+        hotreload::ABI_FINGERPRINT
+    );
+    std::fs::write(&source, source_text).unwrap();
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let status = Command::new(rustc)
+        .arg("--edition=2021")
+        .arg("--crate-type=cdylib")
+        .arg("--crate-name=hotreload_stream_guest")
+        .arg("-o")
+        .arg(&output)
+        .arg(&source)
+        .status()
+        .expect("rustc is available");
+    assert!(status.success(), "stream fixture failed to compile");
+    output
+}
+
+#[test]
+fn a_v2_cdylib_streams_through_the_loader() {
+    let temp = Temp::new("stream");
+    let library = compile_stream_guest(&temp);
+    // SAFETY: the fixture is built by the same compiler and exports the
+    // documented v2 stream ABI.
+    let generation = unsafe { Generation::load(&library) }.expect("stream fixture loads");
+    assert_eq!(generation.protocol(), 2);
+    assert!(generation.supports_streaming());
+
+    let mut events = Vec::new();
+    generation
+        .dispatch_stream(Request::new("GET", "/events"), |event| {
+            events.push(event);
+            true
+        })
+        .expect("the v2 stream succeeds");
+    assert_eq!(events.len(), 3);
+    assert!(matches!(&events[0], StreamEvent::Head(head) if head.status == 200));
+    assert_eq!(events[1], StreamEvent::Body(b"data: one\n\n".to_vec()));
+    assert_eq!(events[2], StreamEvent::Body(b"data: two\n\n".to_vec()));
+}
+
+#[test]
+fn a_v2_stream_stops_when_the_host_closes() {
+    let temp = Temp::new("stream-close");
+    let library = compile_stream_guest(&temp);
+    // SAFETY: the fixture is built by the same compiler and exports the
+    // documented v2 stream ABI.
+    let generation = unsafe { Generation::load(&library) }.expect("stream fixture loads");
+
+    let mut events = Vec::new();
+    generation
+        .dispatch_stream(Request::new("GET", "/events"), |event| {
+            events.push(event);
+            false
+        })
+        .expect("a closed receiver is not a worker failure");
+    assert_eq!(
+        events.len(),
+        1,
+        "the worker stops at the frame the host refused"
+    );
+    assert!(matches!(&events[0], StreamEvent::Head(head) if head.status == 200));
 }
 
 #[test]

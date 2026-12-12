@@ -152,7 +152,7 @@
               <li><a href="#p6--storage-is-behind-one-adapter-contract">P6 — Storage is behind one Adapter contract</a></li>
               <li><a href="#p7--a-limitation-is-named-where-it-is-caused">P7 — A limitation is named where it is caused</a></li>
               <li><a href="#p8--tests-and-the-prover-are-evidence-not-decoration">P8 — Tests and the prover are evidence, not decoration</a></li>
-              <li><a href="#p9--transactions-are-snapshots-not-mvcc">P9 — Transactions are snapshots, not MVCC</a></li>
+              <li><a href="#p9--transactions-are-native-where-possible-snapshots-otherwise">P9 — Transactions are native where possible, snapshots otherwise</a></li>
               <li><a href="#p10--no-performance-claim-without-a-measurement">P10 — No performance claim without a measurement</a></li>
               <li><a href="#what-is-not-promised">What is not promised</a></li>
             </ol>
@@ -271,7 +271,7 @@ open.</p>
 in the named edge list), not discovered in production.</p>
 <p><strong>Falsifier.</strong> A user can discover a limitation only in production or by
 reading the source.</p>
-<p><strong>Evidence.</strong> Module docs beside the snapshot transaction
+<p><strong>Evidence.</strong> Module docs beside the transaction code
 (<code>crates/iron/src/orm/</code>), the file adapter, SQLite strictness, <code>has_one</code>, the
 template subset, the layer-5 crates&#39; divergence sections; the README&#39;s &quot;Not
 implemented&quot;; <code>PORTING.md</code> for the remaining work.</p>
@@ -298,18 +298,23 @@ the dead-citation half. The prover still reports stage verdicts, not mutation
 coverage: a test that survives deletion of its behaviour would still be
 counted, and no mutation harness exists. The claim is evidence-in-good-faith,
 not a proof.</p>
-<h2 id="p9--transactions-are-snapshots-not-mvcc">P9 — Transactions are snapshots, not MVCC</h2>
-<p><strong>Promise.</strong> A transaction copies the database, restores it on error,
-serialises writers and nests as savepoints; it is not row-level isolation.</p>
-<p><strong>Falsifier.</strong> The docs claim row-level isolation or MVCC, or the code calls
-the snapshot a real SQL transaction.</p>
-<p><strong>Evidence.</strong> <code>Database::transaction</code>/<code>snapshot</code>/<code>restore</code> and the module docs;
+<h2 id="p9--transactions-are-native-where-possible-snapshots-otherwise">P9 — Transactions are native where possible, snapshots otherwise</h2>
+<p><strong>Promise.</strong> SQLite uses <code>BEGIN</code>/<code>COMMIT</code> and savepoints for nesting; the
+memory and file adapters copy the database and restore it on error. Both
+serialise writers. Neither claims row-level isolation or MVCC.</p>
+<p><strong>Falsifier.</strong> The docs claim MVCC, or they call a snapshot a native SQL
+transaction (or the reverse).</p>
+<p><strong>Evidence.</strong> <code>Database::transaction</code>, the native branch, <code>snapshot</code>/<code>restore</code>,
+and the module docs;
+<code>orm::tests::extras::native_transactions_roll_back_commit_and_nest</code>,
+<code>orm::tests::extras::a_cancelled_transaction_leaves_the_connection_usable</code>,
 <code>orm::tests::transactions::a_transaction_undoes_every_write_when_it_fails</code>,
 <code>nested_transactions_are_savepoints</code>,
 <code>a_panic_rolls_back_before_it_unwinds</code>, <code>two_transactions_serialise</code>,
 <code>a_write_on_another_handle_waits_for_a_rollback</code>.</p>
-<p><strong>Status.</strong> Directly tested. The cost (a full copy and an exclusive write
-lock) is documented in the same module.</p>
+<p><strong>Status.</strong> Directly tested. The native path is one round trip; the fallback&#39;s
+cost (a full copy and an exclusive write lock) is documented in the same
+module.</p>
 <h2 id="p10--no-performance-claim-without-a-measurement">P10 — No performance claim without a measurement</h2>
 <p><strong>Promise.</strong> The project does not quote a speed, throughput or latency claim
 it did not measure.</p>
@@ -367,7 +372,7 @@ into a speed claim. <code>DOCTRINE.md</code>&#39;s P10 row now says the same.</p
 </tr>
 <tr>
 <td><strong>Row-level isolation / MVCC</strong></td>
-<td>Yes. Transactions are snapshots.</td>
+<td>Yes. SQLite is native; memory and file are snapshots. Neither is MVCC.</td>
 </tr>
 <tr>
 <td><strong>Referential integrity and uniqueness at the database level</strong></td>

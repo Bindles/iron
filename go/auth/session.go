@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -71,11 +72,21 @@ func (s *Session) Destroy() {
 }
 
 func newID() string {
-	b := make([]byte, 16)
+	// 256 bits, as NIST SP 800-63B asks of a session secret. The value the
+	// browser holds is never the value the backend stores; sessionKey hashes it.
+	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		panic("auth: crypto/rand unavailable: " + err.Error())
 	}
 	return hex.EncodeToString(b)
+}
+
+// sessionKey is the backend key for a browser session id. A leaked session
+// table therefore contains digests, not values a client can put in a cookie.
+// Existing sessions stored by an older version are invalid after this change.
+func sessionKey(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
 }
 
 // SessionStore owns the cookie policy and the request session lifecycle. The
@@ -115,7 +126,7 @@ func NewSessionStoreWithBackend(cookieName string, maxAge time.Duration, backend
 }
 
 func validID(id string) bool {
-	if len(id) != 32 {
+	if len(id) != 64 {
 		return false
 	}
 	for _, c := range id {
@@ -135,7 +146,7 @@ func (s *SessionStore) Load(r *http.Request) *Session {
 		id = c.Value
 	}
 	if id != "" {
-		record, err := s.backend.Load(r.Context(), id, now)
+		record, err := s.backend.Load(r.Context(), sessionKey(id), now)
 		if err == nil && record != nil {
 			return &Session{
 				store: s, ID: id, data: cloneData(record.Data), csrf: record.CSRF,
@@ -164,7 +175,7 @@ func cloneData(in map[string]string) map[string]string {
 // Lookup returns a session value without creating a cookie. It is intended for
 // diagnostics and tests; request handlers should use Load.
 func (s *SessionStore) Lookup(id, key string) (string, bool) {
-	record, err := s.backend.Load(context.Background(), id, time.Now())
+	record, err := s.backend.Load(context.Background(), sessionKey(id), time.Now())
 	if err != nil || record == nil {
 		return "", false
 	}
@@ -203,7 +214,7 @@ func (s *SessionStore) CommitContext(ctx context.Context, sess *Session, w http.
 	if sess.destroyed {
 		ids := append(append([]string{}, sess.previousIDs...), sess.ID)
 		for _, id := range ids {
-			if err := s.backend.Delete(ctx, id); err != nil {
+			if err := s.backend.Delete(ctx, sessionKey(id)); err != nil {
 				sess.err = err
 				return err
 			}
@@ -222,7 +233,11 @@ func (s *SessionStore) CommitContext(ctx context.Context, sess *Session, w http.
 	record := SessionRecord{
 		Data: cloneData(sess.data), CSRF: sess.csrf, LastSeen: now, ExpiresAt: expires,
 	}
-	if err := s.backend.Save(ctx, sess.ID, record, sess.previousIDs); err != nil {
+	retire := make([]string, len(sess.previousIDs))
+	for index, id := range sess.previousIDs {
+		retire[index] = sessionKey(id)
+	}
+	if err := s.backend.Save(ctx, sessionKey(sess.ID), record, retire); err != nil {
 		sess.err = err
 		return err
 	}
@@ -265,5 +280,5 @@ func (s *SessionStore) cookie(value string) *http.Cookie {
 
 // Drop removes a session id, used by tests and by an explicit reset.
 func (s *SessionStore) Drop(id string) error {
-	return s.backend.Delete(context.Background(), id)
+	return s.backend.Delete(context.Background(), sessionKey(id))
 }

@@ -162,7 +162,8 @@ pub fn controller(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// Callbacks are declared the same way, as in `#[model(before_save =
 /// "trim_title")]`. The named method must be an inherent method on the
 /// struct taking `&mut self` and returning `Result<()>`; it runs around the
-/// write in Rails' order (see `iron::orm::callbacks`).
+/// write in Rails' order (see `iron::orm::callbacks`). `after_find` runs when
+/// the generated `from_row` deserializes a row.
 #[proc_macro_derive(Model, attributes(model))]
 pub fn derive_model(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -519,7 +520,7 @@ struct Hook {
 }
 
 /// Every callback the derive understands, named as `orm::Model` names them.
-const CALLBACKS: [&str; 8] = [
+const CALLBACKS: [&str; 9] = [
     "before_save",
     "before_create",
     "before_update",
@@ -528,6 +529,7 @@ const CALLBACKS: [&str; 8] = [
     "after_update",
     "after_destroy",
     "after_save",
+    "after_find",
 ];
 
 /// Read `#[model(...)]`: the table override and the callbacks.
@@ -616,7 +618,7 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
                 }
             } else {
                 Err(meta.error(
-                    "unsupported `#[model]` option; understood: `table = \"...\"`, the eight \
+                    "unsupported `#[model]` option; understood: `table = \"...\"`, the nine \
                      callbacks, and `has_many`, `has_one` or `belongs_to` associations",
                 ))
             }

@@ -19,7 +19,7 @@ pub struct Email {
     /// The plain-text body, including the action link.
     pub body: String,
     /// The token flow that produced it: `reset_password`, `confirmation`,
-    /// `unlock` or `magic_link`.
+    /// `unlock`, `magic_link` or `security` for an owner notification.
     pub purpose: String,
 }
 

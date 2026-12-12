@@ -45,6 +45,10 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    env:
+      # The C ABI fixture must fail, not skip, when a compiler is expected.
+      # ubuntu-latest ships cc through build-essential.
+      CC: cc
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -1,0 +1,61 @@
+name: Browser gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  hot-reload-browser:
+    name: Generated project reloads in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Build the iron CLI
+        run: cargo build -p iron-cli
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright outside the repository
+        run: |
+          mkdir -p "$RUNNER_TEMP/gate-tools"
+          cd "$RUNNER_TEMP/gate-tools"
+          npm init -y
+          npm install "playwright@^1.55.0"
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Generate an application from the scaffold
+        run: |
+          target/debug/iron new gate "$RUNNER_TEMP/gate-app" --iron-path "$GITHUB_WORKSPACE/crates/iron"
+      - name: Run the browser gate
+        run: |
+          mkdir -p "$RUNNER_TEMP/gate-artifacts"
+          node scripts/browser-gate.mjs \
+            --app-dir "$RUNNER_TEMP/gate-app" \
+            --iron "$GITHUB_WORKSPACE/target/debug/iron" \
+            --playwright-dir "$RUNNER_TEMP/gate-tools" \
+            --artifacts-dir "$RUNNER_TEMP/gate-artifacts" \
+            --server-log "$RUNNER_TEMP/gate-artifacts/server.log" \
+            --port 3100
+      - name: Upload the failure screenshot and server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-gate-artifacts
+          path: ${{ runner.temp }}/gate-artifacts
+          if-no-files-found: ignore

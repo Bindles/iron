@@ -50,6 +50,9 @@ impl std::error::Error for StoreError {}
 ///   remember token together.
 /// * [`AuthStore::set_password`] updates the hash and version, and deletes
 ///   remember tokens, in one transaction.
+/// * [`AuthStore::reset_password`] and [`AuthStore::revoke_sessions`] compute
+///   the next session version from the current row and revoke browser/API
+///   credentials and one-time links with it.
 /// * [`AuthStore::lock_account`] records the lock and deletes remember tokens
 ///   together.
 ///
@@ -139,6 +142,46 @@ pub trait AuthStore: Send + Sync {
     /// not keep API tokens returns an empty list explicitly.
     async fn list_api_tokens(&self, user_id: i64) -> StoreResult<Vec<ApiToken>>;
 
+    /// Change one token's expiry without replacing its digest.
+    ///
+    /// Rotation uses this to keep the old token valid for an overlap. The
+    /// returned value says whether the token existed and belonged to `user_id`.
+    /// The default refuses, so an external store keeps compiling and reports
+    /// that it does not support rotation.
+    async fn set_api_token_expiry(
+        &self,
+        _user_id: i64,
+        _id: i64,
+        _expires_at: String,
+    ) -> StoreResult<bool> {
+        Err(StoreError::Backend(
+            "this store does not support API token rotation".to_string(),
+        ))
+    }
+
+    /// Insert a replacement token and move the old token's expiry in one
+    /// operation.
+    ///
+    /// The default sequences the two writes but cannot make them atomic. A
+    /// store that can transact should override it; both stores in this
+    /// workspace do.
+    async fn rotate_api_token(
+        &self,
+        user_id: i64,
+        old_id: i64,
+        replacement: ApiToken,
+        old_expires_at: String,
+    ) -> StoreResult<ApiToken> {
+        let replacement = self.insert_api_token(replacement).await?;
+        if !self
+            .set_api_token_expiry(user_id, old_id, old_expires_at)
+            .await?
+        {
+            return Err(StoreError::Conflict("API token not found"));
+        }
+        Ok(replacement)
+    }
+
     /// Find the TOTP row for an account.
     async fn find_totp(&self, user_id: i64) -> StoreResult<Option<Totp>>;
 
@@ -159,6 +202,74 @@ pub trait AuthStore: Send + Sync {
     /// Update the password hash and session version, and delete remember and
     /// API tokens, in one transaction.
     async fn set_password(&self, id: i64, patch: UserPatch) -> StoreResult<()>;
+
+    /// Replace a password, increment the session version from the current
+    /// row, and revoke remember/API tokens and other one-time links in one
+    /// operation.
+    ///
+    /// The returned value is the new session version. This is the recovery
+    /// path: a version derived before a concurrent password change must not
+    /// win. The default sequences a read, [`AuthStore::set_password`] and the
+    /// link deletes; a store that can transact must override it so the read
+    /// and write share one transaction.
+    async fn reset_password(&self, id: i64, encrypted_password: String) -> StoreResult<i64> {
+        let user = self
+            .find_user_by_id(id)
+            .await?
+            .ok_or_else(|| StoreError::Backend(format!("auth user {id} no longer exists")))?;
+        let version = user.session_version.saturating_add(1);
+        self.set_password(
+            id,
+            UserPatch {
+                encrypted_password: Some(encrypted_password),
+                session_version: Some(version),
+                failed_attempts: Some(0),
+                locked_at: Some(String::new()),
+                ..UserPatch::default()
+            },
+        )
+        .await?;
+        for purpose in [
+            TokenPurpose::ResetPassword,
+            TokenPurpose::Confirmation,
+            TokenPurpose::Unlock,
+            TokenPurpose::MagicLink,
+        ] {
+            self.delete_tokens(id, purpose).await?;
+        }
+        Ok(version)
+    }
+
+    /// Revoke browser/API credentials and one-time links without changing the
+    /// password.
+    ///
+    /// The returned value is the new session version. The default sequences a
+    /// read, [`AuthStore::set_password`] and the link deletes; transactional
+    /// stores override it.
+    async fn revoke_sessions(&self, id: i64) -> StoreResult<i64> {
+        let user = self
+            .find_user_by_id(id)
+            .await?
+            .ok_or_else(|| StoreError::Backend(format!("auth user {id} no longer exists")))?;
+        let version = user.session_version.saturating_add(1);
+        self.set_password(
+            id,
+            UserPatch {
+                session_version: Some(version),
+                ..UserPatch::default()
+            },
+        )
+        .await?;
+        for purpose in [
+            TokenPurpose::ResetPassword,
+            TokenPurpose::Confirmation,
+            TokenPurpose::Unlock,
+            TokenPurpose::MagicLink,
+        ] {
+            self.delete_tokens(id, purpose).await?;
+        }
+        Ok(version)
+    }
 
     /// Record a lockout and delete remember tokens in one transaction.
     async fn lock_account(&self, id: i64, patch: UserPatch) -> StoreResult<()>;

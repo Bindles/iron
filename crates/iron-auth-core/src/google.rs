@@ -260,7 +260,15 @@ impl Auth {
                     .await
                     .map_err(AuthError::from_store)?
                 {
-                    return self.finish_sign_in(existing, false, ip, session).await;
+                    return self
+                        .finish_sign_in_as(
+                            existing,
+                            crate::decision::AuthenticationMethod::Google,
+                            false,
+                            ip,
+                            session,
+                        )
+                        .await;
                 }
             }
             if let Some(other) = self
@@ -286,7 +294,14 @@ impl Auth {
                 .map_err(AuthError::from_store)?
                 .ok_or_else(|| AuthError::internal("the new Google account is missing"))?;
         }
-        self.finish_sign_in(user, false, ip, session).await
+        self.finish_sign_in_as(
+            user,
+            crate::decision::AuthenticationMethod::Google,
+            false,
+            ip,
+            session,
+        )
+        .await
     }
 
     /// The account view returned to callers. Use
@@ -355,7 +370,13 @@ mod tests {
             .unwrap();
         let mut session = MemorySession::new();
         let error = auth
-            .complete_sign_in(stale, false, None, &mut session)
+            .complete_sign_in_as(
+                stale,
+                &[crate::decision::AuthenticationMethod::Google],
+                false,
+                None,
+                &mut session,
+            )
             .await
             .unwrap_err();
         assert_eq!(error.status(), http::StatusCode::CONFLICT);

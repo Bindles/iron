@@ -1,20 +1,33 @@
 //! The HTTP edge.
 //!
-//! axum owns the socket and the HTTP implementation; this module translates
-//! between axum's types and iron' own [`Request`]/[`Response`], serves
-//! `public/`, and renders the error pages.
+//! hyper owns the HTTP implementation and axum owns routing; this module owns
+//! the listener policy, translates between axum's types and iron' own
+//! [`Request`]/[`Response`], serves `public/`, and renders the error pages.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
+use std::future::Future;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flate2::write::GzEncoder;
 use flate2::Compression;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Request as AxumRequest};
+use hyper::body::Incoming;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::server::conn::auto;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{watch, Semaphore};
+use tokio::task::JoinSet;
+use tower::ServiceExt as _;
+
+use crate::config::Config;
 
 use crate::controller::Format;
 use crate::error::{Error, Result};
@@ -295,7 +308,7 @@ pub fn to_response(response: Response) -> axum::response::Response {
         && status.code() != 304
         && status.code() != 204
     {
-        headers.insert("content-length", body.len().to_string());
+        headers.insert_content_length(body.len());
     }
     let body = match stream.and_then(|stream| stream.take()) {
         Some(stream) => Body::from_stream(futures_util::StreamExt::map(stream, |chunk| {
@@ -407,15 +420,24 @@ pub fn serve_public_with(
 
     let candidate = public.join(relative);
     let root = canonical_public_root(public)?;
-    let (canonical, bytes, etag, modified) = cached_static_file(&root, &candidate)?;
+    // In development a browser that reloads immediately after an edit must see
+    // the new bytes. Revalidate every request and let the browser revalidate
+    // too, instead of hiding an edit behind the cache window or max-age.
+    let development = development_environment();
+    let (canonical, bytes, etag, modified) = cached_static_file(&root, &candidate, development)?;
     // The cache and the response share one allocation from here on. A full
     // body is a refcount bump, a range is a slice of the same bytes, and a
     // 304 copies nothing.
     let bytes = Bytes::from_owner(bytes);
 
+    let cache_control = if development {
+        "no-cache"
+    } else {
+        "public, max-age=3600"
+    };
     let validators = |mut response: Response| {
         response = response
-            .with_header("cache-control", "public, max-age=3600")
+            .with_header("cache-control", cache_control)
             .with_header("etag", etag.clone())
             .with_header("accept-ranges", "bytes");
         if let Some(modified) = modified {
@@ -892,14 +914,15 @@ struct CachedStatic {
 /// modification time and length.
 ///
 /// A hit costs a refcount bump instead of reading, hashing and allocating the
-/// whole file. The cache rechecks the path and the file at most once per 500
-/// ms, so an edit or a symlink swap appears within half a second. Within that
-/// window it can serve the old inside bytes, never bytes from outside the
-/// public root. Files larger than 2 MiB are not cached; the whole cache is
-/// capped at 16 MiB and 64 entries.
+/// whole file. In production the cache rechecks the path and the file at most
+/// once per 500 ms, so an edit or a symlink swap appears within half a second.
+/// Within that window it can serve the old inside bytes, never bytes from
+/// outside the public root. Development rechecks every request, because a
+/// hot-reload swap can arrive immediately after the edit. Files larger than
+/// 2 MiB are not cached; the whole cache is capped at 16 MiB and 64 entries.
 type StaticFile = (PathBuf, std::sync::Arc<[u8]>, String, Option<SystemTime>);
 
-fn cached_static_file(root: &Path, candidate: &Path) -> Option<StaticFile> {
+fn cached_static_file(root: &Path, candidate: &Path, revalidate: bool) -> Option<StaticFile> {
     use std::collections::{HashMap, VecDeque};
     use std::sync::{Arc, Mutex, OnceLock};
 
@@ -929,7 +952,8 @@ fn cached_static_file(root: &Path, candidate: &Path) -> Option<StaticFile> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(entry) = guard.entries.get(candidate) {
-            if now.duration_since(entry.checked) < RECHECK_AFTER
+            if !revalidate
+                && now.duration_since(entry.checked) < RECHECK_AFTER
                 && entry.canonical.starts_with(root)
             {
                 return Some((
@@ -1010,6 +1034,21 @@ fn cached_static_file(root: &Path, candidate: &Path) -> Option<StaticFile> {
 }
 
 /// Read a static file and its modification time with one open.
+/// Whether a static response must revalidate on every request.
+///
+/// `iron dev` sets `IRON_DEV`, so an explicit production `IRON_ENV` cannot hide
+/// an edit behind a cache window. A process started without either variable is
+/// in development, like `Config::from_env`.
+fn development_environment() -> bool {
+    if std::env::var_os("IRON_DEV").is_some() {
+        return true;
+    }
+    let name = std::env::var("IRON_ENV")
+        .or_else(|_| std::env::var("RAILS_ENV"))
+        .unwrap_or_default();
+    crate::config::Environment::parse(&name).is_development()
+}
+
 fn read_static_file(path: &Path) -> Option<(Vec<u8>, Option<SystemTime>)> {
     use std::io::Read;
 
@@ -1358,7 +1397,224 @@ pub fn fallback_with_details(
     response
 }
 
-/// Wait for Ctrl-C so in-flight requests can finish.
+/// Serve a router with explicit connection limits and graceful shutdown.
+///
+/// The listener stays owned by the caller, so this function is also usable by
+/// a host that binds before it starts logging. The policy comes from
+/// [`Config`]: header-read timeout, header buffer cap, connection cap and
+/// maximum connection age. A connection over the cap is accepted and closed;
+/// an accept error is logged by the server and does not stop the listener.
+///
+/// The future completes after the shutdown signal and the connection drain.
+/// A connection that is still open after thirty seconds is aborted.
+///
+/// # Errors
+///
+/// Returns a server error only if the accept loop itself cannot continue.
+/// A per-connection I/O error is not a server error.
+pub async fn serve(router: axum::Router, listener: TcpListener, config: &Config) -> Result<()> {
+    serve_with_shutdown(router, listener, config, shutdown_signal()).await
+}
+
+/// [`serve`] with a caller-supplied shutdown future.
+///
+/// This is the form a test or an embedded host uses. The future is awaited on
+/// a helper task; when it completes, the listener stops accepting, in-flight
+/// connections drain, and a connection older than the drain deadline is
+/// aborted.
+pub async fn serve_with_shutdown<F>(
+    router: axum::Router,
+    listener: TcpListener,
+    config: &Config,
+    shutdown: F,
+) -> Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let permits =
+        (config.max_connections > 0).then(|| Arc::new(Semaphore::new(config.max_connections)));
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown.await;
+        let _ = shutdown_tx.send(true);
+    });
+
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            changed = shutdown_rx.changed() => {
+                // A closed watch means the shutdown task went away; either
+                // way the listener must stop accepting.
+                if changed.is_err() {
+                    break;
+                }
+                break;
+            }
+            accepted = listener.accept() => {
+                let (stream, peer) = match accepted {
+                    Ok(accepted) => accepted,
+                    Err(error) => {
+                        // A transient accept failure (for example, a client
+                        // that resets before accept returns) must not stop a
+                        // long-lived server. A short pause avoids a hot loop
+                        // if the listener is in a persistent error state.
+                        eprintln!("iron: accept failed: {error}");
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        continue;
+                    }
+                };
+                let permit = match &permits {
+                    Some(permits) => match Arc::clone(permits).try_acquire_owned() {
+                        Ok(permit) => Some(permit),
+                        Err(_) => {
+                            // The cap is the point: drop this connection
+                            // without touching the listener or the clients
+                            // already being served.
+                            drop(stream);
+                            continue;
+                        }
+                    },
+                    None => None,
+                };
+                let router = router.clone();
+                let config = config.clone();
+                let connection_shutdown = shutdown_rx.clone();
+                connections.spawn(async move {
+                    let _permit = permit;
+                    // A client reset or an HTTP parse error belongs to this
+                    // connection. The listener and the other connections keep
+                    // running; a development server does not need a log line
+                    // for every browser that closes a socket.
+                    let _ = serve_connection(
+                        stream,
+                        peer,
+                        router,
+                        &config,
+                        connection_shutdown,
+                    )
+                    .await;
+                });
+            }
+        }
+    }
+
+    // Drain with a bound. A keep-alive connection may stay open indefinitely,
+    // so waiting forever would turn a normal deploy into a hung process.
+    let deadline = tokio::time::sleep(Duration::from_secs(30));
+    tokio::pin!(deadline);
+    while !connections.is_empty() {
+        tokio::select! {
+            _ = &mut deadline => {
+                connections.abort_all();
+                break;
+            }
+            _ = connections.join_next() => {}
+        }
+    }
+    connections.shutdown().await;
+    Ok(())
+}
+
+async fn serve_connection(
+    stream: TcpStream,
+    peer: SocketAddr,
+    router: axum::Router,
+    config: &Config,
+    mut shutdown: watch::Receiver<bool>,
+) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    stream.set_nodelay(true)?;
+    let io = TokioIo::new(stream);
+    let service = service_fn(move |mut request: hyper::Request<Incoming>| {
+        let router = router.clone();
+        async move {
+            request.extensions_mut().insert(ConnectInfo(peer));
+            let request = request.map(Body::new);
+            let response = router
+                .oneshot(request)
+                .await
+                .unwrap_or_else(|never| match never {});
+            Ok::<_, Infallible>(response)
+        }
+    });
+
+    let mut builder = auto::Builder::new(TokioExecutor::new());
+    {
+        let mut http1 = builder.http1();
+        http1
+            .timer(TokioTimer::new())
+            .max_buf_size(config.max_header_bytes.max(8 * 1024))
+            .keep_alive(true);
+        if !config.header_read_timeout.is_zero() {
+            http1.header_read_timeout(config.header_read_timeout);
+        }
+    }
+
+    let connection = builder.serve_connection_with_upgrades(io, service);
+    tokio::pin!(connection);
+
+    // A receiver cloned after the signal would otherwise miss it: a fresh
+    // watch receiver starts at the current value. Check the value once, then
+    // wait for a later change.
+    if *shutdown.borrow() {
+        connection.as_mut().graceful_shutdown();
+        connection.await?;
+        return Ok(());
+    }
+
+    let shutdown_wait = async {
+        if *shutdown.borrow() {
+            return;
+        }
+        // A closed sender means the shutdown task went away; treat that as a
+        // shutdown too, so a failed helper cannot leave the socket open.
+        let _ = shutdown.changed().await;
+    };
+    let max_age = config.max_connection_age;
+    if max_age.is_zero() {
+        tokio::select! {
+            result = &mut connection => result?,
+            _ = shutdown_wait => {
+                // Stop keep-alive without cutting off a request that is already
+                // in flight. The connection ends after that response.
+                connection.as_mut().graceful_shutdown();
+                connection.await?;
+            }
+        }
+    } else {
+        let lifetime = connection_lifetime(max_age);
+        tokio::select! {
+            result = &mut connection => result?,
+            _ = shutdown_wait => {
+                connection.as_mut().graceful_shutdown();
+                connection.await?;
+            }
+            _ = tokio::time::sleep(lifetime) => {
+                // Stop keep-alive without cutting off a request that is already
+                // in flight. The connection ends after that response.
+                connection.as_mut().graceful_shutdown();
+                connection.await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Subtract a small deterministic-from-the-clock jitter from the configured
+/// age, so a fleet does not close every long-lived connection in one wave.
+fn connection_lifetime(max: Duration) -> Duration {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.subsec_nanos())
+        .unwrap_or(0);
+    let jitter_ms = u64::from(nanos % 1_000);
+    max.saturating_sub(Duration::from_millis(jitter_ms))
+}
+
+/// Wait for SIGINT or SIGTERM so in-flight requests can finish.
+///
+/// Windows has no SIGTERM; Ctrl-C (and Ctrl-Break where the console delivers
+/// it as an interrupt) is the supported signal there. On Unix both signals
+/// stop the accept loop, which is what a container runtime sends on deploy.
 /// # Examples
 ///
 /// ```no_run
@@ -1368,7 +1624,25 @@ pub fn fallback_with_details(
 /// # }
 /// ```
 pub async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut terminate = match signal(SignalKind::terminate()) {
+            Ok(signal) => signal,
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+                return;
+            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 #[cfg(test)]
@@ -1376,6 +1650,7 @@ mod tests {
     use super::*;
     use std::io::Read as _;
     use std::time::UNIX_EPOCH;
+    use tokio::io::AsyncReadExt as _;
 
     #[test]
     fn mime_types_cover_the_common_assets() {
@@ -1509,10 +1784,10 @@ mod tests {
         let second = serve_public(&root, "/app.css").unwrap();
         assert_eq!(first.body_string(), "body{}");
         assert_eq!(second.body_string(), "body{}");
+        assert_eq!(first.headers.get("cache-control"), Some("no-cache"));
 
-        // The freshness window is half a second; after it, a change in length
-        // always misses, even on a file system with coarse timestamps.
-        std::thread::sleep(std::time::Duration::from_millis(550));
+        // Development revalidates every request, so a change in length misses
+        // even on a file system with coarse timestamps.
         std::fs::write(root.join("app.css"), "body{color:red}").unwrap();
         let changed = serve_public(&root, "/app.css").unwrap();
         assert_eq!(changed.body_string(), "body{color:red}");
@@ -1536,11 +1811,10 @@ mod tests {
         let inside = serve_public(&root, "/app.css").unwrap();
         assert_eq!(inside.body_string(), "inside");
 
-        // Let the byte cache expire, then replace the file with a link outside
-        // the root. The refresh must canonicalise the candidate again and
-        // refuse it; serving the old inside bytes would be stale but safe,
-        // serving the outside file would break the containment promise.
-        std::thread::sleep(std::time::Duration::from_millis(550));
+        // Replace the file with a link outside the root. The refresh must
+        // canonicalise the candidate again and refuse it; serving the old
+        // inside bytes would be stale but safe, serving the outside file would
+        // break the containment promise.
         std::fs::remove_file(root.join("app.css")).unwrap();
         symlink(&outside, root.join("app.css")).unwrap();
 
@@ -2188,5 +2462,183 @@ mod tests {
             2,
             "the third chunk was never pulled"
         );
+    }
+
+    async fn start_loopback(
+        config: Config,
+    ) -> (
+        SocketAddr,
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        use axum::routing::get;
+
+        let router = axum::Router::new().route("/", get(|| async { "ok" }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            serve_with_shutdown(router, listener, &config, async {
+                let _ = stopped.await;
+            })
+            .await
+            .unwrap();
+        });
+        (address, stop, server)
+    }
+
+    async fn read_response(stream: &mut TcpStream) -> Vec<u8> {
+        let mut data = Vec::new();
+        let mut buffer = [0u8; 4096];
+        loop {
+            if let Some(head) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                let body_start = head + 4;
+                let text = String::from_utf8_lossy(&data[..head]);
+                let length = text.lines().find_map(|line| {
+                    line.split_once(':')
+                        .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                        .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+                });
+                if let Some(length) = length {
+                    if data.len() >= body_start + length {
+                        return data;
+                    }
+                }
+            }
+            let read = tokio::time::timeout(Duration::from_secs(2), stream.read(&mut buffer))
+                .await
+                .expect("the server answers")
+                .expect("read the response");
+            if read == 0 {
+                return data;
+            }
+            data.extend_from_slice(&buffer[..read]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_header_is_closed_by_the_header_timeout() {
+        use tokio::io::AsyncWriteExt as _;
+
+        let config = Config::new("header-timeout-test")
+            .with_header_read_timeout(Duration::from_millis(150))
+            .with_max_connections(4)
+            .with_max_connection_age(Duration::ZERO);
+        let (address, stop, server) = start_loopback(config).await;
+
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n")
+            .await
+            .unwrap();
+        let mut buffer = [0u8; 256];
+        let read = tokio::time::timeout(Duration::from_secs(2), stream.read(&mut buffer))
+            .await
+            .expect("the header timeout closes the connection")
+            .expect("read the timeout result");
+        assert!(
+            read == 0 || String::from_utf8_lossy(&buffer[..read]).starts_with("HTTP/"),
+            "a partial header must not produce a normal response: {read} bytes"
+        );
+
+        let _ = stop.send(());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_connection_cap_drops_new_connections_and_releases_the_slot() {
+        use tokio::io::AsyncWriteExt as _;
+
+        let config = Config::new("connection-cap-test")
+            .with_header_read_timeout(Duration::from_secs(5))
+            .with_max_connections(1)
+            .with_max_connection_age(Duration::ZERO);
+        let (address, stop, server) = start_loopback(config).await;
+
+        let mut first = TcpStream::connect(address).await.unwrap();
+        first
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n")
+            .await
+            .unwrap();
+        let response = read_response(&mut first).await;
+        assert!(
+            String::from_utf8_lossy(&response).contains("200 OK"),
+            "the first connection is served"
+        );
+
+        let mut second = TcpStream::connect(address).await.unwrap();
+        second
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .await
+            .unwrap();
+        let mut buffer = [0u8; 256];
+        let read = tokio::time::timeout(Duration::from_secs(2), second.read(&mut buffer))
+            .await
+            .expect("the capped connection ends");
+        match read {
+            Ok(0) => {}
+            // Windows reports the close as a reset. Both outcomes mean the
+            // server dropped the over-cap connection without serving it.
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+            Ok(read) => panic!("a capped connection was served {read} bytes"),
+            Err(error) => panic!("unexpected capped-connection error: {error}"),
+        }
+
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut third = TcpStream::connect(address).await.unwrap();
+        third
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let response = read_response(&mut third).await;
+        assert!(
+            String::from_utf8_lossy(&response).contains("200 OK"),
+            "the slot is released after the first connection closes"
+        );
+
+        let _ = stop.send(());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn shutdown_closes_an_idle_keep_alive_connection() {
+        use tokio::io::AsyncWriteExt as _;
+
+        let config = Config::new("shutdown-drain-test")
+            .with_header_read_timeout(Duration::from_secs(5))
+            .with_max_connections(4)
+            .with_max_connection_age(Duration::ZERO);
+        let (address, stop, server) = start_loopback(config).await;
+
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n")
+            .await
+            .unwrap();
+        let response = read_response(&mut stream).await;
+        assert!(
+            String::from_utf8_lossy(&response).contains("200 OK"),
+            "the keep-alive connection is served before the shutdown"
+        );
+
+        let _ = stop.send(());
+        let mut buffer = [0u8; 64];
+        let closed = tokio::time::timeout(Duration::from_secs(2), stream.read(&mut buffer))
+            .await
+            .expect("the shutdown closes the idle connection");
+        match closed {
+            Ok(0) => {}
+            // A reset is also a closed socket; Windows uses it for a prompt
+            // close of a keep-alive connection.
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+            Ok(read) => panic!("the idle connection stayed open and sent {read} bytes"),
+            Err(error) => panic!("unexpected shutdown read error: {error}"),
+        }
+
+        tokio::time::timeout(Duration::from_secs(2), server)
+            .await
+            .expect("the server task returns after the drain")
+            .unwrap();
     }
 }

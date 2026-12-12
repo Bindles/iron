@@ -1,0 +1,20 @@
+[package]
+name = "iron-auth-actix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Native Actix Web extractor and guard for iron auth principals."
+repository.workspace = true
+
+[dependencies]
+iron-auth-core = { path = "../iron-auth-core" }
+iron-auth-http = { path = "../iron-auth-http" }
+actix-web = { version = "4", default-features = false, features = ["macros"] }
+async-trait.workspace = true
+http = "1"
+
+[dev-dependencies]
+actix-web = { version = "4", features = ["macros"] }
+tokio = { workspace = true, features = ["full"] }

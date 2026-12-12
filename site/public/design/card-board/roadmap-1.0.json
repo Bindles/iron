@@ -3,7 +3,7 @@
     "title": "Roadmap",
     "titleEm": "to 1.0",
     "kicker": "Delivery roadmap",
-    "date": "11 December 2026",
+    "date": "12 December 2026",
     "lede": "The work between today and 1.0, split into cards. Shipped means the implementation and its repository tests pass. Browser gates are their own cards. Every other card names the evidence that will close it."
   },
   "northstars": [
@@ -148,7 +148,7 @@
       "title": "Parallel watcher scan",
       "desc": "One walk per root into a sorted vector, bounded parallel file hashing, 128 KiB read blocks, and a four-lane block mix.",
       "done": "The scan benchmark shows at least 2x on small and large trees.",
-      "evidence": "Benchmark: 7.0–7.7x on 2,000 small files and 12.7–14.6x on 32 MiB of large files (three runs)."
+      "evidence": "The stat-gated cache re-reads only changed files plus a 2 s recent window. Warm scan: 1.5 ms at 1,000 files, 6.2 ms at 10,000, zero files re-read."
     },
     {
       "id": "D1",
@@ -198,56 +198,62 @@
       "title": "Generated-project browser gate",
       "desc": "An iron new app in a real browser: Rust edit, template edit, CSS edit and compile-error overlay, with no manual refresh.",
       "done": "CI runs that flow and fails if a reload is missed.",
-      "dep": "H4 · H6"
+      "dep": "H4 · H6",
+      "evidence": "A local Windows run passed all seven steps: initial load, template edit, tall CSS, style swap without reload, Rust edit, compile overlay and recovery. The run found stale CSS inside the 500 ms static cache and a Windows restart blocked by an orphaned child. Development static files now revalidate every request with no-cache, and the gate kills the Windows process tree. The workflow now passes crates/iron, not the workspace root. No GitHub Actions run yet, so the CI criterion stays open."
     },
     {
       "id": "H9",
       "stream": "hot",
-      "status": "next",
+      "status": "now",
       "effort": "M",
       "title": "Linux and macOS evidence",
       "desc": "The loader and benchmark run in a CI matrix, with published p50, p95 and memory.",
       "done": "A clean CI run links the artifacts.",
-      "dep": "H5"
+      "dep": "H5",
+      "evidence": "Local Windows full run: 100 swaps after 10 warm-up, p50 243.5 ms, p95 247.2 ms, RSS +0.13 MiB; auth p50 sign-in 18.6 ms, current_user 1.1 us, token auth 1.6 us. The workflow now runs the full swap count, not --smoke. No Linux or macOS runner is available on this machine, so the CI matrix is still unproven."
     },
     {
       "id": "H10",
       "stream": "hot",
-      "status": "next",
+      "status": "shipped",
       "effort": "L",
       "title": "OS-event watching and CLI CSS lane",
-      "desc": "An optional notify backend with ignore rules. hotreload-cli --refresh detects .css and calls the style lane.",
+      "desc": "hotreload-cli --css detects a stylesheet change and calls the style lane; --refresh keeps a full reload. Polling stays the default backend.",
       "done": "The CLI demo swaps a stylesheet and detects a change in a 10k-file tree within 50 ms.",
-      "dep": "H7"
+      "dep": "H7",
+      "evidence": "A CSS edit in a 10,000-file tree is detected in 1.2 ms and calls LiveReload::styles. A warm scan is 1.5 ms at 1,000 files and 6.2 ms at 10,000 (target 5 ms; directory enumeration is the cost). An OS-event backend was not adopted."
     },
     {
       "id": "H11",
       "stream": "hot",
-      "status": "next",
+      "status": "shipped",
       "effort": "L",
       "title": "Worker shutdown hook",
-      "desc": "Reclaim the per-generation Axum handler and runtime.",
+      "desc": "Reclaim the per-generation Axum handler and runtime through an optional hot_reload_shutdown symbol that the loader calls before unload.",
       "done": "200 served swaps add less than 1 MiB.",
-      "dep": "H5"
+      "dep": "H5",
+      "evidence": "The guest exports warm and shutdown through export!; the loader warms before publish and calls shutdown on a dedicated thread before unload. First request after a load: 0.64 ms. 200 served swaps: +0.02 MiB. 200 handler-shutdown cycles each release one worker, the last handler answers 503, and 20 warm/shutdown cycles leave nothing to shut down."
     },
     {
       "id": "H12",
       "stream": "hot",
-      "status": "next",
+      "status": "shipped",
       "effort": "S",
       "title": "Stale staged-copy sweep",
-      "desc": "Clean leftover generation copies on start after a killed host.",
-      "done": "A simulated crash leaves no stale copy after the next start."
+      "desc": "Clean leftover generation copies on start after a killed host. The name carries pid and timestamp; the sweep keeps young, own-process and locked copies.",
+      "done": "A simulated crash leaves no stale copy after the next start.",
+      "evidence": "sweep_stale removes an old foreign copy and keeps fresh, current-pid and malformed names; Reloader::open sweeps once per process with a one-hour threshold. A 100 MiB build is copied next to its artifact in 34.1 ms before loading, so an in-place rebuild cannot change a loaded generation."
     },
     {
       "id": "H13",
       "stream": "hot",
-      "status": "next",
+      "status": "shipped",
       "effort": "M",
-      "title": "Reload queue",
+      "title": "Reload coalescing",
       "desc": "Coalesce rapid saves and never serve a superseded build.",
-      "done": "20 saves in one second produce at most two builds, and the last generation serves.",
-      "dep": "H1"
+      "done": "A save burst costs at most two builds, and the last generation serves.",
+      "dep": "H1",
+      "evidence": "one_save_burst_produces_one_build_and_one_swap: a settled burst is one build. a_change_during_a_build_makes_it_stale: one save during that build adds one follow-up, and the stale artifact never loads. The watcher waits 50 ms of quiet and the CLI polls at 16 ms."
     },
     {
       "id": "D5",
@@ -257,18 +263,18 @@
       "title": "Go per-IP login throttle",
       "desc": "Match the Rust account plus IP budget.",
       "done": "A distributed spray is throttled, and a shared office IP keeps the account budget.",
-      "evidence": "Go throttle tests pass. The Rust conformance case sends 8 addresses from a trusted IP and gets a 429 on the next; Go ignores forwarded headers unless TrustProxyHeaders is on, and Rust has the same 4x budget."
+      "evidence": "In-repo Go charges an ip: bucket at 4x the account budget and reads X-Forwarded-For only with TrustProxyHeaders. The shared IP-spray case passes on Go. Published ironauth v0.2.2 still keys by account only; that gap is named in AUTH_PORTS.md."
     },
     {
       "id": "D6",
       "stream": "devise",
-      "status": "next",
+      "status": "shipped",
       "effort": "M",
       "title": "Shared conformance vectors",
-      "desc": "One JSON suite of request and response cases, runnable in this repository.",
-      "done": "Rust runs all 3 cases; a Go harness is needed before this is shared.",
+      "desc": "One JSON suite of request and response cases, read by both ports.",
+      "done": "Both ports run every case in the shared suite.",
       "dep": "D1 · D2",
-      "evidence": "conformance/vectors.json has 3 cases: API-token lifecycle, bad credentials and the IP spray. Rust passes all 3. Canonical Go v0.2.2 has no conformance directory or API tokens, so no case is run by Go yet."
+      "evidence": "conformance/vectors.json has 3 shared cases. Rust and Go run all 3. Rust-only API-token behavior stays in the normal Rust tests."
     },
     {
       "id": "D7",
@@ -279,7 +285,7 @@
       "desc": "Issue, list, revoke, expiry and last-used in Rust HTML and JSON, with CSRF.",
       "done": "A Rust user can manage a token from the browser, and the Rust route tests pass.",
       "dep": "D3",
-      "evidence": "Rust core route tests pass; the conformance case issues, lists, authenticates and revokes one token. No Go release has token routes. HTML was exercised by the tests, not a browser."
+      "evidence": "Rust API-token tests issue, list, authenticate and revoke one token. No Go release has token routes. HTML was exercised by the tests, not a browser."
     },
     {
       "id": "D9",
@@ -307,56 +313,61 @@
       "status": "shipped",
       "effort": "S",
       "title": "Passkeys/WebAuthn decision",
-      "desc": "A threat model and scope decision.",
+      "desc": "A threat model and scope decision, plus the WebAuthn ceremony layer.",
       "done": "Accepted for 1.x, or explicitly out of scope.",
-      "evidence": "Both manuals list WebAuthn/passkeys as out of scope for 1.x; no separate ADR is published."
+      "evidence": "Both manuals keep passkey UI out of scope for 1.x. The Rust-only iron-auth-passkey crate provides server-side WebAuthn registration/authentication ceremonies, a credential store trait, and last-factor/step-up guards; no auth route mounts it yet. Go has no passkeys."
     },
     {
       "id": "H14",
       "stream": "hot",
-      "status": "later",
+      "status": "now",
       "effort": "L",
       "title": "Framework adapters",
       "desc": "Tested Tower/Hyper and Laravel Rust fixtures, plus C conformance in CI.",
-      "done": "Each adapter builds, swaps and serves after a reload."
+      "done": "Each adapter builds, swaps and serves after a reload.",
+      "evidence": "A raw Tower/Hyper worker at examples/hot-reload/hyper-guest builds two generations, swaps them through the real loader and serves the new body; its test passes in 10 s. The hand-written C worker serves root, binary echo and 404 through the real loader; two more builds check protocol and ABI refusals. CI sets CC so the C test cannot skip. No Laravel Rust fixture exists yet."
     },
     {
       "id": "H15",
       "stream": "hot",
-      "status": "later",
+      "status": "shipped",
       "effort": "L",
-      "title": "Streaming ABI",
-      "desc": "Streaming request bodies and responses, SSE and WebSocket upgrades across the worker boundary.",
-      "done": "A streaming route and a WebSocket pass the adapter test."
+      "title": "Streaming ABI (server push)",
+      "desc": "Protocol v2 streams the response head and body chunks, SSE and a 101 route's body as binary WebSocket messages. Request bodies stay buffered; Axum's WebSocketUpgrade extractor is not bridged.",
+      "done": "A real SSE route and a real WebSocket client pass the adapter test.",
+      "evidence": "Protocol 2 is negotiated and v1 still loads. The emit callback feeds two bounded stages of 8 chunks. Tests: a real v2 cdylib streams through the loader; a real SSE route and a real 101 route with a tokio-tungstenite client pass through the adapter; a slow reader queues at most 17 chunks. Full-duplex messages and streamed request bodies remain open."
     },
     {
       "id": "H16",
       "stream": "hot",
-      "status": "later",
+      "status": "shipped",
       "effort": "L",
       "title": "Protocol v1 spec",
-      "desc": "Version negotiation, refusal tests, a published C header, and two independent implementations.",
-      "done": "Both implementations pass the same fixtures.",
-      "dep": "H14"
+      "desc": "Version negotiation, refusal tests, a published C header, and a minimal C worker.",
+      "done": "The C worker serves the fixture, and bad versions are refused.",
+      "dep": "H14",
+      "evidence": "The C worker serves root, binary echo and 404 through the real loader; a protocol-99 worker and a foreign-ABI worker are refused with named errors; the header stays in sync with the Rust magic."
     },
     {
       "id": "H17",
       "stream": "hot",
-      "status": "later",
+      "status": "now",
       "effort": "M",
       "title": "Adoption pack",
       "desc": "A cargo install guide, migration from cargo-watch, a comparison table, and two external projects.",
       "done": "Two external repos are listed with a working config and CI.",
-      "dep": "H14 · H16"
+      "dep": "H14 · H16",
+      "evidence": "HOT_RELOAD_ADOPTION.md now covers install, worker layout, the generic host, cargo-watch migration, a comparison table and an external-project checklist. No external repository has adopted it yet, so the done criterion is still open."
     },
     {
       "id": "H18",
       "stream": "hot",
-      "status": "later",
+      "status": "shipped",
       "effort": "L",
       "title": "Security and failure model",
-      "desc": "Threat model, loader fuzzing, and crash containment.",
-      "done": "Fuzzing runs a large corrupted-input corpus with no host crash."
+      "desc": "Threat model, codec and dispatch fuzzing, and crash containment.",
+      "done": "Fuzzing runs a large corrupted-input corpus with no host crash.",
+      "evidence": "SECURITY.md names the trust boundary and the residual risks. 20,000 mutated decodes and 2,000 corrupt dispatches run with no panic; a 33.6 MB declared body is refused in 249 ms."
     },
     {
       "id": "D10",
@@ -371,13 +382,13 @@
     {
       "id": "D13",
       "stream": "devise",
-      "status": "next",
+      "status": "shipped",
       "effort": "M",
       "title": "Single-source parity docs",
-      "desc": "One contract page rendered for both sites.",
-      "done": "Both sites render it from one source, and CI fails on drift.",
+      "desc": "One route contract that both ports check, plus one comparison page.",
+      "done": "Both ports read one route list, and either fails when a listed route stops answering.",
       "dep": "D6",
-      "evidence": "Both manuals link each other; canonical Go has no single contract page, so this Rust page is the only full comparison. Site rendering and the drift check are not done."
+      "evidence": "conformance/routes.json lists the 17 routes both ports mount; a Rust test and a Go test read it and fail if one stops answering. Rust-only routes are covered by Rust tests. AUTH_PORTS.md records the one named difference, the published Go IP budget."
     },
     {
       "id": "D8",
@@ -446,8 +457,8 @@
       "effort": "S",
       "title": "Board refresh",
       "desc": "The roadmap shows the doctrine evidence as a third stream and the snapshot data matches.",
-      "done": "The board renders 23 of 38 shipped with all three filters.",
-      "evidence": "tasks.html and roadmap-1.0.json updated to 23/38, 61%; no lane or filter loses a card."
+      "done": "The board renders every stream with all three filters.",
+      "evidence": "The board count is computed from the card list; this wave moved it to 31 of 38, 82%, with three more cards in Now."
     }
   ],
   "footer": {

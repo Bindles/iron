@@ -114,7 +114,7 @@ impl Default for AuthConfig {
             remember_for: Duration::from_secs(30 * 24 * 60 * 60),
             timeout: Duration::from_secs(30 * 60),
             maximum_attempts: 5,
-            minimum_password_length: 12,
+            minimum_password_length: 15,
             maximum_password_length: 128,
             secure_cookies: false,
             protect_from_forgery: true,

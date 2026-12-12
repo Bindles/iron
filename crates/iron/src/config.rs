@@ -176,6 +176,22 @@ pub struct Config {
     /// outlives it is answered with `408 Request Timeout`. Thirty seconds by
     /// default. A zero duration disables the deadline and the timer it needs.
     pub request_timeout: Duration,
+    /// How long a client may take to send its request headers. A connection
+    /// that sends bytes too slowly is closed. Ten seconds by default; zero
+    /// disables the timeout.
+    pub header_read_timeout: Duration,
+    /// The largest HTTP/1 read buffer, in bytes. This bounds one header block
+    /// and the parser's buffered work. 32 KiB by default; values below 8 KiB
+    /// are raised to 8 KiB by the server.
+    pub max_header_bytes: usize,
+    /// The maximum number of connections served at once. A new connection over
+    /// this cap is accepted and closed immediately, so the listener keeps
+    /// serving existing clients. 1024 by default; zero means unlimited.
+    pub max_connections: usize,
+    /// The maximum lifetime of one connection. The server subtracts a small
+    /// random jitter so clients do not reconnect in one synchronized wave.
+    /// Five minutes by default; zero disables the age limit.
+    pub max_connection_age: Duration,
 }
 
 impl Config {
@@ -223,6 +239,10 @@ impl Config {
             secure_session_cookie: environment.is_production(),
             max_body_bytes: MAX_BODY_BYTES,
             request_timeout: Duration::from_secs(30),
+            header_read_timeout: Duration::from_secs(10),
+            max_header_bytes: 32 * 1024,
+            max_connections: 1024,
+            max_connection_age: Duration::from_secs(5 * 60),
         };
         config
     }
@@ -291,6 +311,74 @@ impl Config {
     /// ```
     pub fn with_request_timeout(mut self, timeout: Duration) -> Config {
         self.request_timeout = timeout;
+        self
+    }
+
+    /// Set how long a client may take to send request headers.
+    ///
+    /// A zero duration disables the timeout. The default is ten seconds.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// # use std::time::Duration;
+    /// let config = Config::new("blog")
+    ///     .with_header_read_timeout(Duration::from_secs(3));
+    /// assert_eq!(config.header_read_timeout, Duration::from_secs(3));
+    /// ```
+    pub fn with_header_read_timeout(mut self, timeout: Duration) -> Config {
+        self.header_read_timeout = timeout;
+        self
+    }
+
+    /// Set the largest HTTP/1 header read buffer.
+    ///
+    /// Values below 8 KiB are raised by the server. The default is 32 KiB.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_max_header_bytes(16 * 1024);
+    /// assert_eq!(config.max_header_bytes, 16 * 1024);
+    /// ```
+    pub fn with_max_header_bytes(mut self, bytes: usize) -> Config {
+        self.max_header_bytes = bytes;
+        self
+    }
+
+    /// Set the maximum number of connections served at once.
+    ///
+    /// Zero means unlimited. The default is 1024.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// let config = Config::new("blog").with_max_connections(64);
+    /// assert_eq!(config.max_connections, 64);
+    /// ```
+    pub fn with_max_connections(mut self, connections: usize) -> Config {
+        self.max_connections = connections;
+        self
+    }
+
+    /// Set the maximum lifetime of one connection.
+    ///
+    /// A zero duration disables the age limit. The default is five minutes.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// # use std::time::Duration;
+    /// let config = Config::new("blog")
+    ///     .with_max_connection_age(Duration::from_secs(60));
+    /// assert_eq!(config.max_connection_age, Duration::from_secs(60));
+    /// ```
+    pub fn with_max_connection_age(mut self, age: Duration) -> Config {
+        self.max_connection_age = age;
         self
     }
 

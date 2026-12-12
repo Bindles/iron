@@ -269,6 +269,64 @@ impl AuthStore for MemoryStore {
             .collect())
     }
 
+    async fn set_api_token_expiry(
+        &self,
+        user_id: i64,
+        id: i64,
+        expires_at: String,
+    ) -> StoreResult<bool> {
+        let mut inner = self.lock()?;
+        let Some(token) = inner.api_tokens.get_mut(&id) else {
+            return Ok(false);
+        };
+        if token.user_id != user_id {
+            return Ok(false);
+        }
+        token.expires_at = expires_at;
+        token.updated_at = time::now();
+        Ok(true)
+    }
+
+    async fn rotate_api_token(
+        &self,
+        user_id: i64,
+        old_id: i64,
+        replacement: ApiToken,
+        old_expires_at: String,
+    ) -> StoreResult<ApiToken> {
+        let mut inner = self.lock()?;
+        let Some(old) = inner.api_tokens.get(&old_id) else {
+            return Err(StoreError::Conflict("API token not found"));
+        };
+        if old.user_id != user_id {
+            return Err(StoreError::Conflict("API token not found"));
+        }
+        if replacement.digest.is_empty() {
+            return Err(StoreError::Conflict("API token digest is empty"));
+        }
+        if inner
+            .api_tokens
+            .values()
+            .any(|existing| existing.digest == replacement.digest)
+        {
+            return Err(StoreError::Conflict("API token digest already exists"));
+        }
+
+        let id = next_id(&mut inner.next_api_token_id);
+        let mut replacement = replacement;
+        replacement.id = Some(id);
+        if replacement.created_at.is_empty() {
+            replacement.created_at = time::now();
+        }
+        replacement.updated_at = time::now();
+        inner.api_tokens.insert(id, replacement.clone());
+        if let Some(old) = inner.api_tokens.get_mut(&old_id) {
+            old.expires_at = old_expires_at;
+            old.updated_at = time::now();
+        }
+        Ok(replacement)
+    }
+
     async fn find_totp(&self, user_id: i64) -> StoreResult<Option<Totp>> {
         let inner = self.lock()?;
         Ok(inner.totp.get(&user_id).cloned())
@@ -334,6 +392,51 @@ impl AuthStore for MemoryStore {
         remove_tokens(&mut inner, id, TokenPurpose::Remember);
         inner.api_tokens.retain(|_, token| token.user_id != id);
         Ok(())
+    }
+
+    async fn reset_password(&self, id: i64, encrypted_password: String) -> StoreResult<i64> {
+        let mut inner = self.lock()?;
+        let user = inner
+            .users
+            .get(&id)
+            .cloned()
+            .ok_or(StoreError::Conflict("user not found"))?;
+        let version = user.session_version.saturating_add(1);
+        let user = touch_user(apply_patch(
+            user,
+            UserPatch {
+                encrypted_password: Some(encrypted_password),
+                session_version: Some(version),
+                failed_attempts: Some(0),
+                locked_at: Some(String::new()),
+                ..UserPatch::default()
+            },
+        ));
+        validate_identity(&inner, &user, Some(id))?;
+        inner.users.insert(id, user);
+        remove_credentials(&mut inner, id);
+        Ok(version)
+    }
+
+    async fn revoke_sessions(&self, id: i64) -> StoreResult<i64> {
+        let mut inner = self.lock()?;
+        let user = inner
+            .users
+            .get(&id)
+            .cloned()
+            .ok_or(StoreError::Conflict("user not found"))?;
+        let version = user.session_version.saturating_add(1);
+        let user = touch_user(apply_patch(
+            user,
+            UserPatch {
+                session_version: Some(version),
+                ..UserPatch::default()
+            },
+        ));
+        validate_identity(&inner, &user, Some(id))?;
+        inner.users.insert(id, user);
+        remove_credentials(&mut inner, id);
+        Ok(version)
     }
 
     async fn lock_account(&self, id: i64, patch: UserPatch) -> StoreResult<()> {
@@ -431,6 +534,19 @@ fn remove_tokens(inner: &mut Inner, user_id: i64, purpose: TokenPurpose) {
         .retain(|_, token| !(token.user_id == user_id && token.purpose == purpose));
 }
 
+fn remove_credentials(inner: &mut Inner, user_id: i64) {
+    remove_tokens(inner, user_id, TokenPurpose::Remember);
+    for purpose in [
+        TokenPurpose::ResetPassword,
+        TokenPurpose::Confirmation,
+        TokenPurpose::Unlock,
+        TokenPurpose::MagicLink,
+    ] {
+        remove_tokens(inner, user_id, purpose);
+    }
+    inner.api_tokens.retain(|_, token| token.user_id != user_id);
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -453,6 +569,49 @@ mod tests {
             expires_at: "2030-01-01T00:00:00Z".to_string(),
             ..AuthToken::default()
         }
+    }
+
+    #[tokio::test]
+    async fn reset_password_uses_the_current_session_version() {
+        let store = MemoryStore::new();
+        let saved = store.insert_user(user("a@example.com")).await.unwrap();
+        let id = saved.id.unwrap();
+        store
+            .update_user(
+                id,
+                UserPatch {
+                    session_version: Some(7),
+                    ..UserPatch::default()
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .replace_tokens(
+                id,
+                TokenPurpose::MagicLink,
+                &[token(id, TokenPurpose::MagicLink, "old-magic")],
+            )
+            .await
+            .unwrap();
+
+        let version = store
+            .reset_password(id, "new-hash".to_string())
+            .await
+            .unwrap();
+
+        assert_eq!(version, 8);
+        let saved = store.find_user_by_id(id).await.unwrap().unwrap();
+        assert_eq!(saved.session_version, 8);
+        assert_eq!(saved.encrypted_password, "new-hash");
+        assert!(
+            store
+                .find_token("old-magic", TokenPurpose::MagicLink)
+                .await
+                .unwrap()
+                .is_none(),
+            "a reset must invalidate older one-time links"
+        );
     }
 
     #[tokio::test]

@@ -1,0 +1,136 @@
+# Performance budget
+
+The budget is a regression guard, not a capacity claim. It runs on the CI host
+and on a developer machine, and it compares one build with the next on the same
+host. The numbers are machine-dependent.
+
+## What is measured
+
+| Check | Source | Budget | Why |
+|---|---|---:|---|
+| Routed `GET /`, prebuilt router | `cargo bench -p iron --bench request` | 5,000 ns/op | The final recorded run is 3.19 µs, down from 3.34 µs. The target in `RESEARCH_2027.md` is 2.5 µs. |
+| Iron overhead over bare axum | same bench | 3,500 ns/op | The final recorded run is 2.04 µs, down from 2.23 µs. The target is 1.5 µs. |
+| Routed allocations | `cargo bench -p iron --bench alloc` | 24 allocs/op | The final recorded run is 20.00, down from 26.02. The target is 20. |
+| Routed allocation bytes | same bench | 7,200 bytes/op | The final recorded run is 6,559, down from 6,890. The target is 5,500. |
+| `current_user` p50 | `cargo bench -p iron-auth-core --bench auth` | 10 µs | Published baseline is 1.7–2.3 µs. |
+| API-token auth p50 | same bench | 20 µs | Published baseline is 2.1–3.4 µs. |
+| Load p50, logging off | `cargo bench -p iron --bench load` | 500 µs | The final fixed-rate run is 99.0 µs on the Windows reference host. The 2027 target is 80 µs. |
+| Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
+| Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
+| Load errors | same bench | 0 | A connection or response error fails the load run. |
+
+The allocation bench counts allocator calls and requested bytes for one
+operation. It is more stable than time and catches an allocation regression even
+when the clock moves a little. The load budget runs the production hyper-util
+accept loop at a fixed rate with the system allocator.
+
+The current published numbers and the Phase 0 A/B are in
+[`benchmarks/README.md`](benchmarks/README.md). The allocator decision is to
+keep the system allocator. A fresh run measured system at 99.0 µs p50 and
+194.9 µs p99 with 7.9 MiB, against mimalloc at 97.6 µs p50 and 191.4 µs p99
+with 9.1 MiB. The small latency gain is within run variation; the 15% RSS cost
+is not. jemalloc did not link on Windows. The production accept loop stays; its
+cost was within run variation and it supplies the connection limits.
+
+## Run it
+
+```bash
+node scripts/perf-budget.mjs
+```
+
+A full run compiles the release benchmarks, runs the auth bench and runs the
+fixed-rate load test. It takes a few minutes. A smoke run proves the parser and
+the benches execute; it does not enforce the budget:
+
+```bash
+node scripts/perf-budget.mjs --smoke
+```
+
+The smoke run is informational because its sample is too small. Pass
+`--enforce-smoke` only when testing the gate itself.
+
+The script can also read saved bench output. Add `--skip-auth` and
+`--skip-load` when the saved files only cover the request and allocation
+benches:
+
+```bash
+cargo bench -p iron --bench request > request.txt
+cargo bench -p iron --bench alloc > alloc.txt
+node scripts/perf-budget.mjs --request-file request.txt --alloc-file alloc.txt \
+  --skip-auth --skip-load
+```
+
+`--json PATH` writes the measured values, budgets and pass/fail result as JSON.
+CI uploads that file with the bench artifacts.
+
+CI uses the absolute ceilings above. For the research brief's >5% regression
+rule, run on the same host as a recorded result:
+
+```bash
+node scripts/perf-budget.mjs \
+  --baseline benchmarks/baseline/2026-12-12-windows.json
+```
+
+`--max-regression N` changes the tolerance. The script warns when the baseline
+host does not match. The reference file was recorded on Windows; do not use it
+as a Linux CI baseline.
+
+## Fixed-rate load
+
+The load benchmark also supports a fixed aggregate rate, an accept-loop choice
+and JSON output:
+
+```bash
+cargo bench -p iron --bench load -- --accept iron --smoke --rate 200 --json load.json
+```
+
+`--accept axum` selects the `axum::serve` baseline. `--accept iron` selects the
+production `iron::server` hyper-util loop, which the budget uses. `--rate N`
+schedules the whole load at N requests per second. Workers share a start instant
+and a request index; each request sleeps until it is due. This is an open-loop
+test: a slow server produces errors and missed deadlines instead of slowing the
+offered rate. Without `--rate`, the benchmark runs each connection as fast as it
+can, as before.
+
+The JSON contains requests, errors, throughput, p50, p99, mean, max, CPU time,
+working set and peak for the three logging phases. The reproducible A/B harness
+is:
+
+```bash
+node scripts/bench-harness.mjs --allow-unavailable
+```
+
+It builds the system, jemalloc and mimalloc variants and compares them on the
+same fixed-rate workload. On Windows, `--allow-unavailable` records that
+jemalloc cannot link instead of stopping the other runs.
+
+## Override
+
+A reviewed regression can be accepted for one CI run with a reason:
+
+```bash
+node scripts/perf-budget.mjs --override "temporary allocator experiment"
+```
+
+`PERF_BUDGET_OVERRIDE` does the same in CI. The reason is written to the console
+and to the JSON. Do not make the override permanent; change the budget in a
+reviewed commit if the new cost is deliberate.
+
+## Not covered yet
+
+This pass covers the request, allocation, auth and fixed-rate load paths. It
+does not yet put a ceiling on binary size, cold start, a DB-backed fixture app,
+or hot-reload swap time. The `hot-paths` CI job still records swap timings, but
+no gate reads them.
+
+## Limits
+
+- The CI job runs on Linux. The local reference values above are from Windows;
+  use the Linux job for the shared budget.
+- The request and allocation benches run in one process. They measure the
+  framework path, not a database or a network round trip.
+- The load benchmark's client and server share one host, so its throughput is a
+  lower bound. Its RSS and CPU numbers belong to the separate server process.
+- The allocator feature names are `bench-jemalloc` and `bench-mimalloc`. They
+  are benchmark-only and mutually exclusive; normal builds use the system
+  allocator.

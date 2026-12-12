@@ -20,6 +20,18 @@ matches what the tree actually builds with.
 
 ## Routes and controllers
 
+### `Action` fields are shared strings — breaking
+
+`Action.controller` and `Action.action` changed from `String` to `Arc<str>`,
+and `Action::new` accepts `impl Into<Arc<str>>`. This removes two allocations
+from every routed request. `Action::new("posts", "show")` and
+`Action::new(String::from("posts"), ...)` still compile.
+
+**Action:** replace `action.controller == "posts"` with
+`action.controller.as_ref() == "posts"`; call `.to_string()` where an owned
+`String` is required. Code that only formats or passes the fields as `&str`
+needs no change.
+
 ### `Application` route shortcuts — additive
 
 `app.root::<C>(action)`, `app.resources::<C>(name)`, `app.resources_only`,
@@ -379,11 +391,7 @@ every adapter. A `match` over `SchemaOp` must add the arm or a wildcard.
 `QueryBuilder::update_all` keeps its signature and result, but now uses one
 `UPDATE` statement on SQL when the query has no limit or offset. With a limit
 or offset it still updates the selected rows one by one, so paging keeps its
-meaning. The count is the matched rows on every adapter, including a no-op
-update; MySQL connects with `CLIENT_FOUND_ROWS` to keep that promise. An
-adapter that does not override `update_where` keeps the row loop. `update_all`
-now refuses a change to `id`, which the SQL adapters skipped and the row loop
-wrote.
+meaning. An adapter that does not override `update_where` keeps the row loop.
 
 ## Storage
 

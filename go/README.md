@@ -18,9 +18,10 @@ links. Optional Google one-click auth is off by default. The package depends on
 import a web framework, an ORM or a template engine.
 
 - **Version:** v0.1.0
-- **Go:** 1.23 or newer
-- **Tests:** 38, all passing (`go test ./...`); `go test -race ./...` passes. The
-  live PostgreSQL tests are opt-in; see [`auth/postgres`](auth/postgres/README.md).
+- **Go:** 1.25 or newer
+- **Tests:** 53 top-level tests, all passing (`go test ./...`); `go vet ./...`
+  and `go test -race ./...` pass under Go 1.25.7. The live PostgreSQL tests are
+  opt-in; see [`auth/postgres`](auth/postgres/README.md).
 - **License:** MIT
 
 ## Install it
@@ -144,6 +145,8 @@ The handler:
 - loads the session and the current user on every request;
 - resumes a remembered browser from its hashed remember token;
 - verifies CSRF on every state-changing route;
+- can also apply Go 1.25's fetch-metadata check with
+  `Config.CrossOriginProtection`; it is off by default;
 - commits the session and remember cookie after the action;
 - sets `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
   `X-Frame-Options: DENY` and a restrictive CSP.
@@ -242,7 +245,7 @@ empty fields.
 | `RememberFor` | 30 days | Remember-cookie lifetime |
 | `Timeout` | 30 minutes | Absolute server-side session lifetime |
 | `MaxAttempts` | 5 | Bad passwords before lockout |
-| `MinPasswordLength` | 12 | Minimum, in Unicode code points |
+| `MinPasswordLength` | 15 | Minimum, in Unicode code points; NIST single-factor floor |
 | `MaxPasswordLength` | 128 | Maximum, in Unicode code points |
 | `SecureCookies` | `false` | `Secure` on the session and remember cookies |
 | `ProtectFromForgery` | `true` | Verify the session authenticity token |
@@ -322,12 +325,21 @@ service to surface them.
 
 ## Sessions and CSRF
 
-- Sessions are opaque, server-side and keyed by a random 128-bit id.
+- Sessions are opaque, server-side and use a random 256-bit id (64 hex
+  characters).
+- The backend stores only the SHA-256 digest of that id, never the cookie
+  value. A leaked session table cannot be replayed as a cookie. This is a
+  deliberate break from older releases: sessions created before this change
+  are invalid, so users sign in once after the upgrade.
 - The id and CSRF token rotate on sign-in, reset and explicit regeneration.
   The old store entry is retired on commit, so a fixed pre-login cookie never
   becomes authenticated.
 - A password reset increments `session_version`; every older session then
-  fails `CurrentUser`.
+  fails `CurrentUser`. The reset route also destroys the current session and
+  revokes every remember token.
+- `POST /auth/login` is registered explicitly. A trailing-slash request is not
+  redirected into the login handler, so a form POST cannot become a GET or a
+  cross-path redirect.
 - The default backend is in memory. Every process has its own sessions; use
   `NewSessionStoreWithBackend` with a shared backend for more than one process.
   The reference PostgreSQL implementation is in
@@ -388,7 +400,7 @@ human through the console and verify the callback.
 
 ## Security model
 
-- Argon2id (19 MiB, 2 iterations), random salt, 12-character minimum.
+- Argon2id (19 MiB, 2 iterations), random salt, 15-character minimum.
 - Opaque server-side sessions; id and CSRF token rotate on sign-in and reset.
   Regeneration retires the old store entry.
 - CSRF on every state-changing route, in the form body or `X-CSRF-Token`.

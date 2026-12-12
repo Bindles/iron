@@ -179,6 +179,15 @@ newer: the PostgreSQL driver needs 1.85 and <code>uuid</code> needs 1.89. The cl
 matches what the tree actually builds with.</p>
 <p><strong>Action:</strong> build with Rust 1.89 or newer.</p>
 <h2 id="routes-and-controllers">Routes and controllers</h2>
+<h3 id="action-fields-are-shared-strings--breaking"><code>Action</code> fields are shared strings — breaking</h3>
+<p><code>Action.controller</code> and <code>Action.action</code> changed from <code>String</code> to <code>Arc&lt;str&gt;</code>,
+and <code>Action::new</code> accepts <code>impl Into&lt;Arc&lt;str&gt;&gt;</code>. This removes two allocations
+from every routed request. <code>Action::new(&quot;posts&quot;, &quot;show&quot;)</code> and
+<code>Action::new(String::from(&quot;posts&quot;), ...)</code> still compile.</p>
+<p><strong>Action:</strong> replace <code>action.controller == &quot;posts&quot;</code> with
+<code>action.controller.as_ref() == &quot;posts&quot;</code>; call <code>.to_string()</code> where an owned
+<code>String</code> is required. Code that only formats or passes the fields as <code>&amp;str</code>
+needs no change.</p>
 <h3 id="application-route-shortcuts--additive"><code>Application</code> route shortcuts — additive</h3>
 <p><code>app.root::&lt;C&gt;(action)</code>, <code>app.resources::&lt;C&gt;(name)</code>, <code>app.resources_only</code>,
 <code>app.resources_except</code>, <code>app.nested::&lt;C&gt;(parent, name)</code>, <code>app.member::&lt;C&gt;(...)</code>,
@@ -427,11 +436,7 @@ every adapter. A <code>match</code> over <code>SchemaOp</code> must add the arm 
 <p><code>QueryBuilder::update_all</code> keeps its signature and result, but now uses one
 <code>UPDATE</code> statement on SQL when the query has no limit or offset. With a limit
 or offset it still updates the selected rows one by one, so paging keeps its
-meaning. The count is the matched rows on every adapter, including a no-op
-update; MySQL connects with <code>CLIENT_FOUND_ROWS</code> to keep that promise. An
-adapter that does not override <code>update_where</code> keeps the row loop. <code>update_all</code>
-now refuses a change to <code>id</code>, which the SQL adapters skipped and the row loop
-wrote.</p>
+meaning. An adapter that does not override <code>update_where</code> keeps the row loop.</p>
 <h2 id="storage-1">Storage</h2>
 <h3 id="signedurl-directupload-signer--additive"><code>SignedUrl</code>, <code>DirectUpload</code>, <code>Signer</code> — additive</h3>
 <p><code>SignedUrl</code> signs <code>key\nexpires\nmethod</code>; <code>DirectUpload</code> adds <code>PUT</code>, content

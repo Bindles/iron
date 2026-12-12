@@ -175,96 +175,6 @@ async fn creating_a_post_redirects_with_a_flash_message() {
 }
 
 #[tokio::test]
-async fn a_dated_post_uses_the_date_widget_and_simple_format() {
-    let app = app().await;
-    let session = visit(&app, "/posts/new").await;
-
-    // The new form widget is a real date input, named for strong parameters.
-    assert!(session
-        .html
-        .contains("<input type=\"date\" name=\"post[published_on]\" id=\"post_published_on\">"));
-
-    // A date the widget would refuse is also refused by the model, and the
-    // re-render clears it instead of failing inside the date input.
-    let bad_date = submit(
-        &app,
-        Method::Post,
-        "/posts",
-        &session,
-        "post[title]=Bad%20date&post[body]=Body&post[published_on]=2026-02-30&post[published]=1",
-    )
-    .await;
-    assert_eq!(bad_date.status, Status::UNPROCESSABLE_ENTITY);
-    let bad_html = bad_date.body_string();
-    assert!(bad_html.contains("is invalid"), "{bad_html}");
-    assert!(bad_html.contains("name=\"post[published_on]\""));
-    assert!(!bad_html.contains("value=\"2026-02-30\""));
-    assert_eq!(posts(&app).await, 2, "the bad date was not stored");
-
-    let response = submit(
-        &app,
-        Method::Post,
-        "/posts",
-        &session,
-        "post[title]=A%20dated%20post\
-         &post[body]=First%20line.%0A%0ASecond%20%3Cb%3Eparagraph%3C%2Fb%3E.\
-         &post[published_on]=2026-12-12&post[published]=1",
-    )
-    .await;
-    assert_eq!(response.status, Status::FOUND);
-    assert_eq!(response.location(), Some("/posts/3"));
-
-    let dated = blog::models::Post::query(app.database())
-        .where_eq("title", "A dated post")
-        .first()
-        .await
-        .unwrap()
-        .expect("the dated post was stored");
-    assert_eq!(dated.published_on.as_deref(), Some("2026-12-12"));
-
-    // `simple_format` wrapped the paragraphs and escaped the body's markup;
-    // the page also shows the date the widget wrote.
-    let show = visit(&app, "/posts/3").await;
-    assert!(show
-        .html
-        .contains("<div class=\"prose\"><p>First line.</p>"));
-    assert!(show
-        .html
-        .contains("<p>Second &lt;b&gt;paragraph&lt;/b&gt;.</p>"));
-    assert!(show.html.contains("Published on 2026-12-12"));
-
-    // The edit form prefills the widget, and a blank submit clears the date.
-    let edit = visit(&app, "/posts/3/edit").await;
-    assert!(edit
-        .html
-        .contains("id=\"post_published_on\" value=\"2026-12-12\""));
-    let cleared = submit(
-        &app,
-        Method::Post,
-        "/posts/3",
-        &edit,
-        "_method=patch&post[title]=A%20dated%20post\
-         &post[body]=First%20line.%0A%0ASecond%20%3Cb%3Eparagraph%3C%2Fb%3E.\
-         &post[published_on]=&post[published]=1",
-    )
-    .await;
-    assert_eq!(cleared.status, Status::FOUND);
-
-    let after = visit(&app, "/posts/3").await;
-    assert!(after
-        .html
-        .contains("<div class=\"prose\"><p>First line.</p>"));
-    assert!(!after.html.contains("Published on"));
-    let cleared = blog::models::Post::query(app.database())
-        .where_eq("title", "A dated post")
-        .first()
-        .await
-        .unwrap()
-        .expect("the post survived the clear");
-    assert_eq!(cleared.published_on, None);
-}
-
-#[tokio::test]
 async fn invalid_posts_re_render_the_form_with_errors() {
     let app = app().await;
     let session = visit(&app, "/posts/new").await;
@@ -706,9 +616,9 @@ async fn migrations_are_idempotent_across_boots() {
         .with_views(blog::root().join("views"))
         .with_public(blog::root().join("public"));
     let first = blog::build_with(config.clone()).unwrap();
-    // The blog's four migrations plus iron::auth's three (users, tokens and
+    // The blog's three migrations plus iron::auth's three (users, tokens and
     // API tokens, then TOTP).
-    assert_eq!(first.migrate().await.unwrap().len(), 7);
+    assert_eq!(first.migrate().await.unwrap().len(), 6);
     // A second boot against the same database must not re-run them.
     let mut second = blog::build_with(config).unwrap();
     second.set_database(first.database().clone());

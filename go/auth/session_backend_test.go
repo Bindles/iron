@@ -67,14 +67,39 @@ func TestSessionStoreRotatesThroughTheBackend(t *testing.T) {
 	if err := store.Commit(sess, httptest.NewRecorder()); err != nil {
 		t.Fatal(err)
 	}
-	if len(backend.lastRetire) != 1 || backend.lastRetire[0] != old {
-		t.Fatalf("backend retire list = %v, want [%s]", backend.lastRetire, old)
+	if len(backend.lastRetire) != 1 || backend.lastRetire[0] != sessionKey(old) {
+		t.Fatalf("backend retire list = %v, want [%s]", backend.lastRetire, sessionKey(old))
 	}
 	if _, ok := store.Lookup(old, "probe"); ok {
 		t.Fatal("old session survived rotation")
 	}
 	if got, ok := store.Lookup(sess.ID, "probe"); !ok || got != "2" {
 		t.Fatalf("new session = %q, %v", got, ok)
+	}
+}
+
+func TestSessionStoreStoresOnlyAHashOfTheSessionID(t *testing.T) {
+	backend := NewMemorySessionBackend()
+	store := NewSessionStoreWithBackend("_test", time.Hour, backend)
+	sess := store.Load(httptest.NewRequest(http.MethodGet, "/", nil))
+	sess.Set("probe", "1")
+	if err := store.Commit(sess, httptest.NewRecorder()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sess.ID) != 64 {
+		t.Fatalf("session id length = %d, want 64 hex characters", len(sess.ID))
+	}
+	if _, ok := backend.entries[sess.ID]; ok {
+		t.Fatal("the raw session id reached the backend")
+	}
+	if _, ok := backend.entries[sessionKey(sess.ID)]; !ok {
+		t.Fatal("the backend does not hold the session digest")
+	}
+	if _, err := backend.Load(context.Background(), sess.ID, time.Now()); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("raw session id loaded from the backend: %v", err)
+	}
+	if got, ok := store.Lookup(sess.ID, "probe"); !ok || got != "1" {
+		t.Fatalf("cookie id did not resolve through its digest: %q, %v", got, ok)
 	}
 }
 
@@ -168,7 +193,7 @@ func TestSessionStoreLoadFailureReturns503(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		req := httptest.NewRequest(method, "/auth/login", strings.NewReader("email=ada@example.com&password=wrong"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.AddCookie(&http.Cookie{Name: "_test", Value: strings.Repeat("a", 32), Path: "/"})
+		req.AddCookie(&http.Cookie{Name: "_test", Value: strings.Repeat("a", 64), Path: "/"})
 		recorder := httptest.NewRecorder()
 		e.auth.Handler().ServeHTTP(recorder, req)
 		resp := recorder.Result()

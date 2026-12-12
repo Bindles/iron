@@ -1,0 +1,76 @@
+{
+  "runtime": "iron 0.1.0 / rustc release",
+  "sqlite": "3.46.0",
+  "platform": "windows x86_64",
+  "measured_at": "2026-12-12T04:21:31Z",
+  "scenarios": {
+    "bulk_insert": {
+      "ops": 10000,
+      "seconds": 0.0833571
+    },
+    "count": {
+      "ops": 5000,
+      "seconds": 0.7124689
+    },
+    "delete_all": {
+      "ops": 10000,
+      "seconds": 0.0166141
+    },
+    "destroy": {
+      "ops": 1000,
+      "seconds": 0.5024687
+    },
+    "exists": {
+      "ops": 5000,
+      "seconds": 0.1573625
+    },
+    "find_by_id": {
+      "ops": 20000,
+      "seconds": 0.6547345
+    },
+    "find_each": {
+      "ops": 30003,
+      "seconds": 0.0379264
+    },
+    "insert": {
+      "ops": 1000,
+      "seconds": 0.5360682
+    },
+    "pluck": {
+      "ops": 300,
+      "seconds": 0.0226293
+    },
+    "preload": {
+      "ops": 300,
+      "seconds": 0.0527195
+    },
+    "sum": {
+      "ops": 1000,
+      "seconds": 0.3554501
+    },
+    "transaction_insert": {
+      "ops": 3000,
+      "seconds": 0.1083045
+    },
+    "update": {
+      "ops": 1000,
+      "seconds": 0.5732428
+    },
+    "update_all": {
+      "ops": 300,
+      "seconds": 0.0142395
+    },
+    "upsert_all": {
+      "ops": 10000,
+      "seconds": 0.1301238
+    },
+    "where_in": {
+      "ops": 1000,
+      "seconds": 0.1270737
+    },
+    "where_limit": {
+      "ops": 2000,
+      "seconds": 0.1271186
+    }
+  }
+}

@@ -1,8 +1,11 @@
 //! Dirty tracking, direct updates and reload policies on both adapters.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map as JsonMap, Value as Json};
 
+use crate::orm::testing::CountingAdapter;
 use crate::orm::{Column, ColumnType, Database, Model, Reload, TableSchema, Tracked};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -281,6 +284,58 @@ async fn reload_keeps_local_changes_explicitly() {
         tracked.save(&db).await.unwrap();
         assert_eq!(Post::find(&db, id).await.unwrap().title, "local");
         assert_eq!(Post::find(&db, id).await.unwrap().views, 4);
+    }
+}
+
+#[tokio::test]
+async fn tracked_save_writes_its_changes_and_runs_callbacks() {
+    for db in shout_databases().await {
+        let mut shout = Shout {
+            id: None,
+            title: "quiet".to_string(),
+            updated_at: String::new(),
+        };
+        shout.save(&db).await.unwrap();
+        let id = shout.id.unwrap();
+
+        let mut tracked: Tracked<Shout> = Tracked::load(&db, id).await.unwrap();
+        tracked.model_mut().title = "loud".to_string();
+        tracked.save(&db).await.unwrap();
+
+        // The callback ran on the tracked save, and its change was written
+        // with the local one.
+        assert_eq!(Shout::find(&db, id).await.unwrap().title, "LOUD");
+        assert_eq!(
+            tracked.saved_changes().get("title").unwrap().new,
+            json!("LOUD")
+        );
+        assert!(!tracked.is_changed().unwrap());
+    }
+}
+
+#[tokio::test]
+async fn a_tracked_save_sends_only_changed_columns() {
+    let adapter = Arc::new(CountingAdapter::new());
+    let db = Database::from_adapter(adapter.clone());
+    db.adapter().ensure_table(&posts_schema()).await.unwrap();
+
+    let mut post = Post::new("one");
+    post.save(&db).await.unwrap();
+    let id = post.id.unwrap();
+
+    let mut tracked: Tracked<Post> = Tracked::load(&db, id).await.unwrap();
+    tracked.model_mut().title = "two".to_string();
+    tracked.save(&db).await.unwrap();
+
+    let sent = adapter.last_update().unwrap();
+    assert_eq!(sent["title"], json!("two"));
+    // `updated_at` is included only when the second changed; every other
+    // column is unchanged and must stay out of the write.
+    assert!(sent
+        .keys()
+        .all(|column| column == "title" || column == "updated_at"));
+    for unchanged in ["views", "published", "created_at"] {
+        assert!(!sent.contains_key(unchanged), "sent {unchanged}");
     }
 }
 

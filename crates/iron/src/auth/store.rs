@@ -249,6 +249,51 @@ impl AuthStore for IronStore {
         Ok(tokens)
     }
 
+    async fn set_api_token_expiry(
+        &self,
+        user_id: i64,
+        id: i64,
+        expires_at: String,
+    ) -> StoreResult<bool> {
+        let mut row = IronApiToken::query(&self.db)
+            .where_eq("user_id", user_id)
+            .where_eq("id", id)
+            .first()
+            .await
+            .map_err(backend)?;
+        let Some(row) = row.as_mut() else {
+            return Ok(false);
+        };
+        row.expires_at = expires_at;
+        row.save(&self.db).await.map_err(backend)?;
+        Ok(true)
+    }
+
+    async fn rotate_api_token(
+        &self,
+        user_id: i64,
+        old_id: i64,
+        replacement: CoreApiToken,
+        old_expires_at: String,
+    ) -> StoreResult<CoreApiToken> {
+        self.transaction(move |db| async move {
+            let mut old = IronApiToken::query(&db)
+                .where_eq("user_id", user_id)
+                .where_eq("id", old_id)
+                .first()
+                .await
+                .map_err(backend)?
+                .ok_or(StoreError::Conflict("API token not found"))?;
+            let mut row = iron_api_token(&replacement);
+            row.id = None;
+            row.save(&db).await.map_err(unique_token_error)?;
+            old.expires_at = old_expires_at;
+            old.save(&db).await.map_err(backend)?;
+            Ok(core_api_token(row))
+        })
+        .await
+    }
+
     async fn find_totp(&self, user_id: i64) -> StoreResult<Option<CoreTotp>> {
         let row = IronTotp::find_by(&self.db, "user_id", user_id)
             .await
@@ -328,6 +373,45 @@ impl AuthStore for IronStore {
         .await
     }
 
+    async fn reset_password(&self, id: i64, encrypted_password: String) -> StoreResult<i64> {
+        self.transaction(move |db| async move {
+            let mut user = load_user(&db, id).await?;
+            let version = user.session_version.saturating_add(1);
+            let patch = UserPatch {
+                encrypted_password: Some(encrypted_password),
+                session_version: Some(version),
+                failed_attempts: Some(0),
+                locked_at: Some(String::new()),
+                ..UserPatch::default()
+            };
+            let columns = apply_patch(&mut user, &patch, true)?;
+            user.update_columns(&db, &columns)
+                .await
+                .map_err(unique_user_error)?;
+            delete_credentials_in(&db, id).await?;
+            Ok(version)
+        })
+        .await
+    }
+
+    async fn revoke_sessions(&self, id: i64) -> StoreResult<i64> {
+        self.transaction(move |db| async move {
+            let mut user = load_user(&db, id).await?;
+            let version = user.session_version.saturating_add(1);
+            let patch = UserPatch {
+                session_version: Some(version),
+                ..UserPatch::default()
+            };
+            let columns = apply_patch(&mut user, &patch, false)?;
+            user.update_columns(&db, &columns)
+                .await
+                .map_err(unique_user_error)?;
+            delete_credentials_in(&db, id).await?;
+            Ok(version)
+        })
+        .await
+    }
+
     async fn lock_account(&self, id: i64, patch: UserPatch) -> StoreResult<()> {
         // Revoke first, then lock. A failure after the revoke leaves the
         // browser signed out but the account not locked; a failure after the
@@ -356,6 +440,24 @@ async fn delete_tokens_in(db: &Database, user_id: i64, purpose: TokenPurpose) ->
         .delete_all()
         .await
         .map_err(backend)
+}
+
+async fn delete_credentials_in(db: &Database, user_id: i64) -> StoreResult<()> {
+    delete_tokens_in(db, user_id, TokenPurpose::Remember).await?;
+    for purpose in [
+        TokenPurpose::ResetPassword,
+        TokenPurpose::Confirmation,
+        TokenPurpose::Unlock,
+        TokenPurpose::MagicLink,
+    ] {
+        delete_tokens_in(db, user_id, purpose).await?;
+    }
+    IronApiToken::query(db)
+        .where_eq("user_id", user_id)
+        .delete_all()
+        .await
+        .map_err(backend)?;
+    Ok(())
 }
 
 async fn insert_token(db: &Database, token: &CoreToken) -> StoreResult<()> {
@@ -520,6 +622,7 @@ fn core_api_token(row: IronApiToken) -> CoreApiToken {
         user_id: row.user_id,
         name: row.name,
         digest: row.digest,
+        scopes: split_scopes(row.scopes.as_deref().unwrap_or("")),
         expires_at: row.expires_at,
         last_used_at: row.last_used_at,
         created_at: row.created_at,
@@ -533,6 +636,7 @@ fn iron_api_token(token: &CoreApiToken) -> IronApiToken {
         user_id: token.user_id,
         name: token.name.clone(),
         digest: token.digest.clone(),
+        scopes: (!token.scopes.is_empty()).then(|| token.scopes.join(",")),
         expires_at: token.expires_at.clone(),
         last_used_at: token.last_used_at.clone(),
         created_at: token.created_at.clone(),
@@ -549,6 +653,15 @@ fn core_totp(row: IronTotp) -> CoreTotp {
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
+}
+
+fn split_scopes(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|scope| !scope.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 fn backend(error: Error) -> StoreError {

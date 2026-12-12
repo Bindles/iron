@@ -1,22 +1,47 @@
 //! The host-side Axum service.
 //!
-//! It forwards the method, URI, headers and complete body. Request extensions
-//! (`ConnectInfo`, axum `Extension` state and host-only middleware values) are
-//! deliberately not in the wire envelope; use headers or host-owned routes for
-//! those. Streaming and WebSocket upgrades are also outside this service.
+//! It forwards the method, URI, headers and complete request body. Request
+//! extensions (`ConnectInfo`, axum `Extension` state and host-only middleware
+//! values) are deliberately not in the wire envelope; use headers or
+//! host-owned routes for those.
+//!
+//! A v2 generation sends a response head and then body chunks. The chunks feed
+//! a bounded channel, so a slow client stalls the worker instead of growing an
+//! unbounded buffer. SSE is passed through as it arrives. A `101` response
+//! whose body is a data stream is upgraded by this service, and each body
+//! chunk becomes one binary message. This is a route-level 101 contract, not
+//! Axum's `WebSocketUpgrade` extractor: that extractor's upgrade future belongs
+//! to the guest connection, which the host cannot take over.
 
 use std::convert::Infallible;
 use std::error::Error as _;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
-use axum::body::{to_bytes, Body};
-use axum::http::{HeaderName, HeaderValue, Request, Response, StatusCode};
+use axum::body::{to_bytes, Body, HttpBody as _};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
 use axum::Router;
-use hotreload::protocol::{self, MAX_BODY_BYTES};
-use hotreload::{GenerationSource, HandleError, LoadError, Reloader};
+use futures_util::{SinkExt as _, StreamExt as _};
+use hotreload::protocol::{self, StreamEvent, MAX_BODY_BYTES};
+use hotreload::{GenerationSource, LoadError, Reloader};
+use hyper::upgrade::OnUpgrade;
+use hyper_util::rt::TokioIo;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::protocol::Role;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
 use tower::Service;
+
+/// How many body chunks may wait at each host stage. The worker callback feeds
+/// a bounded standard channel; a forwarding thread moves events to a bounded
+/// async channel for the response body. At most 17 body chunks are outstanding
+/// (8 + 8 + the one in flight), then the worker blocks on its next emit.
+const STREAM_BUFFER: usize = 8;
+
+/// A worker that never sends a head must not leave a request hanging.
+const STREAM_HEAD_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A live Axum application that delegates every request to a generation.
 ///
@@ -118,17 +143,26 @@ where
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, request: Request<Body>) -> Self::Future {
+    fn call(&mut self, mut request: Request<Body>) -> Self::Future {
         let source = Arc::clone(&self.source);
         Box::pin(async move {
+            let upgrade =
+                is_websocket_upgrade(request.headers()).then(|| hyper::upgrade::on(&mut request));
             let (parts, body) = request.into_parts();
-            let body = match to_bytes(body, MAX_BODY_BYTES).await {
-                Ok(body) => body,
-                Err(error) => {
-                    return Ok(error_response(
-                        body_error_status(&error),
-                        format!("could not read the request body: {error}"),
-                    ))
+            // Every GET, HEAD and empty POST has no body. Reading it would
+            // still create a future, poll it, and copy a zero-length buffer,
+            // so the common case takes a direct empty `Vec`.
+            let body: Vec<u8> = if body.size_hint().exact() == Some(0) {
+                Vec::new()
+            } else {
+                match to_bytes(body, MAX_BODY_BYTES).await {
+                    Ok(body) => body.to_vec(),
+                    Err(error) => {
+                        return Ok(error_response(
+                            body_error_status(&error),
+                            format!("could not read the request body: {error}"),
+                        ))
+                    }
                 }
             };
 
@@ -146,21 +180,142 @@ where
                 method: parts.method.as_str().to_string(),
                 uri: parts.uri.to_string(),
                 headers,
-                body: body.to_vec(),
+                body,
             };
 
+            // The worker callback runs inside the worker's own runtime, where
+            // `blocking_send` would panic. A bounded standard channel is safe
+            // there, and a plain forwarding thread moves its events onto the
+            // async receiver. The cap is the backpressure limit either way.
+            let (events, events_rx) = std::sync::mpsc::sync_channel::<StreamEvent>(STREAM_BUFFER);
+            let (sender, mut receiver) = mpsc::channel::<StreamEvent>(STREAM_BUFFER);
+            std::thread::Builder::new()
+                .name("hotreload-stream".to_string())
+                .spawn(move || {
+                    while let Ok(event) = events_rx.recv() {
+                        if sender.blocking_send(event).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .expect("start the stream forwarder");
+            let error_sender = events.clone();
             // Dispatch is synchronous and may block on the worker's runtime;
-            // keep it off the async worker threads.
-            let response = tokio::task::spawn_blocking(move || source.handle(request)).await;
-            match response {
-                Ok(Ok(response)) => Ok(protocol_response(response)),
-                Ok(Err(error)) => Ok(handle_error_response(&error)),
-                Err(error) => Ok(error_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("generation task failed: {error}"),
-                )),
+            // keep it off the async worker threads. The bounded sender makes
+            // the worker wait when the client reads slowly.
+            tokio::task::spawn_blocking(move || {
+                let result = source
+                    .dispatch_stream(request, Box::new(move |event| events.send(event).is_ok()));
+                if let Err(error) = result {
+                    let _ = error_sender.send(StreamEvent::Error(error.to_string()));
+                }
+            });
+
+            let head = match tokio::time::timeout(STREAM_HEAD_TIMEOUT, receiver.recv()).await {
+                Ok(Some(StreamEvent::Head(head))) => head,
+                Ok(Some(StreamEvent::Error(error))) => {
+                    return Ok(error_response(StatusCode::INTERNAL_SERVER_ERROR, error))
+                }
+                Ok(Some(StreamEvent::Body(_))) => {
+                    return Ok(error_response(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "the generation sent a body before its response head",
+                    ))
+                }
+                Ok(None) => {
+                    return Ok(error_response(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "the generation ended before sending a response head",
+                    ))
+                }
+                Err(_) => {
+                    return Ok(error_response(
+                        StatusCode::GATEWAY_TIMEOUT,
+                        "the generation did not send a response head in time",
+                    ))
+                }
+            };
+
+            if head.status == 101 {
+                if let Some(upgrade) = upgrade {
+                    tokio::spawn(pump_websocket(upgrade, receiver));
+                    return Ok(protocol_response(head));
+                }
             }
+            Ok(streaming_response(head, receiver))
         })
+    }
+}
+
+fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
+    let connection = headers
+        .get_all(axum::http::header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
+    let upgrade = headers
+        .get_all(axum::http::header::UPGRADE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case("websocket"));
+    connection && upgrade
+}
+
+fn streaming_response(
+    head: protocol::Response,
+    receiver: mpsc::Receiver<StreamEvent>,
+) -> Response<Body> {
+    let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|event| (event, receiver))
+    })
+    .filter_map(|event| async move {
+        match event {
+            StreamEvent::Body(bytes) => Some(Ok::<Vec<u8>, std::io::Error>(bytes)),
+            StreamEvent::Error(error) => Some(Err(std::io::Error::other(error))),
+            StreamEvent::Head(_) => None,
+        }
+    });
+    let mut response = protocol_response(head);
+    *response.body_mut() = Body::from_stream(stream);
+    response
+}
+
+async fn pump_websocket(upgrade: OnUpgrade, mut receiver: mpsc::Receiver<StreamEvent>) {
+    let Ok(upgraded) = upgrade.await else {
+        return;
+    };
+    let websocket =
+        WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, None).await;
+    let (mut sink, mut input) = websocket.split();
+    loop {
+        tokio::select! {
+            event = receiver.recv() => match event {
+                Some(StreamEvent::Body(bytes)) => {
+                    if sink.send(Message::Binary(bytes.into())).await.is_err() {
+                        break;
+                    }
+                }
+                Some(StreamEvent::Error(error)) => {
+                    let _ = sink.send(Message::Text(error.into())).await;
+                    break;
+                }
+                Some(StreamEvent::Head(_)) => {}
+                None => {
+                    let _ = sink.send(Message::Close(None)).await;
+                    break;
+                }
+            },
+            message = input.next() => match message {
+                Some(Ok(Message::Close(frame))) => {
+                    let _ = sink.send(Message::Close(frame)).await;
+                    break;
+                }
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => break,
+            },
+        }
     }
 }
 
@@ -198,10 +353,6 @@ fn protocol_response(response: protocol::Response) -> Response<Body> {
         .unwrap_or_else(|_| error_response(StatusCode::INTERNAL_SERVER_ERROR, "invalid response"))
 }
 
-fn handle_error_response(error: &HandleError) -> Response<Body> {
-    error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-}
-
 fn error_response(status: StatusCode, message: impl Into<String>) -> Response<Body> {
     let mut response = Response::new(Body::from(message.into()));
     *response.status_mut() = status;
@@ -216,6 +367,7 @@ fn error_response(status: StatusCode, message: impl Into<String>) -> Response<Bo
 mod tests {
     use super::*;
     use axum::body::to_bytes;
+    use hotreload::HandleError;
     use tower::ServiceExt;
 
     struct Echo;
@@ -253,6 +405,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_empty_body_takes_the_fast_path_and_still_crosses() {
+        let service = HotReloadService::new(Arc::new(Echo));
+        let response = service.oneshot(Request::new(Body::empty())).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1024).await.unwrap();
+        assert_eq!(&body[..], b"GET / (0)");
+    }
+
+    #[tokio::test]
     async fn a_protocol_error_is_a_500_not_a_broken_connection() {
         struct Broken;
         impl GenerationSource for Broken {
@@ -273,6 +434,105 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn the_stream_channel_applies_backpressure() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Chunks(Arc<AtomicUsize>);
+
+        impl GenerationSource for Chunks {
+            fn handle(&self, _: protocol::Request) -> Result<protocol::Response, HandleError> {
+                Ok(protocol::Response::text(200, "buffered"))
+            }
+
+            fn dispatch_stream(
+                &self,
+                _: protocol::Request,
+                mut emit: Box<dyn FnMut(StreamEvent) -> bool + Send>,
+            ) -> Result<(), HandleError> {
+                if !emit(StreamEvent::Head(protocol::Response::new(200, Vec::new()))) {
+                    return Ok(());
+                }
+                for _ in 0..100 {
+                    if !emit(StreamEvent::Body(vec![7; 1024])) {
+                        return Ok(());
+                    }
+                    self.0.fetch_add(1, Ordering::SeqCst);
+                }
+                Ok(())
+            }
+        }
+
+        let sent = Arc::new(AtomicUsize::new(0));
+        let service = HotReloadService::new(Arc::new(Chunks(Arc::clone(&sent))));
+        let response = service.oneshot(Request::new(Body::empty())).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // The response is returned after the head. Nothing reads the body yet,
+        // so the bounded channel must hold the source back instead of letting
+        // all 100 chunks queue in memory.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let buffered = sent.load(Ordering::SeqCst);
+        assert!(
+            buffered < 100,
+            "all {buffered} chunks queued; the channel is not bounded"
+        );
+        assert!(
+            buffered <= STREAM_BUFFER * 2 + 1,
+            "{buffered} chunks queued; the cap is {STREAM_BUFFER} per stage"
+        );
+
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        assert_eq!(body.len(), 100 * 1024);
+        assert_eq!(sent.load(Ordering::SeqCst), 100);
+    }
+
+    #[tokio::test]
+    async fn a_host_route_never_reaches_a_generation() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Counted(AtomicUsize);
+        impl GenerationSource for Counted {
+            fn handle(&self, _: protocol::Request) -> Result<protocol::Response, HandleError> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Ok(protocol::Response::text(200, "generation"))
+            }
+        }
+
+        let source = Arc::new(Counted(AtomicUsize::new(0)));
+        let app = Router::new()
+            .route("/health", axum::routing::get(|| async { "ok" }))
+            .route("/assets/app.css", axum::routing::get(|| async { "body{}" }))
+            .fallback_service(HotReloadService::new(Arc::clone(&source)));
+
+        for path in ["/health", "/assets/app.css"] {
+            let response = app
+                .clone()
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+        }
+        assert_eq!(
+            source.0.load(Ordering::Relaxed),
+            0,
+            "a host-owned health or asset route must not cross the boundary"
+        );
+
+        // Everything the host does not own still reaches the generation.
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/posts")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(source.0.load(Ordering::Relaxed), 1);
     }
 
     #[test]

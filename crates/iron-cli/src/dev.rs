@@ -58,7 +58,7 @@ mod refresh;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// How often the watched tree is re-read.
@@ -207,21 +207,95 @@ fn package_name(manifest: &str) -> Option<String> {
     None
 }
 
+/// How many trailing compiler lines a failed build keeps for the overlay.
+const BUILD_TAIL_LINES: usize = 60;
+
 /// Build the application, returning the compiler's failure as a message.
+///
+/// Cargo writes progress and errors to stderr. The lines are echoed as they
+/// arrive, so the terminal still shows a live build, and the last
+/// [`BUILD_TAIL_LINES`] are kept for the browser overlay. Without the captured
+/// text the overlay could only say that the build failed, which is the part a
+/// person already knows.
 fn build(root: &Path) -> Result<(), String> {
+    use std::io::{BufRead as _, BufReader};
+
     println!("Building…");
     let mut command = Command::new("cargo");
-    command.arg("build").current_dir(root);
+    command
+        .arg("build")
+        .current_dir(root)
+        .stderr(Stdio::piped());
+    // stdout stays inherited: a manifest warning still reaches the terminal.
     apply_environment(&mut command, root);
-    let status = command
-        .status()
+    let mut child = command
+        .spawn()
         .map_err(|error| format!("could not run cargo: {error}"))?;
+    let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    if let Some(stderr) = child.stderr.take() {
+        for line in BufReader::new(stderr).lines() {
+            let Ok(line) = line else { break };
+            eprintln!("{line}");
+            if tail.len() == BUILD_TAIL_LINES {
+                tail.pop_front();
+            }
+            tail.push_back(line);
+        }
+    }
+    let status = child
+        .wait()
+        .map_err(|error| format!("could not wait for cargo: {error}"))?;
     if status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "cargo build failed ({status}); waiting for a change"
-        ))
+        return Ok(());
+    }
+    let mut message = format!("cargo build failed ({status}); waiting for a change");
+    if !tail.is_empty() {
+        message.push('\n');
+        message.push_str(&tail.into_iter().collect::<Vec<_>>().join("\n"));
+    }
+    Err(message)
+}
+
+#[cfg(test)]
+mod build_tests {
+    use super::*;
+
+    /// A wrong type is a stable way to make rustc print a diagnostic. The test
+    /// runs a real cargo build, because the property under test is that the
+    /// captured stderr reaches the caller, not that a formatter joins strings.
+    #[test]
+    fn a_failed_build_reports_the_compiler_error() {
+        let root = std::env::temp_dir().join(format!(
+            "iron-cli-build-error-{}-{:x}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos() as u64)
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"broken-build\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/main.rs"),
+            "fn main() { let _: u8 = \"text\"; }\n",
+        )
+        .unwrap();
+
+        let error = build(&root).expect_err("a type error must fail the build");
+
+        assert!(
+            error.contains("cargo build failed"),
+            "the message keeps the summary: {error}"
+        );
+        assert!(
+            error.contains("mismatched types") || error.contains("error[E0308]"),
+            "the overlay gets the compiler diagnostic, not only a status: {error}"
+        );
+        std::fs::remove_dir_all(&root).ok();
     }
 }
 
@@ -248,7 +322,11 @@ fn spawn(root: &Path, package: &str, child_port: Option<u16>) -> Result<Running,
         // loopback, so a second request cannot reach the un-injected app.
         command
             .env("HOST", "127.0.0.1")
-            .env("PORT", port.to_string());
+            .env("PORT", port.to_string())
+            // Static files must not sit behind a cache window while the
+            // watcher is swapping them. This is a dev server even when the
+            // host application set IRON_ENV=production.
+            .env("IRON_DEV", "1");
     }
     let child = command
         .spawn()

@@ -395,6 +395,62 @@ impl<M: Model> Tracked<M> {
         &self.saved
     }
 
+    /// The value a column had in the baseline, or its current value when it
+    /// did not change.
+    ///
+    /// This is Rails' `attribute_was`. `None` means the column is not part of
+    /// the model's row at all. `"id"` is included: a new tracked record has
+    /// no baseline id until its first save.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut tracked = Tracked::new(Post { id: None, title: "Hello".into() }).unwrap();
+    /// tracked.model_mut().title = "Edited".into();
+    /// assert_eq!(tracked.attribute_was("title").unwrap(), Some(serde_json::json!("Hello")));
+    /// assert_eq!(tracked.attribute_was("nope").unwrap(), None);
+    /// ```
+    pub fn attribute_was(&self, column: &str) -> Result<Option<Json>> {
+        let current = object(self.model.to_row()?)?;
+        if !self.baseline.contains_key(column) && !current.contains_key(column) {
+            return Ok(None);
+        }
+        match diff::<M>(&self.baseline, &current).get(column) {
+            Some(change) => Ok(Some(change.old.clone())),
+            None => Ok(Some(
+                current
+                    .get(column)
+                    .or_else(|| self.baseline.get(column))
+                    .cloned()
+                    .unwrap_or(Json::Null),
+            )),
+        }
+    }
+
+    /// Put every attribute back to its baseline value.
+    ///
+    /// This is Rails' `restore_attributes`: local changes are discarded, and
+    /// `saved_changes` keeps the changes the last write made. An id assigned
+    /// locally is restored too, which makes the record addressable again.
+    ///
+    /// ```
+    /// # use iron::orm::{Model, Tracked};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron::Model)]
+    /// # struct Post { id: Option<i64>, title: String }
+    /// # let mut tracked = Tracked::new(Post { id: None, title: "Hello".into() }).unwrap();
+    /// tracked.model_mut().title = "Edited".into();
+    /// tracked.restore_attributes().unwrap();
+    /// assert_eq!(tracked.model().title, "Hello");
+    /// assert!(!tracked.is_changed().unwrap());
+    /// ```
+    pub fn restore_attributes(&mut self) -> Result<()> {
+        self.model = M::from_row(Json::Object(self.baseline.clone()))?;
+        Ok(())
+    }
+
     /// The primary key in the baseline, when the model still has it.
     ///
     /// `None` means nobody has saved this tracked model yet. A local id on
@@ -420,9 +476,10 @@ impl<M: Model> Tracked<M> {
 
     /// Save the model, then make its row the new baseline.
     ///
-    /// The callbacks and timestamps are [`Model::save`]'s, unchanged. The
-    /// saved changes are computed after the callbacks, so they describe what
-    /// was actually written.
+    /// The callbacks and timestamps are [`Model::save`]'s, unchanged. Only
+    /// the columns that differ from the baseline are written; the saved
+    /// changes describe what was actually written. A change made by an
+    /// `after_*` hook stays changed, so the next save writes it.
     ///
     /// ```no_run
     /// # use iron::orm::{Database, Model, Tracked};
@@ -440,10 +497,12 @@ impl<M: Model> Tracked<M> {
     /// ```
     pub async fn save(&mut self, db: &Database) -> Result<()> {
         self.identity()?;
-        self.model.save(db).await?;
-        let current = object(self.model.to_row()?)?;
-        self.saved = diff::<M>(&self.baseline, &current);
-        self.baseline = current;
+        let stored = super::callbacks::save_changes(&mut self.model, db, &self.baseline).await?;
+        // Use what storage wrote, not the model after the `after_*` hooks.
+        // A field a late hook changed stays a change, so the next save
+        // writes it instead of marking it clean and dropping it.
+        self.saved = diff::<M>(&self.baseline, &stored);
+        self.baseline = stored;
         Ok(())
     }
 
@@ -556,7 +615,7 @@ impl<M: Model> Tracked<M> {
         let local = object(self.model.to_row()?)?;
         match policy {
             Reload::DiscardChanges => {
-                self.model = M::from_row(Json::Object(stored.clone()))?;
+                self.model = M::from_row_loaded(Json::Object(stored.clone()))?;
             }
             Reload::KeepChanges => {
                 let mut merged = stored.clone();
@@ -566,7 +625,7 @@ impl<M: Model> Tracked<M> {
                         merged.insert(change.column.clone(), value.clone());
                     }
                 }
-                self.model = M::from_row(Json::Object(merged))?;
+                self.model = M::from_row_loaded(Json::Object(merged))?;
             }
         }
 

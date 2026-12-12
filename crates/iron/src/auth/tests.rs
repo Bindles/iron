@@ -96,6 +96,66 @@ async fn migration_creates_the_user_and_token_tables() {
 }
 
 #[tokio::test]
+async fn api_token_scopes_and_rotation_round_trip_through_the_database() {
+    let (auth, _) = setup().await;
+    register(&auth).await;
+    let user = AuthUser::find_by(auth.database(), "email", "ada@example.com".to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    let id = user.id.unwrap();
+    let issued = auth
+        .issue_api_token_with_scopes(
+            id,
+            "cli",
+            Duration::from_secs(3_600),
+            &["posts:read".to_string(), "Posts:Write".to_string()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(issued.token.scopes, ["posts:read", "posts:write"]);
+    assert!(auth
+        .authenticate_api_token_with_scope(&issued.raw, "posts:read")
+        .await
+        .unwrap()
+        .is_some());
+    assert!(auth
+        .authenticate_api_token_with_scope(&issued.raw, "posts:delete")
+        .await
+        .unwrap()
+        .is_none());
+
+    let new = auth
+        .rotate_api_token(
+            id,
+            issued.token.id.unwrap(),
+            Duration::from_secs(7_200),
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+    assert_eq!(new.token.scopes, ["posts:read", "posts:write"]);
+    assert_ne!(new.raw, issued.raw);
+    assert!(auth
+        .authenticate_api_token_with_scope(&issued.raw, "posts:read")
+        .await
+        .unwrap()
+        .is_some());
+    assert!(auth
+        .authenticate_api_token_with_scope(&new.raw, "posts:write")
+        .await
+        .unwrap()
+        .is_some());
+    let tokens = auth.list_api_tokens(id).await.unwrap();
+    assert_eq!(tokens.len(), 2);
+    let old = tokens
+        .iter()
+        .find(|token| token.id == issued.token.id)
+        .unwrap();
+    assert!(!old.expired());
+}
+
+#[tokio::test]
 async fn registration_normalizes_and_hashes() {
     let (auth, _) = setup().await;
     let user = auth
@@ -288,6 +348,41 @@ async fn a_reset_is_single_use_and_revokes_old_sessions_and_remember_tokens() {
         )
         .await
         .is_ok());
+}
+
+#[tokio::test]
+async fn admin_reset_revokes_credentials_in_the_iron_adapter() {
+    let (auth, mailer) = setup().await;
+    register(&auth).await;
+    let user = AuthUser::find_by(auth.database(), "email", "ada@example.com".to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    let id = user.id.unwrap();
+    let mut old_session = session(&auth);
+    auth.sign_in("ada@example.com", PASSWORD, true, None, &mut old_session)
+        .await
+        .unwrap();
+    let api = auth
+        .issue_api_token(id, "admin-reset-test", Duration::from_secs(3600))
+        .await
+        .unwrap();
+
+    auth.admin_request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+    assert!(auth.current_user(&old_session).await.unwrap().is_none());
+    assert!(auth
+        .authenticate_api_token(&api.raw)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(mailer.last_for("reset_password").is_some());
+    assert!(mailer.last_for("security").is_some());
+    assert!(auth
+        .sign_in("ada@example.com", PASSWORD, false, None, &mut old_session)
+        .await
+        .is_err());
 }
 
 #[tokio::test]
@@ -765,7 +860,16 @@ async fn totp_stops_password_and_magic_sign_in() {
     let successes = usize::from(one.is_ok()) + usize::from(two.is_ok());
     assert_eq!(successes, 1, "one recovery code produced two sessions");
     let rejected = one.err().or(two.err()).expect("one attempt fails");
-    assert_eq!(rejected.status(), Status::UNPROCESSABLE_ENTITY);
+    // The winning recovery use bumps the session version, so the loser may
+    // see an expired challenge (401) or an already-spent code (422).
+    assert!(
+        matches!(
+            rejected.status(),
+            Status::UNAUTHORIZED | Status::UNPROCESSABLE_ENTITY
+        ),
+        "unexpected rejection: {}",
+        rejected.message()
+    );
 }
 
 #[tokio::test]

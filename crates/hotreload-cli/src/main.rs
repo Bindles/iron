@@ -1,7 +1,7 @@
 //! `hotreload` — build, watch and serve a reloadable worker `cdylib`.
 //!
 //! This is the generic host: it does not know whether the worker is Axum,
-//! iron, C, or another framework that exports the four symbols. In the default
+//! iron, C, or another framework that exports the required symbols. In the default
 //! mode it builds a Cargo worker before binding, watches the worker's sources,
 //! and swaps generations as they rebuild. `--library` serves a prebuilt
 //! artifact instead, so a non-Cargo build step can replace it externally.
@@ -33,8 +33,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use hotreload::{CargoBuilder, Profile, Reloader, Watcher};
+use hotreload::{CargoBuilder, Fingerprint, Profile, Reloader, Watcher};
 use hotreload_axum::{HotReload, LiveReload};
+
+/// How long the tree must stay still before one change counts as settled.
+///
+/// A save that rewrites several files wakes the loop once, not once per file.
+const SETTLE_MS: u64 = 50;
+
+/// The scan interval. Sixteen milliseconds is one frame at 60 Hz: the scan is
+/// cheap, and the settle window, not the poll, decides detection latency.
+const DEFAULT_POLL_MS: u64 = 16;
 
 fn main() -> ExitCode {
     match run() {
@@ -55,28 +64,24 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let watch_paths = options.watch_paths();
-    if let Some((refresh, watch)) = options.refresh.iter().find_map(|refresh| {
-        watch_paths
-            .iter()
-            .find(|watch| paths_overlap(refresh, watch))
-            .map(|watch| (refresh, watch))
-    }) {
-        return Err(format!(
-            "--refresh {} overlaps watched path {}; a template change would rebuild the worker",
-            refresh.display(),
-            watch.display()
-        )
-        .into());
-    }
+    reject_overlap("--refresh", &options.refresh, &watch_paths)?;
+    reject_overlap("--css", &options.css, &watch_paths)?;
+    reject_overlap("--css", &options.css, &options.refresh)?;
 
     // Take the baseline before the first build. An edit made while cargo is
     // compiling is then a change the watcher reports, not part of its initial
     // snapshot.
     let watcher = Watcher::new(watch_paths);
+    let baseline = watcher.scan();
     let refresh_watcher = if options.refresh.is_empty() {
         None
     } else {
         Some(Watcher::new(options.refresh.clone()))
+    };
+    let css_watcher = if options.css.is_empty() {
+        None
+    } else {
+        Some(Watcher::new(options.css.clone()))
     };
 
     let (dylib, builder) = if let Some(library) = &options.library {
@@ -96,19 +101,35 @@ fn run() -> Result<(), Box<dyn Error>> {
         );
         (builder.build()?, Some(builder))
     };
+    // Every mode copies the whole artifact before loading. `--library` points
+    // at an external builder's file, which may be rewritten in place; a link
+    // would change the bytes under a loaded generation.
     let reloader = Arc::new(Reloader::open(dylib)?);
     println!("Loaded generation ABI {:#018x}", reloader.current().abi());
 
     let poll = Duration::from_millis(options.poll_ms);
+    let settle = Duration::from_millis(SETTLE_MS);
     let status = LiveReload::new();
     let status_for_watch = status.clone();
     let reloader_for_watch = Arc::clone(&reloader);
     std::thread::spawn(move || {
-        development_loop(watcher, builder, reloader_for_watch, status_for_watch, poll)
+        development_loop(
+            watcher,
+            baseline,
+            builder,
+            reloader_for_watch,
+            status_for_watch,
+            poll,
+            settle,
+        )
     });
     if let Some(refresh) = refresh_watcher {
         let status_for_refresh = status.clone();
-        std::thread::spawn(move || refresh_loop(refresh, status_for_refresh, poll));
+        std::thread::spawn(move || refresh_loop(refresh, status_for_refresh, poll, settle, false));
+    }
+    if let Some(css) = css_watcher {
+        let status_for_css = status.clone();
+        std::thread::spawn(move || refresh_loop(css, status_for_css, poll, settle, true));
     }
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -175,62 +196,217 @@ fn paths_overlap(left: &std::path::Path, right: &std::path::Path) -> bool {
         || right.starts_with(left)
 }
 
-fn development_loop(
-    mut watcher: Watcher,
+/// The I/O behind one turn of the development loop.
+///
+/// Production passes [`DevHost`]; the tests pass a script with no compiler and
+/// no filesystem. Keeping the policy in [`drive`] is what lets a save burst be
+/// tested for "one build and one swap" without running cargo.
+trait Host {
+    /// Block until the tree has settled, then return its fingerprint. `None`
+    /// stops the loop, which only a test script does.
+    fn detect(&mut self) -> Option<Fingerprint>;
+    /// The fingerprint now, without blocking.
+    fn scan(&self) -> Fingerprint;
+    /// Mark a build as started; the browser shows a building state.
+    fn begin(&mut self);
+    /// Build the worker, or return the prebuilt path to re-read.
+    fn build(&mut self) -> Result<PathBuf, String>;
+    /// Publish an artifact. An error keeps the old generation serving.
+    fn load(&mut self, artifact: &std::path::Path) -> Result<(), String>;
+    /// Report a build or load failure.
+    fn failure(&mut self, message: String);
+    /// Report a successful swap and how long the build plus load took.
+    fn success(&mut self, elapsed: Duration);
+}
+
+/// The real host: a content watcher, cargo, and a reloader.
+struct DevHost {
+    watcher: Watcher,
     builder: Option<Arc<CargoBuilder>>,
     reloader: Arc<Reloader>,
     status: LiveReload,
     poll: Duration,
-) {
-    loop {
-        let changed = watcher.wait(poll);
-        println!("Change detected ({} files); reloading…", changed.files());
-        status.begin();
-        let started = Instant::now();
-        let result = match &builder {
-            Some(builder) => builder
-                .build()
-                .map_err(|error| format!("Build failed; keeping the old generation:\n{error}"))
-                .and_then(|dylib| {
-                    reloader.reload_from(dylib).map_err(|error| {
-                        format!("Reload refused; keeping the old generation: {error}")
-                    })
-                }),
-            None => reloader
-                .reload()
-                .map_err(|error| format!("Reload refused; keeping the old generation: {error}")),
-        };
-        match result {
-            Ok(swapped) => {
-                // Only a successful swap wakes the browser. A failed build
-                // leaves the old page and its old generation serving.
-                let elapsed = started.elapsed();
-                status.success(elapsed);
-                println!(
-                    "Swapped generation; ABI {:#018x} in {} ms",
-                    swapped.abi(),
-                    elapsed.as_millis()
-                );
-            }
-            Err(error) => {
-                status.failure(error.clone());
-                eprintln!("{error}");
-            }
+    settle: Duration,
+}
+
+impl Host for DevHost {
+    fn detect(&mut self) -> Option<Fingerprint> {
+        Some(self.watcher.wait_settled(self.poll, self.settle))
+    }
+
+    fn scan(&self) -> Fingerprint {
+        self.watcher.scan()
+    }
+
+    fn begin(&mut self) {
+        self.status.begin();
+    }
+
+    fn build(&mut self) -> Result<PathBuf, String> {
+        match &self.builder {
+            Some(builder) => builder.build().map_err(|error| error.to_string()),
+            None => Ok(self.reloader.path()),
         }
+    }
+
+    fn load(&mut self, artifact: &std::path::Path) -> Result<(), String> {
+        self.reloader
+            .reload_from(artifact)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
+    fn failure(&mut self, message: String) {
+        self.status.failure(message.clone());
+        eprintln!("{message}");
+    }
+
+    fn success(&mut self, elapsed: Duration) {
+        // Only a successful swap wakes the browser. A failed build leaves the
+        // old page serving.
+        self.status.success(elapsed);
+        println!("Swapped generation in {} ms", elapsed.as_millis());
     }
 }
 
-/// Reload the browser when a template, asset or other refresh-only path
-/// changes. This does not rebuild or swap the worker.
-fn refresh_loop(mut watcher: Watcher, status: LiveReload, poll: Duration) {
-    loop {
-        let changed = watcher.wait(poll);
-        status.bump();
+/// The development loop, with its I/O injected.
+fn development_loop(
+    watcher: Watcher,
+    start: Fingerprint,
+    builder: Option<Arc<CargoBuilder>>,
+    reloader: Arc<Reloader>,
+    status: LiveReload,
+    poll: Duration,
+    settle: Duration,
+) {
+    let mut host = DevHost {
+        watcher,
+        builder,
+        reloader,
+        status,
+        poll,
+        settle,
+    };
+    drive(&mut host, start);
+}
+
+/// Detect a settled change, build it, and publish only a current generation.
+fn drive(host: &mut impl Host, start: Fingerprint) {
+    let mut generation = 0u64;
+    let mut current = start;
+    while let Some(detected) = host.detect() {
+        // A settled wait can report the fingerprint that is already built:
+        // the watcher advanced its baseline when the burst was first seen.
+        // That is not a new generation.
+        if detected == current {
+            continue;
+        }
+        current = detected;
+        generation = generation.saturating_add(1);
         println!(
-            "Refresh: {} file(s) changed; browser reloads without a worker rebuild.",
-            changed.files()
+            "Change detected ({} files); generation {generation}.",
+            current.files()
         );
+        build_until_current(host, &mut current, &mut generation);
     }
+}
+
+/// Build, then scan once, until the built fingerprint is still current.
+///
+/// A save during a build makes that artifact stale. The scan turns it into
+/// exactly one follow-up build, and the stale artifact never reaches the
+/// browser. The loop is synchronous, so no other save can interleave.
+fn build_until_current<H: Host>(host: &mut H, current: &mut Fingerprint, generation: &mut u64) {
+    loop {
+        let running = *generation;
+        host.begin();
+        let started = Instant::now();
+        let artifact = host.build();
+
+        // A scan, not a wait: it answers whether the tree moved while cargo
+        // ran, without blocking when it did not.
+        let after = host.scan();
+        let superseded = after != *current;
+        if superseded {
+            *current = after;
+            *generation = generation.saturating_add(1);
+        }
+        if let Err(error) = &artifact {
+            // Show the error even when a newer generation is about to rebuild.
+            host.failure(format!(
+                "Build failed; keeping the old generation:\n{error}"
+            ));
+        }
+        if superseded {
+            println!(
+                "Generation {running} is superseded; building generation {}.",
+                *generation
+            );
+            continue;
+        }
+        if let Ok(artifact) = artifact {
+            if let Err(error) = host.load(&artifact) {
+                host.failure(format!(
+                    "Reload refused; keeping the old generation: {error}"
+                ));
+            } else {
+                host.success(started.elapsed());
+            }
+        }
+        return;
+    }
+}
+
+/// Reload or swap styles when a refresh-only path changes. Neither lane
+/// rebuilds or swaps the worker.
+fn refresh_loop(
+    mut watcher: Watcher,
+    status: LiveReload,
+    poll: Duration,
+    settle: Duration,
+    styles: bool,
+) {
+    loop {
+        let changed = watcher.wait_settled(poll, settle);
+        publish_refresh(&status, styles, changed.files());
+    }
+}
+
+/// Publish one refresh. A stylesheet change asks the browser to swap links in
+/// place; anything else reloads the page.
+fn publish_refresh(status: &LiveReload, styles: bool, files: usize) {
+    if styles {
+        status.styles();
+        println!(
+            "Styles: {files} file(s) changed; the browser swaps stylesheets without a reload."
+        );
+    } else {
+        status.bump();
+        println!("Refresh: {files} file(s) changed; browser reloads without a worker rebuild.");
+    }
+}
+
+/// Refuse a refresh-only path that also drives a build: one save would then do
+/// two jobs, and the order would decide which one wins.
+fn reject_overlap(
+    label: &str,
+    paths: &[PathBuf],
+    watched: &[PathBuf],
+) -> Result<(), Box<dyn Error>> {
+    let Some((path, watch)) = paths.iter().find_map(|path| {
+        watched
+            .iter()
+            .find(|watch| paths_overlap(path, watch))
+            .map(|watch| (path, watch))
+    }) else {
+        return Ok(());
+    };
+    Err(format!(
+        "{label} {} overlaps watched path {}; one change would do two jobs",
+        path.display(),
+        watch.display()
+    )
+    .into())
 }
 
 #[derive(Debug)]
@@ -242,6 +418,7 @@ struct Options {
     profile: Profile,
     watch: Vec<PathBuf>,
     refresh: Vec<PathBuf>,
+    css: Vec<PathBuf>,
     open: bool,
     poll_ms: u64,
     help: bool,
@@ -257,8 +434,9 @@ impl Options {
         let mut release = false;
         let mut watch = Vec::new();
         let mut refresh = Vec::new();
+        let mut css = Vec::new();
         let mut open = false;
-        let mut poll_ms = 250;
+        let mut poll_ms = DEFAULT_POLL_MS;
         let mut help = false;
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
@@ -280,6 +458,7 @@ impl Options {
                 "--refresh" => {
                     refresh.push(PathBuf::from(args.next().ok_or("--refresh needs a path")?))
                 }
+                "--css" => css.push(PathBuf::from(args.next().ok_or("--css needs a path")?)),
                 "--open" => open = true,
                 "--poll" => {
                     let value = args.next().ok_or("--poll needs milliseconds")?;
@@ -302,6 +481,7 @@ impl Options {
                 profile,
                 watch,
                 refresh,
+                css,
                 open,
                 poll_ms,
                 help,
@@ -325,6 +505,7 @@ impl Options {
                 profile,
                 watch,
                 refresh,
+                css,
                 open,
                 poll_ms,
                 help,
@@ -343,6 +524,7 @@ impl Options {
             profile,
             watch,
             refresh,
+            css,
             open,
             poll_ms,
             help,
@@ -392,9 +574,13 @@ Options:
   --watch <path>     file or directory to rebuild the worker from; repeatable
                      (default: the manifest and its src/ directory)
   --refresh <path>   file or directory that reloads the browser without
-                     rebuilding the worker; repeatable (templates, CSS)
+                     rebuilding the worker; repeatable (templates, images)
+  --css <path>       stylesheet file or directory that swaps links in place
+                     without a rebuild or a page reload; repeatable
   --open             open the page in the default browser after binding
-  --poll <ms>        watcher interval in milliseconds (default 250)
+  --poll <ms>        scan interval in milliseconds (default 16). A change
+                     counts after 50 ms of quiet. A larger value slows
+                     detection; it never speeds it up.
   --library <path>   serve a prebuilt artifact; a non-Cargo build may replace
                      it and the watcher will load the new bytes
   -h, --help         print this help
@@ -406,7 +592,10 @@ include/hotreload.h describes the C contract.
 
 HTML pages get a small automatic refresh client. It reloads after a
 successful generation swap and does not refresh after a failed build. A
-failed build appears in an overlay instead. The status endpoint is
+failed build appears in an overlay instead. A --refresh change reloads the
+page; a --css change swaps stylesheet links and keeps form state and scroll.
+A save during a build is coalesced, so one burst costs at most two builds
+and only the newest generation reaches the browser. The status endpoint is
 /__hotreload/status; /__hotreload/state stays a plain generation counter."
 }
 
@@ -440,6 +629,9 @@ mod tests {
         .unwrap();
         assert_eq!(options.bind, "127.0.0.1:3000");
         assert_eq!(options.profile, Profile::Dev);
+        assert_eq!(options.poll_ms, DEFAULT_POLL_MS);
+        assert_eq!(DEFAULT_POLL_MS, 16);
+        assert!(usage().contains("50 ms of quiet"));
         let paths = options.watch_paths();
         assert!(paths.contains(&manifest));
         assert_eq!(paths.len(), 1, "a missing src directory is not watched");
@@ -531,6 +723,290 @@ mod tests {
             let address: SocketAddr = bind.parse().unwrap();
             assert_eq!(browser_url(address), expected, "bind {bind}");
         }
+    }
+
+    #[test]
+    fn css_paths_are_repeatable_and_never_watched_for_builds() {
+        let temp = tempfile_dir();
+        let manifest = temp.join("Cargo.toml");
+        std::fs::write(&manifest, "[package]\nname = \"guest\"\n").unwrap();
+        let options = parse(&[
+            "--manifest",
+            manifest.to_str().unwrap(),
+            "--package",
+            "guest",
+            "--css",
+            "public/app.css",
+            "--css",
+            "public/admin.css",
+        ])
+        .unwrap();
+        assert_eq!(
+            options.css,
+            [
+                PathBuf::from("public/app.css"),
+                PathBuf::from("public/admin.css")
+            ]
+        );
+        assert!(
+            !options
+                .watch_paths()
+                .contains(&PathBuf::from("public/app.css")),
+            "a stylesheet must not rebuild the worker"
+        );
+        assert!(usage().contains("--css <path>"));
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn a_css_change_uses_the_style_lane_and_a_refresh_reloads() {
+        let status = LiveReload::new();
+        publish_refresh(&status, true, 1);
+        assert!(
+            status.status_json().contains("\"mode\":\"styles\""),
+            "style lane: {}",
+            status.status_json()
+        );
+        let generation = status.generation();
+        publish_refresh(&status, false, 1);
+        assert!(status.status_json().contains("\"mode\":\"reload\""));
+        assert_eq!(status.generation(), generation + 1);
+    }
+
+    #[test]
+    fn a_css_path_inside_a_watched_tree_is_refused() {
+        let temp = tempfile_dir();
+        let manifest = temp.join("Cargo.toml");
+        std::fs::write(&manifest, "[package]\nname = \"guest\"\n").unwrap();
+        std::fs::create_dir_all(temp.join("src")).unwrap();
+        let options = parse(&[
+            "--manifest",
+            manifest.to_str().unwrap(),
+            "--package",
+            "guest",
+            "--css",
+            temp.join("src/app.css").to_str().unwrap(),
+        ])
+        .unwrap();
+        let error = reject_overlap("--css", &options.css, &options.watch_paths()).unwrap_err();
+        assert!(error.to_string().contains("overlaps watched path"));
+        assert!(reject_overlap(
+            "--css",
+            &[PathBuf::from("views/app.css")],
+            &[PathBuf::from("src")]
+        )
+        .is_ok());
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn a_css_edit_in_a_ten_thousand_file_tree_is_detected_within_fifty_milliseconds() {
+        const BUDGET_MS: f64 = 50.0;
+        let temp = tempfile_dir();
+        let root = ten_thousand_file_tree(&temp);
+        let stylesheet = root.join("app.css");
+        std::fs::write(&stylesheet, ".card { margin: 0 auto; }\n").unwrap();
+
+        // `--css` points at a file or a small directory, so detection hashes
+        // that path only. The 10,000 files beside it are not re-hashed.
+        let mut watcher = Watcher::new([stylesheet.clone()]);
+        std::fs::write(&stylesheet, ".card { margin: 0; padding: 1rem; }\n").unwrap();
+        let started = Instant::now();
+        let changed = watcher.wait(Duration::from_millis(1));
+        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(changed.files(), 1);
+        println!("CSS edit detection in a 10,000-file tree: {elapsed:.1} ms");
+        assert!(
+            elapsed < BUDGET_MS,
+            "a CSS edit took {elapsed:.1} ms to detect; the budget is {BUDGET_MS:.0} ms"
+        );
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn a_full_ten_thousand_file_scan_stays_within_the_regression_budget() {
+        // The 50 ms target belongs to a CSS path, not to the whole build tree.
+        // A full tree scan reads every file; measured at 164-196 ms over two
+        // runs on the 2026-12-12 Windows host. The bound is loose: it catches
+        // a doubling regression, not the difference between two machines.
+        // Making the full scan faster needs a size-and-mtime cache in
+        // `hotreload::watch`, which this card does not own.
+        const BUDGET_MS: f64 = 250.0;
+        let temp = tempfile_dir();
+        let root = ten_thousand_file_tree(&temp);
+        let watcher = Watcher::new([root]);
+        let started = Instant::now();
+        let fingerprint = watcher.scan();
+        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(fingerprint.files(), 10_000);
+        println!("10,000-file full scan: {elapsed:.1} ms");
+        assert!(
+            elapsed < BUDGET_MS,
+            "a 10,000-file scan took {elapsed:.1} ms; the regression budget is {BUDGET_MS:.0} ms"
+        );
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    /// A scripted host: a list of detections, a list of post-build scans, and
+    /// one build result per build. No compiler, no socket, no sleeping.
+    struct Scripted {
+        detects: std::collections::VecDeque<Fingerprint>,
+        scans: std::collections::VecDeque<Fingerprint>,
+        last_scan: Option<Fingerprint>,
+        artifacts: std::collections::VecDeque<Result<PathBuf, String>>,
+        builds: usize,
+        loaded: Vec<PathBuf>,
+        failures: Vec<String>,
+        successes: usize,
+        begins: usize,
+    }
+
+    impl Scripted {
+        fn new(
+            detects: Vec<Fingerprint>,
+            scans: Vec<Fingerprint>,
+            artifacts: Vec<Result<PathBuf, String>>,
+        ) -> Scripted {
+            Scripted {
+                detects: detects.into(),
+                last_scan: scans.last().copied(),
+                scans: scans.into(),
+                artifacts: artifacts.into(),
+                builds: 0,
+                loaded: Vec::new(),
+                failures: Vec::new(),
+                successes: 0,
+                begins: 0,
+            }
+        }
+    }
+
+    impl Host for Scripted {
+        fn detect(&mut self) -> Option<Fingerprint> {
+            self.detects.pop_front()
+        }
+
+        fn scan(&self) -> Fingerprint {
+            self.last_scan.expect("a scan before any fingerprint")
+        }
+
+        fn begin(&mut self) {
+            self.begins += 1;
+        }
+
+        fn build(&mut self) -> Result<PathBuf, String> {
+            self.builds += 1;
+            self.last_scan = self.scans.pop_front().or(self.last_scan);
+            self.artifacts
+                .pop_front()
+                .unwrap_or_else(|| Err("no scripted build".to_string()))
+        }
+
+        fn load(&mut self, artifact: &std::path::Path) -> Result<(), String> {
+            self.loaded.push(artifact.to_path_buf());
+            Ok(())
+        }
+
+        fn failure(&mut self, message: String) {
+            self.failures.push(message);
+        }
+
+        fn success(&mut self, _elapsed: Duration) {
+            self.successes += 1;
+        }
+    }
+
+    #[test]
+    fn one_save_burst_produces_one_build_and_one_swap() {
+        let (a, b, _) = fingerprints();
+        // Two identical detections (the watcher baseline and the settled
+        // value), then the burst. One build result, and the post-build scan
+        // already matches the fingerprint that was built.
+        let mut host = Scripted::new(vec![a, a, b], vec![b], vec![Ok(PathBuf::from("burst.dll"))]);
+
+        drive(&mut host, a);
+
+        assert_eq!(host.builds, 1, "a burst is one build");
+        assert_eq!(host.loaded, [PathBuf::from("burst.dll")]);
+        assert_eq!(host.successes, 1);
+        assert!(host.failures.is_empty());
+    }
+
+    #[test]
+    fn a_change_during_a_build_makes_it_stale() {
+        let (a, b, c) = fingerprints();
+        // The build starts on b; the tree moves to c while cargo runs, so the
+        // first artifact must never load. Exactly one follow-up build runs.
+        let mut host = Scripted::new(
+            vec![a, b],
+            vec![c, c],
+            vec![
+                Ok(PathBuf::from("stale.dll")),
+                Ok(PathBuf::from("current.dll")),
+            ],
+        );
+
+        drive(&mut host, a);
+
+        assert_eq!(host.builds, 2, "one stale build plus one follow-up");
+        assert_eq!(
+            host.loaded,
+            [PathBuf::from("current.dll")],
+            "the stale artifact never reaches the browser"
+        );
+        assert_eq!(host.successes, 1);
+    }
+
+    #[test]
+    fn a_failed_build_keeps_the_old_generation() {
+        let (a, b, _) = fingerprints();
+        let mut host = Scripted::new(
+            vec![a, b],
+            vec![b],
+            vec![Err("error[E0308]: mismatched types".to_string())],
+        );
+
+        drive(&mut host, a);
+
+        assert_eq!(host.builds, 1);
+        assert!(host.loaded.is_empty(), "a failed build must not swap");
+        assert_eq!(host.successes, 0);
+        assert!(
+            host.failures[0].contains("mismatched types"),
+            "the overlay keeps the compiler text: {:?}",
+            host.failures
+        );
+    }
+
+    /// Three distinct fingerprints from a real watcher: no compiler, one file.
+    fn fingerprints() -> (Fingerprint, Fingerprint, Fingerprint) {
+        let temp = tempfile_dir();
+        let file = temp.join("worker.rs");
+        std::fs::write(&file, "pub const VERSION: u8 = 1;\n").unwrap();
+        let watcher = Watcher::new([file.clone()]);
+        let first = watcher.scan();
+        std::fs::write(&file, "pub const VERSION: u8 = 2;\n").unwrap();
+        let second = watcher.scan();
+        std::fs::write(&file, "pub const VERSION: u8 = 3;\n").unwrap();
+        let third = watcher.scan();
+        std::fs::remove_dir_all(temp).ok();
+        (first, second, third)
+    }
+
+    fn ten_thousand_file_tree(temp: &std::path::Path) -> PathBuf {
+        let root = temp.join("src");
+        for directory in 0..100 {
+            let path = root.join(format!("d{directory:03}"));
+            std::fs::create_dir_all(&path).unwrap();
+            for file in 0..100 {
+                std::fs::write(
+                    path.join(format!("f{file:03}.css")),
+                    ".card { margin: 0 auto; }\n",
+                )
+                .unwrap();
+            }
+        }
+        root
     }
 
     fn tempfile_dir() -> PathBuf {

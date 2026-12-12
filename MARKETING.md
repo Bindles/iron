@@ -21,7 +21,7 @@ that is asking for technical critique.
 **Status of the launch itself:**
 
 - The public repository is live: `github.com/bindles/iron` (GitHub's canonical
-  owner casing is `Bindles`); `7459ee2` and the status refresh are on `main`.
+  owner casing is `Bindles`); the status refresh is on `main`.
   The README and docs render and every relative link resolves.
 - The vision site is published, but its hostname still contains the old
   project name. Freebuff Sites has no rename operation, so the URL is stable
@@ -59,7 +59,7 @@ above axum and tokio.
 > iron brings Rails' shape to Rust: `resources` routing, controllers with
 > filters, an ActiveRecord-shaped ORM, timestamped migrations and ERB-style
 > views on tokio and axum. The conventions live in types and file layout, not
-> in runtime lookup. 0.1.0, 1,179 tests and 1,193 doc examples, five database adapters, four in-process
+> in runtime lookup. 0.1.0, 2,557 tests and doc examples, five database adapters, four in-process
 > layer-5 crates, and an accurate list of what is missing.
 
 ### 100 words
@@ -71,7 +71,7 @@ above axum and tokio.
 > with layouts, partials and form helpers. The design constraint is that the
 > convention must be visible from the call site: a route registers its
 > controller type, an association names its target type, and `save` does not
-> validate behind your back. 1,179 tests and 1,193 doc examples, five database adapters, no
+> validate behind your back. 2,557 tests and doc examples, five database adapters, no
 > `method_missing`, and a README that lists exactly what is not implemented.
 > MIT.
 
@@ -206,21 +206,20 @@ caveat is part of the proof.
 |---|---|---|
 | `resources::<PostsController>("posts")` expands to the RESTful route set, four helpers and the view directory | The convention is real and typed | It is one route DSL, not all of Rails' routing. |
 | `save` does not validate; the controller calls `validate` | The explicitness rule is enforced in code | More controller lines than Rails. |
-| 1,179 tests and 1,193 doc examples across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no security audit exists. |
+| 2,557 tests and doc examples across framework, derive, CLI, demo and prover | "It works" has a definition | A count is not coverage, and no security audit exists. |
 | The same operation script runs against memory, the JSON file, SQLite, PostgreSQL and MySQL | Storage is behind one seam | The contract is the intersection of the adapters, not every database feature. |
 | The blog demo runs on JSON, memory or SQLite | The framework can build an application | It is a demo, not a production app. |
 | Migrations are reversible or refuse to guess an inverse | The schema story is honest | No `change` magic, no schema diff generator. |
 | `rust-anything prove .` reports a skipped stage as skipped | Evidence is explicit | It is a workspace prover, not a formal verification tool. |
 | The README's "Not implemented" is accurate | The project does not hide its gaps | The list is the scope, not a promise of a date. |
 | The benchmark suite is small and machine-dependent | The project quotes measurements and a same-runtime axum baseline | It cannot prove it is faster than Rails or another full-stack framework. |
-| The latest pass cut routed request time 26%, form-parse allocation bytes 60–66%, and one 40,000-request load run's working set 42% | The performance work is measured, not asserted | One machine and one before/after pair; not a capacity rating or cross-framework comparison. |
-| Transactions are snapshots and the docs say so | The biggest cost is named | O(database size) and serialised writers are real limitations. |
+| The final pass cut routed request time from 3.34 to 3.19 µs and routed allocations from 26.02 to 20.00, with a 7.9 MiB working set in a 40,000-request fixed-rate load | The performance work is measured, not asserted | One machine and one before/after pair; the 2.5 µs target is still open; not a capacity rating or cross-framework comparison. |
+| SQLite uses native transactions; the memory and file adapters snapshot, and the docs say so | The remaining cost is named | O(database size) and serialised writers remain real limitations for the fallback. |
 
 ### The numbers we can use
 
 - **0.1.0** — the version.
-- **1,179** — tests passing at the time of writing.
-- **1,193** — doc examples, across every public library item.
+- **2,557** — tests and doc examples passing at the time of writing.
 - **5** — storage adapters: memory, JSON file, SQLite, PostgreSQL and MySQL.
 - **10** — doctrine principles.
 - **0** — `method_missing`.
@@ -228,12 +227,13 @@ caveat is part of the proof.
 - **10** — promises in the ledger.
 - **4** — stages in the prover.
 - **8 MiB** — the request-body limit.
-- **60–66%** — less allocation traffic for form parsing in the latest measured pass.
-- **42%** — lower server working set in one 40,000-request load run, 19.8 to 11.5 MiB.
-- **26%** — lower routed request time in the same before/after pair.
+- **20.00** — routed request allocations, down from 26.02.
+- **3.19 µs** — in-process routed `GET /`, down from 3.34 µs. The 2.5 µs target is still open.
+- **7.9 MiB** — server working set in a 40,000-request fixed-rate load.
+- **60–66%** — less allocation traffic for form parsing in an earlier measured pass.
 - **MIT** — the license.
 
-Do not turn those into a scorecard. "1,179 tests and 1,193 doc examples" is evidence of a working
+Do not turn those into a scorecard. "2,557 tests and doc examples" is evidence of a working
 suite, not evidence of correctness. "4 adapters" is a seam, not a benchmark.
 
 ### The numbers we cannot use
@@ -292,7 +292,7 @@ Use the project's words consistently:
 - **edge** — a named limitation.
 - **seam** — `Adapter`, `Controller`, `ViewEngine`, `Model`, `Router`,
   `Migrator`.
-- **snapshot transaction** — the current transaction model; not MVCC.
+- **snapshot transaction** — the memory and file fallback; not MVCC.
 - **theoretical** — a model or complexity argument, not a measurement.
 
 ### Words to avoid
@@ -314,7 +314,7 @@ optional copy, not a deployment.
 
 > A Rails-shaped web framework in Rust, on tokio and axum: resource routing,
 > controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views,
-> with the conventions in the type system. 0.1.0, 1,179 tests and 1,193 doc examples, five storage
+> with the conventions in the type system. 0.1.0, 2,557 tests and doc examples, five storage
 > adapters, and an accurate list of what is not implemented. MIT.
 
 ### Topics
@@ -337,10 +337,10 @@ trade-offs
 >
 > I would like critique of two decisions in particular:
 >
-> 1. **Snapshot transactions.** They are exact, they work on every adapter,
->    and they are O(database size) with serialised writers. Is that the right
->    trade for a framework at this stage, or should the adapter contract grow
->    a native transaction API first?
+> 1. **Transactions.** SQLite now uses native `BEGIN`/`COMMIT`; the memory
+>    and file adapters still snapshot, at O(database size) with serialised
+>    writers. Is that fallback the right trade for those adapters, or should
+>    they grow a native transaction API too?
 > 2. **Explicit validation.** `save` saves; the controller calls `validate`.
 >    It costs lines and makes a missed validation visible. Is the explicitness
 >    worth the repetition, or is there a typed middle ground?
@@ -378,7 +378,7 @@ trade-offs
 > a built-in upload endpoint, and a cross-framework benchmark ranking. The README's
 > "Not implemented" section is the complete list.
 >
-> 1,179 tests and 1,193 doc examples. MIT. Benchmarked, not ranked.
+> 2,557 tests and doc examples. MIT. Benchmarked, not ranked.
 
 ---
 
@@ -400,7 +400,7 @@ views on tokio and axum.
 ORM, timestamped migrations, ERB-style views, sessions, flash and CSRF —
 conventions Rails taught us, rebuilt where the compiler can hold them.
 
-**Hero note:** 1,179 tests and 1,193 doc examples across the framework, CLI, demo app and prover. On
+**Hero note:** 2,557 tests and doc examples across the framework, CLI, demo app and prover. On
 tokio and axum. No hidden magic.
 
 **Primary CTA:** See what works. **Secondary CTA:** Read the doctrine.
@@ -416,7 +416,7 @@ model.
 constraints, MVCC, the rest of the query language, brokers, Redis, in-place hot
 swapping, a cross-framework benchmark ranking.
 
-**Final CTA:** Read the code. Argue with the doctrine. MIT, 1,179 tests and 1,193 doc examples, a demo
+**Final CTA:** Read the code. Argue with the doctrine. MIT, 2,557 tests and doc examples, a demo
 blog that runs on JSON, memory or SQLite.
 
 ### Docs pages
@@ -531,7 +531,7 @@ delay T-0.**
 > doctrine document argues those trade-offs explicitly, including the promise
 > ledger and a measured performance model with its caveats.
 >
-> Status: 0.1.0, 1,179 tests and 1,193 doc examples, five database adapters (memory, JSON file,
+> Status: 0.1.0, 2,557 tests and doc examples, five database adapters (memory, JSON file,
 > SQLite, PostgreSQL and MySQL), a demo blog that runs on JSON, memory or SQLite, and four in-process layer-5
 > crates (mail, jobs, cable, storage). No database-level constraints, no MVCC,
 > streaming uploads are opt-in, no broker or Redis, no cross-framework benchmark ranking. The README's "Not implemented" section is accurate.
@@ -582,7 +582,7 @@ after submitting.
 > uploads, a broker-backed cable, a built-in upload endpoint,
 > benchmark claims.
 >
-> 1,179 tests and 1,193 doc examples; the demo blog is an end-to-end test and runs on JSON, memory or
+> 2,557 tests and doc examples; the demo blog is an end-to-end test and runs on JSON, memory or
 > SQLite. MIT.
 >
 > The source is public: https://github.com/bindles/iron (canonical
@@ -625,9 +625,9 @@ is "production ready". A request for stars.
 >   one owner of the capture state.
 > - Conditioned `through` preloading and `belongs_to` preloading. Nested
 >   attributes, `has_many` conditions and `around_action` did translate.
-> - Real transactions. This implementation uses snapshot transactions that
->   serialise writers, not MVCC. It is exact and it does not scale to a large
->   database.
+> - Real transactions on every adapter. SQLite uses `BEGIN`/`COMMIT` now; the
+>   memory and file adapters snapshot and serialise writers, which is exact
+>   but does not scale to a large database.
 >
 > The doctrine document is the interesting artefact: it says what the project
 > optimises for and what it refuses to do. I would genuinely like Rails
@@ -651,12 +651,13 @@ comparison. A demand that Rails maintainers respond.
 > Author here. The short version: resource routing, controllers, an
 > ActiveRecord-shaped ORM, migrations and ERB-style views on axum/tokio, with
 > conventions pushed into types and file layout rather than runtime lookup.
-> 0.1.0, MIT, 1,179 tests and 1,193 doc examples, five database adapters.
+> 0.1.0, MIT, 2,557 tests and doc examples, five database adapters.
 >
 > The two design decisions most worth arguing with:
 >
-> 1. Transactions are snapshots that serialise writers, built on the adapter
->    trait so every adapter gets them. Exact, and O(database) per transaction.
+> 1. SQLite transactions are native; the memory and file adapters snapshot
+>    through the adapter trait, so every adapter gets transactions. Exact, and
+>    O(database) per transaction on the fallback.
 > 2. `save` does not validate. Validation is a method the controller calls, so
 >    a rejected write is a line you can point at.
 >
@@ -674,7 +675,7 @@ comment that is only a link.
 > **Repo:** https://github.com/bindles/iron
 > **One line:** Resource routing, controllers, an ActiveRecord-shaped ORM,
 > migrations and ERB-style views, with the conventions in the type system;
-> 1,179 tests and 1,193 doc examples and an honest list of what is not implemented.
+> 2,557 tests and doc examples and an honest list of what is not implemented.
 > **License:** MIT
 
 Use the current issue's submission form. Do not submit the same project every
@@ -694,8 +695,8 @@ week.
 > The README is the manual; `DOCTRINE.md` is the argument. The doctrine has a
 > promise ledger with evidence and falsifiers, a six-question porting test, and
 > a measured performance model. It is deliberately explicit about the costs:
-> `save` does not validate, transactions are snapshots, there are no
-> database-level constraints, and the benchmark suite measures one machine
+> `save` does not validate, the memory and file adapters snapshot, there are
+> no database-level constraints, and the benchmark suite measures one machine
 > rather than ranking frameworks.
 >
 > I would welcome design critique, especially of the transaction model and the
@@ -734,7 +735,7 @@ same text; do not use automated scheduling.
 
 > Rails' shape, checked by Rust. A resource route that knows its controller, a
 > `save` that does not validate behind your back, one adapter seam, and a
-> README that says what is missing. 0.1.0, 1,179 tests and 1,193 doc examples;
+> README that says what is missing. 0.1.0, 2,557 tests and doc examples;
 > benchmarked, not ranked. https://github.com/bindles/iron
 
 **LinkedIn:**
@@ -767,12 +768,12 @@ Yes, and they are more capable than this ORM. The interesting part of iron is
 not the query builder; it is the integration of routing, controllers, views
 and migrations into one shape, with the ORM following the same conventions.
 
-**"Snapshot transactions are a toy."**
-For a large database, they are the wrong tool, and the docs say so. They are
-exact for the sizes the JSON adapter is for, they work identically on every
-adapter, and they were a deliberate trade to get one tested contract instead
-of three divergent `BEGIN` implementations. A real SQL transaction is a task
-card.
+**"Non-SQL transactions are snapshots."**
+Yes, for the memory and file adapters, and the docs say so. For a large
+database they are the wrong tool. They are exact for the sizes the JSON adapter
+is for, and they were a deliberate one-contract fallback while SQLite moved to
+native `BEGIN`/`COMMIT`. Native transactions for the remaining adapters are a
+task card.
 
 **"0.1.0 and no database-level constraints. Why announce it?"**
 Because the design is the thing worth critique, and it is easier to critique
@@ -792,13 +793,12 @@ tool.
 **"Where are the benchmarks?"**
 In `crates/iron/benches/request.rs`, with allocation counts in
 `crates/iron/benches/alloc.rs` and the load path in
-`crates/iron/benches/load.rs`. The latest run put a prebuilt routed `GET /` at
-3.34 µs, the same route with an existing session at 3.49 µs, and bare axum at
-1.11 µs. A warm 64 KiB static file was 2.62 µs, and an in-memory SQLite find
-was 1.42 µs. Form parsing allocates 229 bytes for a simple four-field form
-(down from 669), and one 40,000-request load run used 11.5 MiB working set
-(down from 19.8 MiB). Those are one-machine medians from one before/after pair,
-not a ranking. The doctrine has the model and its costs; a cross-framework
+`crates/iron/benches/load.rs`. The final run put a prebuilt routed `GET /` at
+3.19 µs with 20.00 allocations and 6,559 bytes, and bare axum at 1.15 µs. A
+40,000-request fixed-rate load used 7.9 MiB and measured 99.0 µs p50. The
+2.5 µs routed target is still open. An earlier run measured a warm 64 KiB
+static file at 2.62 µs and an in-memory SQLite find at 1.42 µs. Those are
+one-machine medians, not a ranking. The doctrine has the model and its costs; a cross-framework
 comparison is still missing, and that is why there is no "fastest" claim.
 
 **"`method_missing` is what makes Rails productive."**
@@ -844,7 +844,7 @@ falsifier is the most useful kind of issue.
 - [x] From the workspace root, point the existing remote at it and push the
       checked branch:
       `git remote set-url origin https://github.com/Bindles/iron.git`
-      `git push -u origin main`  (done: pushed `7459ee2`)
+      `git push -u origin main`  (done: the public repository is current)
 - [x] If the push asks for credentials, sign in first with
       `git credential-manager github login`.
 - [x] Confirm the README renders and every relative link resolves on GitHub
@@ -928,7 +928,7 @@ falsifier is the most useful kind of issue.
 - [x] `github.com/bindles/iron` exists (canonical `Bindles/iron`); the README
       and site links resolve.
 - [ ] The vision site is published and loads.
-- [ ] The site copy and the README agree on 0.1.0, 1,179 tests and 1,193 doc examples, five adapters
+- [ ] The site copy and the README agree on 0.1.0, 2,557 tests and doc examples, five adapters
       and the "not implemented" list.
 - [ ] `cargo test --workspace` and `cargo run -p rust-anything -- prove .`
       pass on a clean checkout.
@@ -1037,7 +1037,7 @@ That is a finding, not a failure; do not repeat it without changing something.
 ### What exists
 
 - The public repository — `github.com/bindles/iron` (canonical `Bindles/iron`);
-  `7459ee2` is on `main`.
+  the current tree is on `main`.
 - `README.md` — the manual, the examples and the accurate "Not implemented"
   list.
 - `DOCTRINE.md` — the argument, the promise ledger, the porting test and the
@@ -1058,8 +1058,8 @@ That is a finding, not a failure; do not repeat it without changing something.
   use a real screenshot or a designed card, not a generated one.
 - **A logo system.** The rail mark exists; a full identity does not. Do not
   invent one for a launch.
-- **A benchmark harness.** It is the first deliverable for any performance
-  claim; there is no claim without it.
+- **A cross-framework benchmark.** The same-host Iron and axum harness exists;
+  a fair comparison with Rails or another full-stack framework does not.
 - **A screencast.** A terminal recording of the demo would help, but it is not
   a substitute for a runnable repository.
 - **A mailing list.** No list until there is a content plan and a privacy

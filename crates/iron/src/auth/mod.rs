@@ -17,7 +17,7 @@
 //! |---|---|
 //! | `database_authenticatable` | [`Auth::sign_in`](crate::auth::Auth::sign_in) with Argon2id |
 //! | `registerable` | [`Auth::register`](crate::auth::Auth::register) |
-//! | `recoverable` | [`Auth::request_password_reset`](crate::auth::Auth::request_password_reset), [`Auth::reset_password`](crate::auth::Auth::reset_password) |
+//! | `recoverable` | [`Auth::request_password_reset`](crate::auth::Auth::request_password_reset), [`Auth::admin_request_password_reset`](crate::auth::Auth::admin_request_password_reset), [`Auth::reset_password`](crate::auth::Auth::reset_password) |
 //! | `rememberable` | [`SignIn::remember_token`](crate::auth::SignIn::remember_token), [`Auth::resume`](crate::auth::Auth::resume) |
 //! | `trackable` | `sign_in_count`, current/last time and address |
 //! | `validatable` | email uniqueness and password length |
@@ -64,7 +64,7 @@
 //!
 //! ## The important defaults
 //!
-//! * Argon2id, 12-character minimum, no composition rules (NIST 800-63B).
+//! * Argon2id, 15-character minimum, no composition rules (NIST 800-63B).
 //! * Session ids regenerate on sign-in, preventing session fixation.
 //! * Credential failures are deliberately indistinguishable from unknown
 //!   accounts, and reset/confirmation/unlock requests always answer the same
@@ -80,8 +80,10 @@
 //!
 //! ## What is not here
 //!
-//! There is no WebAuthn/passkey support, multi-provider OAuth table or
-//! administrator UI. Google one-click auth is an optional first-class flow,
+//! There is no WebAuthn/passkey integration in this module, no
+//! multi-provider OAuth table and no administrator UI. The separate
+//! `iron-auth-passkey` crate holds the WebAuthn ceremonies; no route here mounts
+//! it. Google one-click auth is an optional first-class flow,
 //! off by default. Those are separate products, not defaults. TOTP covers one
 //! authenticator factor and recovery codes; SMS, push and hardware keys are
 //! not part of it. The [`Auth`](crate::auth::Auth) service and

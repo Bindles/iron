@@ -1,7 +1,7 @@
 //! HTTP-level tests for the API-token management routes.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use http::{Method, StatusCode};
 use iron_auth_core::{
@@ -73,6 +73,145 @@ async fn issue(
     post.wants_json = json;
     post.csrf_submitted = Some(session.csrf_token().to_string());
     auth.handle(post, session).await
+}
+
+#[tokio::test]
+async fn scoped_tokens_require_an_exact_scope_and_legacy_tokens_stay_unrestricted() {
+    let (auth, store) = service();
+    let user = auth
+        .register("scopes@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let issued = auth
+        .issue_api_token_with_scopes(
+            user.id,
+            "cli",
+            Duration::from_secs(3_600),
+            &[
+                "Posts:Write".to_string(),
+                "posts:read".to_string(),
+                "posts:read".to_string(),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(issued.token.scopes, ["posts:read", "posts:write"]);
+
+    assert!(auth
+        .authenticate_api_token_with_scope(&issued.raw, "posts:read")
+        .await
+        .unwrap()
+        .is_some());
+    assert!(auth
+        .authenticate_api_token_with_scope(&issued.raw, "posts:delete")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .is_some());
+
+    let legacy = auth
+        .issue_api_token(user.id, "legacy", Duration::from_secs(3_600))
+        .await
+        .unwrap();
+    assert!(auth
+        .authenticate_api_token_with_scope(&legacy.raw, "posts:delete")
+        .await
+        .unwrap()
+        .is_some());
+
+    let stored = store
+        .find_api_token(&issued.token.digest)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.scopes, ["posts:read", "posts:write"]);
+}
+
+#[tokio::test]
+async fn rotation_keeps_the_old_token_working_for_the_overlap() {
+    let (auth, _) = service();
+    let user = auth
+        .register("rotate@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let old = auth
+        .issue_api_token_with_scopes(
+            user.id,
+            "deploy",
+            Duration::from_secs(3_600),
+            &["posts:read".to_string()],
+        )
+        .await
+        .unwrap();
+    let old_id = old.token.id.unwrap();
+
+    let new = auth
+        .rotate_api_token(
+            user.id,
+            old_id,
+            Duration::from_secs(7_200),
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+    assert_ne!(new.raw, old.raw);
+    assert_eq!(new.token.name, "deploy");
+    assert_eq!(new.token.scopes, ["posts:read"]);
+    assert!(auth
+        .authenticate_api_token_with_scope(&old.raw, "posts:read")
+        .await
+        .unwrap()
+        .is_some());
+    assert!(auth
+        .authenticate_api_token_with_scope(&new.raw, "posts:read")
+        .await
+        .unwrap()
+        .is_some());
+
+    let tokens = auth.list_api_tokens(user.id).await.unwrap();
+    assert_eq!(tokens.len(), 2);
+    let old_row = tokens
+        .iter()
+        .find(|token| token.id == Some(old_id))
+        .unwrap();
+    assert_ne!(old_row.expires_at, old.token.expires_at);
+    assert!(!old_row.expired());
+}
+
+#[tokio::test]
+async fn rotation_overlap_cannot_extend_the_old_token() {
+    let (auth, _) = service();
+    let user = auth
+        .register("rotate-cap@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let old = auth
+        .issue_api_token(user.id, "short-lived", Duration::from_secs(3_600))
+        .await
+        .unwrap();
+    let original_expiry = old.token.expires_at.clone();
+    let old_id = old.token.id.unwrap();
+
+    let _new = auth
+        .rotate_api_token(
+            user.id,
+            old_id,
+            Duration::from_secs(3_600),
+            Duration::from_secs(30 * 24 * 60 * 60),
+        )
+        .await
+        .unwrap();
+
+    let tokens = auth.list_api_tokens(user.id).await.unwrap();
+    let old_row = tokens
+        .iter()
+        .find(|token| token.id == Some(old_id))
+        .unwrap();
+    assert_eq!(old_row.expires_at, original_expiry);
 }
 
 #[tokio::test]

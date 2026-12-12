@@ -1,0 +1,149 @@
+# Benchmark baseline and A/B results
+
+The `README.md` performance history stays as the published record. This
+directory records the final measured baseline, a reproducible load test and the
+Phase 0 allocator and accept-loop A/B. Do not replace a published baseline with
+a single new run; this final baseline is backed by the committed harness and
+raw results.
+
+## Final measured baseline
+
+On the Windows reference host, after the final allocation pass:
+
+| Measurement | Value |
+|---|---:|
+| Routed `GET /`, prebuilt router | 3.19 µs |
+| Iron overhead over bare axum | 2.04 µs |
+| Routed allocations | 20.00 allocations, 6,559 bytes |
+| Load, logging off, fixed 20k/s | 99.0 µs p50, 194.9 µs p99 |
+| Working set after load | 7.9 MiB |
+
+The published brief rounded the pre-pass allocation count to 27 allocations and
+7,067 bytes. The earlier raw fixed-rate baseline from this tree is
+[`results/2026-12-12-windows-baseline.json`](results/2026-12-12-windows-baseline.json).
+It used the `axum::serve` path because that was the benchmark server before
+this work. It is one run, not a capacity claim.
+
+## Harness
+
+```sh
+node scripts/bench-harness.mjs --allow-unavailable
+```
+
+The harness:
+
+- builds the `load` benchmark once for each allocator;
+- runs a separate server process for each trial;
+- uses 8 keep-alive connections, 40,000 requests per phase and a fixed rate of
+  20,000 requests per second;
+- repeats every variant three times and reports the median;
+- records the machine, Rust and Cargo versions, every sample and the deltas.
+
+The default matrix keeps each factor separate:
+
+| Variant | Purpose |
+|---|---|
+| `system + axum` | The pre-change benchmark path. |
+| `system + iron` | The production `iron::server` hyper-util loop. |
+| `jemalloc + iron` | Allocator candidate. |
+| `mimalloc + iron` | Allocator candidate. |
+
+On a platform where an allocator cannot link, add `--allow-unavailable` to keep
+the other results. The harness still records the failed build.
+
+## Phase 0 A/B result
+
+Windows 11, Intel i5-11400, 12 logical cores. Three repeated fixed-rate runs;
+the table is the median of the logging-off control phase.
+
+| Variant | p50 | p99 | RSS | p50 vs baseline |
+|---|---:|---:|---:|---:|
+| system + axum | 98.5 µs | 195.6 µs | 8.0 MiB | baseline |
+| system + iron | 99.5 µs | 198.1 µs | 7.9 MiB | +1.0% |
+| mimalloc + iron | 98.2 µs | 196.2 µs | 9.0 MiB | -0.3% |
+
+`jemalloc` did not link on this Windows host. `tikv-jemalloc-sys` reported
+`could not find native static library jemalloc`. It is not a measured result on
+this host.
+
+Decisions:
+
+- **Keep the system allocator.** Mimalloc was 1.3% faster at p50 and 1.0%
+  faster at p99 at the median, which is within run variation. Its RSS was 9.0
+  MiB at the median against 7.9 MiB for system, and one mimalloc sample used
+  13.7 MiB. The memory cost is unstable and the latency change is not a win.
+- **Keep the production hyper-util accept loop.** It cost 1.0% at p50 and 1.3%
+  at p99 at the median against `axum::serve`. Individual p99 samples overlapped
+  heavily, so three repeats on one host do not prove a difference. The
+  production loop stays because it supplies the header timeout, buffer cap,
+  connection cap and connection-age policy. This is a serving-edge comparison,
+  not a single-variable accept-loop comparison: `axum::serve` uses its defaults,
+  while the iron branch also applies those production limits.
+- **No auth algorithm change.** This work does not touch password, token or
+  recovery behavior. The lazy-session change only skips an untouched new
+  session at the framework commit point; direct session commits, including the
+  auth adapter's, are unchanged.
+
+Raw samples:
+[`results/2026-12-12-windows-load.json`](results/2026-12-12-windows-load.json).
+
+## Allocation pass result
+
+After the lazy-session change, a prebuilt target on each route, and shared
+controller/action names, the same Windows host measured:
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Routed `GET /`, prebuilt router | 3.34 µs | 3.19 µs |
+| Iron overhead over bare axum | 2.23 µs | 2.04 µs |
+| Routed allocations | 26.02 | **20.00** |
+| Routed allocation bytes | 6,890 | 6,559 |
+
+The published brief rounds the pre-change count to 27; this tree's pre-change
+run measured 26.02.
+
+This meets the 20-allocation target. The 2.5 µs latency target is still open:
+the measured 3.19 µs is a 4.4% improvement, not a 25% one. Do not present it as
+the 2.5 µs result.
+
+A fresh A/B on this tree kept the allocator decision: system + iron measured
+99.0 µs p50 / 194.9 µs p99 at 7.9 MiB, and mimalloc + iron measured 97.6 µs p50
+/ 191.4 µs p99 at 9.1 MiB. Mimalloc was 1.4–1.8% faster at the median and used
+15% more RSS. That is still within run variation and not worth the memory cost.
+jemalloc remains unmeasurable on this Windows host because it does not link.
+The raw repeats are in
+[`results/2026-12-12-windows-allocator-pass.json`](results/2026-12-12-windows-allocator-pass.json).
+
+The allocation bench is `cargo bench -p iron --bench alloc`; the request bench
+is `cargo bench -p iron --bench request`. A new session that no action reads or
+changes now skips its cookie, store insert and id. An explicit
+`SessionStore::commit` still writes the session, so direct callers keep the old
+behavior.
+
+## Budget baseline
+
+The budget uses absolute ceilings in CI, because the GitHub runner class is not
+this Windows host. The allocation ceilings are 24 allocations and 7,200 bytes
+per routed request; the earlier 32 and 8,000 ceilings only guarded the old
+baseline and did not enforce the allocation target. A recorded run can be used
+for the research brief's >5% regression rule on the same host:
+
+```sh
+node scripts/perf-budget.mjs \
+  --baseline benchmarks/baseline/2026-12-12-windows.json
+```
+
+The reference file is
+[`baseline/2026-12-12-windows.json`](baseline/2026-12-12-windows.json). The
+script warns when the baseline host does not match the current host. Use a
+fresh baseline only after a deliberate, reviewed change.
+
+## Limits
+
+- The client and server share one host. Throughput is a lower bound.
+- The fixed rate is a set point, not a capacity test. The p50 and p99 compare
+  variants at the same offered load.
+- The harness records the runtime that launched it. The saved Windows result was
+  produced with Bun 1.4.2, not Node.
+- The numbers are not a cross-machine or cross-framework ranking.
+- Linux and macOS results come from CI. This report does not claim them.

@@ -117,22 +117,14 @@ impl Auth {
             ));
         }
         self.validate_password(password, confirmation)?;
-        user.encrypted_password = self.hash_password(password).await?;
-        user.session_version += 1;
-        self.inner
+        let encrypted_password = self.hash_password(password).await?;
+        user.session_version = self
+            .inner
             .store
-            .set_password(
-                user_id,
-                UserPatch {
-                    encrypted_password: Some(user.encrypted_password.clone()),
-                    session_version: Some(user.session_version),
-                    failed_attempts: Some(0),
-                    locked_at: Some(String::new()),
-                    ..UserPatch::default()
-                },
-            )
+            .reset_password(user_id, encrypted_password.clone())
             .await
             .map_err(AuthError::from_store)?;
+        user.encrypted_password = encrypted_password;
         Ok(())
     }
 

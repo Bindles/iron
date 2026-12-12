@@ -1,0 +1,74 @@
+name: Deep checks
+
+# These checks are deliberately not on every pull request. Miri and fuzzing
+# need a nightly toolchain and more time than the normal gate, and Kani has its
+# own solver install. A weekly run plus a manual dispatch gives a repeatable
+# signal without making the fast feedback loop slower.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deep-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  miri:
+    name: Miri (protocol codec)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install nightly with Miri
+        run: |
+          rustup toolchain install nightly --profile minimal --component miri
+          rustup default nightly
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Miri on the protocol tests
+        run: |
+          MIRIFLAGS="-Zmiri-disable-isolation" \
+            cargo miri test -p hotreload-cabi --lib protocol::tests
+
+  kani:
+    name: Kani (small pure auth kernel)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Kani
+        run: cargo install --locked kani-verifier
+      - name: Set up Kani
+        run: cargo kani setup
+      - name: Run the bounded Kani harness
+        run: cargo kani --manifest-path verification/kani/Cargo.toml
+
+  fuzz-smoke:
+    name: Fuzz smoke (60 seconds)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install nightly
+        run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-fuzz
+        run: cargo install --locked cargo-fuzz
+      - name: Fuzz the hot-reload protocol
+        working-directory: fuzz
+        run: |
+          cargo +nightly fuzz run hotreload_protocol -- \
+            -max_total_time=60 -rss_limit_mb=2048 -timeout=10
+      - name: Fuzz the auth parsers
+        working-directory: fuzz
+        run: |
+          cargo +nightly fuzz run auth_parsers --features auth -- \
+            -max_total_time=60 -rss_limit_mb=2048 -timeout=10

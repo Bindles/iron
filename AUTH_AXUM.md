@@ -33,7 +33,7 @@ cargo run -p auth-axum
 The demo prints its local URL. Open `/` and follow these steps:
 
 1. Select **Create an account**.
-2. Register with an email and a password of at least 12 characters.
+2. Register with an email and a password of at least 15 characters.
 3. Sign in. The dashboard shows the account email.
 4. Open the account page.
 5. Sign out.
@@ -118,6 +118,29 @@ async fn dashboard(
 The helper reads the same session keys as `Auth::handle`. It is a read, not a
 second auth model. A route that needs `State<Auth>` must receive it from the
 application router. The auth router already carries its own clone.
+
+### Require a principal
+
+The native extractor accepts a bearer token or the host session and returns a
+typed principal:
+
+```rust
+use axum::routing::get;
+use iron_auth_axum::Authenticated;
+
+async fn me(user: Authenticated) -> String {
+    format!("user {} with AAL {:?}", user.principal().subject, user.assurance())
+}
+
+let app = Router::new()
+    .route("/api/me", get(me))
+    .with_state(auth);
+```
+
+A missing credential is `401`, a bad token is `401` with a
+`WWW-Authenticate: Bearer error="invalid_token"` header, and a required second
+factor is `403`. The extractor inserts no state and owns no middleware; the
+host keeps its Axum routing and `tower-sessions` layer.
 
 ## Routes
 
@@ -211,8 +234,9 @@ The demo uses `secure_cookies = false` because it runs on plain localhost. Set
   expiring, and revoked by sign-out, password change and lockout.
 - TOTP is implemented and available on the account page. Google sign-in is
   implemented behind the `oauth` feature; the demo has no Google client.
-- It does not provide an app-route `CurrentUser` extractor yet. Use
-  `current_user(&auth, &session)` for now.
+- It provides a native `Authenticated` extractor for bearer tokens and
+  `tower-sessions` sessions. Use `current_user(&auth, &session)` when you only
+  want the account and not the full principal.
 - The adapter API is a preview and may change before the first release.
 
 ## Test the preview

@@ -1,0 +1,200 @@
+{
+  "generated_at": "2026-12-12T11:57:21.607Z",
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "release": "10.0.26300",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz",
+    "logical_cores": 12,
+    "total_memory_mib": 16103
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "runtime": "bun 1.4.2"
+  },
+  "options": {
+    "repeats": 3,
+    "rate": 20000,
+    "connections": 8,
+    "requests": 5000,
+    "warmup": 100
+  },
+  "results": [
+    {
+      "allocator": "system",
+      "accept_loop": "axum",
+      "samples": [
+        {
+          "repeat": 1,
+          "requests": 40000,
+          "p50_us": 98.4,
+          "p99_us": 193,
+          "mean_us": 103.6,
+          "max_us": 1284,
+          "throughput_rps": 19998.5,
+          "working_mib": 8.1,
+          "peak_mib": 8.1,
+          "cpu_seconds": 2.312,
+          "errors": 0
+        },
+        {
+          "repeat": 2,
+          "requests": 40000,
+          "p50_us": 100.4,
+          "p99_us": 200.1,
+          "mean_us": 105.8,
+          "max_us": 1506,
+          "throughput_rps": 19998.1,
+          "working_mib": 7.8,
+          "peak_mib": 8,
+          "cpu_seconds": 1.547,
+          "errors": 0
+        },
+        {
+          "repeat": 3,
+          "requests": 40000,
+          "p50_us": 98.5,
+          "p99_us": 195.6,
+          "mean_us": 103.6,
+          "max_us": 1331.2,
+          "throughput_rps": 19995.1,
+          "working_mib": 8,
+          "peak_mib": 8,
+          "cpu_seconds": 2.234,
+          "errors": 0
+        }
+      ],
+      "median": {
+        "p50_us": 98.5,
+        "p99_us": 195.6,
+        "throughput_rps": 19998.1,
+        "working_mib": 8
+      }
+    },
+    {
+      "allocator": "system",
+      "accept_loop": "iron",
+      "samples": [
+        {
+          "repeat": 1,
+          "requests": 40000,
+          "p50_us": 99.7,
+          "p99_us": 213.7,
+          "mean_us": 105.7,
+          "max_us": 1061.5,
+          "throughput_rps": 19998.9,
+          "working_mib": 8.2,
+          "peak_mib": 8.2,
+          "cpu_seconds": 1.859,
+          "errors": 0
+        },
+        {
+          "repeat": 2,
+          "requests": 40000,
+          "p50_us": 98.1,
+          "p99_us": 195.3,
+          "mean_us": 103.4,
+          "max_us": 880.4,
+          "throughput_rps": 19997.6,
+          "working_mib": 7.9,
+          "peak_mib": 8.2,
+          "cpu_seconds": 2.125,
+          "errors": 0
+        },
+        {
+          "repeat": 3,
+          "requests": 40000,
+          "p50_us": 99.5,
+          "p99_us": 198.1,
+          "mean_us": 104.5,
+          "max_us": 792.8,
+          "throughput_rps": 19998.7,
+          "working_mib": 7.9,
+          "peak_mib": 8.1,
+          "cpu_seconds": 2.375,
+          "errors": 0
+        }
+      ],
+      "median": {
+        "p50_us": 99.5,
+        "p99_us": 198.1,
+        "throughput_rps": 19998.7,
+        "working_mib": 7.9
+      }
+    },
+    {
+      "allocator": "mimalloc",
+      "accept_loop": "iron",
+      "samples": [
+        {
+          "repeat": 1,
+          "requests": 40000,
+          "p50_us": 98,
+          "p99_us": 196.2,
+          "mean_us": 103.2,
+          "max_us": 935.1,
+          "throughput_rps": 19997.9,
+          "working_mib": 13.7,
+          "peak_mib": 13.9,
+          "cpu_seconds": 1.797,
+          "errors": 0
+        },
+        {
+          "repeat": 2,
+          "requests": 40000,
+          "p50_us": 98.9,
+          "p99_us": 194.5,
+          "mean_us": 103.9,
+          "max_us": 1441.4,
+          "throughput_rps": 19994,
+          "working_mib": 9,
+          "peak_mib": 9.1,
+          "cpu_seconds": 2.016,
+          "errors": 0
+        },
+        {
+          "repeat": 3,
+          "requests": 40000,
+          "p50_us": 98.2,
+          "p99_us": 196.2,
+          "mean_us": 103.1,
+          "max_us": 1088.4,
+          "throughput_rps": 19993.4,
+          "working_mib": 9,
+          "peak_mib": 9.1,
+          "cpu_seconds": 2.266,
+          "errors": 0
+        }
+      ],
+      "median": {
+        "p50_us": 98.2,
+        "p99_us": 196.2,
+        "throughput_rps": 19994,
+        "working_mib": 9
+      }
+    }
+  ],
+  "unavailable": [
+    {
+      "allocator": "jemalloc",
+      "error": "jemalloc did not link on Windows: tikv-jemalloc-sys reported \"could not find native static library jemalloc\". The other variants ran."
+    }
+  ],
+  "comparisons": [
+    {
+      "name": "accept: iron vs axum (system)",
+      "p50_change_percent": 1.015228426395939,
+      "p99_change_percent": 1.278118609406953,
+      "throughput_change_percent": 0.003000285027088488,
+      "rss_change_percent": -1.2499999999999956
+    },
+    {
+      "name": "allocator: mimalloc vs system (iron)",
+      "p50_change_percent": -1.3065326633165801,
+      "p99_change_percent": -0.9591115598182764,
+      "throughput_change_percent": -0.023501527599297592,
+      "rss_change_percent": 13.924050632911387
+    }
+  ]
+}

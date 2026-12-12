@@ -139,12 +139,6 @@ impl MysqlAdapter {
         let options = mysql_async::Opts::from_url(url).map_err(|error| {
             Error::database(format!("mysql: invalid connection string: {error}"))
         })?;
-        // MySQL reports changed rows by default; the other adapters report
-        // matched rows. `update_all` promises one answer, including for a
-        // no-op update, so ask the server for the found-row count.
-        let options = mysql_async::Opts::from(
-            mysql_async::OptsBuilder::from_opts(options).client_found_rows(true),
-        );
         let description = format!("mysql:{}", options.db_name().unwrap_or("unknown"));
         let conn = Conn::new(options).await.map_err(sql::mysql_error)?;
         Ok(MysqlAdapter {

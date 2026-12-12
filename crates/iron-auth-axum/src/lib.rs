@@ -4,20 +4,22 @@
 //! into the core's neutral values, loads the host session, calls `Auth::handle`,
 //! and maps the neutral reply back. It does not own auth policy.
 
+use std::fmt;
 use std::fmt::Display;
 use std::net::SocketAddr;
 
 use async_trait::async_trait;
 use axum::body::{to_bytes, Body as AxumBody};
-use axum::extract::{ConnectInfo, Request, State};
-use axum::response::Response;
+use axum::extract::{ConnectInfo, FromRef, FromRequestParts, Request, State};
+use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::Router;
-use http::header::{self, HeaderValue};
-use http::{Method, StatusCode};
+use http::{header, Method, StatusCode};
 use iron_auth_core::{
-    Auth, AuthError, Body, PublicUser, Reply, RequestData, Session, SessionError, MAX_REQUEST_BODY,
+    AssuranceLevel, Auth, AuthContext, AuthError, Authenticator, Challenge, Credential, Decision,
+    Principal, PublicUser, Reply, RequestData, Session, SessionError, MAX_REQUEST_BODY,
 };
+use iron_auth_http::ResponseParts;
 use tower_sessions::Session as TowerSession;
 use uuid::Uuid;
 
@@ -98,68 +100,137 @@ fn client_ip(parts: &http::request::Parts, trust_proxy_headers: bool) -> Option<
 }
 
 fn into_response(reply: Reply, head: bool) -> Response {
-    let (body, content_type) = match reply.body {
-        Body::Empty => (AxumBody::empty(), None),
-        Body::Html(html) => (AxumBody::from(html), Some("text/html; charset=utf-8")),
-        Body::Json(value) => match serde_json::to_vec(&value) {
-            Ok(bytes) => (
-                AxumBody::from(bytes),
-                Some("application/json; charset=utf-8"),
-            ),
-            Err(_) => return text_response(StatusCode::INTERNAL_SERVER_ERROR, "Response error."),
-        },
-    };
-    let mut response = Response::new(body);
-    *response.status_mut() = reply.status;
-    for (name, value) in reply.headers {
-        response.headers_mut().append(name, value);
+    match ResponseParts::from_reply(reply, head) {
+        Ok(parts) => axum_response(parts),
+        Err(_) => text_response(StatusCode::INTERNAL_SERVER_ERROR, "Response error."),
     }
-    if let Some(content_type) = content_type {
-        if !response.headers().contains_key(header::CONTENT_TYPE) {
-            response
-                .headers_mut()
-                .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-        }
-    }
-    for cookie in reply.cookies {
-        if let Ok(value) = HeaderValue::from_bytes(cookie.to_set_cookie().as_bytes()) {
-            response.headers_mut().append(header::SET_COOKIE, value);
-        }
-    }
-    apply_security_headers(&mut response);
-    if head {
-        *response.body_mut() = AxumBody::empty();
-    }
-    response
 }
 
 fn text_response(status: StatusCode, message: &'static str) -> Response {
-    let mut response = Response::new(AxumBody::from(message));
+    axum_response(ResponseParts::text(status, message))
+}
+
+/// Wrap the framework-neutral response in Axum's body type.
+///
+/// The status and header map are already validated, so this moves them instead
+/// of parsing every header a second time.
+fn axum_response(parts: ResponseParts) -> Response {
+    let (status, headers, body) = parts.into_parts();
+    let mut response = Response::new(AxumBody::from(body));
     *response.status_mut() = status;
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    apply_security_headers(&mut response);
+    *response.headers_mut() = headers;
     response
 }
 
-fn apply_security_headers(response: &mut Response) {
-    for (name, value) in [
-        ("cache-control", "no-store"),
-        ("x-content-type-options", "nosniff"),
-        ("x-frame-options", "DENY"),
-        ("referrer-policy", "same-origin"),
-    ] {
-        if !response.headers().contains_key(name) {
-            if let (Ok(name), Ok(value)) = (
-                header::HeaderName::from_bytes(name.as_bytes()),
-                HeaderValue::from_str(value),
-            ) {
-                response.headers_mut().insert(name, value);
+/// A principal produced by the native Axum extractor.
+#[derive(Debug, Clone)]
+pub struct Authenticated(pub Principal);
+
+impl Authenticated {
+    /// The authenticated principal.
+    pub fn principal(&self) -> &Principal {
+        &self.0
+    }
+
+    /// The assurance level of the authentication.
+    pub fn assurance(&self) -> AssuranceLevel {
+        self.0.assurance
+    }
+}
+
+/// A native Axum rejection built from a semantic challenge.
+#[derive(Debug, Clone)]
+pub struct AuthFailure {
+    challenge: Challenge,
+}
+
+impl AuthFailure {
+    /// Wrap a challenge.
+    pub fn new(challenge: Challenge) -> Self {
+        AuthFailure { challenge }
+    }
+
+    /// The challenge an application can log or inspect.
+    pub fn challenge(&self) -> &Challenge {
+        &self.challenge
+    }
+}
+
+impl fmt::Display for AuthFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.challenge.message)
+    }
+}
+
+impl std::error::Error for AuthFailure {}
+
+impl IntoResponse for AuthFailure {
+    fn into_response(self) -> Response {
+        axum_response(ResponseParts::from_challenge(&self.challenge, false))
+    }
+}
+
+/// Authenticate an Axum request from a bearer token or the host session.
+///
+/// A `Principal` already inserted in the request extensions by native
+/// middleware wins. Without one, a bearer token is checked first; if the
+/// request has no `Authorization` header, the `tower-sessions` session is
+/// loaded and checked. The extractor needs the application state to expose an
+/// [`Auth`] through [`FromRef`].
+impl<S> FromRequestParts<S> for Authenticated
+where
+    Auth: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = AuthFailure;
+
+    async fn from_request_parts(
+        parts: &mut http::request::Parts,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        if let Some(principal) = parts.extensions.get::<Principal>() {
+            return Ok(Authenticated(principal.clone()));
+        }
+        let auth = Auth::from_ref(state);
+        if let Some(raw) = bearer_value(&parts.headers) {
+            return match auth
+                .authenticate(Credential::Bearer(&raw), &AuthContext::new())
+                .await
+            {
+                Ok(Decision::Allow(principal)) => Ok(Authenticated(principal)),
+                Ok(Decision::Deny(challenge)) | Ok(Decision::StepUp(challenge)) => {
+                    Err(AuthFailure::new(challenge))
+                }
+                Err(error) => Err(AuthFailure::new(Challenge::from_error(&error))),
+            };
+        }
+        let session = TowerSession::from_request_parts(parts, state)
+            .await
+            .map_err(|_| AuthFailure::new(Challenge::missing()))?;
+        let bridge = Bridge::read(&session)
+            .await
+            .map_err(|_| AuthFailure::new(Challenge::backend_unavailable()))?;
+        match auth
+            .authenticate_session(&bridge, &AuthContext::new())
+            .await
+        {
+            Ok(Decision::Allow(principal)) => Ok(Authenticated(principal)),
+            Ok(Decision::Deny(challenge)) | Ok(Decision::StepUp(challenge)) => {
+                Err(AuthFailure::new(challenge))
             }
+            Err(error) => Err(AuthFailure::new(Challenge::from_error(&error))),
         }
     }
+}
+
+fn bearer_value(headers: &http::HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let token = token.trim();
+    (!token.is_empty()).then(|| token.to_string())
 }
 
 fn session_error() -> AuthError {
@@ -248,7 +319,7 @@ mod tests {
     use std::sync::Arc;
 
     use axum::body::to_bytes;
-    use axum::http::{header, Request};
+    use axum::http::{header, HeaderValue, Request};
     use iron_auth_core::{AuthConfig, CookieConfig, MemoryStore};
     use tower::ServiceExt;
     use tower_sessions::{MemoryStore as SessionStore, SessionManagerLayer};
@@ -566,6 +637,62 @@ mod tests {
         );
         let registered = send(&app, register).await;
         assert_eq!(registered.status(), StatusCode::CREATED);
+    }
+
+    async fn bearer_app() -> (Router, String) {
+        let auth = Auth::new(
+            Arc::new(MemoryStore::new()),
+            AuthConfig::default(),
+            CookieConfig::default(),
+        )
+        .unwrap();
+        let user = auth
+            .register("axum@example.com", PASSWORD, PASSWORD)
+            .await
+            .unwrap();
+        let token = auth
+            .issue_api_token(user.id, "axum-test", std::time::Duration::from_secs(3_600))
+            .await
+            .unwrap();
+        let app = Router::new()
+            .route(
+                "/me",
+                axum::routing::get(|user: Authenticated| async move {
+                    format!("{} {}", user.principal().subject, user.assurance() as u8)
+                }),
+            )
+            .with_state(auth);
+        (app, token.raw)
+    }
+
+    #[tokio::test]
+    async fn a_bearer_token_becomes_a_typed_principal() {
+        let (app, raw) = bearer_app().await;
+        let request = Request::builder()
+            .uri("/me")
+            .header(header::AUTHORIZATION, format!("Bearer {raw}"))
+            .body(AxumBody::empty())
+            .unwrap();
+        let response = send(&app, request).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body(response).await, "1 0");
+    }
+
+    #[tokio::test]
+    async fn a_bad_bearer_token_is_a_native_401_with_a_challenge_header() {
+        let (app, _) = bearer_app().await;
+        let request = Request::builder()
+            .uri("/me")
+            .header(header::AUTHORIZATION, "Bearer not-a-token")
+            .body(AxumBody::empty())
+            .unwrap();
+        let response = send(&app, request).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(response
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.contains("invalid_token")));
     }
 
     #[tokio::test]

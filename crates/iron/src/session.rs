@@ -18,7 +18,7 @@
 //! memory, and the entry is what expires.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Map as JsonMap, Value as Json};
@@ -78,7 +78,7 @@ fn empty_data() -> Arc<BTreeMap<String, String>> {
 }
 
 /// A single request's view of the session.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 ///
 /// # Examples
 ///
@@ -90,7 +90,9 @@ fn empty_data() -> Arc<BTreeMap<String, String>> {
 /// assert!(session.is_new());
 /// ```
 pub struct Session {
-    id: String,
+    /// Formatted only when this session is actually used. A request that
+    /// never reads the id or the CSRF token does not pay for one.
+    id: OnceLock<String>,
     /// The same 128 bits as `id`, used as the store key. Keeping the number
     /// beside the text means a mint does not clone the text for the map.
     key: u128,
@@ -101,11 +103,32 @@ pub struct Session {
     /// session only refreshes `last_seen` at commit instead of cloning and
     /// reinserting an identical entry.
     dirty: bool,
+    /// Set when the id or CSRF token is read. An untouched new session is
+    /// not persisted and gets no cookie, so a plain GET allocates no session
+    /// state.
+    used: AtomicBool,
     /// Shared with the store's entry; a mutation copies it on write, so a
     /// clean request never deep-clones the map.
     data: Arc<BTreeMap<String, String>>,
     flash: Flash,
     csrf: CsrfToken,
+}
+
+impl Clone for Session {
+    fn clone(&self) -> Session {
+        Session {
+            id: self.id.clone(),
+            key: self.key,
+            previous_ids: self.previous_ids.clone(),
+            created: self.created,
+            destroyed: self.destroyed,
+            dirty: self.dirty,
+            used: AtomicBool::new(self.used.load(Ordering::Relaxed)),
+            data: self.data.clone(),
+            flash: self.flash.clone(),
+            csrf: self.csrf.clone(),
+        }
+    }
 }
 
 impl Session {
@@ -121,7 +144,10 @@ impl Session {
     /// assert!(!session.id().is_empty());
     /// ```
     pub fn id(&self) -> &str {
-        &self.id
+        self.used.store(true, Ordering::Relaxed);
+        self.id
+            .get_or_init(|| format!("{:032x}", self.key))
+            .as_str()
     }
 
     /// True when this request minted a new session.
@@ -137,6 +163,12 @@ impl Session {
     /// ```
     pub fn is_new(&self) -> bool {
         self.created
+    }
+
+    /// True when this new session has not been read or changed, so the
+    /// framework can skip its cookie and store entry for a plain request.
+    pub(crate) fn is_unused(&self) -> bool {
+        self.created && !self.dirty && !self.used.load(Ordering::Relaxed) && !self.destroyed
     }
 
     /// Whether [`Session::destroy`] has marked this session for deletion.
@@ -297,6 +329,7 @@ impl Session {
     /// assert!(!session.csrf_token().is_empty());
     /// ```
     pub fn csrf_token(&self) -> &str {
+        self.used.store(true, Ordering::Relaxed);
         self.csrf.text()
     }
 
@@ -318,10 +351,11 @@ impl Session {
         self.previous_ids.push(self.key);
         let id = uuid::Uuid::new_v4();
         self.key = key_for_uuid(&id);
-        self.id = id.simple().to_string();
+        self.id = OnceLock::from(id.simple().to_string());
         self.csrf = CsrfToken::new();
         self.created = true;
         self.destroyed = false;
+        self.used.store(true, Ordering::Relaxed);
         self.touch();
     }
 
@@ -586,10 +620,14 @@ impl SessionStore {
     ///
     /// ```rust
     /// # use iron::http::Request;
+    /// # use iron::http::Response;
     /// # use iron::session::SessionStore;
     /// let store = SessionStore::new("_app_session", 3600);
     /// assert_eq!(store.len(), 0);
-    /// let _session = store.load(&Request::get("/"));
+    /// let mut session = store.load(&Request::get("/"));
+    /// session.set("seen", "1");
+    /// let mut response = Response::ok();
+    /// store.commit(&mut session, &mut response);
     /// assert_eq!(store.len(), 1);
     /// ```
     pub fn len(&self) -> usize {
@@ -663,12 +701,13 @@ impl SessionStore {
                     entry.last_seen = now;
                     let flash = Flash::from_pending(std::mem::take(&mut entry.flash));
                     return Session {
-                        id,
+                        id: OnceLock::from(id),
                         key,
                         previous_ids: Vec::new(),
                         created: false,
                         destroyed: false,
                         dirty: false,
+                        used: AtomicBool::new(false),
                         data: entry.data.clone(),
                         flash,
                         csrf: CsrfToken::from_uuid(entry.csrf),
@@ -677,34 +716,22 @@ impl SessionStore {
             }
         }
 
-        // Unknown or missing cookie: start a fresh session. `created` tells
-        // `commit` to send the cookie. The id is formatted once for the
-        // cookie; the key is the same 128 bits, so no second string exists.
-        let id = uuid::Uuid::new_v4();
-        let key = key_for_uuid(&id);
-        let id = id.simple().to_string();
-        // The token's bytes are random now; its hex text is only built if
-        // this request renders a form or verifies one.
-        let csrf = uuid::Uuid::new_v4();
-        self.lock_shard(key).insert(
-            key,
-            Entry {
-                data: empty_data(),
-                flash: BTreeMap::new(),
-                csrf,
-                last_seen: time::now_unix(),
-            },
-        );
+        // Unknown or missing cookie: start a fresh session without inserting
+        // it yet. The framework's finish step skips `commit` while the session
+        // is unused, so a plain GET allocates no id string and no store entry.
+        // An explicit `SessionStore::commit` still persists it.
+        let key = key_for_uuid(&uuid::Uuid::new_v4());
         Session {
-            id,
+            id: OnceLock::new(),
             key,
             previous_ids: Vec::new(),
             created: true,
             destroyed: false,
             dirty: false,
+            used: AtomicBool::new(false),
             data: empty_data(),
             flash: Flash::new(),
-            csrf: CsrfToken::from_uuid(csrf),
+            csrf: CsrfToken::new(),
         }
     }
 
@@ -758,7 +785,7 @@ impl SessionStore {
         if session.created {
             response
                 .headers
-                .append("set-cookie", self.cookie_header(&session.id));
+                .append("set-cookie", self.cookie_header(session.id()));
             // The cookie has been sent; a later commit in the same request
             // must not send it again.
             session.created = false;
@@ -1200,13 +1227,15 @@ mod tests {
         }
         for key in keys {
             let id = format!("{key:032x}");
-            let session =
+            let mut session =
                 store.load(&Request::get("/").header("cookie", format!("_test_session={id}")));
             assert!(session.is_new());
             assert_ne!(session.id(), id);
             assert!(store.lock_shard(key).get(&key).is_none());
+            let mut response = Response::ok();
+            store.commit(&mut session, &mut response);
         }
-        // The two fresh sessions replace the stale entries.
+        // The two used sessions replace the stale entries.
         assert_eq!(store.len(), 2);
     }
 

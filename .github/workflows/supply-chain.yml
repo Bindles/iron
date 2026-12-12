@@ -1,0 +1,70 @@
+name: Supply chain
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supply-chain-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: --all-features
+
+  audit:
+    name: RustSec audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: cargo audit
+        # A vulnerability fails the job. Review and record any exception in
+        # deny.toml rather than disabling the gate.
+        run: cargo audit
+
+  auditable:
+    name: Auditable binary and SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Install cargo-auditable and cargo-audit
+        run: cargo install cargo-auditable cargo-audit --locked
+      - name: Build an auditable application
+        # The normal release profile strips symbols. The `.dep-v0` audit
+        # section must survive, so this one build keeps symbols.
+        run: cargo auditable build -p blog --release --config 'profile.release.strip="none"'
+      - name: Audit the embedded dependency list
+        run: cargo audit bin target/release/blog
+      - name: Generate a CycloneDX SBOM
+        run: node scripts/sbom.mjs target/sbom.cdx.json
+      - name: Check the SBOM is valid JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('target/sbom.cdx.json','utf8'))"
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: target/sbom.cdx.json
+          if-no-files-found: error

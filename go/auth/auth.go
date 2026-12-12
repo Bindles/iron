@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,10 @@ type Auth struct {
 
 	mu       sync.Mutex
 	throttle map[string]attempt
+
+	// passwordSlots bounds the memory and CPU used by concurrent Argon2
+	// hashes. Every request-path hash or verify holds one slot.
+	passwordSlots chan struct{}
 
 	dummyHash string
 	google    GoogleExchanger
@@ -135,9 +140,16 @@ func New(cfg Config) (*Auth, error) {
 			cfg.Google.RedirectURL = cfg.BaseURL + cfg.PathPrefix + "/oauth/google/callback"
 		}
 	}
+	slots := runtime.GOMAXPROCS(0)
+	if slots < 1 {
+		slots = 1
+	}
+	if slots > 8 {
+		slots = 8
+	}
 	a := &Auth{
 		cfg: cfg, store: cfg.Store, mailer: cfg.Mailer, sess: cfg.Sessions, now: cfg.Now,
-		throttle: map[string]attempt{},
+		throttle: map[string]attempt{}, passwordSlots: make(chan struct{}, slots),
 	}
 	dummy, err := hashPassword("not-a-real-password")
 	if err != nil {
@@ -272,7 +284,9 @@ func (a *Auth) Register(ctx context.Context, email, password, confirmation strin
 	} else if !errors.Is(err, ErrNotFound) {
 		return PublicUser{}, internalError(err)
 	}
+	release := a.passwordSlot()
 	hash, err := hashPassword(password)
+	release()
 	if err != nil {
 		return PublicUser{}, internalError(err)
 	}
@@ -293,6 +307,14 @@ func (a *Auth) Register(ctx context.Context, email, password, confirmation strin
 	return u.public(), nil
 }
 
+// passwordSlot takes one bounded Argon2 slot. The returned function releases
+// it; call it as soon as the hash or verify returns, not at the end of a
+// request that also waits on a database.
+func (a *Auth) passwordSlot() func() {
+	a.passwordSlots <- struct{}{}
+	return func() { <-a.passwordSlots }
+}
+
 func (a *Auth) validatePassword(password, confirmation string) error {
 	if len([]rune(password)) < a.cfg.MinPasswordLength {
 		return fieldError("password", fmt.Sprintf("is too short (minimum is %d characters)", a.cfg.MinPasswordLength))
@@ -310,12 +332,22 @@ func (a *Auth) validatePassword(password, confirmation string) error {
 // remember token. Credential failures are deliberately indistinguishable.
 func (a *Auth) SignIn(ctx context.Context, email, password string, remember bool, ip string, sess *Session) (*SignIn, error) {
 	email = NormalizeEmail(email)
+	ip = strings.TrimSpace(ip)
 	if !a.allowAttempt("login:" + email) {
+		return nil, throttled()
+	}
+	// A spray spends the address budget once per failing address, not once per
+	// email, so eight addresses from one host are one bucket. A shared office
+	// IP keeps a budget four times the account one. An empty address (a direct
+	// caller with no request) has no bucket to charge.
+	if ip != "" && !a.allowAttemptN("ip:"+ip, a.ipAttempts()) {
 		return nil, throttled()
 	}
 	u, err := a.store.UserByEmail(ctx, email)
 	if errors.Is(err, ErrNotFound) {
+		release := a.passwordSlot()
 		verifyPassword(password, a.dummyHash)
+		release()
 		return nil, invalidCredentials()
 	}
 	if err != nil {
@@ -328,7 +360,10 @@ func (a *Auth) SignIn(ctx context.Context, email, password string, remember bool
 		u.LockedAt = time.Time{}
 		u.FailedAttempts = 0
 	}
-	if !verifyPassword(password, u.PasswordHash) {
+	release := a.passwordSlot()
+	verified := verifyPassword(password, u.PasswordHash)
+	release()
+	if !verified {
 		if err := a.recordFailure(ctx, u); err != nil {
 			return nil, err
 		}
@@ -355,7 +390,9 @@ func (a *Auth) recordFailure(ctx context.Context, u *User) error {
 		return internalError(err)
 	}
 	if !u.LockedAt.IsZero() {
-		_ = a.store.DeleteTokens(ctx, u.ID, PurposeRemember)
+		if err := a.store.DeleteTokens(ctx, u.ID, PurposeRemember); err != nil {
+			return internalError(err)
+		}
 		// Mail delivery is best-effort: a mail outage must not turn a wrong
 		// password into a distinguishable server error.
 		_ = a.sendLink(ctx, u, PurposeUnlock, a.cfg.UnlockIn, PurposeUnlock, "Unlock your account", "Use this link to unlock your account for", "/unlock")
@@ -563,7 +600,15 @@ func (a *Auth) ResetPassword(ctx context.Context, raw, password, confirmation st
 	if err != nil {
 		return PublicUser{}, err
 	}
+	// Fail closed: a reset must not report success while an old remember
+	// cookie can still authenticate. Delete those tokens before the password
+	// changes, so a failed delete leaves the old password in place.
+	if err := a.store.DeleteTokens(ctx, u.ID, PurposeRemember); err != nil {
+		return PublicUser{}, internalError(err)
+	}
+	release := a.passwordSlot()
 	hash, err := hashPassword(password)
+	release()
 	if err != nil {
 		return PublicUser{}, internalError(err)
 	}
@@ -579,7 +624,6 @@ func (a *Auth) ResetPassword(ctx context.Context, raw, password, confirmation st
 	}); err != nil {
 		return PublicUser{}, internalError(err)
 	}
-	_ = a.store.DeleteTokens(ctx, u.ID, PurposeRemember)
 	if sess != nil {
 		sess.Destroy()
 	}
@@ -698,6 +742,15 @@ func (a *Auth) MagicSignIn(ctx context.Context, raw string, sess *Session) (*Sig
 }
 
 func (a *Auth) allowAttempt(key string) bool {
+	return a.allowAttemptN(key, a.cfg.ThrottleAttempts)
+}
+
+// ipAttempts is the per-address budget: four times the per-account budget. A
+// shared address therefore tolerates several accounts, while a spray across
+// many addresses is still stopped.
+func (a *Auth) ipAttempts() int { return 4 * a.cfg.ThrottleAttempts }
+
+func (a *Auth) allowAttemptN(key string, limit int) bool {
 	now := a.now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -717,7 +770,7 @@ func (a *Auth) allowAttempt(key string) bool {
 	if v.started.IsZero() || now.Sub(v.started) > a.cfg.ThrottleWindow {
 		v = attempt{started: now}
 	}
-	if v.count >= a.cfg.ThrottleAttempts {
+	if v.count >= limit {
 		return false
 	}
 	v.count++

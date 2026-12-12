@@ -11,6 +11,7 @@ const SESSION_TOTP_USER_ID: &str = "auth.totp_user_id";
 const SESSION_TOTP_VERSION: &str = "auth.totp_version";
 const SESSION_TOTP_STARTED: &str = "auth.totp_started";
 const SESSION_TOTP_REMEMBER: &str = "auth.totp_remember";
+const SESSION_TOTP_METHOD: &str = "auth.totp_method";
 const SESSION_TOTP_IP: &str = "auth.totp_ip";
 const SESSION_TOTP_ATTEMPTS: &str = "auth.totp_attempts";
 const MAX_TOTP_ATTEMPTS: u32 = 5;
@@ -257,6 +258,13 @@ impl Auth {
             self.clear_totp_challenge(session).await?;
             return Err(AuthError::locked());
         }
+        let method = session
+            .get(SESSION_TOTP_METHOD)
+            .await
+            .map_err(AuthError::from_session)?
+            .as_deref()
+            .and_then(crate::decision::AuthenticationMethod::parse)
+            .unwrap_or(crate::decision::AuthenticationMethod::Password);
         let remember = session
             .get(SESSION_TOTP_REMEMBER)
             .await
@@ -269,12 +277,48 @@ impl Auth {
             crate::time::now_unix(),
             &self.inner.config.totp,
         ) {
-            let sign_in = self.complete_sign_in(user, remember, ip, session).await?;
+            let sign_in = self
+                .complete_sign_in_as(
+                    user,
+                    &[method, crate::decision::AuthenticationMethod::Totp],
+                    remember,
+                    ip,
+                    session,
+                )
+                .await?;
             self.clear_totp_challenge(session).await?;
             return Ok(sign_in);
         }
         if self.consume_recovery(id, code).await? {
-            let sign_in = self.complete_sign_in(user, remember, ip, session).await?;
+            // A recovery code is a break-glass credential. Using one revokes
+            // every existing browser session, remember cookie and API token,
+            // so a stolen credential cannot survive the recovery. The new
+            // session is created after the version bump.
+            let mut user = user;
+            user.session_version = self
+                .inner
+                .store
+                .revoke_sessions(id)
+                .await
+                .map_err(AuthError::from_store)?;
+            self.notify_security(
+                &user,
+                "A recovery code was used",
+                &format!(
+                    "A recovery code signed in to your {} account. Every other session, remember cookie, API token and one-time link was revoked. If you did not do this, reset your password and regenerate your recovery codes.",
+                    self.inner.config.app_name
+                ),
+            )
+            .await;
+            let sign_in = self
+                .complete_sign_in_as(
+                    user,
+                    &[method, crate::decision::AuthenticationMethod::RecoveryCode],
+                    remember,
+                    ip,
+                    session,
+                )
+                .await?;
             self.clear_totp_challenge(session).await?;
             return Ok(sign_in);
         }
@@ -307,6 +351,7 @@ impl Auth {
     pub(crate) async fn start_totp_challenge(
         &self,
         user: &crate::model::AuthUser,
+        method: crate::decision::AuthenticationMethod,
         remember: bool,
         ip: Option<&str>,
         session: &mut dyn Session,
@@ -334,6 +379,10 @@ impl Auth {
             .await
             .map_err(AuthError::from_session)?;
         session
+            .set(SESSION_TOTP_METHOD, method.as_str().to_string())
+            .await
+            .map_err(AuthError::from_session)?;
+        session
             .set(SESSION_TOTP_IP, ip.unwrap_or_default().to_string())
             .await
             .map_err(AuthError::from_session)?;
@@ -350,6 +399,7 @@ impl Auth {
             SESSION_TOTP_VERSION,
             SESSION_TOTP_STARTED,
             SESSION_TOTP_REMEMBER,
+            SESSION_TOTP_METHOD,
             SESSION_TOTP_IP,
             SESSION_TOTP_ATTEMPTS,
         ] {

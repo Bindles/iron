@@ -5,26 +5,45 @@
 //! generations atomically; this module exposes the raw loader for hosts with
 //! their own loading policy.
 
-use std::ffi::OsString;
+use std::ffi::c_void;
 use std::fmt;
 use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use libloading::Library;
 
-use crate::guest::{self, Buffer};
-use crate::protocol::{self, CodecError, Request, Response};
+use crate::guest::{self, Buffer, EmitFn};
+use crate::protocol::{
+    self, CodecError, Request, Response, StreamEvent, StreamReader, MIN_PROTOCOL_VERSION,
+    PROTOCOL_VERSION,
+};
 
 const ABI_SYMBOL: &[u8] = b"hot_reload_abi\0";
 const PROTOCOL_SYMBOL: &[u8] = b"hot_reload_protocol\0";
 const DISPATCH_SYMBOL: &[u8] = b"hot_reload_dispatch\0";
+const STREAM_SYMBOL: &[u8] = b"hot_reload_dispatch_stream\0";
 const FREE_SYMBOL: &[u8] = b"hot_reload_free\0";
+/// An optional hook. A worker that owns a runtime, a thread pool or a
+/// connection can export it; the host calls it after the last request is done
+/// and before the library is unloaded.
+const SHUTDOWN_SYMBOL: &[u8] = b"hot_reload_shutdown\0";
+/// An optional hook. A worker that has work to do before the first request
+/// (a runtime, a router, a connection) exports it; 0 means ready.
+const WARM_SYMBOL: &[u8] = b"hot_reload_warm\0";
+
+/// How long a generation's shutdown hook may run before the host abandons the
+/// unload. A stuck hook leaks one mapping; it never blocks the swap.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
 type AbiFn = unsafe extern "C" fn() -> u64;
 type ProtocolFn = unsafe extern "C" fn() -> u32;
 type DispatchFn = unsafe extern "C" fn(*const u8, usize) -> Buffer;
+type StreamFn = unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_void) -> i32;
 type FreeFn = unsafe extern "C" fn(Buffer);
+type ShutdownFn = unsafe extern "C" fn() -> usize;
+type WarmFn = unsafe extern "C" fn() -> i32;
 
 /// A failure while opening or validating a worker library.
 #[derive(Debug)]
@@ -49,6 +68,8 @@ pub enum LoadError {
     },
     /// The worker could not be staged for loading.
     Stage(std::io::Error),
+    /// The worker's optional warm hook refused to initialise.
+    Warm(i32),
 }
 
 impl fmt::Display for LoadError {
@@ -65,11 +86,16 @@ impl fmt::Display for LoadError {
             ),
             LoadError::ProtocolMismatch { host, guest } => write!(
                 formatter,
-                "generation protocol {guest} does not match host {host}"
+                "generation protocol {guest} does not match host protocols \
+                 {MIN_PROTOCOL_VERSION}..={host}"
             ),
             LoadError::Stage(error) => {
                 write!(formatter, "could not stage the generation: {error}")
             }
+            LoadError::Warm(status) => write!(
+                formatter,
+                "generation warm hook failed with status {status}; keeping the old generation"
+            ),
         }
     }
 }
@@ -79,7 +105,9 @@ impl std::error::Error for LoadError {
         match self {
             LoadError::Open(error) | LoadError::Symbol(_, error) => Some(error),
             LoadError::Stage(error) => Some(error),
-            LoadError::AbiMismatch { .. } | LoadError::ProtocolMismatch { .. } => None,
+            LoadError::AbiMismatch { .. }
+            | LoadError::ProtocolMismatch { .. }
+            | LoadError::Warm(_) => None,
         }
     }
 }
@@ -93,6 +121,8 @@ pub enum HandleError {
     Guest(i32),
     /// The worker returned an impossible buffer.
     InvalidBuffer,
+    /// The worker emitted a stream frame the host could not accept.
+    StreamProtocol(String),
 }
 
 impl fmt::Display for HandleError {
@@ -108,6 +138,9 @@ impl fmt::Display for HandleError {
                     "generation returned a null buffer with a non-zero length"
                 )
             }
+            HandleError::StreamProtocol(message) => {
+                write!(formatter, "generation stream failed: {message}")
+            }
         }
     }
 }
@@ -116,7 +149,9 @@ impl std::error::Error for HandleError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             HandleError::Codec(error) => Some(error),
-            HandleError::Guest(_) | HandleError::InvalidBuffer => None,
+            HandleError::Guest(_) | HandleError::InvalidBuffer | HandleError::StreamProtocol(_) => {
+                None
+            }
         }
     }
 }
@@ -137,7 +172,10 @@ pub struct Generation {
     // `Drop` takes the library before removing the staged file.
     library: Option<Library>,
     dispatch: DispatchFn,
+    stream: Option<StreamFn>,
     free: FreeFn,
+    // The optional reclaim hook, copied out while the library is loaded.
+    shutdown: Option<ShutdownFn>,
     abi: u64,
     protocol: u32,
     staged: Option<PathBuf>,
@@ -174,9 +212,27 @@ impl Generation {
     ///
     /// This is what [`Reloader`] uses so a running Windows host does not pin
     /// the file cargo is about to replace.
+    /// Adopt a copy that [`staging::stage`](crate::staging::stage) already
+    /// made. The caller hashes these exact bytes before loading, so the
+    /// signature describes the image that is mapped, not the source file.
+    pub(crate) fn adopt_staged(staged: &Path) -> Result<Generation, LoadError> {
+        // SAFETY: the path came from this crate's staging step, and the caller
+        // asked for it to be loaded.
+        match unsafe { Generation::open(staged, Some(staged.to_path_buf())) } {
+            Ok(generation) => Ok(generation),
+            Err(error) => {
+                let _ = fs::remove_file(staged);
+                Err(error)
+            }
+        }
+    }
+
     pub fn load_staged(path: impl AsRef<Path>) -> Result<Generation, LoadError> {
-        let source = path.as_ref();
-        let staged = stage(source)?;
+        let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
+        Generation::load_at(staged)
+    }
+
+    fn load_at(staged: PathBuf) -> Result<Generation, LoadError> {
         // SAFETY: the caller asked to load a build artifact; staging only
         // changes its path, not its contents.
         match unsafe { Generation::open(&staged, Some(staged.clone())) } {
@@ -212,12 +268,20 @@ impl Generation {
             // SAFETY: no arguments, plain u32.
             unsafe { symbol() }
         };
-        if protocol != protocol::PROTOCOL_VERSION {
+        if !(MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&protocol) {
             return Err(LoadError::ProtocolMismatch {
-                host: protocol::PROTOCOL_VERSION,
+                host: PROTOCOL_VERSION,
                 guest: protocol,
             });
         }
+        let stream = {
+            // SAFETY: an optional symbol with the declared streaming ABI.
+            // A v1 worker simply does not export it.
+            match unsafe { library.get::<StreamFn>(STREAM_SYMBOL) } {
+                Ok(symbol) => Some(*symbol),
+                Err(_) => None,
+            }
+        };
         let dispatch = {
             // SAFETY: the symbol's declared signature is the ABI contract.
             let symbol = unsafe { library.get::<DispatchFn>(DISPATCH_SYMBOL) }
@@ -230,10 +294,43 @@ impl Generation {
                 .map_err(|error| LoadError::Symbol("hot_reload_free", error))?;
             *symbol
         };
+        let shutdown = {
+            // SAFETY: an optional symbol with the declared hook signature.
+            // A worker that does not need reclaim simply does not export it.
+            match unsafe { library.get::<ShutdownFn>(SHUTDOWN_SYMBOL) } {
+                Ok(symbol) => Some(*symbol),
+                Err(_) => None,
+            }
+        };
+        let warm = match unsafe { library.get::<WarmFn>(WARM_SYMBOL) } {
+            // SAFETY: an optional symbol with the declared hook signature.
+            Ok(symbol) => Some(*symbol),
+            Err(_) => None,
+        };
+        if let Some(warm) = warm {
+            // Run the worker's own initialisation before the generation can be
+            // published. A refusal keeps the old generation serving.
+            // SAFETY: the hook takes no arguments and is called once, while
+            // the library is still loaded.
+            let status = unsafe { warm() };
+            if status != 0 {
+                // A refused generation may already own a runtime. Reclaim it
+                // while the library is mapped; dropping the mapping with a
+                // live runtime is the one thing this boundary must not do.
+                if let Some(shutdown) = shutdown {
+                    // SAFETY: the library is still loaded and no request has
+                    // been dispatched to this generation.
+                    unsafe { shutdown() };
+                }
+                return Err(LoadError::Warm(status));
+            }
+        }
         Ok(Generation {
             library: Some(library),
             dispatch,
+            stream,
             free,
+            shutdown,
             abi,
             protocol,
             staged,
@@ -248,6 +345,16 @@ impl Generation {
     /// The worker's protocol version.
     pub fn protocol(&self) -> u32 {
         self.protocol
+    }
+
+    /// Whether this generation exports the optional `hot_reload_shutdown`
+    /// hook.
+    ///
+    /// A host does not need to ask: [`Drop`](Generation) calls the hook when it
+    /// exists. The accessor is for a diagnostic that wants to report which
+    /// workers reclaim their own state.
+    pub fn has_shutdown(&self) -> bool {
+        self.shutdown.is_some()
     }
 
     /// Call this generation. The call is synchronous and may block; an async
@@ -272,16 +379,166 @@ impl Generation {
         // `guard` frees the worker allocation after the bytes have been copied.
         Ok(response)
     }
+
+    /// Whether this generation exports the v2 streaming symbol.
+    ///
+    /// A v1 worker returns false; [`Generation::dispatch_stream`] then falls
+    /// back to the buffered call and emits one head and one body chunk.
+    pub fn supports_streaming(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    /// Call this generation and deliver its response head and body chunks to
+    /// `emit`.
+    ///
+    /// The callback returns whether the host wants more. A false result stops a
+    /// streaming worker at its next frame; that is how a dropped client closes
+    /// the bounded channel and releases the worker.
+    pub fn dispatch_stream<F>(&self, request: Request, mut emit: F) -> Result<(), HandleError>
+    where
+        F: FnMut(StreamEvent) -> bool,
+    {
+        let Some(stream) = self.stream else {
+            // A v1 worker is still a valid generation. Adapt its buffered
+            // response to the same event shape, without pretending it streams.
+            let response = self.handle(request)?;
+            if !emit(StreamEvent::Head(response.head_only())) {
+                return Ok(());
+            }
+            if !response.body.is_empty() && !emit(StreamEvent::Body(response.body)) {
+                return Ok(());
+            }
+            return Ok(());
+        };
+
+        let bytes = protocol::encode_request(&request)?;
+        let mut state = EmitState {
+            reader: StreamReader::default(),
+            emit,
+            failed: None,
+        };
+        // SAFETY: `stream` is the validated export. The request bytes live for
+        // the call; `state` and the trampoline stay valid until it returns.
+        let status = unsafe {
+            stream(
+                bytes.as_ptr(),
+                bytes.len(),
+                Some(emit_trampoline::<F>),
+                (&mut state as *mut EmitState<F>).cast::<c_void>(),
+            )
+        };
+        if let Some(error) = state.failed {
+            return Err(HandleError::StreamProtocol(error));
+        }
+        match status {
+            guest::STATUS_OK => {
+                if state.reader.saw_head() {
+                    Ok(())
+                } else {
+                    Err(HandleError::StreamProtocol(
+                        "the worker ended the stream before its head".to_string(),
+                    ))
+                }
+            }
+            // The receiver is gone. A body that stopped after its head is a
+            // normal dropped client, not a worker failure.
+            guest::STATUS_STREAM_CLOSED => Ok(()),
+            // The error belongs to the caller. The host reports it once,
+            // after the callback has carried every accepted frame.
+            other => Err(HandleError::Guest(other)),
+        }
+    }
+}
+
+struct EmitState<F> {
+    reader: StreamReader,
+    emit: F,
+    failed: Option<String>,
+}
+
+unsafe extern "C" fn emit_trampoline<F>(context: *mut c_void, bytes: *const u8, len: usize) -> i32
+where
+    F: FnMut(StreamEvent) -> bool,
+{
+    if context.is_null() || (bytes.is_null() && len != 0) {
+        return -1;
+    }
+    let state = unsafe { &mut *context.cast::<EmitState<F>>() };
+    let slice = if len == 0 {
+        &[]
+    } else {
+        // SAFETY: the worker passed a readable frame for this call.
+        unsafe { std::slice::from_raw_parts(bytes, len) }
+    };
+    let event = match state.reader.push(slice) {
+        Ok(event) => event,
+        Err(error) => {
+            state.failed = Some(error.to_string());
+            return -1;
+        }
+    };
+    match catch_unwind(AssertUnwindSafe(|| (state.emit)(event))) {
+        Ok(true) => 0,
+        Ok(false) => -1,
+        Err(_) => {
+            state.failed = Some("the host emit callback panicked".to_string());
+            -1
+        }
+    }
 }
 
 impl Drop for Generation {
     fn drop(&mut self) {
+        // This runs only when the last `Arc<Generation>` is gone, so no request
+        // can still be inside the library. Reclaim the worker's own state
+        // before unloading: a runtime, thread pool or buffer that lives in the
+        // library must stop while its code is still mapped.
+        if let Some(shutdown) = self.shutdown.take() {
+            if !run_shutdown_within(shutdown, SHUTDOWN_TIMEOUT) {
+                // The hook is still running. Unloading now would free code it
+                // is executing, so keep the mapping instead. One deliberately
+                // leaked generation is a bounded cost; a use-after-free is not.
+                if let Some(library) = self.library.take() {
+                    std::mem::forget(library);
+                }
+                eprintln!(
+                    "hotreload: shutdown hook did not finish in {} ms; keeping the generation mapped",
+                    SHUTDOWN_TIMEOUT.as_millis()
+                );
+                if let Some(path) = self.staged.take() {
+                    let _ = fs::remove_file(path);
+                }
+                return;
+            }
+        }
         // Unload before deleting the staged file: Windows keeps a loaded DLL
         // open, and Unix is happy either way.
         self.library.take();
         if let Some(path) = self.staged.take() {
             let _ = fs::remove_file(path);
         }
+    }
+}
+
+/// Run a shutdown hook on a plain thread and wait at most `timeout`.
+///
+/// `Runtime::shutdown_timeout` panics when it runs inside a runtime, and the
+/// last `Arc<Generation>` can be dropped on a Tokio worker thread. A plain
+/// thread has no runtime context, so the hook is safe there. Returns false if
+/// the thread could not be started or the hook did not finish in time.
+fn run_shutdown_within(hook: ShutdownFn, timeout: Duration) -> bool {
+    let (done, finished) = std::sync::mpsc::channel::<usize>();
+    let spawned = std::thread::Builder::new()
+        .name("hotreload-shutdown".to_string())
+        .spawn(move || {
+            // SAFETY: the hook takes no arguments; the caller keeps the library
+            // mapped until this thread has finished or abandons the mapping.
+            let released = unsafe { hook() };
+            let _ = done.send(released);
+        });
+    match spawned {
+        Ok(_) => finished.recv_timeout(timeout).is_ok(),
+        Err(_) => false,
     }
 }
 
@@ -298,39 +555,10 @@ impl Drop for BufferGuard {
     }
 }
 
-/// Copy `source` to a unique path so cargo can replace the original.
-fn stage(source: &Path) -> Result<PathBuf, LoadError> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-
-    let directory = std::env::temp_dir().join("hotreload-generations");
-    fs::create_dir_all(&directory).map_err(LoadError::Stage)?;
-    let stem = source
-        .file_stem()
-        .map(OsString::from)
-        .unwrap_or_else(|| OsString::from("generation"));
-    let suffix = source
-        .extension()
-        .map(|extension| {
-            let mut name = OsString::from(".");
-            name.push(extension);
-            name
-        })
-        .unwrap_or_default();
-    let mut name = stem;
-    name.push(format!(
-        "-{}-{}{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-        suffix.to_string_lossy()
-    ));
-    let staged = directory.join(name);
-    fs::copy(source, &staged).map_err(LoadError::Stage)?;
-    Ok(staged)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn loading_a_missing_library_is_an_open_error() {
@@ -338,6 +566,39 @@ mod tests {
         let error = Generation::load_staged(missing).unwrap_err();
         assert!(matches!(error, LoadError::Stage(_)));
     }
+
+    #[test]
+    fn a_shutdown_hook_runs_on_its_own_thread() {
+        extern "C" fn record_thread() -> usize {
+            let owned = std::thread::current()
+                .name()
+                .is_some_and(|name| name == "hotreload-shutdown");
+            ON_SHUTDOWN_THREAD.store(owned, Ordering::SeqCst);
+            0
+        }
+        assert!(run_shutdown_within(record_thread, Duration::from_secs(2)));
+        assert!(
+            ON_SHUTDOWN_THREAD.load(Ordering::SeqCst),
+            "the hook must run on the dedicated thread, not the dropping thread"
+        );
+    }
+
+    #[test]
+    fn a_stuck_shutdown_hook_times_out_instead_of_blocking_unload() {
+        extern "C" fn slow() -> usize {
+            std::thread::sleep(Duration::from_millis(200));
+            0
+        }
+        let started = std::time::Instant::now();
+        assert!(!run_shutdown_within(slow, Duration::from_millis(10)));
+        assert!(
+            started.elapsed() < Duration::from_millis(150),
+            "the timeout must return promptly"
+        );
+    }
+
+    static ON_SHUTDOWN_THREAD: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
 
     #[test]
     fn display_explains_an_abi_mismatch() {
@@ -348,5 +609,93 @@ mod tests {
         .to_string();
         assert!(message.contains("does not match host"));
         assert!(message.contains("C header"));
+    }
+
+    #[test]
+    fn display_explains_a_refused_warm_hook() {
+        let message = LoadError::Warm(9).to_string();
+        assert!(message.contains("status 9"), "{message}");
+        assert!(message.contains("keeping the old generation"), "{message}");
+    }
+
+    /// A worker whose warm hook refuses to initialise. It proves the loader
+    /// runs the hook and treats a refusal as a refused generation.
+    const WARM_WORKER: &str = r#"
+#include "hotreload.h"
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT __attribute__((visibility("default")))
+#endif
+uint64_t hot_reload_abi(void) { return HOT_RELOAD_ABI; }
+uint32_t hot_reload_protocol(void) { return HOT_RELOAD_PROTOCOL; }
+hot_reload_buffer_t hot_reload_dispatch(const uint8_t *request, size_t len) {
+    (void)request; (void)len;
+    hot_reload_buffer_t buffer = {0, 0, 0, 1};
+    return buffer;
+}
+void hot_reload_free(hot_reload_buffer_t buffer) { (void)buffer; }
+/* The header does not declare warm yet; export it explicitly. */
+EXPORT int32_t hot_reload_warm(void) { return 9; }
+"#;
+
+    fn compiler() -> Option<std::ffi::OsString> {
+        if let Some(explicit) = std::env::var_os("CC") {
+            return Some(explicit);
+        }
+        for candidate in ["cc", "gcc", "clang"] {
+            if std::process::Command::new(candidate)
+                .arg("--version")
+                .output()
+                .is_ok_and(|output| output.status.success())
+            {
+                return Some(candidate.into());
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_refused_warm_hook_is_a_named_refusal() {
+        let Some(compiler) = compiler() else {
+            eprintln!("skipping warm hook test: no C compiler on PATH (set CC to require it)");
+            return;
+        };
+        let root = std::env::temp_dir().join(format!(
+            "hotreload-warm-{}-{:x}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos() as u64)
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("warm_worker.c");
+        fs::write(&source, WARM_WORKER).unwrap();
+        let library = root.join(format!("warm_worker{}", std::env::consts::DLL_SUFFIX));
+        let mut command = std::process::Command::new(compiler);
+        command.arg("-shared");
+        if !cfg!(windows) {
+            command.arg("-fPIC");
+        }
+        let status = command
+            .arg("-O1")
+            .arg("-I")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("include"))
+            .arg("-o")
+            .arg(&library)
+            .arg(&source)
+            .output()
+            .expect("run the C compiler");
+        assert!(
+            status.status.success(),
+            "the warm fixture did not build: {}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+
+        let error = Generation::load_staged(&library).expect_err("warm must refuse");
+
+        assert!(matches!(error, LoadError::Warm(9)), "got {error:?}");
+        let _ = fs::remove_dir_all(&root);
     }
 }

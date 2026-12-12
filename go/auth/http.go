@@ -88,6 +88,9 @@ func (a *Auth) Handler() http.Handler {
 		mux.HandleFunc("GET "+p+"/oauth/google/start", a.handle(false, a.googleStart))
 		mux.HandleFunc("GET "+p+"/oauth/google/callback", a.handle(false, a.googleCallback))
 	}
+	if a.cfg.CrossOriginProtection {
+		return http.NewCrossOriginProtection().Handler(mux)
+	}
 	return mux
 }
 
@@ -110,7 +113,7 @@ func (a *Auth) handle(mutation bool, action func(*incoming) *reply) http.Handler
 
 func (a *Auth) read(w http.ResponseWriter, r *http.Request) *incoming {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	in := &incoming{r: r, wantsJSON: wantsJSON(r), clientIP: clientIP(r)}
+	in := &incoming{r: r, wantsJSON: wantsJSON(r), clientIP: a.clientIP(r)}
 	in.sess = a.sess.Load(r)
 	if in.sess.Err() != nil {
 		return in
@@ -161,12 +164,20 @@ func requestValues(r *http.Request) url.Values {
 	return r.Form
 }
 
-func clientIP(r *http.Request) string {
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		return strings.TrimSpace(strings.Split(forwarded, ",")[0])
-	}
-	if real := r.Header.Get("X-Real-IP"); real != "" {
-		return strings.TrimSpace(real)
+// clientIP resolves the address the login throttle and the sign-in record use.
+//
+// The socket peer is the default because a proxy header is client-controlled
+// unless a proxy overwrites it. `X-Forwarded-For` and `X-Real-IP` are read only
+// when Config.TrustProxyHeaders is on, which the operator sets when every
+// request arrives through a proxy they control.
+func (a *Auth) clientIP(r *http.Request) string {
+	if a.cfg.TrustProxyHeaders {
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			return strings.TrimSpace(strings.Split(forwarded, ",")[0])
+		}
+		if real := r.Header.Get("X-Real-IP"); real != "" {
+			return strings.TrimSpace(real)
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil {
@@ -200,6 +211,7 @@ func (a *Auth) finish(w http.ResponseWriter, in *incoming, rep *reply) {
 		http.SetCookie(w, c)
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")

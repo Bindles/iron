@@ -727,6 +727,7 @@ impl Application {
                 // A request clone is now one refcount bump instead of a copy
                 // of every route string, default and constraint.
                 route: Arc::new(route.clone()),
+                target: Action::new(route.controller.clone(), route.action.clone()),
             };
 
             let endpoint = move |Path(path_params): Path<HashMap<String, String>>,
@@ -918,13 +919,7 @@ impl Application {
         println!("  listening http://{local}");
         println!("  time      {}", time::now().to_iso8601());
 
-        axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .with_graceful_shutdown(server::shutdown_signal())
-        .await
-        .map_err(|err| Error::internal(format!("server error: {err}")))
+        server::serve(router, listener, &self.config).await
     }
 
     /// Serve on the configured host and port.
@@ -946,8 +941,8 @@ impl Application {
 
 /// One route's handler and identity, captured when the router is built.
 ///
-/// These five values are only ever used together, so they travel as one value
-/// rather than as five arguments that could be passed in the wrong order.
+/// These values are only ever used together, so they travel as one value
+/// rather than as separate arguments that could be passed in the wrong order.
 #[derive(Clone)]
 struct Endpoint {
     handler: Handler,
@@ -955,6 +950,8 @@ struct Endpoint {
     // The route itself, rather than a fourth copy of its identity: the
     // table already knows the controller, the action and the pattern.
     route: Arc<Route>,
+    // Built once, so a request clones two Arcs instead of two strings.
+    target: Action,
 }
 
 /// Serve a request that matched no route: a static file, then a 404.
@@ -1157,8 +1154,8 @@ async fn handle_request_inner(
         handler,
         table,
         route,
+        target,
     } = endpoint;
-    let (controller, action) = (route.controller.clone(), route.action.clone());
     let body_limit = route.max_body_bytes.unwrap_or(state.config.max_body_bytes);
 
     let (mut request, body_stream) = if route.stream_request_body {
@@ -1237,7 +1234,7 @@ async fn handle_request_inner(
     // with a hidden `_method` field. Only the member route that exists for this
     // purpose honours it — applying it to every POST would let
     // `POST /posts` with `_method=delete` silently become a create.
-    if request.method == Method::Post && action == "__method_override" {
+    if request.method == Method::Post && target.action.as_ref() == "__method_override" {
         if let Some(overridden) = params.str("_method") {
             if let Ok(method) = Method::parse(overridden) {
                 if matches!(method, Method::Put | Method::Patch | Method::Delete) {
@@ -1250,7 +1247,7 @@ async fn handle_request_inner(
     let method = request.method;
     if log.is_verbose() {
         log.started(&request);
-        log.processing(&controller, &action, format == Format::Html);
+        log.processing(&target.controller, &target.action, format == Format::Html);
         log.parameters(&params);
     }
 
@@ -1273,7 +1270,7 @@ async fn handle_request_inner(
         session,
         state.clone(),
         table,
-        Action::new(controller, action),
+        target,
         format,
     );
     context.attach_request_log(log.handle());
@@ -1674,6 +1671,33 @@ mod tests {
             .await
             .unwrap()
             .contains(&"widgets".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_plain_get_does_not_mint_a_session() {
+        struct Plain {
+            ctx: Context,
+        }
+
+        #[async_trait]
+        impl Controller for Plain {
+            crate::controller_context!();
+
+            async fn index(&mut self) -> Result<Response> {
+                Ok(Response::text("ok"))
+            }
+        }
+
+        let config = Config::new("test")
+            .with_environment(Environment::Test)
+            .without_csrf();
+        let mut app = Application::with_config(config).unwrap();
+        app.routes().root::<Plain>("index");
+
+        let response = app.call(Request::get("/")).await;
+        assert_eq!(response.status, Status::OK);
+        assert!(response.cookie(app.sessions().cookie_name()).is_none());
+        assert_eq!(app.sessions().len(), 0);
     }
 
     #[tokio::test]
