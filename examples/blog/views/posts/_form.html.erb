@@ -9,6 +9,11 @@
   <%- form.text_area("body", @post.body, "Write the post", 10) %>
   <% if @errors.body %><p class="field-error"><%= @errors.body.first %></p><% end %>
 
+  <%- form.label("published_on", "Publish date") %>
+  <%- form.date_field("published_on") %>
+  <p class="hint">Optional. Shown on the post when set.</p>
+  <% if @errors.published_on %><p class="field-error"><%= @errors.published_on.first %></p><% end %>
+
   <%- form.label("cover", "Cover image") %>
   <%- form.file_field("cover", "image/png,image/jpeg,image/gif,image/webp") %>
   <% if @errors.cover %><p class="field-error"><%= @errors.cover.first %></p><% end %>

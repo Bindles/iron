@@ -222,7 +222,7 @@ impl PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 2,371 — 1,178 tests and 1,193 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, <code>iron-auth-core</code>, <code>iron-auth-axum</code>, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
+<li><strong>Tests:</strong> 2,372 — 1,179 tests and 1,193 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, <code>iron-auth-core</code>, <code>iron-auth-axum</code>, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -436,7 +436,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,371 (1,178 tests + 1,193 doc examples)
+cargo test  --workspace                       # 2,372 (1,179 tests + 1,193 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -2456,7 +2456,8 @@ errors re-rendered with a 422, flash messages and redirects;</li>
 integration test and the same escaped renderer an application would use;</li>
 <li>CSRF-protected forms, including a raw <code>button_to</code> delete;</li>
 <li>the post form is a <code>form_with ... do |form|</code> builder, so a block helper is
-exercised by the end-to-end suite;</li>
+exercised by the end-to-end suite; its <code>date_field</code> writes an optional
+publish date, and the show page formats the body with <code>simple_format</code>;</li>
 <li>a cover image uploaded as <code>multipart/form-data</code>, stored through
 <code>iron-storage</code>&#39;s <code>DiskService</code> and served back by the <code>cover</code> member route.
 <code>form.file_field</code> makes the form multipart, <code>Params</code> reads the text parts,
@@ -2472,7 +2473,7 @@ form with the message rather than losing the typed post:</li>
 <li>a JSON-file database by default, and one end-to-end test that runs the
 whole app on SQLite.</li>
 </ul>
-<p>Its 29 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
+<p>Its 31 end-to-end tests drive <code>Application::call</code>: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 <code>cargo run -p blog</code>, or its tests with <code>cargo test -p blog</code>. The demo has its
 own guide: <a href="/docs/blog"><code>examples/blog/README.md</code></a>.</p>
@@ -2495,7 +2496,7 @@ cargo test -p iron-storage
 cargo test -p iron-pagination
 cargo test -p iron-policy
 </code></pre>
-<p>1,178 tests, plus 1,193 doc examples: 2,371 in the default gate. The tests include, among others:</p>
+<p>1,179 tests, plus 1,193 doc examples: 2,372 in the default gate. The tests include, among others:</p>
 <ul>
 <li><strong>607 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2508,7 +2509,7 @@ ranges, caps and deadlines), inflections and time formatting;</li>
 uses <code>find_by!</code> without passing a database (<code>crates/iron/tests/active_record.rs</code>);</li>
 <li><strong>8 tests</strong> for the code <code>#[derive(Model)]</code> generates
 (<code>crates/iron/tests/derive_model.rs</code>);</li>
-<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations), <strong>30
+<li><strong>8 unit tests</strong> inside the demo app (models, routes, migrations), <strong>31
 blog end-to-end tests</strong> through the real pipeline, one running the whole app
 on SQLite, and <strong>8 admin end-to-end tests</strong> on memory, JSON and SQLite;</li>
 <li><strong>41 tests</strong> for <code>iron-admin</code>: the index, search, sort and pagination; form

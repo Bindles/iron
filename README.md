@@ -45,7 +45,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,371 — 1,178 tests and 1,193 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,372 — 1,179 tests and 1,193 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app, the admin, `iron-auth-core`, `iron-auth-axum`, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -226,7 +226,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,371 (1,178 tests + 1,193 doc examples)
+cargo test  --workspace                       # 2,372 (1,179 tests + 1,193 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -2267,7 +2267,8 @@ test:
   integration test and the same escaped renderer an application would use;
 - CSRF-protected forms, including a raw `button_to` delete;
 - the post form is a `form_with ... do |form|` builder, so a block helper is
-  exercised by the end-to-end suite;
+  exercised by the end-to-end suite; its `date_field` writes an optional
+  publish date, and the show page formats the body with `simple_format`;
 - a cover image uploaded as `multipart/form-data`, stored through
   `iron-storage`'s `DiskService` and served back by the `cover` member route.
   `form.file_field` makes the form multipart, `Params` reads the text parts,
@@ -2283,7 +2284,7 @@ test:
 - a JSON-file database by default, and one end-to-end test that runs the
   whole app on SQLite.
 
-Its 29 end-to-end tests drive `Application::call`: routing → params → CSRF →
+Its 31 end-to-end tests drive `Application::call`: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 `cargo run -p blog`, or its tests with `cargo test -p blog`. The demo has its
 own guide: [`examples/blog/README.md`](examples/blog/README.md).
@@ -2311,7 +2312,7 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-1,178 tests, plus 1,193 doc examples: 2,371 in the default gate. The tests include, among others:
+1,179 tests, plus 1,193 doc examples: 2,372 in the default gate. The tests include, among others:
 
 - **607 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2324,7 +2325,7 @@ cargo test -p iron-policy
   uses `find_by!` without passing a database (`crates/iron/tests/active_record.rs`);
 - **8 tests** for the code `#[derive(Model)]` generates
   (`crates/iron/tests/derive_model.rs`);
-- **8 unit tests** inside the demo app (models, routes, migrations), **30
+- **8 unit tests** inside the demo app (models, routes, migrations), **31
   blog end-to-end tests** through the real pipeline, one running the whole app
   on SQLite, and **8 admin end-to-end tests** on memory, JSON and SQLite;
 - **41 tests** for `iron-admin`: the index, search, sort and pagination; form

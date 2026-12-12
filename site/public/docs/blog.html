@@ -203,6 +203,9 @@ PNG, JPEG, GIF and WebP are accepted; the stored type is served with
 <code>nosniff</code>, and a refused upload re-renders the form without losing the typed
 post.</li>
 <li>A layout with <code>content_for</code>, flash and path helpers.</li>
+<li>The post form&#39;s <code>date_field</code> writes an optional publish date, and the show
+page formats the body with <code>simple_format</code>; one end-to-end test drives both
+through the real pipeline.</li>
 <li>Migrations for posts, comments, iron-storage&#39;s <code>attachments</code> table and
 <code>iron::auth</code>&#39;s user/token tables.</li>
 <li>Registration, sign-in, sign-out and the account pages from <code>iron::auth</code>.</li>
@@ -214,7 +217,7 @@ visitor cannot register the address first.</li>
 <h2 id="tests">Tests</h2>
 <pre><code class="language-bash">cargo test -p blog
 </code></pre>
-<p>The 29 blog integration tests and 8 admin end-to-end tests drive
+<p>The 31 blog integration tests and 8 admin end-to-end tests drive
 <code>Application::call</code>; the SQLite variant runs the whole application on a real
 SQL engine. To run only one end-to-end file:</p>
 <pre><code class="language-bash">cargo test -p blog --test blog

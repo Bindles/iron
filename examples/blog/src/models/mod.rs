@@ -19,6 +19,8 @@ pub struct Post {
     pub title: String,
     pub body: String,
     pub published: bool,
+    /// The optional date shown on the post, as `YYYY-MM-DD`.
+    pub published_on: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -130,6 +132,7 @@ mod tests {
                 "title",
                 "body",
                 "published",
+                "published_on",
                 "created_at",
                 "updated_at"
             ]

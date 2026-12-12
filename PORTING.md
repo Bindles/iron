@@ -907,9 +907,9 @@ live board is [`DOCTRINE_TASKS.md`](DOCTRINE_TASKS.md).
 `cargo test -p iron --test limit_index` (1 passed, 11 rows), `cargo fmt --check`,
 and the site's `bun run check` (docs current, 1,080 internal and 13 external
 links). The full gate is green: `cargo fmt --check`, `cargo clippy --workspace
---all-targets -- -D warnings`, `cargo test --workspace` (2,371 passed, 43
+--all-targets -- -D warnings`, `cargo test --workspace` (2,372 passed, 43
 ignored), and `cargo run -p rust-anything -- prove . --timeout 2400` (4 of 4
-stages proved; 2,371 passed, 0 failed). The 2,400-second limit is needed
+stages proved; 2,372 passed, 0 failed). The 2,400-second limit is needed
 because the iron doc examples alone take about 16 minutes on this machine.
 Both generated-project tests run a fresh resolve; the generated manifest pins
 `socket2 = "=0.6.5"` because 0.6.6 fails to build on Windows.

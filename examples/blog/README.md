@@ -61,6 +61,9 @@ pretend otherwise.
   `nosniff`, and a refused upload re-renders the form without losing the typed
   post.
 - A layout with `content_for`, flash and path helpers.
+- The post form's `date_field` writes an optional publish date, and the show
+  page formats the body with `simple_format`; one end-to-end test drives both
+  through the real pipeline.
 - Migrations for posts, comments, iron-storage's `attachments` table and
   `iron::auth`'s user/token tables.
 - Registration, sign-in, sign-out and the account pages from `iron::auth`.
@@ -75,7 +78,7 @@ pretend otherwise.
 cargo test -p blog
 ```
 
-The 29 blog integration tests and 8 admin end-to-end tests drive
+The 31 blog integration tests and 8 admin end-to-end tests drive
 `Application::call`; the SQLite variant runs the whole application on a real
 SQL engine. To run only one end-to-end file:
 

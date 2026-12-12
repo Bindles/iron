@@ -1111,9 +1111,9 @@ README and prompt carry the same counts.</li>
 <code>cargo test -p iron --test falsifier_index</code> (1 passed; 37 citations: 34 tests and 3 API names),
 <code>cargo test -p iron --test limit_index</code> (1 passed, 11 rows), <code>cargo fmt --check</code>,
 and the site&#39;s <code>bun run check</code> (docs current, 1,080 internal and 13 external
-links). The full gate is green: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code> (2,371 passed, 43
+links). The full gate is green: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code> (2,372 passed, 43
 ignored), and <code>cargo run -p rust-anything -- prove . --timeout 2400</code> (4 of 4
-stages proved; 2,371 passed, 0 failed). The 2,400-second limit is needed
+stages proved; 2,372 passed, 0 failed). The 2,400-second limit is needed
 because the iron doc examples alone take about 16 minutes on this machine.
 Both generated-project tests run a fresh resolve; the generated manifest pins
 <code>socket2 = &quot;=0.6.5&quot;</code> because 0.6.6 fails to build on Windows.</p>

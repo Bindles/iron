@@ -2,9 +2,10 @@
   <p class="meta">
     <% if @post.published %><span class="badge">Published</span><% else %><span class="badge draft">Draft</span><% end %>
     <%= time_ago(@post.created_at) %>
+    <% if @post.published_on %><span class="date">Published on <%= @post.published_on %></span><% end %>
   </p>
   <h1><%= @post.title %></h1>
-  <div class="prose"><%= @post.body %></div>
+  <div class="prose"><%- simple_format(@post.body) %></div>
 
   <% if @cover %>
     <figure class="cover">

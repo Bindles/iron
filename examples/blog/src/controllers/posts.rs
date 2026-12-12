@@ -98,7 +98,10 @@ impl PostsController {
     }
 
     async fn create(&mut self) -> Result<Response> {
-        let fields = strong_params!(self.ctx, post: title, body, published, comments_attributes);
+        let fields = strong_params!(
+            self.ctx,
+            post: title, body, published, published_on, comments_attributes
+        );
         // The demo's nested boundary: a comment row may name only the keys a
         // comment owns, in the index order the form sent. Rails' nested strong
         // parameters say the same thing; without this, a client could set
@@ -108,6 +111,7 @@ impl PostsController {
             title: fields.string("title").trim().to_string(),
             body: fields.string("body").trim().to_string(),
             published: fields.bool("published"),
+            published_on: non_empty(fields.string("published_on")),
             ..Post::default()
         };
 
@@ -170,13 +174,17 @@ impl PostsController {
 
     async fn update(&mut self) -> Result<Response> {
         let id = self.ctx.id()?;
-        let fields = strong_params!(self.ctx, post: title, body, published, comments_attributes);
+        let fields = strong_params!(
+            self.ctx,
+            post: title, body, published, published_on, comments_attributes
+        );
         let children = nested_params!(fields, comments_attributes: id, author, body);
 
         let mut post = Post::find(self.ctx.db(), id).await?;
         post.title = fields.string("title").trim().to_string();
         post.body = fields.string("body").trim().to_string();
         post.published = fields.bool("published");
+        post.published_on = non_empty(fields.string("published_on"));
 
         // A refused cover keeps the edit form and its typed values, as the
         // create path does.
@@ -369,6 +377,12 @@ impl PostsController {
             .assign("nested_comment", json!({ "author": author, "body": body }));
         self.ctx.assign("errors", json!({}));
     }
+}
+
+/// A trimmed form value, or `None` when the optional field was left blank.
+fn non_empty(value: String) -> Option<String> {
+    let value = value.trim().to_string();
+    (!value.is_empty()).then_some(value)
 }
 
 /// One uploaded cover, detached from the request body.

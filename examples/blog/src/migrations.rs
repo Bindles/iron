@@ -11,6 +11,7 @@ pub fn all() -> Vec<Migration> {
     vec![
         Migration::new("20261203000001", "create_posts", create_posts),
         Migration::new("20261203000002", "create_comments", create_comments),
+        Migration::new("20261203000003", "add_published_on", add_published_on),
         // Doc caches and covers live in iron-storage's attachments table. The
         // migration ships with the crate rather than being retyped here, so
         // the row shape and its indexes cannot drift from the helpers that
@@ -26,6 +27,12 @@ fn create_posts(schema: &mut Schema) {
         table.text("body");
         table.boolean("published");
     });
+}
+
+fn add_published_on(schema: &mut Schema) {
+    // Optional, so rows written before this migration keep working. The web
+    // form writes `YYYY-MM-DD` through the date widget.
+    schema.add_column("posts", "published_on", iron::orm::ColumnType::Text);
 }
 
 fn create_comments(schema: &mut Schema) {
@@ -45,7 +52,7 @@ mod tests {
     async fn migrations_create_the_expected_schema() {
         let db = Database::memory();
         let applied = Migrator::new(all()).run(&db).await.unwrap();
-        assert_eq!(applied.len(), 3);
+        assert_eq!(applied.len(), 4);
 
         let tables = db.tables().await.unwrap();
         assert!(tables.contains(&"posts".to_string()));
@@ -61,6 +68,7 @@ mod tests {
         let posts = db.adapter().schema("posts").await.unwrap().unwrap();
         assert!(posts.has_column("title"));
         assert!(posts.has_column("published"));
+        assert!(posts.has_column("published_on"));
         assert!(posts.has_column("created_at"));
 
         let comments = db.adapter().schema("comments").await.unwrap().unwrap();

@@ -29,11 +29,11 @@ Run on 2026-12-11 on the integrated tree:
 
 - `cargo fmt --check` — clean.
 - `cargo clippy --workspace --all-targets -- -D warnings` — clean.
-- `cargo test --workspace` — 2,371 passed, 43 ignored.
+- `cargo test --workspace` — 2,372 passed, 43 ignored.
 - `cargo test -p iron-cli generated_project_compiles` — 2 passed from a fresh
   resolve; the generated manifest pins `socket2 = "=0.6.5"`.
 - `cargo run -p rust-anything -- prove . --timeout 2400` — 4 of 4 stages
-  proved; 2,371 passed, 0 failed. The longer timeout is needed because the
+  proved; 2,372 passed, 0 failed. The longer timeout is needed because the
   iron doc examples alone take about 16 minutes on this machine.
 - Site `bun run check` — docs regenerated; internal and external links pass.
 
