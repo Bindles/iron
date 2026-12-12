@@ -504,6 +504,68 @@ parity harness.
 
 ---
 
+## Day 8 — December 11, 2026
+
+**Status:** Week 1. Devise hot paths measured and optimized, matching the
+hot-reload work.
+
+**Changed**
+
+- API-token auth targets one `last_used_at` write per minute per token, not
+  one per successful request. Concurrent first requests can race on that
+  write. The digest, expiry, revocation and account state are still checked
+  each time. The response keeps the real TOTP status and recovery-code count.
+- The recovery-code count is queried only when TOTP is enabled.
+- Added a test that API-token auth returns the real TOTP status and recovery-code
+  count.
+- Added `crates/iron-auth-core/benches/auth.rs` and the `auth` bench target.
+  Removed the ignored `tests/bench_evidence.rs`; the benchmark is now the
+  evidence.
+- Go `MemoryStore` reads use `sync.RWMutex`; session ids and versions use
+  `strconv.FormatInt`. Added sequential and parallel `CurrentUser` benchmarks.
+- `AUTH.md`, `AUTH_PORTS.md`, `README.md`, the Go manuals and the site now use
+  the measured numbers and name the in-repo Go v0.1 scope.
+
+**Checks**
+
+- `cargo test -p iron-auth-core` — pass, including the TOTP projection test.
+- `cargo bench -p iron-auth-core --bench auth` — three runs: sign-in 35–41 ms
+  p50; `current_user` 1.7–2.3 µs; API-token auth 2.1–3.4 µs.
+- `go test ./...` and `go test -race ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./auth -run '^$' -bench . -benchmem` — `CurrentUser` 571–589 ns/op,
+  2 allocs; parallel 438–461 ns/op; sign-in 43.7 ms/op, 66 allocs.
+- `cargo fmt --all -- --check` — clean.
+- `cargo clippy --workspace --all-targets -- -D warnings` — clean.
+- `cargo test --workspace` — 2,332 passed (1,146 tests and 1,186 doc
+  examples), 0 failed, 43 ignored. The final unit and integration rerun after
+  the last code change was `cargo test --workspace --lib --tests`: 1,146
+  passed, 0 failed, 2 ignored; the doc examples were unchanged.
+- `cargo test -p iron --features auth,oauth auth::` — pass.
+- `cargo test -p iron-auth-api-fixture --features oauth` — pass.
+- `bun run docs`, `bun run check:docs` and `bun run check:links` — pass; 24
+  pages and 1,080 internal links checked.
+
+**Decisions**
+
+- Sign-in stays Argon2id-bound. No cost parameter changed. It is slower than a
+  session check because that is the security property.
+- The API-token win comes from removing a write per request, not from skipping
+  token verification.
+- The in-repo Go copy stays v0.1. It has no TOTP, API tokens or account editing.
+  Account editing and TOTP are in `ironauth` v0.2.2. API tokens are Rust-only;
+  no Go release ships them. The local benchmark measures the session path only.
+- The first full workspace run failed 29 doc tests at the linker because `C:`
+  was full, not because of the code. I removed Cargo's incremental cache, then reran the
+  `iron` docs and the full workspace; both passed.
+
+**Next**
+
+- Add the SQLx store and the remaining framework adapters in Phase 2.
+- Keep the auth bench in the release gate.
+
+---
+
 <!--
 Template:
 

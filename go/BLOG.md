@@ -96,9 +96,11 @@ toolkit that leaves the hard parts — token replay, session fixation, account
 enumeration, lockout versus denial of service — to the application.
 
 This port is for the application that wants the Devise shape: a complete,
-boring, local surface with named seams. It is not trying to be the fastest, the
-smallest or the most extensible. It is trying to make the secure path the
-default path, and to write down the edges.
+boring, local surface with named seams. It is not chasing a benchmark crown,
+but the session read path is measured: `BenchmarkCurrentUser` is 571–589 ns/op
+on the reference host, and 438–461 ns/op under parallel load. Sign-in stays
+dominated by Argon2id. The point is to make the secure path the default path, and to
+write down the edges.
 
 ## What it refuses to do
 

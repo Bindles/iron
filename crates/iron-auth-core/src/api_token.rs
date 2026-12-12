@@ -16,6 +16,11 @@ use crate::model::{ApiToken, IssuedApiToken, PublicUser};
 use crate::recovery::digest;
 use crate::service::{lock_expired, Auth, AuthResult};
 
+/// A busy bearer client must not turn every request into a database write.
+/// One write per minute keeps `last_used_at` useful without making read-only
+/// requests pay for a write lock on every call.
+const API_TOKEN_TOUCH_SECONDS: i64 = 60;
+
 /// Read a bearer value from an `Authorization` header.
 ///
 /// The scheme is case-insensitive. A missing or malformed header returns
@@ -146,7 +151,12 @@ impl Auth {
     ///
     /// Expired tokens are deleted and return `None`. Locked or unconfirmed
     /// accounts do not authenticate. The last-used time is best effort: a
-    /// failure to write it does not reject an otherwise valid token.
+    /// failure to write it does not reject an otherwise valid token. A valid
+    /// token is refreshed at most about once a minute; concurrent requests can
+    /// race on the first write after that window.
+    ///
+    /// The returned account is the same safe view as `current_user`, including
+    /// the TOTP status and remaining recovery-code count when TOTP is on.
     pub async fn authenticate_api_token(&self, raw: &str) -> AuthResult<Option<PublicUser>> {
         let raw = raw.trim();
         if raw.is_empty() {
@@ -180,13 +190,21 @@ impl Auth {
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Ok(None);
         }
+        let now = crate::time::now_unix();
         if let Some(id) = token.id {
-            let _ = self
-                .inner
-                .store
-                .touch_api_token(id, &crate::time::now())
-                .await;
+            let stale = token
+                .last_used_at
+                .as_deref()
+                .and_then(crate::time::parse)
+                .is_none_or(|last| now.saturating_sub(last) >= API_TOKEN_TOUCH_SECONDS);
+            if stale {
+                let _ = self
+                    .inner
+                    .store
+                    .touch_api_token(id, &crate::time::format(now))
+                    .await;
+            }
         }
-        self.public_user(&user).await.map(Some)
+        Ok(Some(self.public_user(&user).await?))
     }
 }

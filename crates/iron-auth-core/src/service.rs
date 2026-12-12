@@ -1542,12 +1542,14 @@ impl Auth {
                 .map_err(AuthError::from_store)?
             {
                 public.totp_enabled = totp.enabled();
-                public.totp_recovery_codes =
-                    self.inner
-                        .store
-                        .count_tokens(id, TokenPurpose::TotpRecovery)
-                        .await
-                        .map_err(AuthError::from_store)? as usize;
+                if public.totp_enabled {
+                    public.totp_recovery_codes =
+                        self.inner
+                            .store
+                            .count_tokens(id, TokenPurpose::TotpRecovery)
+                            .await
+                            .map_err(AuthError::from_store)? as usize;
+                }
             }
         }
         Ok(public)

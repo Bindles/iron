@@ -1,11 +1,12 @@
 //! HTTP-level tests for the API-token management routes.
 
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use http::{Method, StatusCode};
 use iron_auth_core::{
-    Auth, AuthConfig, AuthStore, Body, CookieConfig, MemorySession, MemoryStore, Params, Reply,
-    RequestData, Session,
+    totp_code, Auth, AuthConfig, AuthStore, Body, CookieConfig, MemorySession, MemoryStore, Params,
+    Reply, RequestData, Session,
 };
 
 const PASSWORD: &str = "correct horse battery staple";
@@ -72,6 +73,89 @@ async fn issue(
     post.wants_json = json;
     post.csrf_submitted = Some(session.csrf_token().to_string());
     auth.handle(post, session).await
+}
+
+#[tokio::test]
+async fn api_token_last_used_is_sampled_once_a_minute() {
+    let (auth, store) = service();
+    let user = auth
+        .register("sample@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let issued = auth
+        .issue_api_token(user.id, "cli", std::time::Duration::from_secs(3_600))
+        .await
+        .unwrap();
+    let id = issued.token.id.unwrap();
+
+    // A future timestamp proves the write is skipped inside the window: the
+    // old path would overwrite it with the current time on every request.
+    store
+        .touch_api_token(id, "2999-01-01 00:00:00")
+        .await
+        .unwrap();
+    assert!(auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .is_some());
+    let sampled = store
+        .find_api_token(&issued.token.digest)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sampled.last_used_at.as_deref(), Some("2999-01-01 00:00:00"));
+
+    // A stale timestamp is refreshed, so the column still tracks activity.
+    store
+        .touch_api_token(id, "2000-01-01 00:00:00")
+        .await
+        .unwrap();
+    assert!(auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .is_some());
+    let refreshed = store
+        .find_api_token(&issued.token.digest)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(
+        refreshed.last_used_at.as_deref(),
+        Some("2000-01-01 00:00:00")
+    );
+}
+
+#[tokio::test]
+async fn api_token_auth_reports_real_totp_state() {
+    let (auth, _) = service();
+    let user = auth
+        .register("totp-token@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let id = user.id;
+    let (secret, _) = auth.begin_totp(id).await.unwrap();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let codes = auth
+        .confirm_totp(id, &totp_code(&secret, now).unwrap())
+        .await
+        .unwrap();
+    let issued = auth
+        .issue_api_token(id, "cli", std::time::Duration::from_secs(3_600))
+        .await
+        .unwrap();
+
+    let view = auth
+        .authenticate_api_token(&issued.raw)
+        .await
+        .unwrap()
+        .expect("the token authenticates");
+    assert!(view.totp_enabled);
+    assert_eq!(view.totp_recovery_codes, codes.len());
 }
 
 #[tokio::test]

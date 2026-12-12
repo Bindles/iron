@@ -1185,6 +1185,7 @@ the real router, not a mock of it.</p>
 <h3 id="target-feature-matrix">Target feature matrix</h3>
 <p>The commands for crates and features marked planned do not exist in the preview.</p>
 <pre><code class="language-bash">cargo test -p iron-auth-core
+cargo bench -p iron-auth-core --bench auth   # sign-in, session, API token
 cargo test -p iron-auth-axum
 cargo test -p iron-auth-sqlx --features sqlite
 cargo test -p iron-auth-sqlx --features postgres   # CI service

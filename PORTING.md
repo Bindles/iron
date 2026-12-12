@@ -898,7 +898,7 @@ live board is [`DOCTRINE_TASKS.md`](DOCTRINE_TASKS.md).
   its limit; P8 cites the index check and keeps the mutation limit.
 - **E6 · Board refresh** (6) · `site/public/tasks.html`,
   `site/public/design/card-board/roadmap-1.0.json` — a third **Doctrine**
-  stream, six shipped cards, and a board total of 24 of 38 (63%). The snapshot
+  stream, six shipped cards, and a board total of 23 of 38 (61%). The snapshot
   README and prompt carry the same counts.
 
 **Verification:** `cargo test -p iron orm::tests::falsifiers` (2 passed),
@@ -907,9 +907,9 @@ live board is [`DOCTRINE_TASKS.md`](DOCTRINE_TASKS.md).
 `cargo test -p iron --test limit_index` (1 passed, 11 rows), `cargo fmt --check`,
 and the site's `bun run check` (docs current, 1,080 internal and 13 external
 links). The full gate is green: `cargo fmt --check`, `cargo clippy --workspace
---all-targets -- -D warnings`, `cargo test --workspace` (2,369 passed, 44
+--all-targets -- -D warnings`, `cargo test --workspace` (2,371 passed, 43
 ignored), and `cargo run -p rust-anything -- prove . --timeout 2400` (4 of 4
-stages proved; 2,369 passed, 0 failed). The 2,400-second limit is needed
+stages proved; 2,371 passed, 0 failed). The 2,400-second limit is needed
 because the iron doc examples alone take about 16 minutes on this machine.
 Both generated-project tests run a fresh resolve; the generated manifest pins
 `socket2 = "=0.6.5"` because 0.6.6 fails to build on Windows.

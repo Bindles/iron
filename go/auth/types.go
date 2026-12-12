@@ -191,7 +191,7 @@ type Store interface {
 // MemoryStore is a concurrency-safe in-memory Store for tests, examples and
 // prototypes. Production applications should provide a durable adapter.
 type MemoryStore struct {
-	mu     sync.Mutex
+	mu     sync.RWMutex
 	users  map[int64]*User
 	byMail map[string]int64
 	tokens map[string]*Token
@@ -338,8 +338,8 @@ func (s *MemoryStore) oauthSubjectTaken(provider, subject string, exceptID int64
 }
 
 func (s *MemoryStore) UserByID(_ context.Context, id int64) (*User, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	u, ok := s.users[id]
 	if !ok {
 		return nil, ErrNotFound
@@ -348,8 +348,8 @@ func (s *MemoryStore) UserByID(_ context.Context, id int64) (*User, error) {
 }
 
 func (s *MemoryStore) UserByEmail(_ context.Context, email string) (*User, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	id, ok := s.byMail[email]
 	if !ok {
 		return nil, ErrNotFound
@@ -358,8 +358,8 @@ func (s *MemoryStore) UserByEmail(_ context.Context, email string) (*User, error
 }
 
 func (s *MemoryStore) UserByOAuthSubject(_ context.Context, provider, subject string) (*User, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	for _, u := range s.users {
 		if u.OAuthProvider == provider && u.OAuthSubject == subject {
 			return cloneUser(u), nil
@@ -379,8 +379,8 @@ func (s *MemoryStore) CreateToken(_ context.Context, t *Token) error {
 }
 
 func (s *MemoryStore) Token(_ context.Context, digest, purpose string) (*Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	t, ok := s.tokens[digest]
 	if !ok || t.Purpose != purpose {
 		return nil, ErrNotFound

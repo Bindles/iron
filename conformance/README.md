@@ -1,16 +1,19 @@
 # Auth conformance vectors
 
-`vectors.json` is the shared HTTP contract suite for the Rust core and the Go
-port. The Go repository holds the canonical copy. This repository keeps an
-identical vendored copy so a standalone Rust checkout runs; in a side-by-side
-checkout the harness reads the canonical Go file instead.
+`vectors.json` is the local HTTP contract suite for the Rust core. The Go port
+has no conformance directory or harness in v0.2.2, so these vectors are not run
+by Go today. The file stays here so a future Go harness can adopt it.
 
 The suite covers:
 
 - registration and the session/CSRF hand-off;
-- API-token issue, list, revoke and the one-time raw value;
 - invalid credentials and the JSON error envelope;
-- the per-account and four-times-wider per-IP login budgets.
+- the per-account and four-times-wider per-IP login budgets;
+- API-token issue, list, revoke and the one-time raw value. **Rust only:** no Go
+  release has API tokens, so the Go harness cannot run this case yet.
+
+The API-token case is Rust-only and is marked as such. A future Go case must be
+added only when the Go port implements it.
 
 The fixture uses request steps with a small assertion language:
 
@@ -21,9 +24,7 @@ The fixture uses request steps with a small assertion language:
 - `capture` maps a variable to a JSON pointer, for later `{{variable}}`
   substitution.
 
-It deliberately does not assert timestamp formats, redirect locations, or
-fields that differ between the ports (for example Go's
-`confirmation_required`).
+It deliberately does not assert timestamp formats or redirect locations.
 
 ## Run it
 
@@ -32,14 +33,5 @@ cd iron
 cargo test -p iron-auth-core --test conformance -v
 ```
 
-The Go harness lives in `ironauth/conformance/conformance_test.go`:
-
-```sh
-cd ironauth
-GOTOOLCHAIN=local go test ./conformance -v
-```
-
-Add a case here first. It must fail in both ports until both implement it. Change
-both copies in one commit. `conformance_fixture_matches_go_checkout` compares the
-copies when a sibling checkout is present; set `AUTH_GO_CONFORMANCE_VECTORS` to
-point at it when the directory name differs.
+No Go harness exists in v0.2.2. When one is added, it should read this file
+rather than keep a second copy.
