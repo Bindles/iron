@@ -627,6 +627,76 @@ pub fn call_method(receiver: &Json, method: &str, arguments: &[Json]) -> Result<
                 accept
             )
         }
+        "number_field" => {
+            let step = arguments
+                .get(1)
+                .map(display)
+                .filter(|step| !step.trim().is_empty())
+                .unwrap_or_else(|| "1".to_string());
+            // The second argument is the step; an explicit value is the
+            // third, and the model's value is the norm.
+            let value = arguments
+                .get(2)
+                .cloned()
+                .unwrap_or_else(|| model_value(&builder.object, &field));
+            format!(
+                "<input type=\"number\" name=\"{}\" id=\"{}\" value=\"{}\" step=\"{}\">",
+                escaped(&name),
+                escaped(&id),
+                escaped(&display(&value)),
+                escaped(&step)
+            )
+        }
+        "email_field" => {
+            let value = model_value(&builder.object, &field);
+            format!(
+                "<input type=\"email\" name=\"{}\" id=\"{}\" value=\"{}\">",
+                escaped(&name),
+                escaped(&id),
+                escaped(&display(&value))
+            )
+        }
+        "password_field" => format!(
+            "<input type=\"password\" name=\"{}\" id=\"{}\">",
+            escaped(&name),
+            escaped(&id)
+        ),
+        "date_field" => {
+            let date = date_value(&field, &model_value(&builder.object, &field))?;
+            let value = if date.is_empty() {
+                String::new()
+            } else {
+                format!(" value=\"{}\"", escaped(&date))
+            };
+            format!(
+                "<input type=\"date\" name=\"{}\" id=\"{}\"{value}>",
+                escaped(&name),
+                escaped(&id)
+            )
+        }
+        "radio_button" => {
+            let radio = arguments.get(1).map(display).unwrap_or_default();
+            if radio.trim().is_empty() {
+                return Err(Error::template(
+                    "`form.radio_button` needs a value, as in `radio_button(\"status\", \"draft\")`",
+                ));
+            }
+            let current = display(&model_value(&builder.object, &field));
+            let checked = if current == radio { " checked" } else { "" };
+            let radio_id = format!(
+                "{}_{}_{}",
+                builder.id_prefix,
+                field,
+                crate::inflect::slugify(&radio)
+            );
+            format!(
+                "<input type=\"radio\" name=\"{}\" id=\"{}\" value=\"{}\"{}>",
+                escaped(&name),
+                escaped(&radio_id),
+                escaped(&radio),
+                checked
+            )
+        }
         _ => return Ok(None),
     };
     Ok(Some(html))
@@ -793,6 +863,53 @@ fn humanize(field: &str) -> String {
 /// thing between a user's value and the page.
 fn escaped(value: &str) -> String {
     escape_html(value)
+}
+
+/// The `YYYY-MM-DD` part of an RFC 3339 timestamp.
+///
+/// Iron stores timestamps as RFC 3339 strings, so a date input takes the
+/// first ten characters. A value that is not a date is an error rather than
+/// a field that silently drops it. A null or empty value is an empty field.
+fn date_value(field: &str, value: &Json) -> Result<String> {
+    if value.is_null() {
+        return Ok(String::new());
+    }
+    let raw = display(value);
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    let date = raw.get(..10).unwrap_or("");
+    let bytes = date.as_bytes();
+    let shape = bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit());
+    if !shape {
+        return Err(Error::template(format!(
+            "`form.date_field` for `{field}` needs a date as `YYYY-MM-DD`, not `{raw}`"
+        )));
+    }
+    let year: u32 = date[..4].parse().unwrap_or(0);
+    let month: u32 = date[5..7].parse().unwrap_or(0);
+    let day: u32 = date[8..10].parse().unwrap_or(0);
+    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let last_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    if day < 1 || day > last_day {
+        return Err(Error::template(format!(
+            "`form.date_field` for `{field}` needs a real calendar date, not `{raw}`"
+        )));
+    }
+    Ok(date.to_string())
 }
 
 #[cfg(test)]
@@ -1361,7 +1478,7 @@ mod tests {
             .unwrap()
             .is_none());
         let form = form_builder(json!({}), "/posts");
-        assert!(call_method(&form, "date_field", &[json!("status")])
+        assert!(call_method(&form, "time_field", &[json!("status")])
             .unwrap()
             .is_none());
         assert!(
@@ -1427,5 +1544,107 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(html.starts_with("<form method=\"post\" action=\"/posts\" class=\"stack\">"));
+    }
+
+    #[test]
+    fn number_email_password_and_date_widgets() {
+        let form = form_builder(
+            json!({
+                "id": 7,
+                "views": 3,
+                "author_email": "a@b.c",
+                "password": "secret",
+                "published_on": "2026-12-10T09:00:00Z"
+            }),
+            "/posts/7",
+        );
+
+        assert_eq!(
+            call_method(&form, "number_field", &[json!("views"), json!(2)])
+                .unwrap()
+                .unwrap(),
+            "<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"3\" step=\"2\">"
+        );
+        assert_eq!(
+            call_method(&form, "email_field", &[json!("author_email")])
+                .unwrap()
+                .unwrap(),
+            "<input type=\"email\" name=\"post[author_email]\" id=\"post_author_email\" value=\"a@b.c\">"
+        );
+
+        let password = call_method(&form, "password_field", &[json!("password")])
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            password,
+            "<input type=\"password\" name=\"post[password]\" id=\"post_password\">"
+        );
+        assert!(!password.contains("secret"), "a password is never echoed");
+
+        assert_eq!(
+            call_method(&form, "date_field", &[json!("published_on")])
+                .unwrap()
+                .unwrap(),
+            "<input type=\"date\" name=\"post[published_on]\" id=\"post_published_on\" value=\"2026-12-10\">"
+        );
+    }
+
+    #[test]
+    fn a_date_field_refuses_a_value_that_is_not_a_date() {
+        let form = form_builder(json!({ "id": 7, "published_on": "10/12/2026" }), "/posts/7");
+        let error = call_method(&form, "date_field", &[json!("published_on")]).unwrap_err();
+        assert!(
+            error.message().contains("published_on"),
+            "{}",
+            error.message()
+        );
+    }
+
+    #[test]
+    fn a_date_field_checks_the_calendar() {
+        let accepted = form_builder(json!({ "id": 7, "published_on": "2024-02-29" }), "/posts/7");
+        assert_eq!(
+            call_method(&accepted, "date_field", &[json!("published_on")])
+                .unwrap()
+                .unwrap(),
+            "<input type=\"date\" name=\"post[published_on]\" id=\"post_published_on\" value=\"2024-02-29\">"
+        );
+
+        for date in [
+            "2026-13-01",
+            "2026-02-30",
+            "2025-02-29",
+            "2026-00-10",
+            "2026-01-32",
+        ] {
+            let form = form_builder(json!({ "id": 7, "published_on": date }), "/posts/7");
+            let error = call_method(&form, "date_field", &[json!("published_on")]).unwrap_err();
+            assert!(
+                error.message().contains("published_on"),
+                "{date}: {}",
+                error.message()
+            );
+        }
+    }
+
+    #[test]
+    fn a_radio_is_checked_for_the_matching_value() {
+        let form = form_builder(json!({ "id": 7, "status": "draft" }), "/posts/7");
+
+        let draft = call_method(&form, "radio_button", &[json!("status"), json!("draft")])
+            .unwrap()
+            .unwrap();
+        assert!(draft.contains("name=\"post[status]\""));
+        assert!(draft.contains("value=\"draft\""));
+        assert!(draft.ends_with(" checked>"));
+
+        let published = call_method(
+            &form,
+            "radio_button",
+            &[json!("status"), json!("published")],
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!published.contains("checked"), "{published}");
     }
 }

@@ -69,7 +69,7 @@ pub mod helpers;
 /// ```
 pub mod i18n;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -107,6 +107,9 @@ pub struct ViewEngine {
     assets_root: PathBuf,
     i18n: Arc<Translations>,
     locale: String,
+    /// Templates a crate ships with `include_str!`, by logical name. A disk
+    /// file with the same name wins, so an application can override one.
+    embedded: HashMap<String, &'static str>,
     /// The resolved file name mapped to its parsed template. A page, layout
     /// and partial that resolve to the same file share one parse.
     cache: Mutex<HashMap<String, Arc<Template>>>,
@@ -150,6 +153,7 @@ impl ViewEngine {
             assets_root,
             i18n,
             locale,
+            embedded: HashMap::new(),
             cache: Mutex::new(HashMap::new()),
             aliases: Mutex::new(HashMap::new()),
             eager,
@@ -201,6 +205,32 @@ impl ViewEngine {
     /// ```
     pub fn with_assets_root(mut self, root: impl Into<PathBuf>) -> ViewEngine {
         self.assets_root = root.into();
+        self
+    }
+
+    /// Use `templates` when no file on disk has the same name.
+    ///
+    /// Each entry is a template name without its extension and its source, as
+    /// `include_str!` gives it. The lookup tries the disk first, so an
+    /// application can override a template a crate shipped without forking
+    /// the crate. [`template_path`](ViewEngine::template_path) returns `None`
+    /// for an embedded template: there is no path to name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::view::ViewEngine;
+    /// const PAGE: &[(&str, &str)] = &[("home/index", "<h1>Home</h1>")];
+    /// let engine = ViewEngine::new("views", false).with_embedded(PAGE);
+    /// assert!(engine.exists("home/index"));
+    /// ```
+    pub fn with_embedded(
+        mut self,
+        templates: &'static [(&'static str, &'static str)],
+    ) -> ViewEngine {
+        for (name, source) in templates {
+            self.embedded.insert(logical_name(name), *source);
+        }
         self
     }
 
@@ -365,21 +395,24 @@ impl ViewEngine {
         })
     }
 
-    /// Does a template exist?
+    /// Does a template exist on disk or among the embedded templates?
     ///
     /// # Examples
     ///
     /// ```no_run
     /// # use iron::view::ViewEngine;
-    /// let engine = ViewEngine::new("views", false);
-    /// assert!(engine.exists("posts/index"));
+    /// let engine = ViewEngine::new("views", false).with_embedded(&[("home/index", "<h1>Home</h1>")]);
+    /// assert!(engine.exists("home/index"));
     /// assert!(!engine.exists("posts/missing"));
     /// ```
     pub fn exists(&self, name: &str) -> bool {
-        self.find_template(name).is_some()
+        self.find_template(name).is_some() || self.find_embedded(name).is_some()
     }
 
     /// The on-disk path iron would use for a template name.
+    ///
+    /// `None` when the template is embedded or missing: an embedded template
+    /// has no path.
     ///
     /// # Examples
     ///
@@ -416,6 +449,30 @@ impl ViewEngine {
             .find(|candidate| self.root.join(candidate).is_file())
     }
 
+    /// Resolve a template name to an embedded source, if it has one.
+    ///
+    /// The partial rule matches the disk lookup: `render "form"` inside
+    /// `posts/index` asks for `posts/form`, and the embedded key is
+    /// `posts/_form`.
+    fn find_embedded(&self, name: &str) -> Option<&'static str> {
+        let name = logical_name(name);
+        if let Some(source) = self.embedded.get(&name) {
+            return Some(*source);
+        }
+        let (directory, file) = match name.rsplit_once('/') {
+            Some((directory, file)) => (Some(directory), file),
+            None => (None, name.as_str()),
+        };
+        if file.starts_with('_') {
+            return None;
+        }
+        let partial = match directory {
+            Some(directory) => format!("{directory}/_{file}"),
+            None => format!("_{file}"),
+        };
+        self.embedded.get(&partial).copied()
+    }
+
     /// Parse every template under the root, reporting the first failure.
     ///
     /// This is what makes a typo in a template a boot error in production
@@ -434,8 +491,10 @@ impl ViewEngine {
     /// ```
     pub fn preload(&self) -> Result<usize> {
         assets::with_root(self.assets_root.clone(), || {
+            let mut names: BTreeSet<String> = self.list_templates()?.into_iter().collect();
+            names.extend(self.embedded.keys().cloned());
             let mut loaded = 0;
-            for name in self.list_templates()? {
+            for name in names {
                 self.load(&name)?;
                 loaded += 1;
             }
@@ -479,13 +538,19 @@ impl ViewEngine {
             }
         }
 
-        let resolved = self.find_template(name).ok_or_else(|| {
-            Error::template(format!(
-                "missing template `{name}` under {}",
-                self.root.display()
-            ))
-        })?;
+        if let Some(resolved) = self.find_template(name) {
+            return self.load_disk(name, resolved);
+        }
+        if let Some(source) = self.find_embedded(name) {
+            return self.load_embedded(name, source);
+        }
+        Err(Error::template(format!(
+            "missing template `{name}` under {} and no embedded template has that name",
+            self.root.display()
+        )))
+    }
 
+    fn load_disk(&self, name: &str, resolved: String) -> Result<Arc<Template>> {
         // A different name for the same file (`posts/_form` from preload,
         // `form` from a render) shares the parsed template.
         if self.eager {
@@ -509,11 +574,7 @@ impl ViewEngine {
             .map_err(|err| Error::template(format!("could not read {}: {err}", path.display())))?;
         // Strip the template name back to `posts/index` for nicer errors and
         // for resolving partials relative to this file.
-        let stem = resolved
-            .trim_end_matches(".html.erb")
-            .trim_end_matches(".erb")
-            .trim_end_matches(".html")
-            .to_string();
+        let stem = logical_name(&resolved);
         let template = Arc::new(Template::parse(&source, &stem)?);
 
         if self.eager {
@@ -521,6 +582,41 @@ impl ViewEngine {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .insert(resolved, template.clone());
+            self.aliases
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(name.to_string(), template.clone());
+        }
+        Ok(template)
+    }
+
+    fn load_embedded(&self, name: &str, source: &'static str) -> Result<Arc<Template>> {
+        let logical = logical_name(name);
+        // The prefix keeps an embedded key from matching a disk path that a
+        // template name could happen to spell.
+        let key = format!("embedded:{logical}");
+        if self.eager {
+            if let Some(cached) = self
+                .cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&key)
+                .cloned()
+            {
+                self.aliases
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .insert(name.to_string(), cached.clone());
+                return Ok(cached);
+            }
+        }
+
+        let template = Arc::new(Template::parse(source, &logical)?);
+        if self.eager {
+            self.cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(key, template.clone());
             self.aliases
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -571,6 +667,14 @@ impl TemplateLoader for ViewEngine {
     fn load(&self, name: &str) -> Result<Arc<Template>> {
         ViewEngine::load(self, name)
     }
+}
+
+fn logical_name(name: &str) -> String {
+    name.trim_start_matches('/')
+        .trim_end_matches(".html.erb")
+        .trim_end_matches(".erb")
+        .trim_end_matches(".html")
+        .to_string()
 }
 
 fn candidates(name: &str) -> Vec<String> {
@@ -643,6 +747,8 @@ mod stage_three;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    const HOME: &[(&str, &str)] = &[("home/index", "<h1>Embedded</h1>")];
 
     fn fixture(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(
@@ -720,6 +826,103 @@ mod tests {
         let error = engine.render("posts/nope", &Assigns::new()).unwrap_err();
         assert!(error.message().contains("posts/nope"));
         assert!(error.message().contains(&root.display().to_string()));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_disk_template_wins_over_an_embedded_one() {
+        let root = fixture("embedded-disk-wins");
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        std::fs::write(root.join("home/index.html.erb"), "disk").unwrap();
+
+        let engine = ViewEngine::new(&root, true).with_embedded(HOME);
+        assert_eq!(
+            engine.render("home/index", &Assigns::new()).unwrap(),
+            "disk"
+        );
+        assert_eq!(
+            engine.template_path("home/index"),
+            Some(root.join("home/index.html.erb"))
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_embedded_template_renders_without_a_file() {
+        let root = fixture("embedded-only");
+        let engine = ViewEngine::new(&root, true).with_embedded(HOME);
+
+        assert!(engine.exists("home/index"));
+        assert_eq!(engine.template_path("home/index"), None);
+        assert_eq!(
+            engine.render("home/index", &Assigns::new()).unwrap(),
+            "<h1>Embedded</h1>"
+        );
+        assert_eq!(engine.cached_count(), 1, "the embedded template is cached");
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_missing_template_names_the_disk_root_and_the_embedded_set() {
+        let root = fixture("embedded-missing");
+        let engine = ViewEngine::new(&root, false).with_embedded(HOME);
+        let error = engine.render("home/nope", &Assigns::new()).unwrap_err();
+
+        assert!(error.message().contains("home/nope"));
+        assert!(error.message().contains(&root.display().to_string()));
+        assert!(error.message().contains("embedded"), "{}", error.message());
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn preload_parses_embedded_templates() {
+        const PAGES: &[(&str, &str)] = &[("home/index", "index"), ("home/about", "about")];
+        let root = fixture("embedded-preload");
+        let engine = ViewEngine::new(&root, true).with_embedded(PAGES);
+
+        assert_eq!(engine.preload().unwrap(), 2);
+        assert_eq!(engine.cached_count(), 2);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn preload_counts_an_overridden_template_once() {
+        const PAGES: &[(&str, &str)] = &[("home/index", "embedded"), ("home/about", "about")];
+        let root = fixture("embedded-preload-override");
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        std::fs::write(root.join("home/index.html.erb"), "disk").unwrap();
+        let engine = ViewEngine::new(&root, true).with_embedded(PAGES);
+
+        assert_eq!(engine.preload().unwrap(), 2);
+        assert_eq!(
+            engine.render("home/index", &Assigns::new()).unwrap(),
+            "disk"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_partial_and_a_layout_can_be_embedded() {
+        const TEMPLATES: &[(&str, &str)] = &[
+            ("posts/index", "<main><%= render \"form\" %></main>"),
+            ("posts/_form", "<article>form</article>"),
+            ("layouts/application", "<body><%= yield %></body>"),
+        ];
+        let root = fixture("embedded-partial-layout");
+        let engine = ViewEngine::new(&root, true).with_embedded(TEMPLATES);
+
+        assert_eq!(
+            engine
+                .render_layout("posts/index", Some("application"), &Assigns::new())
+                .unwrap(),
+            "<body><main><article>form</article></main></body>"
+        );
+
         let _ = std::fs::remove_dir_all(root);
     }
 
