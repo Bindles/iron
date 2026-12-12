@@ -1,0 +1,721 @@
+# Iron in 2027: performance, lightness, stability and the framework-agnostic path
+
+**Research brief, 12 December 2026.** This is a proposal, not a release
+promise. It records what changed in the ecosystem, what Iron already has, and
+the order in which the next work is worth doing. Every number attributed to
+another project is a report from that project or a third party, not a
+controlled comparison on Iron's hardware.
+
+The short answer:
+
+- **Do not replace tokio, hyper or axum.** The stable performance frontier is
+  still tokio + hyper 1.x + rustls with axum as the routing layer. The largest
+  measured wins left for Iron are connection control, allocation removal and
+  an allocator A/B, not a new runtime.
+- **Hot reload is already Iron's strongest differentiator.** The host/worker
+  C-ABI with generation draining is safer than the dylib-swapping tools and
+  more portable than in-process patching. The next step is to make routes and
+  policy reloadable data, keep the listener, and make asset and template
+  reload a separate, near-instant tier.
+- **Auth should become more standards-complete, not more framework-shaped.**
+  Recovery and passkeys are the real gaps. OAuth 2.1 is still a draft; do not
+  build an authorization server to chase it.
+- **Framework-agnostic means a semantic core plus native adapters**, not one
+  universal `Request`/`Response` middleware trait. The core returns typed
+  decisions; each framework keeps its own extractor, guard or middleware.
+- **Lightness and stability are mostly engineering discipline**: release
+  profile, one allocator decision, connection limits, supply-chain gates,
+  fuzzing, Miri, graceful shutdown and a performance budget in CI.
+
+## Delivery status, 12 December 2026
+
+Landed in this tree:
+
+- a hyper-util accept loop with header-read timeout, bounded header buffer,
+  connection cap, maximum connection age with jitter, graceful SIGINT/SIGTERM
+  drain, and a 30-second connection drain deadline;
+- a typed `Principal`/`Decision`/`Challenge` semantic API in `iron-auth-core`,
+  with `iron-auth-http` rendering challenges and native adapters keeping their
+  own extractors;
+- `iron-auth-http`, the neutral status/header/cookie/security-header seam, with
+  the Axum adapter using it and a native Actix bearer extractor as the second
+  adapter;
+- API-token scopes and rotation with overlap, plus owner security notices and
+  session revocation on password reset and TOTP recovery-code use;
+- a 15-character default password floor and 160-bit recovery codes; sessions
+  record their real sign-in methods for typed principals; Go reset and lockout
+  paths fail closed and bound concurrent Argon2 work;
+- a `iron-auth-passkey` ceremony crate with server-side, expiring WebAuthn
+  state, multiple credentials, a store trait, and last-factor/step-up guards;
+- Go 1.25, hashed 256-bit session ids, session rotation on reset, explicit
+  `POST /auth/login` (a trailing-slash POST is not redirected), bounded Argon2
+  work, and opt-in `http.CrossOriginProtection`;
+- a fixed-rate, separate-process load mode, a repeatable allocator and
+  accept-loop harness, and a CI performance budget for routed GET, axum
+  overhead, allocations, auth hot paths and load p50/p99/RSS;
+- a recovery path with single-use hashed links, an atomic token delete,
+  session/API-token revocation, a security notice, no TOTP bypass, and an
+  administrator request that sends a link but cannot choose the password;
+- cargo-deny, cargo-audit, cargo-auditable, a CycloneDX SBOM, a fuzz scaffold,
+  split debuginfo and release stripping.
+
+Still deferred, and not claimed as shipped:
+
+- passkey routes and pages in the main auth router, and passkeys in Go; the
+  ceremony layer itself is in `iron-auth-passkey`;
+- the route-table-as-data refactor (a generation swap still replaces the whole
+  worker router);
+- a full browser-route adapter for Actix (the native Actix bearer/Principal
+  extractor is in the tree); a 30-day continuous fuzz campaign and a clean
+  long-running Miri/Kani record;
+- PGO/BOLT, static musl release artifacts and WASI policy components.
+- The allocator A/B on the Windows reference host found no clear win: system
+  stayed the choice. Mimalloc was 1.3% faster at p50 but within run variation,
+  with higher and unstable RSS; jemalloc did not link on that host. The Linux CI
+  harness will extend the evidence; it is not claimed here.
+
+---
+
+## 1. Iron's starting point
+
+These are the current published numbers from this repository. They come from
+an in-process bench and one Windows reference host, so they describe Iron
+against itself and against bare axum on the same runtime, not against Actix or
+a database-backed service.
+
+| Path | Current evidence | Notes |
+|---|---:|---|
+| Routed `GET /`, prebuilt router | 3.34 µs | 4.52 µs before the allocation and release pass |
+| Same route, existing session | 3.49 µs | 4.45 µs before |
+| Bare axum route, same runtime | 1.11 µs | The iron/axum gap is now about 2.23 µs, down from 2.90 µs |
+| Load phase, logging off | 85,001 req/s, p50 90.2 µs | 40,000 requests; client and server shared one host |
+| Working set after load | 11.5 MiB | One run, not a capacity guarantee |
+| Routed request allocations | 27 allocations, 7,067 bytes | 30 allocations and 7,180 bytes before |
+| `current_user` | 1.7–2.3 µs p50 | One user read, TOTP state, session |
+| API-token auth | 2.1–3.4 µs p50 | 5.6 µs before last-used write sampling |
+| Password sign-in | 35–41 ms | Argon2id is deliberate; do not "optimise" this |
+| Hot-reload watch scan | 7.0–7.7x small trees, 12.7–14.6x large trees | Scan throughput, not patch latency |
+| Default gate | 2,556 tests and doc examples | 43 ignored |
+
+The hot-reload architecture is a host process that keeps the listener, Tokio
+runtime and sockets, and a worker `cdylib` loaded as a generation. The boundary
+is four C symbols and a versioned JSON envelope. In-flight requests finish on
+the old generation; a failed build keeps the previous generation serving. That
+is a better foundation than either `hot-lib-reloader` (Rust ABI, layout risk)
+or Subsecond (in-process patching, debug-only, layout risk).
+
+The auth core is already extracted as `iron-auth-core`, with
+`iron-auth-axum` as the HTTP adapter. That split is the right direction for the
+broader ecosystem, but it is not yet a complete portability story: the core
+still depends on tokio's `rt`/`sync` features. The Axum HTML adapter and the
+native Actix bearer seam exist; Poem and Rocket are not started.
+
+---
+
+## 2. What changed in the ecosystem
+
+### 2.1 Framework performance: the stable frontier did not move
+
+TechEmpower Round 23, published 17 March 2025, is the last round. The
+FrameworkBenchmarks repository was archived on 24 March 2026. Any "2026
+TechEmpower result" is a re-report of Round 22 or 23, not new data
+([Round 23](https://www.techempower.com/blog/2025/03/17/framework-benchmarks-round-23/),
+[archive issue](https://github.com/TechEmpower/FrameworkBenchmarks/issues/9589)).
+
+The continuous Web Frameworks Benchmark still puts hyper ahead of axum by
+roughly 13% on plaintext — about 217k versus 188k requests/s in the current
+index ([index](https://web-frameworks-benchmark.netlify.app/result?l=rust)).
+That is the cost of tower, routing and extractors, not a reason to remove them.
+An independent small-box test found axum's tail much worse than Actix's at high
+connection counts (p99 156 ms versus 19 ms in one run), which is a connection
+and scheduling problem, not a handler problem
+([report](https://www.zubairiz.com/blog/axum-vs-actix-vs-rocket-on-one-cpu)).
+Database-bound tests put axum and Actix within a few percent, which is the
+more realistic production case
+([July 2026 benchmark](https://npgsqlrest.github.io/blog/benchmarks-2026-07/axum.html)).
+
+What this means for Iron:
+
+1. **Do not chase raw requests/s.** Iron's 2.2 µs overhead over bare axum is
+   visible in a microbenchmark and small next to a database round trip. Reduce
+   it where it is allocation-driven, then measure a real application.
+2. **Tail latency is the credible target.** Connection limits, header-read
+   timeouts, bounded buffers, keep-alive policy and concurrency limits matter
+   more than another 5% of routing throughput.
+3. **A same-host, fixed-rate harness is mandatory.** `axum::serve` and
+   loopback load generators produce misleading tails. The benchmark should use
+   a separate client process, a fixed request rate, and report p50/p99/RSS.
+
+Runtime and transport choices:
+
+- **tokio + hyper 1.x is the stable choice.** axum explicitly does not target
+  runtime or transport independence
+  ([axum docs](https://docs.rs/axum/latest/axum/)). Hyper 1.x has a runtime
+  abstraction, but Iron's router and middleware are tower/tokio-shaped.
+- **Thread-per-core and io_uring are not drop-in.** monoio, glommio and compio
+  require Linux, `!Send` tasks and a different sharing model. Their wins come
+  mostly from sharding and `SO_REUSEPORT`, not io_uring itself
+  ([thread-per-core study](http://www.include.gr/writing/rust-thread-per-core-async.html)).
+  Default container seccomp profiles commonly block `io_uring_setup`, and
+  Google disabled io_uring in ChromeOS and Android because of its exploit
+  history ([Google Security](https://security.googleblog.com/2023/06/learnings-from-kctf-vrps-42-linux.html)).
+  A framework that wants to run in ordinary containers cannot make this the
+  default.
+- **HTTP/3 remains an edge concern.** hyper's `h3` is still described as
+  experimental and its API may change
+  ([h3](https://github.com/hyperium/h3)). Salvo has first-party HTTP/3, but
+  Iron should terminate HTTP/3 at a proxy or CDN and keep h1/h2 in-process.
+- **TLS: rustls + aws-lc-rs.** The `ring` provider is deprecated as a rustls
+  provider because it has no post-quantum support
+  ([Rust Foundation, 4 December 2026](https://rustfoundation.org/media/rust-post-quantum-cryptography-and-you)).
+  Iron's optional OAuth client already uses rustls; a server TLS feature should
+  use aws-lc-rs, not ring.
+
+### 2.2 The measured wins that are actually left
+
+The evidence is consistent across independent reports:
+
+**Allocator.** A real tokio service cut p50 from 20 ms to 9 ms and p99 from
+49 ms to 28 ms by switching glibc malloc to jemalloc
+([dial9, 3 December 2026](https://dial9-rs.github.io/blog/allocator-contention-in-a-tokio-service/)).
+Another service measured 7,189 to 11,862 req/s and 217.7 to 137.5 µs with
+jemalloc; mimalloc landed in between
+([a2a-rust](https://a2a-rust.com/deployment/production/performance.html)).
+The effect is workload-dependent: one benchmark found glibc best for
+single-thread churn while mimalloc won cross-thread frees
+([allocator comparison](https://mucahitkurtlar.com/posts/rust-memory-allocators)).
+Iron's working set is already small; the case for an allocator must be proven
+on Iron's load, not assumed from another service.
+
+**Connection tuning.** `axum::serve` in 0.8 configures no header-read timeout,
+which is a slow-loris gap; 0.9 adds one, but is not released
+([timeouts](https://www.irurueta.com/backend/axum/request-limits-and-timeouts.html)).
+Iron should own its accept loop with `hyper-util`'s `auto::Builder` and set:
+`http1().nodelay(true)`, a header-read timeout, bounded `max_buf_size`,
+keep-alive policy, per-connection concurrency, and a maximum connection age
+with jitter. These are stability features as much as performance features.
+
+**Release profile.** Iron already uses thin LTO and one codegen unit. The
+remaining build-level levers are `strip`, split debuginfo, and a measured
+choice between `opt-level = 3` and `s`/`z` for the application binary.
+`codegen-units = 1` is the dominant size lever; fat LTO can even increase size
+([mold size thread](https://github.com/rui314/mold/issues/1706)).
+PGO/BOLT are optional: PGO is typically 5–15% on dispatch-heavy code but can
+regress, BOLT is usually 2–5% and version-coupled
+([PGO study](https://blogs.lamplitlabs.com/posts/rust-pgo-vs-go-pgo-profile-guided-optimization-measured),
+[cargo-pgo](https://github.com/Kobzol/cargo-pgo)). Do not put PGO in the
+critical path until a profile trained on realistic traffic beats the
+non-PGO binary in CI.
+
+**What not to do:** do not add `target-cpu=native` to release artifacts. It
+has caused double-digit regressions on specific rustc nightlies
+([rust#139370](https://github.com/rust-lang/rust/issues/139370)) and makes
+binaries non-portable. Use a conservative `x86-64-v3` target only if the
+deployment fleet is known.
+
+### 2.3 Hot reload: Iron is ahead on safety, behind on granularity
+
+The four families, with December 2026 maturity:
+
+| Approach | Latency | Safety | State | Fit for Iron |
+|---|---|---|---|---|
+| Host/worker C-ABI generation (Iron) | Build-bound, process stays up | Strong: no Rust ABI, versioned envelope, old generation drains | In-flight requests finish; worker state re-created | **Keep as the production mechanism** |
+| Dylib swap (`hot-lib-reloader`) | ~0.3–1 s plus build | Weak: same compiler, layout/signature changes are UB | Serialize across swap or lose it | Development only |
+| In-process jump table (Subsecond) | ~0.1–0.9 s | Medium: no memory writes, but layout/TLS/global limits; dev-only | Signals/RSX survive; layout changes lose state | Useful idea, not a production ABI |
+| Process restart (`watchexec`, `bacon`) | 1–5 s | Strong | Lost unless externalized | Universal fallback |
+
+Subsecond became the default for `dx serve` in May 2026, with tens of
+milliseconds for RSX template patches and hundreds of milliseconds for Rust
+logic changes ([Dioxus 0.7](https://dioxuslabs.com/blog/release-070),
+[PR #5506](https://github.com/DioxusLabs/dioxus/pull/5506)). It is impressive
+engineering, but its own documentation lists unsupported struct-layout
+changes, ignored workspace crates, reset thread-locals, new globals whose
+destructors never run, and a devtools WebSocket that is not authenticated
+([subsecond docs](https://docs.rs/subsecond/latest/subsecond)). It is a
+development tool, not a stable plugin ABI.
+
+Rust's build system is improving, but not enough to make rebuilds disappear:
+
+- Parallel rustc frontend is on by default on nightly as of November 2026.
+- Relink-Don't-Rebuild, which could give 5–10x on body-only edits, has an
+  implementation but was blocked on funding in November 2026
+  ([goal](https://goals.rust-lang.org/2026/relink-dont-rebuild.html)).
+- Cranelift is 10–15% faster than LLVM for single-crate incremental builds in
+  some measurements ([cg_clif goal](https://goals.rust-lang.org/2026/improve-cg_clif-performance.html)).
+- MiniJinja now has per-template auto-reload built in, replacing the separate
+  `minijinja-autoreload` crate
+  ([changelog](https://github.com/mitsuhiko/minijinja/blob/main/CHANGELOG.md)).
+- CSS hot-swap and SSE reload are solved; Vite's HMR event vocabulary is the
+  best shape to copy because it gives tools hooks for update, error and full
+  reload ([Vite HMR](https://vite.dev/guide/api-hmr.html)).
+
+Iron's advantage is that the listener and runtime never restart, so a reload
+does not drop connections. Its limitation is granularity: the whole worker is
+rebuilt and swapped. The next step is to split the reload into tiers.
+
+### 2.4 Auth: standards are settled; recovery is the weak link
+
+The normative documents to build against are now stable:
+
+- **OWASP ASVS 5.0.0**, published 30 May 2025. Authentication is V6, sessions
+  V7. It requires breached-password checks, no knowledge-based recovery,
+  reset that does not bypass MFA, single-use OTPs, revocable factors, and
+  session tokens that are dynamically generated rather than static API secrets
+  ([ASVS](https://asvs.owasp.org/), [V6](https://asvs.dev/v5.0.0/V6-Authentication)).
+- **NIST SP 800-63B-4**, July 2025. Passwords are 15 characters minimum when
+  single-factor (8 with MFA), 64+ allowed, no composition rules, no periodic
+  rotation. Sessions need idle and absolute timeouts; session secrets should
+  not be in local storage. Recovery codes must contain at least 64 bits from
+  an approved random generator ([NIST](https://csrc.nist.gov/pubs/sp/800/63/B/4/final)).
+- **OAuth 2.1 is still a draft** (`draft-ietf-oauth-v2-1-17`, 31 October 2026).
+  The citable normative baseline is **RFC 9700 (BCP 240)**, January 2025:
+  PKCE S256, no implicit or ROPC, exact redirect matching, no bearer tokens in
+  query strings ([RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)).
+- **DPoP is RFC 9449** (September 2023): proof-of-possession for tokens,
+  `cnf.jkt` binding, and bound tokens must not be accepted as bearer tokens
+  ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)).
+- **SD-JWT is RFC 9901** (November 2025), but **SD-JWT VC is still a draft**
+  at `-28` (30 November 2026). Do not build a product on the VC profile yet
+  ([SD-JWT VC](https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/)).
+
+Passkeys are now mainstream but not sufficient:
+
+- FIDO's October 2026 index reports 36% of successful sign-ins using a
+  passkey, up from 26% in 2025, with 42% of eligible accounts enrolled
+  ([FIDO Passkey Index](https://fidoalliance.org/wp-content/uploads/2026/10/Passkey-Index-October-2026.pdf)).
+- OWASP's passkey guidance is explicit that passkeys do not prevent an
+  insecure recovery process from bypassing passkey authentication, and a
+  compromised session can add an attacker passkey
+  ([cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Passkey_Security_Cheat_Sheet.html)).
+- USENIX Security 2026 found users could not reliably find or remove
+  adversarial passkeys ([paper](https://www.usenix.org/system/files/usenixsecurity26-daffalla.pdf)).
+
+So the priority is not "add a passkey button". It is:
+
+1. **Rebuild recovery first.** Single-use codes, atomic consume-or-fail,
+   revoke all sessions on use, notify the account owner, no knowledge-based
+   questions, no MFA bypass, admin reset cannot choose the password. If a
+   recovery code is stored as a plain SHA-256 digest, give it at least 112
+   bits of entropy; 64 bits is NIST's floor and ASVS 6.5.2 then requires a
+   salted password KDF.
+2. **Add passkeys with step-up for credential changes.** Use `webauthn-rs`
+   0.6.x, require user verification, store `PasskeyRegistration` server-side,
+   allow multiple credentials, list/rename/delete, refuse to delete the last
+   factor, and require fresh re-authentication to add or remove a credential.
+   Attestation only with a real trust policy and an AAL3 requirement.
+3. **Keep API tokens separate from sessions.** Prefix, hash at rest, scope,
+   expiry, last-used metadata, rotation with overlap. Do not make JWT the
+   default. If JWT is offered, follow RFC 9068 (`typ: at+jwt`, `iss`, `aud`,
+   `exp`) and reject `none`.
+4. **Harden the password path without weakening it.** Argon2id at OWASP's
+   minimum or higher, PHC-string storage with rehash-on-login, a 64+ character
+   ceiling, no truncation or case folding, breached-password checking with a
+   documented fail-open policy, and no forced rotation. Sign-in staying at
+   35–41 ms is a feature.
+5. **Do not build an OAuth authorization server yet.** Google one-click is a
+   client integration. OAuth 2.1 is a draft, and a conformant AS is a product
+   of its own. If Iron later needs one, implement RFC 9700 first, then DPoP.
+
+### 2.5 Go: keep `net/http`, gain the runtime wins for free
+
+Go 1.27 shipped on 19 August 2026; Go 1.27.5, with security fixes in
+`net/http` and `encoding/json`, shipped on 8 December 2026
+([release history](https://go.dev/doc/devel/release)).
+
+The runtime changes that matter for an auth library:
+
+- **Green Tea GC** is on by default since Go 1.26, with 10–40% less GC CPU in
+  GC-heavy programs ([Green Tea](https://go.dev/blog/greenteagc)).
+- **Swiss-table maps** arrived in Go 1.24 and cut runtime CPU overhead by 2–3%
+  ([Go 1.24](https://go.dev/doc/go1.24)).
+- **Allocation improvements** in 1.25–1.27 stack-allocate more slice backing
+  stores, optimize `append` sites, and add size-specialized allocation for
+  small objects ([allocation blog](https://go.dev/blog/allocation-optimizations),
+  [Go 1.27](https://go.dev/doc/go1.27)).
+- **`http.CrossOriginProtection`** (Go 1.25) gives a fetch-metadata CSRF
+  defense with no per-request token allocation
+  ([Go 1.25](https://go.dev/doc/go1.25)).
+- **Trailing-slash redirects changed from 301 to 307 in Go 1.26.** Register
+  explicit `POST /login` patterns; do not let a login POST become a redirect.
+- **`net/http` is the stable API.** Echo moved to v5, Fiber to v3; routers
+  differ by only a few percent on real workloads, and fasthttp/Fiber's lead on
+  a trivial localhost route does not survive a database
+  ([router comparison](https://www.glukhov.org/app-architecture/api-architecture/go-web-frameworks-stdlib-chi-gin-echo-fiber)).
+  A library that exports `http.Handler` and `http.HandlerFunc` works with
+  stdlib, chi, Echo and Fiber's adaptor. That is the Go version of
+  framework-agnostic.
+
+For the canonical Go module, the practical order is: keep `net/http`-only
+signatures, set `go 1.25` as the minimum, use `pgx` + `sqlc` for the reference
+store, bound Argon2 concurrency with a semaphore sized to `GOMAXPROCS`, store
+session tokens as SHA-256 digests of 256-bit random values, and target at most
+one allocation per authenticated request. The local `go/` tree is the legacy
+v0.1 core; the canonical `github.com/Bindles/ironauth` is the product. Do not
+pretend they are the same scope.
+
+### 2.6 Framework-agnostic architecture: semantic core, native adapters
+
+The tempting design is one universal `Request`/`Response`/`Middleware` trait
+that every framework converts into. It fails for concrete reasons:
+
+- axum's middleware is tower; tower has `&mut self` and `poll_ready`, while
+  Actix's `Transform`/`Service` has an async constructor and `&self`.
+- Rocket fairings cannot terminate a request; authentication belongs in a
+  request guard.
+- Warp uses filters, Poem uses `Endpoint`/`Middleware`, and each has a
+  different body type and rejection model.
+- A universal body type erases streaming and forces boxing at the edge.
+
+The design that preserves both reuse and framework fidelity is three planes:
+
+```text
+auth-core          pure policy: principals, credentials, decisions, ports
+   ↑
+auth-http          http::request::Parts + cookies + headers + challenges
+   ↑
+auth-axum  auth-actix  auth-rocket  auth-warp  auth-poem
+   ↑
+auth-sqlx  auth-seaorm  auth-diesel  auth-redis
+```
+
+Dependencies point inward only. The core must not depend on axum, tokio,
+sqlx or tower. The HTTP plane operates on `http::request::Parts` and
+`HeaderMap`, not on a body, so it never becomes generic over
+`hyper::body::Incoming`, `axum::body::Body` or `actix_web::web::Bytes`.
+Each adapter does four things: extract credentials, call the core, insert a
+typed `Principal` into request extensions, and render a `Challenge` in the
+framework's native rejection style.
+
+The core API should be richer than HTTP, not poorer:
+
+```rust
+pub enum Decision {
+    Allow(Principal),
+    Deny(Challenge),
+    StepUp(Challenge),
+}
+```
+
+`Principal` carries subject, tenant, authentication methods, authentication
+time, expiry, scopes and assurance level. Effect ports are narrow traits:
+`Authenticator`, `Authorizer`, `SessionStore`, `TokenStore`, `Clock`,
+`AuditSink`. A high-level `AuthLayer`/`Auth` facade covers the common case;
+the traits cover custom flows. Error taxonomy is protocol-aware
+(`Missing`, `Malformed`, `Expired`, `Invalid`, `InsufficientScope`,
+`StepUpRequired`, `BackendUnavailable`), but the core does not know HTTP
+status codes.
+
+For hot reload, the same principle applies: reload **policy and data** by
+default, and reload **code** through the C-ABI worker boundary. Do not turn
+native dylibs into a production plugin ABI. If third-party or untrusted policy
+must be hot-swappable, WASI 0.3's `wasi:http/middleware` component is now a
+credible sandboxed ABI (WASI 0.3 released 11 June 2026; Wasmtime 46 runs it by
+default) ([WASI 0.3](https://bytecodealliance.org/articles/WASI-0.3),
+[Wasmtime](https://docs.wasmtime.dev/api/wasmtime/component/struct.InstancePre.html)).
+It is a strategic option, not a 1.0 dependency: the tooling and host-call
+overhead are real, and native database access must be provided by the host.
+
+### 2.7 Lightness and stability: the unglamorous list
+
+The highest-return actions from the deployment research are not novel:
+
+1. **Release profile.** Keep thin LTO and one codegen unit; add
+   `strip = "symbols"` with split debuginfo, and measure `panic = "abort"` for
+   application binaries (not for the framework's library crates). Verify
+   `opt-level = 3` versus `s`/`z` on the demo and admin binaries.
+2. **Static builds.** Musl static builds are portable single binaries, and
+   Rust 1.93 moved musl targets to musl 1.2.5, which fixes the static DNS
+   resolver's historical fragility ([musl 1.2.5](https://blog.rust-lang.org/2025/12/05/Updating-musl-1.2.5)).
+   `build-std` is still nightly-only; do not make it a release requirement.
+3. **Supply chain.** Add `cargo-deny check` (licenses, bans, advisories,
+   sources), `cargo-audit`, `cargo auditable` so the shipped binary carries
+   its dependency graph, a CycloneDX SBOM, and release-artifact signing.
+   Rust 1.100 stabilised Cargo's minimum publish age; a three-day cooldown
+   blocks fast-moving malicious publishes
+   ([Rust 1.100](https://blog.rust-lang.org/releases/1.100.0/)).
+4. **Graceful shutdown.** SIGINT and SIGTERM → stop accepting → drain with a
+   deadline → join background tasks → shut down the OpenTelemetry provider
+   last. Otherwise deploys produce 5xxs and drop spans.
+5. **Fuzzing and verification.** Fuzz the request/header/cookie parsers, the
+   auth token and recovery-code parsers, and the hot-reload JSON envelope with
+   `cargo-fuzz` + `arbitrary`. Run Miri on `unsafe` and codec code, loom on
+   hand-written synchronization, and Kani on small pure kernels such as range
+   and expiry math. Miri cannot test networking and Kani cannot test
+   concurrency; use each where it is sound.
+6. **Observability, carefully.** OpenTelemetry Rust traces are still Beta;
+   keep tracing behind a feature and do not make it a hard dependency of the
+   request path.
+
+---
+
+## 3. The plan
+
+### Phase 0 — Measure, bound, and stop regressions (0–4 weeks)
+
+The goal is not a speedup yet. It is a trustworthy baseline and a gate that
+stops the next change from making things worse.
+
+- Add a benchmark harness that runs a separate client process at a fixed RPS
+  against a release server, with p50/p99/RSS and allocation counts. Run it on
+  Linux and Windows; record the host.
+- Add a CI budget for: in-process routed GET, `current_user`, API-token auth,
+  routed allocations/bytes, binary size, cold start, and hot-reload swap time.
+  Fail on a >5% regression with a documented override.
+- Add a minimal app and a DB-backed app to the matrix. A framework
+  microbenchmark alone can hide query and rendering costs.
+- Replace `axum::serve` in the demo and docs with a `hyper-util` accept loop
+  that sets header-read timeout, `max_buf_size`, keep-alive, concurrency and
+  body limits. Add `MaxConnectionAge` with jitter.
+- A/B jemalloc and mimalloc on the load test. Pick one only if it wins on
+  Iron's workload; document the result either way. On Windows, system stayed
+  the choice: mimalloc's latency edge was within noise and its RSS was higher;
+  jemalloc was unavailable. See [`benchmarks/README.md`](benchmarks/README.md).
+- Add `cargo-deny`, `cargo-audit`, `cargo auditable`, SBOM generation and a
+  release profile with split debuginfo. Add fuzz targets for the parsers.
+
+**Exit criteria:** a repeatable baseline, a CI performance gate, explicit
+connection limits, an allocator decision, and no known high-severity
+dependency advisory.
+
+### Phase 1 — Auth depth and the portable seam (1–3 months)
+
+- Rebuild recovery: single-use codes, atomic consume, session revocation,
+  notification, no MFA bypass, admin reset rules.
+- Add passkeys with `webauthn-rs` 0.6.x: server-side registration state,
+  multiple credentials, user verification, credential management UI,
+  step-up re-auth for add/remove, last-factor guard.
+- Add API-token scopes, expiry and rotation with overlap; keep the sampled
+  `last_used_at` write.
+- Extract `iron-auth-http` from the axum adapter. The core returns decisions;
+  the HTTP crate owns cookies, headers and challenge rendering. Add an adapter
+  conformance suite that runs the same vectors against axum and one second
+  framework (Actix is the best test of the seam; Rocket is the best test of
+  native guards).
+- Add a second adapter only when a real user asks for it, not to collect
+  frameworks.
+- Bring the canonical Go module to the same P0 auth checklist: recovery,
+  session rotation, token hashing, Argon2 concurrency bound, `net/http`-only
+  signatures. Keep the local `go/` tree as legacy v0.1.
+
+**Exit criteria:** an ASVS 5.0 L2 checklist with evidence, passkey end-to-end
+tests including recovery, and the same auth vectors passing through two
+framework adapters.
+
+### Phase 2 — Reload granularity and route-table reload (3–6 months)
+
+- Make the route table data, not a `main`-time monomorphized graph. Each route
+  points to a reloadable handler indirection. A worker swap then rebuilds the
+  table and swaps it atomically; adding a route does not require a new host
+  binary.
+- Add a `#[reloadable]` boundary around controller entry points. Request
+  locals are lost by design; pools, sessions, caches, jobs and audit state
+  live outside the boundary behind a versioned `AppState` and a "state epoch".
+- Add the asset tier: templates and CSS served from disk in dev and embedded
+  in release, with per-template mtime/size checks and a `beforeUpdate` /
+  `afterUpdate` / `beforeFullReload` / `error` event vocabulary over SSE.
+- Keep the existing generation drain and failed-build fallback. Add a health
+  check and a reload counter. Add a checksum/signature check for any remote
+  reload path; default to loopback only and `cfg!(debug_assertions)`.
+- Benchmark against Subsecond and `hot-lib-reloader` on the same machine and
+  publish the table, including failures. Target: handler patch p50 under
+  300 ms, template/CSS update under 50 ms, zero dropped in-flight requests,
+  and no memory growth over 1,000 reloads.
+- Do not add in-process Subsecond-style patching to the production path. If
+  it is added, make it a dev-only experiment behind a feature and a typed
+  layout manifest that refuses unsafe patches.
+
+**Exit criteria:** route addition and handler edits reload without a host
+restart; template and CSS edits never rebuild; a failed build keeps the
+previous generation; in-flight requests complete; 1,000 reloads leak nothing.
+
+### Phase 3 — 1.0 hardening and the ecosystem seam (6–12 months)
+
+- Run the fuzz targets continuously for at least 30 days; fix every finding.
+- Run Miri, loom and Kani in the jobs where they are sound; publish the
+  coverage and the limits.
+- Freeze the public API and the adapter conformance suite. Publish an MSRV
+  policy and a migration guide for every break.
+- Publish reproducible builds, SBOMs and signed artifacts. Add a security
+  policy and a disclosure process.
+- Revisit PGO and `SO_REUSEPORT` multi-process only after the connection work
+  and the allocation work have settled. Measure both; keep a non-PGO fallback.
+- Evaluate a WASI 0.3 policy component as an opt-in plugin, not as the core.
+  The use case is untrusted or multi-language policy; if there is no such use
+  case, do not ship it.
+- Publish the benchmark methodology and the raw data. A framework that claims
+  performance without a reproducible harness is asking to be disbelieved.
+
+**1.0 criteria:** no open high-severity advisories, 30 days of clean fuzzing,
+a documented API freeze, adapter conformance for at least axum and one other
+framework, a stable auth checklist, and performance within the budget for two
+consecutive releases.
+
+---
+
+## 4. Prioritised bets
+
+| # | Bet | Impact | Effort | Risk | When |
+|---|---|---|---|---|---|
+| 1 | Connection limits and header timeouts | High (tail + DoS) | Medium | Low | Phase 0 |
+| 2 | Allocator A/B, chosen by measurement | High if contention-bound | Low | Medium | Phase 0 |
+| 3 | Recovery rebuild | High (real attacks) | Low | Low | Phase 1 |
+| 4 | Passkeys with step-up and recovery | High (parity) | Medium | Medium | Phase 1 |
+| 5 | `iron-auth-http` + adapter conformance | High (ecosystem) | Medium | Low | Phase 1 |
+| 6 | Route-table hot reload | High (developer speed) | High | Medium | Phase 2 |
+| 7 | Asset SSE/template tier | Medium | Low | Low | Phase 2 |
+| 8 | Supply chain, fuzzing, Miri | High (stability) | Low–medium | Low | Phase 0–3 |
+| 9 | PGO/BOLT | Low–medium, conditional | Medium | Medium | Phase 3 |
+| 10 | WASI policy component | Strategic | High | Medium | After 1.0 |
+| 11 | io_uring / HTTP/3 core | Negative for portability | High | High | Do not |
+
+---
+
+## 5. Targets to validate, not promises
+
+| Metric | Current | 2027 target | How |
+|---|---:|---:|---|
+| Routed GET p50, in-process | 3.34 µs | ≤2.5 µs | Same host, same profile, 5 runs |
+| Iron overhead over bare axum | 2.23 µs | ≤1.5 µs | Same-runtime baseline |
+| Load p50, logging off | 90.2 µs | ≤80 µs | Fixed-rate separate client |
+| Routed allocations | 27 / 7,067 B | ≤20 / ≤5,500 B | Allocation bench |
+| Working set after load | 11.5 MiB | ≤10 MiB | RSS, one run minimum |
+| Session check p50 | 1.7–2.3 µs | ≤1.5 µs | Auth bench |
+| API-token auth p50 | 2.1–3.4 µs | ≤2.0 µs | Auth bench |
+| Sign-in p50 | 35–41 ms | 35–41 ms | Security budget, not a speed target |
+| Hot-reload handler patch | Build-bound | <300 ms p50 | Instrumented swap |
+| Template/CSS update | Refresh only | <50 ms | SSE timestamp |
+| Binary size, demo/admin | Baseline | −25% | `cargo bloat` + `ls` |
+| Fuzzing | None continuous | 30 days clean | `cargo-fuzz` |
+
+The targets are deliberately modest. A 25% cut in routed latency and a 25%
+cut in binary size are credible with the work above; a 10x claim would require
+a different architecture and a different workload.
+
+---
+
+## 6. What not to do
+
+- **Do not replace tokio/hyper/axum.** The stable ecosystem, tower middleware,
+  rustls and the existing tests are worth more than a benchmark delta.
+- **Do not make io_uring or HTTP/3 a default.** They break ordinary container
+  deployment and the HTTP/3 stack is still experimental.
+- **Do not build a universal `Request`/`Response` middleware trait.** It
+  loses streaming, typed extractors and native rejection semantics.
+- **Do not hot-reload native Rust code in production.** The C-ABI worker
+  boundary is the safe unit; dylib patching is a development aid.
+- **Do not turn hot reload into a plugin system.** An open reload port is
+  remote code execution.
+- **Do not make JWT the default API token.** Opaque, hashed, scoped tokens
+  are easier to revoke and harder to misuse.
+- **Do not build an OAuth authorization server to chase a draft.** Implement
+  RFC 9700 if an AS is needed; wait for OAuth 2.1 and SD-JWT VC to settle.
+- **Do not reduce Argon2 parameters to win a benchmark.** Sign-in cost is the
+  security property.
+- **Do not chase TechEmpower.** The dataset stopped in 2025 and is archived.
+- **Do not claim "fastest".** Claim measured, reproducible numbers on named
+  hardware with a named workload.
+
+---
+
+## 7. The framework-agnostic end state
+
+By the end of this plan, the repository should have four layers with one
+direction of dependency:
+
+```text
+iron (Rails-shaped framework, axum adapter)
+  ├── iron-auth-http        cookies, headers, challenges
+  │     └── iron-auth-core  principals, decisions, ports, policy
+  ├── iron-auth-axum        native axum extractor + tower layer
+  ├── iron-auth-actix       native Transform + extractor (only if demanded)
+  └── iron-auth-go          canonical Go module, net/http only
+```
+
+The shared contract is not a Rust trait or an HTTP body type. It is:
+
+- a typed `Principal` and `Decision` model;
+- a versioned set of auth vectors and conformance tests;
+- a documented error taxonomy;
+- a store port with transactional semantics;
+- a security checklist (ASVS L2 + NIST + RFC 9700 where applicable).
+
+The hot-reload contract is similarly narrow: four C symbols, a versioned JSON
+envelope, a generation lifecycle, and a state epoch. A Go host, a Rust host or
+a C host can implement it. That is the broader ecosystem goal: one behaviour
+contract, many native surfaces.
+
+---
+
+## 8. Sources
+
+Primary standards and release notes:
+
+- [OWASP ASVS 5.0](https://asvs.owasp.org/)
+- [NIST SP 800-63B-4](https://csrc.nist.gov/pubs/sp/800/63/B/4/final)
+- [RFC 9700, OAuth 2.0 Security BCP](https://www.rfc-editor.org/rfc/rfc9700)
+- [RFC 9449, DPoP](https://www.rfc-editor.org/rfc/rfc9449)
+- [RFC 9901, SD-JWT](https://www.rfc-editor.org/rfc/rfc9901)
+- [OAuth 2.1 draft](https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/)
+- [FIDO Passkey Index, October 2026](https://fidoalliance.org/wp-content/uploads/2026/10/Passkey-Index-October-2026.pdf)
+- [OWASP Passkey Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Passkey_Security_Cheat_Sheet.html)
+- [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+- [Go release history](https://go.dev/doc/devel/release)
+- [Go 1.27 release notes](https://go.dev/doc/go1.27)
+- [Rust 1.100 release](https://blog.rust-lang.org/releases/1.100.0/)
+- [TechEmpower Round 23](https://www.techempower.com/blog/2025/03/17/framework-benchmarks-round-23/)
+
+Performance and runtime:
+
+- [Web Frameworks Benchmark](https://web-frameworks-benchmark.netlify.app/result?l=rust)
+- [axum documentation](https://docs.rs/axum/latest/axum/)
+- [hyper h3 status](https://github.com/hyperium/h3)
+- [monoio benchmark notes](https://github.com/monoio-rs/monoio/blob/master/docs/en/benchmark.md)
+- [thread-per-core study](http://www.include.gr/writing/rust-thread-per-core-async.html)
+- [io_uring security](https://security.googleblog.com/2023/06/learnings-from-kctf-vrps-42-linux.html)
+- [rustls performance](https://rustls.dev/perf/2026-03-07-report)
+- [jemalloc contention study](https://dial9-rs.github.io/blog/allocator-contention-in-a-tokio-service/)
+- [PGO vs BOLT measurement](https://blogs.lamplitlabs.com/posts/rust-pgo-vs-go-pgo-profile-guided-optimization-measured)
+- [cargo-pgo](https://github.com/Kobzol/cargo-pgo)
+
+Hot reload:
+
+- [Subsecond documentation](https://docs.rs/subsecond/latest/subsecond)
+- [Dioxus 0.7 release](https://dioxuslabs.com/blog/release-070)
+- [Dioxus hot-reload architecture](https://github.com/DioxusLabs/dioxus/blob/main/notes/architecture/07-HOTRELOAD.md)
+- [hot-lib-reloader](https://github.com/rksm/hot-lib-reloader-rs)
+- [Relink-Don't-Rebuild goal](https://goals.rust-lang.org/2026/relink-dont-rebuild.html)
+- [MiniJinja changelog](https://github.com/mitsuhiko/minijinja/blob/main/CHANGELOG.md)
+- [Vite HMR API](https://vite.dev/guide/api-hmr.html)
+
+Architecture and deployment:
+
+- [tower::Service](https://docs.rs/tower/latest/tower/trait.Service.html)
+- [Actix middleware](https://actix.rs/docs/middleware)
+- [Rocket fairings](https://rocket.rs/guide/master/fairings)
+- [WASI 0.3](https://bytecodealliance.org/articles/WASI-0.3)
+- [Wasmtime components](https://docs.wasmtime.dev/api/wasmtime/component/struct.InstancePre.html)
+- [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
+- [cargo-auditable](https://crates.io/crates/cargo-auditable)
+- [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+- [Miri](https://github.com/rust-lang/miri)
+- [Kani](https://github.com/model-checking/kani)
+- [musl 1.2.5 update](https://blog.rust-lang.org/2025/12/05/Updating-musl-1.2.5)
+
+---
+
+## 9. Open questions
+
+1. Which second framework adapter has a real user: Actix, Rocket or Poem?
+   Building all three is a maintenance tax with no evidence of demand.
+2. What is the recovery UX for a user who has lost both a passkey and the
+   recovery codes? The answer must be identity proofing, not a knowledge
+   question.
+3. Should the canonical Go module get passkeys in 2027, or stay email/password
+   plus TOTP while the Rust side leads? The answer depends on Go users, not on
+   symmetry.
+4. Is a WASI policy component a product need or an architecture experiment?
+   If no untrusted policy is expected, the C-ABI worker already covers the
+   reload need.
+5. What hardware and operating system is the reference for published numbers?
+   One Windows host is useful for regression tracking; it is not a capacity
+   claim.

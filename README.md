@@ -2944,6 +2944,11 @@ shallow routes, constraints and route defaults, and the console — is
 implemented and covered by the tests counted above. Nothing beyond them is
 promised by this version; the version is what the tests prove.
 
+The next-horizon research — performance, lightweight deployment, stability,
+hot reload, auth and the framework-agnostic seam — is in
+[`RESEARCH_2027.md`](https://github.com/Bindles/iron/blob/main/RESEARCH_2027.md). It is a proposal, not a promise; none
+of its targets are part of the 0.1.0 gate.
+
 ---
 
 ## Contributing
