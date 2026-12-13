@@ -1,5 +1,6 @@
 import { loadPrism } from '@ruby/prism';
-import {lowerUp} from './up.mjs';
+import {runUp} from './up-runtime.mjs';
+import {parseUp} from './up.mjs';
 import {languages} from './dialects.mjs';
 import {readDialect,remapLines} from './readers.mjs';
 
@@ -54,7 +55,8 @@ export function compile(source,language='ruby'){
     if(!languages.includes(language))throw new Diagnostic('Unknown source language.');
     return readDialect(source,language,compile,Diagnostic);
   }
-  const ruby=language==='up'?lowerUp(source,Diagnostic):language==='pseudo'?fromPlan(source):source;
+  if(language==='up')return parseUp(source,Diagnostic);
+  const ruby=language==='pseudo'?fromPlan(source):source;
   const definitions=tree(ruby).statements.body;
   const fn=definitions[0];
   if(definitions.length!==1||kind(fn)!=='DefNode'||fn.receiver)
@@ -154,15 +156,18 @@ export function compile(source,language='ruby'){
 }
 
 export function execute(ir,values){
+  if(ir.version===2)return runUp(ir,values,Diagnostic);
   if(!Array.isArray(values)||values.length>1024)throw new Diagnostic('Use an array of up to 1,024 integers.');
   for(const n of values)integer(n);
   const env=new Map(), trace=[];
-  let result, steps=0;
+  // v1 forbids input mutation. Cache only after a successful first scan
+  // so skipped branches and overflow diagnostics keep evaluation order.
+  let result, steps=0, total;
   function evaluate(e){
     if(e.op==='int')return e.value;
     if(e.op==='get')return env.get(e.name);
     if(e.op==='length')return values.length;
-    if(e.op==='sum')return values.reduce((s,x)=>integer(s+x,spanOf(e)),0);
+    if(e.op==='sum')return total??=values.reduce((s,x)=>integer(s+x,spanOf(e)),0);
     const a=evaluate(e.left),b=evaluate(e.right);
     switch(e.op){
       case '+':return integer(a+b,spanOf(e));

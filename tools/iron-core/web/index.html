@@ -4,8 +4,8 @@
 <body><header><a href="https://github.com/Bindles/bindles#map">← Bindles</a><b>Iron <i>×</i> Codefield</b><a href="https://github.com/Bindles/iron/tree/codex/iron-core/tools/iron-core">Source ↗</a></header>
 <main><small>DEVELOPMENT JOURNAL &nbsp; / &nbsp; 13 DEC 2026</small>
 <h1>One program, many views.</h1>
-<p>Follow a Ruby method from its first line to a running Rust service. Explore the working prototype and the open questions.</p>
-<nav><a href="#board">Kanban</a><a href="#demo">Try the demo</a><a href="#spec">Full spec</a><a href="#journal">Build notes</a></nav>
+<p>Follow a Ruby method from its first line to a running Rust service. Each card documents a bounded acceptance test. See Build notes for measured coverage and remaining limits.</p>
+<nav><a href="#board">Kanban</a><a href="#demo">Try the demo</a><a href="#labs">Practice lab</a><a href="#spec">Full spec</a><a href="#journal">Build notes</a></nav>
 <div id="error" role="status"></div>
 <section id="board">
 <div class="filters"><input type="search" placeholder="Search tasks or IDs" aria-label="Find a task"><select aria-label="Workstream"><option value="">Every workstream</option></select><output></output></div>
@@ -24,9 +24,9 @@
 <g id="sat"><circle id="dot" cx="42" r="7" fill="#85efd8"/></g></g>
 <text x="20" y="32" fill="#c2daeb" font-family="monospace" id="orbit-label"></text></svg>
 </article>
-<div class="split"><article><div class="controls"><select id="lang" aria-label="Source language"><option value="ruby">Ruby</option><option value="up">UP Lang</option><option value="pseudo">Pseudocode</option></select><button id="reset">Reset</button><button id="net">Try net sum</button></div>
+<div class="split"><article><div class="controls"><select id="lang" aria-label="Source language"><option value="ruby">Ruby</option><option value="up">UP Lang</option><option value="pseudo">Pseudocode</option></select><button id="reset">Reset</button><button id="net">Try net sum</button><button id="graph">Trace shared values</button></div>
 <textarea spellcheck="false" aria-label="Edit source"></textarea>
-<div class="controls"><label>Integer input <input id="values" value="[2,-3,5]"></label><button id="copy">Copy source</button><button id="undo" hidden>Undo fix</button></div>
+<div class="controls"><label>JSON input <input id="values" value="[2,-3,5]"></label><button id="copy">Copy source</button><button id="undo" hidden>Undo fix</button></div>
 <section id="explore" aria-label="Operation explorer"><small>OPERATION EXPLORER</small><h3></h3><p></p><div></div></section>
 <div id="diagnostic" hidden><div class="controls"><select id="level" aria-label="Explanation"><option value="beginner">Beginner</option><option value="developer">Developer</option><option value="raw">Raw</option></select>
 <button id="jump">Go to line</button><button id="preview">Preview fix</button><button id="apply" hidden>Apply fix</button></div><pre id="reason"></pre></div></article>
@@ -35,6 +35,7 @@
 <pre id="code"></pre><div class="controls"><label>Compare input <input id="other" value="[2,3,5]"></label><button id="compare">Fork replay</button></div><pre id="fork" hidden></pre></article></div>
 <p id="scope">Runs locally in the browser. Editable language views accept the generated integer-array subset. The trace comes from Iron’s interpreter. Native checks run separately.</p>
 </section>
+<!-- labs -->
 <section id="spec" hidden></section>
 <section id="journal" hidden><article><small>FIELD NOTE 01</small><h2>The edit that changed seven to four</h2>
 <p>The input was [2, −3, 5]. Our first Ruby method counted only positive numbers. The interpreter recorded exactly where the negative number was skipped. Drag through the trace to see the value of the accumulator before and after that decision.</p>
@@ -42,6 +43,7 @@
 <h2>Why the distinction matters</h2>
 <p>In the small Rails fixture, four files survived reconstruction. One service was eligible for translation. The scanner reported zero verified migrations. Those numbers answer different questions. Keeping them separate lets us raise the target without hiding untested behavior.</p>
 <h2>Across 100 edits</h2><p id="performance"></p>
-<h2>Which languages passed?</h2><p id="coverage"></p><div class="matrix" id="matrix"></div>
+<h2>Which languages passed?</h2><p id="coverage"></p><div class="matrix" id="matrix"></div><p id="audit"></p>
+<h2>Warm interpreter checks</h2><p>Local p95 for one parse and 36 executions over 100 batches, with a 10 ms budget per batch.</p><pre id="batches"></pre>
 <a href="#demo">Replay the example →</a> · <a href="https://github.com/Bindles/iron/tree/codex/iron-core/tools/iron-core#two-ways-to-serve-it">Reproduce locally ↗</a></article></section>
 </main><script type="module" src="site.js"></script></body></html>

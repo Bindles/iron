@@ -19,6 +19,12 @@ async function main(args){
   if(!path)throw Error('Use scan <rails-root>, split <ruby>, rebuild <json>, emit <ruby|plan> <target>, run or verify <ruby|plan> <array>.');
   if(action==='scan')return inventory(path);
   const source=await readFile(path,'utf8');
+  if(action==='ownership')return (await import('./ownership.mjs')).explainOwnership(source);
+  if(action==='build-up'){
+    const {buildUp}=await import('./up-project.mjs');
+    const {lock,results}=buildUp(JSON.parse(source),arg?JSON.parse(await readFile(arg,'utf8')):undefined);
+    return {lock,results};
+  }
   if(action==='split')return deconstruct(source);
   if(action==='rebuild')return rebuild(JSON.parse(source.replace(/^\uFEFF/,'')));
   const language=languageOf(path);

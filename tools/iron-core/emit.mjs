@@ -2,6 +2,7 @@
 // kept for diagnostics and is never interpolated into a native compilation.
 import {dialects,emitDialect} from './dialects.mjs';
 export function emit(ir,target){
+  if(ir.version===2)throw Error('This UP program uses interpreter-only types. Use the trace or IR view.');
   if(Object.hasOwn(dialects,target))return emitDialect(ir,target);
   const up=target==='up';
   const rust=target==='rust',py=target==='python',go=target==='go',plan=target==='pseudo',rb=target==='ruby';

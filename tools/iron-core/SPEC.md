@@ -56,7 +56,7 @@ The shared test corpus covers integer array iteration, integer addition and mult
 
 Ruby 4.0 WebAssembly with Prism 2.3.0 · Source input, fragment reconstruction for the Rails fixture, execution and emitted Ruby checked against 144 cases. The 781-case finite check compares IR results against UP on one pair of programs.
 
-UP 0.1 · Typed authoring, lowering, interpretation and regeneration on the four methods. One finite-domain comparison with Ruby IR. Original comments are not reconstructed from regenerated source.
+UP 0.2 · Standalone parsing, typed authoring, lowering, interpretation and regeneration on the four methods. One finite-domain comparison with Ruby IR. Original comments are not reconstructed from regenerated source.
 
 Pseudocode 1 · Input and output. Reparsed and interpreted on 144 cases. No lossless reconstruction or proof.
 
@@ -74,7 +74,7 @@ The adapters accept the exact generated structure, including helpers, identifier
 
 Source review files are local and opt-in. They contain task and edited file contents. A merge refuses ambiguous moves, ambiguous line anchors and overlapping edits. Project bundles preserve regular files, including binary assets and generated source, within explicit size limits. File permissions, empty directories, links, and Git history are outside this byte comparison.
 
-Compatible mode identifies the Ruby boundary without launching it. An explicit trusted fixture test exercises a GET-only Rack-style interface in isolated Ruby WebAssembly workers. Cookies, exceptions, timeouts, concurrency, cyclic references, dispatch and lazy evaluation were tested there. The importer never executes a Rails application. Native Rails graduation remains unverified.
+Compatible mode identifies the Ruby boundary without launching it. An explicit trusted fixture test exercises a GET-only Rack-style interface in isolated Ruby WebAssembly workers. Cookies, exceptions, timeouts, concurrency, cyclic references, dispatch and lazy evaluation were tested there. The importer never executes a Rails application. The dedicated integration harness boots two bundled Rails apps. It checks the native calculation, per-route rollback, real SQL and cache events, callbacks, views and rejected overflows. Other Rails projects and database adapters remain unverified.
 
 The Ruby route fixture binds the existing TotalController and its registered filters. Its generated read-only routes and API description are distinct from the framework’s existing blog, database, queue and WebSocket tests. A standalone Windows release served the compiled endpoint in a fresh directory.
 

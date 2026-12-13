@@ -1,6 +1,7 @@
 import {readFile,writeFile,copyFile,mkdir} from 'node:fs/promises';
 import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
 import {inventory} from './inventory.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -33,7 +34,7 @@ const {samples:warmSamples,...warm}=JSON.parse(await read('live-results.json'));
 const {samples:coldSamples,...cold}=JSON.parse(await read('cold-results.json'));
 assert.equal(warmSamples.length,100);
 assert.equal(coldSamples.length,100);
-const data={cards,spec:await read('SPEC.md'),source:await read('fixtures/shop/app/services/positive_total.rb'),
+const data={cards,verification:JSON.parse(await read('verification-results.json')),rails:JSON.parse(await read('rails-results.json')),graph:await read('fixtures/graph.up'),spec:await read('SPEC.md'),source:await read('fixtures/shop/app/services/positive_total.rb'),
   matrix:JSON.parse(await read('matrix-results.json')),
   warm,cold,
   net:await read('fixtures/net.rb'),scan:await inventory('fixtures/shop')};
@@ -42,14 +43,17 @@ for(const name of ['index.html','style.css','site.js'])await copyFile('web/'+nam
 await writeFile(join(out,'snapshot.json'),JSON.stringify(data,null,2)+'\n');
 process.env.IRON_BROWSER_OUT=out;
 await import('./sync.mjs');
+await build({entryPoints:['web/labs.js'],bundle:true,format:'esm',outfile:join(out,'labs.js'),minify:true});
 const hash=createHash('sha256');
-for(const name of ['site.js','style.css','core.js','snapshot.json','prism.wasm'])hash.update(await readFile(join(out,name)));
+for(const name of ['site.js','labs.js','style.css','core.js','snapshot.json','prism.wasm'])hash.update(await readFile(join(out,name)));
+hash.update(await read('web/labs.html')).update(await read('web/index.html'));
 const version=hash.digest('hex').slice(0,12);
-const html=(await read('web/index.html')).replace('src="site.js"','src="site.js?v='+version+'"').replace('href="style.css"','href="style.css?v='+version+'"');
+await writeFile(join(out,'offline.js'),(await read('web/offline.js')).replaceAll('__BUILD__',version));
+const html=(await read('web/index.html')).replace('<!-- labs -->',await read('web/labs.html')).replace('src="site.js"','src="site.js?v='+version+'"').replace('href="style.css"','href="style.css?v='+version+'"');
 await writeFile(join(out,'index.html'),html);
 if(process.argv[2]){
   const dest=resolve(process.argv[2]);
   await mkdir(dest,{recursive:true});
-  for(const name of ['index.html','style.css','site.js','snapshot.json','core.js','prism.wasm','NOTICE.txt'])await copyFile(join(out,name),join(dest,name));
+  for(const name of ['index.html','style.css','site.js','labs.js','offline.js','snapshot.json','core.js','prism.wasm','NOTICE.txt'])await copyFile(join(out,name),join(dest,name));
 }
 console.log(cards.length+' cards, '+cards.filter(c=>c.state==='Verified').length+' verified');

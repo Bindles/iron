@@ -1,0 +1,277 @@
+{
+  "orders": {
+    "posts": 5,
+    "inserts": 3,
+    "reads": 3,
+    "ledger": [
+      {
+        "route": "create",
+        "event": "ruby"
+      },
+      {
+        "route": "create",
+        "event": "shadow",
+        "matches": 0,
+        "total": 2,
+        "accepted": false
+      },
+      {
+        "route": "create",
+        "event": "ruby"
+      },
+      {
+        "route": "create",
+        "event": "shadow",
+        "matches": 2,
+        "total": 2,
+        "accepted": true
+      },
+      {
+        "route": "create",
+        "event": "native"
+      },
+      {
+        "route": "create",
+        "event": "ruby"
+      }
+    ]
+  },
+  "modes": [
+    {
+      "mode": "html",
+      "writes": 7,
+      "requests": 7
+    },
+    {
+      "mode": "api",
+      "writes": 7,
+      "requests": 7
+    }
+  ],
+  "rails": "8.1.4.1",
+  "ruby": "3.4.13",
+  "sqlite": "2.10.2",
+  "ledger": [
+    {
+      "route": "/total",
+      "event": "ruby"
+    },
+    {
+      "route": "/total",
+      "event": "shadow",
+      "matches": 1,
+      "total": 4,
+      "accepted": false
+    },
+    {
+      "route": "/total",
+      "event": "ruby"
+    },
+    {
+      "route": "/total",
+      "event": "shadow",
+      "matches": 4,
+      "total": 4,
+      "accepted": true
+    },
+    {
+      "route": "/total",
+      "event": "native"
+    },
+    {
+      "route": "/total",
+      "event": "ruby"
+    },
+    {
+      "route": "/preview",
+      "event": "ruby"
+    },
+    {
+      "route": "/preview",
+      "event": "shadow",
+      "matches": 4,
+      "total": 4,
+      "accepted": true
+    },
+    {
+      "route": "/preview",
+      "event": "native"
+    },
+    {
+      "route": "/preview",
+      "event": "ruby"
+    }
+  ],
+  "suite": [
+    {
+      "route": "/total",
+      "status": 200,
+      "values": [
+        2,
+        -3,
+        5
+      ],
+      "spans": [
+        {
+          "label": "GET /total",
+          "line": 2,
+          "file": "config/routes.rb",
+          "text": "get \"/total\" => \"totals#show\"",
+          "evidence": "route declaration"
+        },
+        {
+          "label": "callback",
+          "file": "app/controllers/totals_controller.rb",
+          "line": 19,
+          "text": "Trace.event(\"callback\")",
+          "evidence": "observed"
+        },
+        {
+          "label": "model",
+          "file": "app/models/contribution.rb",
+          "line": 3,
+          "text": "Trace.event(\"model\")",
+          "evidence": "observed"
+        },
+        {
+          "label": "SQL",
+          "file": "app/models/contribution.rb",
+          "line": 4,
+          "text": "amounts = where(batch: batch).order(:id).pluck(:amount)",
+          "evidence": "observed"
+        },
+        {
+          "label": "cache",
+          "file": "app/models/contribution.rb",
+          "line": 5,
+          "text": "Rails.cache.write(\"contributions:#{batch}\", amounts)",
+          "evidence": "observed"
+        },
+        {
+          "label": "handler",
+          "file": "app/controllers/totals_controller.rb",
+          "line": 6,
+          "text": "Trace.event(\"handler\")",
+          "evidence": "observed"
+        }
+      ],
+      "id": "/total-200",
+      "expected": 7,
+      "file": "app/controllers/totals_controller.rb",
+      "line": 6
+    },
+    {
+      "route": "/total",
+      "status": 422,
+      "values": [
+        2147483647,
+        1
+      ],
+      "spans": [
+        {
+          "label": "GET /total",
+          "line": 2,
+          "file": "config/routes.rb",
+          "text": "get \"/total\" => \"totals#show\"",
+          "evidence": "route declaration"
+        },
+        {
+          "label": "callback",
+          "file": "app/controllers/totals_controller.rb",
+          "line": 19,
+          "text": "Trace.event(\"callback\")",
+          "evidence": "observed"
+        },
+        {
+          "label": "model",
+          "file": "app/models/contribution.rb",
+          "line": 3,
+          "text": "Trace.event(\"model\")",
+          "evidence": "observed"
+        },
+        {
+          "label": "SQL",
+          "file": "app/models/contribution.rb",
+          "line": 4,
+          "text": "amounts = where(batch: batch).order(:id).pluck(:amount)",
+          "evidence": "observed"
+        },
+        {
+          "label": "cache",
+          "file": "app/models/contribution.rb",
+          "line": 5,
+          "text": "Rails.cache.write(\"contributions:#{batch}\", amounts)",
+          "evidence": "observed"
+        },
+        {
+          "label": "handler",
+          "file": "app/controllers/totals_controller.rb",
+          "line": 6,
+          "text": "Trace.event(\"handler\")",
+          "evidence": "observed"
+        }
+      ],
+      "id": "/total-422",
+      "expected": null,
+      "file": "app/controllers/totals_controller.rb",
+      "line": 6
+    },
+    {
+      "route": "/preview",
+      "status": 200,
+      "values": [
+        2,
+        -3,
+        5
+      ],
+      "spans": [
+        {
+          "label": "GET /preview",
+          "line": 3,
+          "file": "config/routes.rb",
+          "text": "get \"/preview\" => \"totals#preview\"",
+          "evidence": "route declaration"
+        },
+        {
+          "label": "callback",
+          "file": "app/controllers/totals_controller.rb",
+          "line": 19,
+          "text": "Trace.event(\"callback\")",
+          "evidence": "observed"
+        },
+        {
+          "label": "model",
+          "file": "app/models/contribution.rb",
+          "line": 3,
+          "text": "Trace.event(\"model\")",
+          "evidence": "observed"
+        },
+        {
+          "label": "SQL",
+          "file": "app/models/contribution.rb",
+          "line": 4,
+          "text": "amounts = where(batch: batch).order(:id).pluck(:amount)",
+          "evidence": "observed"
+        },
+        {
+          "label": "cache",
+          "file": "app/models/contribution.rb",
+          "line": 5,
+          "text": "Rails.cache.write(\"contributions:#{batch}\", amounts)",
+          "evidence": "observed"
+        },
+        {
+          "label": "handler",
+          "file": "app/controllers/totals_controller.rb",
+          "line": 12,
+          "text": "Trace.event(\"handler\")",
+          "evidence": "observed"
+        }
+      ],
+      "id": "/preview-200",
+      "expected": 7,
+      "file": "app/controllers/totals_controller.rb",
+      "line": 12
+    }
+  ]
+}
