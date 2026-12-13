@@ -15,7 +15,7 @@ This page is the long answer. The short one:
 
 | You have | Use | Why |
 |---|---|---|
-| An iron or axum application in Rust | `iron::auth` | The router mounts in axum, but `Auth` still takes iron's `Database` and `SessionStore`. One install call in iron, three migrations. |
+| An iron or axum application in Rust | `iron::auth` | The router mounts in axum, but `Auth` still takes iron's `Database` and `SessionStore`. One install call in iron, four migrations. |
 | A Go service on `net/http` | `github.com/Bindles/ironauth/auth` | It is a standalone module with a `Store` seam. No framework, ORM or Rust toolchain. |
 | Both, in separate services | Both | They share the core behaviour. They do **not** share a database schema or a wire protocol. API tokens exist in Rust and in the unreleased Go main. |
 
@@ -131,7 +131,7 @@ app.migrate().await?;
 `install_auth` does three things together:
 
 1. builds `Auth` on the application's `Database` and `SessionStore`;
-2. adds the `create_auth` and `create_auth_totp` migrations;
+2. adds the `create_auth`, `create_auth_totp`, `create_auth_api_tokens` and `create_auth_audit_events` migrations;
 3. mounts the auth router under `/auth`.
 
 The service is also available on its own:
@@ -213,7 +213,7 @@ sign in also stops at the challenge.
 |---|---|---|---|
 | Distribution | Module in the `iron` crate | Standalone Go module | Rust's router is axum, but `Auth` still takes iron's database and session store; Go must stand alone. |
 | Persistence | `Database` with memory, JSON, SQLite, PostgreSQL or MySQL | `Store` interface; `MemoryStore` is included | Rust's host already has adapters; Go applications often own their SQL layer. |
-| Schema | Three migrations create `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp` | No migrations; guide supplies `auth_users` and `auth_tokens` | The framework can install tables; a library should not silently migrate an application. |
+| Schema | Four migrations create `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp`, `audit_events` | No migrations; guide supplies `auth_users` and `auth_tokens` | The framework can install tables; a library should not silently migrate an application. |
 | Async | `async fn` plus `.await` | Blocking methods plus `context.Context` | Each host's normal concurrency model. |
 | Errors | `Result<T, AuthError>` | `(T, error)` with `*auth.Error` | Each language's normal error shape. |
 | Session flags | Session cookie flags live on `SessionStore`; `AuthConfig::secure_cookies` controls only the remember cookie | `Config.SecureCookies` marks both the session and remember cookies | Rust shares the session store with controllers; Go owns the store it creates. |
@@ -345,7 +345,7 @@ Neither suite is a security audit. Both projects say so in their own words.
 ## Choose one for a demo
 
 - **Show the Rust layer** when the story is "auth is part of the framework":
-  one `install_auth` call, three migrations, `ctx.current_user()`, and a TOTP
+  one `install_auth` call, four migrations, `ctx.current_user()`, and a TOTP
   account page. Run `cargo run -p auth-demo` and open `/auth`.
 - **Show the Go layer** when the story is "auth drops into an existing
   `net/http` service": no framework, a `Store` seam and a handler under

@@ -1989,7 +1989,7 @@ let config = AuthConfig {
     base_url: "https://blog.example".to_string(), // where mail links point
     ..AuthConfig::default()
 };
-app.install_auth(config)?;   // adds three migrations and /auth routes
+app.install_auth(config)?;   // adds four migrations and /auth routes
 app.migrate().await?;
 ```
 

@@ -717,7 +717,7 @@ This is the gate. If the current API breaks, the product is not done.
 | `Auth::new_with_mailer` | Same signature |
 | `Auth::new_with_google` | Same signature |
 | `Auth::router()` | Same return type |
-| `Auth::migration()` / `migrations()` | Same shape; three migrations |
+| `Auth::migration()` / `migrations()` | Same shape; four migrations |
 | `Application::install_auth` | Same call |
 | `ctx.current_user()` | Same call |
 | `AuthConfig` | Same fields; `CookieConfig` is separate |

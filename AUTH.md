@@ -37,8 +37,8 @@ let mut app = Application::new("blog");
 app.install_auth(AuthConfig::default())?;
 ```
 
-`install_auth` adds the three auth migrations, `create_auth`,
-`create_auth_totp` and `create_auth_api_tokens`, and mounts the router under
+`install_auth` adds the four auth migrations, `create_auth`,
+`create_auth_totp`, `create_auth_api_tokens` and `create_auth_audit_events`, and mounts
 `/auth`. `app.migrate().await?`
 creates the tables. The plain method uses a discarding mailer, so recovery,
 confirmation and magic-link messages are not delivered; for a real deployment
@@ -95,7 +95,7 @@ let router = auth.router(); // already nested under /auth
 This is router-only use, not a standalone auth crate. `Auth::new` takes an
 `iron::orm::Database` and an `Arc<iron::session::SessionStore>`. The handlers
 read and write iron's `Session`, use iron's `Request`, `Response` and `Status`
-types, and the three migrations are iron migrations. You skip the controller
+types, and the four migrations are iron migrations. You skip the controller
 pipeline and the `Application` container. You do not skip iron's storage or
 session layer.
 
@@ -334,7 +334,7 @@ only when it belongs to the signed-in account. The JSON list uses `id`, `name`,
 `created_at`, `expires_at` and `last_used_at`; it never includes the digest or
 the raw value.
 
-The fourth auth table is `auth_api_tokens`; `install_auth` adds its migration.
+The `auth_api_tokens` table is one of the five auth tables; `install_auth` adds its migration.
 
 Recovery and confirmation:
 

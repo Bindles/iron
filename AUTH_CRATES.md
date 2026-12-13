@@ -782,7 +782,7 @@ re-exported from the core and keeps its fields.
 `auth.migrations()` and mounts `auth.router()`.
 
 `Auth::migration()` and `Auth::migrations()` stay at their current shapes.
-`migration()` returns the first; `migrations()` returns all three below. The
+`migration()` returns the first; `migrations()` returns all four below. The
 free functions `iron::auth::migration()` and `iron::auth::migrations()` stay
 too.
 
@@ -794,10 +794,11 @@ The iron layer converts the core schema into `orm::Migration` values:
 |---|---|
 | `20261208000001 create_auth` | `users`, `auth_tokens` |
 | `20261210000001 create_auth_totp` | `auth_totp` |
-| `20261211000001 create_auth_api_tokens` | `auth_api_tokens` |
+| `20261212000001 create_auth_api_tokens` | `auth_api_tokens` |
+| `20261213000001 create_auth_audit_events` | `audit_events` |
 
 `Application::migrate()` runs them. The app still runs the migrations; install
-does not. `install_auth` registers all three.
+does not. `install_auth` registers all four.
 
 ## Migration ownership
 
@@ -829,7 +830,7 @@ pub struct Index {
     pub columns: &'static [&'static str],
     pub unique: bool,
 }
-pub const SCHEMA: &[Table] = &[ /* users, auth_tokens, auth_api_tokens, auth_totp */ ];
+pub const SCHEMA: &[Table] = &[ /* users, auth_tokens, auth_api_tokens, auth_totp, audit_events */ ];
 ```
 
 The iron adapter turns `SCHEMA` into `Schema::create_table` calls. The SQLx
@@ -871,6 +872,7 @@ Rules:
 | `auth_tokens` | `id`, `user_id`, `purpose`, `digest`, `expires_at`, `created_at`, `updated_at` | Unique `digest`; index `(user_id, purpose)` |
 | `auth_api_tokens` | `id`, `user_id`, `name`, `digest`, `scopes`, `expires_at`, `last_used_at`, `created_at`, `updated_at` | Unique `digest`; index `(user_id)` |
 | `auth_totp` | `id`, `user_id`, `secret`, `enabled_at`, `created_at`, `updated_at` | Unique `user_id` |
+| `audit_events` | `id`, `user_id`, `action`, `result`, `ip`, `user_agent`, `metadata`, `created_at`, `updated_at` | Index `(user_id, created_at)`; index `(action, created_at)`; index `(created_at)` |
 
 These are the current tables. The follow-up adds the nullable
 `auth_totp.last_used_step`; see below.
@@ -907,7 +909,7 @@ factor and regenerating recovery codes. A code just used for enrollment cannot
 immediately sign in.
 
 The follow-up adds a later iron migration and `0002_totp_step.sql` for SQLx.
-`install_auth` would then register all four. The 45 tests run before and after.
+`install_auth` would then register all five. The 45 tests run before and after.
 This is a security fix, not a new feature, and it does not block the refactor.
 
 ## Test matrix
