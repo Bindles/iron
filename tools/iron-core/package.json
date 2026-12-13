@@ -15,5 +15,8 @@
     "test": "node --test test/*.test.mjs",
     "generate": "node generate.mjs",
     "verify": "node verify.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
   }
 }

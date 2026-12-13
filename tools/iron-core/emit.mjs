@@ -1,6 +1,8 @@
 // The only executable tokens come from the checked IR. Original source is
 // kept for diagnostics and is never interpolated into a native compilation.
+import {dialects,emitDialect} from './dialects.mjs';
 export function emit(ir,target){
+  if(Object.hasOwn(dialects,target))return emitDialect(ir,target);
   const up=target==='up';
   const rust=target==='rust',py=target==='python',go=target==='go',plan=target==='pseudo',rb=target==='ruby';
   if(!(rust||py||go||plan||rb||up))throw Error('Unknown target');

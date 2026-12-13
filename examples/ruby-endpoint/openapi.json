@@ -1,0 +1,177 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Iron Ruby service",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/total": {
+      "get": {
+        "summary": "Compute the checked total",
+        "parameters": [
+          {
+            "name": "nums",
+            "in": "query",
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 1024,
+                  "items": {
+                    "type": "integer",
+                    "format": "int32"
+                  }
+                },
+                "example": [
+                  2,
+                  -3,
+                  5
+                ]
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Checked total",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "result"
+                  ],
+                  "properties": {
+                    "result": {
+                      "type": "integer",
+                      "format": "int32"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or integer overflow"
+          }
+        }
+      }
+    },
+    "/orders": {
+      "get": {
+        "summary": "Compute the checked total",
+        "parameters": [
+          {
+            "name": "nums",
+            "in": "query",
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 1024,
+                  "items": {
+                    "type": "integer",
+                    "format": "int32"
+                  }
+                },
+                "example": [
+                  2,
+                  -3,
+                  5
+                ]
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Checked total",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "result"
+                  ],
+                  "properties": {
+                    "result": {
+                      "type": "integer",
+                      "format": "int32"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or integer overflow"
+          }
+        }
+      }
+    },
+    "/orders/{order_id}/items": {
+      "get": {
+        "summary": "Compute the checked total",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "nums",
+            "in": "query",
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 1024,
+                  "items": {
+                    "type": "integer",
+                    "format": "int32"
+                  }
+                },
+                "example": [
+                  2,
+                  -3,
+                  5
+                ]
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Checked total",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "result"
+                  ],
+                  "properties": {
+                    "result": {
+                      "type": "integer",
+                      "format": "int32"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or integer overflow"
+          }
+        }
+      }
+    }
+  }
+}

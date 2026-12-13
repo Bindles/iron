@@ -1,4 +1,5 @@
 import {watch} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {native} from './native.mjs';
 import {generateGuest,replaceGuest} from './guest.mjs';
 import {readFile} from 'node:fs/promises';
@@ -10,6 +11,8 @@ async function stage(ticket){
   const language=path.endsWith('.up')?'up':'ruby';
   const {output,hash}=generateGuest(source,language);
   const current=await readFile(target,'utf8');
+  if(process.env.IRON_EXPECTED_GUEST&&createHash('sha256').update(current).digest('hex')!==process.env.IRON_EXPECTED_GUEST)
+    throw Error('The expected guest has changed.');
   const results=await native(source,language,[[2,-3,5],[],[0,-1,9]]);
   if(ticket!==revision||source!==await readFile(path,'utf8'))return;
   if(current.replaceAll('\r\n','\n')!==output)await replaceGuest(output,current);

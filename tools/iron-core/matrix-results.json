@@ -1,0 +1,887 @@
+{
+  "domain": "Iron canonical array subset v1, source to plan to target, reparsed IR execution only",
+  "fixtures": [
+    "shop/app/services/positive_total",
+    "net",
+    "energy",
+    "short_sum"
+  ],
+  "seed": 531,
+  "inputs": 36,
+  "pairs": 210,
+  "passed": 210,
+  "checks": 30240,
+  "unsupported": [],
+  "rows": {
+    "ruby": {
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "python": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "rust": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "go": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "javascript": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "typescript": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "c": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "cpp": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "csharp": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "java": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "kotlin": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "swift": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "crystal": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "lua": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "elixir": {
+        "programs": 4,
+        "checks": 144
+      }
+    },
+    "elixir": {
+      "ruby": {
+        "programs": 4,
+        "checks": 144
+      },
+      "python": {
+        "programs": 4,
+        "checks": 144
+      },
+      "rust": {
+        "programs": 4,
+        "checks": 144
+      },
+      "go": {
+        "programs": 4,
+        "checks": 144
+      },
+      "javascript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "typescript": {
+        "programs": 4,
+        "checks": 144
+      },
+      "c": {
+        "programs": 4,
+        "checks": 144
+      },
+      "cpp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "csharp": {
+        "programs": 4,
+        "checks": 144
+      },
+      "java": {
+        "programs": 4,
+        "checks": 144
+      },
+      "kotlin": {
+        "programs": 4,
+        "checks": 144
+      },
+      "swift": {
+        "programs": 4,
+        "checks": 144
+      },
+      "crystal": {
+        "programs": 4,
+        "checks": 144
+      },
+      "lua": {
+        "programs": 4,
+        "checks": 144
+      }
+    }
+  }
+}

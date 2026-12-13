@@ -20,8 +20,22 @@ for(const row of board.split('\n')){
 }
 const ids=new Set(cards.map(c=>c.id));
 assert.equal(ids.size,cards.length);
-for(const c of cards)for(const n of c.needs.match(/[A-Z]\d\d/g)||[])assert(ids.has(n));
+const evidence=JSON.parse(await read('evidence.json'));
+for(const id of Object.keys(evidence))assert(ids.has(id));
+for(const c of cards){
+  const deps=c.needs.match(/[A-Z]\d\d/g)||[];
+  for(const n of deps)assert(ids.has(n));
+  c.blocked=deps.filter(id=>cards.find(card=>card.id===id).state!=='Verified');
+  if(['Ready','Verified'].includes(c.state))assert.equal(c.blocked.length,0,c.id+' has open dependencies.');
+  if(evidence[c.id])c.evidence=evidence[c.id];
+}
+const {samples:warmSamples,...warm}=JSON.parse(await read('live-results.json'));
+const {samples:coldSamples,...cold}=JSON.parse(await read('cold-results.json'));
+assert.equal(warmSamples.length,100);
+assert.equal(coldSamples.length,100);
 const data={cards,spec:await read('SPEC.md'),source:await read('fixtures/shop/app/services/positive_total.rb'),
+  matrix:JSON.parse(await read('matrix-results.json')),
+  warm,cold,
   net:await read('fixtures/net.rb'),scan:await inventory('fixtures/shop')};
 await mkdir(out,{recursive:true});
 for(const name of ['index.html','style.css','site.js'])await copyFile('web/'+name,join(out,name));

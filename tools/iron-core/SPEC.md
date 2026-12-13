@@ -33,7 +33,7 @@ One Ruby method, one integer array argument, scalar arithmetic, sequential itera
 
 ## Platform target
 
-For 15 languages, separate pairwise translators would require 210 directed paths. A common IR needs 15 readers and 15 writers, plus runtime policies, library mappings, source preservation and evidence for every supported pair. The proposed matrix includes Ruby, pseudocode as a separate authoring surface, and 14 additional languages including Python, Rust, Go, JavaScript, TypeScript, C, C++, C#, Java, Elixir, Crystal, Kotlin, Swift and Lua. This is a target. Input support today covers the documented Ruby and pseudocode subset.
+For 15 languages, separate pairwise translators would require 210 directed paths. A common IR needs 15 readers and 15 writers, plus runtime policies, library mappings, source preservation and evidence for every supported pair. The proposed matrix includes Ruby, pseudocode as a separate authoring surface, and 14 additional languages including Python, Rust, Go, JavaScript, TypeScript, C, C++, C#, Java, Elixir, Crystal, Kotlin, Swift and Lua. Version 1 accepts a closed grammar for each emitted language. Handwritten Ruby, Python, UP and pseudocode have additional source support. A recognized file extension alone provides no coverage guarantee.
 
 ## What complete means
 
@@ -60,12 +60,26 @@ UP 0.1 · Typed authoring, lowering, interpretation and regeneration on the four
 
 Pseudocode 1 · Input and output. Reparsed and interpreted on 144 cases. No lossless reconstruction or proof.
 
-Rust 1.97.1 · Output and compiled execution on 144 cases. Checked arithmetic. No Rust input, lossless reconstruction or proof.
+## Translation matrix
 
-Go 1.27.4 and Python 3.14.7 · Output and execution on 144 cases per target. Require in-range intermediates. No input, lossless reconstruction or proof.
+The 15 adapters share Iron’s single-array integer contract. For every directed pair, each of four fixtures was emitted in the source language, parsed, emitted as pseudocode, parsed again, translated to target text and parsed for execution by Iron. All 210 pairs passed on 36 vectors per method, giving 30,240 comparisons. The build notes show the denominators. Blank cells are never counted as successes.
 
-JavaScript, TypeScript, C, C++, C#, Java, Elixir, Crystal, Kotlin, Swift and Lua · Future Iron adapters. Existing Codefield editor features do not count as Iron verification.
+Ruby 4.0 WASM, Rust 1.97.1, Python 3.14.7, Go 1.27.4, JavaScript and TypeScript on Node 26.13.0, GCC and G++ 16.2.0, and C# on .NET 10 with SDK 11.0.101 each ran 144 cases. TypeScript execution strips types. This does not check its static type system. Integer inputs and intermediates must stay in range. Rust and the IR check integer arithmetic.
+
+Java, Crystal, Kotlin, Swift, Elixir and Lua passed the source and IR checks. Execution on those six runtimes is unverified. The C function takes an explicit count. All callers must satisfy the input contract. The generated entry point is solve or Solve, independent of the authoring name.
+
+The adapters accept the exact generated structure, including helpers, identifiers, two-space indentation and declaration forms. An additional Python reader accepts a single function with consistent space indentation, integer assignments, a for loop, comparisons, sum, len and a final return. Its positive-total fixture agreed with UP on 781 bounded inputs. Iron refuses unsupported syntax and ambiguous draft merges.
+
+## Project and runtime boundaries
+
+Source review files are local and opt-in. They contain task and edited file contents. A merge refuses ambiguous moves, ambiguous line anchors and overlapping edits. Project bundles preserve regular files, including binary assets and generated source, within explicit size limits. File permissions, empty directories, links, and Git history are outside this byte comparison.
+
+Compatible mode identifies the Ruby boundary without launching it. An explicit trusted fixture test exercises a GET-only Rack-style interface in isolated Ruby WebAssembly workers. Cookies, exceptions, timeouts, concurrency, cyclic references, dispatch and lazy evaluation were tested there. The importer never executes a Rails application. Native Rails graduation remains unverified.
+
+The Ruby route fixture binds the existing TotalController and its registered filters. Its generated read-only routes and API description are distinct from the framework’s existing blog, database, queue and WebSocket tests. A standalone Windows release served the compiled endpoint in a fresh directory.
 
 ## Performance evidence
 
-100 distinct edits to the local demo guest with a warm host. Median 933 ms from writing the file to observing the matching response, p95 1,412 ms. A separate reader saw zero invalid responses in 2,190 probes. These results include process startup, native checks and polling. Cold host cost, server RSS and concurrent writers remain open.
+Across 100 fresh debug host processes using cached Cargo artifacts, first matching HTTP response took 188 ms at p50 and 204 ms at p95. Across 100 distinct warm edits, staging took 251 and 266 ms and end-to-end took 1,135 and 1,200 ms. Four readers saw zero incorrect replies in 9,411 probes. The host’s sampled peak working set was 12,693,504 bytes. One writer only.
+
+The native test mapped rustc E0599 to Ruby line 5. Fresh native sessions with incremental compilation enabled took 179.53 ms at the median for the first build and 255.08 ms for subsequent changed builds. Reusing the executable on a comment-only edit took 12.92 ms including input and process costs. These results describe this Windows machine and the small test fixture.

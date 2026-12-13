@@ -29,9 +29,9 @@ cargo test --locked -p iron-ruby-endpoint
 
 Use the codex/iron-core branches of [Iron](https://github.com/Bindles/iron/tree/codex/iron-core) and [Codefield](https://github.com/Bindles/codefield/tree/codex/iron-core). The latter requires repository access. Run `node sync.mjs` after compiler edits to rebuild the browser module. Start `node serve.mjs` and visit [Scene Lab](http://127.0.0.1:8789/app/scene-lab.html). The normal Codefield server does not provide native verification.
 
-Drag Energy to Satellite. The sum of squares is 135. Change the property to radius and the multiplier to 1. Scrub the trace, select a generated line to return to the source and choose Verify Rust. Edit plan preserves the original Ruby as a disabled component if you change the plan before switching back. Scene data stays in this browser. Export before changing origins.
+Drag Energy to Satellite. The sum of squares is 135. Scrub the trace, select a generated line to return to the source and choose Verify Rust. The source menu switches between 17 editable views. Per-language drafts are checked before merging. Scene data stays in this browser. Export before changing origins.
 
-Open Project map. Click a caller, jump to a declaration and create a task. You can select the Ruby service task and try the method in the scene. Directory selection reads up to 500 supported files, 160 KB each and 8 MB total. Static links cover common relative JS/TS, Python, Ruby, Rust, Java and C family import forms. Dynamic loading, aliases and package resolution can be missing. Task labels and line numbers live in local storage keyed by folder name and file list. Reopen the same file list to recover them. Line numbers can drift. Edited files stay in memory until downloaded. Save patch before leaving and review with `git apply --check scene-changes.patch` in your own checkout.
+Open Project map and select a folder. Static import hints can miss dynamic loading and aliases. Import limits are 500 supported files, 160 KB per file and 8 MB total. Select a caller, jump to a declaration and create a task. Task labels and line numbers are stored locally by folder name and file list. Use Save review before moving files. Reopen the folder and select Merge review to rebase tasks at unique lines and merge disjoint edits. Review JSON contains source. Keep it private. Save the patch and review it with `git apply --check scene-changes.patch` before applying it.
 
 ## Two ways to serve it
 
@@ -58,7 +58,7 @@ Edit BOARD.md and SPEC.md here. From this folder run `node publish-site.mjs` to 
 
 ## Hot reload measurement
 
-Run `node measure-live.mjs` only against the dedicated clean Ruby guest with no concurrent writers. It stages 100 distinct edits, each in a fresh Node process, checks three vectors through rustc, polls the warm host and restores the original handler. [Raw results](live-results.json) on Windows recorded 205/247 ms staging p50/p95 and 933/1412 ms end-to-end p50/p95. All 2,190 background probes returned the correct result for their revision. The memory figure describes the monitor only. Cold host initialization, server memory and higher concurrency still need measurement.
+With one clean guest on Windows, set `$env:CARGO=(Get-Command cargo).Source` in PowerShell. Run `node measure-host.mjs` for 100 fresh processes on 18792 with cached Cargo artifacts. Then run `node measure-live.mjs` for 100 edits on 8792 with four readers. Inspect the [cold](cold-results.json), [warm](live-results.json) and [native](native-results.json) reports. Run `node measure-native.mjs` for source mapping, fresh and incremental builds, and reuse.
 
 ## Apply a script from Scene Lab
 
@@ -67,3 +67,51 @@ Start the dedicated reload host as described above. In tools/iron-core run `node
 Use one writer per guest. Do not run the file watcher or another benchmark concurrently. This opt-in mode writes only the local demo guest and is intended for trusted local development. The normal launcher disables staging. Run `node test-guest.mjs` against a clean dedicated demo to verify apply, stale-edit rejection, invalid input rejection, rollback and unchanged-source handling.
 
 [Current handoff](HANDOFF.md)
+
+## Reproduce a card
+
+[Evidence by card](evidence.json) lists commands and tested scope. Run these in tools/iron-core with the sibling Codefield checkout. The browser checks use Edge by default. Set BROWSER_CHANNEL to chrome for an installed Chrome.
+
+```sh
+node matrix.mjs
+node verify.mjs --extended
+node cli.mjs emit fixtures/positive.py pseudo
+node cli.mjs compare fixtures/positive.py fixtures/positive.up
+node cli.mjs fuzz fixtures/shop/app/services/positive_total.rb fixtures/net.rb 531
+node cli.mjs profile fixtures/dynamic.rb compatible
+node test-rack.mjs
+node publish-site.mjs
+node check-site.mjs
+```
+
+The extended run needs Node with TypeScript stripping, gcc, g++, .NET 10 and a compatible SDK. On Windows put the MSYS2 UCRT64 bin directory first on PATH for GCC. The p95 budget is 10 ms for one warm parse and 36 IR runs. Use `--record` with verify, matrix or measure-native to update the reports. The reducer reaches a fixed point under deletion and magnitude simplification. It does not guarantee a globally minimal witness.
+
+With the guest and launcher running, run `node check-studio.mjs --guest` and `node check-layout.mjs`. The first command opens a temporary folder, checks a downloaded patch with Git and stages and rolls back a real guest. Omit `--guest` to skip staging. Set IRON_SHOTS to a local directory for screenshots.
+
+## Reversible project bundles
+
+```sh
+node cli.mjs pack fixtures/shop shop.json
+node cli.mjs rename shop.json --preview positive_total net app/services/positive_total.rb
+node cli.mjs rename shop.json renamed.json positive_total net app/services/positive_total.rb
+node cli.mjs unpack renamed.json review-copy
+node cli.mjs unpack shop.json original-copy
+```
+
+Bundles include regular files, including private files, excluding .git. Keep them local. The limits are 2,000 files and 32 MiB. Rebuild into a new directory. The manifest detects accidental changes. Rename accepts independent Ruby, UP or plan declarations. Review references separately.
+
+## Framework and Ruby boundary
+
+The checked [Ruby DSL](fixtures/routes.rb) generates [Iron routes](../../examples/ruby-endpoint/src/routes.rs) and [OpenAPI](../../examples/ruby-endpoint/openapi.json). It binds the registered total controller, validate_parent filter, trace middleware and GET index routes with one nested resource level. Rebuild with `node generate.mjs`.
+
+```sh
+cargo test --locked -p iron-ruby-endpoint
+cargo test --locked -p iron --lib orm::
+cargo test --locked -p blog --test blog --test admin
+cargo test --locked -p iron-jobs --test jobs -p iron-cable --test cable
+cargo build --locked --release -p iron-ruby-endpoint
+```
+
+Run `./smoke-release.ps1` with PowerShell 7.4 or newer on Windows. This checks a standalone copy of the executable on a temporary port. The other framework tests exercise the existing database adapters, CRUD, jobs and WebSockets independently of the Ruby endpoint.
+
+`node test-rack.mjs` boots only [the trusted adapter fixture](fixtures/fallback.rb) with the Ruby WASM dependency used by verify.mjs. The worker accepts a GET path, query and cookie, returns a bounded body and forwards selected headers. Each request has a deadline and a fresh VM. The Rails inventory scanner remains read-only.

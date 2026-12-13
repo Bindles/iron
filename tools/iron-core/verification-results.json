@@ -1,0 +1,53 @@
+{
+  "seed": 531,
+  "platform": "win32",
+  "node": "v26.13.0",
+  "operation": "warm parse and 36 IR executions, 100 batches per method",
+  "budgetP95Ms": 10,
+  "metrics": [
+    {
+      "method": "positive_total",
+      "inputs": 36,
+      "p50Ms": 0.286,
+      "p95Ms": 1.576
+    },
+    {
+      "method": "net",
+      "inputs": 36,
+      "p50Ms": 0.069,
+      "p95Ms": 0.126
+    },
+    {
+      "method": "energy",
+      "inputs": 36,
+      "p50Ms": 0.215,
+      "p95Ms": 0.404
+    },
+    {
+      "method": "short_sum",
+      "inputs": 36,
+      "p50Ms": 0.038,
+      "p95Ms": 0.067
+    }
+  ],
+  "reduction": {
+    "seed": 531,
+    "tested": 3,
+    "input": [
+      -31,
+      47
+    ],
+    "original": [
+      47,
+      16
+    ],
+    "values": [
+      -1
+    ],
+    "checks": 9,
+    "results": [
+      0,
+      -1
+    ]
+  }
+}

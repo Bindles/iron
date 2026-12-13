@@ -1,5 +1,7 @@
 import { loadPrism } from '@ruby/prism';
 import {lowerUp} from './up.mjs';
+import {languages} from './dialects.mjs';
+import {readDialect,remapLines} from './readers.mjs';
 
 const parse = await loadPrism();
 const kind = node => node?.constructor.name;
@@ -47,8 +49,11 @@ function identifier(node){
   return node.name;
 }
 export function compile(source,language='ruby'){
-  if(!['ruby','pseudo','up'].includes(language))throw new Diagnostic('Choose Ruby, UP or pseudocode.');
-  if(typeof source!=='string'||source.length>16384) throw new Diagnostic('Source is too large.');
+  if(typeof source!=='string'||new TextEncoder().encode(source).length>16384) throw new Diagnostic('Use up to 16 KiB of source.');
+  if(!['ruby','pseudo','up'].includes(language)){
+    if(!languages.includes(language))throw new Diagnostic('Unknown source language.');
+    return readDialect(source,language,compile,Diagnostic);
+  }
   const ruby=language==='up'?lowerUp(source,Diagnostic):language==='pseudo'?fromPlan(source):source;
   const definitions=tree(ruby).statements.body;
   const fn=definitions[0];
@@ -59,6 +64,7 @@ export function compile(source,language='ruby'){
     return identifier(params.requireds[0]);
   }
   const name=identifier(fn), input=parameter(fn.parameters);
+  const origins=new Map([[input,span(fn).line]]);
   const locals=new Set();
   let loopVar=null, serial=0;
   const at=node=>({id:++serial,...span(node)});
@@ -69,6 +75,14 @@ export function compile(source,language='ruby'){
   function expr(node, depth=0){
     if(depth>20)reject(node,'Split this expression into smaller steps.');
     const loc=span(node);
+    if(language==='ruby'&&kind(node)==='StringNode'){
+      const text=new TextDecoder().decode(new TextEncoder().encode(source).slice(loc.start,loc.start+loc.bytes));
+      const decimal=text.match(/^(["'])(-?(?:0|[1-9]\d*))\1$/);
+      const fix=decimal&&Number(decimal[2])>=-2147483648&&Number(decimal[2])<=2147483647?
+        {start:loc.start,bytes:loc.bytes,expected:text,replacement:decimal[2]}:undefined;
+      throw new Diagnostic('Expected i32, received a Ruby String.',{...loc,origin:loc.line,fix,
+        help:fix?'The quotes make '+text+' text. Preview removing them to use it as an integer.':'Use a whole number here. Text needs the Ruby runtime.'},'TYPE');
+    }
     if(kind(node)==='IntegerNode')return {op:'int',value:integer(node.value,loc),...loc};
     if(kind(node)==='LocalVariableReadNode')return read(node);
     if(kind(node)==='ParenthesesNode'&&node.body?.body?.length===1)return expr(node.body.body[0],depth+1);
@@ -89,7 +103,8 @@ export function compile(source,language='ruby'){
         case 'LocalVariableWriteNode':
         case 'LocalVariableOperatorWriteNode': {
           const key=identifier(node);
-          if(key===input||key===loopVar)reject(node,'Input and iteration values are read-only.');
+          if(key===input||key===loopVar)throw new Diagnostic('Cannot assign to the read-only '+(key===input?'input':'iteration value')+' '+key+'.',
+            {...loc,origin:origins.get(key),help:key+' comes from line '+origins.get(key)+'. Store the calculation in a separate local variable.'},'READ_ONLY');
           const declare=!locals.has(key);
           if(declare&&nesting)reject(node,'Initialize this variable before the loop or branch.');
           let value=expr(node.value);
@@ -108,6 +123,7 @@ export function compile(source,language='ruby'){
           const item=parameter(b.parameters.parameters);
           if(item===input||locals.has(item))reject(node,'Use a distinct iteration variable.');
           loopVar=item;
+          origins.set(item,loc.line);
           const body=block(b.body?.body,nesting+1);
           loopVar=null;
           return {op:'each',item,body,...loc};
@@ -133,7 +149,8 @@ export function compile(source,language='ruby'){
   const body=nodes.length?block(nodes):[];
   body.push({op:'return',...at(last),value:expr(value)});
   if(serial>160)reject(fn,'Split this method into fewer than 160 operations.');
-  return {version:1,language,source,name,input,signature:'i32[] → i32',body,...span(fn)};
+  const ir={version:1,language,source,name,input,signature:'i32[] → i32',body,...span(fn)};
+  return language==='ruby'?ir:remapLines(ir,source,language);
 }
 
 export function execute(ir,values){
