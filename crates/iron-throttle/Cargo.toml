@@ -1,0 +1,15 @@
+[package]
+name = "iron-throttle"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Rate limiting for iron, over an iron-cache store"
+
+[dependencies]
+iron = { path = "../iron" }
+iron-cache = { path = "../iron-cache" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }
