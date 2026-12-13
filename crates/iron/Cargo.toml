@@ -86,6 +86,10 @@ mimalloc = { version = "0.1", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }
+# The batteries build on iron, so these two are dev-only cycles. Cargo allows
+# them, and `examples/cache_and_throttle.rs` uses both in one application.
+iron-cache = { path = "../iron-cache" }
+iron-throttle = { path = "../iron-throttle" }
 iron-auth-core = { path = "../iron-auth-core" }
 iron-auth-axum = { path = "../iron-auth-axum" }
 tower-sessions = "0.15"
