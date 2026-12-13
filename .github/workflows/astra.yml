@@ -28,11 +28,21 @@ jobs:
       - name: Install the tool dependencies
         working-directory: tools/iron-core
         run: npm ci --omit=dev --no-audit --no-fund
-      - name: The Astra files must exist
+      - name: The UP Lang files must exist
         run: |
           test -f tools/iron-core/UP.md
           test -f tools/iron-core/up.mjs
           test -f tools/iron-core/fixtures/positive.up
-      - name: UP Lang tests
+          test -f up/up.mjs
+          test -f up/package.json
+          test -f up/examples/positive.up
+      - name: The two UP Lang versions must match
+        run: node scripts/check-up-version.mjs
+      - name: UP Lang tests in Iron Core
         working-directory: tools/iron-core
         run: node --test test/*.test.mjs
+      - name: Standalone UP package tests
+        working-directory: up
+        run: node --test test/*.test.mjs
+      - name: Standalone UP smoke run
+        run: test "$(node up/cli.mjs run up/examples/positive.up '[[2,-3,5]]')" = "7"

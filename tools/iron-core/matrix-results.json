@@ -1,5 +1,5 @@
 {
-  "domain": "Iron canonical array subset v1, source to plan to target, reparsed IR execution only",
+  "domain": "Iron canonical array subset v1, source to plan or UP to target, reparsed IR execution only",
   "fixtures": [
     "shop/app/services/positive_total",
     "net",
@@ -10,6 +10,7 @@
   "inputs": 36,
   "pairs": 210,
   "passed": 210,
+  "upChecks": 30240,
   "checks": 30240,
   "unsupported": [],
   "rows": {

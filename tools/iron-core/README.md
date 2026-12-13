@@ -1,10 +1,29 @@
 # Iron Core · from a Ruby edit to a running service
 
-[UP Lang 0.1 and bounded comparison guide](UP.md) · [Working UP program](fixtures/positive.up)
+[UP Lang 0.2 and bounded comparison guide](UP.md) · [Working UP program](fixtures/positive.up) · [Portability audit](AUDIT.md)
 
 [Interactive demos and Kanban](https://bindles.github.io/iron-core/) · [Specification](SPEC.md) · [Acceptance cards](BOARD.md) · [Iron framework](../../README.md)
 
-This experiment takes one Ruby method, turns it into typed operations, and uses those operations for editable pseudocode, replay, translated source, native verification and a reloadable HTTP handler. The original Ruby and its source locations remain available during translation.
+### [Write once and see three views live](https://bindles.github.io/iron-core/#showcase)
+
+Pick **Positive total**. Edit the Ruby comparison from `>` to `<`. The answer moves from 7 to −3. The middle panel is editable UP. The right panel projects the same operations into another language. Use **Play** to see what the filter skipped or **Find an overflow** to follow Rust E0080 to its source line.
+
+**Preview** runs Iron immediately. The public page checks the exact generated Rust against 45 compiled variants, then runs matching WebAssembly on the input. Other edits say **Preview only**. From this directory, run `npm ci` and `node preview.mjs`, then open [the local compiler](http://127.0.0.1:8793/#showcase) to compile the supported integer subset with rustc after a 240 ms typing pause. It discards stale responses and reuses one executable per unchanged generated program.
+
+**Open file** accepts supported source or a saved test. **Save test** records UP, the input, the result and up to 512 events. **Save Rust app** exports a command-line program with input and overflow checks.
+
+```powershell
+node cli.mjs translate fixtures/positive.py up
+node cli.mjs app fixtures/positive.up score.rs
+rustc --edition=2021 -O score.rs
+.\score.exe 2 -3 5
+node cli.mjs replay score.case.json
+node cli.mjs replay score.case.json fixtures/net.rb
+```
+
+The replay examples assume a downloaded positive-total test in the current folder. The second intentionally fails with the first changed step. Replay compares observed operations and final results. Equivalent algorithms can take different paths. [UP how-to](https://bindles.github.io/iron-core/#up) · [What is implemented and what remains](VISION.md) · [Milestone notes](https://bindles.github.io/iron-core/#journal)
+
+Rebuild Rust fixtures with `node build-showcase.mjs` after changing the Rust emitter, then run `node sync.mjs`, `node publish-site.mjs` and `node check-site.mjs`. With preview.mjs running, use `node check-showcase.mjs` to test native checks, reuse, the downloaded executable and location mapping.
 
 ## Start in five minutes
 
@@ -50,7 +69,7 @@ Open [the guest](http://127.0.0.1:8792/total?nums=%5B2,-3,5%5D). From tools/iron
 
 The portable subset supports a single array of at most 1,024 signed 32-bit integers, scalar locals, arithmetic, comparisons, one-level each loops, if, sum, length and a final integer. The interpreter limits steps and retains the first 512 events. Generated Python, Ruby and Go expect inputs and intermediates in range. The checked Rust path rejects overflow. The web verifier uses compiler-generated Rust and a single local request at a time. Use the local launcher only on a trusted development machine.
 
-The Rails scanner checks selected UTF-8 files up to 16 KiB and skips symlinks. The fixture reconstructs four files, identifies one candidate and reports zero verified migrations. Reconstruction means byte identity. A candidate still needs behavioral tests. No Rails application is booted.
+The Rails scanner checks selected UTF-8 files up to 16 KiB and skips symlinks. The fixture reconstructs four files, identifies one candidate and reports zero verified migrations. Reconstruction means byte identity. A candidate still needs behavioral tests. Discovery boots no applications. The separate Rails tests below run only bundled examples.
 
 ## Update the public record
 
@@ -115,3 +134,30 @@ cargo build --locked --release -p iron-ruby-endpoint
 Run `./smoke-release.ps1` with PowerShell 7.4 or newer on Windows. This checks a standalone copy of the executable on a temporary port. The other framework tests exercise the existing database adapters, CRUD, jobs and WebSockets independently of the Ruby endpoint.
 
 `node test-rack.mjs` boots only [the trusted adapter fixture](fixtures/fallback.rb) with the Ruby WASM dependency used by verify.mjs. The worker accepts a GET path, query and cookie, returns a bounded body and forwards selected headers. Each request has a deadline and a fresh VM. The Rails inventory scanner remains read-only.
+
+## Practice lab and portability checks
+
+Choose **Trace shared values** in the [browser demo](https://bindles.github.io/iron-core/#demo) for a recursive UP example. The [practice lab](https://bindles.github.io/iron-core/#labs) includes the block editor, revision review, Two Sum exercise, local profiling, interleaving simulator and Rails audit. Select **Save for offline use** while online. A service worker caches the versioned app under this site path. Only lesson progress is saved automatically. Copy edits before leaving. Browser speech needs an installed on-device en-US model. Typed commands and touch work independently.
+
+For the extended local checks, use Node 26, Ruby 3.4.13 with Fiddle, Python 3, Rust 1.97.1 x86_64-pc-windows-msvc, the wasm32-unknown-unknown target and Edge. The Windows lock also depends on the native linker and libraries. The Rails fixture uses railties, actionpack, actionview and activerecord 8.1.4.1, sqlite3 2.10.2 and tzinfo-data. Put the Ruby bin directory first on PATH.
+
+```powershell
+rustup target add wasm32-unknown-unknown
+gem install railties:8.1.4.1 activerecord:8.1.4.1 sqlite3:2.10.2 tzinfo-data --no-document
+$env:IRON_SPEECH_TEST='1'
+node --test test/*.test.mjs
+node test-semantics.mjs
+node debug.mjs
+node test-release.mjs
+node test-rails.mjs
+ruby test-specialize.rb
+node bench-core.mjs
+node publish-site.mjs
+node check-site.mjs
+```
+
+Omit IRON_SPEECH_TEST if Windows desktop en-US recognition is unavailable. The optional speech test uses generated WAV streams. Running voice.ps1 without -SelfTest listens for one command on the default microphone.
+
+Run `node release.mjs` to generate the checked Rust binary, native library, RubyGem sources, Python and JS wrappers, WASM, mobile web page and Node HTTP service under target/iron-package. The release test installs the gem in an isolated directory and exercises all bindings. Review the compiler and all generated inputs before using `node release.mjs --pin` for an intentional lock update. Treat that change as a new trust decision. The CLI accepts separate integer arguments. POST /solve accepts a JSON array. Fiddle and ctypes use an aligned i32 buffer and length. Wrappers validate payloads and convert the out-of-domain native sentinel to an overflow exception.
+
+Run `node test-rails.mjs` to reproduce [Rails results](rails-results.json). The test creates in-memory databases, drives requests through Rack, verifies a deliberately bad migration cannot be promoted and compares the report. Use --record only for an intentional trace update. The migration and specialization APIs require explicitly trusted pure calculations. Keep storage and request effects outside the computation.

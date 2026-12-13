@@ -1,0 +1,37 @@
+<section id="showcase" hidden>
+<div class="controls" id="recipes" aria-label="Examples">
+<button data-case="0">Positive total</button><button data-case="1">Sum everything</button><button data-case="2">Square each value</button><button data-case="3">Check length</button><button data-case="4">Find an overflow</button>
+</div>
+<p id="tip"></p>
+<div class="flow">
+<article><div class="flow-head"><label for="from">01 · Write</label><select id="from"></select></div>
+<textarea id="draft" spellcheck="false" autocomplete="off" aria-label="Editable program"></textarea>
+<div class="controls"><button id="open-input">Open file</button><input id="open-file" type="file" hidden><button id="download-input">Save source</button><button id="restore-edit" disabled>Restore</button></div>
+</article>
+<article><div class="flow-head"><b>02 · Shared form</b><a href="#up">UP guide ↗</a></div>
+<pre id="universal"></pre><div class="controls"><button id="edit-up">Edit UP</button><button id="download-up">Save .up</button></div>
+</article>
+<article><div class="flow-head"><label for="to">03 · Read</label><select id="to"></select></div>
+<pre id="projection"></pre><div class="controls"><button id="edit-target">Edit this view</button><button id="download-target">Save code</button></div></article>
+</div>
+<div id="result-strip">
+<label>Input array<input id="sample" spellcheck="false"></label>
+<div><small>IRON PREVIEW</small><strong id="fast"></strong></div>
+<div><small id="proof-label">RUST CHECK</small><strong id="confirmed" role="status"></strong></div>
+<button id="save-app">Save Rust app ↓</button>
+</div>
+<div id="problem" role="alert" hidden><button id="problem-line">Show source</button><span></span></div>
+<div id="proof-note"></div>
+<article id="walk">
+<div class="controls"><strong id="moment"></strong><button id="prev-event" aria-label="Back one operation">←</button><button id="next-event" aria-label="Forward one operation">→</button><button id="follow">Play</button><button id="save-case">Save test</button><button id="deep-link">Open in debugger →</button></div>
+<div id="ticks" aria-label="Execution steps"></div><p id="explanation"></p>
+</article>
+<details id="how"><summary>How do I run my own Rust app?</summary>
+<p>Save the app as <code>score.rs</code>. In that folder, compile it with Rust and pass the numbers as arguments. The resulting executable runs without Ruby or Node.</p>
+<pre>rustc --edition=2021 -O score.rs
+./score 2 -3 5</pre>
+<p>On Windows use <code>.\score.exe 2 -3 5</code>. For background native checks while typing, run <code>node preview.mjs</code> in Iron’s tools/iron-core directory and open <a href="http://127.0.0.1:8793/#showcase">the local editor</a>.</p>
+<p>Choose <b>Save test</b> to keep the UP program, input, result and up to 512 execution events. Reopen the JSON here, or use <code>node cli.mjs replay score.case.json</code> to check the recorded behavior. Append another source file to compare its result and operation sequence.</p>
+<p>One function, an array of up to 1,024 signed 32-bit integers and one integer result. The 15 language adapters accept the generated grammar. Ruby, Python, JavaScript, TypeScript, Go and Rust also accept selected handwritten forms. <a href="#journal">Read the coverage report →</a></p>
+</details>
+</section>

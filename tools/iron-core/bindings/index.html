@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Iron total</title>
+<style>body{font:18px system-ui;margin:8vw;color:#154438}input,button,output{display:block;padding:14px;margin:14px 0;font:inherit;max-width:85%}</style>
+<h1>Positive total</h1><label>Signed integers<input value="[2,-3,5]"></label><button disabled>Calculate</button><output></output>
+<script type="module">
+import {load} from './iron_total.mjs';
+const solve=await load(await (await fetch('./iron_total.wasm')).arrayBuffer());
+const button=document.querySelector('button'),out=document.querySelector('output');
+button.disabled=false;
+button.onclick=()=>{
+  try{out.value=solve(JSON.parse(document.querySelector('input').value));}
+  catch(e){out.value=e instanceof RangeError?'overflow':'invalid';}
+};
+</script>

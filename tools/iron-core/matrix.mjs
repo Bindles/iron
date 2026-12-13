@@ -17,6 +17,8 @@ for(const name of fixtures){
     const a=compile(emit(base,from).code,from);
     // Test the actual pseudocode boundary too, not just an in-memory IR handoff.
     const plan=compile(emit(a,'pseudo').code,'pseudo');
+    const up=compile(emit(a,'up').code,'up');
+    assert.deepEqual(run(up),expected);
     assert.deepEqual(run(plan),expected);
     for(const to of languages){
       if(from===to)continue;
@@ -24,6 +26,7 @@ for(const name of fixtures){
       try{
         const result=compile(emit(plan,to).code,to);
         assert.deepEqual(run(result),expected);
+        assert.deepEqual(run(compile(emit(up,to).code,to)),expected);
         cell.programs++;
         cell.checks+=inputs.length;
       }catch(e){unsupported.push({name,from,to,reason:e.message.slice(0,140)});}
@@ -31,9 +34,9 @@ for(const name of fixtures){
   }
 }
 const cells=Object.values(rows).flatMap(row=>Object.values(row));
-const report={domain:'Iron canonical array subset v1, source to plan to target, reparsed IR execution only',
+const report={domain:'Iron canonical array subset v1, source to plan or UP to target, reparsed IR execution only',
   fixtures,seed:531,inputs:inputs.length,pairs:cells.length,passed:cells.filter(c=>c.programs===fixtures.length).length,
-  checks:cells.reduce((n,c)=>n+c.checks,0),unsupported,rows};
+  upChecks:cells.reduce((n,c)=>n+c.checks,0),checks:cells.reduce((n,c)=>n+c.checks,0),unsupported,rows};
 console.log({...report,rows:undefined});
 if(process.argv.includes('--record'))await writeFile('matrix-results.json',JSON.stringify(report,null,2)+'\n');
 assert.equal(cells.length,210);
