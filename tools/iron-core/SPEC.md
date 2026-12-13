@@ -30,3 +30,22 @@ One Ruby method, one integer array argument, scalar arithmetic, sequential itera
 3. Keep interactive previews bounded and local. Measure cold start, edit-to-preview latency, memory and execution separately. Compile on request, outside Tokio workers. Limit source, time, output and concurrent builds. Do not run untrusted projects.
 4. Require opt-in before side effects or code execution outside the portable language. Redact secrets in inventories, use explicit data contracts at runtime boundaries, test rollback before deployment, and isolate dynamic workers.
 5. Ship each phase independently with docs, fixtures and a reproducible acceptance command. The long-term matrix includes Linux, macOS, Windows, browser, mobile and WebAssembly. A feature is available only for tested combinations.
+
+## Platform target
+
+For 15 languages, separate pairwise translators would require 210 directed paths. A common IR needs 15 readers and 15 writers, plus runtime policies, library mappings, source preservation and evidence for every supported pair. The proposed matrix includes Ruby, pseudocode as a separate authoring surface, and 14 additional languages including Python, Rust, Go, JavaScript, TypeScript, C, C++, C#, Java, Elixir, Crystal, Kotlin, Swift and Lua. This is a target. Input support today covers the documented Ruby and pseudocode subset.
+
+## What complete means
+
+Track independent denominators for source bytes round-tripped, syntax nodes understood, effects modeled, operations emitted, observed paths tested and domains proven. Record unknowns and skipped files. A stored fragment has no implied semantics. For arbitrary programs no general procedure can decide equivalence in every case. Pursue 100% inside versioned, explicitly bounded domains and retain the original runtime elsewhere.
+
+## User journeys
+
+1. A learner edits an algorithm, predicts the next branch, replays state, compares source and target, then practices the same concept in another language. Progress belongs to operations and evidence.
+2. A developer imports a local project. The editor distinguishes static relationships from observed calls. A file edit surfaces dependent tests, a review task, a reversible patch and a replay. Dynamic dispatch stays unresolved until observed.
+3. A Rails maintainer inventories a service, extracts one candidate, compares recorded inputs on both paths and stages a verified guest. The running host keeps the previous generation on rejection. Production cutover requires isolated effects, measured latency and rollback.
+4. A team shares one program across source, graph, voice and scene views. Every edit identifies affected operations and a base revision. Conflicts require explicit resolution. A change is complete when the relevant tests and documentation match the shipped artifact.
+
+## Release gates
+
+The Markdown board is canonical. Each verified card needs a reproducible command or demonstration. The public board is a generated snapshot. Promote only observed behavior and label examples, simulated results, static guesses, local-only features and production support separately. Keep the original Board independent. A public site must never receive private project source or compile arbitrary native programs.

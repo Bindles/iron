@@ -23,9 +23,14 @@ use hotreload_axum::HotReload;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let guest_manifest = root.join("../guest/Cargo.toml");
-    let guest_source = root.join("../guest/src");
-    let builder = Arc::new(CargoBuilder::new(&guest_manifest, "hotreload-demo-guest"));
+    let (guest, package) = if std::env::args().any(|arg| arg == "--ruby") {
+        ("../ruby-guest", "iron-ruby-live")
+    } else {
+        ("../guest", "hotreload-demo-guest")
+    };
+    let guest_manifest = root.join(guest).join("Cargo.toml");
+    let guest_source = root.join(guest).join("src");
+    let builder = Arc::new(CargoBuilder::new(&guest_manifest, package));
 
     // Take the baseline before the first build so an edit made while cargo is
     // compiling is visible to the watcher.

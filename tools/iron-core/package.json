@@ -1,7 +1,19 @@
 {
-  "name":"@bindles/iron-core",
-  "private":true,"type":"module","version":"0.1.0",
-  "engines":{"node":">=22"},
-  "dependencies":{"@ruby/prism":"2.3.0"},
-  "scripts":{"test":"node --test test/*.test.mjs","generate":"node generate.mjs","verify":"node verify.mjs"}
+  "name": "@bindles/iron-core",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "@ruby/prism": "2.3.0",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "generate": "node generate.mjs",
+    "verify": "node verify.mjs"
+  }
 }
