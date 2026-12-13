@@ -35,10 +35,10 @@ canonical package unless a sentence says "in-repo v0.1".
 
 ## What "same contract" means
 
-These are the rules the canonical Go package and Rust hold. The in-repo v0.1
-copy covers the core sign-in, session, recovery, confirmation, lockout,
-remember-me, magic-link and Google rules, but not TOTP or account editing;
-neither Go package has API tokens:
+These are the rules Rust and the current Go main hold, with the published
+v0.2.2 gaps noted. The in-repo v0.1 copy covers the core sign-in, session,
+recovery, confirmation, lockout, remember-me, magic-link and Google rules, but
+not TOTP or account editing. It and published v0.2.2 have no API tokens:
 
 - Registration, password sign-in, server-side sessions and CSRF on every
   state-changing route.
@@ -262,9 +262,10 @@ name the seam the host must provide, and do not pretend the seam is not there.
 - Google: verified email required; subject is the identity; no anonymous
   adoption of an existing password account; a locked account never gets a
   session; TOTP still applies.
-- API tokens (Rust only): random 256-bit bearer values, SHA-256 at rest,
-  expiring and revocable, and revoked by a password change or reset. The Go
-  package has no bearer-token surface.
+- API tokens (Rust and the `ironauth` main branch): random 256-bit bearer
+  values, SHA-256 at rest, expiring and revocable, and revoked by a password
+  change or reset. Published v0.2.2 and the in-repo v0.1 copy have no
+  bearer-token surface.
 - Headers: `no-store`, `nosniff` and `X-Frame-Options: DENY` on both. Rust
   uses `Referrer-Policy: same-origin`; Go uses `no-referrer` and a restrictive
   CSP. The host owns CSP in the Rust adapters.
@@ -336,7 +337,7 @@ go test -race ./...
 The canonical Go suite uses `httptest` and a real cookie jar. It includes
 account editing, concurrent recovery-code use, a stalled SMTP session, the
 Google linking rules and the TOTP RFC vector. It has no API-token tests because
-v0.2.2 has no API tokens. The in-repo `go/` v0.1 suite is smaller: 38 tests for
+v0.2.2 has no API tokens; the `ironauth` main branch adds both. The in-repo `go/` v0.1 suite is smaller: 38 tests for
 the core surface and Google, with a PostgreSQL session-backend test.
 
 Neither suite is a security audit. Both projects say so in their own words.
