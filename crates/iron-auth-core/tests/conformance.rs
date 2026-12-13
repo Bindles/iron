@@ -2,8 +2,7 @@
 //!
 //! The fixture is shared with the Go runner. This test exercises the neutral
 //! core dispatcher, so both Rust adapters inherit the contract without
-//! duplicating it. Rust-only API-token behavior is covered by the normal Rust
-//! test suite, not by this shared file.
+//! duplicating it. Each case runs on a fresh store and session.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -25,7 +24,7 @@ async fn shared_conformance_vectors() {
 
     let throttle_attempts = suite["config"]["throttle_attempts"].as_u64().unwrap_or(10) as u32;
     let cases = suite["cases"].as_array().expect("cases array");
-    assert_eq!(cases.len(), 3, "the shared suite has 3 cases");
+    assert!(!cases.is_empty(), "the shared suite has cases");
 
     for case in cases {
         let name = case["name"].as_str().unwrap_or("unnamed case");
@@ -106,6 +105,14 @@ async fn run_step(
             index + 1
         );
     }
+    for needle in expect["body_not_contains"].as_array().into_iter().flatten() {
+        let needle = needle.as_str().unwrap_or_default();
+        assert!(
+            !body_text.contains(needle),
+            "{case} step {}: body contains forbidden {needle:?}\nbody: {body_text}",
+            index + 1
+        );
+    }
     if let Some(headers) = expect["headers"].as_object() {
         for (name, want) in headers {
             let want = want.as_str().unwrap_or_default();
@@ -134,6 +141,21 @@ async fn run_step(
             expect["json_subset"]
         );
     }
+    if let Some(prefixes) = expect["json_prefix"].as_object() {
+        let actual = document
+            .unwrap_or_else(|| panic!("{case} step {}: expected JSON, got {body_text}", index + 1));
+        for (pointer, want) in prefixes {
+            let want = want.as_str().unwrap_or_default();
+            let got = json_pointer(actual, pointer)
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            assert!(
+                got.starts_with(want),
+                "{case} step {}: JSON pointer {pointer} = {got:?}, want prefix {want:?}",
+                index + 1
+            );
+        }
+    }
     if let Some(name) = expect["capture_csrf"].as_str() {
         let token = csrf_from_html(&body_text).unwrap_or_else(|| {
             panic!(
@@ -142,6 +164,46 @@ async fn run_step(
             )
         });
         vars.insert(name.to_string(), token);
+    }
+    if let Some(captures) = step["capture"].as_object() {
+        let actual = document
+            .unwrap_or_else(|| panic!("{case} step {}: expected JSON, got {body_text}", index + 1));
+        for (name, pointer) in captures {
+            let pointer = pointer.as_str().unwrap_or_default();
+            let value = json_pointer(actual, pointer).unwrap_or_else(|| {
+                panic!(
+                    "{case} step {}: capture {name}: JSON pointer {pointer} is missing\nbody: {body_text}",
+                    index + 1
+                )
+            });
+            vars.insert(name.clone(), scalar_text(value));
+        }
+    }
+}
+
+fn json_pointer<'a>(value: &'a Value, pointer: &str) -> Option<&'a Value> {
+    if pointer.is_empty() || pointer == "/" {
+        return Some(value);
+    }
+    pointer
+        .trim_start_matches('/')
+        .split('/')
+        .try_fold(value, |current, part| match current {
+            Value::Object(map) => map.get(part),
+            Value::Array(items) => part
+                .parse::<usize>()
+                .ok()
+                .and_then(|index| items.get(index)),
+            _ => None,
+        })
+}
+
+fn scalar_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        other => panic!("cannot capture non-scalar {other}"),
     }
 }
 
