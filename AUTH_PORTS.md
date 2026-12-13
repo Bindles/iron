@@ -17,7 +17,7 @@ This page is the long answer. The short one:
 |---|---|---|
 | An iron or axum application in Rust | `iron::auth` | The router mounts in axum, but `Auth` still takes iron's `Database` and `SessionStore`. One install call in iron, three migrations. |
 | A Go service on `net/http` | `github.com/Bindles/ironauth/auth` | It is a standalone module with a `Store` seam. No framework, ORM or Rust toolchain. |
-| Both, in separate services | Both | They share the core behaviour. They do **not** share a database schema or a wire protocol. API tokens are Rust-only. |
+| Both, in separate services | Both | They share the core behaviour. They do **not** share a database schema or a wire protocol. API tokens exist in Rust and in the unreleased Go main. |
 
 The canonical Go package is v0.2.2. The `go/` directory in this repository is
 the original v0.1.0 core, kept for the porting record and existing users. Its
@@ -27,7 +27,8 @@ state-changing requests. A password reset rotates the session and invalidates
 the older sessions. `POST /auth/login` is registered explicitly; a trailing
 slash request is not redirected into the login handler. It
 stops before account editing and TOTP; those are in `ironauth` v0.2.2. API
-tokens are Rust-only and are in neither Go package. The in-repo copy now also
+tokens are in neither in-repo Go package; the separate `ironauth` main adds
+them ahead of its next release. The in-repo copy now also
 keys the login throttle by client IP; published v0.2.2 still keys by account
 only, so its per-IP protection is an open gap in the other repository. This page describes the
 canonical package unless a sentence says "in-repo v0.1".
@@ -71,16 +72,18 @@ neither Go package has API tokens:
 Rust also ships hashed API bearer tokens: issue, list, revoke, expiry,
 last-used time, optional scopes, rotation with overlap, a request guard and
 HTML/JSON management routes. The raw value is shown once and only the SHA-256
-digest is stored. Canonical Go v0.2.2 and in-repo v0.1 do not have this surface;
-`/auth/api-tokens` is Rust-only.
+digest is stored. Canonical Go v0.2.2 and in-repo v0.1 do not have this surface.
+The separate Go repository's main adds it ahead of its next release, so
+`/auth/api-tokens` exists in both ports there.
 
 The route names and JSON shapes are below. One machine-readable list is the
 source for both ports: [`conformance/routes.json`](conformance/routes.json) has
 the 17 routes both ports mount. A Rust test and a Go test read the same file and
-fail if a listed route stops answering. Rust-only routes are covered by the Rust
-tests. The
+fail if a listed route stops answering. Routes outside the list are covered by
+each port's own tests. The
 request and response contract is [`conformance/vectors.json`](conformance/vectors.json):
-three cases, all run on Go. The canonical Go README has the
+four cases, run by the canonical Rust and Go ports; the in-repo v0.1 Go copy
+skips the token case. The canonical Go README has the
 full Go route table. Measured numbers for this repository are in the
 performance and test sections below; the canonical Go v0.2.2 README publishes
 no benchmark table. The host manuals have the local setup: [Rust](AUTH.md) and the
@@ -215,7 +218,7 @@ sign in also stops at the challenge.
 | Errors | `Result<T, AuthError>` | `(T, error)` with `*auth.Error` | Each language's normal error shape. |
 | Session flags | Session cookie flags live on `SessionStore`; `AuthConfig::secure_cookies` controls only the remember cookie | `Config.SecureCookies` marks both the session and remember cookies | Rust shares the session store with controllers; Go owns the store it creates. |
 | Login throttle | Account and client IP; the IP budget is four times the account budget | Account and client IP in in-repo v0.1; account only in published v0.2.2 | Both in-repo ports use the socket peer by default; Go opts in with `TrustProxyHeaders`, Rust with `trust_proxy_headers`, only behind a header-overwriting proxy. The published Go package does not have the IP budget yet. |
-| API tokens | Hashed bearer tokens, a request guard, expiry, revocation, last-used time and HTML/JSON management routes | Not shipped (not in v0.1 or v0.2.2) | The Go port stops at the browser credential and one-time tokens. Bearer tokens are a Rust-only feature today. |
+| API tokens | Hashed bearer tokens, a request guard, expiry, revocation, last-used time and HTML/JSON management routes | In the `ironauth` main branch; not in v0.1 or v0.2.2 | Bearer tokens are in Rust and in the unreleased Go main; the published Go package does not have them yet. |
 | Session timeout | `Timeout` may be zero to disable it | `Timeout` always has a value; zero is filled with the default | A deliberate Go guard against an unbounded session. |
 | TOTP recovery storage | One `auth_tokens` row per recovery code; one atomic delete spends it | SHA-256 digests on the user row; atomic only when the optional `TOTPRecoveryConsumer` is implemented (canonical v0.2.2; in-repo v0.1 has no TOTP) | The Rust table makes atomicity the only path; Go keeps its schema small and documents the store requirement. |
 | Mail | `Mailer` trait; `iron-mail` supplies SMTP; `iron-jobs` supplies `deliver_later` | `Mailer` plus built-in `SMTPMailer` and bounded `QueueMailer` | Rust already has a job crate; Go keeps the queue in the package. |

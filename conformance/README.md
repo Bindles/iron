@@ -1,21 +1,23 @@
 # Auth conformance vectors
 
-`vectors.json` is the HTTP contract suite both auth ports run. It is one file,
-not one copy per port: the Rust runner and the Go runner read this path
-directly, so a case cannot drift between them.
+`vectors.json` is the HTTP contract suite the auth ports run. This repository
+holds the canonical copy; the Go repository keeps an identical copy for a
+standalone checkout. Its drift test fails when the two copies differ.
 
 ## Cases
 
 | Case | What it proves |
 |---|---|
+| `register-session-token-lifecycle` | Registration, the JSON session hand-off, the one-time API-token value, the owner's list, revoke and sign-out. |
 | `login-csrf-and-bad-password` | The sign-in page, its cache and type headers, the one generic credential error, and the JSON error envelope. |
 | `csrf-is-required-on-login` | A state-changing POST without a CSRF token is refused before the password is checked. |
 | `ip-spray-is-throttled` | Eight failed sign-ins from one address pass, the ninth is refused. |
 
-Every case runs on both ports. API tokens are Rust-only, so their lifecycle is
-covered by the normal Rust test suite instead of a case that Go must skip. The
-in-repo Go throttle keys by account and client IP; published `ironauth` v0.2.2
-still keys by account only. That remains a release gap in the other repository.
+The canonical Rust core and the canonical Go module run all four cases. The
+in-repo `go/` v0.1 copy is kept as the porting record and predates API tokens,
+so it skips the token case and runs the other three. The in-repo Go throttle
+keys by account and client IP; published `ironauth` v0.2.2 still keys by
+account only. That remains a release gap.
 
 ## The fixture language
 
@@ -23,13 +25,16 @@ A case is a list of request steps with a small assertion language:
 
 - `method`, `path`, `accept` (`html` or `json`), optional `form` or `json`;
 - `csrf` and `client_ip`;
-- `expect.status`, `expect.html_contains`, `expect.headers`,
-  `expect.json_subset`, `expect.capture_csrf`.
+- `expect.status`, `expect.html_contains`, `expect.body_not_contains`,
+  `expect.headers`, `expect.json_subset`, `expect.json_prefix`,
+  `expect.capture_csrf`;
+- `capture` maps a variable to a JSON pointer, for later `{{variable}}`
+  substitution.
 
-It deliberately does not assert timestamp formats, raw token values or redirect
-locations. A runner mounts the service at the contract's root path (`/login`,
-not `/auth/login`); the Go runner rewrites the path to the handler's configured
-prefix.
+It asserts the raw token prefix, not the secret value, and it does not assert
+timestamp formats or redirect locations. A runner mounts the service at the
+contract's root path (`/login`, not `/auth/login`); the Go runners rewrite the
+path to the handler's configured prefix.
 
 ## Run it
 
@@ -59,8 +64,8 @@ cargo test -p iron-auth-core --test routes -v
 cd go && go test ./auth -run TestAuthRoutes -v
 ```
 
-Today: both ports check the same 17 shared routes. Rust-only routes such as
-account, TOTP and API tokens are covered by the Rust tests, not this file.
+Today: both ports check the same 17 shared routes. Routes outside the table,
+such as account, TOTP and API tokens, are covered by each port's own tests.
 
 **Known limit.** This proves that a route exists and gives a defined answer. It
 does not prove that every field, header or error shape matches; that is what
