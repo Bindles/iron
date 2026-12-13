@@ -1,4 +1,4 @@
-name: publish-auth-perf
+name: publish-go-parity
 on:
   push:
     branches: [ci/publish]
@@ -14,12 +14,13 @@ jobs:
       - name: Apply and push
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/ip.txz "https://tmpfiles.org/dl/1797144976.71aef4cbb58191b5/wrAKSSwT2SGO/ip2.txz"
-          echo "79a816e5ec519b5f915e41f0dd3e5b650afbb9cc80e922366d303064e6c80335  /tmp/ip.txz" | sha256sum -c -
-          mkdir -p /tmp/ip
-          tar -xJf /tmp/ip.txz -C /tmp/ip
+          curl -fsSL -o /tmp/gp.txz "https://tmpfiles.org/dl/1797150568.b1597414415e9ae0/w9AtS5lmQJo8/iron-go.txz"
+          echo "ec0ba9a3c247b27ca2cd4f82decb5f2379a09a8e80cc508cd7e338743c728f66  /tmp/gp.txz" | sha256sum -c -
+          mkdir -p /tmp/gp
+          tar -xJf /tmp/gp.txz -C /tmp/gp
           git config user.name "Nicholas Turner"
           git config user.email "bindlez@gmail.com"
-          git checkout -q -B publish 00abe04
-          git am /tmp/ip/*.patch
+          git fetch origin main
+          git checkout -q -B publish FETCH_HEAD
+          git am /tmp/gp/*.patch
           git push origin HEAD:main
