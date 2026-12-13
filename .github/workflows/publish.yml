@@ -1,4 +1,4 @@
-name: publish-go-parity
+name: publish-auth-request-path
 on:
   push:
     branches: [ci/publish]
@@ -14,13 +14,13 @@ jobs:
       - name: Apply and push
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/gp.txz "https://tmpfiles.org/dl/1797150568.b1597414415e9ae0/w9AtS5lmQJo8/iron-go.txz"
-          echo "ec0ba9a3c247b27ca2cd4f82decb5f2379a09a8e80cc508cd7e338743c728f66  /tmp/gp.txz" | sha256sum -c -
-          mkdir -p /tmp/gp
-          tar -xJf /tmp/gp.txz -C /tmp/gp
+          curl -fsSL -o /tmp/ap.txz "https://tmpfiles.org/dl/1797151830.648918452e063c88/wlAWS9gcjxbK/iron-auth.txz"
+          echo "9eb1d3d39f20ed54116b59d1f50527e57b67c9ba88a2f854d4812379cca75b72  /tmp/ap.txz" | sha256sum -c -
+          mkdir -p /tmp/ap
+          tar -xJf /tmp/ap.txz -C /tmp/ap
           git config user.name "Nicholas Turner"
           git config user.email "bindlez@gmail.com"
           git fetch origin main
           git checkout -q -B publish FETCH_HEAD
-          git am /tmp/gp/*.patch
+          git am /tmp/ap/*.patch
           git push origin HEAD:main
