@@ -126,6 +126,19 @@ pub const AUTH_API_TOKENS_COLUMNS: &[Column] = &[
     column("scopes", ColumnKind::Text, true, false),
 ];
 
+/// The `audit_events` columns, in schema order.
+pub const AUDIT_EVENTS_COLUMNS: &[Column] = &[
+    column("id", ColumnKind::BigInt, false, true),
+    column("user_id", ColumnKind::BigInt, true, false),
+    column("action", ColumnKind::Text, false, false),
+    column("result", ColumnKind::Text, false, false),
+    column("ip", ColumnKind::Text, true, false),
+    column("user_agent", ColumnKind::Text, true, false),
+    column("metadata", ColumnKind::Text, true, false),
+    column("created_at", ColumnKind::Timestamp, false, false),
+    column("updated_at", ColumnKind::Timestamp, false, false),
+];
+
 /// The `auth_totp` columns, in schema order.
 pub const AUTH_TOTP_COLUMNS: &[Column] = &[
     column("id", ColumnKind::BigInt, false, true),
@@ -181,6 +194,24 @@ const AUTH_TOTP_INDEXES: &[Index] = &[Index {
     unique: true,
 }];
 
+const AUDIT_EVENTS_INDEXES: &[Index] = &[
+    Index {
+        name: "index_audit_events_on_user_id_and_created_at",
+        columns: &["user_id", "created_at"],
+        unique: false,
+    },
+    Index {
+        name: "index_audit_events_on_action_and_created_at",
+        columns: &["action", "created_at"],
+        unique: false,
+    },
+    Index {
+        name: "index_audit_events_on_created_at",
+        columns: &["created_at"],
+        unique: false,
+    },
+];
+
 /// The full auth schema.
 pub const SCHEMA: &[Table] = &[
     Table {
@@ -203,6 +234,11 @@ pub const SCHEMA: &[Table] = &[
         columns: AUTH_TOTP_COLUMNS,
         indexes: AUTH_TOTP_INDEXES,
     },
+    Table {
+        name: "audit_events",
+        columns: AUDIT_EVENTS_COLUMNS,
+        indexes: AUDIT_EVENTS_INDEXES,
+    },
 ];
 
 /// Find a table by name.
@@ -215,11 +251,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn schema_has_the_four_auth_tables() {
+    fn schema_has_the_five_auth_tables() {
         let names: Vec<&str> = SCHEMA.iter().map(|table| table.name).collect();
         assert_eq!(
             names,
-            ["users", "auth_tokens", "auth_api_tokens", "auth_totp"]
+            [
+                "users",
+                "auth_tokens",
+                "auth_api_tokens",
+                "auth_totp",
+                "audit_events"
+            ]
         );
     }
 
@@ -254,5 +296,20 @@ mod tests {
         let totp = table("auth_totp").unwrap();
         assert!(totp.column("last_used_step").is_none());
         assert!(totp.index("index_auth_totp_on_user_id").unwrap().unique);
+    }
+
+    #[test]
+    fn audit_events_keep_a_nullable_actor_and_time_indexes() {
+        let audit = table("audit_events").unwrap();
+        assert_eq!(audit.columns.len(), 9);
+        assert!(audit.column("user_id").unwrap().nullable);
+        assert!(!audit.column("action").unwrap().nullable);
+        assert_eq!(
+            audit
+                .index("index_audit_events_on_user_id_and_created_at")
+                .unwrap()
+                .columns,
+            &["user_id", "created_at"]
+        );
     }
 }

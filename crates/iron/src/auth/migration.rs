@@ -8,9 +8,10 @@ use crate::orm::{Migration, Schema};
 /// Every flow hashes its token, gives it a purpose and an expiry, and deletes
 /// the row when it is consumed.
 ///
-/// This migration alone does not create `auth_totp` or `auth_api_tokens`. Use
-/// [`migrations`] (or [`Application::install_auth`](crate::Application::install_auth),
-/// which adds all three) for a full install.
+/// This migration alone does not create `auth_totp`, `auth_api_tokens` or
+/// `audit_events`. Use [`migrations`] (or
+/// [`Application::install_auth`](crate::Application::install_auth), which adds
+/// all four) for a full install.
 pub fn migration() -> Migration {
     Migration::new("20261208000001", "create_auth", create_auth)
 }
@@ -19,7 +20,7 @@ pub fn migration() -> Migration {
 /// secret table, then the API-token table. The API-token migration adds the
 /// `scopes` column to an existing table as well as a new one. Recovery codes use
 /// the token table.
-pub fn migrations() -> [Migration; 3] {
+pub fn migrations() -> [Migration; 4] {
     [
         migration(),
         Migration::new("20261210000001", "create_auth_totp", create_auth_totp),
@@ -30,6 +31,11 @@ pub fn migrations() -> [Migration; 3] {
             "20261212000001",
             "create_auth_api_tokens",
             create_auth_api_tokens,
+        ),
+        Migration::new(
+            "20261213000001",
+            "create_auth_audit_events",
+            create_auth_audit_events,
         ),
     ]
 }
@@ -75,6 +81,22 @@ fn create_auth_totp(schema: &mut Schema) {
         table.timestamps();
     });
     schema.add_unique_index("auth_totp", &["user_id"]);
+}
+
+fn create_auth_audit_events(schema: &mut Schema) {
+    schema.create_table("audit_events", |table| {
+        // A deleted account leaves its history behind; the actor becomes NULL.
+        table.references("user");
+        table.required_string("action");
+        table.required_string("result");
+        table.string("ip", 64);
+        table.string("user_agent", 512);
+        table.text("metadata");
+        table.timestamps();
+    });
+    schema.add_index("audit_events", &["user_id", "created_at"]);
+    schema.add_index("audit_events", &["action", "created_at"]);
+    schema.add_index("audit_events", &["created_at"]);
 }
 
 fn create_auth_api_tokens(schema: &mut Schema) {

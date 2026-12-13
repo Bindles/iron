@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::audit::{AuditResult, AuditSink, AuthAuditEvent, NoopAuditSink};
 use crate::config::{AuthConfig, CookieConfig};
 use crate::decision::AuthenticationMethod;
 use crate::error::AuthError;
@@ -83,6 +84,7 @@ pub(crate) struct Inner {
     pub(crate) password_permits: Semaphore,
     pub(crate) mailer: Arc<dyn Mailer>,
     pub(crate) google: Option<Arc<dyn GoogleApi>>,
+    pub(crate) audit: Arc<dyn AuditSink>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -111,6 +113,16 @@ impl Auth {
         Auth::new_with_mailer(store, config, cookies, Arc::new(NoopMailer))
     }
 
+    /// Build the service with an audit sink and a mailer that discards mail.
+    pub fn new_with_audit(
+        store: Arc<dyn AuthStore>,
+        config: AuthConfig,
+        cookies: CookieConfig,
+        audit: Arc<dyn AuditSink>,
+    ) -> AuthResult<Auth> {
+        Auth::new_with_services(store, config, cookies, Arc::new(NoopMailer), None, audit)
+    }
+
     /// Build the service with an explicit mailer.
     pub fn new_with_mailer(
         store: Arc<dyn AuthStore>,
@@ -118,7 +130,25 @@ impl Auth {
         cookies: CookieConfig,
         mailer: Arc<dyn Mailer>,
     ) -> AuthResult<Auth> {
-        Auth::new_with_services(store, config, cookies, mailer, None)
+        Auth::new_with_services(
+            store,
+            config,
+            cookies,
+            mailer,
+            None,
+            Arc::new(NoopAuditSink),
+        )
+    }
+
+    /// Build the service with an explicit mailer and audit sink.
+    pub fn new_with_mailer_and_audit(
+        store: Arc<dyn AuthStore>,
+        config: AuthConfig,
+        cookies: CookieConfig,
+        mailer: Arc<dyn Mailer>,
+        audit: Arc<dyn AuditSink>,
+    ) -> AuthResult<Auth> {
+        Auth::new_with_services(store, config, cookies, mailer, None, audit)
     }
 
     /// Build the service with an explicit mailer and one-click provider.
@@ -129,7 +159,27 @@ impl Auth {
         mailer: Arc<dyn Mailer>,
         google: Option<Arc<dyn GoogleApi>>,
     ) -> AuthResult<Auth> {
-        Auth::new_with_services(store, config, cookies, mailer, google)
+        Auth::new_with_services(
+            store,
+            config,
+            cookies,
+            mailer,
+            google,
+            Arc::new(NoopAuditSink),
+        )
+    }
+
+    /// Build the service with an explicit mailer, one-click provider and audit
+    /// sink.
+    pub fn new_with_google_and_audit(
+        store: Arc<dyn AuthStore>,
+        config: AuthConfig,
+        cookies: CookieConfig,
+        mailer: Arc<dyn Mailer>,
+        google: Option<Arc<dyn GoogleApi>>,
+        audit: Arc<dyn AuditSink>,
+    ) -> AuthResult<Auth> {
+        Auth::new_with_services(store, config, cookies, mailer, google, audit)
     }
 
     fn new_with_services(
@@ -138,6 +188,7 @@ impl Auth {
         cookies: CookieConfig,
         mailer: Arc<dyn Mailer>,
         google: Option<Arc<dyn GoogleApi>>,
+        audit: Arc<dyn AuditSink>,
     ) -> AuthResult<Auth> {
         let config = config.normalized()?;
         if config.google.is_some() && google.is_none() {
@@ -156,6 +207,7 @@ impl Auth {
                 password_permits: Semaphore::new(MAX_CONCURRENT_PASSWORD_TASKS),
                 mailer,
                 google,
+                audit,
             }),
         })
     }
@@ -173,6 +225,22 @@ impl Auth {
     /// The cookie name a remembered browser sends.
     pub fn remember_cookie_name(&self) -> &str {
         &self.inner.remember_cookie_name
+    }
+
+    /// Record a security event. Delivery is best effort: an audit failure must
+    /// not change an auth decision.
+    pub(crate) async fn audit(&self, event: AuthAuditEvent) {
+        let _ = self.inner.audit.record(event).await;
+    }
+
+    async fn audit_sign_in_failure(&self, user_id: Option<i64>, reason: &str, ip: Option<&str>) {
+        self.audit(
+            AuthAuditEvent::new("auth.sign_in", AuditResult::Failure)
+                .with_user_id(user_id)
+                .with_ip(ip)
+                .with_metadata("reason", reason),
+        )
+        .await;
     }
 
     /// Register an account.
@@ -229,6 +297,12 @@ impl Auth {
             .insert_user(user)
             .await
             .map_err(AuthError::from_store)?;
+        self.audit(
+            AuthAuditEvent::new("auth.register", AuditResult::Success)
+                .with_user_id(user.id)
+                .with_metadata("email", user.email.clone()),
+        )
+        .await;
         if self.inner.config.confirmable {
             self.issue_confirmation(&user).await?;
         }
@@ -248,6 +322,7 @@ impl Auth {
         let email = AuthUser::normalize_email(email);
         let email_key = format!("login:{email}");
         if !self.throttle(&email_key) {
+            self.audit_sign_in_failure(None, "throttled", ip).await;
             return Err(AuthError::throttled());
         }
         // Laravel throttles a login by both the account and the client IP. The
@@ -258,6 +333,7 @@ impl Auth {
         if let Some(key) = &ip_key {
             let limit = self.inner.config.throttle_attempts.saturating_mul(4);
             if !self.throttle_with_limit(key, limit) {
+                self.audit_sign_in_failure(None, "throttled", ip).await;
                 return Err(AuthError::throttled());
             }
         }
@@ -267,11 +343,14 @@ impl Auth {
             .map_err(AuthError::from_store)?
         else {
             self.verify_dummy_password(password).await?;
+            self.audit_sign_in_failure(None, "invalid_credentials", ip)
+                .await;
             return Err(AuthError::invalid_credentials());
         };
 
         if user.locked() {
             if !lock_expired(&user, self.inner.config.unlock_in) {
+                self.audit_sign_in_failure(user.id, "locked", ip).await;
                 return Err(AuthError::locked());
             }
             user.locked_at.clear();
@@ -282,11 +361,14 @@ impl Auth {
             .verify_password(password, &user.encrypted_password)
             .await?
         {
-            self.record_failure(&user).await?;
+            self.record_failure(&user, ip).await?;
+            self.audit_sign_in_failure(user.id, "invalid_credentials", ip)
+                .await;
             return Err(AuthError::invalid_credentials());
         }
 
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
+            self.audit_sign_in_failure(user.id, "unconfirmed", ip).await;
             return Err(AuthError::unconfirmed());
         }
 
@@ -420,6 +502,10 @@ impl Auth {
         }
         self.clear_totp_challenge(session).await?;
         session.destroy().await.map_err(AuthError::from_session)?;
+        if let Some(user_id) = user_id {
+            self.audit(AuthAuditEvent::new("auth.logout", AuditResult::Success).with_user(user_id))
+                .await;
+        }
         Ok(())
     }
 
@@ -1367,6 +1453,18 @@ impl Auth {
         user.current_sign_in_ip = ip.unwrap_or("").to_string();
 
         self.start_session(&user, session, methods).await?;
+        let method = methods
+            .iter()
+            .map(|method| method.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
+        self.audit(
+            AuthAuditEvent::new("auth.sign_in", AuditResult::Success)
+                .with_user(id)
+                .with_ip(ip)
+                .with_metadata("method", method),
+        )
+        .await;
         Ok(SignIn {
             user: self.public_user(&user).await?,
             remember_token: raw_remember,
@@ -1408,7 +1506,7 @@ impl Auth {
         Ok(())
     }
 
-    async fn record_failure(&self, user: &AuthUser) -> AuthResult<()> {
+    async fn record_failure(&self, user: &AuthUser, ip: Option<&str>) -> AuthResult<()> {
         let attempts = user.failed_attempts + 1;
         let patch = UserPatch {
             failed_attempts: Some(attempts),
@@ -1426,6 +1524,14 @@ impl Auth {
                 .lock_account(user.id.unwrap_or_default(), lock)
                 .await
                 .map_err(AuthError::from_store)?;
+            self.audit(
+                AuthAuditEvent::new("auth.lockout", AuditResult::Success)
+                    .with_user_id(user.id)
+                    .with_ip(ip)
+                    .with_metadata("reason", "maximum_attempts")
+                    .with_metadata("attempts", attempts.to_string()),
+            )
+            .await;
             let _ = self.request_unlock(&user.email).await;
         } else {
             self.inner

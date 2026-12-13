@@ -90,6 +90,7 @@
 //! [`PublicUser`](crate::auth::PublicUser) are public, so an application can
 //! build on them without changing this module.
 
+mod audit;
 mod config;
 mod error;
 mod guard;
@@ -108,7 +109,12 @@ mod token;
 mod totp;
 mod user;
 
-pub use iron_auth_core::{ApiToken, IssuedApiToken};
+pub use iron_auth_core::{
+    ApiToken, AuditError, AuditResult, AuditSink, AuthAuditEvent, IssuedApiToken, MemoryAuditSink,
+    NoopAuditSink,
+};
+
+pub use audit::IronAuditSink;
 
 pub use config::{AuthConfig, TotpConfig};
 pub use error::AuthError;

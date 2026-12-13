@@ -27,6 +27,7 @@
 
 mod account;
 mod api_token;
+mod audit;
 mod config;
 mod decision;
 mod error;
@@ -47,6 +48,9 @@ mod totp;
 mod totp_service;
 
 pub use api_token::{bearer_token, RequestGuard};
+pub use audit::{
+    AuditError, AuditResult, AuditSink, AuthAuditEvent, MemoryAuditSink, NoopAuditSink,
+};
 pub use config::{AuthConfig, CookieConfig, TotpConfig};
 pub use decision::{
     AssuranceLevel, AuthContext, AuthenticationMethod, Authenticator, Authorizer, Challenge,

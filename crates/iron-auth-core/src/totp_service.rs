@@ -1,5 +1,6 @@
 //! TOTP enrollment, sign-in challenges and recovery codes.
 
+use crate::audit::{AuditResult, AuthAuditEvent};
 use crate::error::AuthError;
 use crate::model::{AuthToken, TokenPurpose, Totp};
 use crate::service::{lock_expired, Auth, AuthResult, SignIn};
@@ -117,6 +118,10 @@ impl Auth {
             .await
             .map_err(AuthError::from_store)?;
         self.delete_tokens(user_id, TokenPurpose::Remember).await?;
+        self.audit(
+            AuthAuditEvent::new("auth.totp_enable", AuditResult::Success).with_user(user_id),
+        )
+        .await;
         Ok(codes)
     }
 
@@ -163,6 +168,10 @@ impl Auth {
             .map_err(AuthError::from_store)?;
         self.delete_tokens(user_id, TokenPurpose::TotpRecovery)
             .await?;
+        self.audit(
+            AuthAuditEvent::new("auth.totp_disable", AuditResult::Success).with_user(user_id),
+        )
+        .await;
         Ok(())
     }
 
@@ -301,6 +310,12 @@ impl Auth {
                 .revoke_sessions(id)
                 .await
                 .map_err(AuthError::from_store)?;
+            self.audit(
+                AuthAuditEvent::new("auth.session_revoke", AuditResult::Success)
+                    .with_user(id)
+                    .with_metadata("reason", "recovery_code"),
+            )
+            .await;
             self.notify_security(
                 &user,
                 "A recovery code was used",

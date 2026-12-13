@@ -65,7 +65,7 @@ async fn the_public_surface_builds_and_signs_in() {
     let store = IronStore::new(db.clone());
     let _: &Database = store.database();
 
-    let [first, second, third]: [iron::orm::Migration; 3] = Auth::migrations(&auth);
+    let [first, second, third, fourth]: [iron::orm::Migration; 4] = Auth::migrations(&auth);
     assert!(!auth.migration().name.is_empty());
 
     let no_mail = Auth::new(
@@ -79,6 +79,7 @@ async fn the_public_surface_builds_and_signs_in() {
     assert!(!first.name.is_empty());
     assert!(!second.name.is_empty());
     assert!(!third.name.is_empty());
+    assert!(!fourth.name.is_empty());
     assert!(!migration().name.is_empty());
     assert_eq!(auth.remember_cookie_name(), "_fixture_session_remember");
     assert_eq!(auth.config().path_prefix, "/auth");

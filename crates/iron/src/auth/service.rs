@@ -3,11 +3,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use iron_auth_core::{
-    ApiToken as CoreApiToken, Auth as CoreAuth, AuthConfig as CoreAuthConfig,
-    CookieConfig as CoreCookies, Email as CoreEmail, IssuedApiToken as CoreIssuedApiToken,
-    Mailer as CoreMailer, MailerError as CoreMailerError, PublicUser as CorePublicUser,
-    Session as CoreSession, SessionError as CoreSessionError, SignIn as CoreSignIn,
-    TotpConfig as CoreTotpConfig,
+    ApiToken as CoreApiToken, AuditSink as CoreAuditSink, Auth as CoreAuth,
+    AuthConfig as CoreAuthConfig, CookieConfig as CoreCookies, Email as CoreEmail,
+    IssuedApiToken as CoreIssuedApiToken, Mailer as CoreMailer, MailerError as CoreMailerError,
+    PublicUser as CorePublicUser, Session as CoreSession, SessionError as CoreSessionError,
+    SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
 };
 #[cfg(feature = "oauth")]
 use iron_auth_core::{
@@ -20,6 +20,7 @@ use iron_auth_core::{
     TokenPurpose as CoreTokenPurpose,
 };
 
+use crate::auth::audit::IronAuditSink;
 use crate::auth::config::{AuthConfig, TotpConfig};
 use crate::auth::error::AuthError;
 use crate::auth::mailer::{Email, Mailer, NoopMailer};
@@ -104,12 +105,27 @@ impl Auth {
         Auth::new_with_mailer(db, sessions, config, Arc::new(NoopMailer))
     }
 
-    /// Build the service with an explicit mailer.
+    /// Build the service with an explicit mailer and the durable audit sink.
     pub fn new_with_mailer(
         db: Database,
         sessions: Arc<SessionStore>,
         config: AuthConfig,
         mailer: Arc<dyn Mailer>,
+    ) -> Result<Auth> {
+        let audit = Arc::new(IronAuditSink::new(db.clone()));
+        Auth::new_with_mailer_and_audit(db, sessions, config, mailer, audit)
+    }
+
+    /// Build the service with an explicit mailer and audit sink.
+    ///
+    /// The sink is injectable so tests can record auth events without a
+    /// database row, and a host can replace the durable sink.
+    pub fn new_with_mailer_and_audit(
+        db: Database,
+        sessions: Arc<SessionStore>,
+        config: AuthConfig,
+        mailer: Arc<dyn Mailer>,
+        audit: Arc<dyn CoreAuditSink>,
     ) -> Result<Auth> {
         let config = config.normalized()?;
         let store = Arc::new(IronStore::new(db.clone()));
@@ -124,12 +140,13 @@ impl Auth {
         });
         #[cfg(not(feature = "oauth"))]
         let google = None;
-        let core = CoreAuth::new_with_google(
+        let core = CoreAuth::new_with_google_and_audit(
             store.clone(),
             core_config(&config),
             cookies,
             Arc::new(IronMailer(mailer)),
             google,
+            audit,
         )
         .map_err(|error| crate::Error::internal(error.message().to_string()))?;
         Ok(Auth {
@@ -154,18 +171,33 @@ impl Auth {
         mailer: Arc<dyn Mailer>,
         google: Option<Arc<dyn super::oauth::GoogleApi>>,
     ) -> Result<Auth> {
+        let audit = Arc::new(IronAuditSink::new(db.clone()));
+        Auth::new_with_google_and_audit(db, sessions, config, mailer, google, audit)
+    }
+
+    /// Build the service with an explicit one-click provider and audit sink.
+    #[cfg(feature = "oauth")]
+    pub fn new_with_google_and_audit(
+        db: Database,
+        sessions: Arc<SessionStore>,
+        config: AuthConfig,
+        mailer: Arc<dyn Mailer>,
+        google: Option<Arc<dyn super::oauth::GoogleApi>>,
+        audit: Arc<dyn CoreAuditSink>,
+    ) -> Result<Auth> {
         let config = config.normalized()?;
         let store = Arc::new(IronStore::new(db.clone()));
         let cookies = CoreCookies {
             session_name: sessions.cookie_name().to_string(),
         };
         let google = google.map(|google| Arc::new(IronGoogle(google)) as Arc<dyn CoreGoogleApi>);
-        let core = CoreAuth::new_with_google(
+        let core = CoreAuth::new_with_google_and_audit(
             store.clone(),
             core_config(&config),
             cookies,
             Arc::new(IronMailer(mailer)),
             google,
+            audit,
         )
         .map_err(|error| crate::Error::internal(error.message().to_string()))?;
         Ok(Auth {
@@ -203,10 +235,10 @@ impl Auth {
         super::migration()
     }
 
-    /// Every migration auth needs: users, tokens, TOTP state and API tokens.
-    /// The API-token table carries scopes and adds the column to an existing
-    /// table.
-    pub fn migrations(&self) -> [crate::orm::Migration; 3] {
+    /// Every migration auth needs: users, tokens, TOTP state, API tokens and
+    /// audit events. The API-token table carries scopes and adds the column to
+    /// an existing table.
+    pub fn migrations(&self) -> [crate::orm::Migration; 4] {
         super::migrations()
     }
 

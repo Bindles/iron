@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use crate::audit::{AuditResult, AuthAuditEvent};
 use crate::error::AuthError;
 use crate::mailer::Email;
 use crate::model::{AuthToken, TokenPurpose, UserPatch};
@@ -113,6 +114,12 @@ impl Auth {
         user.failed_attempts = 0;
         user.locked_at.clear();
         session.destroy().await.map_err(AuthError::from_session)?;
+        self.audit(
+            AuthAuditEvent::new("auth.password_reset", AuditResult::Success)
+                .with_user_id(user.id)
+                .with_metadata("method", "reset_token"),
+        )
+        .await;
         self.notify_security(
             &user,
             "Your password was reset",
@@ -159,6 +166,8 @@ impl Auth {
             )
             .await
             .map_err(AuthError::from_store)?;
+        self.audit(AuthAuditEvent::new("auth.confirm", AuditResult::Success).with_user_id(user.id))
+            .await;
         self.public_user(&user).await
     }
 
@@ -227,6 +236,8 @@ impl Auth {
             )
             .await
             .map_err(AuthError::from_store)?;
+        self.audit(AuthAuditEvent::new("auth.unlock", AuditResult::Success).with_user_id(user.id))
+            .await;
         self.public_user(&user).await
     }
 
