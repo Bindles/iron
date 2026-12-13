@@ -21,9 +21,11 @@ end-to-end test through a real `Application` request.
 
 ## One owner for the stores
 
-The stores live in `HostServices`. `AppServices` carries one `HostServices`,
-`Application` clones it, and `AppState` hands the same handles to each request.
-Nothing is global. A host can build one `AppServices`, hand it to
+The shared host stores live in `HostServices`. Audit is a separate
+`AppServices.audit` field, and health is the `Application` health registry.
+`HostServices` carries flags, tenants, slug, state, guard, webhooks, media and
+search. `AppServices` carries one `HostServices`, `Application` clones it, and
+`AppState` hands the same handles to each request. Nothing is global. A host can build one `AppServices`, hand it to
 `Application::from_services`, and keep the same flags, tenants, deliveries,
 uploads, documents, slug redirects, state records and guard decisions after a
 hot reload.
@@ -142,9 +144,13 @@ column type; store the minor units as an `i64`.
 
 ```rust
 let mut record = self.ctx.states().load("order:1").unwrap_or_else(|| StateRecord::new("draft"));
-let mut machine = iron::state::Machine::new(record.state.clone());
-machine.add_transition("draft", "publish", "live")?;
-machine.trigger("publish")?;
+let mut machine = iron::state::Machine::<String, String>::new(record.state.clone());
+machine
+    .add_transition("draft".into(), "publish".into(), "live".into())
+    .map_err(|error| Error::conflict(error.to_string()))?;
+machine
+    .trigger("publish".into())
+    .map_err(|error| Error::conflict(error.to_string()))?;
 record.apply(&machine);
 self.ctx.states().save("order:1", record);
 ```
@@ -188,7 +194,7 @@ it. Automatic per-route guard middleware is still open.
 ## Evidence
 
 The host batch adds one end-to-end test for each surface. The iron library
-passes 662 tests, the host documentation passes 22 doc tests, and clippy with
+passes 664 tests, the host documentation passes 22 doc tests, and clippy with
 `-D warnings` and `cargo fmt --check` pass. The full iron doc suite has more than
 1,000 docs and was not run in one command because it exceeds the tool timeout.
 

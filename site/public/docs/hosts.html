@@ -277,9 +277,11 @@ end-to-end test through a real <code>Application</code> request.</p>
 </tr>
 </tbody></table></div>
 <h2 id="one-owner-for-the-stores">One owner for the stores</h2>
-<p>The stores live in <code>HostServices</code>. <code>AppServices</code> carries one <code>HostServices</code>,
-<code>Application</code> clones it, and <code>AppState</code> hands the same handles to each request.
-Nothing is global. A host can build one <code>AppServices</code>, hand it to
+<p>The shared host stores live in <code>HostServices</code>. Audit is a separate
+<code>AppServices.audit</code> field, and health is the <code>Application</code> health registry.
+<code>HostServices</code> carries flags, tenants, slug, state, guard, webhooks, media and
+search. <code>AppServices</code> carries one <code>HostServices</code>, <code>Application</code> clones it, and
+<code>AppState</code> hands the same handles to each request. Nothing is global. A host can build one <code>AppServices</code>, hand it to
 <code>Application::from_services</code>, and keep the same flags, tenants, deliveries,
 uploads, documents, slug redirects, state records and guard decisions after a
 hot reload.</p>
@@ -363,9 +365,13 @@ to and from the integer minor-unit column. The host does not add a new ORM
 column type; store the minor units as an <code>i64</code>.</p>
 <h2 id="state">State</h2>
 <pre><code class="language-rust">let mut record = self.ctx.states().load(&quot;order:1&quot;).unwrap_or_else(|| StateRecord::new(&quot;draft&quot;));
-let mut machine = iron::state::Machine::new(record.state.clone());
-machine.add_transition(&quot;draft&quot;, &quot;publish&quot;, &quot;live&quot;)?;
-machine.trigger(&quot;publish&quot;)?;
+let mut machine = iron::state::Machine::&lt;String, String&gt;::new(record.state.clone());
+machine
+    .add_transition(&quot;draft&quot;.into(), &quot;publish&quot;.into(), &quot;live&quot;.into())
+    .map_err(|error| Error::conflict(error.to_string()))?;
+machine
+    .trigger(&quot;publish&quot;.into())
+    .map_err(|error| Error::conflict(error.to_string()))?;
 record.apply(&amp;machine);
 self.ctx.states().save(&quot;order:1&quot;, record);
 </code></pre>
@@ -397,7 +403,7 @@ positive <code>Retry-After</code>, a replayed status and header, and a missing k
 it. Automatic per-route guard middleware is still open.</p>
 <h2 id="evidence">Evidence</h2>
 <p>The host batch adds one end-to-end test for each surface. The iron library
-passes 662 tests, the host documentation passes 22 doc tests, and clippy with
+passes 664 tests, the host documentation passes 22 doc tests, and clippy with
 <code>-D warnings</code> and <code>cargo fmt --check</code> pass. The full iron doc suite has more than
 1,000 docs and was not run in one command because it exceeds the tool timeout.</p>
 <p>The test names are listed in <code>LISTX.md</code>. The full list is not finished: the

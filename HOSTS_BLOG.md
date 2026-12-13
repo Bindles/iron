@@ -17,8 +17,10 @@ cannot change at runtime. A slug history that lives in a controller cannot
 survive a reload. A state record that is not shared cannot continue across two
 requests.
 
-So the stores live in one `HostServices` value. `AppServices` owns it,
-`Application` clones it, and `AppState` hands the same handles to each request.
+So the shared request-path stores live in one `HostServices` value. Audit has
+its own store and health its own registry, but the stores that must survive a
+reload share this group. `AppServices` owns it, `Application` clones it, and
+`AppState` hands the same handles to each request.
 There is no global and no hidden second store. `Application::from_services`
 proves the handoff: a second generation sees the same flags, tenants,
 deliveries, uploads, documents, redirects and state records.

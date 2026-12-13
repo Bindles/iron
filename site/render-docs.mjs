@@ -235,7 +235,7 @@ const docs = [
     kicker: "Documentation · Blog · Twelve surfaces",
     title: "One request, twelve adapters — iron",
     description:
-      "Why the twelve Iron host surfaces share one store group, the three bugs the end-to-end tests found, and the limits that stay in ListX.",
+      "Why the twelve Iron host surfaces share the request-path stores, how audit and health stay separate, the three bugs the end-to-end tests found, and the limits that stay in ListX.",
   },
   {
     key: "falsifiers",

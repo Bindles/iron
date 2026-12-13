@@ -237,7 +237,7 @@ impl PostsController {
 <ul>
 <li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
 drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 2,768 passing tests and doc examples (45 ignored), measured on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
+<li><strong>Tests:</strong> at least 2,768 passing tests and doc examples (45 ignored), from the last full gate on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -302,9 +302,9 @@ deliberately small expression language.</li>
 migrations, and runs the database commands.</li>
 <li><strong>A prover</strong> (<code>rust-anything</code>) that reports evidence — parse, type-check,
 lint, test — about a Rust workspace, stage by stage.</li>
-<li><strong>A byte cache</strong> for fragments, query results and counters, with memory,
-file and null stores, TTL, <code>fetch</code>, JSON helpers and counters. It is
-framework-neutral: the crate does not depend on iron, axum or tokio.</li>
+<li><strong>A byte cache</strong> for fragments, query results and counters, with memory and
+file stores, TTL, async <code>fetch</code>, JSON helpers and atomic counters. It is
+framework-neutral: the crate does not depend on iron or axum.</li>
 </ul>
 <p>The point is not &quot;Rails, but Rust&quot;. The point is that the <em>shape</em> of a Rails
 application — resources, controllers, models, migrations, templates — is a good
@@ -456,7 +456,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,768 tests and doc examples; 45 ignored
+cargo test  --workspace                       # full gate; last run 2,768 tests, 45 ignored
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -804,7 +804,6 @@ drive form submissions, flash and redirects.</p>
   iron-mail/       mailers, SMTP delivery and captured test delivery
   iron-jobs/       jobs, queues, retries and the inline test adapter
   iron-cable/      channels over WebSockets and broadcasting
-  iron-cache/      memory, file and null byte caches with TTL and counters
   iron-storage/    uploads, disk/memory services and variants
   iron-pagination/ Kaminari-shaped pages, metadata and accessible navigation
   iron-policy/     Pundit-shaped policies, scopes and 403 denials
@@ -834,9 +833,9 @@ ActionCable is WebSockets; <code>iron-mail</code> adds rustls, tokio-rustls and
 webpki-roots because STARTTLS and implicit TLS need a TLS stack.
 <code>iron-pagination</code> and <code>iron-policy</code> add no packages of their own: each is a
 thin, typed convention over iron&#39;s query builder and error type. <code>iron-cache</code>
-adds no packages beyond serde and serde_json, which are already in the graph,
-and no runtime. There is no date library, no template parser dependency and no
-ORM crate.</p>
+adds async-trait and tokio&#39;s <code>fs</code>/<code>sync</code> features, which the graph already has;
+<code>iron-throttle</code> adds no new package beyond the cache. There is no date library,
+no template parser dependency and no ORM crate.</p>
 <h3 id="startup">Startup</h3>
 <pre><code class="language-rust">#[tokio::main]
 async fn main() -&gt; Result&lt;()&gt; {
@@ -2256,7 +2255,7 @@ call surface. <code>fetch</code> returns a hit or computes and stores a miss; <c
 survives a restart on one host. An expired entry is a miss. <code>clear</code> removes
 every prefix; <code>fetch</code> does not hold a lock across the computation.</p>
 <p>The crate depends on <code>async-trait</code>, serde, serde_json and tokio&#39;s <code>fs</code> and
-<code>sync</code> features, with no new runtime. It does not ship a Redis or NATS adapter:
+<code>sync</code> features; tokio is already in the workspace. It does not ship a Redis or NATS adapter:
 implement <code>Store</code> for a broker when the application needs one. Counters are
 atomic inside one store; the file store does not lock across hosts.
 <a href="/docs/cache"><code>CACHE.md</code></a> has the store table, the JSON and counter examples, and
@@ -2266,90 +2265,10 @@ every limit.</p>
 <p>Twelve host surfaces now sit on the framework-neutral cores. Each one has an
 end-to-end test through a real <code>Application</code> request, and each one names its
 limit instead of implying a capability it does not have.</p>
-<div class="table-wrap"><table>
-<thead>
-<tr>
-<th>Host</th>
-<th>Controller surface</th>
-<th>Store</th>
-<th>Current limit</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>Health</td>
-<td><code>/health</code>, <code>/ready</code></td>
-<td>dependency checks</td>
-<td>JSON only</td>
-</tr>
-<tr>
-<td>Audit</td>
-<td><code>record_audit</code>, <code>record_audit_with_changes</code></td>
-<td>memory</td>
-<td>not durable</td>
-</tr>
-<tr>
-<td>Flags</td>
-<td><code>flags</code></td>
-<td>memory, write lock</td>
-<td>no provider network</td>
-</tr>
-<tr>
-<td>Tenancy</td>
-<td><code>tenant</code>, <code>require_tenant</code></td>
-<td>memory tenant store</td>
-<td>no job or mail propagation</td>
-</tr>
-<tr>
-<td>Webhooks</td>
-<td><code>webhooks</code></td>
-<td>memory delivery log</td>
-<td>no HTTP worker</td>
-</tr>
-<tr>
-<td>Media</td>
-<td><code>media</code></td>
-<td>memory</td>
-<td>no object storage</td>
-</tr>
-<tr>
-<td>Search</td>
-<td><code>search</code></td>
-<td>memory index</td>
-<td>no external search service</td>
-</tr>
-<tr>
-<td>Slug</td>
-<td><code>slug_history</code>, <code>record_slug_redirect</code>, <code>resolve_slug</code></td>
-<td>memory history</td>
-<td>no database adapter</td>
-</tr>
-<tr>
-<td>Money</td>
-<td><code>money_param</code>, <code>money_json</code>, <code>money_column</code></td>
-<td>none</td>
-<td>no ORM column type</td>
-</tr>
-<tr>
-<td>State</td>
-<td><code>states</code></td>
-<td>memory state store</td>
-<td>no durable adapter</td>
-</tr>
-<tr>
-<td>Soft delete</td>
-<td><code>soft_delete_scope</code>, <code>soft_delete_timestamp</code></td>
-<td>none</td>
-<td>no ORM query scope</td>
-</tr>
-<tr>
-<td>Guard</td>
-<td><code>guard</code></td>
-<td>memory limiter and idempotency store</td>
-<td>no automatic middleware</td>
-</tr>
-</tbody></table></div>
-<p>The stores live in <code>HostServices</code>, carried by <code>AppServices</code>, <code>Application</code> and
-<code>AppState</code>. A host builds one <code>AppServices</code>, hands it to
+<p>The shared host stores live in <code>HostServices</code>, carried by <code>AppServices</code>,
+<code>Application</code> and <code>AppState</code>. Audit is a separate <code>AppServices.audit</code> field,
+and health is the <code>Application</code> health registry. A host builds one
+<code>AppServices</code>, hands it to
 <code>Application::from_services</code>, and keeps the same flags, tenants, deliveries,
 uploads, documents, redirects and state records after a hot reload. Nothing is
 global.</p>
@@ -2744,7 +2663,7 @@ cargo test -p iron-pagination
 cargo test -p iron-cache
 cargo test -p iron-policy
 </code></pre>
-<p>The default gate passed 2,768 tests and doc examples on 2026-12-13, with 45 ignored. The tests include, among others:</p>
+<p>The last full default gate passed 2,768 tests and doc examples on 2026-12-13, with 45 ignored; later host and auth tests are not in that number. The tests include, among others:</p>
 <ul>
 <li><strong>647 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
@@ -3712,8 +3631,8 @@ offset-based, and <code>iron-policy::Policy::scope</code> filters an in-memory <
 Both are documented limits, not hidden fallbacks: a deep-page workload or a
 large policy scope adds those conditions to its own query.</p>
 </li>
-<li><p><strong>A cache broker and tag invalidation.</strong> <code>iron-cache</code> ships memory, file and
-null stores with TTL, <code>fetch</code>, JSON and counters. There is no Redis or NATS
+<li><p><strong>A cache broker and tag invalidation.</strong> <code>iron-cache</code> ships memory and file
+stores with TTL, async <code>fetch</code>, JSON and counters. There is no Redis or NATS
 adapter, no tag or namespace invalidation, and the file store is one host.
 <a href="/docs/cache"><code>CACHE.md</code></a> records the store choice and the rest of the limits.</p>
 </li>

@@ -124,5 +124,5 @@ TTL; an existing counter keeps the deadline it was written with.
 
 The crate has unit tests for the memory store, the file store, TTL expiry,
 counters, prefixes, `fetch` and the JSON layer. Run `cargo test -p iron-cache`
-for the current result. The cache is wired into iron's application, and the
-throttle crate builds fixed-window rate limits on the same store seam.
+for the current result. iron's cache-and-throttle example uses the crate, and
+the throttle crate builds fixed-window rate limits on the same store seam.

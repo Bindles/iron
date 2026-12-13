@@ -49,7 +49,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,768 passing tests and doc examples (45 ignored), measured on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** at least 2,768 passing tests and doc examples (45 ignored), from the last full gate on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -117,9 +117,9 @@ A convention layer for Rust web applications. It gives you:
   migrations, and runs the database commands.
 - **A prover** (`rust-anything`) that reports evidence — parse, type-check,
   lint, test — about a Rust workspace, stage by stage.
-- **A byte cache** for fragments, query results and counters, with memory,
-  file and null stores, TTL, `fetch`, JSON helpers and counters. It is
-  framework-neutral: the crate does not depend on iron, axum or tokio.
+- **A byte cache** for fragments, query results and counters, with memory and
+  file stores, TTL, async `fetch`, JSON helpers and atomic counters. It is
+  framework-neutral: the crate does not depend on iron or axum.
 
 The point is not "Rails, but Rust". The point is that the *shape* of a Rails
 application — resources, controllers, models, migrations, templates — is a good
@@ -235,7 +235,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,768 tests and doc examples; 45 ignored
+cargo test  --workspace                       # full gate; last run 2,768 tests, 45 ignored
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -632,7 +632,6 @@ crates/
   iron-mail/       mailers, SMTP delivery and captured test delivery
   iron-jobs/       jobs, queues, retries and the inline test adapter
   iron-cable/      channels over WebSockets and broadcasting
-  iron-cache/      memory, file and null byte caches with TTL and counters
   iron-storage/    uploads, disk/memory services and variants
   iron-pagination/ Kaminari-shaped pages, metadata and accessible navigation
   iron-policy/     Pundit-shaped policies, scopes and 403 denials
@@ -663,9 +662,9 @@ ActionCable is WebSockets; `iron-mail` adds rustls, tokio-rustls and
 webpki-roots because STARTTLS and implicit TLS need a TLS stack.
 `iron-pagination` and `iron-policy` add no packages of their own: each is a
 thin, typed convention over iron's query builder and error type. `iron-cache`
-adds no packages beyond serde and serde_json, which are already in the graph,
-and no runtime. There is no date library, no template parser dependency and no
-ORM crate.
+adds async-trait and tokio's `fs`/`sync` features, which the graph already has;
+`iron-throttle` adds no new package beyond the cache. There is no date library,
+no template parser dependency and no ORM crate.
 
 ### Startup
 
@@ -2126,7 +2125,7 @@ survives a restart on one host. An expired entry is a miss. `clear` removes
 every prefix; `fetch` does not hold a lock across the computation.
 
 The crate depends on `async-trait`, serde, serde_json and tokio's `fs` and
-`sync` features, with no new runtime. It does not ship a Redis or NATS adapter:
+`sync` features; tokio is already in the workspace. It does not ship a Redis or NATS adapter:
 implement `Store` for a broker when the application needs one. Counters are
 atomic inside one store; the file store does not lock across hosts.
 [`CACHE.md`](CACHE.md) has the store table, the JSON and counter examples, and
@@ -2140,23 +2139,10 @@ Twelve host surfaces now sit on the framework-neutral cores. Each one has an
 end-to-end test through a real `Application` request, and each one names its
 limit instead of implying a capability it does not have.
 
-| Host | Controller surface | Store | Current limit |
-|---|---|---|---|
-| Health | `/health`, `/ready` | dependency checks | JSON only |
-| Audit | `record_audit`, `record_audit_with_changes` | memory | not durable |
-| Flags | `flags` | memory, write lock | no provider network |
-| Tenancy | `tenant`, `require_tenant` | memory tenant store | no job or mail propagation |
-| Webhooks | `webhooks` | memory delivery log | no HTTP worker |
-| Media | `media` | memory | no object storage |
-| Search | `search` | memory index | no external search service |
-| Slug | `slug_history`, `record_slug_redirect`, `resolve_slug` | memory history | no database adapter |
-| Money | `money_param`, `money_json`, `money_column` | none | no ORM column type |
-| State | `states` | memory state store | no durable adapter |
-| Soft delete | `soft_delete_scope`, `soft_delete_timestamp` | none | no ORM query scope |
-| Guard | `guard` | memory limiter and idempotency store | no automatic middleware |
-
-The stores live in `HostServices`, carried by `AppServices`, `Application` and
-`AppState`. A host builds one `AppServices`, hands it to
+The shared host stores live in `HostServices`, carried by `AppServices`,
+`Application` and `AppState`. Audit is a separate `AppServices.audit` field,
+and health is the `Application` health registry. A host builds one
+`AppServices`, hands it to
 `Application::from_services`, and keeps the same flags, tenants, deliveries,
 uploads, documents, redirects and state records after a hot reload. Nothing is
 global.
@@ -2501,7 +2487,7 @@ cargo test -p iron-cache
 cargo test -p iron-policy
 ```
 
-The default gate passed 2,768 tests and doc examples on 2026-12-13, with 45 ignored. The tests include, among others:
+The last full default gate passed 2,768 tests and doc examples on 2026-12-13, with 45 ignored; later host and auth tests are not in that number. The tests include, among others:
 
 - **647 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -3125,8 +3111,8 @@ indexed with the code that causes it and the prose that names it in
 offset-based, and `iron-policy::Policy::scope` filters an in-memory `Vec`.
 Both are documented limits, not hidden fallbacks: a deep-page workload or a
 large policy scope adds those conditions to its own query.
-- **A cache broker and tag invalidation.** `iron-cache` ships memory, file and
-  null stores with TTL, `fetch`, JSON and counters. There is no Redis or NATS
+- **A cache broker and tag invalidation.** `iron-cache` ships memory and file
+  stores with TTL, async `fetch`, JSON and counters. There is no Redis or NATS
   adapter, no tag or namespace invalidation, and the file store is one host.
   [`CACHE.md`](CACHE.md) records the store choice and the rest of the limits.
 - **A mail broker.** SMTP, STARTTLS, implicit TLS, SMTP AUTH, attachments,

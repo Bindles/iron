@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>One request, twelve adapters — iron</title>
-  <meta name="description" content="Why the twelve Iron host surfaces share one store group, the three bugs the end-to-end tests found, and the limits that stay in ListX.">
+  <meta name="description" content="Why the twelve Iron host surfaces share the request-path stores, how audit and health stay separate, the three bugs the end-to-end tests found, and the limits that stay in ListX.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/hosts-blog">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="One request, twelve adapters — iron">
-  <meta property="og:description" content="Why the twelve Iron host surfaces share one store group, the three bugs the end-to-end tests found, and the limits that stay in ListX.">
+  <meta property="og:description" content="Why the twelve Iron host surfaces share the request-path stores, how audit and health stay separate, the three bugs the end-to-end tests found, and the limits that stay in ListX.">
   <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/hosts-blog">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -181,8 +181,10 @@ request shape.</p>
 cannot change at runtime. A slug history that lives in a controller cannot
 survive a reload. A state record that is not shared cannot continue across two
 requests.</p>
-<p>So the stores live in one <code>HostServices</code> value. <code>AppServices</code> owns it,
-<code>Application</code> clones it, and <code>AppState</code> hands the same handles to each request.
+<p>So the shared request-path stores live in one <code>HostServices</code> value. Audit has
+its own store and health its own registry, but the stores that must survive a
+reload share this group. <code>AppServices</code> owns it, <code>Application</code> clones it, and
+<code>AppState</code> hands the same handles to each request.
 There is no global and no hidden second store. <code>Application::from_services</code>
 proves the handoff: a second generation sees the same flags, tenants,
 deliveries, uploads, documents, redirects and state records.</p>
