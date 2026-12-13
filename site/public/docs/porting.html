@@ -1114,7 +1114,9 @@ and the site&#39;s <code>bun run check</code> (docs current, 1,080 internal and 
 links). The full gate is green: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code> (2,557 passed, 43
 ignored), and <code>cargo run -p rust-anything -- prove . --timeout 2400</code> (4 of 4
 stages proved; 2,557 passed, 0 failed). The 2,400-second limit is needed
-because the iron doc examples alone take about 16 minutes on this machine.
+because the iron doc examples alone take about 16 minutes on this machine. The
+workspace suite re-ran on 2026-12-13 with 2,558 passed and 44 ignored; the
+prover was not re-run.
 Both generated-project tests run a fresh resolve; the generated manifest pins
 <code>socket2 = &quot;=0.6.5&quot;</code> because 0.6.6 fails to build on Windows.</p>
 <h3 id="what-is-not-in-the-plan">What is not in the plan</h3>

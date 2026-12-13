@@ -49,7 +49,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,557 passing tests and doc examples (43 ignored), measured on 2026-12-12, across iron, the extracted hotreload crates, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,558 passing tests and doc examples (44 ignored), measured on 2026-12-13, across iron, the extracted hotreload crates, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -230,7 +230,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,557 tests and doc examples; 43 ignored
+cargo test  --workspace                       # 2,558 tests and doc examples; 44 ignored
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -721,8 +721,9 @@ does not pass `Router`, `String`, `Vec` or application state across the
 dynamic-library edge; a host keeps its listener and runtime while a rebuilt
 `cdylib` serves the next generation. `hotreload-axum` supplies the Axum host
 service and the worker macro, so iron (which builds on Axum) can use it without
-an iron-only adapter. A warm scan of 1,000 files takes 1.5 ms and 10,000 files
-take 6.2 ms, because the watcher re-reads only a file whose stamp moved. A
+an iron-only adapter. A warm scan of 1,000 files takes 1.2 ms and 10,000 files
+take a median 4.95 ms (4.83–5.25 ms across five runs; one earlier run
+5.97 ms), because the watcher re-reads only a file whose stamp moved. A
 burst of saves becomes one build (twenty saves cost two builds), a 100 MiB
 build is copied in 34 ms before loading so an in-place rebuild cannot change a
 loaded generation, a worker can export
@@ -760,8 +761,9 @@ error in a browser overlay and keeps the old page serving. `--refresh` watches
 templates and assets and refreshes the page without a rebuild. `--open` opens
 the page after binding, and `--poll` sets the watcher interval for slow
 filesystems. The `hotreload` watcher hashes files in parallel with a fixed
-four-lane block mix and 128 KiB read blocks; three scan-benchmark runs measured
-7.0–7.7x on 2,000 small files and 12.7–14.6x on 32 MiB of large files. A custom Axum host can use
+four-lane block mix and 128 KiB read blocks; a full scan-benchmark run measured
+7.7x on 2,000 small files and 18.5x on 32 MiB of large files. That bench uses a
+new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. A custom Axum host can use
 `hotreload_axum::LiveReload` for the same refresh routes, injection and
 build-error overlay without the CLI. The
 same byte protocol lets other frameworks implement the required C functions,
@@ -2402,7 +2404,7 @@ cargo test -p iron-pagination
 cargo test -p iron-policy
 ```
 
-The default gate passed 2,557 tests and doc examples on 2026-12-12, with 43 ignored. The tests include, among others:
+The default gate passed 2,558 tests and doc examples on 2026-12-13, with 44 ignored. The tests include, among others:
 
 - **647 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,

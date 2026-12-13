@@ -152,6 +152,9 @@ struct Entry {
 struct Cache {
     entries: HashMap<PathBuf, Entry>,
     listing: Vec<(PathBuf, Option<Stamp>)>,
+    /// Path buffers from the previous scan. A warm scan clears and refills
+    /// them, so it does not allocate one `PathBuf` per file every time.
+    pool: Vec<PathBuf>,
     selected: Vec<usize>,
     hashes: Vec<u64>,
     computed: Vec<u64>,
@@ -360,6 +363,7 @@ impl Watcher {
         let Cache {
             entries,
             listing,
+            pool,
             selected,
             hashes,
             computed,
@@ -369,9 +373,13 @@ impl Watcher {
         *sweep = sweep.wrapping_add(1);
         let sweep_now = *sweep;
 
-        listing.clear();
+        // Keep the buffers instead of dropping them: the next walk clears and
+        // refills each one, so a steady tree stops allocating paths.
+        for (path, _) in listing.drain(..) {
+            pool.push(path);
+        }
         for path in &self.paths {
-            collect(path, listing);
+            collect(path, listing, pool);
         }
         // A vector plus one sort is cheaper than inserting into a tree, and
         // sorting is what makes the combined hash independent of directory
@@ -380,12 +388,15 @@ impl Watcher {
         // Overlapping roots can add the same path twice; `dedup_by` restores
         // the set semantics.
         listing.sort_unstable_by(|left, right| left.0.as_os_str().cmp(right.0.as_os_str()));
-        listing.dedup_by(|left, right| left.0 == right.0);
+        if self.paths.len() > 1 {
+            listing.dedup_by(|left, right| left.0 == right.0);
+        }
 
         let now = SystemTime::now();
         hashes.clear();
         hashes.resize(listing.len(), 0);
         selected.clear();
+        let mut matched = 0;
         for (index, (path, stamp)) in listing.iter().enumerate() {
             let reusable = match (stamp, entries.get_mut(path)) {
                 (Some(stamp), Some(entry)) if entry.stamp == *stamp && !stamp.is_recent(now) => {
@@ -395,7 +406,10 @@ impl Watcher {
                 _ => None,
             };
             match reusable {
-                Some(hash) => hashes[index] = hash,
+                Some(hash) => {
+                    hashes[index] = hash;
+                    matched += 1;
+                }
                 None => selected.push(index),
             }
         }
@@ -417,7 +431,18 @@ impl Watcher {
         }
         *last_hashed = selected.len();
         // A file that is gone, or that lost its stamp, leaves the cache here.
-        entries.retain(|_, entry| entry.seen == sweep_now);
+        // When every listed file reused its entry and the counts agree, no
+        // entry can be unseen, so the steady state skips the whole-map sweep.
+        if matched != listing.len() || entries.len() != listing.len() {
+            entries.retain(|_, entry| entry.seen == sweep_now);
+        }
+        // A tree that shrinks should not pin the old tree's path buffers for
+        // the rest of the session. Keep a bounded spare set and release the
+        // rest; the next scan allocates only what the new tree needs.
+        if pool.len() > MAX_POOL {
+            pool.truncate(MAX_POOL);
+            pool.shrink_to(MAX_POOL);
+        }
 
         let mut hash = SEED;
         for file_hash in &*hashes {
@@ -482,7 +507,7 @@ impl Watcher {
 /// threads. The first level is found on the calling thread; each round then
 /// splits the frontier into one group per worker. A directory with no siblings
 /// stays on the calling thread, which is the common case for a tiny tree.
-fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>) {
+fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>, pool: &mut Vec<PathBuf>) {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
         return;
     };
@@ -499,7 +524,7 @@ fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>) {
         if frontier.len() < MIN_PARALLEL_DIRECTORIES {
             let mut next = Vec::new();
             for directory in frontier.drain(..) {
-                walk_directory(&directory, files, &mut next);
+                walk_directory(&directory, files, &mut next, pool);
             }
             frontier = next;
             continue;
@@ -509,15 +534,23 @@ fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>) {
         // saturate the disk without paying for twelve thread starts per scan.
         let workers = frontier.len().min(WALK_WORKERS);
         let chunk = frontier.len().div_ceil(workers);
+        // Give each worker its own share of the recycled path buffers. The
+        // buffers are moved, not copied; a walk clears and refills each one.
+        let mut pools = split_pool(pool, workers);
         let mut next = Vec::new();
         std::thread::scope(|scope| {
             let mut handles = Vec::with_capacity(workers);
-            for group in frontier.chunks(chunk) {
+            for (group, worker_pool) in frontier.chunks(chunk).zip(pools.iter_mut()) {
                 handles.push(scope.spawn(move || {
                     let mut local_files = Vec::new();
                     let mut local_directories = Vec::new();
                     for directory in group {
-                        walk_directory(directory, &mut local_files, &mut local_directories);
+                        walk_directory(
+                            directory,
+                            &mut local_files,
+                            &mut local_directories,
+                            worker_pool,
+                        );
                     }
                     (local_files, local_directories)
                 }));
@@ -529,6 +562,9 @@ fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>) {
                 next.extend(local_directories);
             }
         });
+        for worker_pool in pools {
+            pool.extend(worker_pool);
+        }
         frontier = next;
     }
 }
@@ -539,11 +575,30 @@ const MIN_PARALLEL_DIRECTORIES: usize = 4;
 /// Threads for one directory-walk round. Thread starts are part of the scan,
 /// so this is lower than the hashing cap.
 const WALK_WORKERS: usize = 8;
+/// Spare path buffers kept after a scan. A large tree that shrinks must not
+/// hold one allocation per old file for the rest of the session.
+const MAX_POOL: usize = 65_536;
+
+/// Split the recycled path buffers into one share per walker.
+///
+/// `split_off` takes from the end, so the cost is the number of buffers moved
+/// and not the square of the worker count.
+fn split_pool(pool: &mut Vec<PathBuf>, workers: usize) -> Vec<Vec<PathBuf>> {
+    let mut pools = Vec::with_capacity(workers);
+    for worker in 0..workers {
+        let remaining = workers - worker;
+        let take = pool.len().div_ceil(remaining);
+        let start = pool.len() - take;
+        pools.push(pool.split_off(start));
+    }
+    pools
+}
 
 fn walk_directory(
     directory: &Path,
     files: &mut Vec<(PathBuf, Option<Stamp>)>,
     directories: &mut Vec<PathBuf>,
+    pool: &mut Vec<PathBuf>,
 ) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
@@ -561,6 +616,12 @@ fn walk_directory(
             directories.push(entry_path);
         } else if file_type.is_file() {
             let stamp = entry.metadata().ok().map(|metadata| Stamp::of(&metadata));
+            // Reuse a buffer from an earlier scan. Clearing keeps its
+            // capacity, so a path of a similar length does not allocate.
+            let mut entry_path = pool.pop().unwrap_or_default();
+            entry_path.clear();
+            entry_path.push(directory);
+            entry_path.push(&name);
             files.push((entry_path, stamp));
         }
     }
@@ -627,6 +688,26 @@ mod tests {
         assert_eq!(watcher.last_hashed(), 0, "an unchanged tree is stat-only");
         assert_eq!(first, watcher.scan());
         assert_eq!(first.files(), 16);
+    }
+
+    #[test]
+    fn a_deleted_file_changes_the_fingerprint_and_leaves_the_cache() {
+        let temp = Temp::new("deleted");
+        let first = temp.write("src/a.rs", "a");
+        temp.write("src/b.rs", "b");
+        let watcher = Watcher::new([temp.0.join("src")]);
+        let before = watcher.scan();
+        assert_eq!(before.files(), 2);
+
+        std::fs::remove_file(&first).unwrap();
+        let after = watcher.scan();
+        assert_eq!(after.files(), 1, "the deleted path is gone from the scan");
+        assert_ne!(before, after);
+
+        temp.write("src/a.rs", "a");
+        let restored = watcher.scan();
+        assert_eq!(restored.files(), 2, "a new path is picked up again");
+        assert_ne!(after, restored);
     }
 
     #[test]

@@ -75,6 +75,8 @@ a screenshot under `--artifacts-dir`.
   against a freshly generated app.
 - `.github/workflows/bench.yml` runs the worker-swap and auth benchmarks on
   Ubuntu, macOS and Windows, and uploads each output as an artifact.
+- `.github/workflows/ci.yml` runs the `hotreload-cabi` staging, staged-load and
+  swap tests on Ubuntu and macOS, including the source-path replacement test.
 
 A benchmark job fails only when a benchmark exits non-zero. A slow machine
 changes the numbers, not the result.

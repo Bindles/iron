@@ -162,7 +162,9 @@ Hot reload is a development tool. It is not a production deployment model. A
 new generation starts with fresh application state; a database pool or a
 telemetry client must be owned outside the worker if it must survive. The v2
 stream covers server push, not full-duplex WebSocket messages or streamed
-request bodies. Linux and macOS behavior is not measured here. The workflow
-defines jobs for those runners, but it has not run from this machine; only the
-Windows numbers above were observed. The browser gate was also run locally on
+request bodies. The CI bench matrix passed on Linux, macOS and Windows at
+commit `a4c4245`
+([run 48988469685](https://github.com/Bindles/iron/actions/runs/48988469685)),
+but this pack transcribes the Windows numbers it measured. The dedicated
+`hotreload` test job has not run yet. The browser gate was also run locally on
 Windows only.

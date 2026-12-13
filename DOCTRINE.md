@@ -381,7 +381,7 @@ source or by hitting it in production.
 
 Tests are evidence, not decoration. A test that cannot fail is not a test.
 
-**In the code.** 2,557 tests and doc examples across the framework, the derive,
+**In the code.** 2,558 tests and doc examples across the framework, the derive,
 the CLI, the demo and the prover. The adapter contract is tested by running the *same* operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog's end-to-end tests drive the real pipeline — routing, params, CSRF,

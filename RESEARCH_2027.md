@@ -111,8 +111,10 @@ a database-backed service.
 | `current_user` | 1.7–2.3 µs p50 | One user read, TOTP state, session |
 | API-token auth | 2.1–3.4 µs p50 | 5.6 µs before last-used write sampling |
 | Password sign-in | 35–41 ms | Argon2id is deliberate; do not "optimise" this |
-| Hot-reload watch scan | 7.0–7.7x small trees, 12.7–14.6x large trees | Scan throughput, not patch latency |
+| Hot-reload watch scan | 7.7x small trees, 18.5x large trees (recent-window A/B) | Scan throughput, not patch latency |
 | Default gate | 2,557 tests and doc examples | 43 ignored; refreshed by the final workspace gate on 12 December 2026 |
+
+The default gate re-ran on 13 December 2026 with 2,558 passed and 44 ignored.
 
 The hot-reload architecture is a host process that keeps the listener, Tokio
 runtime and sockets, and a worker `cdylib` loaded as a generation. The boundary

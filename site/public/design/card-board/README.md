@@ -73,7 +73,7 @@ card-board/
     "title": "Roadmap",
     "titleEm": "to 1.0",
     "kicker": "Delivery roadmap",
-    "date": "11 December 2026",
+    "date": "13 December 2026",
     "lede": "One sentence."
   },
   "northstars": [
@@ -202,8 +202,8 @@ are the main color mappings:
   the board.
 - Stream semantics are intentional: warm = active/hot path, green = Devise and
   shipped/evidence, grey = later. Do not swap them without a reason.
-- `roadmap-1.0.json` is a snapshot of the board on 11 December 2026: 38 cards,
-  24 shipped (63%). The live board is the source of truth.
+- `roadmap-1.0.json` is a snapshot of the board on 13 December 2026: 38 cards,
+  34 shipped (89%). The live board is the source of truth.
 
 ## Skills
 

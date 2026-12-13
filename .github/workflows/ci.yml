@@ -60,6 +60,30 @@ jobs:
       - name: cargo test --workspace
         run: cargo test --workspace
 
+  hotreload:
+    name: Hot-reload swap (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The hard link is the same on every system; the caveat is not.
+        # Windows denies an in-place write to a loaded DLL, Unix does not, so
+        # the Unix replacement rule needs a Unix runner to be real.
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Hard-link staging shares the bytes
+        run: cargo test -p hotreload-cabi --lib staging::tests
+      - name: A source replacement keeps the loaded generation
+        run: |
+          cargo test -p hotreload-cabi --features loader --test load_generation \
+            -- --exact a_loaded_staged_generation_survives_a_source_replacement
+      - name: Staged load, source replacement and swap
+        run: cargo test -p hotreload-cabi --features loader --test load_generation
+
   docs:
     name: Docs
     runs-on: ubuntu-latest

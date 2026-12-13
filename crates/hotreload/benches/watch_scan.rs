@@ -3,6 +3,7 @@
 //! ```text
 //! cargo bench -p hotreload-cabi --bench watch_scan
 //! cargo bench -p hotreload-cabi --bench watch_scan -- --smoke
+//! cargo bench -p hotreload-cabi --bench watch_scan -- --phases 10000
 //! ```
 //!
 //! The first scan reads and hashes every file (cold). Every later scan should
@@ -23,8 +24,12 @@ const WARM_SCANS: usize = 20;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
-    if arguments.iter().any(|argument| argument == "--phases") {
-        phases(1_000, 1024);
+    if let Some(index) = arguments.iter().position(|argument| argument == "--phases") {
+        let files = arguments
+            .get(index + 1)
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1_000);
+        phases(files, 1024);
         return;
     }
     let smoke = arguments.iter().any(|argument| argument == "--smoke");

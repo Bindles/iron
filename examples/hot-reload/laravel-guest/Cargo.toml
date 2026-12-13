@@ -1,0 +1,25 @@
+[package]
+name = "hotreload-laravel-guest"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "A Laravel for Rust worker served through the hotreload-axum ABI."
+
+# This fixture is deliberately outside the main workspace: Laravel for Rust has
+# a higher MSRV and a much larger dependency tree than the framework crates.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# The adapter test builds this variant for the second generation, so a swap is
+# a real artifact change. A normal edit changes the source instead.
+next = []
+
+[dependencies]
+axum = "0.8"
+hotreload-axum = { path = "../../../crates/hotreload-axum", default-features = false }
+laravel = { package = "laravel-rust", version = "0.2.0", default-features = false, features = ["minijinja"] }
+tokio = { version = "1", features = ["rt"] }

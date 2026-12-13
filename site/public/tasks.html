@@ -450,7 +450,7 @@
 
   <main id="main" class="wrap">
     <section class="hero" aria-labelledby="roadmap-title">
-      <p class="kicker">Delivery roadmap <span class="sep">·</span> <span class="date">12 December 2026</span></p>
+      <p class="kicker">Delivery roadmap <span class="sep">·</span> <span class="date">13 December 2026</span></p>
       <h1 id="roadmap-title">Roadmap <em>to 1.0</em></h1>
       <p class="lede">
         The work between today and 1.0, split into cards. Shipped means the implementation
@@ -461,7 +461,7 @@
         <div class="progress-track" role="presentation">
           <div class="progress-fill" id="progress-fill"></div>
         </div>
-        <p class="progress-label" id="progress-label"><strong>24</strong> of 38 shipped</p>
+        <p class="progress-label" id="progress-label"><strong>34</strong> of 38 shipped · 89%</p>
       </div>
     </section>
 
@@ -527,7 +527,7 @@
 
     <footer class="board-footer">
       <p>Status is a plan, not a promise. Shipped means the implementation and its repository tests pass; browser gates are separate cards.</p>
-      <p class="mono">Repository gate · 2,557 tests passed · 43 ignored · 12 December 2026</p>
+      <p class="mono">Repository gate · 2,558 tests passed · 44 ignored · 13 December 2026</p>
       <p class="mono">H = hot reload · D = Devise · E = doctrine evidence · S / M / L = effort</p>
       <p><a href="/docs/hot-reload">Hot reload manual</a> · <a href="/docs/auth-ports">Rust and Go auth</a> · <a href="/design/card-board/">Card-board system</a></p>
     </footer>
@@ -565,7 +565,7 @@
       { id: "H19", stream: "hot", status: "shipped", effort: "M", title: "Parallel watcher scan",
         desc: "One walk per root into a sorted vector, bounded parallel file hashing, 128 KiB read blocks, and a four-lane block mix.",
         done: "The scan benchmark shows at least 2x on small and large trees.",
-        evidence: "The stat-gated cache re-reads only changed files plus a 2 s recent window. Warm scan: 1.5 ms at 1,000 files, 6.2 ms at 10,000, zero files re-read. Direct hash benchmark: 7.0–7.7x small, 12.7–14.6x large." },
+        evidence: "The stat-gated cache re-reads only changed files plus a 2 s recent window. Warm scan: 1.2 ms at 1,000 files; 4.95 ms median at 10,000 (4.83–5.25 ms across five runs; one earlier run 5.97 ms), zero files re-read. Recent-window A/B: 7.7x small, 18.5x large." },
 
       // Devise — shipped.
       { id: "D1", stream: "devise", status: "shipped", effort: "L", title: "Rust auth core",
@@ -587,21 +587,21 @@
       { id: "H8", stream: "hot", status: "now", effort: "L", title: "Generated-project browser gate",
         desc: "An iron new app in a real browser: Rust edit, template edit, CSS edit and compile-error overlay, with no manual refresh.",
         done: "CI runs that flow and fails if a reload is missed.", dep: "H4 · H6",
-        evidence: "A local Windows run passed all seven steps: initial load, template edit, tall CSS, style swap without reload, Rust edit, compile overlay and recovery. The run found stale CSS inside the 500 ms static cache and a Windows restart blocked by an orphaned child. Development static files now revalidate every request with no-cache, and the gate kills the Windows process tree. The workflow now passes crates/iron, not the workspace root. No GitHub Actions run yet, so the CI criterion stays open." },
-      { id: "H9", stream: "hot", status: "now", effort: "M", title: "Linux and macOS evidence",
+        evidence: "CI has run the gate twice (16c7f5c, a4c4245) and both runs failed in the gate step. The failure screenshot and server log are uploaded as browser-gate-artifacts; GitHub needs a login to download them. The same gate passes locally on Windows. No green CI run yet, so the CI criterion stays open." },
+      { id: "H9", stream: "hot", status: "shipped", effort: "M", title: "Linux and macOS evidence",
         desc: "The loader and benchmark run in a CI matrix, with published p50, p95 and memory.",
         done: "A clean CI run links the artifacts.", dep: "H5",
-        evidence: "Local Windows full run: 100 swaps after 10 warm-up with hard-link staging, p50 8.66 ms, p95 9.53 ms, RSS +0.12 MiB; auth p50 sign-in 18.6 ms, current_user 1.1 us, token auth 1.6 us. The workflow now runs the full swap count, not --smoke. No Linux or macOS runner is available on this machine, so the CI matrix is still unproven." },
-      { id: "H14", stream: "hot", status: "now", effort: "L", title: "Framework adapters",
+        evidence: "A clean CI run on 12 December 2026 (commit a4c4245) passed the swap and auth benchmarks on ubuntu-latest, macos-latest and windows-latest, and uploaded bench-ubuntu-latest, bench-macos-latest and bench-windows-latest: https://github.com/Bindles/iron/actions/runs/48988469685. The files hold p50, p95 and memory; GitHub needs a login to download them." },
+      { id: "H14", stream: "hot", status: "shipped", effort: "L", title: "Framework adapters",
         desc: "Tested Tower/Hyper and Laravel Rust fixtures, plus C conformance in CI.",
         done: "Each adapter builds, swaps and serves after a reload.",
-        evidence: "A raw Tower/Hyper worker at examples/hot-reload/hyper-guest builds two generations, swaps them through the real loader and serves the new body; its test passes in 10 s. The hand-written C worker serves root, binary echo and 404 through the real loader; two more builds check protocol and ABI refusals. CI sets CC so the C test cannot skip. No Laravel Rust fixture exists yet." },
+        evidence: "A raw Tower/Hyper worker at examples/hot-reload/hyper-guest builds two generations, swaps them through the real loader and serves the new body. The hand-written C worker serves root, binary echo and 404 through the real loader; two more builds check protocol and ABI refusals, and CI sets CC so the C test cannot skip. A real laravel-rust 0.2.0 worker at examples/hot-reload/laravel-guest boots an Application, exports Application::into_router() through hotreload-axum, answers /health and renders / from resources/views/welcome.html. Its ignored test changes template-v1 to template-v2 without a rebuild, then swaps to a second build that serves generation=first on protocol 2. Run: cargo test -p hotreload-cabi --features builder,loader --test laravel_guest -- --ignored. The fixture is outside the workspace for its higher MSRV and larger dependency tree." },
 
       // Shipped this wave.
       { id: "H10", stream: "hot", status: "shipped", effort: "L", title: "OS-event watching and CLI CSS lane",
         desc: "hotreload-cli --css detects a stylesheet change and calls the style lane; --refresh keeps a full reload. Polling stays the default backend.",
         done: "The CLI demo swaps a stylesheet and detects a change in a 10k-file tree within 50 ms.", dep: "H7",
-        evidence: "A CSS edit in a 10,000-file tree is detected in 1.2 ms and calls LiveReload::styles. A warm scan is 1.5 ms at 1,000 files and 6.2 ms at 10,000 (target 5 ms; directory enumeration is the cost). An OS-event backend was not adopted." },
+        evidence: "A CSS edit in a 10,000-file tree is detected in 1.2 ms and calls LiveReload::styles. A warm scan is 1.2 ms at 1,000 files and a 4.95 ms median at 10,000 (4.83–5.25 ms across five runs; one earlier run 5.97 ms), around the 5 ms target and far under the 50 ms done criterion without OS events. An OS-event backend was not adopted." },
       { id: "H11", stream: "hot", status: "shipped", effort: "L", title: "Worker shutdown hook",
         desc: "Reclaim the per-generation Axum handler and runtime through an optional hot_reload_shutdown symbol that the loader calls before unload.",
         done: "200 served swaps add less than 1 MiB.", dep: "H5",
@@ -675,7 +675,7 @@
       { id: "E6", stream: "doctrine", status: "shipped", effort: "S", title: "Board refresh",
         desc: "The roadmap shows the doctrine evidence as a third stream and the snapshot data matches.",
         done: "The board renders every stream with all three filters.",
-        evidence: "The board count is computed from the card list; this wave moved it to 31 of 38, 82%, with three more cards in Now." },
+        evidence: "The board count is computed from the card list; this wave moved it to 34 of 38, 89%, with two more cards in Now." },
 
       // Hot reload — streaming, server push.
       { id: "H15", stream: "hot", status: "shipped", effort: "L", title: "Streaming ABI (server push)",

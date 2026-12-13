@@ -231,7 +231,8 @@ path stay flat.
 
 These numbers are machine-dependent. Run the command on the machine that
 matters; the p50 and the memory delta are the comparison values. Linux and
-macOS have not been measured here. The benchmark has a memory reader for all
+macOS are measured by the CI bench matrix; those artifact numbers are not
+transcribed here. The benchmark has a memory reader for all
 three platforms and prints `not available` if the OS exposes no value.
 
 ### Sustained request acceptance
@@ -287,14 +288,16 @@ Two shapes show where the cost goes: 2,000 files of 2 KiB (directory and
 per-file overhead) and 64 files of 512 KiB (hashing). The command prints p50,
 p95, MiB/s and files/s, and removes the tree afterward.
 
-Measured on 2026-12-11 in this worktree on the machine above (one representative
-run, interleaved, warm cache; three runs spanned 7.0–7.7x and 12.7–14.6x):
+Measured on 2026-12-13 in this worktree on the machine above (one full run,
+interleaved; the tree is new, so every file is inside the two-second recent
+window and this bench measures the full-read path):
 
-| Tree | Before p50 | After p50 | Before MiB/s | After MiB/s | Gain |
+| Tree | Reference p50 | Current p50 | Reference MiB/s | Current MiB/s | Gain |
 |---|---:|---:|---:|---:|---:|
-| 2,000 x 2 KiB (3.9 MiB) | 443.9 ms | 57.4 ms | 9.0 | 68.0 | 7.7x |
-| 64 x 512 KiB (32 MiB) | 85.0 ms | 6.1 ms | 376.3 | 5,207.5 | 13.8x |
+| 2,000 x 2 KiB (3.9 MiB) | 151.2 ms | 19.6 ms | 25.8 | 199.8 | 7.7x |
+| 64 x 512 KiB (32 MiB) | 41.1 ms | 2.2 ms | 778.9 | 14,379.4 | 18.5x |
 
+The current p95 is 27.6 ms on the small tree and 2.4 ms on the large tree.
 The benchmark includes the previous sequential scanner as a reference and
 interleaves it with the current scanner on the same tree, so the ratio controls
 for cache and filesystem state. Absolute times move with machine load; the
@@ -303,8 +306,11 @@ and sorts it, and uses the file type that `read_dir` already returns. It hashes
 files on a bounded worker set (up to 12; a scan with fewer than 16 files stays
 on the calling thread), keeps the calling thread busy, reads each file in
 128 KiB blocks so the hash runs on data still in cache, and mixes 32 bytes per
-step in four lanes instead of one. Every byte is still read on every scan, so
-the same-size rewrite guarantee does not change. `iron dev` uses the same block
+step in four lanes instead of one. The stamp cache cannot skip a file inside
+the recent window, so this table pays the full read and hash; the warm
+steady-state scan is in the stat-gated bullet below. The cache still re-reads
+a changed file and any file modified in the last two seconds, so the same-size
+rewrite guarantee does not change. `iron dev` uses the same block
 mix and a reused read buffer in its own `ChangeStamp` scan; it is not part of
 this benchmark. The small-file case is I/O-bound, so its gain depends on the
 filesystem and antivirus; the large-file case is bounded by the copy and hash,
@@ -488,13 +494,13 @@ none of those are hidden behind the current feature.
 |---|---|---|
 | Host refresh | generation counter, SSE push, HTML injection, stylesheet swap, `--refresh`, CSP-scoped injection and body guards | landed |
 | Build feedback | `/__hotreload/events` and `/__hotreload/status`, build timing, pushed error overlay | landed |
-| Watch scan | one walk per root into a sorted vector, bounded parallel hashing, 128 KiB read blocks, four-lane mix; 7.0–7.7x/12.7–14.6x scan benchmark | landed |
+| Watch scan | one walk per root into a sorted vector, bounded parallel hashing, 128 KiB read blocks, four-lane mix; recent-window A/B 7.7x/18.5x; warm steady state 1.2/5.0 ms | landed |
 | Browser state | scroll restore on a full reload; a style swap keeps form state and scroll | landed |
 | Reusable adapter | `hotreload-axum::LiveReload` for custom Axum hosts | landed |
 | iron dev | optional refresh proxy for the supervised child process; style-only refresh lane | landed |
-| Framework adapters | tested Laravel Rust path and a Tower/Hyper example | next |
+| Framework adapters | Laravel Rust boots a real `Application` and exports its router; Tower/Hyper and C workers pass | landed |
 | Transport | worker SSE, response streaming and `101` server-push WebSocket; request bodies and client messages still buffered | partial |
-| Evidence | repeatable swap benchmark; Windows latency and memory published; per-generation first-request cost measured; Linux/macOS pending | partial |
+| Evidence | repeatable swap benchmark; CI matrix green on Ubuntu, macOS and Windows; Windows numbers transcribed here; per-generation first-request cost measured | partial |
 
 Each workstream has a separate acceptance test. The host refresh and build
 feedback lanes share only the status object; the reusable adapter has its own
@@ -537,14 +543,20 @@ Acceptance criteria for the landed lanes:
   request interval, so they had no request start inside them and did not starve
   the stream.
 * The watcher scan benchmark reports p50, throughput and an interleaved
-  reference ratio for small and large trees; this machine measured 7.0–7.7x
-  and 12.7–14.6x across three runs. A same-size rewrite still changes the
+  reference ratio for small and large trees; one full run measured 7.7x on
+  small files and 18.5x on large files. The warm steady-state scan is 1.2 ms
+  at 1,000 files and a 4.95 ms median at 10,000 (4.83–5.25 ms across five
+  runs; one earlier run 5.97 ms). A same-size rewrite still changes the
   fingerprint.
 
-The next lane needs its own test before it is called landed: a Laravel Rust
-adapter fixture. The streaming ABI has a conformance test against a real
-`cdylib`, and the adapter has real SSE and raw-`101` WebSocket tests. The benchmark lane
-needs a repeatable machine and a published method, not a single warm run.
+The Laravel Rust fixture now builds, renders and swaps:
+`crates/hotreload/tests/laravel_guest.rs` boots a real `Application`, exports
+`Application::into_router()` through `hotreload-axum`, checks a route, changes a
+template without a rebuild and swaps to a second build. It is ignored by
+default because its first build downloads Laravel's dependency tree. The
+streaming ABI has a conformance test against a real `cdylib`, and the adapter
+has real SSE and raw-`101` WebSocket tests. The benchmark lane has a repeatable
+CI matrix; its artifact numbers need a GitHub login to download.
 
 ## Laravel Rust's development loop, compared
 
@@ -606,8 +618,10 @@ template without a bespoke host.
 
 ### Phase 2: adapters
 
-* Add a Laravel Rust fixture that builds its Axum router and serves it through
-  `hotreload-axum`; test the route and one template refresh.
+* Added the Laravel Rust fixture: it builds its Axum router with
+  `Application::into_router`, serves it through `hotreload-axum`, and tests the
+  route, one template refresh and a second-generation swap
+  (`crates/hotreload/tests/laravel_guest.rs`, ignored by default).
 * Add a small Tower/Hyper adapter example, or document the four-symbol bridge
   with a conformance test.
 * Keep the adapter contract at the required C symbols plus the optional v2
@@ -650,8 +664,8 @@ template without a bespoke host.
 
 ### What this plan does not promise
 
-No publish date. No Laravel Rust adapter until its fixture passes. No
-generated-project browser gate until that fixture runs in a real browser. No
+No publish date. No green generated-project browser gate until its CI run
+passes. No
 zero-growth claim for a generation that serves a request until the worker
 shutdown path drops its handler and runtime. No streamed request bodies and no
 full-duplex WebSocket messages yet. Those are gates, not footnotes.
@@ -673,10 +687,13 @@ Four things happen around a swap:
   in 1.2 ms. `--refresh` still does a full page reload.
 - **Stat-gated scan.** The watcher keeps `(len, mtime, ctime, hash)` per path and
   re-reads only a file whose stamp moved, plus any file modified in the last
-  2 seconds. A warm scan of 1,000 files takes 1.5 ms; 10,000 files take 6.2 ms
-  with zero files re-read. The handoff target was 5 ms at 10,000 files; the
-  remaining cost is directory enumeration, and reaching 5 ms needs OS events,
-  which the handoff defers. An OS-event backend is not adopted.
+  2 seconds. A warm scan of 1,000 files takes 1.2 ms; 10,000 files take a median
+  4.95 ms (4.83–5.25 ms across five runs; one earlier run 5.97 ms), around the
+  5 ms handoff target and far under the 50 ms criterion, with zero files re-read
+  and without OS events. The walk recycles its path buffers between scans, so a
+  steady tree stops allocating one `PathBuf` per file; the remaining cost is
+  directory enumeration. The spare buffer set is capped, so a tree that shrinks
+  does not keep the old tree's allocations.
 - **Settled wait.** The loop polls at 16 ms and reports a change only after
   50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
   change that lands during a build discards that artifact instead of loading a
@@ -691,7 +708,8 @@ Four things happen around a swap:
   falls back to a copy. The test
   `a_loaded_staged_generation_survives_a_source_replacement` loads a real
   `cdylib`, replaces the source path, and then serves the old request from the
-  staged link.
+  staged link. The `hotreload` job in `ci.yml` runs the staging tests and this
+  replacement test on Ubuntu and macOS, where the Unix rule applies.
 - **Warm and reclaim.** A worker may export `hot_reload_warm` and
   `hot_reload_shutdown`. The Axum `export!` macro emits both; the loader warms
   after the ABI and protocol checks and calls shutdown on a dedicated thread
@@ -859,11 +877,19 @@ second, bidirectional call; they are not claimed here.
   from the host outside the reloadable fallback.
 * **Polling watcher.** `Watcher` hashes content; it does not use OS events, so
   it has no extra dependency and no platform event semantics. It reads every
-  byte on every scan and may use up to 12 threads on a large tree. It is
-  intended for source trees, not huge repositories or network filesystems.
+  byte on the first scan and then only a changed file or one modified in the
+  last two seconds; a large tree may use up to 12 hashing threads and eight
+  walking threads. It is intended for source trees, not huge repositories or
+  network filesystems.
 * **Platform coverage.** The loader is tested on Windows in this tree, and the
-  ABI test compiles and loads a real `cdylib` there. Linux and macOS runtime
-  loading is not executed by the current workspace gate.
+  ABI test compiles and loads a real `cdylib` there. The CI bench matrix at
+  commit `a4c4245` passed the worker-swap and auth benchmarks on Ubuntu, macOS
+  and Windows and uploaded one artifact per system
+  ([run 48988469685](https://github.com/Bindles/iron/actions/runs/48988469685));
+  the artifact contents need a GitHub login, so the latency and memory numbers
+  transcribed here are the Windows run. The `hotreload` job in
+  `.github/workflows/ci.yml` runs the staging, staged-load, source-replacement
+  and swap tests on Ubuntu and macOS; no run of that job is recorded here yet.
 
 ## What was extracted, and what was not
 

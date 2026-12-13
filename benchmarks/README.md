@@ -146,4 +146,6 @@ fresh baseline only after a deliberate, reviewed change.
 - The harness records the runtime that launched it. The saved Windows result was
   produced with Bun 1.4.2, not Node.
 - The numbers are not a cross-machine or cross-framework ranking.
-- Linux and macOS results come from CI. This report does not claim them.
+- Linux and macOS results come from the CI bench matrix. The green run
+  `48988469685` uploaded one artifact per system; this report keeps the Windows
+  numbers it measured here.

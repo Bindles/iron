@@ -1,7 +1,9 @@
 # Deep checks
 
 The normal gate is `cargo test --workspace` plus clippy and the site checks. It
-must stay fast. Three deeper checks run weekly or on demand in
+must stay fast. The `hotreload` job in `ci.yml` also runs the staging,
+staged-load and swap tests on Ubuntu and macOS, because the hard-link caveat
+differs on Unix. Three deeper checks run weekly or on demand in
 `.github/workflows/deep-checks.yml`, and the same checks can run locally with
 `scripts/deep-checks.sh`.
 
