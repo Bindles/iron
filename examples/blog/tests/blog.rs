@@ -848,9 +848,9 @@ async fn migrations_are_idempotent_across_boots() {
         .with_views(blog::root().join("views"))
         .with_public(blog::root().join("public"));
     let first = blog::build_with(config.clone()).unwrap();
-    // The blog's five migrations plus iron::auth's three (users, tokens and
-    // API tokens, then TOTP).
-    assert_eq!(first.migrate().await.unwrap().len(), 8);
+    // The blog's five migrations plus iron::auth's four (users and tokens,
+    // TOTP, API tokens, then the audit table).
+    assert_eq!(first.migrate().await.unwrap().len(), 9);
     // A second boot against the same database must not re-run them.
     let mut second = blog::build_with(config).unwrap();
     second.set_database(first.database().clone());
