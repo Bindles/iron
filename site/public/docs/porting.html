@@ -35,6 +35,7 @@
       <a href="/#works">What works</a>
       <a href="/#architecture">Architecture</a>
       <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
     </nav>
     <a class="btn btn-small" href="/docs/readme">Docs</a>
   </header>
@@ -95,6 +96,18 @@
           <a href="/docs/porting" aria-current="page" class="is-active">
             <span>Porting</span>
             <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
           </a>
           <a href="/docs/falsifiers">
             <span>Falsifiers</span>
@@ -159,7 +172,8 @@
 <p>This is the task system for the rest of the port. It exists because &quot;port
 Rails&quot; is not one task: it is a few dozen tasks that differ in size, risk and
 what they may touch. Splitting them badly is how a port stalls, so the rules
-below are the important part, not the list.</p>
+below are the important part, not the list. The later production and adoption
+cards are in <a href="https://github.com/Bindles/iron/blob/main/SUPREMACY.md" target="_blank" rel="noreferrer"><code>SUPREMACY.md</code></a>.</p>
 <h2 id="the-rules">The rules</h2>
 <ol>
 <li><strong>One owner per file.</strong> A task card names the files it owns. No two tasks
@@ -586,7 +600,7 @@ open file are <code>no_run</code> where they only need to compile, and <code>ign
 cannot.</p>
 <p>The extracted <code>hotreload</code> crates are outside this five-crate criterion. Their
 public API is documented in <code>HOT_RELOAD.md</code>; their one runnable example and
-seven <code>ignore</code>d examples are part of the workspace&#39;s current 1,235 doc
+seven <code>ignore</code>d examples are part of the workspace&#39;s current 1,257 doc
 examples, not retroactively part of the original 926-declaration count.</p>
 <h3 id="card--embedding-across-generations-and-optional-sql-drivers-done">Card — embedding across generations and optional SQL drivers (done)</h3>
 <p>A host that reloads application code needs its infrastructure to outlive a
@@ -689,8 +703,8 @@ teaching the framework a second data model.</p>
 <td>ActiveSupport::Cache</td>
 <td align="right">4</td>
 <td align="right">3</td>
-<td align="right">1+</td>
-<td>Later — a store seam, serialization and invalidation policy</td>
+<td align="right">0</td>
+<td><strong>Landed post-1.0</strong> — memory/file/null stores, TTL, fetch, counters and JSON; a broker and tags remain limits</td>
 </tr>
 <tr>
 <td>Turbo/Hotwire</td>
@@ -763,6 +777,32 @@ action.</p>
 manifest, README&#39;s crate list and not-implemented list, and this card.</p>
 <p>Exit test: both crates&#39; unit tests and doc tests pass, and the workspace gate
 proves the new crates without changing the existing API.</p>
+<h3 id="card--caching-post-10-done-49-tests-green">Card — caching (post-1.0, done, 49 tests green)</h3>
+<p>The ranking put <code>ActiveSupport::Cache</code> in &quot;Later&quot; because a store seam,
+serialisation and invalidation policy were not free. The first slice is the
+seam, not the tags: a new <code>iron-cache</code> crate with one object-safe <code>Cache</code> trait
+and three stores.</p>
+<ul>
+<li><strong><code>MemoryCache</code></strong> is a <code>Mutex&lt;HashMap&gt;</code> with TTL, atomic in-process counters
+and an explicit <code>prune</code>.</li>
+<li><strong><code>FileCache</code></strong> writes one hashed file per key, with the full key, optional
+Unix-millisecond expiry and an FNV-1a value checksum in the header. A corrupt,
+expired or wrong-key file is a miss; <code>clear</code> removes only the store&#39;s own
+extension. Writes use a same-directory temporary file and a rename, with a
+remove-and-retry on Windows.</li>
+<li><strong><code>NullCache</code></strong> misses every read and accepts writes, so <code>fetch</code> always runs
+the closure.</li>
+</ul>
+<p><code>CacheExt</code> adds <code>fetch</code> (write errors are advisory), <code>get_json</code> and <code>set_json</code>.
+<code>increment</code> starts at zero, keeps the remaining TTL and returns typed
+<code>NotAnInteger</code> or <code>Overflow</code> errors. The crate depends only on serde and
+serde_json; it has no iron, axum, tokio or database dependency.</p>
+<p>Files: <code>crates/iron-cache/</code>, <code>Cargo.toml</code>, <code>CACHE.md</code>, <code>README.md</code>,
+<code>LIMITATIONS.md</code>, and this card.</p>
+<p>Exit test: <code>cargo test -p iron-cache</code> (20 unit, 7 integration and 22 doc tests),
+<code>cargo fmt --check</code>, clippy with <code>-D warnings</code>, and the workspace gate. The
+limits are L12: no tag-based or cross-host invalidation, no broker, no size
+bound and no cross-process counter lock.</p>
 <h3 id="card--the-2027-http-edge-done-873-tests-green">Card — the 2027 HTTP edge (done, 873 tests green)</h3>
 <p>Three opt-in additions cover the modern browser and API edge without a new
 dependency. They are in the core HTTP layer because each needs the request or
@@ -1095,7 +1135,7 @@ still stay explicit.</p>
 <p>Six cards cut from <a href="/docs/doctrine"><code>DOCTRINE.md</code></a> and <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>,
 not from the Rails feature list. The wave adds no new framework API; it makes
 existing promises falsifiable and gives the edge list a mechanical guard. The
-live board is <a href="DOCTRINE_TASKS.md"><code>DOCTRINE_TASKS.md</code></a>.</p>
+live board is <a href="https://github.com/Bindles/iron/blob/main/DOCTRINE_TASKS.md" target="_blank" rel="noreferrer"><code>DOCTRINE_TASKS.md</code></a>.</p>
 <ul>
 <li><strong>E1 · P2/P3 runtime falsifiers</strong> (1) · <code>orm/tests/falsifiers.rs</code>, <code>orm/tests.rs</code>
 — a test-only <code>Validate</code> impl records whether <code>save</code> validates, and a
@@ -1112,7 +1152,7 @@ test named in the <code>FALSIFIERS.md</code> Evidence paragraphs is extracted an
 checked against a <code>#[test]</code>/<code>#[tokio::test]</code> function in the workspace. A
 renamed or deleted citation now fails a test. The mutation half of P8 stays
 named as a gap.</li>
-<li><strong>E4 · Limitation index</strong> (6) · <a href="LIMITATIONS.md"><code>LIMITATIONS.md</code></a>,
+<li><strong>E4 · Limitation index</strong> (6) · <a href="https://github.com/Bindles/iron/blob/main/LIMITATIONS.md" target="_blank" rel="noreferrer"><code>LIMITATIONS.md</code></a>,
 <code>crates/iron/tests/limit_index.rs</code> — eleven limits point at the code that
 causes them and the prose that names them. The test checks unique ids, at
 least ten rows, every path, and every needle; moving a module or deleting a
@@ -1134,7 +1174,7 @@ links). The full gate is green: <code>cargo fmt --check</code>, <code>cargo clip
 ignored), and <code>cargo run -p rust-anything -- prove . --timeout 2400</code> (4 of 4
 stages proved; 2,557 passed, 0 failed). The 2,400-second limit is needed
 because the iron doc examples alone take about 16 minutes on this machine. The
-workspace suite re-ran on 2026-12-13 with 2,558 passed and 44 ignored; the
+workspace suite re-ran on 2026-12-13 with 2,768 passed and 45 ignored; the
 prover was not re-run.
 Both generated-project tests run a fresh resolve; the generated manifest pins
 <code>socket2 = &quot;=0.6.5&quot;</code> because 0.6.6 fails to build on Windows.</p>
@@ -1161,7 +1201,7 @@ until stage 7&#39;s benchmark exists.</li>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/doctrine"><span>Previous</span>Doctrine</a>
-<a class="doc-pager-next" href="/docs/falsifiers"><span>Next</span>Falsifiers →</a>
+<a class="doc-pager-next" href="/docs/cache"><span>Next</span>Caching →</a>
         </nav>
       </article>
     </div>

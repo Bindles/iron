@@ -11,6 +11,7 @@ use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::error::{Error, Result};
 use crate::orm::adapter::{enforce_limits, Aggregate, ColumnType, Query, TableSchema};
+use crate::orm::Model;
 
 use super::schema::{create_table_sync, infer_schema, table_exists, SchemaCache};
 use super::sql::{
@@ -360,7 +361,7 @@ pub(super) fn count_distinct_sync(
 
 /// Build the JSON row directly from SQLite, without an intermediate value
 /// vector. A find used to allocate one `Vec<SqlValue>` and then walk it again.
-fn row_from_sql(
+pub(super) fn row_from_sql(
     row: &rusqlite::Row<'_>,
     schema: &TableSchema,
 ) -> rusqlite::Result<JsonMap<String, Json>> {
@@ -599,17 +600,8 @@ pub(super) fn update_where_sync(
     Ok(updated as u64)
 }
 
-pub(super) fn select_sync(
-    conn: &Connection,
-    table: &str,
-    query: &Query,
-    cache: &mut SchemaCache,
-) -> Result<Vec<JsonMap<String, Json>>> {
-    let Some(schema) = cache.schema(conn, table)? else {
-        // Unknown tables are empty rather than an error, which is what the
-        // in-memory adapter does and what `Model::all` relies on.
-        return Ok(Vec::new());
-    };
+/// The SQL and bound values for a row select.
+fn select_plan(table: &str, query: &Query) -> Result<(String, Vec<SqlValue>)> {
     let (wheres, values) = query_where_clause(query, (!query.joins.is_empty()).then_some(table))?;
     let distinct = if query.joins.is_empty() {
         ""
@@ -632,6 +624,21 @@ pub(super) fn select_sync(
         ),
         limit_clause(query)
     );
+    Ok((sql, values))
+}
+
+pub(super) fn select_sync(
+    conn: &Connection,
+    table: &str,
+    query: &Query,
+    cache: &mut SchemaCache,
+) -> Result<Vec<JsonMap<String, Json>>> {
+    let Some(schema) = cache.schema(conn, table)? else {
+        // Unknown tables are empty rather than an error, which is what the
+        // in-memory adapter does and what `Model::all` relies on.
+        return Ok(Vec::new());
+    };
+    let (sql, values) = select_plan(table, query)?;
     let mut statement = conn.prepare_cached(&sql).map_err(sqlite_error)?;
     let rows = statement
         .query_map(params_from_iter(values), |row| row_from_sql(row, &schema))
@@ -640,6 +647,52 @@ pub(super) fn select_sync(
     let mut out = Vec::new();
     for row in rows {
         out.push(row.map_err(sqlite_error)?);
+    }
+    Ok(out)
+}
+
+/// Find one row through the model's SQLite decoder. A model that keeps the
+/// default decoder still builds the JSON object; a typed override skips it.
+pub(super) fn find_typed_sync<M: Model>(
+    conn: &Connection,
+    table: &str,
+    id: i64,
+    cache: &mut SchemaCache,
+) -> Result<Option<M>> {
+    let Some((schema, sql)) = cache.find_plan(conn, table)? else {
+        return Ok(None);
+    };
+    let mut statement = conn.prepare_cached(&sql).map_err(sqlite_error)?;
+    let mut rows = statement.query([id]).map_err(sqlite_error)?;
+    let Some(row) = rows.next().map_err(sqlite_error)? else {
+        return Ok(None);
+    };
+    let mut model = M::from_sql_row(row, &schema)?;
+    model.after_find()?;
+    Ok(Some(model))
+}
+
+/// Select rows through the model's SQLite decoder. A model that keeps the
+/// default decoder still builds the JSON object; a typed override skips it.
+pub(super) fn select_typed_sync<M: Model>(
+    conn: &Connection,
+    table: &str,
+    query: &Query,
+    cache: &mut SchemaCache,
+) -> Result<Vec<M>> {
+    let Some(schema) = cache.schema(conn, table)? else {
+        return Ok(Vec::new());
+    };
+    let (sql, values) = select_plan(table, query)?;
+    let mut statement = conn.prepare_cached(&sql).map_err(sqlite_error)?;
+    let mut rows = statement
+        .query(params_from_iter(values))
+        .map_err(sqlite_error)?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next().map_err(sqlite_error)? {
+        let mut model = M::from_sql_row(row, &schema)?;
+        model.after_find()?;
+        out.push(model);
     }
     Ok(out)
 }

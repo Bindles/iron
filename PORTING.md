@@ -3,7 +3,8 @@
 This is the task system for the rest of the port. It exists because "port
 Rails" is not one task: it is a few dozen tasks that differ in size, risk and
 what they may touch. Splitting them badly is how a port stalls, so the rules
-below are the important part, not the list.
+below are the important part, not the list. The later production and adoption
+cards are in [`SUPREMACY.md`](https://github.com/Bindles/iron/blob/main/SUPREMACY.md).
 
 ## The rules
 
@@ -451,7 +452,7 @@ cannot.
 
 The extracted `hotreload` crates are outside this five-crate criterion. Their
 public API is documented in `HOT_RELOAD.md`; their one runnable example and
-seven `ignore`d examples are part of the workspace's current 1,235 doc
+seven `ignore`d examples are part of the workspace's current 1,257 doc
 examples, not retroactively part of the original 926-declaration count.
 
 ### Card — embedding across generations and optional SQL drivers (done)
@@ -533,7 +534,7 @@ teaching the framework a second data model.
 | Pagination | Kaminari, will_paginate | 5 | 5 | 0 | **Port now** — every index, pure query metadata |
 | Policy authorization | Pundit | 5 | 5 | 0 | **Port now** — natural successor to Devise auth |
 | Slugs | FriendlyId | 4 | 4 | 0 | Next — needs model write hooks and a unique index |
-| Caching | ActiveSupport::Cache | 4 | 3 | 1+ | Later — a store seam, serialization and invalidation policy |
+| Caching | ActiveSupport::Cache | 4 | 3 | 0 | **Landed post-1.0** — memory/file/null stores, TTL, fetch, counters and JSON; a broker and tags remain limits |
 | Turbo/Hotwire | turbo-rails | 5 | 2 | 0 | Later — a browser protocol and client runtime, not a controller helper |
 | Auditing/versioning | PaperTrail | 4 | 2 | 0 | Later — every write path and schema change must cooperate |
 | State machines | AASM | 3 | 4 | 0 | Domain-shaped; a small crate, but not a default battery |
@@ -567,6 +568,36 @@ manifest, README's crate list and not-implemented list, and this card.
 
 Exit test: both crates' unit tests and doc tests pass, and the workspace gate
 proves the new crates without changing the existing API.
+
+### Card — caching (post-1.0, done, 49 tests green)
+
+The ranking put `ActiveSupport::Cache` in "Later" because a store seam,
+serialisation and invalidation policy were not free. The first slice is the
+seam, not the tags: a new `iron-cache` crate with one object-safe `Cache` trait
+and three stores.
+
+- **`MemoryCache`** is a `Mutex<HashMap>` with TTL, atomic in-process counters
+  and an explicit `prune`.
+- **`FileCache`** writes one hashed file per key, with the full key, optional
+  Unix-millisecond expiry and an FNV-1a value checksum in the header. A corrupt,
+expired or wrong-key file is a miss; `clear` removes only the store's own
+  extension. Writes use a same-directory temporary file and a rename, with a
+  remove-and-retry on Windows.
+- **`NullCache`** misses every read and accepts writes, so `fetch` always runs
+  the closure.
+
+`CacheExt` adds `fetch` (write errors are advisory), `get_json` and `set_json`.
+`increment` starts at zero, keeps the remaining TTL and returns typed
+`NotAnInteger` or `Overflow` errors. The crate depends only on serde and
+serde_json; it has no iron, axum, tokio or database dependency.
+
+Files: `crates/iron-cache/`, `Cargo.toml`, `CACHE.md`, `README.md`,
+`LIMITATIONS.md`, and this card.
+
+Exit test: `cargo test -p iron-cache` (20 unit, 7 integration and 22 doc tests),
+`cargo fmt --check`, clippy with `-D warnings`, and the workspace gate. The
+limits are L12: no tag-based or cross-host invalidation, no broker, no size
+bound and no cross-process counter lock.
 
 ### Card — the 2027 HTTP edge (done, 873 tests green)
 
@@ -936,7 +967,7 @@ links). The full gate is green: `cargo fmt --check`, `cargo clippy --workspace
 ignored), and `cargo run -p rust-anything -- prove . --timeout 2400` (4 of 4
 stages proved; 2,557 passed, 0 failed). The 2,400-second limit is needed
 because the iron doc examples alone take about 16 minutes on this machine. The
-workspace suite re-ran on 2026-12-13 with 2,558 passed and 44 ignored; the
+workspace suite re-ran on 2026-12-13 with 2,768 passed and 45 ignored; the
 prover was not re-run.
 Both generated-project tests run a fresh resolve; the generated manifest pins
 `socket2 = "=0.6.5"` because 0.6.6 fails to build on Windows.

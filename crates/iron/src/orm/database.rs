@@ -43,6 +43,12 @@ pub struct Database {
     /// itself forever. That is also what makes a nested transaction a
     /// savepoint instead of a deadlock.
     depth: u32,
+    /// The concrete SQLite adapter, when this handle owns one. The typed-row
+    /// path needs the concrete type because `Adapter` is object-safe; a handle
+    /// built from an arbitrary `Arc<dyn Adapter>` leaves this empty and keeps
+    /// the JSON boundary.
+    #[cfg(feature = "sqlite")]
+    sqlite: Option<sqlite::SqliteAdapter>,
 }
 
 impl Database {
@@ -51,7 +57,22 @@ impl Database {
             adapter,
             transactions: Arc::new(tokio::sync::Mutex::new(())),
             depth: 0,
+            #[cfg(feature = "sqlite")]
+            sqlite: None,
         }
+    }
+
+    #[cfg(feature = "sqlite")]
+    fn from_sqlite(adapter: sqlite::SqliteAdapter) -> Database {
+        let mut database = Database::from_adapter(Arc::new(adapter.clone()));
+        database.sqlite = Some(adapter);
+        database
+    }
+
+    /// The concrete adapter for the typed-row seam, when one is attached.
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn sqlite_adapter(&self) -> Option<&sqlite::SqliteAdapter> {
+        self.sqlite.as_ref()
     }
 
     /// This handle, marked as being one transaction deeper.
@@ -63,6 +84,8 @@ impl Database {
             adapter: self.adapter.clone(),
             transactions: self.transactions.clone(),
             depth: self.depth + 1,
+            #[cfg(feature = "sqlite")]
+            sqlite: self.sqlite.clone(),
         }
     }
 
@@ -130,9 +153,7 @@ impl Database {
     /// ```
     #[cfg(feature = "sqlite")]
     pub fn sqlite(path: impl AsRef<std::path::Path>) -> Result<Database> {
-        Ok(Database::from_adapter(Arc::new(
-            sqlite::SqliteAdapter::open(path)?,
-        )))
+        Ok(Database::from_sqlite(sqlite::SqliteAdapter::open(path)?))
     }
 
     /// A SQLite database held entirely in memory, which is useful in tests
@@ -147,16 +168,14 @@ impl Database {
     /// ```
     #[cfg(feature = "sqlite")]
     pub fn sqlite_memory() -> Result<Database> {
-        Ok(Database::from_adapter(Arc::new(
-            sqlite::SqliteAdapter::memory()?,
-        )))
+        Ok(Database::from_sqlite(sqlite::SqliteAdapter::memory()?))
     }
 
     /// A PostgreSQL database, from a libpq-style connection string.
     ///
-    /// The connection is opened once and shared by every clone of this
-    /// handle. TLS is not negotiated by this adapter; put the server behind a
-    /// tunnel, or a proxy that terminates TLS, when the network is not
+    /// The adapter owns a bounded connection pool; every clone of this handle
+    /// shares it. TLS is not negotiated by this adapter; put the server behind
+    /// a tunnel, or a proxy that terminates TLS, when the network is not
     /// trusted.
     ///
     /// ```no_run
@@ -176,9 +195,9 @@ impl Database {
 
     /// A MySQL or MariaDB database, from a MySQL URL.
     ///
-    /// The connection is opened once and shared by every clone of this
-    /// handle. TLS is not negotiated by this adapter; put the server behind a
-    /// tunnel, or a proxy that terminates TLS, when the network is not
+    /// The adapter owns a bounded connection pool; every clone of this handle
+    /// shares it. TLS is not negotiated by this adapter; put the server behind
+    /// a tunnel, or a proxy that terminates TLS, when the network is not
     /// trusted.
     ///
     /// ```no_run

@@ -65,7 +65,7 @@ the open items are the remaining 2027 work.
   scaffold, split debuginfo and release stripping.
 - [x] The routed allocation-count target: 20.00 allocations per prebuilt
   `GET /`, down from 26.02. The separate 5,500-byte target is still open at
-  6,559 bytes.
+  6,119 bytes; a header-capacity pass took the last 440 bytes.
 - [x] The allocator decision, measured on Iron's load: system stays. System
   measured 99.0 µs p50 / 194.9 µs p99 at 7.9 MiB; mimalloc measured 97.6 / 191.4
   at 9.1 MiB; jemalloc could not link on the Windows host. The raw samples are
@@ -79,7 +79,7 @@ the open items are the remaining 2027 work.
   is 2.04 µs, down from 2.23 µs.
 - [ ] Load p50 at or below 80 µs. The fixed-rate run measured 99.0 µs p50.
 - [ ] Routed allocation bytes at or below 5,500. The final measured value is
-  6,559; the allocation count target is already met.
+  6,119; the allocation count target is already met.
 - [ ] A jemalloc number on a host where it links. The Windows host is not that
   host; no jemalloc result is claimed.
 - [ ] Passkey routes and pages in the main auth router, and passkeys in Go; the
@@ -114,7 +114,7 @@ a database-backed service.
 | Hot-reload watch scan | 7.7x small trees, 18.5x large trees (recent-window A/B) | Scan throughput, not patch latency |
 | Default gate | 2,557 tests and doc examples | 43 ignored; refreshed by the final workspace gate on 12 December 2026 |
 
-The default gate re-ran on 13 December 2026 with 2,558 passed and 44 ignored.
+The default gate re-ran on 13 December 2026 with 2,768 passed and 45 ignored.
 
 The hot-reload architecture is a host process that keeps the listener, Tokio
 runtime and sockets, and a worker `cdylib` loaded as a generation. The boundary
@@ -596,7 +596,7 @@ consecutive releases.
 | Routed GET p50, in-process | 3.19 µs | ≤2.5 µs | open | Same host, same profile, 5 runs |
 | Iron overhead over bare axum | 2.04 µs | ≤1.5 µs | open | Same-runtime baseline |
 | Load p50, logging off | 99.0 µs | ≤80 µs | open | Fixed-rate separate client |
-| Routed allocations | 20.00 / 6,559 B | ≤20 / ≤5,500 B | count met; bytes open | Allocation bench |
+| Routed allocations | 20.00 / 6,119 B | ≤20 / ≤5,500 B | count met; bytes open | Allocation bench |
 | Working set after load | 7.9 MiB | ≤10 MiB | met on the fixed-rate run | RSS, one run minimum |
 | Session check p50 | 1.7–2.3 µs | ≤1.5 µs | open | Auth bench |
 | API-token auth p50 | 2.1–3.4 µs | ≤2.0 µs | open | Auth bench |
@@ -748,7 +748,7 @@ Architecture and deployment:
 Keep tokio, hyper, axum, the C-ABI hot-reload boundary and the system allocator.
 Ship the measured connection limits, lazy sessions, shared route targets and the
 CI budget. Use the final numbers in this brief: **3.19 µs routed GET, 20.00
-allocations, 6,559 bytes, 2.04 µs overhead and 7.9 MiB after a fixed-rate
+allocations, 6,119 bytes, 2.04 µs overhead and 7.9 MiB after a fixed-rate
 load**. The 20-allocation target is met; the 2.5 µs routed target, the
 5,500-byte allocation target and the 80 µs load target are not.
 

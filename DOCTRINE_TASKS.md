@@ -36,7 +36,7 @@ Run on 2026-12-12 on the integrated tree:
   proved; 2,557 passed, 0 failed. The longer timeout is needed because the
   prover test stage took about 13 minutes on this machine.
 - Site `bun run check` — docs regenerated; internal and external links pass.
-- Re-checked on 2026-12-13: `cargo test --workspace` — 2,558 passed, 44
+- Re-checked on 2026-12-13: `cargo test --workspace` — 2,768 passed, 45
   ignored. The prover was not re-run.
 
 ## E1 · Make P2 and P3 falsifiable

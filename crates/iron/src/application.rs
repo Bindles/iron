@@ -1,8 +1,10 @@
 //! The application container.
 //!
 //! An [`Application`] owns configuration, the database, the view engine, the
-//! session store and the route table, and turns them into an `axum::Router`.
-//! This is the piece that plays the role of `Rails.application`.
+//! session and host-adapter stores (audit, flags, tenancy, webhooks, media,
+//! search, slug, state and guard), the health checks, and the route table, and
+//! turns them into an `axum::Router`. This is the piece that plays the role of
+//! `Rails.application`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -58,6 +60,10 @@ pub struct Application {
     cors: Option<Cors>,
     /// Liveness and readiness checks exposed by [`Application::mount_health`].
     health: iron_health::Health,
+    /// Audit events recorded by requests and read by the host.
+    audit: iron_audit::MemoryAuditStore,
+    /// Host-adapter stores shared by every generation.
+    host: crate::host_services::HostServices,
     /// The installed authentication service, when one is present.
     #[cfg(feature = "auth")]
     auth: Option<Arc<crate::auth::Auth>>,
@@ -118,8 +124,8 @@ impl Application {
     ///
     /// A hot-reloading host calls this for each generation, before the
     /// reloadable library registers its routes. The database, view engine,
-    /// session store, configuration and host-owned migrations are the same
-    /// values the host held before the reload. The worker can add its own
+    /// session store, audit store, configuration and host-owned migrations are
+    /// the same values the host held before the reload. The worker can add its own
     /// migrations with [`Application::add_migrations`] inside its route hook;
     /// the host then calls [`Application::migrate`] before building the router.
     /// # Examples
@@ -146,6 +152,8 @@ impl Application {
             mounted: Vec::new(),
             cors: None,
             health: iron_health::Health::new(),
+            audit: services.audit,
+            host: services.host,
             #[cfg(feature = "auth")]
             auth: None,
             test_router: Mutex::new(None),
@@ -179,6 +187,8 @@ impl Application {
             db: self.db.clone(),
             views: self.views.clone(),
             sessions: self.sessions.clone(),
+            audit: self.audit.clone(),
+            host: self.host.clone(),
             migrations: self.host_migrations.clone(),
         }
     }
@@ -259,6 +269,159 @@ impl Application {
                 }),
             );
         self.mount(router)
+    }
+
+    /// The audit store shared by requests and the host.
+    ///
+    /// A controller records an event with
+    /// [`Context::record_audit`](crate::Context::record_audit); the host reads
+    /// the same store here. The store is host-owned: [`Application::services`]
+    /// returns it, so a hot reload keeps its events. The memory store is not
+    /// durable.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.audit().events().unwrap().is_empty());
+    /// ```
+    pub fn audit(&self) -> &iron_audit::MemoryAuditStore {
+        &self.audit
+    }
+
+    /// The host-owned stores shared by every generation.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.host().webhooks.is_empty());
+    /// ```
+    pub fn host(&self) -> &crate::host_services::HostServices {
+        &self.host
+    }
+
+    /// The feature flag provider shared with every request.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// use iron::flags::{Flag, FlagProvider};
+    /// let app = Application::new("blog");
+    /// app.flags().write().unwrap().insert(
+    ///     Flag::new("beta")
+    ///         .unwrap()
+    ///         .with_enabled(true)
+    ///         .with_percentage(100)
+    ///         .unwrap(),
+    /// );
+    /// assert!(app.flags().read().unwrap().evaluate("beta", "user-1").enabled());
+    /// ```
+    pub fn flags(&self) -> &std::sync::Arc<std::sync::RwLock<iron_flags::MemoryFlags>> {
+        &self.host.flags
+    }
+
+    /// The tenant resolver installed by the host.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.tenancy().resolve(None, "/").unwrap().is_none());
+    /// ```
+    pub fn tenancy(&self) -> &iron_tenancy::TenantResolver {
+        &self.host.tenancy
+    }
+
+    /// Replace the tenant resolver. The next request uses it.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let mut app = Application::new("blog");
+    /// app.set_tenancy(iron::tenancy::TenantResolver::new());
+    /// assert!(app.tenancy().resolve(None, "/").unwrap().is_none());
+    /// ```
+    pub fn set_tenancy(&mut self, resolver: iron_tenancy::TenantResolver) -> &mut Self {
+        self.host.tenancy = resolver;
+        self.invalidate_call_router();
+        self
+    }
+
+    /// The outbound webhook delivery log shared with every request.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.webhooks().is_empty());
+    /// ```
+    pub fn webhooks(&self) -> &std::sync::Arc<iron_webhooks::InMemoryDeliveryLog> {
+        &self.host.webhooks
+    }
+
+    /// The media store shared with every request.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert_eq!(iron::media::MediaStore::len(app.media().as_ref()), 0);
+    /// ```
+    pub fn media(&self) -> &std::sync::Arc<iron_media::MemoryMediaStore> {
+        &self.host.media
+    }
+
+    /// The search index shared with every request.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.search().is_empty());
+    /// ```
+    pub fn search(&self) -> &std::sync::Arc<iron_search::MemorySearch> {
+        &self.host.search
+    }
+
+    /// The old-to-current slug history shared with every request.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.slug_history().read().unwrap().is_empty());
+    /// ```
+    pub fn slug_history(&self) -> &std::sync::Arc<std::sync::RwLock<iron_slug::SlugHistory>> {
+        &self.host.slug
+    }
+
+    /// The state-machine records shared with every request.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert!(app.states().is_empty());
+    /// ```
+    pub fn states(&self) -> &std::sync::Arc<crate::host_state::StateStore> {
+        &self.host.states
+    }
+
+    /// The rate limiter and idempotency store shared with every request.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// assert_eq!(app.guard().limiter().limit().capacity(), 60);
+    /// ```
+    pub fn guard(&self) -> &std::sync::Arc<crate::host_guard::GuardState> {
+        &self.host.guard
+    }
+
+    /// Replace the guard. The next request uses it.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let mut app = Application::new("blog");
+    /// app.set_guard(iron::host_guard::GuardState::default());
+    /// ```
+    pub fn set_guard(&mut self, guard: crate::host_guard::GuardState) -> &mut Self {
+        self.host.guard = std::sync::Arc::new(guard);
+        self.invalidate_call_router();
+        self
     }
 
     /// Install an opt-in CORS policy for browser APIs.
@@ -769,6 +932,8 @@ impl Application {
             views: self.views.clone(),
             sessions: self.sessions.clone(),
             logger: self.logger.clone(),
+            audit: self.audit.clone(),
+            host: self.host.clone(),
             #[cfg(feature = "auth")]
             auth: self.auth.clone(),
         });
@@ -1697,6 +1862,95 @@ mod tests {
         app.routes().get_named::<Home>("/pages/:id", "show", "page");
         app.routes().post::<Home>("/pages", "create");
         app
+    }
+
+    struct Audited {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for Audited {
+        crate::controller_context!();
+
+        async fn create(&mut self) -> Result<Response> {
+            self.ctx.record_audit_with_changes(
+                "user:7",
+                "create",
+                "post:3",
+                vec![crate::audit::Change::added("title", json!("Hello")).unwrap()],
+            )?;
+            Ok(Response::text("created"))
+        }
+    }
+
+    struct BadAudit {
+        ctx: Context,
+    }
+
+    #[async_trait]
+    impl Controller for BadAudit {
+        crate::controller_context!();
+
+        async fn show(&mut self) -> Result<Response> {
+            self.ctx.record_audit("", "create", "post:3")?;
+            Ok(Response::text("unreachable"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_real_request_records_an_audit_event() {
+        let config = Config::new("audit")
+            .with_environment(Environment::Test)
+            .without_csrf();
+        let mut app = Application::with_config(config).unwrap();
+        app.post::<Audited>("/posts", "create");
+        app.get::<BadAudit>("/bad-audit", "show");
+
+        let before = crate::time::now_millis();
+        let created = app
+            .call(Request::post("/posts").header("x-request-id", "req-42"))
+            .await;
+        let after = crate::time::now_millis();
+        assert_eq!(created.status, Status::OK);
+        assert_eq!(created.body_string(), "created");
+
+        let events = app.audit().events().unwrap();
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.id, 1);
+        assert_eq!(event.actor, "user:7");
+        assert_eq!(event.action, "create");
+        assert_eq!(event.subject, "post:3");
+        assert_eq!(event.request_id.as_deref(), Some("req-42"));
+        assert!(event.timestamp_ms >= before && event.timestamp_ms <= after);
+        assert_eq!(event.changes.len(), 1);
+        assert_eq!(event.changes[0].field, "title");
+        assert_eq!(event.changes[0].after, Some(json!("Hello")));
+
+        let empty_id = app
+            .call(Request::post("/posts").header("x-request-id", ""))
+            .await;
+        assert_eq!(empty_id.status, Status::OK);
+        let events = app.audit().events().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1].id, 2);
+        assert_eq!(events[1].request_id, None);
+
+        let invalid = app.call(Request::get("/bad-audit")).await;
+        assert_eq!(invalid.status, Status::INTERNAL_SERVER_ERROR);
+        assert_eq!(app.audit().events().unwrap().len(), 2);
+
+        let services = app.services();
+        drop(app);
+        let mut next = Application::from_services(services);
+        next.post::<Audited>("/posts", "create");
+        let third = next.call(Request::post("/posts")).await;
+        assert_eq!(third.status, Status::OK);
+        let events = next.audit().events().unwrap();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[2].id, 3);
+        assert_eq!(events[2].actor, "user:7");
+        assert_eq!(next.services().audit.events().unwrap().len(), 3);
     }
 
     #[tokio::test]

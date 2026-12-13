@@ -799,6 +799,18 @@ impl<M: Model> QueryBuilder<M> {
                 direction: Direction::Asc,
             });
         }
+        self.load().await
+    }
+
+    /// Run the query and build models, using the typed SQLite path when this
+    /// handle owns a SQLite adapter. Other adapters keep the JSON boundary.
+    async fn load(self) -> Result<Vec<M>> {
+        #[cfg(feature = "sqlite")]
+        if let Some(sqlite) = self.db.sqlite_adapter() {
+            return sqlite
+                .select_typed::<M>(&M::table_name(), &self.query)
+                .await;
+        }
         let rows = self
             .db
             .adapter()
@@ -939,15 +951,8 @@ impl<M: Model> QueryBuilder<M> {
             });
         }
         self.query.limit = Some(1);
-        let mut rows = self
-            .db
-            .adapter()
-            .select(&M::table_name(), &self.query)
-            .await?;
-        match rows.pop() {
-            Some(row) => Ok(Some(M::from_row_loaded(Json::Object(row))?)),
-            None => Ok(None),
-        }
+        let mut rows = self.load().await?;
+        Ok(rows.pop())
     }
 
     /// The last row, or `None`.
@@ -971,15 +976,8 @@ impl<M: Model> QueryBuilder<M> {
             });
         }
         self.query.limit = Some(1);
-        let mut rows = self
-            .db
-            .adapter()
-            .select(&M::table_name(), &self.query)
-            .await?;
-        match rows.pop() {
-            Some(row) => Ok(Some(M::from_row_loaded(Json::Object(row))?)),
-            None => Ok(None),
-        }
+        let mut rows = self.load().await?;
+        Ok(rows.pop())
     }
 
     /// The single matching row, erroring when there is none.

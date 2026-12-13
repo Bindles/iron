@@ -202,6 +202,42 @@ const docs = [
       "The task system for the rest of the Rails port: rules, layers, landed cards, the backlog and what done means for a wave.",
   },
   {
+    key: "cache",
+    source: "CACHE.md",
+    out: "cache.html",
+    url: "/docs/cache",
+    label: "Caching",
+    small: "Post-1.0 battery",
+    kicker: "Documentation · Caching",
+    title: "Caching — iron",
+    description:
+      "The framework-neutral iron cache: memory and file stores, TTL, async fetch, JSON and counters, with the invalidation and cross-host limits named.",
+  },
+  {
+    key: "hosts",
+    source: "HOSTS.md",
+    out: "hosts.html",
+    url: "/docs/hosts",
+    label: "Host adapters",
+    small: "Twelve surfaces",
+    kicker: "Documentation · Host adapters",
+    title: "Host adapters — iron",
+    description:
+      "The twelve Iron host surfaces: health, audit, flags, tenancy, webhooks, media, search, slug, money, state, soft delete and guard, with their stores, tests and limits.",
+  },
+  {
+    key: "hosts-blog",
+    source: "HOSTS_BLOG.md",
+    out: "hosts-blog.html",
+    url: "/docs/hosts-blog",
+    label: "Hosts blog",
+    small: "The story",
+    kicker: "Documentation · Blog · Twelve surfaces",
+    title: "One request, twelve adapters — iron",
+    description:
+      "Why the twelve Iron host surfaces share one store group, the three bugs the end-to-end tests found, and the limits that stay in ListX.",
+  },
+  {
     key: "falsifiers",
     source: "FALSIFIERS.md",
     out: "falsifiers.html",
@@ -416,12 +452,27 @@ const rewriteLinks = (markdown, page) => {
     .replace(/\(\.\.\/\.\.\/PORTING\.md\)/g, "(/docs/porting)")
     .replace(/\[`Config::from_env`\]\(\.\.\/\.\.\/crates\/iron\/src\/config\.rs\)/g, "`Config::from_env`")
     .replace(
-      /\((DOCTRINE|README|PORTING|FALSIFIERS|AUDIT|UPGRADING)\.md(#[^)\s]+)?\)/g,
+      /\((HOSTS_BLOG|HOSTS)\.md(#[^)\s]+)?\)/g,
+      (_match, file, anchor = "") =>
+        `(/docs/${file === "HOSTS" ? "hosts" : "hosts-blog"}${anchor})`,
+    )
+    .replace(
+      /\((DOCTRINE|README|PORTING|CACHE|FALSIFIERS|AUDIT|UPGRADING)\.md(#[^)\s]+)?\)/g,
       (_match, file, anchor = "") =>
         `(/docs/${file.toLowerCase()}${anchor})`,
     )
     .replace(/\(LICENSE\)/g, "(/docs/license)")
-    .replace(/\[`MARKETING\.md`\]\(MARKETING\.md\)/g, "`MARKETING.md`");
+    .replace(/\[`MARKETING\.md`\]\(MARKETING\.md\)/g, "`MARKETING.md`")
+    .replace(
+      /\((?:\\.\/)?(LIMITATIONS|DOCTRINE_TASKS|HOT_RELOAD_ADOPTION)\.md(#[^)]*)?\)/g,
+      (_match, file, anchor = "") =>
+        `(https://github.com/Bindles/iron/blob/main/${file}.md${anchor})`,
+    )
+    .replace(
+      /\((?:\\.\/)?conformance\/(routes|vectors)\.json\)/g,
+      (_match, file) =>
+        `(https://github.com/Bindles/iron/blob/main/conformance/${file}.json)`,
+    );
 };
 
 const pageShell = ({ page, article, toc }) => {
@@ -497,6 +548,7 @@ ${toc}
       <a href="/#works">What works</a>
       <a href="/#architecture">Architecture</a>
       <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
     </nav>
     <a class="btn btn-small" href="/docs/readme">Docs</a>
   </header>

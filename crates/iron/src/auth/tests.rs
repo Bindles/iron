@@ -109,6 +109,8 @@ async fn context_current_user_loads_once_per_request() {
         views: Arc::new(ViewEngine::new("does-not-exist", false)),
         sessions,
         logger: Logger::disabled(),
+        audit: Default::default(),
+        host: Default::default(),
         auth: Some(Arc::new(auth)),
     });
     let mut context = Context::new(

@@ -6,16 +6,76 @@
 //! `information_schema.table_constraints`, and its indexes from
 //! `pg_index`. The adapter stores nothing of its own about a table, so two
 //! processes pointed at the same database agree about its shape.
+//!
+//! The rows still come from the catalogue, but they are remembered per
+//! adapter. A point read asks the cache first, so after warm-up it sends one
+//! data statement instead of a table-exists query and a schema query as well.
+//! Every adapter DDL path clears the cache; `PostgresAdapter::refresh_schema`
+//! clears it after external DDL.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use deadpool_postgres::ClientWrapper;
 use serde_json::{Map as JsonMap, Value as Json};
-use tokio_postgres::Client;
 
 use super::sql::{declared_type, pg_error, quote_ident};
 use crate::error::{Error, Result};
 use crate::orm::adapter::{Column, ColumnType, Index, TableSchema};
 
+/// One adapter's memo of table schemas.
+///
+/// A cached `None` means the catalogue said the table was absent. The entry is
+/// cleared by every DDL path, so a table created through this adapter is seen
+/// immediately.
+#[derive(Debug, Default)]
+pub(super) struct SchemaCache {
+    tables: HashMap<String, Option<Arc<TableSchema>>>,
+}
+
+impl SchemaCache {
+    pub(super) fn clear(&mut self) {
+        self.tables.clear();
+    }
+
+    pub(super) fn remember(&mut self, table: &str, schema: TableSchema) {
+        self.tables
+            .insert(table.to_string(), Some(Arc::new(schema)));
+    }
+
+    fn get(&self, table: &str) -> Option<Option<Arc<TableSchema>>> {
+        self.tables.get(table).cloned()
+    }
+
+    fn insert(&mut self, table: &str, schema: Option<Arc<TableSchema>>) {
+        self.tables.insert(table.to_string(), schema);
+    }
+}
+
+/// One table's schema, read from the catalogue at most once per generation.
+pub(super) async fn cached_schema(
+    client: &ClientWrapper,
+    cache: &Mutex<SchemaCache>,
+    table: &str,
+) -> Result<Option<Arc<TableSchema>>> {
+    if let Some(cached) = cache
+        .lock()
+        .expect("the PostgreSQL schema cache is not poisoned")
+        .get(table)
+    {
+        return Ok(cached);
+    }
+
+    let schema = schema_of(client, table).await?.map(Arc::new);
+    cache
+        .lock()
+        .expect("the PostgreSQL schema cache is not poisoned")
+        .insert(table, schema.clone());
+    Ok(schema)
+}
+
 /// Whether a table exists in the schema this adapter uses.
-pub(super) async fn table_exists(client: &Client, table: &str) -> Result<bool> {
+pub(super) async fn table_exists(client: &ClientWrapper, table: &str) -> Result<bool> {
     let row = client
         .query_opt(
             "SELECT 1 FROM information_schema.tables \
@@ -28,7 +88,7 @@ pub(super) async fn table_exists(client: &Client, table: &str) -> Result<bool> {
 }
 
 /// The table's declared shape, read back from PostgreSQL.
-pub(super) async fn schema_of(client: &Client, table: &str) -> Result<Option<TableSchema>> {
+pub(super) async fn schema_of(client: &ClientWrapper, table: &str) -> Result<Option<TableSchema>> {
     let rows = client
         .query(
             "SELECT c.column_name, c.data_type, c.is_nullable, \
@@ -102,7 +162,7 @@ fn kind_from(data_type: &str, limit: Option<i32>) -> (ColumnType, Option<usize>)
 }
 
 /// Create a table from a declared schema.
-pub(super) async fn create_table(client: &Client, schema: &TableSchema) -> Result<()> {
+pub(super) async fn create_table(client: &ClientWrapper, schema: &TableSchema) -> Result<()> {
     let mut definitions: Vec<String> = Vec::new();
     for column in &schema.columns {
         if column.primary_key && matches!(column.kind, ColumnType::Integer | ColumnType::BigInt) {
@@ -145,7 +205,7 @@ pub(super) async fn create_table(client: &Client, schema: &TableSchema) -> Resul
 }
 
 /// Create a table, or add any column it is missing.
-pub(super) async fn ensure_table(client: &Client, schema: &TableSchema) -> Result<()> {
+pub(super) async fn ensure_table(client: &ClientWrapper, schema: &TableSchema) -> Result<()> {
     if !table_exists(client, &schema.name).await? {
         return create_table(client, schema).await;
     }
@@ -177,7 +237,7 @@ pub(super) async fn ensure_table(client: &Client, schema: &TableSchema) -> Resul
 }
 
 /// Every table in the schema this adapter uses, in a stable order.
-pub(super) async fn tables(client: &Client) -> Result<Vec<String>> {
+pub(super) async fn tables(client: &ClientWrapper) -> Result<Vec<String>> {
     let rows = client
         .query(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -190,7 +250,7 @@ pub(super) async fn tables(client: &Client) -> Result<Vec<String>> {
 
 /// Create an index, checking the table and columns first so the error names
 /// the problem rather than PostgreSQL's message.
-pub(super) async fn create_index(client: &Client, table: &str, index: &Index) -> Result<()> {
+pub(super) async fn create_index(client: &ClientWrapper, table: &str, index: &Index) -> Result<()> {
     if !table_exists(client, table).await? {
         return Err(Error::database(format!(
             "cannot index `{table}`: the table does not exist"
@@ -244,7 +304,7 @@ pub(super) async fn create_index(client: &Client, table: &str, index: &Index) ->
 
 /// Drop an index, checking first so the error names the problem rather than
 /// PostgreSQL's message.
-pub(super) async fn drop_index(client: &Client, table: &str, name: &str) -> Result<()> {
+pub(super) async fn drop_index(client: &ClientWrapper, table: &str, name: &str) -> Result<()> {
     if !table_exists(client, table).await? {
         return Err(Error::database(format!(
             "cannot drop index `{name}`: `{table}` does not exist"
@@ -270,7 +330,7 @@ pub(super) async fn drop_index(client: &Client, table: &str, name: &str) -> Resu
 /// A primary-key index is left out: it was not declared through `add_index`,
 /// so it is not part of the schema this adapter reports. Creation order is
 /// `pg_index.indexrelid` order, which is the order PostgreSQL assigned.
-pub(super) async fn indexes(client: &Client, table: &str) -> Result<Vec<Index>> {
+pub(super) async fn indexes(client: &ClientWrapper, table: &str) -> Result<Vec<Index>> {
     if !table_exists(client, table).await? {
         return Ok(Vec::new());
     }

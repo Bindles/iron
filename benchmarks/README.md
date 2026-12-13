@@ -14,7 +14,7 @@ On the Windows reference host, after the final allocation pass:
 |---|---:|
 | Routed `GET /`, prebuilt router | 3.19 µs |
 | Iron overhead over bare axum | 2.04 µs |
-| Routed allocations | 20.00 allocations, 6,559 bytes |
+| Routed allocations | 20.00 allocations, 6,119 bytes |
 | Load, logging off, fixed 20k/s | 99.0 µs p50, 194.9 µs p99 |
 | Working set after load | 7.9 MiB |
 
@@ -23,6 +23,15 @@ The published brief rounded the pre-pass allocation count to 27 allocations and
 [`results/2026-12-12-windows-baseline.json`](results/2026-12-12-windows-baseline.json).
 It used the `axum::serve` path because that was the benchmark server before
 this work. It is one run, not a capacity claim.
+
+## Network ORM point reads
+
+The PostgreSQL and MySQL adapters now use a schema cache, a prepared-statement
+cache and a bounded pool. The same `find` workload measured 10.60 ms to
+0.135 ms p50 on PostgreSQL and 423.77 ms to 0.878 ms p50 on MariaDB. The
+method, raw samples and reproduction command are in
+[`results/2026-12-13-network-orm.md`](results/2026-12-13-network-orm.md).
+These are local diagnostic numbers, not a production capacity claim.
 
 ## Harness
 
@@ -105,6 +114,19 @@ run measured 26.02.
 This meets the 20-allocation target. The 2.5 µs latency target is still open:
 the measured 3.19 µs is a 4.4% improvement, not a 25% one. Do not present it as
 the 2.5 µs result.
+
+A later header-capacity pass reserved room for the content type and length in
+an HTML response. On the same host it measured:
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Routed `GET /` allocation bytes | 6,559 | **6,119** |
+| Routed `GET /` allocations | 20.00 | 20.00 |
+| `response html` bytes | 667 | **227** |
+
+The allocation count did not rise. The 5,500-byte target is still open. The
+change is in `crates/iron/src/http.rs`; the bench is
+`cargo bench -p iron --bench alloc`.
 
 A fresh A/B on this tree kept the allocator decision: system + iron measured
 99.0 µs p50 / 194.9 µs p99 at 7.9 MiB, and mimalloc + iron measured 97.6 µs p50

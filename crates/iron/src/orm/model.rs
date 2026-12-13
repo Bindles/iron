@@ -96,14 +96,37 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
 
     /// Build a model from a stored row and run [`Model::after_find`].
     ///
-    /// `find`, `all`, a query and an association load call this. A direct call
-    /// is the explicit "this is a loaded row" constructor; `from_row` stays a
-    /// pure codec, so building a new record and a direct write do not run the
-    /// hook.
+    /// The JSON adapters call this, and so does a SQLite handle built from an
+    /// `Arc<dyn Adapter>`. A direct call is the explicit "this is a loaded
+    /// row" constructor; `from_row` stays a pure codec, so building a new
+    /// record and a direct write do not run the hook.
+    ///
+    /// A SQLite handle with the concrete typed path calls
+    /// [`Model::from_sql_row`] and then [`Model::after_find`] instead. The
+    /// default `from_sql_row` builds the same row object, so the result is the
+    /// same unless a model overrides this method itself. A model with a custom
+    /// `from_row_loaded` should override `from_sql_row` to keep that logic.
     fn from_row_loaded(row: Json) -> Result<Self> {
         let mut record = Self::from_row(row)?;
         record.after_find()?;
         Ok(record)
+    }
+
+    /// Build a model directly from a SQLite row.
+    ///
+    /// This is an internal seam for the typed-row spike. The default keeps the
+    /// existing JSON path, so a model that does not override it behaves exactly
+    /// as before. A model that knows its column order can override it and skip
+    /// the intermediate row map. The load path runs [`Model::after_find`]
+    /// after this returns. A model that overrides [`Model::from_row_loaded`]
+    /// must override this method as well, or the SQLite typed path will skip
+    /// that override.
+    #[cfg(feature = "sqlite")]
+    #[doc(hidden)]
+    fn from_sql_row(row: &rusqlite::Row<'_>, schema: &super::adapter::TableSchema) -> Result<Self> {
+        let object = super::sqlite::row_json(row, schema)
+            .map_err(|error| Error::database(format!("sqlite: {error}")))?;
+        Self::from_row(Json::Object(object))
     }
 
     /// Serialise the model to a row.
@@ -519,16 +542,24 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// # }
     /// ```
     async fn find(db: &Database, id: i64) -> Result<Self> {
+        let missing = || {
+            Error::not_found(format!(
+                "Couldn't find {} with 'id'={id}",
+                crate::inflect::demodulize(std::any::type_name::<Self>())
+            ))
+        };
+        #[cfg(feature = "sqlite")]
+        if let Some(sqlite) = db.sqlite_adapter() {
+            return sqlite
+                .find_typed::<Self>(&Self::table_name(), id)
+                .await?
+                .ok_or_else(missing);
+        }
         Self::query(db)
             .where_eq("id", id)
             .first()
             .await?
-            .ok_or_else(|| {
-                Error::not_found(format!(
-                    "Couldn't find {} with 'id'={id}",
-                    crate::inflect::demodulize(std::any::type_name::<Self>())
-                ))
-            })
+            .ok_or_else(missing)
     }
 
     /// Find by primary key, returning `None` instead of a 404.

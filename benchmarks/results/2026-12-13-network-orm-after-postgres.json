@@ -1,0 +1,32 @@
+{
+  "concurrent": {
+    "summary": {
+      "max_us": 46994.7,
+      "ops_per_sec": 84.66235594170998,
+      "p50_us": 163.0,
+      "p95_us": 46994.7,
+      "p99_us": 46994.7,
+      "samples": 4
+    },
+    "workers": 2
+  },
+  "database": "postgres",
+  "label": "after",
+  "rows": 10,
+  "sequential": {
+    "max_us": 375.3,
+    "median_sample_ops_per_sec": 6325.510784995888,
+    "ops_per_sec": 6325.510784995888,
+    "p50_us": 134.8,
+    "p95_us": 352.8,
+    "p99_us": 375.3,
+    "samples": 20
+  },
+  "workload": {
+    "concurrent_reads": 2,
+    "concurrent_workers": 2,
+    "sequential_reads": 20,
+    "sequential_samples": 1,
+    "warmup": 2
+  }
+}

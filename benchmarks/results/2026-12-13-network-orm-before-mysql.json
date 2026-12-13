@@ -1,0 +1,32 @@
+{
+  "concurrent": {
+    "summary": {
+      "max_us": 899870.6,
+      "ops_per_sec": 2.365813987875203,
+      "p50_us": 868748.0,
+      "p95_us": 899870.6,
+      "p99_us": 899870.6,
+      "samples": 4
+    },
+    "workers": 2
+  },
+  "database": "mysql",
+  "label": "before",
+  "rows": 10,
+  "sequential": {
+    "max_us": 502250.6,
+    "median_sample_ops_per_sec": 2.2629954152391787,
+    "ops_per_sec": 2.2629954152391787,
+    "p50_us": 423771.7,
+    "p95_us": 491614.0,
+    "p99_us": 502250.6,
+    "samples": 20
+  },
+  "workload": {
+    "concurrent_reads": 2,
+    "concurrent_workers": 2,
+    "sequential_reads": 20,
+    "sequential_samples": 1,
+    "warmup": 2
+  }
+}

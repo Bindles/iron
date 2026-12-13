@@ -334,6 +334,7 @@ async fn every_adapter_agrees_on_the_query_script() {
         "widgets",
         "legacy_times",
         "_iron_migrations",
+        "escape_hatch",
     ] {
         mysql.drop_table(table).await.unwrap();
     }
@@ -387,6 +388,28 @@ async fn every_adapter_agrees_on_the_query_script() {
     );
     db.adapter().drop_table("posts").await.unwrap();
     mysql.drop_table("comments").await.unwrap();
+
+    // A raw DDL statement on the direct `connection()` must not leave the
+    // adapter reading the old cached shape.
+    let mut escape = schema();
+    escape.name = "escape_hatch".to_string();
+    mysql.ensure_table(&escape).await.unwrap();
+    assert!(mysql.schema("escape_hatch").await.unwrap().is_some());
+    mysql
+        .connection()
+        .await
+        .query_drop("ALTER TABLE escape_hatch ADD COLUMN extra TEXT")
+        .await
+        .unwrap();
+    assert!(
+        mysql
+            .schema("escape_hatch")
+            .await
+            .unwrap()
+            .is_some_and(|schema| schema.has_column("extra")),
+        "schema cache must see DDL from the direct connection"
+    );
+    mysql.drop_table("escape_hatch").await.unwrap();
 }
 
 /// NULL ordering, paging without a limit, update and delete, compared to the

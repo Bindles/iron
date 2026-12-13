@@ -35,6 +35,7 @@
       <a href="/#works">What works</a>
       <a href="/#architecture">Architecture</a>
       <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
     </nav>
     <a class="btn btn-small" href="/docs/readme">Docs</a>
   </header>
@@ -95,6 +96,18 @@
           <a href="/docs/porting">
             <span>Porting</span>
             <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
           </a>
           <a href="/docs/falsifiers">
             <span>Falsifiers</span>
@@ -577,7 +590,7 @@ source or by hitting it in production.</p>
 <hr>
 <h2 id="6-prove-dont-assert">6. Prove, don&#39;t assert</h2>
 <p>Tests are evidence, not decoration. A test that cannot fail is not a test.</p>
-<p><strong>In the code.</strong> 2,558 tests and doc examples across the framework, the derive,
+<p><strong>In the code.</strong> 2,768 tests and doc examples across the framework, the derive,
 the CLI, the demo and the prover. The adapter contract is tested by running the <em>same</em> operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog&#39;s end-to-end tests drive the real pipeline — routing, params, CSRF,
@@ -905,7 +918,7 @@ changes.</p>
 <tr>
 <td>P7</td>
 <td><strong>A limitation is named where it is caused.</strong></td>
-<td>The README&#39;s &quot;Not implemented&quot;; module docs next to the transaction fallback, file writes, SQLite strictness, <code>has_one</code>, and the template subset; <a href="LIMITATIONS.md"><code>LIMITATIONS.md</code></a> indexes each edge and <code>every_limitation_points_at_living_prose</code> checks its links; <code>PORTING.md</code> for the remaining work.</td>
+<td>The README&#39;s &quot;Not implemented&quot;; module docs next to the transaction fallback, file writes, SQLite strictness, <code>has_one</code>, and the template subset; <a href="https://github.com/Bindles/iron/blob/main/LIMITATIONS.md" target="_blank" rel="noreferrer"><code>LIMITATIONS.md</code></a> indexes each edge and <code>every_limitation_points_at_living_prose</code> checks its links; <code>PORTING.md</code> for the remaining work.</td>
 <td>The project looks less finished; every new edge adds documentation work to the same change.</td>
 <td>A user can discover a limitation only in production or by reading the source.</td>
 </tr>

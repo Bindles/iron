@@ -1,0 +1,5 @@
+production:
+  adapter: sqlite3
+  database: <%= ENV.fetch("FIXTURE_DB") %>
+  pool: 5
+  timeout: 5000

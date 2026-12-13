@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One request, twelve adapters — iron</title>
+  <meta name="description" content="Why the twelve Iron host surfaces share one store group, the three bugs the end-to-end tests found, and the limits that stay in ListX.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/hosts-blog">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="One request, twelve adapters — iron">
+  <meta property="og:description" content="Why the twelve Iron host surfaces share one store group, the three bugs the end-to-end tests found, and the limits that stay in ListX.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/hosts-blog">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog" aria-current="page" class="is-active">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#the-store-outlives-the-request">The store outlives the request</a></li>
+              <li><a href="#three-bugs-the-tests-found">Three bugs the tests found</a></li>
+              <li><a href="#what-the-adapters-do-not-claim">What the adapters do not claim</a></li>
+              <li><a href="#why-ship-the-partial-hosts">Why ship the partial hosts</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Blog · Twelve surfaces</p>
+<h1 id="one-request-twelve-adapters">One request, twelve adapters</h1>
+<p>The framework-neutral cores were the easy half. A core can say &quot;a tenant is
+missing&quot; without knowing what a request is. The host has to turn that answer
+into a status, a header, a store lifetime or a redirect. That is the half that
+decides whether a product can use the core.</p>
+<p>This pass added the Iron host for the remaining Wave 1 and Wave 2 surfaces:
+flags, tenancy, webhooks, media, search, slug, money, state, soft delete and
+guard. Health and audit were already there. Twelve surfaces now share one
+request shape.</p>
+<h2 id="the-store-outlives-the-request">The store outlives the request</h2>
+<p>The first decision was ownership. A flag store that is rebuilt on every request
+cannot change at runtime. A slug history that lives in a controller cannot
+survive a reload. A state record that is not shared cannot continue across two
+requests.</p>
+<p>So the stores live in one <code>HostServices</code> value. <code>AppServices</code> owns it,
+<code>Application</code> clones it, and <code>AppState</code> hands the same handles to each request.
+There is no global and no hidden second store. <code>Application::from_services</code>
+proves the handoff: a second generation sees the same flags, tenants,
+deliveries, uploads, documents, redirects and state records.</p>
+<p>The test is small and direct: it builds a second <code>Application</code>, checks that the
+same store handles are still there, and checks that a flag inserted before the
+handoff still evaluates as on.</p>
+<h2 id="three-bugs-the-tests-found">Three bugs the tests found</h2>
+<p><strong>Tenancy was fail-open.</strong> The first version resolved a tenant id and returned
+<code>None</code> when the resolver found nothing. A route that needed a tenant still
+answered 200. The fix adds a tenant store and <code>Context::require_tenant</code>: a
+missing or unknown tenant is 404, a disabled tenant is 403, and malformed host
+input is 400. A resolver alone is not a tenancy policy.</p>
+<p><strong>A restored state machine restarted its sequence.</strong> The core machine numbers
+its history from 1. Loading a record, triggering one event and saving it looked
+correct, but the new record reused sequence 1. The stored chain had two steps
+with the same number. The host now continues from the stored sequence, and the
+history is capped at the core&#39;s limit.</p>
+<p><strong><code>Retry-After</code> could be zero.</strong> A sub-second wait formatted with
+<code>as_secs()</code> became <code>0</code>. The header was present, so a surface test passed, but a
+client that trusts the value would retry too early. The fix rounds up to at
+least one second and tests the value, not only the header.</p>
+<h2 id="what-the-adapters-do-not-claim">What the adapters do not claim</h2>
+<p>The host surfaces are real, but they are not the whole product. The table in
+<a href="/docs/hosts">the host manual</a> names each limit:</p>
+<ul>
+<li>The slug history is process-local. A database adapter and a uniqueness check
+are still open.</li>
+<li>Money parses forms, writes JSON and maps a minor-unit column. There is no new
+ORM column type.</li>
+<li>State records are in memory. A durable adapter is still open.</li>
+<li>Soft delete reads a query scope and restores an in-memory model. An ORM query
+scope is still open.</li>
+<li>Guard is a controller helper. A controller can forget it; automatic
+middleware is still open.</li>
+<li>Webhooks have a delivery log, not an HTTP worker. Media has a memory store,
+not S3. Search has a memory index, not a service adapter.</li>
+<li>Tenancy resolves per request; it does not propagate to jobs or mail.</li>
+<li>Only Iron has these hosts. The Axum and Laravel exit tests still need their
+hosts.</li>
+</ul>
+<h2 id="why-ship-the-partial-hosts">Why ship the partial hosts</h2>
+<p>A core with no host is a library. A host with a named limit is a product
+decision. The tests make the decision visible: a missing tenant is refused, a
+state sequence continues, a replay returns the stored status, a flag changes
+after the router is built. The limits stay in <code>LISTX.md</code> so the next pass cannot
+quietly call the surface finished.</p>
+<p>The next step is not another accessor. It is the enforcement points: automatic
+guard middleware and an ORM soft-delete scope. Then the slug and state database
+adapters, and the Axum hosts that make the &quot;two hosts&quot; exit tests real.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/hosts"><span>Previous</span>Host adapters</a>
+<a class="doc-pager-next" href="/docs/falsifiers"><span>Next</span>Falsifiers →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

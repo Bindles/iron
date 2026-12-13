@@ -35,6 +35,7 @@
       <a href="/#works">What works</a>
       <a href="/#architecture">Architecture</a>
       <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
     </nav>
     <a class="btn btn-small" href="/docs/readme">Docs</a>
   </header>
@@ -96,6 +97,18 @@
             <span>Porting</span>
             <small>The backlog</small>
           </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
           <a href="/docs/falsifiers">
             <span>Falsifiers</span>
             <small>The tests</small>
@@ -145,6 +158,7 @@
             <summary>On this page</summary>
             <ol>
               <li><a href="#toolchain">Toolchain</a></li>
+              <li><a href="#services">Services</a></li>
               <li><a href="#routes-and-controllers">Routes and controllers</a></li>
               <li><a href="#server-and-responses">Server and responses</a></li>
               <li><a href="#storage">Storage</a></li>
@@ -178,6 +192,16 @@ marked <strong>breaking</strong> or <strong>behaviour</strong>. Every entry name
 newer: the PostgreSQL driver needs 1.85 and <code>uuid</code> needs 1.89. The claim now
 matches what the tree actually builds with.</p>
 <p><strong>Action:</strong> build with Rust 1.89 or newer.</p>
+<h2 id="services">Services</h2>
+<h3 id="appstate-carries-the-audit-and-host-stores--breaking"><code>AppState</code> carries the audit and host stores — breaking</h3>
+<p><code>AppState</code> has two new fields: <code>audit</code> and <code>host</code>. <code>audit</code> is the
+<code>MemoryAuditStore</code> returned by <code>Application::audit</code>. <code>host</code> is the grouped
+<code>HostServices</code> returned by <code>Application::host</code>; it holds flags, the tenant
+store and resolver, webhook deliveries, media, search, slug history,
+state-machine records and the guard. Code that builds <code>AppState</code>
+with a struct literal must add both fields.</p>
+<p><strong>Action:</strong> add <code>audit: MemoryAuditStore::new()</code> and
+<code>host: HostServices::default()</code>, or build the state through <code>Application</code>.</p>
 <h2 id="routes-and-controllers">Routes and controllers</h2>
 <h3 id="action-fields-are-shared-strings--breaking"><code>Action</code> fields are shared strings — breaking</h3>
 <p><code>Action.controller</code> and <code>Action.action</code> changed from <code>String</code> to <code>Arc&lt;str&gt;</code>,

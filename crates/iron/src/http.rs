@@ -410,6 +410,17 @@ impl HeaderMap {
         Self::default()
     }
 
+    /// An empty header map with room for `capacity` entries.
+    ///
+    /// The default map grows its first insertion into a large bucket vector.
+    /// A response that knows it will hold a content type and a length can
+    /// reserve both and keep the compact representation.
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        HeaderMap {
+            entries: AxumHeaderMap::with_capacity(capacity),
+        }
+    }
+
     /// Insert a header from static text, without copying either string.
     ///
     /// The names must be lowercase, as every stored name is.
@@ -1410,6 +1421,19 @@ impl Response {
         }
     }
 
+    /// A response with one content type and room for the length header that
+    /// the server adds later.
+    fn with_content_type(status: Status, content_type: &'static str) -> Self {
+        let mut headers = HeaderMap::with_capacity(2);
+        headers.insert_static("content-type", content_type);
+        Response {
+            status,
+            headers,
+            body: Bytes::new(),
+            stream: None,
+        }
+    }
+
     /// A `200 OK` with no body.
     ///
     /// # Examples
@@ -1476,11 +1500,8 @@ impl Response {
     /// assert_eq!(response.location(), Some("/posts/1"));
     /// ```
     pub fn redirect(location: impl Into<String>) -> Self {
-        let mut response = Response::new(Status::FOUND);
+        let mut response = Response::with_content_type(Status::FOUND, "text/html; charset=utf-8");
         response.headers.insert("location", location.into());
-        response
-            .headers
-            .insert_static("content-type", "text/html; charset=utf-8");
         response.body = Bytes::from_static(b"<html><body>You are being redirected.</body></html>");
         response
     }
@@ -1497,10 +1518,7 @@ impl Response {
     /// assert_eq!(response.body_string(), "<h1>Hello</h1>");
     /// ```
     pub fn html(body: impl Into<String>) -> Self {
-        let mut response = Response::ok();
-        response
-            .headers
-            .insert_static("content-type", "text/html; charset=utf-8");
+        let mut response = Response::with_content_type(Status::OK, "text/html; charset=utf-8");
         response.body = Bytes::from(body.into());
         response
     }
@@ -1517,10 +1535,7 @@ impl Response {
     /// assert_eq!(response.body_string(), "hello");
     /// ```
     pub fn text(body: impl Into<String>) -> Self {
-        let mut response = Response::ok();
-        response
-            .headers
-            .insert_static("content-type", "text/plain; charset=utf-8");
+        let mut response = Response::with_content_type(Status::OK, "text/plain; charset=utf-8");
         response.body = Bytes::from(body.into());
         response
     }
@@ -1539,10 +1554,8 @@ impl Response {
     pub fn json(value: &serde_json::Value) -> Result<Self> {
         let body = serde_json::to_vec(value)
             .map_err(|err| Error::Internal(format!("could not encode json: {err}")))?;
-        let mut response = Response::ok();
-        response
-            .headers
-            .insert_static("content-type", "application/json; charset=utf-8");
+        let mut response =
+            Response::with_content_type(Status::OK, "application/json; charset=utf-8");
         response.body = Bytes::from(body);
         Ok(response)
     }
@@ -1559,10 +1572,7 @@ impl Response {
     /// assert_eq!(response.body.to_vec(), vec![0x89, b'P', b'N', b'G']);
     /// ```
     pub fn bytes(body: impl Into<Bytes>) -> Self {
-        let mut response = Response::ok();
-        response
-            .headers
-            .insert_static("content-type", "application/octet-stream");
+        let mut response = Response::with_content_type(Status::OK, "application/octet-stream");
         response.body = body.into();
         response
     }
@@ -1583,10 +1593,8 @@ impl Response {
     /// assert!(response.body_string().contains("<title>Hi</title>"));
     /// ```
     pub fn xml(body: impl Into<String>) -> Self {
-        let mut response = Response::ok();
-        response
-            .headers
-            .insert_static("content-type", "application/xml; charset=utf-8");
+        let mut response =
+            Response::with_content_type(Status::OK, "application/xml; charset=utf-8");
         response.body = Bytes::from(body.into());
         response
     }

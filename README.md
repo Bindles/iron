@@ -49,7 +49,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** 2,558 passing tests and doc examples (44 ignored), measured on 2026-12-13, across iron, the extracted hotreload crates, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,768 passing tests and doc examples (45 ignored), measured on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -73,6 +73,8 @@ impl PostsController {
 - [Sessions, flash, CSRF](#sessions-flash-csrf)
 - [Authentication](#authentication)
 - [Pagination](#pagination)
+- [Caching](#caching)
+- [Host adapters](#host-adapters)
 - [Authorization](#authorization)
 - [Go port](#go-port)
 - [Static files and the server](#static-files-and-the-server)
@@ -115,6 +117,9 @@ A convention layer for Rust web applications. It gives you:
   migrations, and runs the database commands.
 - **A prover** (`rust-anything`) that reports evidence — parse, type-check,
   lint, test — about a Rust workspace, stage by stage.
+- **A byte cache** for fragments, query results and counters, with memory,
+  file and null stores, TTL, `fetch`, JSON helpers and counters. It is
+  framework-neutral: the crate does not depend on iron, axum or tokio.
 
 The point is not "Rails, but Rust". The point is that the *shape* of a Rails
 application — resources, controllers, models, migrations, templates — is a good
@@ -230,7 +235,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # 2,558 tests and doc examples; 44 ignored
+cargo test  --workspace                       # 2,768 tests and doc examples; 45 ignored
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -627,6 +632,7 @@ crates/
   iron-mail/       mailers, SMTP delivery and captured test delivery
   iron-jobs/       jobs, queues, retries and the inline test adapter
   iron-cable/      channels over WebSockets and broadcasting
+  iron-cache/      memory, file and null byte caches with TTL and counters
   iron-storage/    uploads, disk/memory services and variants
   iron-pagination/ Kaminari-shaped pages, metadata and accessible navigation
   iron-policy/     Pundit-shaped policies, scopes and 403 denials
@@ -656,8 +662,10 @@ link them. `iron-cable` adds tokio-tungstenite because
 ActionCable is WebSockets; `iron-mail` adds rustls, tokio-rustls and
 webpki-roots because STARTTLS and implicit TLS need a TLS stack.
 `iron-pagination` and `iron-policy` add no packages of their own: each is a
-thin, typed convention over iron's query builder and error type. There is no
-date library, no template parser dependency and no ORM crate.
+thin, typed convention over iron's query builder and error type. `iron-cache`
+adds no packages beyond serde and serde_json, which are already in the graph,
+and no runtime. There is no date library, no template parser dependency and no
+ORM crate.
 
 ### Startup
 
@@ -2092,6 +2100,90 @@ that request.
 
 ---
 
+## Caching
+
+Rails' `Rails.cache` gets a small, framework-neutral equivalent in
+`iron-cache`: one asynchronous `Store` seam, a `Cache` handle, a memory store
+and a file store. The cache is a value you pass around, not a global
+configuration.
+
+```rust
+use std::time::Duration;
+use iron_cache::{Cache, MemoryStore};
+
+let cache = Cache::new(MemoryStore::new())
+    .with_prefix("blog")
+    .with_ttl(Duration::from_secs(30));
+let html = cache
+    .fetch("posts:index", || async { Ok(b"<h1>Posts</h1>".to_vec()) })
+    .await?;
+```
+
+`read`, `write`, `write_with_ttl`, `delete`, `clear` and `increment` are the
+call surface. `fetch` returns a hit or computes and stores a miss; `put` and
+`get` add a serde JSON layer. `MemoryStore` is process-local and `FileStore`
+survives a restart on one host. An expired entry is a miss. `clear` removes
+every prefix; `fetch` does not hold a lock across the computation.
+
+The crate depends on `async-trait`, serde, serde_json and tokio's `fs` and
+`sync` features, with no new runtime. It does not ship a Redis or NATS adapter:
+implement `Store` for a broker when the application needs one. Counters are
+atomic inside one store; the file store does not lock across hosts.
+[`CACHE.md`](CACHE.md) has the store table, the JSON and counter examples, and
+every limit.
+
+---
+
+## Host adapters
+
+Twelve host surfaces now sit on the framework-neutral cores. Each one has an
+end-to-end test through a real `Application` request, and each one names its
+limit instead of implying a capability it does not have.
+
+| Host | Controller surface | Store | Current limit |
+|---|---|---|---|
+| Health | `/health`, `/ready` | dependency checks | JSON only |
+| Audit | `record_audit`, `record_audit_with_changes` | memory | not durable |
+| Flags | `flags` | memory, write lock | no provider network |
+| Tenancy | `tenant`, `require_tenant` | memory tenant store | no job or mail propagation |
+| Webhooks | `webhooks` | memory delivery log | no HTTP worker |
+| Media | `media` | memory | no object storage |
+| Search | `search` | memory index | no external search service |
+| Slug | `slug_history`, `record_slug_redirect`, `resolve_slug` | memory history | no database adapter |
+| Money | `money_param`, `money_json`, `money_column` | none | no ORM column type |
+| State | `states` | memory state store | no durable adapter |
+| Soft delete | `soft_delete_scope`, `soft_delete_timestamp` | none | no ORM query scope |
+| Guard | `guard` | memory limiter and idempotency store | no automatic middleware |
+
+The stores live in `HostServices`, carried by `AppServices`, `Application` and
+`AppState`. A host builds one `AppServices`, hands it to
+`Application::from_services`, and keeps the same flags, tenants, deliveries,
+uploads, documents, redirects and state records after a hot reload. Nothing is
+global.
+
+```rust
+use iron::prelude::*;
+
+let mut app = Application::new("blog");
+app.flags().write().unwrap().insert(
+    iron::flags::Flag::new("beta")
+        .unwrap()
+        .with_enabled(true)
+        .with_percentage(100)
+        .unwrap(),
+);
+app.get::<PostsController>("/posts", "index");
+```
+
+The full manual, including the failure cases and the test names, is
+[`HOSTS.md`](HOSTS.md). The story behind the batch is
+[`HOSTS_BLOG.md`](HOSTS_BLOG.md). `UPGRADING.md` records the `AppState` fields.
+The list is not finished: the Axum and Laravel hosts, durable stores, object
+storage, a search service, webhook delivery and automatic guard middleware
+remain. `LISTX.md` names each one.
+
+---
+
 ## Authorization
 
 Devise authenticates; Pundit authorizes. `iron-policy` keeps that split: a
@@ -2405,10 +2497,11 @@ cargo test -p iron-jobs
 cargo test -p iron-cable
 cargo test -p iron-storage
 cargo test -p iron-pagination
+cargo test -p iron-cache
 cargo test -p iron-policy
 ```
 
-The default gate passed 2,558 tests and doc examples on 2026-12-13, with 44 ignored. The tests include, among others:
+The default gate passed 2,768 tests and doc examples on 2026-12-13, with 45 ignored. The tests include, among others:
 
 - **647 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2682,13 +2775,16 @@ They are one-host medians, not a cross-framework ranking.
 | Iron overhead over bare axum | 2.04 µs | 2.23 µs |
 | Bare axum route, same runtime | 1.15 µs | 1.11 µs |
 | Routed request allocations | 20.00 | 26.02 |
-| Routed allocation bytes | 6,559 | 6,890 |
+| Routed allocation bytes | 6,119 | 6,890 |
 | Load p50 / p99, logging off, fixed 20k/s | 99.0 / 194.9 µs | — |
 | Working set after load | 7.9 MiB | — |
 
-The 20-allocation target is met. The 2.5 µs routed target is still open. The
-fixed-rate load run uses the production hyper-util loop and the system
-allocator. The allocator A/B and its raw samples are in
+The 20-allocation target is met. The 5,500-byte allocation target is still
+open. A later header-capacity pass moved the routed allocation bytes from
+6,559 to 6,119, with the allocation count unchanged; it reserves room for the
+content type and the length in an HTML response. The 2.5 µs routed target is
+still open. The fixed-rate load run uses the production hyper-util loop and the
+system allocator. The allocator A/B and its raw samples are in
 [`benchmarks/README.md`](benchmarks/README.md).
 
 The ranges below are earlier passes. They are kept as a record; do not mix a
@@ -3029,6 +3125,10 @@ indexed with the code that causes it and the prose that names it in
 offset-based, and `iron-policy::Policy::scope` filters an in-memory `Vec`.
 Both are documented limits, not hidden fallbacks: a deep-page workload or a
 large policy scope adds those conditions to its own query.
+- **A cache broker and tag invalidation.** `iron-cache` ships memory, file and
+  null stores with TTL, `fetch`, JSON and counters. There is no Redis or NATS
+  adapter, no tag or namespace invalidation, and the file store is one host.
+  [`CACHE.md`](CACHE.md) records the store choice and the rest of the limits.
 - **A mail broker.** SMTP, STARTTLS, implicit TLS, SMTP AUTH, attachments,
   encoded-word headers and `deliver_later` ship and are tested; each TLS mode
   is checked against a self-signed local server, and a delivery is proven to
@@ -3064,7 +3164,9 @@ large policy scope adds those conditions to its own query.
 
 The pagination and policy cards are landed; the ranking that chose them and
 the limits they keep are in [`PORTING.md`](PORTING.md#card--the-next-batteries-ranking-and-two-ports-done-853-tests-green).
-No other porting card is open. **A6** landed both network adapters: PostgreSQL and
+No other porting card is open. The cache crate is the first post-1.0 battery:
+it sits outside the 38-card 1.0 board, adds no new package, and keeps the same
+store seam and named limits in [`CACHE.md`](CACHE.md). **A6** landed both network adapters: PostgreSQL and
 MySQL are proven against live servers, and the same operation script produces
 the same answers on memory, the JSON file, SQLite and each of them. **D1** is
 not a card: it is the documented limit of the one-writer adapter above, and
@@ -3083,7 +3185,7 @@ checked by [`FALSIFIERS.md`](FALSIFIERS.md), [`AUDIT.md`](AUDIT.md), the
 benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards. The extracted `hotreload` crates are
 outside this five-crate criterion; their one runnable example and seven
-`ignore`d examples bring the workspace to 1,235 doc examples.
+`ignore`d examples bring the workspace to 1,257 doc examples.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
@@ -3095,7 +3197,11 @@ promised by this version; the version is what the tests prove.
 The next-horizon research — performance, lightweight deployment, stability,
 hot reload, auth and the framework-agnostic seam — is in
 [`RESEARCH_2027.md`](https://github.com/Bindles/iron/blob/main/RESEARCH_2027.md). It is a proposal, not a promise; none
-of its targets are part of the 0.1.0 gate.
+of its targets are part of the 0.1.0 gate. The ranked card board for the next
+layer is [`SUPREMACY.md`](https://github.com/Bindles/iron/blob/main/SUPREMACY.md);
+Wave 1 is done, and the later waves are not. The long-term port program for
+the batteries and host bridges is
+[`LONGTERM_GOALS.md`](https://github.com/Bindles/iron/blob/main/LONGTERM_GOALS.md).
 
 ---
 

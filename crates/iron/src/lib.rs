@@ -155,8 +155,52 @@ pub mod error;
 /// assert_eq!(flash.get("notice"), Some("Saved"));
 /// ```
 pub mod flash;
+/// Audit events, diffs and stores, re-exported from `iron-audit`.
+pub use iron_audit as audit;
 /// Liveness and readiness checks, re-exported from `iron-health`.
 pub use iron_health as health;
+/// Host access to the flags store.
+pub mod host_flags;
+/// Host access to rate limits and idempotency.
+pub mod host_guard;
+/// Host access to the media store.
+pub mod host_media;
+/// Host helpers for exact money values.
+pub mod host_money;
+/// Host access to the search index.
+pub mod host_search;
+/// The stores shared by the host adapters.
+pub mod host_services;
+/// Host access to the slug history.
+pub mod host_slug;
+/// Host helpers for soft-deleted records.
+pub mod host_soft_delete;
+/// Host persistence for state machines.
+pub mod host_state;
+/// Host access to the tenant resolver.
+pub mod host_tenancy;
+/// Host access to the webhook delivery log.
+pub mod host_webhooks;
+/// Feature flags, re-exported from `iron-flags`.
+pub use iron_flags as flags;
+/// Rate limits and idempotency, re-exported from `iron-guard`.
+pub use iron_guard as guard;
+/// Media metadata and stores, re-exported from `iron-media`.
+pub use iron_media as media;
+/// Exact money values, re-exported from `iron-money`.
+pub use iron_money as money;
+/// Search documents and adapters, re-exported from `iron-search`.
+pub use iron_search as search;
+/// Slugs and redirect history, re-exported from `iron-slug`.
+pub use iron_slug as slug;
+/// Soft-delete scopes, re-exported from `iron-soft-delete`.
+pub use iron_soft_delete as soft_delete;
+/// State machines, re-exported from `iron-state`.
+pub use iron_state as state;
+/// Tenants and resolvers, re-exported from `iron-tenancy`.
+pub use iron_tenancy as tenancy;
+/// Webhook events and delivery logs, re-exported from `iron-webhooks`.
+pub use iron_webhooks as webhooks;
 /// The HTTP vocabulary: methods, statuses, headers, requests and responses.
 ///
 /// ```

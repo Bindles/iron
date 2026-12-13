@@ -1,0 +1,10 @@
+[package]
+name = "iron-guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Token-bucket rate limits and idempotency records"
+
+[dependencies]

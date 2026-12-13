@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "example": false,
+  "fixture": "crud-auth-upload-v1",
+  "environment": {
+    "os": "Windows_NT 10.0.26300 (x64)",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz (12 logical)",
+    "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25); ruby 4.0.6 (2026-07-14 revision 03b6d3f889) +PRISM [x64-mingw-ucrt]; Rails 8.1.4.1; Bun 1.4.2",
+    "database": "SQLite 3.54.1",
+    "runs": 3
+  },
+  "frameworks": [
+    {
+      "name": "iron",
+      "version": "0.1.0",
+      "binary_bytes": 8355153,
+      "binary_kind": "executable",
+      "cold_start_ms": 46.657,
+      "deploy_steps": 3,
+      "setup_steps": [
+        "bun benchmarks/frameworks/fixture/prepare.mjs /absolute/fixture.sqlite3",
+        "cargo build --release --manifest-path benchmarks/frameworks/apps/iron/Cargo.toml",
+        "FIXTURE_DB=/absolute/fixture.sqlite3 UPLOAD_DIR=/absolute/uploads PORT=4301 ./benchmarks/frameworks/apps/iron/target/release/iron-fixture-server.exe"
+      ],
+      "workloads": [
+        {
+          "name": "browse",
+          "p50_ms": 0.623,
+          "p99_ms": 1.518,
+          "requests_per_second": 402.181,
+          "rss_mb": 12.23
+        },
+        {
+          "name": "read",
+          "p50_ms": 0.585,
+          "p99_ms": 1.508,
+          "requests_per_second": 402.608,
+          "rss_mb": 12.23
+        },
+        {
+          "name": "write",
+          "p50_ms": 1.443,
+          "p99_ms": 3.403,
+          "requests_per_second": 100.961,
+          "rss_mb": 12.23
+        },
+        {
+          "name": "sign-in",
+          "p50_ms": 0.691,
+          "p99_ms": 1.798,
+          "requests_per_second": 20.336,
+          "rss_mb": 12.23
+        },
+        {
+          "name": "upload",
+          "p50_ms": 7.235,
+          "p99_ms": 32.563,
+          "requests_per_second": 8.194,
+          "rss_mb": 12.23
+        }
+      ]
+    },
+    {
+      "name": "axum",
+      "version": "0.1.0",
+      "binary_bytes": 6861271,
+      "binary_kind": "executable",
+      "cold_start_ms": 44.313,
+      "deploy_steps": 3,
+      "setup_steps": [
+        "bun benchmarks/frameworks/fixture/prepare.mjs /absolute/fixture.sqlite3",
+        "cargo build --release --manifest-path benchmarks/frameworks/apps/axum/Cargo.toml",
+        "FIXTURE_DB=/absolute/fixture.sqlite3 UPLOAD_DIR=/absolute/uploads PORT=4302 ./benchmarks/frameworks/apps/axum/target/release/axum-fixture-server.exe"
+      ],
+      "workloads": [
+        {
+          "name": "browse",
+          "p50_ms": 0.569,
+          "p99_ms": 1.324,
+          "requests_per_second": 401.819,
+          "rss_mb": 13.25
+        },
+        {
+          "name": "read",
+          "p50_ms": 0.544,
+          "p99_ms": 1.257,
+          "requests_per_second": 401.437,
+          "rss_mb": 13.25
+        },
+        {
+          "name": "write",
+          "p50_ms": 1.364,
+          "p99_ms": 2.441,
+          "requests_per_second": 101.06,
+          "rss_mb": 13.25
+        },
+        {
+          "name": "sign-in",
+          "p50_ms": 0.575,
+          "p99_ms": 1.397,
+          "requests_per_second": 20.337,
+          "rss_mb": 13.25
+        },
+        {
+          "name": "upload",
+          "p50_ms": 5.745,
+          "p99_ms": 30.052,
+          "requests_per_second": 8.196,
+          "rss_mb": 13.25
+        }
+      ]
+    },
+    {
+      "name": "rails",
+      "version": "8.1.4.1",
+      "binary_bytes": 50062711,
+      "binary_kind": "app+interpreter+gems",
+      "cold_start_ms": 9019.153,
+      "deploy_steps": 3,
+      "setup_steps": [
+        "bash benchmarks/frameworks/apps/rails/setup.sh",
+        "bun benchmarks/frameworks/fixture/prepare.mjs /absolute/fixture.sqlite3",
+        "cd benchmarks/frameworks/apps/rails && FIXTURE_DB=/absolute/fixture.sqlite3 UPLOAD_DIR=/absolute/uploads SECRET_KEY_BASE=replace-with-a-long-secret RAILS_ENV=production ruby -S rackup -q -E production -s puma -o 127.0.0.1 -p 4303 config.ru"
+      ],
+      "workloads": [
+        {
+          "name": "browse",
+          "p50_ms": 111.349,
+          "p99_ms": 194.026,
+          "requests_per_second": 226.823,
+          "rss_mb": 195.5
+        },
+        {
+          "name": "read",
+          "p50_ms": 48.1,
+          "p99_ms": 70.758,
+          "requests_per_second": 317.291,
+          "rss_mb": 195.5
+        },
+        {
+          "name": "write",
+          "p50_ms": 11.123,
+          "p99_ms": 35.388,
+          "requests_per_second": 99.566,
+          "rss_mb": 195.5
+        },
+        {
+          "name": "sign-in",
+          "p50_ms": 11.721,
+          "p99_ms": 19.433,
+          "requests_per_second": 20.235,
+          "rss_mb": 195.5
+        },
+        {
+          "name": "upload",
+          "p50_ms": 31.55,
+          "p99_ms": 65.492,
+          "requests_per_second": 8.151,
+          "rss_mb": 195.5
+        }
+      ]
+    }
+  ]
+}

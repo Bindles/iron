@@ -2,10 +2,12 @@
 //!
 //! A hot-reloading host builds a fresh [`crate::Application`] around the same
 //! [`AppServices`] for every generation, so the database, template engine,
-//! session store and host-owned migrations survive while controllers and
-//! routes are replaced.
+//! session store, audit store and host-owned migrations survive while
+//! controllers and routes are replaced.
 
 use std::sync::Arc;
+
+use iron_audit::MemoryAuditStore;
 
 use crate::config::Config;
 #[cfg(not(feature = "sqlite"))]
@@ -19,8 +21,8 @@ use crate::view::ViewEngine;
 ///
 /// A hot-reloading host builds a fresh [`crate::Application`] around the same
 /// `AppServices` for every generation, so the database, template engine,
-/// session store and host-owned migrations survive while controllers and
-/// routes are replaced.
+/// session store, audit store and host-owned migrations survive while
+/// controllers and routes are replaced.
 ///
 /// ```
 /// # use iron::prelude::*;
@@ -39,6 +41,13 @@ pub struct AppServices {
     pub views: Arc<ViewEngine>,
     /// The shared session store.
     pub sessions: Arc<SessionStore>,
+    /// The shared audit store. Events recorded by one generation stay visible
+    /// to the next.
+    pub audit: MemoryAuditStore,
+    /// The shared host-adapter stores: flags, tenancy, webhooks, media,
+    /// search, slug, state and guard. They survive a hot reload with the audit
+    /// store.
+    pub host: crate::host_services::HostServices,
     /// Migrations owned by the host, not by a reloadable generation.
     ///
     /// A host adds framework or infrastructure migrations here once; each
@@ -81,8 +90,21 @@ impl AppServices {
             db,
             views,
             sessions,
+            audit: MemoryAuditStore::new(),
+            host: crate::host_services::HostServices::new(),
             migrations: Vec::new(),
         })
+    }
+
+    /// The host-owned stores shared by every generation.
+    ///
+    /// ```
+    /// # use iron::prelude::*;
+    /// let services = AppServices::new(Config::new("blog")).unwrap();
+    /// assert!(services.host().webhooks.is_empty());
+    /// ```
+    pub fn host(&self) -> &crate::host_services::HostServices {
+        &self.host
     }
 
     /// The application configuration.

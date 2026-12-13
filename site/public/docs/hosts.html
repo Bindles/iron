@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Host adapters — iron</title>
+  <meta name="description" content="The twelve Iron host surfaces: health, audit, flags, tenancy, webhooks, media, search, slug, money, state, soft delete and guard, with their stores, tests and limits.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/hosts">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Host adapters — iron">
+  <meta property="og:description" content="The twelve Iron host surfaces: health, audit, flags, tenancy, webhooks, media, search, slug, money, state, soft delete and guard, with their stores, tests and limits.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/hosts">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts" aria-current="page" class="is-active">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#one-owner-for-the-stores">One owner for the stores</a></li>
+              <li><a href="#health">Health</a></li>
+              <li><a href="#audit">Audit</a></li>
+              <li><a href="#flags">Flags</a></li>
+              <li><a href="#tenancy">Tenancy</a></li>
+              <li><a href="#webhooks">Webhooks</a></li>
+              <li><a href="#media">Media</a></li>
+              <li><a href="#search">Search</a></li>
+              <li><a href="#slug">Slug</a></li>
+              <li><a href="#money">Money</a></li>
+              <li><a href="#state">State</a></li>
+              <li><a href="#soft-delete">Soft delete</a></li>
+              <li><a href="#guard">Guard</a></li>
+              <li><a href="#evidence">Evidence</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Host adapters</p>
+<h1 id="host-adapters">Host adapters</h1>
+<p>Twelve host surfaces now sit on the framework-neutral cores. Each one gives a
+controller a store or a helper on the request path, and each one has an
+end-to-end test through a real <code>Application</code> request.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Host</th>
+<th>Application access</th>
+<th>Controller access</th>
+<th>Store</th>
+<th>Limit</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Health</td>
+<td><code>mount_health</code></td>
+<td>none</td>
+<td>dependency checks</td>
+<td>JSON <code>/health</code> and <code>/ready</code></td>
+</tr>
+<tr>
+<td>Audit</td>
+<td><code>audit</code></td>
+<td><code>record_audit</code>, <code>record_audit_with_changes</code></td>
+<td>memory</td>
+<td>not durable</td>
+</tr>
+<tr>
+<td>Flags</td>
+<td><code>flags</code></td>
+<td><code>flags</code></td>
+<td>memory, write lock</td>
+<td>no provider network</td>
+</tr>
+<tr>
+<td>Tenancy</td>
+<td><code>tenancy</code>, <code>set_tenancy</code></td>
+<td><code>tenant</code>, <code>require_tenant</code></td>
+<td>memory tenant store</td>
+<td>no job or mail propagation</td>
+</tr>
+<tr>
+<td>Webhooks</td>
+<td><code>webhooks</code></td>
+<td><code>webhooks</code></td>
+<td>memory delivery log</td>
+<td>no HTTP worker</td>
+</tr>
+<tr>
+<td>Media</td>
+<td><code>media</code></td>
+<td><code>media</code></td>
+<td>memory</td>
+<td>no object storage or variants worker</td>
+</tr>
+<tr>
+<td>Search</td>
+<td><code>search</code></td>
+<td><code>search</code></td>
+<td>memory index</td>
+<td>no Meilisearch, Typesense or Elasticsearch</td>
+</tr>
+<tr>
+<td>Slug</td>
+<td><code>slug_history</code></td>
+<td><code>slug_history</code>, <code>record_slug_redirect</code>, <code>resolve_slug</code></td>
+<td>memory history</td>
+<td>no database adapter</td>
+</tr>
+<tr>
+<td>Money</td>
+<td>none</td>
+<td><code>money_param</code>, <code>money_json</code>, <code>money_column</code>, <code>money_from_column</code></td>
+<td>none</td>
+<td>no ORM column type</td>
+</tr>
+<tr>
+<td>State</td>
+<td><code>states</code></td>
+<td><code>states</code></td>
+<td>memory state store</td>
+<td>no durable adapter</td>
+</tr>
+<tr>
+<td>Soft delete</td>
+<td>none</td>
+<td><code>soft_delete_scope</code>, <code>soft_delete_timestamp</code></td>
+<td>none</td>
+<td>no ORM query scope</td>
+</tr>
+<tr>
+<td>Guard</td>
+<td><code>guard</code>, <code>set_guard</code></td>
+<td><code>guard</code></td>
+<td>memory limiter and idempotency store</td>
+<td>no automatic middleware</td>
+</tr>
+</tbody></table></div>
+<h2 id="one-owner-for-the-stores">One owner for the stores</h2>
+<p>The stores live in <code>HostServices</code>. <code>AppServices</code> carries one <code>HostServices</code>,
+<code>Application</code> clones it, and <code>AppState</code> hands the same handles to each request.
+Nothing is global. A host can build one <code>AppServices</code>, hand it to
+<code>Application::from_services</code>, and keep the same flags, tenants, deliveries,
+uploads, documents, slug redirects, state records and guard decisions after a
+hot reload.</p>
+<pre><code class="language-rust">use iron::prelude::*;
+
+let services = AppServices::new(Config::new(&quot;blog&quot;)).unwrap();
+let mut app = Application::from_services(services);
+app.get::&lt;PostsController&gt;(&quot;/posts&quot;, &quot;index&quot;);
+</code></pre>
+<p><code>Application::host()</code> returns the group. The named accessors are a shorter path
+to one store. <code>UPGRADING.md</code> records the breaking <code>AppState</code> fields.</p>
+<h2 id="health">Health</h2>
+<p><code>Application::mount_health</code> adds <code>/health</code> and <code>/ready</code>. The first is liveness;
+the second reads the application&#39;s dependency checks. A healthy app returns
+200; a failed check returns 503. This host was the first one delivered.</p>
+<h2 id="audit">Audit</h2>
+<pre><code class="language-rust">use iron::prelude::*;
+
+async fn update(&amp;mut self) -&gt; Result&lt;Response&gt; {
+    let changes = vec![iron::audit::Change::added(&quot;title&quot;, serde_json::json!(&quot;Hello&quot;)).unwrap()];
+    self.ctx.record_audit_with_changes(&quot;user:7&quot;, &quot;update&quot;, &quot;post:3&quot;, changes)?;
+    Ok(Response::text(&quot;saved&quot;))
+}
+</code></pre>
+<p>The request id comes from <code>x-request-id</code>, and the time is Unix milliseconds.
+The adapter does not guess the actor: the caller passes it. The store is the
+same one <code>Application::audit()</code> returns, so events survive a reload. The memory
+store is not durable. The end-to-end test is
+<code>application::tests::a_real_request_records_an_audit_event</code>.</p>
+<h2 id="flags">Flags</h2>
+<pre><code class="language-rust">let beta = self.ctx.flags().read().unwrap().evaluate(&quot;beta&quot;, &quot;user:7&quot;);
+if beta.enabled() {
+    // show the new page
+}
+</code></pre>
+<p>The host can insert or replace a flag through <code>Application::flags()</code>. The store
+is behind a read-write lock, so a change made after the router is built reaches
+the next request. The flag test changes a flag after the first request and
+checks the second response.</p>
+<h2 id="tenancy">Tenancy</h2>
+<pre><code class="language-rust">app.set_tenancy(iron::tenancy::TenantResolver::subdomain(&quot;example.com&quot;).unwrap());
+app.host().tenants.insert(
+    iron::tenancy::Tenant::new(iron::tenancy::TenantId::new(&quot;acme&quot;).unwrap(), &quot;Acme&quot;).unwrap(),
+).unwrap();
+</code></pre>
+<p><code>Context::tenant()</code> resolves the host or path and returns <code>Option&lt;TenantId&gt;</code>
+without checking the store. <code>Context::require_tenant()</code> is the fail-closed
+form: a missing or unknown tenant is 404, a disabled tenant is 403, and
+malformed host input is 400. The test covers all three.</p>
+<p>This is a per-request resolution and store. Job and mail tenant propagation is
+not included.</p>
+<h2 id="webhooks">Webhooks</h2>
+<p><code>Context::webhooks()</code> returns the memory delivery log. A controller creates an
+<code>Event</code> and an <code>Endpoint</code>, calls <code>enqueue</code>, and the host reads the log or a
+worker drains it. HTTP delivery, retries and ordering are the worker&#39;s job and
+are not in this adapter. The test checks that one request creates one delivery.</p>
+<h2 id="media">Media</h2>
+<p><code>Context::media()</code> returns the memory media store. A controller puts a <code>Media</code>
+value and its bytes, then reads them by key. Real object storage and image
+variants are separate adapters. The test stores and reads an upload.</p>
+<h2 id="search">Search</h2>
+<p><code>Context::search()</code> returns the memory search index. <code>SearchAdapter::index</code> and
+<code>search</code> are synchronous and safe to call from a request. Meilisearch, Typesense,
+Elasticsearch, OpenSearch and PostgreSQL adapters are still open. The test
+indexes one document and finds it through the host store.</p>
+<h2 id="slug">Slug</h2>
+<pre><code class="language-rust">self.ctx.record_slug_redirect(&quot;old-post&quot;, &quot;new-post&quot;)?;
+assert_eq!(self.ctx.resolve_slug(&quot;old-post&quot;).as_deref(), Some(&quot;new-post&quot;));
+</code></pre>
+<p>The history follows chains and rejects a cycle with 409. Invalid slug text is
+400. The history survives a reload because it is in <code>HostServices</code>. A database
+adapter for uniqueness and redirect lookup is still open; the memory store is
+for one process.</p>
+<h2 id="money">Money</h2>
+<pre><code class="language-rust">let price = self.ctx.money_param(&quot;price&quot;, iron::money::Currency::USD)?;
+let body = iron::host_money::money_json(price);
+</code></pre>
+<p>An invalid or missing form value is 422. <code>money_json</code> returns <code>minor</code>,
+<code>currency</code> and <code>display</code>. <code>money_column</code> and <code>money_from_column</code> map the amount
+to and from the integer minor-unit column. The host does not add a new ORM
+column type; store the minor units as an <code>i64</code>.</p>
+<h2 id="state">State</h2>
+<pre><code class="language-rust">let mut record = self.ctx.states().load(&quot;order:1&quot;).unwrap_or_else(|| StateRecord::new(&quot;draft&quot;));
+let mut machine = iron::state::Machine::new(record.state.clone());
+machine.add_transition(&quot;draft&quot;, &quot;publish&quot;, &quot;live&quot;)?;
+machine.trigger(&quot;publish&quot;)?;
+record.apply(&amp;machine);
+self.ctx.states().save(&quot;order:1&quot;, record);
+</code></pre>
+<p>The record keeps the current state and the completed history. A restored
+machine starts its own counter, so the host continues the stored sequence. The
+history is capped at the core&#39;s 16-record limit. The store is process-local; a
+durable adapter is still open. An invalid event is 409.</p>
+<h2 id="soft-delete">Soft delete</h2>
+<pre><code class="language-rust">let posts = iron::soft_delete::filter(posts, self.ctx.soft_delete_scope());
+let deleted_at = self.ctx.soft_delete_timestamp();
+</code></pre>
+<p><code>only_deleted</code> wins over <code>with_deleted</code>; <code>1</code>, <code>true</code>, <code>yes</code> and <code>on</code> are true in
+any case. With neither parameter, deleted rows stay hidden. The core trait
+supplies idempotent delete and restore. An ORM query scope is still open; this
+adapter filters an in-memory list or a query result the controller already has.</p>
+<h2 id="guard">Guard</h2>
+<pre><code class="language-rust">match self.ctx.guard().check(&quot;client:42&quot;, std::time::Instant::now()) {
+    Ok(iron::guard::Decision::Allow { .. }) =&gt; {}
+    Ok(iron::guard::Decision::Deny { retry_after }) =&gt; {
+        // return 429 with a positive Retry-After
+    }
+    Err(error) =&gt; return Err(Error::internal(error.to_string())),
+}
+</code></pre>
+<p>The guard also exposes <code>begin</code>, <code>complete</code> and <code>fail</code> for idempotency. A replay
+returns the stored status, headers and body. The test checks a 429 with a
+positive <code>Retry-After</code>, a replayed status and header, and a missing key&#39;s 400.</p>
+<p>This is a controller helper, not automatic middleware. A controller can forget
+it. Automatic per-route guard middleware is still open.</p>
+<h2 id="evidence">Evidence</h2>
+<p>The host batch adds one end-to-end test for each surface. The iron library
+passes 662 tests, the host documentation passes 22 doc tests, and clippy with
+<code>-D warnings</code> and <code>cargo fmt --check</code> pass. The full iron doc suite has more than
+1,000 docs and was not run in one command because it exceeds the tool timeout.</p>
+<p>The test names are listed in <code>LISTX.md</code>. The full list is not finished: the
+Axum and Laravel hosts, durable stores, object storage, a search service,
+webhook delivery and automatic guard middleware remain. Each row in <code>LISTX.md</code>
+names the missing part.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/cache"><span>Previous</span>Caching</a>
+<a class="doc-pager-next" href="/docs/hosts-blog"><span>Next</span>Hosts blog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

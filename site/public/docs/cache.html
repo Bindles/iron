@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caching — iron</title>
+  <meta name="description" content="The framework-neutral iron cache: memory and file stores, TTL, async fetch, JSON and counters, with the invalidation and cross-host limits named.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/cache">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Caching — iron">
+  <meta property="og:description" content="The framework-neutral iron cache: memory and file stores, TTL, async fetch, JSON and counters, with the invalidation and cross-host limits named.">
+  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/cache">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache" aria-current="page" class="is-active">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#one-handle-one-store">One handle, one store</a></li>
+              <li><a href="#stores">Stores</a></li>
+              <li><a href="#ttls-and-misses">TTLs and misses</a></li>
+              <li><a href="#fetch-computes-once-per-miss">fetch computes once per miss</a></li>
+              <li><a href="#typed-values-and-counters">Typed values and counters</a></li>
+              <li><a href="#limits">Limits</a></li>
+              <li><a href="#evidence">Evidence</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Caching</p>
+<h1 id="caching">Caching</h1>
+<p><code>iron-cache</code> is a small, framework-neutral cache: one asynchronous <code>Store</code>
+seam, a <code>Cache</code> handle, a memory store and a file store. It is the
+<code>Rails.cache</code> shape without a global. A cache is a key, a byte value and an
+optional time to live; a miss is normal.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rails</th>
+<th>iron</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Rails.cache.read(&quot;k&quot;)</code></td>
+<td><code>cache.read(&quot;k&quot;).await?</code></td>
+</tr>
+<tr>
+<td><code>Rails.cache.write(&quot;k&quot;, v, expires_in: 5.minutes)</code></td>
+<td><code>cache.write_with_ttl(&quot;k&quot;, v, ttl).await?</code></td>
+</tr>
+<tr>
+<td><code>Rails.cache.fetch(&quot;k&quot;) { ... }</code></td>
+<td>`cache.fetch(&quot;k&quot;,</td>
+</tr>
+<tr>
+<td><code>Rails.cache.delete(&quot;k&quot;)</code></td>
+<td><code>cache.delete(&quot;k&quot;).await?</code></td>
+</tr>
+<tr>
+<td><code>Rails.cache.clear</code></td>
+<td><code>cache.clear().await?</code></td>
+</tr>
+<tr>
+<td><code>Rails.cache.increment(&quot;k&quot;)</code></td>
+<td><code>cache.increment(&quot;k&quot;, 1).await?</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="one-handle-one-store">One handle, one store</h2>
+<pre><code class="language-rust">use std::time::Duration;
+use iron_cache::{Cache, MemoryStore};
+
+#[tokio::main]
+async fn main() -&gt; iron_cache::Result&lt;()&gt; {
+    let cache = Cache::new(MemoryStore::new())
+        .with_prefix(&quot;blog&quot;)
+        .with_ttl(Duration::from_secs(30));
+
+    cache.write(&quot;posts:1&quot;, b&quot;[]&quot;.to_vec()).await?;
+    assert_eq!(cache.read(&quot;posts:1&quot;).await?, Some(b&quot;[]&quot;.to_vec()));
+
+    let html = cache
+        .fetch(&quot;posts:index&quot;, || async { Ok(b&quot;&lt;h1&gt;Posts&lt;/h1&gt;&quot;.to_vec()) })
+        .await?;
+    Ok(())
+}
+</code></pre>
+<p><code>Cache::new</code> takes any <code>Store</code>. <code>Cache::with_store</code> takes an
+<code>Arc&lt;dyn Store&gt;</code> that is already shared. <code>with_prefix</code> puts a literal prefix
+in front of every key (<code>blog:posts:1</code>), and <code>with_ttl</code> sets the default TTL
+for writes. A clone shares the store, so a controller and a job see the same
+entries; the prefix and default TTL are per handle.</p>
+<h2 id="stores">Stores</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Store</th>
+<th>Lives in</th>
+<th>Survives a restart</th>
+<th>Coordination</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>MemoryStore</code></td>
+<td>one process</td>
+<td>no</td>
+<td>one lock inside the store</td>
+</tr>
+<tr>
+<td><code>FileStore</code></td>
+<td>one host</td>
+<td>yes</td>
+<td>no lock across processes or hosts</td>
+</tr>
+</tbody></table></div>
+<p><code>FileStore::new(root)</code> creates the root and writes one file per entry. It
+encodes the key before it becomes a file name, stores the TTL with the value,
+and treats a corrupt file as an error rather than a hit. It does not lock
+across two processes, so do not point two writers at one root and expect
+<code>increment</code> to stay serialized.</p>
+<p>The <code>Store</code> trait has five operations: <code>read</code>, <code>write</code>, <code>delete</code>, <code>clear</code> and
+<code>increment</code>. A Redis, NATS or database adapter is not shipped; implement
+<code>Store</code> for the backend the application already runs. A backend that cannot
+count atomically must reject <code>increment</code>; it must not return a number a second
+caller can also receive.</p>
+<h2 id="ttls-and-misses">TTLs and misses</h2>
+<p><code>write</code> uses the handle&#39;s default TTL. <code>write_with_ttl</code> overrides it for one
+value. <code>None</code> means &quot;keep it until it is overwritten or the store drops it&quot; —
+the trait does not promise durability.</p>
+<p>An expired entry is a miss: <code>read</code> returns <code>Ok(None)</code>, not an error. The store
+checks the deadline when it reads. A <code>read</code> error means the store could not
+answer; the caller decides whether the request can go on without the cache.</p>
+<p><code>clear</code> removes every entry in the store, including entries under other
+prefixes. The trait cannot enumerate one prefix, so a partial clear would be a
+promise the seam cannot keep.</p>
+<h2 id="fetch-computes-once-per-miss"><code>fetch</code> computes once per miss</h2>
+<p><code>fetch</code> returns a hit without calling the closure. On a miss it awaits the
+closure and writes the bytes it returns. It does not hold a lock across the
+computation, so two callers that miss at the same time both compute; the
+second write wins. This keeps one slow query from stalling the whole cache.</p>
+<h2 id="typed-values-and-counters">Typed values and counters</h2>
+<p><code>put</code> and <code>get</code> add a JSON layer for a value that already implements
+<code>Serialize</code> / <code>Deserialize</code>, without teaching the store about the type:</p>
+<pre><code class="language-rust">#[derive(serde::Serialize, serde::Deserialize)]
+struct Page {
+    title: String,
+}
+
+#[tokio::main]
+async fn main() -&gt; iron_cache::Result&lt;()&gt; {
+    let cache = iron_cache::Cache::new(iron_cache::MemoryStore::new());
+    cache.put(&quot;page:1&quot;, &amp;Page { title: &quot;Hello&quot;.into() }).await?;
+    let page: Option&lt;Page&gt; = cache.get(&quot;page:1&quot;).await?;
+    Ok(())
+}
+</code></pre>
+<p><code>increment</code> adds to an integer and returns the new total. A missing key starts
+at zero, so <code>increment(&quot;visits&quot;, 1)</code> returns 1. A key that holds a non-integer
+is an error, not a parse guess. <code>increment_with_ttl</code> gives a new counter its
+TTL; an existing counter keeps the deadline it was written with.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li><strong>Bytes, not objects.</strong> The store sees <code>Vec&lt;u8&gt;</code>; JSON is the typed layer.</li>
+<li><strong>No broker or database adapter.</strong> There is no Redis, NATS, Memcached or
+PostgreSQL store. Implement <code>Store</code> when the application needs one.</li>
+<li><strong>No tag or namespace invalidation.</strong> <code>clear</code> is the only bulk operation.</li>
+<li><strong>No cross-host file lock.</strong> <code>FileStore</code> is for one host. Two writers can
+race on the same key.</li>
+<li><strong><code>fetch</code> does not deduplicate.</strong> Simultaneous misses both compute.</li>
+<li><strong>The memory store is process-local.</strong> A restart loses every entry.</li>
+<li><strong>A TTL is best effort.</strong> A store may drop an entry early; a cache is not a
+database.</li>
+</ul>
+<h2 id="evidence">Evidence</h2>
+<p>The crate has unit tests for the memory store, the file store, TTL expiry,
+counters, prefixes, <code>fetch</code> and the JSON layer. Run <code>cargo test -p iron-cache</code>
+for the current result. The cache is wired into iron&#39;s application, and the
+throttle crate builds fixed-window rate limits on the same store seam.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/porting"><span>Previous</span>Porting</a>
+<a class="doc-pager-next" href="/docs/hosts"><span>Next</span>Host adapters →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

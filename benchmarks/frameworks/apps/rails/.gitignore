@@ -1,0 +1,5 @@
+/log
+/tmp
+/storage
+/uploads
+*.sqlite3

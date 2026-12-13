@@ -18,6 +18,20 @@ matches what the tree actually builds with.
 
 **Action:** build with Rust 1.89 or newer.
 
+## Services
+
+### `AppState` carries the audit and host stores — breaking
+
+`AppState` has two new fields: `audit` and `host`. `audit` is the
+`MemoryAuditStore` returned by `Application::audit`. `host` is the grouped
+`HostServices` returned by `Application::host`; it holds flags, the tenant
+store and resolver, webhook deliveries, media, search, slug history,
+state-machine records and the guard. Code that builds `AppState`
+with a struct literal must add both fields.
+
+**Action:** add `audit: MemoryAuditStore::new()` and
+`host: HostServices::default()`, or build the state through `Application`.
+
 ## Routes and controllers
 
 ### `Action` fields are shared strings — breaking

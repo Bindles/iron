@@ -78,12 +78,12 @@ where useful and passing tests. Host adapters remain in ListX.
 
 | ID | Crate | Contract | Core evidence | Status |
 |---|---|---|---|---|
-| W2-AUD | `iron-audit` | Events, actor, request id, diff, restore and replay | 14 unit and 4 doc tests; clippy clean | core done, hosts todo |
-| W2-FLAGS | `iron-flags` | Enabled state, kill switch, allow/deny, percentage rollout, provider | 12 unit and 11 doc tests; clippy clean | core done, hosts todo |
-| W2-TEN | `iron-tenancy` | Tenant id, record, store, resolver, fail-closed context | 12 unit and 32 doc tests; clippy clean | core done, hosts todo |
-| W2-WHOOK | `iron-webhooks` | HMAC-SHA256 signing, replay window, retry policy, delivery log | 15 unit and 23 doc tests; clippy clean | core done, hosts todo |
-| W2-MEDIA | `iron-media` | Metadata, upload policy, stable keys, content checksums, bounded variants, signed payload | 9 unit and 9 doc tests; clippy clean | core done, hosts todo |
-| W2-SEARCH | `iron-search` | Documents, filters, sort, paging, hits, adapter, memory adapter | 16 unit and 3 doc tests; clippy clean | core done, hosts todo |
+| W2-AUD | `iron-audit` | Events, actor, request id, diff, restore and replay | 14 unit and 4 doc tests; clippy clean | core done; Iron host done (`Application::audit`, `Context::record_audit`, e2e test); other hosts todo |
+| W2-FLAGS | `iron-flags` | Enabled state, kill switch, allow/deny, percentage rollout, provider | 12 unit and 11 doc tests; clippy clean | core done; Iron host done (`Application::flags`, `Context::flags`, e2e test); other hosts todo |
+| W2-TEN | `iron-tenancy` | Tenant id, record, store, resolver, fail-closed context | 12 unit and 32 doc tests; clippy clean | core done; Iron host done (`Application::tenancy`, `Context::tenant`/`require_tenant`, tenant store, e2e tests); other hosts todo |
+| W2-WHOOK | `iron-webhooks` | HMAC-SHA256 signing, replay window, retry policy, delivery log | 15 unit and 23 doc tests; clippy clean | core done; Iron host done (`Application::webhooks`, `Context::webhooks`, e2e test); HTTP delivery and other hosts todo |
+| W2-MEDIA | `iron-media` | Metadata, upload policy, stable keys, content checksums, bounded variants, signed payload | 9 unit and 9 doc tests; clippy clean | core done; Iron host done (`Application::media`, `Context::media`, e2e test); object storage and other hosts todo |
+| W2-SEARCH | `iron-search` | Documents, filters, sort, paging, hits, adapter, memory adapter | 16 unit and 3 doc tests; clippy clean | core done; Iron host done (`Application::search`, `Context::search`, e2e test); service adapters and other hosts todo |
 
 **Polish and performance (2026-12-13):** search paging is 3.04x faster
 (16.90 ms versus 51.36 ms on 20,000 documents); the webhook retry delay is
@@ -92,11 +92,52 @@ old loop ran 4,294,967,294 times). Tenant host resolution no longer allocates
 two strings per request; flags evaluate without cloning; audit has a subject
 index; media keys can include a content checksum. Raw method and results:
 [`benchmarks/results/2026-12-13-listx-polish.md`](benchmarks/results/2026-12-13-listx-polish.md).
-All six cores and the health adapter pass tests, doctests, clippy and formatting.
+All six cores and the health and audit adapters pass tests, doctests, clippy and
+formatting. The five new W2-B Iron hosts pass their focused and full library
+tests, clippy and formatting.
 
-**Host work still open:** Iron and Axum adapters, database-backed stores,
-HTTP delivery for webhooks, real object storage for media, and a search service
-adapter. The core crates do not claim those hosts.
+**W2-B Iron hosts (2026-12-13):** all six cores now have an Iron host and one
+end-to-end request test:
+`application::tests::a_real_request_records_an_audit_event`,
+`host_flags::tests::a_request_reads_the_host_flag_store`,
+`host_tenancy::tests::a_request_resolves_and_requires_a_tenant`,
+`host_webhooks::tests::a_request_enqueues_a_webhook_delivery`,
+`host_media::tests::a_request_stores_media_in_the_host_store` and
+`host_search::tests::a_request_indexes_and_searches_the_host_store`.
+The stores live in `HostServices`, carried by `AppServices`, `Application` and
+`AppState`, so a hot reload keeps them;
+`host_services::tests::host_stores_survive_a_services_handoff` proves the
+handoff. The flag test changes a flag after the router exists. The tenancy host
+has a tenant store and a fail-closed `Context::require_tenant`; the test covers
+a missing tenant (404), a disabled tenant (403) and a malformed host (400).
+`cargo test -p iron --lib` passes 656 tests; clippy `-D warnings` and
+`cargo fmt --check` pass. The new `AppState`
+field is recorded in `UPGRADING.md`.
+
+**W1 Iron hosts (2026-12-13):** the five remaining Wave 1 cores have their Iron
+surface and one end-to-end test each:
+`host_slug::tests::a_request_records_and_resolves_a_slug_redirect`,
+`host_money::tests::a_form_money_value_reaches_json_and_a_column`,
+`host_state::tests::a_state_machine_continues_across_requests`,
+`host_soft_delete::tests::scopes_hide_and_restore_soft_deleted_rows` and
+`host_guard::tests::rate_limits_return_retry_after_and_idempotency_replays`.
+The slug and state stores travel in `HostServices`, so they survive a reload;
+the state tests check that the stored sequence continues (1 then 2) and that
+history stays at the core's 16-record cap. The slug test also checks invalid
+text (400) and a cycle (409). The guard test checks a 429 with a positive
+`Retry-After`, the replay status and header, and a missing key's 400. `cargo
+test -p iron --lib` passes 662 tests; clippy `-D warnings` and `cargo fmt
+--check` pass.
+
+**Host work still open:** Axum adapters, database-backed stores for audit and
+the other cores, HTTP delivery for webhooks, real object storage for media,
+and a search service adapter. The Iron hosts for all six W2-B cores are done
+(`Application::audit` with `Context::record_audit`, plus
+`Application::flags`, `tenancy`, `webhooks`, `media` and `search` with their
+`Context` accessors); the Axum and service hosts remain open. The host fields
+are concrete memory stores for now; trait-object handles are the next step
+before a database-backed host can replace one without changing
+`HostServices`.
 
 ---
 
@@ -182,30 +223,30 @@ adapter. The core crates do not claim those hosts.
 
 | ID | Goal | Target | Exit test | Status |
 |---|---|---|---|---|
-| W1-SLUG-HOST | Slug DB adapter, uniqueness and redirect lookup | I, A, L | Same slug history through two hosts | core done, hosts todo |
-| W1-MONEY-HOST | Money in forms, columns and JSON | I, A, L | Same parse/format through two hosts | core done, hosts todo |
-| W1-STATE-HOST | State machine persistence and guarded transitions | I, A, L | Same transition history through two hosts | core done, hosts todo |
+| W1-SLUG-HOST | Slug DB adapter, uniqueness and redirect lookup | I, A, L | Same slug history through two hosts | core done; Iron in-memory host done (record/resolve, reload e2e); DB adapter and other hosts todo |
+| W1-MONEY-HOST | Money in forms, columns and JSON | I, A, L | Same parse/format through two hosts | core done; Iron form/JSON/column helpers done (e2e); other hosts todo |
+| W1-STATE-HOST | State machine persistence and guarded transitions | I, A, L | Same transition history through two hosts | core done; Iron process-local store done (history/sequence, reload e2e); durable adapter and other hosts todo |
 | W1-HEALTH-HOST | `/health` and `/ready` endpoints | I, A | Healthy 200; degraded 503 | host done: `Application::mount_health`, JSON, tested |
-| W1-SOFT-HOST | Soft-delete query scopes and restore | I, A, L | Deleted rows hidden; restore visible | core done, hosts todo |
-| W1-GUARD-HOST | Rate-limit and idempotency middleware | I, A, L | Denied request has retry-after; replay is stable | core done, hosts todo |
+| W1-SOFT-HOST | Soft-delete query scopes and restore | I, A, L | Deleted rows hidden; restore visible | core done; Iron scope helper done (e2e); ORM column scopes and other hosts todo |
+| W1-GUARD-HOST | Rate-limit and idempotency middleware | I, A, L | Denied request has retry-after; replay is stable | core done; Iron limit/idempotency helpers done (429 retry-after, replay e2e); automatic middleware and other hosts todo |
 
 ### Months 0-3 - small, high-value batteries
 
 | Goal | Targets | Effort | Priority | Status |
 |---|---|---|---|---|
-| FriendlyId-shaped slugs, history and redirects | R, I, L, All | S | P0 | core done, hosts todo |
-| PaperTrail/Audited-shaped audit events, actor, request id, diff, restore | R, I, L, All | M | P0 | core done, hosts todo |
-| Discard/Paranoia-shaped soft delete | R, I, L, All | S | P0 | core done, hosts todo |
-| OpenFeature-shaped flags with percentage and kill switch | R, A, I, L | M | P0 | core done, hosts todo |
-| Row or schema tenancy with job and mail propagation | R, A, I, L | M | P0 | core done, hosts todo |
+| FriendlyId-shaped slugs, history and redirects | R, I, L, All | S | P0 | core done; Iron in-memory host done; DB adapter and other hosts todo |
+| PaperTrail/Audited-shaped audit events, actor, request id, diff, restore | R, I, L, All | M | P0 | core + Iron host done; other hosts todo |
+| Discard/Paranoia-shaped soft delete | R, I, L, All | S | P0 | core done; Iron scope helper done; ORM column scopes and other hosts todo |
+| OpenFeature-shaped flags with percentage and kill switch | R, A, I, L | M | P0 | core done; Iron host done; other hosts todo |
+| Row or schema tenancy with job and mail propagation | R, A, I, L | M | P0 | core done; Iron resolver, store and fail-closed host done; job/mail propagation and other hosts todo |
 | Health, readiness and dependency checks | R, A, I, L | S | P1 | host done: `/health` and `/ready`; other targets todo |
 | Maintenance mode, allowlist and `Retry-After` | R, A, I | S | P1 | todo |
-| Rate limits, idempotency keys and abuse controls | R, A, I, L | S-M | P0 | core done, adapter todo |
+| Rate limits, idempotency keys and abuse controls | R, A, I, L | S-M | P0 | core done; Iron helpers done; automatic middleware and other hosts todo |
 | N+1 query detector with SQL and call site | R, I, A | S | P1 | todo |
 | Conformance kit: one suite for every host | All | M | P0 | todo |
 | Structured request log | R, I | S | P2 | todo |
-| Money, integer minor units and allocation | R, I, L, All | S | P1 | core done, hosts todo |
-| State machines for orders, tickets and onboarding | R, I, L | S | P1 | core done, hosts todo |
+| Money, integer minor units and allocation | R, I, L, All | S | P1 | core done; Iron form/JSON/column helpers done; other hosts todo |
+| State machines for orders, tickets and onboarding | R, I, L | S | P1 | core done; Iron process-local store done; durable adapter and other hosts todo |
 | Tags, reactions, follows and ordered trees | R, I | S each | P1 | todo |
 | Counter cache with atomic updates and backfill | R, I | S | P1 | todo |
 | Safe migration checks | R, I, L | M | P1 | todo |
@@ -214,14 +255,14 @@ adapter. The core crates do not claim those hosts.
 
 | Goal | Targets | Effort | Priority | Status |
 |---|---|---|---|---|
-| Outbound webhooks: HMAC, retries, ordering, delivery log, replay | R, A, I, L | M | P0 | core done, hosts todo |
+| Outbound webhooks: HMAC, retries, ordering, delivery log, replay | R, A, I, L | M | P0 | core done; Iron host done; HTTP delivery and other hosts todo |
 | Inbound email: provider webhook to one message model | R, A, I, L | M | P1 | todo |
-| Media variants, crop, resize, signed URLs and direct upload | R, A, I, L | M | P1 | core done, hosts todo |
+| Media variants, crop, resize, signed URLs and direct upload | R, A, I, L | M | P1 | core done; Iron host done; object storage and other hosts todo |
 | HTML-to-PDF with headers, footers, page numbers and fonts | R, A, I, L | M | P1 | todo |
 | Database/Redis job adapters, retries, locks and cron | R, I, L | M | P0 | todo |
 | Scheduler with time zones, unique jobs and missed-run policy | R, I, L | S | P1 | todo |
 | Jobs dashboard for queues, failures, latency and pause | I, L | M | P1 | todo |
-| Search contract and adapters for Meilisearch, Typesense, Elasticsearch, OpenSearch and PostgreSQL | R, I, L | M-L | P1 | core done, adapters todo |
+| Search contract and adapters for Meilisearch, Typesense, Elasticsearch, OpenSearch and PostgreSQL | R, I, L | M-L | P1 | core done; Iron host done; service adapters todo |
 | Rich text, safe HTML, attachments and preview | I | M | P1 | todo |
 | Turbo-shaped forms, streams and frames | R, I | M | P1 | todo |
 | Axum layers: request id, security headers, CSRF, sessions and signed URLs | A | S-M | P0 | todo |
@@ -285,21 +326,21 @@ adapter. The core crates do not claim those hosts.
 
 | # | Goal | Targets | Effort | Priority | Status |
 |---|---|---|---|---|---|
-| 1 | Slug | R, I, L, All | S | P0 | core done, hosts todo |
-| 2 | Audit | R, I, L, All | M | P0 | core done, hosts todo |
-| 3 | Flags | R, A, I, L | M | P0 | core done, hosts todo |
-| 4 | Webhooks | R, A, I, L | M | P0 | core done, hosts todo |
+| 1 | Slug | R, I, L, All | S | P0 | core done; Iron in-memory host done; DB adapter and other hosts todo |
+| 2 | Audit | R, I, L, All | M | P0 | core done; Iron host done; other hosts todo |
+| 3 | Flags | R, A, I, L | M | P0 | core done; Iron host done; other hosts todo |
+| 4 | Webhooks | R, A, I, L | M | P0 | core done; Iron host done; HTTP delivery and other hosts todo |
 | 5 | Jobs adapters and scheduler | R, I, L | M | P0 | todo |
 | 6 | Inbound email | R, A, I | M | P1 | todo |
-| 7 | Media | R, A, I, L | M | P1 | core done, hosts todo |
-| 8 | Tenant | R, A, I, L | M | P0 | core done, hosts todo |
-| 9 | Soft delete | R, I, L | S | P0 | core done, hosts todo |
+| 7 | Media | R, A, I, L | M | P1 | core done; Iron host done; object storage and other hosts todo |
+| 8 | Tenant | R, A, I, L | M | P0 | core done; Iron store/resolver/fail-closed host done; propagation todo |
+| 9 | Soft delete | R, I, L | S | P0 | core done; Iron scope helper done; ORM scopes and other hosts todo |
 | 10 | N+1 detector | R, I, A | S | P1 | todo |
 | 11 | Safe migrations | R, I, L | M | P1 | todo |
-| 12 | Money | R, I, L, All | S | P1 | core done, hosts todo |
-| 13 | State | R, I, L | S | P1 | core done, hosts todo |
+| 12 | Money | R, I, L, All | S | P1 | core done; Iron form/JSON/column helpers done; other hosts todo |
+| 13 | State | R, I, L | S | P1 | core done; Iron process-local store done; durable adapter and other hosts todo |
 | 14 | Query and sort | R, I, A | M | P1 | todo |
-| 15 | Guard: limits and idempotency | R, A, I, L | S-M | P0 | core done, hosts todo |
+| 15 | Guard: limits and idempotency | R, A, I, L | S-M | P0 | core done; Iron helpers done; automatic middleware and other hosts todo |
 | 16 | Turbo | R, I | M | P1 | todo |
 | 17 | Identity | R, A, I, L | L-XL | P1 | todo |
 | 18 | Analytics | R, A, I, L | L | P2 | todo |
@@ -596,8 +637,14 @@ long-term list.
 
 1. **S0 launch goal.** This is the only card allowed to preempt the order.
 2. **W2-B host adapters** for audit, flags, tenancy, webhooks, media, search and
-   the remaining five Wave 1 cores. The `iron-health` host adapter is done
-   (`Application::mount_health`); the other cores are still open.
+   the remaining five Wave 1 cores. The `iron-health` and all six W2-B Iron
+   host adapters are done (`Application::mount_health`, and `Application::audit`,
+   `flags`, `tenancy`, `webhooks`, `media` and `search` with their `Context`
+   accessors and end-to-end tests), and the five W1 Iron surfaces are done
+   (`slug_history`, `states`, `guard`, plus the money and soft-delete helpers);
+   the Axum and service hosts are still open. The W1 rows say which integration
+   is still missing: a slug DB adapter, a durable state adapter, ORM soft-delete
+   scopes and automatic guard middleware.
 3. **Data layer:** ORM-01b, ORM-04 to ORM-07, native transactions and bulk
    writes.
 4. **Server:** SRV-01 to SRV-06, starting with disk-spooled uploads.

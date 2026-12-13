@@ -329,7 +329,13 @@ async fn every_adapter_agrees_on_the_query_script() {
     // exactly the tables it creates. Drop the two it uses, and refuse to
     // touch a database that holds anything else, because this test empties
     // tables and must only ever point at a disposable one.
-    for table in ["posts", "comments", "widgets", "_iron_migrations"] {
+    for table in [
+        "posts",
+        "comments",
+        "widgets",
+        "_iron_migrations",
+        "escape_hatch",
+    ] {
         postgres.drop_table(table).await.unwrap();
     }
     let unrelated = postgres.tables().await.unwrap();
@@ -383,6 +389,27 @@ async fn every_adapter_agrees_on_the_query_script() {
     );
     db.adapter().drop_table("posts").await.unwrap();
     postgres.drop_table("comments").await.unwrap();
+
+    // A raw DDL statement on the direct `client()` connection must not leave
+    // the adapter reading the old cached shape.
+    let mut escape = schema();
+    escape.name = "escape_hatch".to_string();
+    postgres.ensure_table(&escape).await.unwrap();
+    assert!(postgres.schema("escape_hatch").await.unwrap().is_some());
+    postgres
+        .client()
+        .batch_execute("ALTER TABLE escape_hatch ADD COLUMN extra TEXT")
+        .await
+        .unwrap();
+    assert!(
+        postgres
+            .schema("escape_hatch")
+            .await
+            .unwrap()
+            .is_some_and(|schema| schema.has_column("extra")),
+        "schema cache must see DDL from the direct client"
+    );
+    postgres.drop_table("escape_hatch").await.unwrap();
 }
 
 /// `ensure_table`'s `ALTER TABLE` path and a real `Migrator` run, neither of

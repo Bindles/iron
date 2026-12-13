@@ -73,15 +73,24 @@ use rusqlite::Connection;
 use serde_json::{Map as JsonMap, Value as Json};
 
 use super::adapter::{Adapter, Aggregate, Index, Query, TableSchema};
+use super::Model;
 use crate::error::{Error, Result};
 
 mod rows;
 mod schema;
 mod sql;
 
+/// The JSON-object row used by the default `Model::from_sql_row`.
+pub(crate) fn row_json(
+    row: &rusqlite::Row<'_>,
+    schema: &TableSchema,
+) -> rusqlite::Result<JsonMap<String, Json>> {
+    rows::row_from_sql(row, schema)
+}
+
 use rows::{
-    aggregate_sync, count_distinct_sync, count_sync, delete_where_sync, find_sync,
-    insert_many_sync, insert_sync, project_sync, restore_rows_sync, select_sync,
+    aggregate_sync, count_distinct_sync, count_sync, delete_where_sync, find_sync, find_typed_sync,
+    insert_many_sync, insert_sync, project_sync, restore_rows_sync, select_sync, select_typed_sync,
     update_discarding_row_sync, update_sync, update_where_sync, upsert_many_sync,
 };
 use schema::{create_index_sync, drop_index_sync, ensure_table_sync, indexes_sync, SchemaCache};
@@ -295,6 +304,29 @@ impl SqliteAdapter {
         })
         .await
         .map_err(|err| Error::database(format!("sqlite worker failed: {err}")))?
+    }
+
+    /// Find one row as a typed model without a JSON map per row.
+    pub(crate) async fn find_typed<M: Model>(&self, table: &str, id: i64) -> Result<Option<M>> {
+        let table = table.to_string();
+        self.with_schema(move |conn, cache| find_typed_sync::<M>(conn, &table, id, cache))
+            .await
+    }
+
+    /// Select rows into typed models without a JSON map per row.
+    ///
+    /// This is the internal spike seam used by `QueryBuilder::all`,
+    /// `first` and `last` when the handle owns this adapter. A model that does
+    /// not override `Model::from_sql_row` keeps the JSON path.
+    pub(crate) async fn select_typed<M: Model>(
+        &self,
+        table: &str,
+        query: &Query,
+    ) -> Result<Vec<M>> {
+        let table = table.to_string();
+        let query = query.clone();
+        self.with_schema(move |conn, cache| select_typed_sync::<M>(conn, &table, &query, cache))
+            .await
     }
 
     /// Run `work` with the connection and its schema memo. A file database

@@ -73,7 +73,9 @@ use crate::view::{Assigns, ViewEngine};
 /// ```rust
 /// # use iron::prelude::*;
 /// use std::sync::Arc;
+/// use iron::audit::MemoryAuditStore;
 /// use iron::controller::AppState;
+/// use iron::host_services::HostServices;
 /// use iron::logging::Logger;
 /// use iron::prelude::*;
 ///
@@ -83,6 +85,8 @@ use crate::view::{Assigns, ViewEngine};
 ///     views: Arc::new(ViewEngine::new("views", false)),
 ///     sessions: Arc::new(SessionStore::new("_blog", 3600)),
 ///     logger: Logger::disabled(),
+///     audit: MemoryAuditStore::new(),
+///     host: HostServices::default(),
 ///     #[cfg(feature = "auth")]
 ///     auth: None,
 /// };
@@ -100,6 +104,10 @@ pub struct AppState {
     pub sessions: Arc<SessionStore>,
     /// The request logger.
     pub logger: Logger,
+    /// The audit store shared by requests and the host.
+    pub audit: crate::audit::MemoryAuditStore,
+    /// The host-adapter stores shared by every generation.
+    pub host: crate::host_services::HostServices,
     /// The installed authentication service, when the app has one.
     #[cfg(feature = "auth")]
     pub auth: Option<Arc<crate::auth::Auth>>,
@@ -112,7 +120,9 @@ pub struct AppState {
 /// ```rust
 /// # use iron::prelude::*;
 /// use std::sync::Arc;
+/// use iron::audit::MemoryAuditStore;
 /// use iron::controller::{AppState, SharedState};
+/// use iron::host_services::HostServices;
 /// use iron::logging::Logger;
 /// use iron::prelude::*;
 ///
@@ -123,6 +133,8 @@ pub struct AppState {
 ///         views: Arc::new(ViewEngine::new("views", false)),
 ///         sessions: Arc::new(SessionStore::new("_blog", 3600)),
 ///         logger: Logger::disabled(),
+///         audit: MemoryAuditStore::new(),
+///         host: HostServices::default(),
 ///         #[cfg(feature = "auth")]
 ///         auth: None,
 ///     })
@@ -1435,6 +1447,74 @@ impl Context {
         self.request.headers.get(name)
     }
 
+    /// Record one audit event for this request.
+    ///
+    /// The actor, action and subject are the caller's labels. The request's
+    /// `x-request-id` header, when present, becomes the event's request id,
+    /// and the host clock supplies the millisecond timestamp. The event is
+    /// appended to the application's audit store.
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal error when a label is empty or the store fails.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn create(context: &Context) -> Result<()> {
+    ///     context.record_audit("user:7", "create", "post:3")?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn record_audit(
+        &self,
+        actor: impl Into<String>,
+        action: impl Into<String>,
+        subject: impl Into<String>,
+    ) -> Result<crate::audit::AuditEvent> {
+        self.record_audit_with_changes(actor, action, subject, Vec::new())
+    }
+
+    /// Record one audit event with changed fields.
+    ///
+    /// This is [`Context::record_audit`] plus the
+    /// [`Change`](crate::audit::Change) list a PaperTrail-style history needs.
+    /// The caller normally builds the list with [`diff`](crate::audit::diff).
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal error when a label is empty or the store fails.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// fn update(context: &Context) -> Result<()> {
+    ///     let change = iron::audit::Change::added("title", "New".into()).unwrap();
+    ///     context.record_audit_with_changes("user:7", "update", "post:3", vec![change])?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn record_audit_with_changes(
+        &self,
+        actor: impl Into<String>,
+        action: impl Into<String>,
+        subject: impl Into<String>,
+        changes: Vec<crate::audit::Change>,
+    ) -> Result<crate::audit::AuditEvent> {
+        let mut event =
+            crate::audit::AuditEvent::new(actor, action, subject, crate::time::now_millis())
+                .map_err(|error| Error::internal(error.to_string()))?;
+        if let Some(request_id) = self.header("x-request-id").filter(|id| !id.is_empty()) {
+            event = event.with_request_id(request_id);
+        }
+        self.state
+            .audit
+            .record(event.with_changes(changes))
+            .map_err(|error| Error::internal(error.to_string()))
+    }
+
     /// Every request header.
     ///
     /// # Examples
@@ -2409,6 +2489,8 @@ mod tests {
             views: Arc::new(ViewEngine::new("does-not-exist", false)),
             sessions: Arc::new(SessionStore::new("_test", 3600)),
             logger: Logger::disabled(),
+            audit: crate::audit::MemoryAuditStore::new(),
+            host: crate::host_services::HostServices::default(),
             config,
             #[cfg(feature = "auth")]
             auth: None,
@@ -2423,6 +2505,8 @@ mod tests {
             views: Arc::new(ViewEngine::new(views.into(), false)),
             sessions: Arc::new(SessionStore::new("_test", 3600)),
             logger: Logger::disabled(),
+            audit: crate::audit::MemoryAuditStore::new(),
+            host: crate::host_services::HostServices::default(),
             config,
             #[cfg(feature = "auth")]
             auth: None,
@@ -2543,6 +2627,8 @@ mod tests {
             views: Arc::new(ViewEngine::new("does-not-exist", false)),
             sessions: Arc::new(SessionStore::new("_test", 3600)),
             logger: Logger::disabled(),
+            audit: crate::audit::MemoryAuditStore::new(),
+            host: crate::host_services::HostServices::default(),
             config,
             #[cfg(feature = "auth")]
             auth: None,
@@ -2701,6 +2787,8 @@ mod tests {
             views: Arc::new(ViewEngine::new("does-not-exist", false)),
             sessions: Arc::new(SessionStore::new("_test", 3600)),
             logger: Logger::disabled(),
+            audit: crate::audit::MemoryAuditStore::new(),
+            host: crate::host_services::HostServices::default(),
             config,
             #[cfg(feature = "auth")]
             auth: None,

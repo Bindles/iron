@@ -33,6 +33,7 @@
       <a href="#wager">The wager</a>
       <a href="#promises">Promises</a>
       <a href="#works">What works</a>
+      <a href="/docs/hosts">Hosts</a>
       <a href="#architecture">Architecture</a>
       <a href="#performance">Performance</a>
       <a href="#doctrine">Doctrine</a>
@@ -57,10 +58,11 @@
           <a class="btn" href="/docs/auth-demo">Try the auth demo</a>
           <a class="btn btn-ghost" href="/docs/auth-axum">Axum preview</a>
           <a class="btn btn-ghost" href="/docs/auth-multi-framework">Multi-framework plan</a>
+          <a class="btn btn-ghost" href="/docs/hosts">Host adapters</a>
           <a class="btn btn-ghost" href="/docs/auth-ports">Rust vs Go</a>
         </div>
         <p class="hero-note">
-          2,558 tests and doc examples across iron, the extracted hotreload
+          2,768 tests and doc examples across iron, the extracted hotreload
           crates, the CLI, demo app, the admin, the auth core and Axum adapter,
           and prover. On tokio and axum. No hidden magic.
         </p>
@@ -88,7 +90,7 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>2,558</strong><span>tests and doc examples</span></div>
+      <div><strong>2,768</strong><span>tests and doc examples</span></div>
       <div><strong>5</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
@@ -264,7 +266,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     <section class="section">
       <p class="kicker" id="works">04 — What works today</p>
       <div class="section-head">
-        <h2>Seven subsystems, built and tested.</h2>
+        <h2>Eight subsystems, built and tested.</h2>
         <p>Not a mock-up. Every card below is exercised by the suite and by a real demo application.</p>
       </div>
 
@@ -310,6 +312,12 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
           <h3>Admin</h3>
           <p><code>iron generate admin posts</code> writes a resource and a namespaced route. The index has search, sort and pagination; the pages cover show, forms, create, update and delete, with CSRF and the model's own validation.</p>
           <p class="tagline">/admin/posts · guard it in the app</p>
+        </article>
+        <article class="card">
+          <span class="num">08</span>
+          <h3>Host adapters</h3>
+          <p>Twelve Iron host surfaces share one store group: health, audit, flags, tenancy, webhooks, media, search, slug, money, state, soft delete and guard. The stores survive a hot reload, and every surface names its limit.</p>
+          <p class="tagline"><a href="/docs/hosts">Read the host manual →</a></p>
         </article>
       </div>
     </section>

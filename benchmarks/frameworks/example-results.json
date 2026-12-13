@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "example": true,
+  "fixture": "crud-auth-upload-v1",
+  "environment": {
+    "os": "example-os",
+    "cpu": "example-cpu",
+    "runtime": "example-runtime",
+    "database": "example-database",
+    "runs": 3
+  },
+  "frameworks": [
+    {
+      "name": "example-iron",
+      "version": "0.0.0-example",
+      "binary_bytes": 1000000,
+      "binary_kind": "executable",
+      "cold_start_ms": 1.0,
+      "deploy_steps": 2,
+      "setup_steps": ["example build", "example run"],
+      "workloads": [
+        {
+          "name": "browse",
+          "p50_ms": 1.0,
+          "p99_ms": 2.0,
+          "requests_per_second": 1000,
+          "rss_mb": 10.0
+        },
+        {
+          "name": "read",
+          "p50_ms": 0.5,
+          "p99_ms": 1.0,
+          "requests_per_second": 2000,
+          "rss_mb": 10.0
+        },
+        {
+          "name": "write",
+          "p50_ms": 2.0,
+          "p99_ms": 4.0,
+          "requests_per_second": 500,
+          "rss_mb": 10.0
+        },
+        {
+          "name": "sign-in",
+          "p50_ms": 35.0,
+          "p99_ms": 45.0,
+          "requests_per_second": 28,
+          "rss_mb": 10.0
+        },
+        {
+          "name": "upload",
+          "p50_ms": 5.0,
+          "p99_ms": 9.0,
+          "requests_per_second": 200,
+          "rss_mb": 10.0
+        }
+      ]
+    },
+    {
+      "name": "example-baseline",
+      "version": "0.0.0-example",
+      "binary_bytes": 2000000,
+      "binary_kind": "app+interpreter",
+      "cold_start_ms": 2.0,
+      "deploy_steps": 2,
+      "setup_steps": ["example install", "example run"],
+      "workloads": [
+        {
+          "name": "browse",
+          "p50_ms": 2.0,
+          "p99_ms": 4.0,
+          "requests_per_second": 500,
+          "rss_mb": 20.0
+        },
+        {
+          "name": "read",
+          "p50_ms": 1.0,
+          "p99_ms": 2.0,
+          "requests_per_second": 1000,
+          "rss_mb": 20.0
+        },
+        {
+          "name": "write",
+          "p50_ms": 3.0,
+          "p99_ms": 6.0,
+          "requests_per_second": 300,
+          "rss_mb": 20.0
+        },
+        {
+          "name": "sign-in",
+          "p50_ms": 40.0,
+          "p99_ms": 50.0,
+          "requests_per_second": 25,
+          "rss_mb": 20.0
+        },
+        {
+          "name": "upload",
+          "p50_ms": 7.0,
+          "p99_ms": 12.0,
+          "requests_per_second": 140,
+          "rss_mb": 20.0
+        }
+      ]
+    }
+  ]
+}

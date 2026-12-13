@@ -276,6 +276,14 @@ pub fn now_unix() -> i64 {
     unix_seconds(SystemTime::now()).unwrap_or(0)
 }
 
+/// Milliseconds since the Unix epoch, for records that need finer time.
+pub(crate) fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis().try_into().unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
 /// The current time as RFC 3339, the format stored in model timestamps.
 ///
 /// # Examples

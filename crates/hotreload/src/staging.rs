@@ -319,25 +319,25 @@ fn now_millis() -> u128 {
 mod tests {
     use super::*;
 
-    struct Planted(Vec<PathBuf>);
+    struct Planted {
+        root: PathBuf,
+    }
 
     impl Planted {
         fn new() -> Planted {
-            fs::create_dir_all(directory()).unwrap();
-            Planted(Vec::new())
+            Planted {
+                root: unique_dir("stale-sweep"),
+            }
         }
 
-        fn write(&mut self, name: String) -> PathBuf {
-            let path = directory().join(name);
+        fn write(&self, name: String) -> PathBuf {
+            let path = self.root.join(name);
             fs::write(&path, b"generation").unwrap();
-            self.0.push(path.clone());
             path
         }
 
         fn cleanup(self) {
-            for path in self.0 {
-                let _ = fs::remove_file(path);
-            }
+            let _ = fs::remove_dir_all(&self.root);
         }
     }
 
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn a_stale_staged_file_is_removed_and_a_fresh_one_is_kept() {
-        let mut planted = Planted::new();
+        let planted = Planted::new();
         let other = std::process::id().wrapping_add(1);
         let stale = planted.write(format!(
             "sweep-stale-{other}-0-{}.bin",
@@ -361,7 +361,7 @@ mod tests {
         ));
         let malformed = planted.write("sweep-not-a-generation.bin".to_string());
 
-        let report = sweep_stale(Duration::from_secs(60 * 60)).expect("sweep");
+        let report = sweep_stale_in(&planted.root, Duration::from_secs(60 * 60)).expect("sweep");
 
         assert!(
             !stale.exists(),
