@@ -49,3 +49,23 @@ Track independent denominators for source bytes round-tripped, syntax nodes unde
 ## Release gates
 
 The Markdown board is canonical. Each verified card needs a reproducible command or demonstration. The public board is a generated snapshot. Promote only observed behavior and label examples, simulated results, static guesses, local-only features and production support separately. Keep the original Board independent. A public site must never receive private project source or compile arbitrary native programs.
+
+## Verified scope · 13 December 2026
+
+The shared test corpus covers integer array iteration, integer addition and multiplication, a skipped branch, comparison, length, sum, scalar reads and writes, and a final scalar return. Inputs include empty arrays, negatives, repeated values and seeded mixed cases. Four methods × 36 vectors each. Unsupported constructs and invalid inputs are checked separately. Subtraction and the remaining comparison operators are implemented but do not have the same cross-target corpus coverage.
+
+Ruby 4.0 WebAssembly with Prism 2.3.0 · Source input, fragment reconstruction for the Rails fixture, execution and emitted Ruby checked against 144 cases. The 781-case finite check compares IR results against UP on one pair of programs.
+
+UP 0.1 · Typed authoring, lowering, interpretation and regeneration on the four methods. One finite-domain comparison with Ruby IR. Original comments are not reconstructed from regenerated source.
+
+Pseudocode 1 · Input and output. Reparsed and interpreted on 144 cases. No lossless reconstruction or proof.
+
+Rust 1.97.1 · Output and compiled execution on 144 cases. Checked arithmetic. No Rust input, lossless reconstruction or proof.
+
+Go 1.27.4 and Python 3.14.7 · Output and execution on 144 cases per target. Require in-range intermediates. No input, lossless reconstruction or proof.
+
+JavaScript, TypeScript, C, C++, C#, Java, Elixir, Crystal, Kotlin, Swift and Lua · Future Iron adapters. Existing Codefield editor features do not count as Iron verification.
+
+## Performance evidence
+
+100 distinct edits to the local demo guest with a warm host. Median 933 ms from writing the file to observing the matching response, p95 1,412 ms. A separate reader saw zero invalid responses in 2,190 probes. These results include process startup, native checks and polling. Cold host cost, server RSS and concurrent writers remain open.

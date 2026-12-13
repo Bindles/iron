@@ -1,4 +1,5 @@
 import { loadPrism } from '@ruby/prism';
+import {lowerUp} from './up.mjs';
 
 const parse = await loadPrism();
 const kind = node => node?.constructor.name;
@@ -46,9 +47,9 @@ function identifier(node){
   return node.name;
 }
 export function compile(source,language='ruby'){
-  if(!['ruby','pseudo'].includes(language))throw new Diagnostic('Choose Ruby or pseudocode.');
+  if(!['ruby','pseudo','up'].includes(language))throw new Diagnostic('Choose Ruby, UP or pseudocode.');
   if(typeof source!=='string'||source.length>16384) throw new Diagnostic('Source is too large.');
-  const ruby=language==='pseudo'?fromPlan(source):source;
+  const ruby=language==='up'?lowerUp(source,Diagnostic):language==='pseudo'?fromPlan(source):source;
   const definitions=tree(ruby).statements.body;
   const fn=definitions[0];
   if(definitions.length!==1||kind(fn)!=='DefNode'||fn.receiver)

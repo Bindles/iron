@@ -1,17 +1,19 @@
 // The only executable tokens come from the checked IR. Original source is
 // kept for diagnostics and is never interpolated into a native compilation.
 export function emit(ir,target){
+  const up=target==='up';
   const rust=target==='rust',py=target==='python',go=target==='go',plan=target==='pseudo',rb=target==='ruby';
-  if(!(rust||py||go||plan||rb))throw Error('Unknown target');
+  if(!(rust||py||go||plan||rb||up))throw Error('Unknown target');
   const lines=[],mapping=[];
-  const id=name=>plan||rb?name:'v_'+name;
+  const id=name=>plan||rb||up?name:'v_'+name;
   const input=id(ir.input);
-  const end=plan?'END':rb?'end':'}';
+  const end=plan?'END':rb||up?'end':'}';
   function line(depth,text,node){
     lines.push('  '.repeat(depth)+text);
     mapping.push({line:lines.length,source:node.line,id:node.id||0});
   }
   function expr(e){
+    if(up&&['length','sum'].includes(e.op))return e.op+'('+input+')';
     if(e.op==='int')return rust?'('+e.value+'i32)':go?'int64('+e.value+')':String(e.value);
     if(e.op==='get')return id(e.name);
     if(e.op==='length')return rust?'('+input+'.len() as i32)':go?'int64(len('+input+'))':py?'len('+input+')':input+'.length';
@@ -24,12 +26,12 @@ export function emit(ir,target){
     line(0,'package main',ir);
     if(JSON.stringify(ir.body).includes('"op":"sum"'))line(0,'func totalOf(xs []int64) int64 { var total int64; for _, v := range xs { total += v }; return total }',ir);
   }
-  line(0,plan?'FUNCTION '+ir.name+'('+input+')':rb?'def '+ir.name+'('+input+')':py?'def solve('+input+'):':go?'func solve('+input+' []int64) int64 {':'pub fn solve('+input+': &[i32]) -> Option<i32> {',ir);
+  line(0,up?'fn '+ir.name+'('+input+': [i32]) -> i32':plan?'FUNCTION '+ir.name+'('+input+')':rb?'def '+ir.name+'('+input+')':py?'def solve('+input+'):':go?'func solve('+input+' []int64) int64 {':'pub fn solve('+input+': &[i32]) -> Option<i32> {',ir);
   function visit(body,d){
     for(const n of body){
       if(n.op==='set'){
         const key=id(n.name);
-        const prefix=plan?'SET ':rust&&n.declare?'let mut ':'';
+        const prefix=up?(n.declare?'let ':'set '):plan?'SET ':rust&&n.declare?'let mut ':'';
         line(d,prefix+key+(go&&n.declare?' := ':' = ')+expr(n.value)+(rust?';':''),n);
         if(go&&n.declare)line(d,'_ = '+key,n);
       }else if(n.op==='return'){
@@ -38,7 +40,7 @@ export function emit(ir,target){
       }else {
         if(n.op==='each'){
           const item=id(n.item);
-          line(d,plan?'FOR EACH '+item+' IN '+input:rb?input+'.each do |'+item+'|':go?'for _, '+item+' := range '+input+' {':'for '+(rust?'&':'')+item+' in '+input+(py?':':' {'),n);
+          line(d,plan?'FOR EACH '+item+' IN '+input:rb?input+'.each do |'+item+'|':go?'for _, '+item+' := range '+input+' {':'for '+(rust?'&':'')+item+' in '+input+(up?'':py?':':' {'),n);
           if(go)line(d+1,'_ = '+item,n);
         }else line(d,(plan?'IF ':'if ')+expr(n.test)+(py?':':go||rust?' {':''),n);
         visit(n.body,d+1);

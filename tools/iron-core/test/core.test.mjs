@@ -40,3 +40,17 @@ test('inventory never counts reconstruction as verification',async()=>{
   assert.deepEqual(data.coverage,{inspected:4,reconstructed:4,candidates:1,verified:0});
   assert.deepEqual(data.files.find(f=>f.gems).gems,['rails','pg']);
 });
+
+import {compare} from '../compare.mjs';
+test('UP round trips, refuses mutation mistakes, and checks every bounded input',async()=>{
+  const up={source:await readFile('fixtures/positive.up','utf8'),language:'up'};
+  const original={source,language:'ruby'};
+  assert.equal(execute(compile(emit(ir,'up').code,'up'),[2,-3,5]).result,7);
+  for(const invalid of ['set total = 0','let total = sum(other)']){
+    assert.throws(()=>compile(up.source.replace('let total = 0',invalid),'up'),e=>e.detail.line===3);
+  }
+  assert.deepEqual([compare(up,original).equal,compare(up,original).checked],[true,781]);
+  const result=compare(up,{source:'def net(nums);nums.sum;end',language:'ruby'});
+  assert.deepEqual(result.witness.values,[-2]);
+  assert.throws(()=>compare(up,original,{bound:9,length:8}));
+});

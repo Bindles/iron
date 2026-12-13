@@ -3,6 +3,8 @@ import {compile,execute} from './compiler.mjs';
 import {emit} from './emit.mjs';
 import {inventory,deconstruct,rebuild} from './inventory.mjs';
 import {native} from './native.mjs';
+import {compare} from './compare.mjs';
+const languageOf=path=>path.endsWith('.up')?'up':path.endsWith('.plan')?'pseudo':'ruby';
 
 async function main([action,path,arg]){
   if(!path)throw Error('Use scan <rails-root>, split <ruby>, rebuild <json>, emit <ruby|plan> <target>, run or verify <ruby|plan> <array>.');
@@ -10,7 +12,8 @@ async function main([action,path,arg]){
   const source=await readFile(path,'utf8');
   if(action==='split')return deconstruct(source);
   if(action==='rebuild')return rebuild(JSON.parse(source.replace(/^\uFEFF/,'')));
-  const language=path.endsWith('.plan')?'pseudo':'ruby';
+  const language=languageOf(path);
+  if(action==='compare')return compare({source,language},{source:await readFile(arg,'utf8'),language:languageOf(arg)});
   const ir=compile(source,language);
   if(action==='emit')return emit(ir,arg||'rust').code;
   if(action==='ir')return ir;

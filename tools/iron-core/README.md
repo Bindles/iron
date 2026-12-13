@@ -1,5 +1,7 @@
 # Iron Core · from a Ruby edit to a running service
 
+[UP Lang 0.1 and bounded comparison guide](UP.md) · [Working UP program](fixtures/positive.up)
+
 [Interactive demos and Kanban](https://bindles.github.io/iron-core/) · [Specification](SPEC.md) · [Acceptance cards](BOARD.md) · [Iron framework](../../README.md)
 
 This experiment takes one Ruby method, turns it into typed operations, and uses those operations for editable pseudocode, replay, translated source, native verification and a reloadable HTTP handler. The original Ruby and its source locations remain available during translation.
@@ -53,3 +55,7 @@ The Rails scanner checks selected UTF-8 files up to 16 KiB and skips symlinks. T
 ## Update the public record
 
 Edit BOARD.md and SPEC.md here. From this folder run `node publish-site.mjs` to generate the static preview in the Iron site. Pass the path to a local portfolio checkout's iron-core directory as an extra argument to copy the same files there. Review the changes before publishing. The browser demo runs the interpreter and shows generated code. Native evidence comes from the local tests above.
+
+## Hot reload measurement
+
+Run `node measure-live.mjs` only against the dedicated clean Ruby guest with no concurrent writers. It stages 100 distinct edits, each in a fresh Node process, checks three vectors through rustc, polls the warm host and restores the original handler. [Raw results](live-results.json) on Windows recorded 205/247 ms staging p50/p95 and 933/1412 ms end-to-end p50/p95. All 2,190 background probes returned the correct result for their revision. The memory figure describes the monitor only. Cold host initialization, server memory and higher concurrency still need measurement.

@@ -81,17 +81,17 @@ Each row is a card. IDs survive reordering. Move from **Ready** to **Active** to
 | G09 | Next | Simulation and production replay | G08,B05 | Replay a sanitized failing request locally and prove zero live writes |
 | G10 | Next | Runtime-aware team planning | G07,G08 | Attach a card to a failing test, propose the smallest affected suite and verify a fix before closure |
 | G11 | Verified | Public proof gallery and live status board | A03,G03 | Browse every phase and acceptance test. Run a demo and reproduce the evidence from source |
-| G12 | Ready | Incremental generation performance | G03 | Benchmark 100 edits, cold and warm p50 and p95, include failures, RSS and service continuity under load |
+| G12 | Active | Incremental generation performance | G03 | Benchmark 100 edits, cold and warm p50 and p95, include failures, RSS and service continuity under load |
 
 ## 8 · Long-range research
 
 | ID | State | Work | Needs | Acceptance test |
 |---|---|---|---|---|
-| H01 | Ready | Publish per-language coverage by construct | A03 | Separate source reconstruction, execution, emission, verification and proof for every supported version |
+| H01 | Verified | Publish per-language coverage by construct | A03 | Separate source reconstruction, execution, emission, verification and proof for every supported version |
 | H02 | Next | Fifteen language input and output adapters | A04,H01 | Exercise 210 directed pairs on a shared corpus and publish unsupported cells |
 | H03 | Next | Reversible project decomposition | G01,H02 | Rebuild a multilingual repository byte-for-byte including comments, encodings, assets and generated boundaries |
 | H04 | Next | Structural editing across languages | F02,H03 | Rename a function once and preserve unrelated bytes, review every generated edit and undo |
-| H05 | Next | Equivalence certificates | A06 | Prove a bounded arithmetic transformation or supply a concrete counterexample |
+| H05 | Verified | Equivalence certificates | A06 | Prove a bounded arithmetic transformation or supply a concrete counterexample |
 | H06 | Next | Runtime semantics and heap identities | A05 | Preserve cycles, aliases, laziness, dispatch and identity through a verified adapter or report a blocker |
 | H07 | Next | Ownership and lifetime explanations | H06,B04 | Explain a borrow failure in source terms and show which copies a proposed edit introduces |
 | H08 | Next | Concurrent execution contracts | H06 | Replay a race with deterministic scheduling, map cancellation and flag changed ordering |
@@ -105,3 +105,13 @@ Each row is a card. IDs survive reordering. Move from **Ready** to **Active** to
 | H16 | Next | Reproducible release chain | H05,H09 | Rebuild a native artifact from a pinned manifest, verify provenance and reject tampering |
 | H17 | Next | Shared visual and textual project editing | G10,H04 | Two peers change the same operation in different languages, resolve the conflict and reproduce the final trace |
 | H18 | Next | Universal portability audit | H02,H03,H05,H11,H16 | Publish exact denominators, remaining blockers and failing seeds. Claim complete coverage only for an enumerated domain with evidence |
+
+## 9 · UP Lang
+
+| ID | State | Work | Needs | Acceptance test |
+|---|---|---|---|---|
+| U01 | Verified | UP typed authoring, CLI, shared lowering and checked Rust | A02,C01 | Load positive.up, return 7, round trip, reject undeclared updates and compare with the Ruby fixture on 781 inputs |
+| U02 | Active | UP browser editor, hot reload and project integration | U01,G03 | Edit in the browser, load a .up file in the project map, stage a reload and jump to original spans on rejection |
+| U03 | Next | Standalone grammar and portable standard library | U01,A05 | Parse and type-check without a Ruby adapter, conformance-test Unicode, records and collection operations |
+| U04 | Next | Module boundaries, packages, tests and formatter | U03,H09 | Build a three-module app with a deterministic lock file, preserve comments through formatting and run its tests |
+| U05 | Next | Ownership, effects and native debugging | U04,H07 | Highlight a leaked reference and an effect violation with original spans and a reversible edit |

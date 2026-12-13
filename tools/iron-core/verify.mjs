@@ -22,6 +22,8 @@ for(const path of ['shop/app/services/positive_total.rb','net.rb','energy.rb','s
   assert.deepEqual(cases.map(v=>execute(ir,v).result),expected);
   assert.deepEqual(ruby(emit(ir,'ruby').code),expected);
   const plan=compile(emit(ir,'pseudo').code,'pseudo');
+  const up=compile(emit(ir,'up').code,'up');
+  assert.deepEqual(cases.map(v=>execute(up,v).result),expected);
   assert.deepEqual(cases.map(v=>execute(plan,v).result),expected);
   assert.deepEqual(await native(source,'ruby',cases),expected);
   await temporary(async dir=>{
