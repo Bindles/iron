@@ -3,6 +3,7 @@ import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {inventory} from './inventory.mjs';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 const here=dirname(fileURLToPath(import.meta.url));
 process.chdir(here);
 const out=resolve(here,'../../site/public/iron-core');
@@ -27,6 +28,11 @@ for(const name of ['index.html','style.css','site.js'])await copyFile('web/'+nam
 await writeFile(join(out,'snapshot.json'),JSON.stringify(data,null,2)+'\n');
 process.env.IRON_BROWSER_OUT=out;
 await import('./sync.mjs');
+const hash=createHash('sha256');
+for(const name of ['site.js','style.css','core.js','snapshot.json','prism.wasm'])hash.update(await readFile(join(out,name)));
+const version=hash.digest('hex').slice(0,12);
+const html=(await read('web/index.html')).replace('src="site.js"','src="site.js?v='+version+'"').replace('href="style.css"','href="style.css?v='+version+'"');
+await writeFile(join(out,'index.html'),html);
 if(process.argv[2]){
   const dest=resolve(process.argv[2]);
   await mkdir(dest,{recursive:true});
