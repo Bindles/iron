@@ -392,6 +392,31 @@ check reads the same keys as before. The sign-in range is the Argon2id cost
 plus normal
 machine noise; no Argon2 parameter was reduced.
 
+### 2026-12-13: two allocations off the hot paths
+
+Reference run on Linux x86_64 in this workspace, release profile, 2,000
+samples per path:
+
+| Path | p50 | p95 |
+|---|---:|---:|
+| Password sign-in | 17.0 ms | 20.6 ms |
+| `current_user` | 0.56 µs | 0.58 µs |
+| API-token auth | 1.25 µs | 1.26 µs |
+
+Two per-request allocations are gone:
+
+- `current_user` compared the session version as a `String` it built with
+  `to_string` on every request. It now parses the stored value once and compares
+  integers.
+- A scoped API-token check trimmed and lowercased the required scope into a new
+  `String`. It now trims a borrowed slice and compares with
+  `eq_ignore_ascii_case`, because stored scopes are already lowercase.
+
+`current_user` p50 moved from 0.59 µs to 0.56 µs in the same session. The
+API-token row did not move outside noise. These paths are already sub-microsecond
+against an in-memory store; in a database-backed deployment the store round trips
+dominate, so treat this as allocation hygiene, not a capacity claim.
+
 ## Optional Google one-click
 
 The default build is email/password only. Add the `oauth` feature and a

@@ -155,3 +155,30 @@ Read the [Rust vs Go comparison](AUTH_PORTS.md) for the table, the code and the
 data-model differences. Read the [Rust manual](AUTH.md) or the
 [Go manual](https://ironauth-oa2pif.freebuff.site/docs/readme) for the full
 surface.
+
+## Two allocations off the request path
+
+A small entry, because small is the point. An authenticated request should not
+allocate memory to decide that it is allowed.
+
+`current_user` built a `String` from the user's session version on every call,
+just to compare it with the session's copy. It now parses the session value once
+and compares two integers. The scoped API-token check trimmed and lowercased the
+requested scope into a fresh `String`; stored scopes are already lowercase, so it
+trims a borrowed slice and compares with `eq_ignore_ascii_case`.
+
+Measured on Linux x86_64 with the in-memory store, 2,000 samples per path:
+
+```text
+session_current_user  p50 0.56 us  p95 0.58 us
+api_token_auth        p50 1.25 us  p95 1.26 us
+password_sign_in      p50 17.0 ms  p95 20.6 ms
+```
+
+`current_user` moved from 0.59 µs to 0.56 µs. The token row did not move outside
+noise. The honest reading: these paths were already close to the floor of what
+an in-memory store can do, and the sign-in number is Argon2id doing its job. In a
+database deployment the round trips dominate, and that is the next front — one
+user read that also carries the TOTP state, instead of two.
+
+No parameter was weakened to make a number smaller.

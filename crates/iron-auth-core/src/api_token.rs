@@ -263,7 +263,9 @@ impl Auth {
         raw: &str,
         required_scope: Option<&str>,
     ) -> AuthResult<Option<PublicUser>> {
-        let required_scope = required_scope.map(|scope| scope.trim().to_ascii_lowercase());
+        // Scopes are stored lowercased; trimming and comparing in place avoids
+        // a `String` allocation on every scoped bearer-token request.
+        let required_scope = required_scope.map(str::trim);
         let raw = raw.trim();
         if raw.is_empty() {
             return Ok(None);
@@ -283,8 +285,13 @@ impl Auth {
             }
             return Ok(None);
         }
-        if let Some(scope) = required_scope.as_deref() {
-            if !token.allows(scope) {
+        if let Some(scope) = required_scope {
+            let allowed = token.scopes.is_empty()
+                || token
+                    .scopes
+                    .iter()
+                    .any(|candidate| candidate.eq_ignore_ascii_case(scope));
+            if !allowed {
                 return Ok(None);
             }
         }

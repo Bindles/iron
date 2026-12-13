@@ -312,13 +312,16 @@ impl Auth {
         else {
             return Ok(None);
         };
-        let expected_version = user.session_version.to_string();
-        if session
+        // Compare as numbers: `to_string` allocated a `String` on every
+        // authenticated request just to reject a stale session version.
+        let stored_version = session
             .get(SESSION_VERSION)
             .await
-            .map_err(AuthError::from_session)?
+            .map_err(AuthError::from_session)?;
+        if stored_version
             .as_deref()
-            != Some(expected_version.as_str())
+            .and_then(|value| value.parse::<i64>().ok())
+            != Some(user.session_version)
         {
             return Ok(None);
         }
