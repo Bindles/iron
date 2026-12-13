@@ -18,7 +18,11 @@ pub fn draw(app: &mut Application) {
         .resources::<PostsController>("posts")
         // `get :cover, on: :member` — the stored image, served from the service.
         .member::<PostsController>("posts", "cover", "cover")
+        .member::<PostsController>("posts", "preview", "preview")
         .nested::<CommentsController>("posts", "comments");
+
+    // A blog's public feed is not a resource; one named GET is enough.
+    app.get::<HomeController>("/feed.xml", "feed");
 
     // The demo's guard is in admin.rs: without a signed-in administrator it
     // returns 403 before the admin runs. `iron::auth` owns sign-in at
@@ -59,6 +63,10 @@ mod tests {
         // `PostsController::show` links the cover through this helper, so a
         // missing member route is a 500 on a page rather than a 404 on a route.
         assert_eq!(table.path_for("cover_post", 3).unwrap(), "/posts/3/cover");
+        assert_eq!(
+            table.path_for("preview_post", 3).unwrap(),
+            "/posts/3/preview"
+        );
     }
 
     #[test]

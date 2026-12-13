@@ -106,8 +106,9 @@ pub fn build_with(config: Config) -> Result<Application> {
 /// Idempotent.
 pub async fn prepare(app: &Application) -> Result<()> {
     app.migrate().await?;
-    seed_admin(app).await?;
-    seed(app).await
+    let admin_id = seed_admin(app).await?;
+    normalize_posts(app).await?;
+    seed(app, admin_id).await
 }
 
 /// The password the demo gives the seeded admin account.
@@ -123,23 +124,71 @@ pub fn admin_password() -> String {
 /// Seeding closes the obvious takeover: on an empty database, the first
 /// visitor could otherwise register the email the guard trusts. An existing
 /// account is expected on the second boot.
-async fn seed_admin(app: &Application) -> Result<()> {
+async fn seed_admin(app: &Application) -> Result<Option<i64>> {
     let Some(auth) = app.auth() else {
-        return Ok(());
+        return Ok(None);
     };
     let email = admin::admin_email();
     let password = admin_password();
     match auth.register(&email, &password, &password).await {
-        Ok(_) => Ok(()),
-        Err(error) if error.field_error("email") == Some("has already been taken") => Ok(()),
+        Ok(user) => Ok(Some(user.id)),
+        Err(error) if error.field_error("email") == Some("has already been taken") => Ok(None),
         Err(error) => Err(Error::internal(format!(
             "could not seed the admin account: {error}"
         ))),
     }
 }
 
+/// Fill the columns older rows predate, so a migrated checkout stays usable.
+///
+/// The date is taken from the row's creation day for a published post with
+/// none. A post that was a draft keeps no date and stays private.
+async fn normalize_posts(app: &Application) -> Result<()> {
+    let db = app.database();
+    let email = admin::admin_email();
+    for mut post in models::Post::query(db).all().await? {
+        let mut changed = false;
+        if post.author.is_none() {
+            post.author = Some(email.clone());
+            changed = true;
+        }
+        if post.preview_token.is_none() {
+            post.preview_token = Some(models::Post::new_preview_token());
+            changed = true;
+        }
+        if post.category.is_none() {
+            post.category = Some("General".to_string());
+            changed = true;
+        }
+        // A bad date from before the server-side check is cleared. A
+        // published post then gets its creation day, or today.
+        if post
+            .published_on
+            .as_deref()
+            .is_some_and(|date| !models::valid_date(date))
+        {
+            post.published_on = None;
+            changed = true;
+        }
+        if post.published && post.published_on.is_none() {
+            post.published_on = Some(
+                post.created_at
+                    .get(..10)
+                    .filter(|date| models::valid_date(date))
+                    .map(str::to_string)
+                    .unwrap_or_else(models::today),
+            );
+            changed = true;
+        }
+        if changed {
+            post.save(db).await?;
+        }
+    }
+    Ok(())
+}
+
 /// Two published posts and one comment, so a fresh checkout shows something.
-pub async fn seed(app: &Application) -> Result<()> {
+pub async fn seed(app: &Application, admin_id: Option<i64>) -> Result<()> {
     let db = app.database();
     if models::Post::count(db).await? > 0 {
         return Ok(());
@@ -154,6 +203,11 @@ pub async fn seed(app: &Application) -> Result<()> {
                puts them on tokio and axum."
             .to_string(),
         published: true,
+        published_on: Some("2026-11-20".to_string()),
+        author: Some(admin::admin_email()),
+        user_id: admin_id,
+        preview_token: Some(models::Post::new_preview_token()),
+        category: Some("Rust".to_string()),
         ..Default::default()
     };
     rust.save(db).await?;
@@ -167,6 +221,11 @@ pub async fn seed(app: &Application) -> Result<()> {
                conventions; axum owns the wire."
             .to_string(),
         published: true,
+        published_on: Some("2026-11-28".to_string()),
+        author: Some(admin::admin_email()),
+        user_id: admin_id,
+        preview_token: Some(models::Post::new_preview_token()),
+        category: Some("Web".to_string()),
         ..Default::default()
     };
     axum.save(db).await?;

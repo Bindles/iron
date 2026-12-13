@@ -38,6 +38,12 @@ impl Session {
 }
 
 async fn visit(app: &Application, path: &str) -> Session {
+    let cookie = sign_in(app).await;
+    visit_as(app, path, &cookie).await
+}
+
+/// A GET without a signed-in account. Draft privacy and the feed use it.
+async fn visit_anonymous(app: &Application, path: &str) -> Session {
     let response = app.call(Request::get(path)).await;
     assert_eq!(
         response.status,
@@ -53,6 +59,92 @@ async fn visit(app: &Application, path: &str) -> Session {
         cookie,
         html: response.body_string(),
     }
+}
+
+async fn visit_as(app: &Application, path: &str, cookie: &str) -> Session {
+    let response = app
+        .call(Request::get(path).header("cookie", format!("{COOKIE}={cookie}")))
+        .await;
+    assert_eq!(
+        response.status,
+        Status::OK,
+        "GET {path} returned {}:\n{}",
+        response.status,
+        response.body_string()
+    );
+    Session {
+        cookie: cookie.to_string(),
+        html: response.body_string(),
+    }
+}
+
+/// Sign in the seeded administrator and return the new session cookie.
+async fn sign_in(app: &Application) -> String {
+    let page = app.call(Request::get("/auth/login")).await;
+    assert_eq!(page.status, Status::OK);
+    let anonymous = page.cookie(COOKIE).expect("login page starts a session");
+    let token = csrf_token(&page.body_string());
+    let response = app
+        .call(
+            Request::post("/auth/login")
+                .header("cookie", format!("{COOKIE}={anonymous}"))
+                .form(format!(
+                    "authenticity_token={token}&email=admin@example.com&password=admin-password-15"
+                )),
+        )
+        .await;
+    assert_eq!(
+        response.status,
+        Status::SEE_OTHER,
+        "login returned {}: {}",
+        response.status,
+        response.body_string()
+    );
+    response.cookie(COOKIE).expect("login signs in")
+}
+
+/// Register a reader and return the signed-in cookie.
+async fn register_reader(app: &Application, email: &str) -> String {
+    let page = app.call(Request::get("/auth/register")).await;
+    assert_eq!(page.status, Status::OK);
+    let anonymous = page.cookie(COOKIE).expect("register page starts a session");
+    let token = csrf_token(&page.body_string());
+    let response = app
+        .call(
+            Request::post("/auth/register")
+                .header("cookie", format!("{COOKIE}={anonymous}"))
+                .form(format!(
+                    "authenticity_token={token}&email={}&password=reader-password&password_confirmation=reader-password",
+                    email.replace('@', "%40")
+                )),
+        )
+        .await;
+    assert_eq!(
+        response.status,
+        Status::SEE_OTHER,
+        "register returned {}: {}",
+        response.status,
+        response.body_string()
+    );
+    response.cookie(COOKIE).expect("register signs in")
+}
+
+async fn submit_as(
+    app: &Application,
+    method: Method,
+    path: &str,
+    cookie: &str,
+    fields: &str,
+) -> Response {
+    // The index is always readable and carries a session-bound token.
+    let page = visit_as(app, "/posts", cookie).await;
+    let body = format!("authenticity_token={}&{fields}", page.token());
+    app.call(
+        Request::new(method, path)
+            .header("cookie", format!("{COOKIE}={cookie}"))
+            .form(body),
+    )
+    .await
 }
 
 /// Submit a form with a valid token and session.
@@ -97,7 +189,6 @@ async fn posts_index_lists_every_post_with_a_badge() {
     assert!(page.html.contains("Rewriting Rails in Rust"));
     assert!(page.html.contains("Why axum is the right floor"));
     assert!(page.html.contains("Published"));
-    assert!(!page.html.contains("badge draft"));
 }
 
 #[tokio::test]
@@ -175,6 +266,96 @@ async fn creating_a_post_redirects_with_a_flash_message() {
 }
 
 #[tokio::test]
+async fn a_dated_post_uses_the_date_widget_and_simple_format() {
+    let app = app().await;
+    let session = visit(&app, "/posts/new").await;
+
+    // The new form widget is a real date input, named for strong parameters.
+    assert!(session
+        .html
+        .contains("<input type=\"date\" name=\"post[published_on]\" id=\"post_published_on\""));
+
+    // A date the widget would refuse is also refused by the model, and the
+    // re-render clears it instead of failing inside the date input.
+    let bad_date = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=Bad%20date&post[body]=Body&post[published_on]=2026-02-30&post[published]=1",
+    )
+    .await;
+    assert_eq!(bad_date.status, Status::UNPROCESSABLE_ENTITY);
+    let bad_html = bad_date.body_string();
+    assert!(bad_html.contains("is invalid"), "{bad_html}");
+    assert!(bad_html.contains("name=\"post[published_on]\""));
+    assert!(!bad_html.contains("value=\"2026-02-30\""));
+    assert_eq!(posts(&app).await, 2, "the bad date was not stored");
+
+    let response = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=A%20dated%20post\
+         &post[body]=First%20line.%0A%0ASecond%20%3Cb%3Eparagraph%3C%2Fb%3E.\
+         &post[published_on]=2026-12-12&post[status]=published",
+    )
+    .await;
+    assert_eq!(response.status, Status::FOUND);
+    assert_eq!(response.location(), Some("/posts/3"));
+
+    let dated = blog::models::Post::query(app.database())
+        .where_eq("title", "A dated post")
+        .first()
+        .await
+        .unwrap()
+        .expect("the dated post was stored");
+    assert_eq!(dated.published_on.as_deref(), Some("2026-12-12"));
+
+    // `simple_format` wrapped the paragraphs and escaped the body's markup;
+    // the page also shows the date the widget wrote.
+    let show = visit(&app, "/posts/3").await;
+    assert!(show
+        .html
+        .contains("<div class=\"prose\"><p>First line.</p>"));
+    assert!(show
+        .html
+        .contains("<p>Second &lt;b&gt;paragraph&lt;/b&gt;.</p>"));
+    assert!(show.html.contains("Published on December 12, 2026"));
+
+    // The edit form prefills the widget, and a blank submit clears the date.
+    let edit = visit(&app, "/posts/3/edit").await;
+    assert!(edit
+        .html
+        .contains("id=\"post_published_on\" value=\"2026-12-12\""));
+    let cleared = submit(
+        &app,
+        Method::Post,
+        "/posts/3",
+        &edit,
+        "_method=patch&post[title]=A%20dated%20post\
+         &post[body]=First%20line.%0A%0ASecond%20%3Cb%3Eparagraph%3C%2Fb%3E.\
+         &post[published_on]=&post[status]=draft",
+    )
+    .await;
+    assert_eq!(cleared.status, Status::FOUND);
+
+    let after = visit(&app, "/posts/3").await;
+    assert!(after
+        .html
+        .contains("<div class=\"prose\"><p>First line.</p>"));
+    assert!(!after.html.contains("Published on"));
+    let cleared = blog::models::Post::query(app.database())
+        .where_eq("title", "A dated post")
+        .first()
+        .await
+        .unwrap()
+        .expect("the post survived the clear");
+    assert_eq!(cleared.published_on, None);
+}
+
+#[tokio::test]
 async fn invalid_posts_re_render_the_form_with_errors() {
     let app = app().await;
     let session = visit(&app, "/posts/new").await;
@@ -199,6 +380,12 @@ async fn invalid_posts_re_render_the_form_with_errors() {
     );
     assert!(html.contains("name=\"post[title]\""));
     assert!(html.contains("id=\"post_title\""));
+    assert!(html.contains("role=\"alert\""));
+    assert!(html.contains("error-summary"));
+    assert!(html.contains("href=\"#post_title\""));
+    assert!(html.contains("id=\"post_title_error\""));
+    assert!(html.contains("aria-describedby=\"post_title_error\""));
+    assert!(html.contains("aria-invalid=\"true\""));
     // A new record posts: there is no Rails method override.
     assert!(!html.contains("name=\"_method\" value=\"patch\""));
     assert_eq!(posts(&app).await, 2);
@@ -258,13 +445,17 @@ async fn the_form_builder_renders_the_field_names_and_the_visible_checkbox() {
     assert!(page.html.contains("<textarea"));
     assert!(page
         .html
-        .contains("name=\"post[published]\" id=\"post_published\" value=\"1\""));
+        .contains("<select name=\"post[status]\" id=\"post_status\""));
+    assert!(page.html.contains(">Draft</option>"));
+    assert!(page.html.contains(">Scheduled</option>"));
+    assert!(page.html.contains(">Published</option>"));
+    assert!(page
+        .html
+        .contains("<select name=\"post[category]\" id=\"post_category\""));
+    assert!(!page.html.contains("name=\"post[published]\""));
     assert!(page
         .html
         .contains("<button type=\"submit\" class=\"button\">Save post</button>"));
-    // The blockless helper's divergence is the builder's too: one visible
-    // value, no hidden `0`, so an unchecked box is simply absent.
-    assert!(!page.html.contains("name=\"post[published]\" value=\"0\""));
 }
 
 #[tokio::test]
@@ -520,7 +711,48 @@ async fn comments_are_created_through_the_nested_route() {
 #[tokio::test]
 async fn deleting_a_comment_keeps_its_post() {
     let app = app().await;
+    let anonymous = visit_anonymous(&app, "/posts/1").await;
+    let denied = submit(
+        &app,
+        Method::Post,
+        "/posts/1/comments/1",
+        &anonymous,
+        "_method=delete",
+    )
+    .await;
+    assert_eq!(denied.status, Status::UNAUTHORIZED);
+    assert_eq!(comments(&app).await, 1);
+
     let session = visit(&app, "/posts/1").await;
+    let other_post = visit(&app, "/posts/2").await;
+    let added = submit(
+        &app,
+        Method::Post,
+        "/posts/2/comments",
+        &other_post,
+        "comment[author]=Ada&comment[body]=On%20another%20post",
+    )
+    .await;
+    assert_eq!(added.status, Status::FOUND);
+    let other_comment = blog::models::Comment::query(app.database())
+        .where_eq("post_id", 2)
+        .first()
+        .await
+        .unwrap()
+        .expect("the comment on post 2 exists");
+
+    // The URL names post 1, so the admin's ownership of post 1 does not
+    // authorize deleting a comment through the wrong post.
+    let cross_post = submit(
+        &app,
+        Method::Post,
+        &format!("/posts/1/comments/{}", other_comment.id.unwrap()),
+        &session,
+        "_method=delete",
+    )
+    .await;
+    assert_eq!(cross_post.status, Status::NOT_FOUND);
+    assert_eq!(comments(&app).await, 2);
 
     let response = submit(
         &app,
@@ -533,7 +765,7 @@ async fn deleting_a_comment_keeps_its_post() {
 
     assert_eq!(response.status, Status::FOUND);
     assert_eq!(response.location(), Some("/posts/1"));
-    assert_eq!(comments(&app).await, 0);
+    assert_eq!(comments(&app).await, 1, "the other post's comment remains");
     assert_eq!(posts(&app).await, 2);
 }
 
@@ -616,9 +848,9 @@ async fn migrations_are_idempotent_across_boots() {
         .with_views(blog::root().join("views"))
         .with_public(blog::root().join("public"));
     let first = blog::build_with(config.clone()).unwrap();
-    // The blog's three migrations plus iron::auth's three (users, tokens and
+    // The blog's five migrations plus iron::auth's three (users, tokens and
     // API tokens, then TOTP).
-    assert_eq!(first.migrate().await.unwrap().len(), 6);
+    assert_eq!(first.migrate().await.unwrap().len(), 8);
     // A second boot against the same database must not re-run them.
     let mut second = blog::build_with(config).unwrap();
     second.set_database(first.database().clone());
@@ -626,6 +858,269 @@ async fn migrations_are_idempotent_across_boots() {
         second.migrate().await.unwrap().is_empty(),
         "the second boot applied nothing"
     );
+}
+
+async fn post_by_title(app: &Application, title: &str) -> blog::models::Post {
+    blog::models::Post::query(app.database())
+        .where_eq("title", title)
+        .first()
+        .await
+        .unwrap()
+        .unwrap_or_else(|| panic!("post `{title}` exists"))
+}
+
+#[tokio::test]
+async fn drafts_and_scheduled_posts_stay_private() {
+    let app = app().await;
+    let session = visit(&app, "/posts/new").await;
+
+    let draft = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=A%20private%20draft&post[body]=Secret&post[status]=draft",
+    )
+    .await;
+    assert_eq!(draft.status, Status::FOUND);
+    let draft = post_by_title(&app, "A private draft").await;
+    assert!(!draft.published);
+    assert_eq!(draft.published_on, None);
+    assert!(draft.preview_token.is_some());
+
+    let anon = app.call(Request::get("/posts/3")).await;
+    assert_eq!(anon.status, Status::NOT_FOUND);
+    let listing = app.call(Request::get("/posts")).await.body_string();
+    assert!(!listing.contains("A private draft"));
+    let home = app.call(Request::get("/")).await.body_string();
+    assert!(!home.contains("A private draft"));
+    let feed = app.call(Request::get("/feed.xml")).await.body_string();
+    assert!(!feed.contains("A private draft"));
+
+    let owner = visit(&app, "/posts/3").await;
+    assert!(owner.html.contains("A private draft"));
+    assert!(owner.html.contains("Draft"));
+
+    let scheduled = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=A%20scheduled%20post&post[body]=Later&post[status]=scheduled&post[published_on]=2999-01-01",
+    )
+    .await;
+    assert_eq!(scheduled.status, Status::FOUND);
+    assert_eq!(
+        app.call(Request::get("/posts/4")).await.status,
+        Status::NOT_FOUND
+    );
+    let owner = visit(&app, "/posts/4").await;
+    assert!(owner.html.contains("Scheduled"));
+
+    // A published post with no date takes today, so the legacy checkbox
+    // shape and the new select both produce a consistent row.
+    let published = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=Published%20today&post[body]=Now&post[status]=published",
+    )
+    .await;
+    assert_eq!(published.status, Status::FOUND);
+    let published = post_by_title(&app, "Published today").await;
+    assert!(published.published_on.is_some());
+    assert_eq!(app.call(Request::get("/posts/5")).await.status, Status::OK);
+}
+
+#[tokio::test]
+async fn draft_preview_opens_only_with_its_token() {
+    let app = app().await;
+    let session = visit(&app, "/posts/new").await;
+    let response = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=Preview%20only&post[body]=Hidden&post[status]=draft",
+    )
+    .await;
+    assert_eq!(response.status, Status::FOUND);
+    let post = post_by_title(&app, "Preview only").await;
+    let token = post.preview_token.clone().unwrap();
+
+    let preview = visit_anonymous(&app, &format!("/posts/3/preview?token={token}")).await;
+    assert!(preview.html.contains("Draft preview."));
+    assert!(preview.html.contains("Preview only"));
+    let raw = app
+        .call(Request::get(format!("/posts/3/preview?token={token}")))
+        .await;
+    assert_eq!(raw.headers.get("cache-control"), Some("no-store"));
+    assert_eq!(raw.headers.get("x-robots-tag"), Some("noindex"));
+    assert!(app.call(Request::get("/posts/3/preview")).await.status == Status::NOT_FOUND);
+    assert!(
+        app.call(Request::get("/posts/3/preview?token=wrong"))
+            .await
+            .status
+            == Status::NOT_FOUND
+    );
+    assert!(app.call(Request::get("/posts/3")).await.status == Status::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn categories_filter_the_index_and_survive_pagination() {
+    let app = app().await;
+    let session = visit(&app, "/posts/new").await;
+    let response = submit(
+        &app,
+        Method::Post,
+        "/posts",
+        &session,
+        "post[title]=Second%20Rust%20post&post[body]=More%20Rust&post[status]=published&post[category]=Rust",
+    )
+    .await;
+    assert_eq!(response.status, Status::FOUND);
+
+    let rust = app.call(Request::get("/posts?category=Rust")).await;
+    let html = rust.body_string();
+    assert!(html.contains("Rewriting Rails in Rust"));
+    assert!(html.contains("Second Rust post"));
+    assert!(!html.contains("Why axum is the right floor"));
+
+    let first = app
+        .call(Request::get("/posts?category=Rust&per=1"))
+        .await
+        .body_string();
+    assert!(first.contains("category=Rust&amp;page=2"));
+}
+
+#[tokio::test]
+async fn ownership_limits_editing_to_the_author_and_admin() {
+    let app = app().await;
+    let owner = register_reader(&app, "owner@example.com").await;
+    let other = register_reader(&app, "other@example.com").await;
+
+    let anonymous = app.call(Request::get("/posts/new")).await;
+    assert_eq!(anonymous.status, Status::UNAUTHORIZED);
+
+    let response = submit_as(
+        &app,
+        Method::Post,
+        "/posts",
+        &owner,
+        "post[title]=Owned%20post&post[body]=Mine&post[status]=published&post[category]=Rust",
+    )
+    .await;
+    assert_eq!(response.status, Status::FOUND);
+    let post = post_by_title(&app, "Owned post").await;
+    assert_eq!(post.author.as_deref(), Some("owner@example.com"));
+    assert!(post.user_id.is_some());
+
+    assert_eq!(
+        visit_as(&app, "/posts/3/edit", &owner)
+            .await
+            .html
+            .matches("Owned post")
+            .count(),
+        1
+    );
+    let other_edit = app
+        .call(Request::get("/posts/3/edit").header("cookie", format!("{COOKIE}={other}")))
+        .await;
+    assert_eq!(other_edit.status, Status::FORBIDDEN);
+    let admin_edit = visit(&app, "/posts/3/edit").await;
+    assert!(admin_edit.html.contains("Owned post"));
+
+    let other_update = submit_as(
+        &app,
+        Method::Post,
+        "/posts/3",
+        &other,
+        "_method=patch&post[title]=Hijacked&post[body]=No&post[status]=draft",
+    )
+    .await;
+    assert_eq!(other_update.status, Status::FORBIDDEN);
+    let other_delete = submit_as(&app, Method::Post, "/posts/3", &other, "_method=delete").await;
+    assert_eq!(other_delete.status, Status::FORBIDDEN);
+    assert!(post_by_title(&app, "Owned post").await.id == Some(3));
+
+    let owner_update = submit_as(
+        &app,
+        Method::Post,
+        "/posts/3",
+        &owner,
+        "_method=patch&post[title]=Owner%20edited&post[body]=Mine&post[status]=published",
+    )
+    .await;
+    assert_eq!(owner_update.status, Status::FOUND);
+    assert_eq!(app.call(Request::get("/posts/3")).await.status, Status::OK);
+}
+
+#[tokio::test]
+async fn feed_is_atom_escaped_and_omits_private_posts() {
+    let app = app().await;
+    let mut escaped = blog::models::Post {
+        id: None,
+        title: "<script>alert(1)</script>".to_string(),
+        body: "A & B".to_string(),
+        published: true,
+        published_on: Some("2026-12-01".to_string()),
+        author: Some("ada@example.com".to_string()),
+        preview_token: Some(blog::models::Post::new_preview_token()),
+        category: Some("Rust".to_string()),
+        ..Default::default()
+    };
+    escaped.save(app.database()).await.unwrap();
+    let mut hidden = blog::models::Post {
+        id: None,
+        title: "Hidden from the feed".to_string(),
+        body: "draft".to_string(),
+        published: false,
+        author: Some("ada@example.com".to_string()),
+        ..Default::default()
+    };
+    hidden.save(app.database()).await.unwrap();
+
+    let feed = app.call(Request::get("/feed.xml")).await;
+    assert_eq!(feed.status, Status::OK);
+    assert!(feed
+        .headers
+        .get("content-type")
+        .is_some_and(|value| value.starts_with("application/atom+xml")));
+    let xml = feed.body_string();
+    assert!(xml.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(!xml.contains("<script>alert(1)</script>"));
+    assert!(!xml.contains("Hidden from the feed"));
+    assert!(xml.contains("Rewriting Rails in Rust"));
+}
+
+#[tokio::test]
+async fn comments_keep_paragraphs_and_ids() {
+    let app = app().await;
+    let session = visit(&app, "/posts/1").await;
+    let response = submit(
+        &app,
+        Method::Post,
+        "/posts/1/comments",
+        &session,
+        "comment[author]=Ada&comment[body]=First%0A%0ASecond%20%3Cb%3Ex%3C%2Fb%3E",
+    )
+    .await;
+    assert_eq!(response.status, Status::FOUND);
+    let page = visit(&app, "/posts/1").await;
+    assert!(page.html.contains("<p>First</p>"));
+    assert!(page.html.contains("<p>Second &lt;b&gt;x&lt;/b&gt;</p>"));
+    assert!(page.html.contains("id=\"comment_2\""));
+}
+
+#[tokio::test]
+async fn layout_links_the_feed_and_cover_dimensions() {
+    let app = app().await;
+    let page = visit_anonymous(&app, "/").await;
+    assert!(page
+        .html
+        .contains("<link rel=\"stylesheet\" href=\"/app.css\">"));
+    assert!(page.html.contains("href=\"/feed.xml\""));
 }
 
 // ----- covers: the multipart upload path ------------------------------------
@@ -705,7 +1200,11 @@ async fn a_post_cover_upload_reaches_the_disk_service() {
         &app,
         "/posts",
         &page,
-        &[("post[title]", "With a cover"), ("post[body]", "The body")],
+        &[
+            ("post[title]", "With a cover"),
+            ("post[body]", "The body"),
+            ("post[status]", "published"),
+        ],
         Some(("post[cover]", "cover.png", "image/png", image)),
     )
     .await;
@@ -736,6 +1235,8 @@ async fn a_post_cover_upload_reaches_the_disk_service() {
     let show = visit(&app, &format!("/posts/{id}")).await;
     assert!(show.html.contains(&format!("/posts/{id}/cover")));
     assert!(show.html.contains("cover.png"));
+    assert!(show.html.contains("width=\"800\""));
+    assert!(show.html.contains("height=\"450\""));
 
     // The member route serves the same bytes with the stored type.
     let served = app.call(Request::get(format!("/posts/{id}/cover"))).await;
@@ -878,6 +1379,8 @@ async fn a_cover_that_is_not_an_image_is_refused_before_the_post_is_saved() {
         page.contains("must be a PNG"),
         "the refusal is shown on the form: {page}"
     );
+    assert!(page.contains("id=\"post_cover_error\""));
+    assert!(page.contains("aria-describedby=\"post_cover_error\""));
     assert!(
         blog::models::Post::query(app.database())
             .where_eq("title", "Scripted")

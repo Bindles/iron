@@ -1,26 +1,40 @@
+<% if @preview %>
+  <p class="flash notice">
+    Draft preview.
+    <% if @can_edit && @preview_path %><code><%= @preview_path %></code><% end %>
+  </p>
+<% end %>
+
 <article class="post">
   <p class="meta">
-    <% if @post.published %><span class="badge">Published</span><% else %><span class="badge draft">Draft</span><% end %>
-    <%= time_ago(@post.created_at) %>
+    <% if @post_status == "Draft" %><span class="badge draft">Draft</span>
+    <% elsif @post_status == "Scheduled" %><span class="badge draft">Scheduled</span>
+    <% else %><span class="badge">Published</span><% end %>
+    by <strong><%= @post_author %></strong>
+    · <%= time_ago(@post.created_at) %>
+    <% if @post.published_on %><span class="date">Published on <%= date(@post.published_on) %></span><% end %>
   </p>
   <h1><%= @post.title %></h1>
-  <div class="prose"><%= @post.body %></div>
+  <div class="prose"><%- simple_format(@post.body) %></div>
 
   <% if @cover %>
     <figure class="cover">
-      <img src="<%= @cover.url %>" alt="<%= @cover.filename %>">
+      <%- image_tag(@cover.url, @cover.filename, "cover", 800, 450) %>
       <figcaption><%= @cover.filename %> · <%= @cover.byte_size %> bytes</figcaption>
     </figure>
   <% end %>
 
-  <div class="actions">
-    <a class="button ghost" href="<%= urls.edit_post %>">Edit</a>
-    <form method="post" action="<%= urls.post %>" class="inline">
-      <input type="hidden" name="_method" value="delete">
-      <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
-      <button class="button danger" type="submit">Delete</button>
-    </form>
-  </div>
+  <% if @can_edit %>
+    <div class="actions">
+      <a class="button ghost" href="<%= urls.edit_post %>">Edit</a>
+      <% if @preview_path %><a class="button ghost" href="<%= @preview_path %>">Preview</a><% end %>
+      <form method="post" action="<%= urls.post %>" class="inline">
+        <input type="hidden" name="_method" value="delete">
+        <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
+        <button class="button danger" type="submit">Delete</button>
+      </form>
+    </div>
+  <% end %>
 </article>
 
 <section class="comments">
@@ -34,12 +48,14 @@
     <% end %>
   <% end %>
 
-  <%- form_with(@comment, @comments_path, "", "stack") do |form| %>
-    <h3>Add a comment</h3>
-    <%- form.label("author", "Name") %>
-    <%- form.text_field("author", "", "Anonymous") %>
-    <%- form.label("body", "Comment") %>
-    <%- form.text_area("body", "", "Say something useful", 4) %>
-    <%- form.submit("Post comment", "button") %>
+  <% unless @preview %>
+    <%- form_with(@comment, @comments_path, "", "stack") do |form| %>
+      <h3>Add a comment</h3>
+      <%- form.label("author", "Name") %>
+      <%- form.text_field("author", "", "Anonymous", @comment_attrs.author) %>
+      <%- form.label("body", "Comment") %>
+      <%- form.text_area("body", "", "Say something useful", 4, @comment_attrs.body) %>
+      <%- form.submit("Post comment", "button") %>
+    <% end %>
   <% end %>
 </section>

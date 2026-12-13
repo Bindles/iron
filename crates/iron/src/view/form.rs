@@ -48,11 +48,20 @@
 //!
 //! | helper | arguments |
 //! |---|---|
-//! | `select(field, options[, selected])` | options are `[value, label]` pairs or `{value, label}` objects; a third argument overrides the model's value, and `""` selects nothing |
-//! | `file_field(field[, accept])` | `accept` becomes the input's `accept` attribute |
-//! | `rich_text_area` | the same value, placeholder and rows arguments as `text_area` |
-//! | `check_box(field[, checked])` | the second argument overrides the model's boolean |
+//! | `select(field, options[, selected[, attributes]])` | options are `[value, label]` pairs or `{value, label}` objects; a third argument overrides the model's value, and `""` selects nothing |
+//! | `file_field(field[, accept[, attributes]])` | `accept` becomes the input's `accept` attribute |
+//! | `rich_text_area` | the same value, placeholder, rows and attributes arguments as `text_area` |
+//! | `check_box(field[, checked[, attributes]])` | the second argument overrides the model's boolean |
+//! | `date_field(field[, attributes])` | the value is the model's `YYYY-MM-DD` date |
+//! | `radio_button(field, value[, attributes])` | the value is the radio's value |
+//! | `number_field(field[, step[, value[, attributes]]])` | step defaults to `1` |
 //! | `hidden_field`, `label` | the value or the label text; a label defaults to the humanised field |
+//!
+//! The last argument of a field can be an attribute object. It accepts
+//! `required`, `maxlength`, `min`, `max`, `step`, `autocomplete`, `width`,
+//! `height`, `aria-label`, `aria-describedby`, `aria-invalid` and
+//! `aria-required`. `true` writes a bare attribute, `false` and null drop it,
+//! strings are escaped, and an unknown key is ignored.
 //!
 //! # Nested builders
 //!
@@ -558,27 +567,43 @@ pub fn call_method(receiver: &Json, method: &str, arguments: &[Json]) -> Result<
             format!("<label for=\"{}\">{}</label>", escaped(&id), escaped(&text))
         }
         "text_field" => {
-            let placeholder = arguments.get(2).map(display).unwrap_or_default();
+            // `(field, options)` asks for the model value and no placeholder;
+            // `(field, value, placeholder, options)` keeps the old shape.
+            let (value, placeholder, options) = if arguments.get(1).is_some_and(is_options) {
+                (
+                    model_value(&builder.object, &field),
+                    String::new(),
+                    arguments.get(1),
+                )
+            } else {
+                (
+                    value,
+                    arguments.get(2).map(display).unwrap_or_default(),
+                    arguments.get(3).filter(|value| is_options(value)),
+                )
+            };
             let placeholder = if placeholder.is_empty() {
                 String::new()
             } else {
                 format!(" placeholder=\"{}\"", escaped(&placeholder))
             };
             format!(
-                "<input type=\"text\" name=\"{}\" id=\"{}\" value=\"{}\"{placeholder}>",
+                "<input type=\"text\" name=\"{}\" id=\"{}\" value=\"{}\"{placeholder}{}>",
                 escaped(&name),
                 escaped(&id),
-                escaped(&display(&value))
+                escaped(&display(&value)),
+                html_attributes(options)
             )
         }
         "text_area" | "rich_text_area" => {
-            let (value, placeholder, rows) = textarea_arguments(arguments, &builder.object, &field);
+            let (value, placeholder, rows, options) =
+                textarea_arguments(arguments, &builder.object, &field);
             let marker = if method == "rich_text_area" {
                 " data-rich-text=\"true\""
             } else {
                 ""
             };
-            render_textarea(&name, &id, &value, &placeholder, &rows, marker)
+            render_textarea(&name, &id, &value, &placeholder, &rows, marker, options)
         }
         "hidden_field" => format!(
             "<input type=\"hidden\" name=\"{}\" id=\"{}\" value=\"{}\">",
@@ -587,64 +612,93 @@ pub fn call_method(receiver: &Json, method: &str, arguments: &[Json]) -> Result<
             escaped(&display(&value))
         ),
         "check_box" => {
-            let checked = truthy(&value);
+            let (checked, options) = if arguments.get(1).is_some_and(is_options) {
+                (
+                    truthy(&model_value(&builder.object, &field)),
+                    arguments.get(1),
+                )
+            } else {
+                (
+                    truthy(&value),
+                    arguments.get(2).filter(|value| is_options(value)),
+                )
+            };
             format!(
-                "<input type=\"checkbox\" name=\"{}\" id=\"{}\" value=\"1\"{}>",
+                "<input type=\"checkbox\" name=\"{}\" id=\"{}\" value=\"1\"{}{}>",
                 escaped(&name),
                 escaped(&id),
-                if checked { " checked" } else { "" }
+                if checked { " checked" } else { "" },
+                html_attributes(options)
             )
         }
         "select" => {
-            let options = arguments.get(1).and_then(Json::as_array).ok_or_else(|| {
+            let choices = arguments.get(1).and_then(Json::as_array).ok_or_else(|| {
                 Error::template("`form.select` needs an array of options, as in `@status_options`")
             })?;
             // A third argument selects explicitly, so `""` can mean "none";
             // without it the model's value is selected, as Rails does.
-            let selected = if arguments.len() >= 3 {
+            let selected = if arguments.len() >= 3 && !is_options(&arguments[2]) {
                 display(&arguments[2])
             } else {
                 display(&model_value(&builder.object, &field))
             };
+            let options = arguments
+                .get(3)
+                .or_else(|| arguments.get(2).filter(|value| is_options(value)));
             format!(
-                "<select name=\"{}\" id=\"{}\">{}</select>",
+                "<select name=\"{}\" id=\"{}\"{}>{}</select>",
                 escaped(&name),
                 escaped(&id),
-                render_options(options, &selected)
+                html_attributes(options),
+                render_options(choices, &selected)
             )
         }
         "file_field" => {
-            let accept = arguments.get(1).map(display).unwrap_or_default();
+            let (accept, options) = if arguments.get(1).is_some_and(is_options) {
+                (String::new(), arguments.get(1))
+            } else {
+                (
+                    arguments.get(1).map(display).unwrap_or_default(),
+                    arguments.get(2).filter(|value| is_options(value)),
+                )
+            };
             let accept = if accept.is_empty() {
                 String::new()
             } else {
                 format!(" accept=\"{}\"", escaped(&accept))
             };
             format!(
-                "<input type=\"file\" name=\"{}\" id=\"{}\"{}>",
+                "<input type=\"file\" name=\"{}\" id=\"{}\"{accept}{}>",
                 escaped(&name),
                 escaped(&id),
-                accept
+                html_attributes(options)
             )
         }
         "number_field" => {
             let step = arguments
                 .get(1)
+                .filter(|value| !is_options(value))
                 .map(display)
                 .filter(|step| !step.trim().is_empty())
                 .unwrap_or_else(|| "1".to_string());
             // The second argument is the step; an explicit value is the
-            // third, and the model's value is the norm.
+            // third, the options the fourth, and the model's value is the norm.
             let value = arguments
                 .get(2)
+                .filter(|value| !is_options(value))
                 .cloned()
                 .unwrap_or_else(|| model_value(&builder.object, &field));
+            let options = arguments
+                .get(3)
+                .or_else(|| arguments.get(2).filter(|value| is_options(value)))
+                .or_else(|| arguments.get(1).filter(|value| is_options(value)));
             format!(
-                "<input type=\"number\" name=\"{}\" id=\"{}\" value=\"{}\" step=\"{}\">",
+                "<input type=\"number\" name=\"{}\" id=\"{}\" value=\"{}\" step=\"{}\"{}>",
                 escaped(&name),
                 escaped(&id),
                 escaped(&display(&value)),
-                escaped(&step)
+                escaped(&step),
+                html_attributes(options)
             )
         }
         "email_field" => {
@@ -668,10 +722,12 @@ pub fn call_method(receiver: &Json, method: &str, arguments: &[Json]) -> Result<
             } else {
                 format!(" value=\"{}\"", escaped(&date))
             };
+            let options = arguments.get(1).filter(|value| is_options(value));
             format!(
-                "<input type=\"date\" name=\"{}\" id=\"{}\"{value}>",
+                "<input type=\"date\" name=\"{}\" id=\"{}\"{value}{}>",
                 escaped(&name),
-                escaped(&id)
+                escaped(&id),
+                html_attributes(options)
             )
         }
         "radio_button" => {
@@ -689,12 +745,14 @@ pub fn call_method(receiver: &Json, method: &str, arguments: &[Json]) -> Result<
                 field,
                 crate::inflect::slugify(&radio)
             );
+            let options = arguments.get(2).filter(|value| is_options(value));
             format!(
-                "<input type=\"radio\" name=\"{}\" id=\"{}\" value=\"{}\"{}>",
+                "<input type=\"radio\" name=\"{}\" id=\"{}\" value=\"{}\"{}{}>",
                 escaped(&name),
                 escaped(&radio_id),
                 escaped(&radio),
-                checked
+                checked,
+                html_attributes(options)
             )
         }
         _ => return Ok(None),
@@ -702,12 +760,24 @@ pub fn call_method(receiver: &Json, method: &str, arguments: &[Json]) -> Result<
     Ok(Some(html))
 }
 
-/// The value, placeholder and rows of a textarea call.
+/// The value, placeholder, rows and HTML options of a textarea call.
 ///
-/// Two shapes reach here: `(field, value, placeholder, rows)` and the
-/// shorter `(field, placeholder, rows)`, where a numeric third argument is
-/// the row count and the value comes from the model.
-fn textarea_arguments(arguments: &[Json], object: &Json, field: &str) -> (Json, String, String) {
+/// Three shapes reach here: `(field, options)`, the shorter
+/// `(field, placeholder, rows)` where a numeric third argument is the row
+/// count, and `(field, value, placeholder[, rows[, options]])`.
+fn textarea_arguments<'a>(
+    arguments: &'a [Json],
+    object: &Json,
+    field: &str,
+) -> (Json, String, String, Option<&'a Json>) {
+    if arguments.get(1).is_some_and(is_options) {
+        return (
+            model_value(object, field),
+            String::new(),
+            "10".to_string(),
+            arguments.get(1),
+        );
+    }
     if arguments.len() == 3
         && arguments
             .get(2)
@@ -718,6 +788,7 @@ fn textarea_arguments(arguments: &[Json], object: &Json, field: &str) -> (Json, 
             model_value(object, field),
             arguments.get(1).map(display).unwrap_or_default(),
             arguments.get(2).map(display).unwrap_or_default(),
+            None,
         )
     } else {
         (
@@ -731,6 +802,7 @@ fn textarea_arguments(arguments: &[Json], object: &Json, field: &str) -> (Json, 
                 .map(display)
                 .filter(|rows| !rows.trim().is_empty())
                 .unwrap_or_else(|| "10".to_string()),
+            arguments.get(4).filter(|value| is_options(value)),
         )
     }
 }
@@ -742,6 +814,7 @@ fn render_textarea(
     placeholder: &str,
     rows: &str,
     marker: &str,
+    options: Option<&Json>,
 ) -> String {
     let placeholder = if placeholder.is_empty() {
         String::new()
@@ -749,12 +822,62 @@ fn render_textarea(
         format!(" placeholder=\"{}\"", escaped(placeholder))
     };
     format!(
-        "<textarea name=\"{}\" id=\"{}\" rows=\"{}\"{marker}{placeholder}>{}</textarea>",
+        "<textarea name=\"{}\" id=\"{}\" rows=\"{}\"{marker}{placeholder}{}>{}</textarea>",
         escaped(name),
         escaped(id),
         escaped(rows),
+        html_attributes(options),
         escaped(&display(value)),
     )
+}
+
+/// Whether an argument is the HTML-attribute object rather than a value.
+fn is_options(value: &Json) -> bool {
+    value.is_object()
+}
+
+/// Render the allow-listed HTML attributes from a field's options object.
+///
+/// The leading space is included, so a caller can append the result to a tag.
+/// `true` writes a bare attribute (`required`), `false` and null are skipped,
+/// and every other value is escaped. Unknown keys are ignored: the object has
+/// one meaning (attributes), not a second options language.
+fn html_attributes(options: Option<&Json>) -> String {
+    const ALLOWED: &[&str] = &[
+        "aria-describedby",
+        "aria-invalid",
+        "aria-label",
+        "aria-required",
+        "autocomplete",
+        "height",
+        "max",
+        "maxlength",
+        "min",
+        "required",
+        "step",
+        "width",
+    ];
+    let Some(Json::Object(options)) = options else {
+        return String::new();
+    };
+    let mut names: Vec<&String> = options
+        .keys()
+        .filter(|name| ALLOWED.contains(&name.as_str()))
+        .collect();
+    names.sort();
+    let mut html = String::new();
+    for name in names {
+        let value = &options[name];
+        if value.is_null() || value == &Json::Bool(false) {
+            continue;
+        }
+        if value == &Json::Bool(true) {
+            html.push_str(&format!(" {name}"));
+        } else {
+            html.push_str(&format!(" {name}=\"{}\"", escaped(&display(value))));
+        }
+    }
+    html
 }
 
 /// `<%- form.submit("Save post", "button") %>` — the form's submit button.
@@ -1064,6 +1187,179 @@ mod tests {
             "<textarea name=\"post[body]\" id=\"post_body\" rows=\"6\" \
              placeholder=\"Write the post\">Hello</textarea>"
         );
+    }
+
+    #[test]
+    fn html_options_add_constraints_and_accessible_attributes() {
+        let form = form_builder(
+            json!({"title": "Rust", "body": "Hello", "when": "2026-12-12"}),
+            "/posts",
+        );
+        let field = call_method(
+            &form,
+            "text_field",
+            &[
+                json!("title"),
+                json!("Edited"),
+                json!(""),
+                json!({
+                    "required": true,
+                    "maxlength": 140,
+                    "aria-describedby": "post_title_error",
+                    "aria-invalid": "true",
+                    "width": 20,
+                    "bogus": "ignored"
+                }),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            field,
+            "<input type=\"text\" name=\"post[title]\" id=\"post_title\" value=\"Edited\" \
+             aria-describedby=\"post_title_error\" aria-invalid=\"true\" maxlength=\"140\" \
+             required width=\"20\">"
+        );
+
+        // The short shape takes options and the model's value.
+        let model_value_field = call_method(
+            &form,
+            "text_field",
+            &[json!("title"), json!({"required": true})],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            model_value_field,
+            "<input type=\"text\" name=\"post[title]\" id=\"post_title\" value=\"Rust\" required>"
+        );
+
+        let area = call_method(
+            &form,
+            "text_area",
+            &[
+                json!("body"),
+                json!("Hello"),
+                json!("Write"),
+                json!(4),
+                json!({"required": true, "maxlength": 2000}),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert!(area.contains("maxlength=\"2000\" required>Hello</textarea>"));
+
+        let date = call_method(
+            &form,
+            "date_field",
+            &[
+                json!("when"),
+                json!({"min": "2026-01-01", "max": "2026-12-31"}),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            date,
+            "<input type=\"date\" name=\"post[when]\" id=\"post_when\" value=\"2026-12-12\" \
+             max=\"2026-12-31\" min=\"2026-01-01\">"
+        );
+
+        let select = call_method(
+            &form,
+            "select",
+            &[
+                json!("status"),
+                json!([["draft", "Draft"], ["published", "Published"]]),
+                json!("draft"),
+                json!({"required": true, "aria-invalid": "true"}),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert!(select.contains("aria-invalid=\"true\" required>"));
+
+        let checkbox = call_method(
+            &form,
+            "check_box",
+            &[
+                json!("published"),
+                json!(true),
+                json!({"aria-describedby": "hint"}),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            checkbox,
+            "<input type=\"checkbox\" name=\"post[published]\" id=\"post_published\" \
+             value=\"1\" checked aria-describedby=\"hint\">"
+        );
+
+        let radio = call_method(
+            &form,
+            "radio_button",
+            &[json!("status"), json!("draft"), json!({"required": true})],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            radio,
+            "<input type=\"radio\" name=\"post[status]\" id=\"post_status_draft\" \
+             value=\"draft\" required>"
+        );
+
+        let file = call_method(
+            &form,
+            "file_field",
+            &[
+                json!("cover"),
+                json!("image/png"),
+                json!({"required": true}),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            file,
+            "<input type=\"file\" name=\"post[cover]\" id=\"post_cover\" \
+             accept=\"image/png\" required>"
+        );
+
+        let number = call_method(
+            &form,
+            "number_field",
+            &[
+                json!("views"),
+                json!(1),
+                json!(2),
+                json!({ "min": 0, "max": 10 }),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            number,
+            "<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"2\" \
+             step=\"1\" max=\"10\" min=\"0\">"
+        );
+
+        // A false/null option is absent, and a string is escaped.
+        let escaped = call_method(
+            &form,
+            "text_field",
+            &[
+                json!("title"),
+                json!("x"),
+                json!(""),
+                json!({"required": false, "min": null, "autocomplete": "\"quoted\""}),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!escaped.contains("required"));
+        assert!(!escaped.contains("min="));
+        assert!(escaped.contains("autocomplete=\"&quot;quoted&quot;\""));
     }
 
     #[test]

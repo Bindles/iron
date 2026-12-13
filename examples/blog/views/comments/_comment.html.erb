@@ -1,9 +1,9 @@
-<article class="comment">
+<article class="comment" id="<%= dom_id("comment", comment.id) %>">
   <p class="meta">
     <strong><%= comment.author | default: "Anonymous" %></strong>
     · <%= time_ago(comment.created_at) %>
   </p>
-  <p><%= comment.body %></p>
+  <div class="prose"><%- simple_format(comment.body) %></div>
   <form method="post" action="/posts/<%= comment.post_id %>/comments/<%= comment.id %>" class="inline">
     <input type="hidden" name="_method" value="delete">
     <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">

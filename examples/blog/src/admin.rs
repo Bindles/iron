@@ -37,6 +37,11 @@ impl AdminResource for PostsAdmin {
             Field::new("title").searchable().sortable(),
             Field::textarea("body").searchable(),
             Field::boolean("published"),
+            Field::new("published_on").label("Publish date"),
+            Field::new("category"),
+            Field::new("author").read_only(),
+            Field::number("user_id").read_only(),
+            Field::new("preview_token").read_only(),
             Field::datetime("created_at").read_only(),
         ]
     }
