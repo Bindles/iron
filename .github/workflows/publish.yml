@@ -1,4 +1,4 @@
-name: publish-auth-request-path
+name: publish-auth-polish
 on:
   push:
     branches: [ci/publish]
@@ -14,13 +14,13 @@ jobs:
       - name: Apply and push
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/ap.txz "https://tmpfiles.org/dl/1797151830.648918452e063c88/wlAWS9gcjxbK/iron-auth.txz"
-          echo "9eb1d3d39f20ed54116b59d1f50527e57b67c9ba88a2f854d4812379cca75b72  /tmp/ap.txz" | sha256sum -c -
-          mkdir -p /tmp/ap
-          tar -xJf /tmp/ap.txz -C /tmp/ap
+          curl -fsSL -o /tmp/pp.txz "https://tmpfiles.org/dl/1797153480.efcf65a3a01b06bb/wKAISf68k6DH/iron-polish.txz"
+          echo "ba08395d22aa866eed3e908ef9e122ce822f307e22be3f4995a20dbfedd96d35  /tmp/pp.txz" | sha256sum -c -
+          mkdir -p /tmp/pp
+          tar -xJf /tmp/pp.txz -C /tmp/pp
           git config user.name "Nicholas Turner"
           git config user.email "bindlez@gmail.com"
           git fetch origin main
           git checkout -q -B publish FETCH_HEAD
-          git am /tmp/ap/*.patch
+          git am /tmp/pp/*.patch
           git push origin HEAD:main
