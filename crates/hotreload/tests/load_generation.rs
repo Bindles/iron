@@ -298,7 +298,11 @@ fn a_reload_updates_the_path_and_keeps_an_old_generation_alive() {
         b"old"
     );
 
-    let second = compile_guest_with_body(&temp, hotreload::ABI_FINGERPRINT, "bmV3");
+    // Windows locks a loaded DLL, so the second generation lives at a
+    // different path. A Unix build could overwrite the first; the loader
+    // contract does not depend on that detail.
+    let second_temp = Temp::new("swap-second");
+    let second = compile_guest_with_body(&second_temp, hotreload::ABI_FINGERPRINT, "bmV3");
     reloader.reload_from(&second).unwrap();
     assert_eq!(reloader.path(), second);
     assert_eq!(

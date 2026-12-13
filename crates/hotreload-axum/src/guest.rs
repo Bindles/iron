@@ -432,6 +432,10 @@ mod tests {
             .route("/echo", post(|body: String| async move { body }))
     }
 
+    async fn explode() -> axum::response::Response {
+        panic!("router exploded during warm")
+    }
+
     #[test]
     fn a_get_crosses_the_bridge() {
         let _guard = lock();
@@ -495,8 +499,7 @@ mod tests {
     fn a_panicking_warm_is_refused() {
         let _guard = lock();
         shutdown();
-        let panicking =
-            Router::new().route("/", get(|| async { panic!("router exploded during warm") }));
+        let panicking = Router::new().route("/", get(explode));
         let _handler = handler(panicking);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(warm));
         assert_eq!(result.unwrap_or(1), 1);

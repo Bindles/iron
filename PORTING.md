@@ -967,7 +967,7 @@ links). The full gate is green: `cargo fmt --check`, `cargo clippy --workspace
 ignored), and `cargo run -p rust-anything -- prove . --timeout 2400` (4 of 4
 stages proved; 2,557 passed, 0 failed). The 2,400-second limit is needed
 because the iron doc examples alone take about 16 minutes on this machine. The
-workspace suite re-ran on 2026-12-13 with 2,768 passed and 45 ignored; the
+workspace suite re-ran on 2026-12-13 with 3,020 passed and 45 ignored; the
 prover was not re-run.
 Both generated-project tests run a fresh resolve; the generated manifest pins
 `socket2 = "=0.6.5"` because 0.6.6 fails to build on Windows.

@@ -204,9 +204,15 @@ pretend otherwise.</p>
 <h2 id="what-it-exercises">What it exercises</h2>
 <ul>
 <li><code>home#index</code> with counts and recent posts.</li>
-<li>Post CRUD with a <code>before_action</code>-style filter, strong parameters, validation
-errors re-rendered with a 422, flash messages and redirects.</li>
-<li>Nested comments under posts, rendered through a partial.</li>
+<li>Post CRUD behind sign-in with a <code>before_action</code>-style filter, strong
+parameters, validation errors re-rendered with a 422, flash messages and
+redirects. Only the post&#39;s author or an administrator may edit or delete it.</li>
+<li>A draft, scheduled, published <code>select</code>. A future date schedules a post;
+drafts and scheduled posts are private until their date. A per-post preview
+token opens one draft for sharing.</li>
+<li>A category <code>select</code> and a <code>?category=</code> filter; pagination keeps the filter.</li>
+<li>Nested comments under posts, rendered through a partial, with
+<code>simple_format</code> paragraphs and <code>dom_id</code> anchors.</li>
 <li>CSRF-protected forms, including a raw <code>button_to</code> delete.</li>
 <li>A <code>form_with ... do |form|</code> builder, so a block helper is covered by the
 end-to-end suite rather than only by a unit test.</li>
@@ -216,8 +222,18 @@ PNG, JPEG, GIF and WebP are accepted; the stored type is served with
 <code>nosniff</code>, and a refused upload re-renders the form without losing the typed
 post.</li>
 <li>A layout with <code>content_for</code>, flash and path helpers.</li>
-<li>Migrations for posts, comments, iron-storage&#39;s <code>attachments</code> table and
-<code>iron::auth</code>&#39;s user/token tables.</li>
+<li>The post form&#39;s <code>date_field</code> writes a publish date, checked as a real
+calendar date on the server, and the show page formats the body with
+<code>simple_format</code>; one end-to-end test drives create, a bad date, prefill and
+clearing through the real pipeline.</li>
+<li>Accessible errors: <code>error_summary</code> and <code>field_error</code> helpers, and widget
+options that write <code>aria-invalid</code>, <code>aria-describedby</code>, <code>required</code> and
+<code>maxlength</code>.</li>
+<li>A layout that uses <code>stylesheet_link_tag</code> and <code>image_tag</code>; the cover carries
+alt text, width and height. <code>/feed.xml</code> serves the public posts as Atom.</li>
+<li>Migrations for posts, comments, the publish date, author, owner, category
+and preview token, iron-storage&#39;s <code>attachments</code> table and <code>iron::auth</code>&#39;s
+user/token tables.</li>
 <li>Registration, sign-in, sign-out and the account pages from <code>iron::auth</code>.</li>
 <li>A guarded <code>/admin/posts</code> CRUD screen from <code>iron-admin</code>: an anonymous request
 and a signed-in reader both get a 403; <code>IRON_ADMIN_EMAIL</code> decides who is an
@@ -227,7 +243,7 @@ visitor cannot register the address first.</li>
 <h2 id="tests">Tests</h2>
 <pre><code class="language-bash">cargo test -p blog
 </code></pre>
-<p>The 29 blog integration tests and 8 admin end-to-end tests drive
+<p>The 38 blog integration tests and 8 admin end-to-end tests drive
 <code>Application::call</code>; the SQLite variant runs the whole application on a real
 SQL engine. To run only one end-to-end file:</p>
 <pre><code class="language-bash">cargo test -p blog --test blog
