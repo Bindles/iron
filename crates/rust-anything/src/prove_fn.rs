@@ -159,6 +159,9 @@ pub fn prove(options: &Options) -> Result<Proof, String> {
     let mut command = Command::new(cargo);
     command
         .current_dir(&directory)
+        // The harness owns its build. Inheriting the caller's target dir lets
+        // two concurrent proofs overwrite each other's binary.
+        .env("CARGO_TARGET_DIR", directory.join("target"))
         .args(["run", "--quiet"])
         .arg("--manifest-path")
         .arg(directory.join("Cargo.toml"));
