@@ -2180,6 +2180,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-ruby-endpoint"
+version = "0.1.0"
+dependencies = [
+ "iron",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "iron-ruby-live"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hotreload-axum",
+ "serde_json",
+]
+
+[[package]]
 name = "iron-search"
 version = "0.1.0"
 dependencies = [

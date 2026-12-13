@@ -4,6 +4,10 @@
 **[Website](https://ironrails-vision-rhkd1q.freebuff.site)** · **[Manual](https://ironrails-vision-rhkd1q.freebuff.site/docs/readme)** · **[Auth](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth)** · **[Go port](https://ironauth-oa2pif.freebuff.site/)**
 <!-- /repo-only -->
 
+**Iron Core experiment** · [Try the live compiler and explore the roadmap](https://bindles.github.io/iron-core/#demo) · [Run the three demos](https://github.com/Bindles/iron/tree/main/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
+
+Iron Core translates a small Ruby subset into typed operations. Replay a branch, edit pseudocode, emit checked Rust and swap a development handler using Iron hot reload. The Rails inventory reports reconstruction and candidate coverage separately. This work is experimental and independent of the default framework runtime.
+
 [![CI](https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg)](https://github.com/Bindles/iron/actions/workflows/ci.yml)
 
 **Rails' conventions, in Rust, on [tokio](https://tokio.rs) and [axum](https://github.com/tokio-rs/axum).**

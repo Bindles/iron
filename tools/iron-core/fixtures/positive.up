@@ -1,0 +1,10 @@
+# Sum positive contributions
+fn positive_total(nums: [i32]) -> i32
+  let total = 0
+  for n in nums
+    if n > 0
+      set total = total + n
+    end
+  end
+  return total
+end

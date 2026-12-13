@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {differential,minimize,vectors} from '../differential.mjs';
+import {profile} from '../profiles.mjs';
+const ruby=async path=>({source:await readFile(new URL('../fixtures/'+path,import.meta.url),'utf8'),language:'ruby'});
+const left=await ruby('shop/app/services/positive_total.rb'),right=await ruby('net.rb');
+test('seeded disagreements shrink and replay, equal inputs never produce witnesses',async()=>{
+  const diff=await differential(left,right);
+  assert.deepEqual(diff.input,[-31,47]);
+  assert.deepEqual(diff.values,[-1]);
+  assert.deepEqual(diff.results,[0,-1]);
+  assert.deepEqual(await differential(right,right),{seed:531,tested:30,mismatch:false});
+  assert.throws(()=>vectors(-1));
+  await assert.rejects(minimize([1],()=>false));
+  assert.deepEqual((await minimize([4,3,2],()=>true)).values,[]);
+  assert.deepEqual((await minimize([4,-5,2],xs=>xs.some(x=>x<0)&&xs.some(x=>x>0))).values,[-1,1]);
+});
+test('profiles keep runtime boundaries explicit and fail closed',async()=>{
+  const dynamic=(await ruby('dynamic.rb')).source;
+  for(const mode of ['portable','native'])assert.throws(()=>profile(dynamic,mode));
+  const kept=profile(dynamic,'compatible');
+  assert.equal(kept.retained,dynamic);
+  assert.equal(kept.manifest.reason.line,2);
+  assert.equal(kept.manifest.runtime,'ruby');
+  assert.equal(kept.manifest.requiresExplicitHandoff,true);
+  assert.equal(kept.code,undefined);
+  assert.throws(()=>profile('def broken(','compatible'));
+  assert.throws(()=>profile(dynamic,'other'));
+  assert.match(profile(left.source,'native').code,/checked_add/);
+  assert.equal(profile(left.source,'portable').ir.version,1);
+  assert.equal(profile(left.source,'compatible').manifest.outcome,'native');
+});

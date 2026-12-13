@@ -37,6 +37,8 @@ members = [
     "crates/iron-storage",
     "crates/rust-anything",
     "examples/blog",
+    "examples/ruby-endpoint",
+    "examples/hot-reload/ruby-guest",
     "examples/auth-demo",
     "examples/auth-axum",
     "examples/hot-reload/guest",
