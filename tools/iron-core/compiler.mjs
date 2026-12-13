@@ -18,9 +18,9 @@ export class Diagnostic extends Error {
   }
 }
 function reject(node,message){ throw new Diagnostic(message,span(node)); }
-function integer(n,where){
+function integer(n,where,op,a,b){
   if(!Number.isInteger(n)||n < -2147483648 || n > 2147483647)
-    throw new Diagnostic('Use a signed 32-bit integer. This value needs a wider runtime.',where,'IR002');
+    throw new Diagnostic('Use a signed 32-bit integer. This value needs a wider runtime.',op?{...where,operands:[a,b],op}:where,'IR002');
   return n;
 }
 export function tree(source){
@@ -167,12 +167,12 @@ export function execute(ir,values){
     if(e.op==='int')return e.value;
     if(e.op==='get')return env.get(e.name);
     if(e.op==='length')return values.length;
-    if(e.op==='sum')return total??=values.reduce((s,x)=>integer(s+x,spanOf(e)),0);
+    if(e.op==='sum')return total??=values.reduce((s,x)=>integer(s+x,spanOf(e),'+',s,x),0);
     const a=evaluate(e.left),b=evaluate(e.right);
     switch(e.op){
-      case '+':return integer(a+b,spanOf(e));
-      case '-':return integer(a-b,spanOf(e));
-      case '*':return integer(a*b,spanOf(e));
+      case '+':return integer(a+b,spanOf(e),e.op,a,b);
+      case '-':return integer(a-b,spanOf(e),e.op,a,b);
+      case '*':return integer(a*b,spanOf(e),e.op,a,b);
       case '<':return a<b;
       case '>':return a>b;
       case '>=':return a>=b;

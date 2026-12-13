@@ -6,7 +6,7 @@ The [67 cards](BOARD.md) refer to their listed acceptance tests. [Evidence by ID
 
 | Check | Observed coverage | Boundary |
 |---|---|---|
-| Source → plan → source | [210 of 210 directed pairs](matrix-results.json), 30,240 comparisons | 15 canonical language grammars × 14 destinations × 4 methods × 36 vectors. Each result was reparsed and run in Iron. |
+| Source → plan → source | [210 of 210 directed pairs](matrix-results.json), 30,240 comparisons through UP and another 30,240 through pseudocode | 15 canonical language grammars × 14 destinations × 4 methods × 36 vectors. Each result was reparsed and run in Iron. |
 | Target execution | 9 of 15 runtimes, 144 cases each | Ruby, Python, Go, Rust, JavaScript, TypeScript, C, C++ and C#. Java, Kotlin, Swift, Crystal, Lua and Elixir have interpreter round trips only. |
 | Equivalence | 781 of 781 arrays | Length 0–4, elements −2 through 2. Final positive-total results only. |
 | Runtime stepping | 64 events across 12 runs per runtime | Operation IDs and values matched in generated Ruby, Rust, Python and Iron. Browser breakpoints replay Iron events. |
@@ -14,6 +14,14 @@ The [67 cards](BOARD.md) refer to their listed acceptance tests. [Evidence by ID
 | Rails | [Two local applications](rails-results.json) | 14 read requests across HTML and API boots. Order app made 5 POSTs, 3 reads and 3 commits. Overflow and shadow replay added no commits. |
 | Release | [Three pinned artifacts](fixtures/release.lock.json) | Windows MSVC native DLL, executable and WebAssembly. The gem package itself has no reproducible archive claim. |
 | Learning | 2 approaches × 9 cases × 3 runtimes | Two Sum, choosing earliest finishing pair then earliest starting index. The generated prediction uses a deliberately incorrect insertion order. |
+
+## First public compiler milestone
+
+The [live compiler](https://bindles.github.io/iron-core/#showcase) checks each UP round trip against the original Rust lowering. Six readers accept selected handwritten programs. The JS, TypeScript, Go and Rust extensions handle one statement per line with an integer accumulator, a read-only loop and a comparison. See [the exact fixtures](test/portable.test.mjs). The other language readers require canonical generated syntax.
+
+The public Rust artifact contains 45 programs in 4,433 bytes. The browser compares the generated source digest and runs the selected WebAssembly function. Local preview runs rustc for the checked subset, coalesces edits and reuses the last executable. The timing next to the preview excludes native compilation. On a Windows Edge run, 100 warm alternating predicate edits took 0.3 ms median and 0.8 ms p95 through the synchronous input handler and DOM updates. This excludes layout, paint, cold loading and the asynchronous Rust check. Run `node check-showcase.mjs` with `node preview.mjs` running for a local comparison.
+
+The downloadable [standalone UP language](../../up/README.md) passed isolated execution, project lock, native build and overwrite protection checks. `node check-up.mjs` compares the package with an optional published URL and tests its contents in a fresh directory.
 
 ## Counterexamples and performance
 

@@ -1,6 +1,7 @@
 import {dialects,expand} from './dialects.mjs';
 import {emit} from './emit.mjs';
 import {lowerPython} from './python.mjs';
+import {handwritten} from './braced.mjs';
 
 const existing={
   python:{head:'def solve(@):',each:'for % in @:',test:'if ?:',sum:'sum(@)',length:'len(@)',semi:''},
@@ -14,6 +15,8 @@ const operators={add:'+',sub:'-',mul:'*'};
 // trip. This second check also validates helpers, block scope, indentation,
 // declaration kinds and evaluation order before any program is accepted.
 export function readDialect(source,language,compile,Diagnostic){
+  const direct=handwritten(source,language,Diagnostic);
+  if(direct)return remapLines(direct,source,language);
   if(language==='python'&&!source.startsWith('def solve(v_')){
     const ir=compile(lowerPython(source,Diagnostic),'ruby');
     return remapLines(ir,source,language);

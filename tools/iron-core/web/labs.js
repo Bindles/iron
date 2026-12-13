@@ -12,8 +12,8 @@ export function start(engine,data){
   };
   click('save-local',async()=>{
     try{
-      const registration=await navigator.serviceWorker.register('./offline.js');
-      await registration.update();
+      text('offline','Saving the editor and lessons…');
+      await navigator.serviceWorker.register('./offline.js',{updateViaCache:'none'});
       await navigator.serviceWorker.ready;
       text('offline','Saved on this device. Reopen this page offline.');
     }catch{text('offline','Local storage unavailable. Keep this tab open to work offline.');}

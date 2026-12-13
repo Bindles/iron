@@ -33,7 +33,7 @@ One Ruby method, one integer array argument, scalar arithmetic, sequential itera
 
 ## Platform target
 
-For 15 languages, separate pairwise translators would require 210 directed paths. A common IR needs 15 readers and 15 writers, plus runtime policies, library mappings, source preservation and evidence for every supported pair. The proposed matrix includes Ruby, pseudocode as a separate authoring surface, and 14 additional languages including Python, Rust, Go, JavaScript, TypeScript, C, C++, C#, Java, Elixir, Crystal, Kotlin, Swift and Lua. Version 1 accepts a closed grammar for each emitted language. Handwritten Ruby, Python, UP and pseudocode have additional source support. A recognized file extension alone provides no coverage guarantee.
+For 15 languages, separate pairwise translators would require 210 directed paths. A common IR needs 15 readers and 15 writers, plus runtime policies, library mappings, source preservation and evidence for every supported pair. The tested matrix includes Ruby, pseudocode as a separate authoring surface, and 14 additional languages including Python, Rust, Go, JavaScript, TypeScript, C, C++, C#, Java, Elixir, Crystal, Kotlin, Swift and Lua. Version 1 accepts a closed grammar for each emitted language. Handwritten Ruby, Python, UP and pseudocode have additional source support. A recognized file extension alone provides no coverage guarantee.
 
 ## What complete means
 
@@ -68,7 +68,7 @@ Ruby 4.0 WASM, Rust 1.97.1, Python 3.14.7, Go 1.27.4, JavaScript and TypeScript 
 
 Java, Crystal, Kotlin, Swift, Elixir and Lua passed the source and IR checks. Execution on those six runtimes is unverified. The C function takes an explicit count. All callers must satisfy the input contract. The generated entry point is solve or Solve, independent of the authoring name.
 
-The adapters accept the exact generated structure, including helpers, identifiers, two-space indentation and declaration forms. An additional Python reader accepts a single function with consistent space indentation, integer assignments, a for loop, comparisons, sum, len and a final return. Its positive-total fixture agreed with UP on 781 bounded inputs. Iron refuses unsupported syntax and ambiguous draft merges.
+JavaScript, TypeScript, Go and Rust also support a narrow handwritten loop grammar with one statement per line. The adapters accept the exact generated structure, including helpers, identifiers, two-space indentation and declaration forms. An additional Python reader accepts a single function with consistent space indentation, integer assignments, a for loop, comparisons, sum, len and a final return. Its positive-total fixture agreed with UP on 781 bounded inputs. Iron refuses unsupported syntax and ambiguous draft merges.
 
 ## Project and runtime boundaries
 

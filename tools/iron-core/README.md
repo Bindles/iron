@@ -4,7 +4,26 @@
 
 [Interactive demos and Kanban](https://bindles.github.io/iron-core/) · [Specification](SPEC.md) · [Acceptance cards](BOARD.md) · [Iron framework](../../README.md)
 
-This experiment takes one Ruby method, turns it into typed operations, and uses those operations for editable pseudocode, replay, translated source, native verification and a reloadable HTTP handler. The original Ruby and its source locations remain available during translation.
+### [Write once and see three views live](https://bindles.github.io/iron-core/#showcase)
+
+Pick **Positive total**. Edit the Ruby comparison from `>` to `<`. The answer moves from 7 to −3. The middle panel is editable UP. The right panel projects the same operations into another language. Use **Play** to see what the filter skipped or **Find an overflow** to follow Rust E0080 to its source line.
+
+**Preview** runs Iron immediately. The public page checks the exact generated Rust against 45 compiled variants, then runs matching WebAssembly on the input. Other edits say **Preview only**. From this directory, run `npm ci` and `node preview.mjs`, then open [the local compiler](http://127.0.0.1:8793/#showcase) to compile the supported integer subset with rustc after a 240 ms typing pause. It discards stale responses and reuses one executable per unchanged generated program.
+
+**Open file** accepts supported source or a saved test. **Save test** records UP, the input, the result and up to 512 events. **Save Rust app** exports a command-line program with input and overflow checks.
+
+```powershell
+node cli.mjs translate fixtures/positive.py up
+node cli.mjs app fixtures/positive.up score.rs
+rustc --edition=2021 -O score.rs
+.\score.exe 2 -3 5
+node cli.mjs replay score.case.json
+node cli.mjs replay score.case.json fixtures/net.rb
+```
+
+The replay examples assume a downloaded positive-total test in the current folder. The second intentionally fails with the first changed step. Replay compares observed operations and final results. Equivalent algorithms can take different paths. [UP how-to](https://bindles.github.io/iron-core/#up) · [What is implemented and what remains](VISION.md) · [Milestone notes](https://bindles.github.io/iron-core/#journal)
+
+Rebuild Rust fixtures with `node build-showcase.mjs` after changing the Rust emitter, then run `node sync.mjs`, `node publish-site.mjs` and `node check-site.mjs`. With preview.mjs running, use `node check-showcase.mjs` to test native checks, reuse, the downloaded executable and location mapping.
 
 ## Start in five minutes
 

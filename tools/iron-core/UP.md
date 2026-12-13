@@ -1,6 +1,8 @@
 # UP Lang 0.2 · Universal Programming Language
 
-UP is a small executable notation for the portable subset of Iron IR. Change the source language to UP Lang in the [live lab](https://bindles.github.io/iron-core/#demo). Select Rust or Go on the right. Change the comparison and inspect the replay.
+UP gives the common operations of Iron a readable, executable form. [Try the live editor](https://bindles.github.io/iron-core/#showcase) · [Step-by-step guide](https://bindles.github.io/iron-core/#up) · [UP milestone notes](https://bindles.github.io/iron-core/#journal)
+
+Choose **Edit UP**. Change the comparison, read the Rust output and choose **Play**. Save the .up file and open it again from another editor. Save the original source separately to retain its comments and formatting. Select **Save test** to reproduce the observed result and operation sequence on another machine.
 
 ```text
 fn positive_total(nums: [i32]) -> i32
@@ -33,6 +35,8 @@ A project declares its entry, module sources and test vectors in JSON. Explicit 
 The interpreter limits input source to 16 KiB, arrays to 1,024 elements, call depth to 48 and steps to 20,000. The trace retains up to 512 events with a separate heap snapshot budget. Values stay local to the run. Native and cross-language generation reject v2 programs.
 
 ## Reproduce
+
+To write in one language and deliver another, run `node cli.mjs translate fixtures/positive.py rust` or `node cli.mjs app fixtures/positive.up score.rs`. The first command emits a function. The second writes a complete Rust CLI without overwriting an existing file. Compile with `rustc --edition=2021 -O score.rs`. Use `node preview.mjs` for local native checks after edits.
 
 From tools/iron-core run the following after npm ci.
 

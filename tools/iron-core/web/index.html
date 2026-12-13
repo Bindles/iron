@@ -1,12 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Iron × Codefield · Build journal</title><link rel="stylesheet" href="style.css"></head>
+<title>Iron × Codefield · Live UP compiler</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
 <body><header><a href="https://github.com/Bindles/bindles#map">← Bindles</a><b>Iron <i>×</i> Codefield</b><a href="https://github.com/Bindles/iron/tree/codex/iron-core/tools/iron-core">Source ↗</a></header>
 <main><small>DEVELOPMENT JOURNAL &nbsp; / &nbsp; 13 DEC 2026</small>
-<h1>One program, many views.</h1>
-<p>Follow a Ruby method from its first line to a running Rust service. Each card documents a bounded acceptance test. See Build notes for measured coverage and remaining limits.</p>
-<nav><a href="#board">Kanban</a><a href="#demo">Try the demo</a><a href="#labs">Practice lab</a><a href="#spec">Full spec</a><a href="#journal">Build notes</a></nav>
+<h1>Write Ruby. Run Rust.</h1>
+<p>Iron builds the program. Codefield shows how it works. Change one line and watch UP carry the edit across languages.</p>
+<nav><a href="#showcase">Live compiler</a><a href="#up">Learn UP</a><a href="#demo">Debugger</a><a href="#board">Kanban</a><a href="#labs">Practice lab</a><a href="#spec">Full spec</a><a href="#journal">Build notes</a></nav>
 <div id="error" role="status"></div>
+<!-- showcase -->
+<!-- up -->
 <section id="board">
 <div class="filters"><input type="search" placeholder="Search tasks or IDs" aria-label="Find a task"><select aria-label="Workstream"><option value="">Every workstream</option></select><output></output></div>
 <div id="lanes"></div></section>
@@ -37,7 +39,14 @@
 </section>
 <!-- labs -->
 <section id="spec" hidden></section>
-<section id="journal" hidden><article><small>FIELD NOTE 01</small><h2>The edit that changed seven to four</h2>
+<section id="journal" hidden>
+<article><small>FIELD NOTE 03 &nbsp; / &nbsp; STANDALONE UP</small><h2>A program you can take with you</h2>
+<p>Save the middle panel as a .up file. The <a href="up.tgz" download>standalone UP package</a> runs it without installing a web framework or Ruby. Compile the same file with Rust and the resulting executable runs without Node. <a href="#up">See the commands →</a></p>
+<p>Save test keeps the input and the steps that produced the result. You can use the file to teach a branch, reproduce a bug or check an edit in another language. Matching a few examples does not establish general equivalence.</p></article>
+<article><small>FIELD NOTE 02 &nbsp; / &nbsp; UP 0.2</small><h2>From Ruby to a Rust app in one edit</h2>
+<p>The new <a href="#showcase">live compiler</a> keeps your original program on the left, UP in the middle and your chosen output on the right. Try changing the positive filter to a negative one. The preview changes immediately. When the generated Rust matches one of 45 precompiled variants, the browser runs that exact variant as WebAssembly on the same input.</p>
+<p>The compiled module is 4,433 bytes. Other edits can run through the <a href="#up">local compiler</a>. It waits for a typing pause, reuses the executable for new inputs and discards results for old revisions. The overflow example traces Rust E0080 back to the calculation in your chosen source language.</p>
+<p>For teaching, a missed branch can become a question. For a migration, a failing input can become a regression test. For deployment, the same operations can become a standalone executable or a checked library for a Rails service. <a href="#labs">Try the practice lab →</a></p></article><article><small>FIELD NOTE 01</small><h2>The edit that changed seven to four</h2>
 <p>The input was [2, −3, 5]. Our first Ruby method counted only positive numbers. The interpreter recorded exactly where the negative number was skipped. Drag through the trace to see the value of the accumulator before and after that decision.</p>
 <p>The same operation tree generated a checked Rust function. One version runs inside an Iron controller. Another lives in a reloadable Axum guest. Replacing the filter with a plain sum changed the running guest’s response to 4. A third edit used a dynamic Ruby operation outside the compiler’s contract. Translation stopped. The host continued serving 4. Restoring the original method returned 7 again.</p>
 <h2>Why the distinction matters</h2>

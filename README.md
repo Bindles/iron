@@ -1,8 +1,8 @@
 # iron
 
-**Iron Core experiment** · [Try the live compiler and explore the roadmap](https://bindles.github.io/iron-core/#demo) · [Run the three demos](https://github.com/Bindles/iron/tree/codex/iron-core/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
+**Iron Core** · [Live Ruby → UP → Rust](https://bindles.github.io/iron-core/#showcase) · [Learn UP](https://bindles.github.io/iron-core/#up) · [Run locally](https://github.com/Bindles/iron/tree/codex/iron-core/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
 
-Iron Core translates a small Ruby subset into typed operations. Replay a branch, edit pseudocode, emit checked Rust and swap a development handler using Iron hot reload. The Rails inventory reports reconstruction and candidate coverage separately. This work is experimental and independent of the default framework runtime.
+Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run `node preview.mjs` from `tools/iron-core` for background native checks. The [audit](https://github.com/Bindles/iron/blob/codex/iron-core/tools/iron-core/AUDIT.md) describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.
 
 [![CI](https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg)](https://github.com/Bindles/iron/actions/workflows/ci.yml)
 

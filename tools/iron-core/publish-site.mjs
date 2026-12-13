@@ -2,6 +2,7 @@ import {readFile,writeFile,copyFile,mkdir} from 'node:fs/promises';
 import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
+import {execFileSync} from 'node:child_process';
 import {inventory} from './inventory.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -39,21 +40,32 @@ const data={cards,verification:JSON.parse(await read('verification-results.json'
   warm,cold,
   net:await read('fixtures/net.rb'),scan:await inventory('fixtures/shop')};
 await mkdir(out,{recursive:true});
-for(const name of ['index.html','style.css','site.js'])await copyFile('web/'+name,join(out,name));
+await mkdir('../../target',{recursive:true});
+const pack=['pack','--ignore-scripts','--pack-destination','../target','--silent'];
+const win=process.platform==='win32';
+const npm=join(dirname(process.execPath),'node_modules/npm/bin/npm-cli.js');
+const archive=execFileSync(win?process.execPath:'npm',win?[npm,...pack]:pack,{
+  cwd:resolve('../../up'),encoding:'utf8'
+}).trim();
+assert.match(archive,/^bindles-up-[0-9.]+\.tgz$/);
+await copyFile(join('../../target',archive),join(out,'up.tgz'));
+for(const name of ['site.js','showcase.js'])await copyFile('web/'+name,join(out,name));
+for(const name of ['programs.json','programs.wasm'])await copyFile('web/compiled/'+name,join(out,name));
+await writeFile(join(out,'style.css'),await read('web/style.css')+'\n'+await read('web/showcase.css'));
 await writeFile(join(out,'snapshot.json'),JSON.stringify(data,null,2)+'\n');
 process.env.IRON_BROWSER_OUT=out;
 await import('./sync.mjs');
 await build({entryPoints:['web/labs.js'],bundle:true,format:'esm',outfile:join(out,'labs.js'),minify:true});
 const hash=createHash('sha256');
-for(const name of ['site.js','labs.js','style.css','core.js','snapshot.json','prism.wasm'])hash.update(await readFile(join(out,name)));
-hash.update(await read('web/labs.html')).update(await read('web/index.html'));
+for(const name of ['site.js','labs.js','programs.wasm','programs.json','showcase.js','style.css','core.js','snapshot.json','prism.wasm'])hash.update(await readFile(join(out,name)));
+hash.update(await read('web/up.html')).update(await read('web/showcase.html')).update(await read('web/offline.js')).update(await read('web/labs.html')).update(await read('web/index.html'));
 const version=hash.digest('hex').slice(0,12);
 await writeFile(join(out,'offline.js'),(await read('web/offline.js')).replaceAll('__BUILD__',version));
-const html=(await read('web/index.html')).replace('<!-- labs -->',await read('web/labs.html')).replace('src="site.js"','src="site.js?v='+version+'"').replace('href="style.css"','href="style.css?v='+version+'"');
+const html=(await read('web/index.html')).replace('<!-- up -->',await read('web/up.html')).replace('<!-- showcase -->',await read('web/showcase.html')).replace('<!-- labs -->',await read('web/labs.html')).replace('src="site.js"','src="site.js?v='+version+'"').replace('href="style.css"','href="style.css?v='+version+'"');
 await writeFile(join(out,'index.html'),html);
-if(process.argv[2]){
-  const dest=resolve(process.argv[2]);
+for(const folder of process.argv.slice(2)){
+  const dest=resolve(folder);
   await mkdir(dest,{recursive:true});
-  for(const name of ['index.html','style.css','site.js','labs.js','offline.js','snapshot.json','core.js','prism.wasm','NOTICE.txt'])await copyFile(join(out,name),join(dest,name));
+  for(const name of ['index.html','style.css','site.js','labs.js','showcase.js','programs.wasm','programs.json','offline.js','snapshot.json','core.js','prism.wasm','NOTICE.txt','up.tgz'])await copyFile(join(out,name),join(dest,name));
 }
 console.log(cards.length+' cards, '+cards.filter(c=>c.state==='Verified').length+' verified');

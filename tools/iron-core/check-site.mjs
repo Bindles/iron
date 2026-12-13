@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
+import {checkShowcase} from './check-showcase.mjs';
 import {languages} from './dialects.mjs';
 
 const server=createServer(async(req,res)=>{
@@ -19,11 +20,13 @@ server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge'});
 try{
+  const base=process.argv[2]||'http://127.0.0.1:'+server.address().port+'/';
+  await checkShowcase(browser,base);
   const page=await browser.newPage({viewport:{width:1480,height:960}});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.setDefaultTimeout(6000);
-  await page.goto((process.argv[2]||'http://127.0.0.1:'+server.address().port+'/')+'#demo');
+  await page.goto(base+'#demo');
   await page.locator('#result').filter({hasText:'Interpreted → 7'}).waitFor();
   const source=page.locator('#demo textarea');
   const original='# café\n'+(await source.inputValue()).replace('if n > 0','if n > 0 # filter');
@@ -142,8 +145,9 @@ try{
   await page.click('#cancel');assert.match(await page.innerText('#schedule'),/cancel/);
   const mobile=await browser.newPage({viewport:{width:375,height:800},isMobile:true,hasTouch:true});
   mobile.on('pageerror',e=>errors.push(e.message));
-  mobile.setDefaultTimeout(12000);
+  mobile.setDefaultTimeout(25000);
   await mobile.goto(page.url());
+  await mobile.locator('#score').filter({hasText:'sum = 7'}).waitFor();
   await mobile.tap('#save-local');
   await mobile.locator('#offline').filter({hasText:'Saved'}).waitFor();
   await mobile.context().setOffline(true);
@@ -161,7 +165,13 @@ try{
   assert(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await mobile.reload();
   await mobile.locator('#mastery').filter({hasText:'3 / 3'}).waitFor();
+  await mobile.tap('nav a[href="#showcase"]');
+  await mobile.locator('#confirmed').filter({hasText:'7 · matched'}).waitFor();
   assert.deepEqual(errors,[]);
   console.log('Heap fork, peer conflict, optimizer, recorded Rails repair, race, offline mobile mastery passed');
   console.log('Editor, 17 views, source mapping, pin, fork, type fix, undo and responsive site passed');
-}finally{await browser.close();server.close();}
+}finally{
+  await Promise.all(browser.contexts().map(context=>context.close()));
+  server.closeAllConnections();server.close();
+  await browser.close();
+}

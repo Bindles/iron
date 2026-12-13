@@ -1,5 +1,5 @@
 const key='iron-practice-__BUILD__';
-const assets=['./','./index.html',...['style.css','site.js','core.js','labs.js','snapshot.json','prism.wasm'].map(x=>'./'+x+'?v=__BUILD__')];
+const assets=['./index.html',...['style.css','site.js','programs.json','programs.wasm','showcase.js','core.js','labs.js','snapshot.json','prism.wasm'].map(x=>'./'+x+'?v=__BUILD__')];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(key);
   await cache.addAll(assets.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})));
@@ -15,7 +15,7 @@ self.addEventListener('fetch',e=>{
     const cache=await caches.open(key);
     if(e.request.mode==='navigate'){
       try{return await fetch(e.request);}
-      catch{return await cache.match('./');}
+      catch{return await cache.match('./index.html');}
     }
     return await cache.match(e.request)||fetch(e.request);
   })());

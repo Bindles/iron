@@ -1,0 +1,45 @@
+<section id="up" hidden>
+<article>
+<small>UP 0.2 &nbsp; / &nbsp; QUICK START</small>
+<h2>Keep the algorithm when you change languages</h2>
+<p>UP is an editable common language. A reader turns the supported parts of a program into typed operations. UP gives those operations a readable form that you can save and reopen. A writer turns them into a target language.</p>
+<a href="#showcase">Start with the live example →</a> · <a href="https://github.com/Bindles/iron/tree/codex/iron-core/up">Standalone UP package ↗</a>
+<pre>fn positive_total(nums: [i32]) -> i32
+  let total = 0
+  for n in nums
+    if n > 0
+      set total = total + n
+    end
+  end
+  return total
+end</pre>
+<ol>
+<li>Choose <b>Edit UP</b> in the middle panel. The input [2, −3, 5] gives 7.</li>
+<li>Change <code>n &gt; 0</code> to <code>n &lt; 0</code>. Only −3 passes. Pick Python or Rust on the right and follow the highlighted comparison.</li>
+<li>Choose <b>Play</b> to see when the accumulator changes. Select a generated line to find its source.</li>
+<li>Save the .up file for the algorithm and the original source for comments and formatting. Save the Rust app for a command-line program.</li>
+</ol>
+<p>On a narrow screen, swipe between the three code panels. To explore recursion and shared objects, open <a href="#demo-1">the debugger</a> and choose <b>Trace shared values</b>.</p>
+</article>
+<article><small>STANDALONE LANGUAGE</small><h2>Use UP without the web editor</h2>
+<p>Open the <a href="https://github.com/Bindles/iron/tree/codex/iron-core/up">up directory</a> in the Iron checkout or extract the package below and open its package folder. The interpreter needs Node 22 or newer and no installed packages. The native build also needs Rust.</p>
+<pre>node cli.mjs check examples/positive.up
+node cli.mjs run examples/positive.up '[[2,-3,5]]'
+node cli.mjs build examples/positive.up score.exe
+./score.exe 2 -3 5</pre>
+<p>Both runs return 7. The outer brackets in the interpreter command contain the arguments. The inner array is the first argument. Choose <code>trace</code> instead of <code>run</code> to inspect each step. <a href="up.tgz" download>Download the UP 0.2 package ↓</a></p></article>
+<article><small>LOCAL GUIDE</small><h2>Write Ruby, ship a Rust executable</h2>
+<p>From <a href="https://github.com/Bindles/iron/tree/codex/iron-core/tools/iron-core">tools/iron-core</a>, install dependencies once with <code>npm ci</code>. Use Node 22 or newer and Rust. The local preview runs the native compiler after you pause typing.</p>
+<pre>node preview.mjs</pre>
+<p>To build without the editor, use the included Ruby service or a supported UP file.</p>
+<pre>node cli.mjs translate fixtures/shop/app/services/positive_total.rb up
+node cli.mjs app fixtures/positive.up score.rs
+rustc --edition=2021 -O score.rs
+./score 2 -3 5</pre>
+<p>Use <code>.\score.exe 2 -3 5</code> on Windows. The expected result is 7. The app command refuses to overwrite an existing file.</p>
+<p><a href="https://github.com/Bindles/iron/blob/codex/iron-core/tools/iron-core/UP.md">Language reference ↗</a> · <a href="#journal">Milestone notes →</a></p>
+</article>
+<article><small>WHAT TRAVELS TODAY</small><h2>Which parts are portable?</h2>
+<p>The shared grammar handles one signed integer array, local arithmetic, loops, simple comparisons and a scalar return. UP 0.2 also interprets multiple functions, recursion, strings and collections. Those richer programs stay in the interpreter.</p>
+<p>Three checks answer different questions. Re-parsing checks that a generated view still describes the same operations. A compiled match checks one input. A bounded comparison can cover every array inside a declared range. Try <code>node cli.mjs compare fixtures/positive.up fixtures/shop/app/services/positive_total.rb</code> for 781 arrays.</p></article>
+</section>
