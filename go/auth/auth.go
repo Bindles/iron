@@ -483,7 +483,10 @@ func (a *Auth) CurrentUser(ctx context.Context, sess *Session) (*PublicUser, err
 	if err != nil {
 		return nil, internalError(err)
 	}
-	if sess.Get(sessionVersion) != strconv.FormatInt(int64(u.SessionVersion), 10) {
+	// Parse the stored version once and compare numbers. Formatting the user's
+	// version into a string here would allocate on every authenticated request.
+	storedVersion, err := strconv.Atoi(sess.Get(sessionVersion))
+	if err != nil || storedVersion != u.SessionVersion {
 		return nil, nil
 	}
 	if a.blocked(u) {

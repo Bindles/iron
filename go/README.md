@@ -456,9 +456,12 @@ Reference run on Windows x86_64, Intel i5-11400, Go 1.27.5:
 | `BenchmarkCurrentUserParallel` | 438–461 | 2 |
 | `BenchmarkPasswordSignIn` | 43,700,000 | 66 |
 
-`CurrentUser` takes one `RLock` on the memory store and formats the session
-version with `strconv`, not `fmt.Sprintf`. The parallel number is lower
-because the read lock is shared. Sign-in includes the deliberate Argon2id cost
+`CurrentUser` takes one `RLock` on the memory store and parses the stored
+session version once with `strconv.Atoi`, then compares integers. It does not
+format a version string on every request. On Go 1.25.7 this parity change did
+not move the allocation count or the benchmark outside noise. The parallel
+number is lower because the read lock is shared. Sign-in includes the
+deliberate Argon2id cost
 (19 MiB, two iterations); the benchmark is there to keep that cost visible,
 not to suggest it should be reduced.
 

@@ -1248,6 +1248,13 @@ func TestCurrentUserRejectsTrailingJunkInSessionValues(t *testing.T) {
 	if err != nil || got != nil {
 		t.Fatalf("trailing junk in the sign-in time was accepted: user=%+v err=%v", got, err)
 	}
+
+	sess.Set(sessionSignedIn, fmt.Sprintf("%d", time.Now().Unix()))
+	sess.Set(sessionVersion, "0junk")
+	got, err = a.CurrentUser(ctx, sess)
+	if err != nil || got != nil {
+		t.Fatalf("trailing junk in the session version was accepted: user=%+v err=%v", got, err)
+	}
 }
 
 func TestNewKeepsTheCallersSessionPolicy(t *testing.T) {
