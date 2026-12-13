@@ -21,7 +21,7 @@ cargo test --locked -p iron-ruby-endpoint
 
 **Try an edit.** Copy the pseudocode into a file ending in .plan and change > to <. Run the file with the same three numbers. Expect −3 in place of 7. Emit Ruby, Python, Go or Rust using the lowercase target name. The CLI also accepts ir, split and rebuild. Save split output as UTF-8 JSON for rebuild.
 
-**Measure agreement.** Put the Codefield checkout beside Iron, named Codefield-Current. Install its leetcode-extension dependencies with npm ci. With python, go and rustc on PATH run `node verify.mjs`. Only run this harness with trusted fixtures. It runs original and regenerated Ruby via WebAssembly and compares 36 deterministic vectors per fixture against IR, the reparsed plan and native or interpreted targets. Three examples agreed on 108 input/program combinations. This does not prove general equivalence.
+**Measure agreement.** Put the Codefield checkout beside Iron, named Codefield-Current. Install its leetcode-extension dependencies with npm ci. With python, go and rustc on PATH run `node verify.mjs`. Only run this harness with trusted fixtures. It runs original and regenerated Ruby via WebAssembly and compares 36 deterministic vectors per fixture against IR, the reparsed plan and native or interpreted targets. Four examples agreed on 144 input/program combinations. This does not prove general equivalence.
 
 ## Visual development
 

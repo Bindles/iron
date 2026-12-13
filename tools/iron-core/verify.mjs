@@ -14,7 +14,7 @@ const {vm}=await DefaultRubyVM(await WebAssembly.compile(await readFile(new URL(
 const cases=[[],[2,-3,5],[0],[-5,-1],[5,5,5],[1,0,-1,42]];
 let seed=531;
 for(let i=0;i<30;i++)cases.push(Array.from({length:i%11},()=>((seed=(seed*16807)%2147483647)%101)-50));
-for(const path of ['shop/app/services/positive_total.rb','net.rb','energy.rb']){
+for(const path of ['shop/app/services/positive_total.rb','net.rb','energy.rb','short_sum.rb']){
   const source=await readFile(new URL('./fixtures/'+path,import.meta.url),'utf8');
   const ir=compile(source);
   const ruby=code=>JSON.parse(vm.eval(code+'\n'+JSON.stringify(cases)+'.map { |input| '+ir.name+'(input) }.inspect').toString());

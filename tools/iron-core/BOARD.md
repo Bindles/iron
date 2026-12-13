@@ -80,7 +80,7 @@ Each row is a card. IDs survive reordering. Move from **Ready** to **Active** to
 | G08 | Next | Whole-system architecture view | G04,E01 | Map request → handler → model → SQL → cache, distinguish observed edges from guesses and navigate each source span |
 | G09 | Next | Simulation and production replay | G08,B05 | Replay a sanitized failing request locally and prove zero live writes |
 | G10 | Next | Runtime-aware team planning | G07,G08 | Attach a card to a failing test, propose the smallest affected suite and verify a fix before closure |
-| G11 | Active | Public proof gallery and live status board | A03,G03 | Browse every phase and acceptance test. Run a demo and reproduce the evidence from source |
+| G11 | Verified | Public proof gallery and live status board | A03,G03 | Browse every phase and acceptance test. Run a demo and reproduce the evidence from source |
 | G12 | Ready | Incremental generation performance | G03 | Benchmark 100 edits, cold and warm p50 and p95, include failures, RSS and service continuity under load |
 
 ## 8 · Long-range research

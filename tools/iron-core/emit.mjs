@@ -14,7 +14,7 @@ export function emit(ir,target){
   function expr(e){
     if(e.op==='int')return rust?'('+e.value+'i32)':go?'int64('+e.value+')':String(e.value);
     if(e.op==='get')return id(e.name);
-    if(e.op==='length')return rust?input+'.len() as i32':go?'int64(len('+input+'))':py?'len('+input+')':input+'.length';
+    if(e.op==='length')return rust?'('+input+'.len() as i32)':go?'int64(len('+input+'))':py?'len('+input+')':input+'.length';
     if(e.op==='sum')return rust?input+'.iter().copied().try_fold(0i32, i32::checked_add)?':go?'totalOf('+input+')':py?'sum('+input+')':input+'.sum';
     const left=expr(e.left),right=expr(e.right);
     const method={'+':'checked_add','-':'checked_sub','*':'checked_mul'}[e.op];

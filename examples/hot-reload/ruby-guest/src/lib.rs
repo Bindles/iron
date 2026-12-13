@@ -10,7 +10,9 @@ async fn total(Query(q): Query<HashMap<String, String>>) -> Result<Json<Value>, 
         return Err(StatusCode::BAD_REQUEST);
     }
     let result = generated::solve(&values).ok_or(StatusCode::BAD_REQUEST)?;
-    Ok(Json(json!({"result":result, "revision":generated::REVISION})))
+    Ok(Json(
+        json!({"result":result, "revision":generated::REVISION}),
+    ))
 }
 
 hotreload_axum::export!(Router::new().route("/total", get(total)));
