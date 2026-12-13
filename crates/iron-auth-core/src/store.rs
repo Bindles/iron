@@ -182,6 +182,19 @@ pub trait AuthStore: Send + Sync {
         Ok(replacement)
     }
 
+    /// Find an account and its TOTP row together.
+    ///
+    /// `current_user` uses this on every authenticated request. The default
+    /// keeps the two calls, so an existing store still compiles; a SQL store
+    /// should override it with one join. `MemoryStore` takes one lock.
+    async fn find_user_with_totp(&self, id: i64) -> StoreResult<Option<(AuthUser, Option<Totp>)>> {
+        let Some(user) = self.find_user_by_id(id).await? else {
+            return Ok(None);
+        };
+        let totp = self.find_totp(id).await?;
+        Ok(Some((user, totp)))
+    }
+
     /// Find the TOTP row for an account.
     async fn find_totp(&self, user_id: i64) -> StoreResult<Option<Totp>>;
 

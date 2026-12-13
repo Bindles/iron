@@ -151,6 +151,8 @@
               <li><a href="#the-demo-path">The demo path</a></li>
               <li><a href="#what-the-two-ports-do-not-promise">What the two ports do not promise</a></li>
               <li><a href="#the-point">The point</a></li>
+              <li><a href="#two-allocations-off-the-request-path">Two allocations off the request path</a></li>
+              <li><a href="#the-cheapest-check-is-the-one-you-do-not-make">The cheapest check is the one you do not make</a></li>
             </ol>
           </details>
       </aside>
@@ -158,7 +160,7 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Blog · One contract</p>
 <h1 id="one-auth-contract-two-runtimes">One auth contract, two runtimes</h1>
-<p><em>December 10, 2026 · 7 minute read</em></p>
+<p><em>December 10, 2026 · 8 minute read · updated December 13, 2026</em></p>
 <p>Authentication is the part of a product that looks finished before it is. A
 login form takes an afternoon. The reset link that expires once, the session
 that cannot be fixed, the second factor that a remembered browser must not
@@ -280,6 +282,55 @@ not the framework.</p>
 data-model differences. Read the <a href="/docs/auth">Rust manual</a> or the
 <a href="https://ironauth-oa2pif.freebuff.site/docs/readme" target="_blank" rel="noreferrer">Go manual</a> for the full
 surface.</p>
+<h2 id="two-allocations-off-the-request-path">Two allocations off the request path</h2>
+<p>A small entry, because small is the point. An authenticated request should not
+allocate memory to decide that it is allowed.</p>
+<p><code>current_user</code> built a <code>String</code> from the user&#39;s session version on every call,
+just to compare it with the session&#39;s copy. It now parses the session value once
+and compares two integers. The scoped API-token check trimmed and lowercased the
+requested scope into a fresh <code>String</code>; stored scopes are already lowercase, so it
+trims a borrowed slice and compares with <code>eq_ignore_ascii_case</code>.</p>
+<p>Measured on Linux x86_64 with the in-memory store, 2,000 samples per path:</p>
+<pre><code class="language-text">session_current_user  p50 0.56 us  p95 0.58 us
+api_token_auth        p50 1.25 us  p95 1.26 us
+password_sign_in      p50 17.0 ms  p95 20.6 ms
+</code></pre>
+<p><code>current_user</code> moved from 0.59 µs to 0.56 µs. The token row did not move outside
+noise. The honest reading: these paths were already close to the floor of what
+an in-memory store can do, and the sign-in number is Argon2id doing its job. In a
+database deployment the round trips dominate, and that is the next front — one
+user read that also carries the TOTP state, instead of two.</p>
+<p>No parameter was weakened to make a number smaller.</p>
+<h2 id="the-cheapest-check-is-the-one-you-do-not-make">The cheapest check is the one you do not make</h2>
+<p>Devise has a quiet trick that matters more than it looks: <code>current_user</code> is
+memoized for the request. The layout, the policy and the action share one
+answer. Iron now does the same, and it also stopped doing the check when no
+answer is needed.</p>
+<p>The dispatcher used to load the current user before it routed the request. The
+only reason was remember-me: if the session had no user, it tried the remember
+cookie. That meant two store reads, the user and the TOTP row, for a public page
+that never asked who was signed in.</p>
+<p>Now the dispatcher looks for the remember cookie first. Without one there is
+nothing to resume, so it does not load the user. A public request that never
+calls <code>current_user</code> performs no auth read at all. When a controller does ask,
+<code>Context::current_user</code> caches the answer, and <code>session_mut()</code> clears that cache
+because the session may have changed.</p>
+<p>The check that does run also got smaller. The user and the TOTP row used to be
+two store calls. <code>AuthStore::find_user_with_totp</code> now returns both; the memory
+store takes one lock, and the iron SQL adapter issues the two reads together.
+A store that does not override the method keeps the old behavior.</p>
+<p>Fresh run in this workspace, 2,000 samples per path:</p>
+<pre><code class="language-text">session_current_user  p50 0.55 us  p95 0.69 us
+api_token_auth        p50 1.28 us  p95 1.29 us
+password_sign_in      p50 18.3 ms  p95 21.9 ms
+</code></pre>
+<p>That is about 21% off <code>current_user</code> and 18% off API-token auth from the
+combined read alone. The rest of the gain is that many requests no longer make
+the load, and a request that asks twice makes it once. Against a database
+store, each skipped request saves up to two round trips.</p>
+<p>There is no honest order-of-magnitude claim for sign-in. Argon2id is the floor,
+and lowering it would make the product worse, not faster. The speed that can be
+won is in the work around the hash: do less of it, and do it at most once.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/auth-ports"><span>Previous</span>Rust vs Go</a>

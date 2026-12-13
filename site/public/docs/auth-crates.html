@@ -272,6 +272,10 @@ response. It uses the same core <code>Auth::handle</code> as the Axum adapter.</
 <li><code>Auth</code> keeps its constructors, accessors and method groups, so
 <code>Application::install_auth</code>, <code>ctx.current_user</code> and an application&#39;s calls do
 not change. <code>AUTH_CRATES.md</code> lists the surface below.</li>
+<li>The dispatcher only loads the user to resume a remember cookie. Without that
+cookie, a public request that never asks for the user performs no auth read.
+<code>Context::current_user</code> caches its answer for the rest of the request, and
+<code>session_mut()</code> clears the cache because the session may have changed.</li>
 </ul>
 <p>API tokens now carry optional scopes. An empty list is an unrestricted legacy
 token; a scoped token must contain the exact scope a caller requires. Rotation
@@ -326,6 +330,9 @@ pub trait AuthStore: Send + Sync {
     async fn update_user(&amp;self, id: i64, patch: UserPatch) -&gt; Result&lt;(), StoreError&gt;;
     async fn change_email(&amp;self, id: i64, patch: UserPatch)
         -&gt; Result&lt;(), StoreError&gt;;
+    // Default: two calls. A database store should override with one join.
+    async fn find_user_with_totp(&amp;self, id: i64)
+        -&gt; Result&lt;Option&lt;(AuthUser, Option&lt;Totp&gt;)&gt;, StoreError&gt;;
 
     // One-time tokens
     async fn find_token(&amp;self, digest: &amp;str, purpose: TokenPurpose)
@@ -504,7 +511,7 @@ impl Auth {
 
     pub fn config(&amp;self) -&gt; &amp;AuthConfig;
     pub fn cookies(&amp;self) -&gt; &amp;CookieConfig;
-    pub fn remember_cookie_name(&amp;self) -&gt; String;
+    pub fn remember_cookie_name(&amp;self) -&gt; &amp;str;
 
     // The Phase 1 public service surface.
     pub async fn register(&amp;self, email: &amp;str, password: &amp;str,
@@ -586,8 +593,9 @@ build <code>AuthConfig</code> with a literal do not break:</p>
     pub session_name: String,
 }
 </code></pre>
-<p><code>Auth::remember_cookie_name()</code> derives <code>{cookies.session_name}_remember</code>. The
-iron adapter sets <code>session_name</code> from <code>SessionStore::cookie_name()</code>. An Axum app
+<p><code>Auth::remember_cookie_name()</code> is <code>{cookies.session_name}_remember</code>, built once
+when the service is created. The iron adapter sets <code>session_name</code> from
+<code>SessionStore::cookie_name()</code>. An Axum app
 sets it to the same name it passes to <code>SessionManagerLayer</code>. If the two names
 differ, the remember cookie is written under the wrong name. This is one
 invariant, documented in the Axum example.</p>
@@ -641,7 +649,7 @@ impl Auth {
 
     pub fn config(&amp;self) -&gt; &amp;AuthConfig;
     pub fn cookies(&amp;self) -&gt; &amp;CookieConfig;
-    pub fn remember_cookie_name(&amp;self) -&gt; String;
+    pub fn remember_cookie_name(&amp;self) -&gt; &amp;str;
 }
 </code></pre>
 <p><code>RequestGuard::user(&amp;auth, &amp;headers)</code> reads <code>Authorization: Bearer …</code> and

@@ -417,6 +417,37 @@ API-token row did not move outside noise. These paths are already sub-microsecon
 against an in-memory store; in a database-backed deployment the store round trips
 dominate, so treat this as allocation hygiene, not a capacity claim.
 
+### 2026-12-13: skip the check, then remember it
+
+The request path used to load the current user on every request, before routing
+to a controller, only to decide whether a remember cookie should be resumed.
+That is two store reads (the user and the TOTP row) for a public page that never
+asks who is signed in. The dispatcher now checks for the remember cookie first.
+Without one there is nothing to resume, so the load is skipped, and a public
+request that never calls `current_user` performs no auth read at all.
+
+`Context::current_user` also remembers its answer for the rest of the request,
+as Devise does. A layout, a policy and an action share one load instead of each
+paying for a store lookup. Calling `session_mut()` clears the cached answer,
+because that call can sign the user in, sign them out or rotate the session.
+The remember cookie name is built once when the service is created, not on each
+request.
+
+The one check that is still needed used to read the user and then the TOTP row
+in two separate store calls. `AuthStore::find_user_with_totp` now returns both,
+and `MemoryStore` does it under one lock. The iron SQL adapter runs the two
+reads together, and a store can override the default with one join; a store that
+does nothing keeps the old two calls and still compiles. In this workspace, with 2,000 samples per path, that moved
+`current_user` from 0.70 to 0.55 µs p50 and API-token auth from 1.57 to 1.28 µs
+p50. Sign-in measured 18.3 ms p50, which is Argon2id plus noise.
+
+The gain is therefore in three places: many requests no longer make the check,
+a request that asks twice makes it once, and a check that does run makes one
+store read instead of two. In a database-backed deployment that is up to two
+round trips saved, not a claim that a password hash became cheap. An
+order-of-magnitude change to sign-in would mean weakening Argon2id, which this
+project will not do.
+
 ## Optional Google one-click
 
 The default build is email/password only. Add the `oauth` feature and a

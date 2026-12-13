@@ -194,7 +194,7 @@ impl Auth {
     }
 
     /// The cookie name a remembered browser sends.
-    pub fn remember_cookie_name(&self) -> String {
+    pub fn remember_cookie_name(&self) -> &str {
         self.inner.core.remember_cookie_name()
     }
 

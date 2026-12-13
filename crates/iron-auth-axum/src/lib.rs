@@ -68,7 +68,7 @@ async fn dispatch(State(auth): State<Auth>, session: TowerSession, request: Requ
         &parts,
         &bytes,
         auth.config().path_prefix.as_str(),
-        &auth.remember_cookie_name(),
+        auth.remember_cookie_name(),
         client_ip,
     ) {
         Ok(request) => request,

@@ -732,6 +732,72 @@ successful request no longer writes <code>last_used_at</code> every time. The se
 check reads the same keys as before. The sign-in range is the Argon2id cost
 plus normal
 machine noise; no Argon2 parameter was reduced.</p>
+<h3 id="2026-12-13-two-allocations-off-the-hot-paths">2026-12-13: two allocations off the hot paths</h3>
+<p>Reference run on Linux x86_64 in this workspace, release profile, 2,000
+samples per path:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Path</th>
+<th align="right">p50</th>
+<th align="right">p95</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Password sign-in</td>
+<td align="right">17.0 ms</td>
+<td align="right">20.6 ms</td>
+</tr>
+<tr>
+<td><code>current_user</code></td>
+<td align="right">0.56 µs</td>
+<td align="right">0.58 µs</td>
+</tr>
+<tr>
+<td>API-token auth</td>
+<td align="right">1.25 µs</td>
+<td align="right">1.26 µs</td>
+</tr>
+</tbody></table></div>
+<p>Two per-request allocations are gone:</p>
+<ul>
+<li><code>current_user</code> compared the session version as a <code>String</code> it built with
+<code>to_string</code> on every request. It now parses the stored value once and compares
+integers.</li>
+<li>A scoped API-token check trimmed and lowercased the required scope into a new
+<code>String</code>. It now trims a borrowed slice and compares with
+<code>eq_ignore_ascii_case</code>, because stored scopes are already lowercase.</li>
+</ul>
+<p><code>current_user</code> p50 moved from 0.59 µs to 0.56 µs in the same session. The
+API-token row did not move outside noise. These paths are already sub-microsecond
+against an in-memory store; in a database-backed deployment the store round trips
+dominate, so treat this as allocation hygiene, not a capacity claim.</p>
+<h3 id="2026-12-13-skip-the-check-then-remember-it">2026-12-13: skip the check, then remember it</h3>
+<p>The request path used to load the current user on every request, before routing
+to a controller, only to decide whether a remember cookie should be resumed.
+That is two store reads (the user and the TOTP row) for a public page that never
+asks who is signed in. The dispatcher now checks for the remember cookie first.
+Without one there is nothing to resume, so the load is skipped, and a public
+request that never calls <code>current_user</code> performs no auth read at all.</p>
+<p><code>Context::current_user</code> also remembers its answer for the rest of the request,
+as Devise does. A layout, a policy and an action share one load instead of each
+paying for a store lookup. Calling <code>session_mut()</code> clears the cached answer,
+because that call can sign the user in, sign them out or rotate the session.
+The remember cookie name is built once when the service is created, not on each
+request.</p>
+<p>The one check that is still needed used to read the user and then the TOTP row
+in two separate store calls. <code>AuthStore::find_user_with_totp</code> now returns both,
+and <code>MemoryStore</code> does it under one lock. The iron SQL adapter runs the two
+reads together, and a store can override the default with one join; a store that
+does nothing keeps the old two calls and still compiles. In this workspace, with 2,000 samples per path, that moved
+<code>current_user</code> from 0.70 to 0.55 µs p50 and API-token auth from 1.57 to 1.28 µs
+p50. Sign-in measured 18.3 ms p50, which is Argon2id plus noise.</p>
+<p>The gain is therefore in three places: many requests no longer make the check,
+a request that asks twice makes it once, and a check that does run makes one
+store read instead of two. In a database-backed deployment that is up to two
+round trips saved, not a claim that a password hash became cheap. An
+order-of-magnitude change to sign-in would mean weakening Argon2id, which this
+project will not do.</p>
 <h2 id="optional-google-one-click">Optional Google one-click</h2>
 <p>The default build is email/password only. Add the <code>oauth</code> feature and a
 <code>GoogleOAuth</code> client to turn on the two <code>/oauth/google/*</code> routes and the

@@ -308,6 +308,11 @@ pub struct Context {
     layout: Option<String>,
     layout_explicit: bool,
     request_log: Option<crate::logging::LogHandle>,
+    /// The signed-in user this request already loaded, or `Some(None)` when it
+    /// loaded and found no one. Devise memoizes `current_user` for the same
+    /// reason: a layout, a policy and an action should not each pay a read.
+    #[cfg(feature = "auth")]
+    auth_user: std::sync::Mutex<Option<Option<crate::auth::PublicUser>>>,
 }
 
 impl Context {
@@ -375,6 +380,8 @@ impl Context {
             layout: None,
             layout_explicit: false,
             request_log: None,
+            #[cfg(feature = "auth")]
+            auth_user: std::sync::Mutex::new(None),
         }
     }
 
@@ -619,17 +626,47 @@ impl Context {
     /// ```
     #[cfg(feature = "auth")]
     pub async fn current_user(&self) -> Result<Option<crate::auth::PublicUser>> {
+        if let Some(cached) = self.cached_current_user() {
+            return Ok(cached);
+        }
         let Some(auth) = self.auth() else {
             return Ok(None);
         };
-        auth.current_user(&self.session).await.map_err(|error| {
+        let loaded = auth.current_user(&self.session).await.map_err(|error| {
             let message = error.message().to_string();
             if error.status().is_server_error() {
                 Error::internal(message)
             } else {
                 Error::unauthorized(message)
             }
-        })
+        });
+        if let Ok(user) = &loaded {
+            self.cache_current_user(user.clone());
+        }
+        loaded
+    }
+
+    #[cfg(feature = "auth")]
+    fn cached_current_user(&self) -> Option<Option<crate::auth::PublicUser>> {
+        self.auth_user
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    #[cfg(feature = "auth")]
+    fn cache_current_user(&self, user: Option<crate::auth::PublicUser>) {
+        *self
+            .auth_user
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(user);
+    }
+
+    /// Seed the request cache when the dispatcher already loaded the user for
+    /// remember-me resume. Internal to the request pipeline.
+    #[cfg(feature = "auth")]
+    pub(crate) fn preload_current_user(&self, user: Option<crate::auth::PublicUser>) {
+        self.cache_current_user(user);
     }
 
     /// The session, mutably, for a filter or action that writes to it.
@@ -643,6 +680,15 @@ impl Context {
     /// }
     /// ```
     pub fn session_mut(&mut self) -> &mut Session {
+        #[cfg(feature = "auth")]
+        {
+            // A controller that signs in, signs out or rotates the session must
+            // not keep the user loaded before that change.
+            *self
+                .auth_user
+                .get_mut()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        }
         &mut self.session
     }
 
@@ -2426,6 +2472,27 @@ mod tests {
         ctx.target.action = "show".into();
         let response = dispatch::<Probe>(ctx).await.unwrap();
         assert_eq!(response.status, Status::NOT_FOUND);
+    }
+
+    #[cfg(feature = "auth")]
+    #[tokio::test]
+    async fn current_user_is_memoized_until_the_session_changes() {
+        let mut ctx = context(state(), Method::Get, "/posts");
+        let user = crate::auth::PublicUser {
+            id: 7,
+            email: "ada@example.com".to_string(),
+            ..crate::auth::PublicUser::default()
+        };
+        ctx.preload_current_user(Some(user.clone()));
+
+        // The test state has no auth service, so a second success can only come
+        // from the request cache.
+        assert_eq!(ctx.current_user().await.unwrap(), Some(user.clone()));
+        assert_eq!(ctx.current_user().await.unwrap(), Some(user));
+
+        // A session change can sign the user out, so the cache must be cleared.
+        ctx.session_mut();
+        assert!(ctx.current_user().await.unwrap().is_none());
     }
 
     #[tokio::test]

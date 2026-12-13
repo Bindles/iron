@@ -1254,12 +1254,22 @@ async fn handle_request_inner(
     let session = state.sessions.load(&request);
     #[cfg(feature = "auth")]
     let mut session = session;
+    // A remember cookie is the only reason this layer needs to know who is
+    // signed in. Without one there is nothing to resume, so a public request
+    // that never asks for the user pays no auth read at all.
+    #[cfg(feature = "auth")]
+    let mut resumed_user = None;
     #[cfg(feature = "auth")]
     if let Some(auth) = state.auth.as_deref() {
-        if auth.current_user(&session).await.ok().flatten().is_none() {
-            if let Some(raw) = request.cookie(&auth.remember_cookie_name()) {
-                if !raw.is_empty() {
-                    let _ = auth.resume(&raw, &mut session).await;
+        if let Some(raw) = request.cookie(auth.remember_cookie_name()) {
+            if !raw.is_empty() {
+                match auth.current_user(&session).await {
+                    Ok(Some(user)) => resumed_user = Some(Some(user)),
+                    _ => {
+                        if let Ok(user) = auth.resume(&raw, &mut session).await {
+                            resumed_user = Some(user);
+                        }
+                    }
                 }
             }
         }
@@ -1273,6 +1283,10 @@ async fn handle_request_inner(
         target,
         format,
     );
+    #[cfg(feature = "auth")]
+    if let Some(user) = resumed_user {
+        context.preload_current_user(user);
+    }
     context.attach_request_log(log.handle());
     if let Some(body_stream) = body_stream {
         context.attach_body_stream(body_stream);

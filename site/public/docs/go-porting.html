@@ -387,8 +387,12 @@ go test ./auth -run &#39;^$&#39; -bench . -benchmem
 </code></pre>
 <p>On the reference Windows host, <code>BenchmarkCurrentUser</code> is 571–589 ns/op with two
 allocations; the parallel variant is 438–461 ns/op. <code>MemoryStore</code> uses a
-<code>sync.RWMutex</code> so session checks share the read lock. The session id and
-session version are formatted with <code>strconv.FormatInt</code>, not <code>fmt.Sprintf</code>.
+<code>sync.RWMutex</code> so session checks share the read lock. Session values are written
+with <code>strconv.FormatInt</code>, not <code>fmt.Sprintf</code>, and <code>CurrentUser</code> parses the stored
+session version once with <code>strconv.Atoi</code> and compares integers. The read path
+therefore does not build a version string on every request. The Go compiler
+already kept the old comparison at two allocations, so the benchmark did not
+move; this is parity with the Rust service, not a Go speed claim.
 Sign-in is dominated by Argon2id (43.7 ms/op) and is not optimized by weakening
 the hash.</p>
 <p>This is the v0.1 copy. Its benchmark covers the core session path only; API

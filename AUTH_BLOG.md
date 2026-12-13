@@ -1,6 +1,6 @@
 # One auth contract, two runtimes
 
-*December 10, 2026 · 7 minute read*
+*December 10, 2026 · 8 minute read · updated December 13, 2026*
 
 Authentication is the part of a product that looks finished before it is. A
 login form takes an afternoon. The reset link that expires once, the session
@@ -182,3 +182,43 @@ database deployment the round trips dominate, and that is the next front — one
 user read that also carries the TOTP state, instead of two.
 
 No parameter was weakened to make a number smaller.
+
+## The cheapest check is the one you do not make
+
+Devise has a quiet trick that matters more than it looks: `current_user` is
+memoized for the request. The layout, the policy and the action share one
+answer. Iron now does the same, and it also stopped doing the check when no
+answer is needed.
+
+The dispatcher used to load the current user before it routed the request. The
+only reason was remember-me: if the session had no user, it tried the remember
+cookie. That meant two store reads, the user and the TOTP row, for a public page
+that never asked who was signed in.
+
+Now the dispatcher looks for the remember cookie first. Without one there is
+nothing to resume, so it does not load the user. A public request that never
+calls `current_user` performs no auth read at all. When a controller does ask,
+`Context::current_user` caches the answer, and `session_mut()` clears that cache
+because the session may have changed.
+
+The check that does run also got smaller. The user and the TOTP row used to be
+two store calls. `AuthStore::find_user_with_totp` now returns both; the memory
+store takes one lock, and the iron SQL adapter issues the two reads together.
+A store that does not override the method keeps the old behavior.
+
+Fresh run in this workspace, 2,000 samples per path:
+
+```text
+session_current_user  p50 0.55 us  p95 0.69 us
+api_token_auth        p50 1.28 us  p95 1.29 us
+password_sign_in      p50 18.3 ms  p95 21.9 ms
+```
+
+That is about 21% off `current_user` and 18% off API-token auth from the
+combined read alone. The rest of the gain is that many requests no longer make
+the load, and a request that asks twice makes it once. Against a database
+store, each skipped request saves up to two round trips.
+
+There is no honest order-of-magnitude claim for sign-in. Argon2id is the floor,
+and lowering it would make the product worse, not faster. The speed that can be
+won is in the work around the hash: do less of it, and do it at most once.

@@ -93,6 +93,10 @@ let router = auth.router();
 - `Auth` keeps its constructors, accessors and method groups, so
   `Application::install_auth`, `ctx.current_user` and an application's calls do
   not change. `AUTH_CRATES.md` lists the surface below.
+- The dispatcher only loads the user to resume a remember cookie. Without that
+  cookie, a public request that never asks for the user performs no auth read.
+  `Context::current_user` caches its answer for the rest of the request, and
+  `session_mut()` clears the cache because the session may have changed.
 
 API tokens now carry optional scopes. An empty list is an unrestricted legacy
 token; a scoped token must contain the exact scope a caller requires. Rotation
@@ -160,6 +164,9 @@ pub trait AuthStore: Send + Sync {
     async fn update_user(&self, id: i64, patch: UserPatch) -> Result<(), StoreError>;
     async fn change_email(&self, id: i64, patch: UserPatch)
         -> Result<(), StoreError>;
+    // Default: two calls. A database store should override with one join.
+    async fn find_user_with_totp(&self, id: i64)
+        -> Result<Option<(AuthUser, Option<Totp>)>, StoreError>;
 
     // One-time tokens
     async fn find_token(&self, digest: &str, purpose: TokenPurpose)
@@ -317,7 +324,7 @@ impl Auth {
 
     pub fn config(&self) -> &AuthConfig;
     pub fn cookies(&self) -> &CookieConfig;
-    pub fn remember_cookie_name(&self) -> String;
+    pub fn remember_cookie_name(&self) -> &str;
 
     // The Phase 1 public service surface.
     pub async fn register(&self, email: &str, password: &str,
@@ -408,8 +415,9 @@ pub struct CookieConfig {
 }
 ```
 
-`Auth::remember_cookie_name()` derives `{cookies.session_name}_remember`. The
-iron adapter sets `session_name` from `SessionStore::cookie_name()`. An Axum app
+`Auth::remember_cookie_name()` is `{cookies.session_name}_remember`, built once
+when the service is created. The iron adapter sets `session_name` from
+`SessionStore::cookie_name()`. An Axum app
 sets it to the same name it passes to `SessionManagerLayer`. If the two names
 differ, the remember cookie is written under the wrong name. This is one
 invariant, documented in the Axum example.
@@ -470,7 +478,7 @@ impl Auth {
 
     pub fn config(&self) -> &AuthConfig;
     pub fn cookies(&self) -> &CookieConfig;
-    pub fn remember_cookie_name(&self) -> String;
+    pub fn remember_cookie_name(&self) -> &str;
 }
 ```
 

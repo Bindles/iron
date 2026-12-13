@@ -21,7 +21,7 @@ use crate::decision::AuthenticationMethod;
 use crate::error::AuthError;
 use crate::http::{Cookie, Reply, RequestData, SameSite};
 use crate::mailer::{Mailer, NoopMailer};
-use crate::model::{ApiToken, AuthToken, AuthUser, PublicUser, TokenPurpose, UserPatch};
+use crate::model::{ApiToken, AuthToken, AuthUser, PublicUser, TokenPurpose, Totp, UserPatch};
 use crate::oauth::GoogleApi;
 use crate::page;
 use crate::session::Session;
@@ -76,6 +76,9 @@ pub(crate) struct Inner {
     pub(crate) store: Arc<dyn AuthStore>,
     pub(crate) config: AuthConfig,
     pub(crate) cookies: CookieConfig,
+    /// Built once. Every request asks for this name, and a fresh `format!`
+    /// would allocate on each one.
+    remember_cookie_name: String,
     pub(crate) throttle: Mutex<BTreeMap<String, Attempt>>,
     pub(crate) password_permits: Semaphore,
     pub(crate) mailer: Arc<dyn Mailer>,
@@ -142,11 +145,13 @@ impl Auth {
                 "auth google is configured but no Google provider was supplied",
             ));
         }
+        let remember_cookie_name = format!("{}_remember", cookies.session_name);
         Ok(Auth {
             inner: Arc::new(Inner {
                 store,
                 config,
                 cookies,
+                remember_cookie_name,
                 throttle: Mutex::new(BTreeMap::new()),
                 password_permits: Semaphore::new(MAX_CONCURRENT_PASSWORD_TASKS),
                 mailer,
@@ -166,8 +171,8 @@ impl Auth {
     }
 
     /// The cookie name a remembered browser sends.
-    pub fn remember_cookie_name(&self) -> String {
-        format!("{}_remember", self.inner.cookies.session_name)
+    pub fn remember_cookie_name(&self) -> &str {
+        &self.inner.remember_cookie_name
     }
 
     /// Register an account.
@@ -303,10 +308,10 @@ impl Auth {
         else {
             return Ok(None);
         };
-        let Some(user) = self
+        let Some((user, totp)) = self
             .inner
             .store
-            .find_user_by_id(id)
+            .find_user_with_totp(id)
             .await
             .map_err(AuthError::from_store)?
         else {
@@ -334,7 +339,7 @@ impl Auth {
         if self.timed_out(session).await? {
             return Ok(None);
         }
-        Ok(Some(self.public_user(&user).await?))
+        Ok(Some(self.public_user_with_totp(&user, totp).await?))
     }
 
     /// Resume a remembered browser from its raw cookie value.
@@ -1538,7 +1543,7 @@ impl Auth {
     fn with_remember(&self, reply: Reply, token: Option<&str>) -> Reply {
         match token {
             Some(token) => reply.cookie(Cookie {
-                name: self.remember_cookie_name(),
+                name: self.remember_cookie_name().to_string(),
                 value: token.to_string(),
                 max_age: Some(self.inner.config.remember_for.as_secs() as i64),
                 path: "/".to_string(),
@@ -1547,7 +1552,7 @@ impl Auth {
                 same_site: SameSite::Lax,
             }),
             None => reply.cookie(Cookie {
-                name: self.remember_cookie_name(),
+                name: self.remember_cookie_name().to_string(),
                 value: String::new(),
                 max_age: Some(0),
                 path: "/".to_string(),
@@ -1576,17 +1581,28 @@ impl Auth {
     }
 
     pub(crate) async fn public_user(&self, user: &AuthUser) -> AuthResult<PublicUser> {
-        let mut public = user.public();
-        if let Some(id) = user.id {
-            if let Some(totp) = self
+        let totp = match user.id {
+            Some(id) => self
                 .inner
                 .store
                 .find_totp(id)
                 .await
-                .map_err(AuthError::from_store)?
-            {
-                public.totp_enabled = totp.enabled();
-                if public.totp_enabled {
+                .map_err(AuthError::from_store)?,
+            None => None,
+        };
+        self.public_user_with_totp(user, totp).await
+    }
+
+    async fn public_user_with_totp(
+        &self,
+        user: &AuthUser,
+        totp: Option<Totp>,
+    ) -> AuthResult<PublicUser> {
+        let mut public = user.public();
+        if let Some(totp) = totp {
+            public.totp_enabled = totp.enabled();
+            if public.totp_enabled {
+                if let Some(id) = user.id {
                     public.totp_recovery_codes =
                         self.inner
                             .store

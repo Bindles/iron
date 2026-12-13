@@ -45,7 +45,7 @@ async fn dispatch(State(auth): State<Auth>, request: AxumRequest) -> Response {
         &parts,
         &bytes,
         auth.inner.core.config().path_prefix.as_str(),
-        &auth.remember_cookie_name(),
+        auth.remember_cookie_name(),
         client_ip,
     ) {
         Ok(request) => request,

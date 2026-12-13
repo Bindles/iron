@@ -561,6 +561,10 @@ with 19 MiB and two iterations; the Go build uses the same cost. Neither number
 is a reason to weaken the hash. The per-request difference is real but small in
 absolute terms: at 1 µs, a session check is not the bottleneck in an
 application that does database work.</p>
+<p>The table measures one core <code>current_user</code> call. The Rust host now skips that
+call when there is no remember cookie, and caches the answer for the rest of the
+request. A public request that never asks for the user therefore does no auth
+read. The Go host has no request dispatcher, so it has no equivalent saving.</p>
 <p>The canonical Go v0.2.2 README publishes no benchmark table, so the Go column
 above is the in-repo v0.1 harness. Do not treat it as a number for v0.2.2.</p>
 <h2 id="test-evidence">Test evidence</h2>

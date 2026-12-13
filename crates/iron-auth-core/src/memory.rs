@@ -327,6 +327,14 @@ impl AuthStore for MemoryStore {
         Ok(replacement)
     }
 
+    async fn find_user_with_totp(&self, id: i64) -> StoreResult<Option<(AuthUser, Option<Totp>)>> {
+        let inner = self.lock()?;
+        let Some(user) = inner.users.get(&id).cloned() else {
+            return Ok(None);
+        };
+        Ok(Some((user, inner.totp.get(&id).cloned())))
+    }
+
     async fn find_totp(&self, user_id: i64) -> StoreResult<Option<Totp>> {
         let inner = self.lock()?;
         Ok(inner.totp.get(&user_id).cloned())
@@ -926,6 +934,33 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(store.find_totp(id).await.unwrap().unwrap().secret, "second");
+    }
+
+    #[tokio::test]
+    async fn user_and_totp_load_together() {
+        let store = MemoryStore::new();
+        let id = store
+            .insert_user(user("a@example.com"))
+            .await
+            .unwrap()
+            .id
+            .unwrap();
+        let (loaded, totp) = store.find_user_with_totp(id).await.unwrap().unwrap();
+        assert_eq!(loaded.email, "a@example.com");
+        assert!(totp.is_none());
+
+        store
+            .upsert_totp(Totp {
+                user_id: id,
+                secret: "secret".to_string(),
+                enabled_at: "2026-12-13 00:00:00".to_string(),
+                ..Totp::default()
+            })
+            .await
+            .unwrap();
+        let (loaded, totp) = store.find_user_with_totp(id).await.unwrap().unwrap();
+        assert_eq!(loaded.id, Some(id));
+        assert!(totp.unwrap().enabled());
     }
 
     #[tokio::test]

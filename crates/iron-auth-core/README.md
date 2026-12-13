@@ -6,7 +6,9 @@ This crate owns the parts every host shares: registration and sign-in, Argon2id
 password hashing, server-side sessions and remember cookies, confirmation,
 reset, unlock, magic links, TOTP and recovery codes, API tokens, CSRF, throttling,
 the pages, and the typed `Principal`/`Decision` vocabulary. It talks to storage
-through the `Store` and `Session` traits.
+through the `AuthStore` and `Session` traits. `current_user` reads the account
+and its TOTP row together through `AuthStore::find_user_with_totp`; a store that
+implements the default keeps the old two-call behavior.
 
 `MemoryStore` and `MemorySession` are included for tests and demos. A production
 host implements the traits over its own database.
