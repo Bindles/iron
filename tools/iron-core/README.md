@@ -59,3 +59,11 @@ Edit BOARD.md and SPEC.md here. From this folder run `node publish-site.mjs` to 
 ## Hot reload measurement
 
 Run `node measure-live.mjs` only against the dedicated clean Ruby guest with no concurrent writers. It stages 100 distinct edits, each in a fresh Node process, checks three vectors through rustc, polls the warm host and restores the original handler. [Raw results](live-results.json) on Windows recorded 205/247 ms staging p50/p95 and 933/1412 ms end-to-end p50/p95. All 2,190 background probes returned the correct result for their revision. The memory figure describes the monitor only. Cold host initialization, server memory and higher concurrency still need measurement.
+
+## Apply a script from Scene Lab
+
+Start the dedicated reload host as described above. In tools/iron-core run `node serve.mjs --guest` instead of the normal launcher. Choose Hot reload → Refresh → Apply in Scene Lab. Only the selected script is staged. The current input and three reference inputs must pass native verification. The dialog checks the actual serving hash before reporting success. A stale base is refused. Roll back restores the previous generated file for this server session. Closing the dialog does not cancel an in-flight build. Refresh to check the live revision.
+
+Use one writer per guest. Do not run the file watcher or another benchmark concurrently. This opt-in mode writes only the local demo guest and is intended for trusted local development. The normal launcher disables staging. Run `node test-guest.mjs` against a clean dedicated demo to verify apply, stale-edit rejection, invalid input rejection, rollback and unchanged-source handling.
+
+[Current handoff](HANDOFF.md)

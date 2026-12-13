@@ -13,9 +13,14 @@ export async function verifyRequest(req,res){
     let body='';
     req.setEncoding('utf8');
     for await(const chunk of req){body+=chunk;if(body.length>36000)return send(413,{error:'Source too large.'});}
-    const {source,language,values}=JSON.parse(body);
+    const payload=JSON.parse(body);
+    const {source,language,values,action}=payload;
+    if(action){
+      const {guest}=await import('./guest.mjs');
+      return send(200,await guest(payload));
+    }
     const [result]=await native(source,language,[values]);
     send(200,{result});
-  }catch(error){send(422,{error:error.detail?.message||'Unable to verify this input.'});}
+  }catch(error){send(422,{error:error.detail?.message||'Unable to verify this input.',line:error.detail?.line});}
   finally{busy=false;}
 }

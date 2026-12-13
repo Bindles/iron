@@ -75,7 +75,7 @@ Each row is a card. IDs survive reordering. Move from **Ready** to **Active** to
 | G03 | Verified | Stage Ruby changes through Iron hot reload | C01 | Observe 7 → 4 on the same host, reject a dynamic method without losing 4, restore 7 |
 | G04 | Active | Local project impact map and source-linked tasks | B01 | Open a directory, navigate a cycle, create a task, edit an import, export and apply a patch in a scratch checkout |
 | G05 | Active | Desktop-first workspace clarity | B01 | Test Playground, Practice, learning, inspector and task panes at 390, 820, 1480 and 1920 without overlap |
-| G06 | Ready | Connect editor saves to the live guest with opt-in | G03 | Show staged, serving and rolled-back hashes. Reject a stale edit after a newer one |
+| G06 | Verified | Connect editor saves to the live guest with opt-in | G03 | Show staged, serving and rolled-back hashes. Reject a stale edit after a newer one |
 | G07 | Next | Durable project workspaces and collaboration | G04 | Reopen after a file move, retain line anchors, reconcile edits without overwriting local changes |
 | G08 | Next | Whole-system architecture view | G04,E01 | Map request → handler → model → SQL → cache, distinguish observed edges from guesses and navigate each source span |
 | G09 | Next | Simulation and production replay | G08,B05 | Replay a sanitized failing request locally and prove zero live writes |
