@@ -31,6 +31,11 @@ const escapeHtml = (value) =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
+// A repo-only block is for the GitHub README, not the site page. The site is
+// already the site, so a note like its own URL is noise there.
+const stripRepoOnly = (markdown) =>
+  markdown.replace(/<!--\s*repo-only\s*-->[\s\S]*?<!--\s*\/repo-only\s*-->\s*/g, "");
+
 const stripInlineMarkdown = (value) =>
   value
     .replace(/`([^`]*)`/g, "$1")
@@ -554,7 +559,7 @@ for (const page of docs) {
     article = `<h1>License</h1>
 <pre class="license-text">${escapeHtml(plain)}</pre>`;
   } else {
-    const markdown = rewriteLinks(source, page);
+    const markdown = rewriteLinks(stripRepoOnly(source), page);
     const html = prepareHtml(await marked.parse(markdown));
     const headings = getHeadingList();
     const entries = headings.filter(

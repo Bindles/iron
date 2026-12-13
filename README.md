@@ -4,6 +4,12 @@
 
 **Rails' conventions, in Rust, on [tokio](https://tokio.rs) and [axum](https://github.com/tokio-rs/axum).**
 
+<!-- repo-only -->
+**Site:** <https://ironrails-vision-rhkd1q.freebuff.site> — the home page, this
+README as HTML, the auth manual and the Go port notes. The hostname keeps its
+old project name; the URL is stable.
+<!-- /repo-only -->
+
 `iron` is a web framework built around the parts of Rails that make it
 productive — `resources` routing, controllers with filters, an
 ActiveRecord-shaped ORM, timestamped migrations, ERB templates, flash,
