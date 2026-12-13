@@ -1,0 +1,7 @@
+{
+  "name":"@bindles/iron-core",
+  "private":true,"type":"module","version":"0.1.0",
+  "engines":{"node":">=22"},
+  "dependencies":{"@ruby/prism":"2.3.0"},
+  "scripts":{"test":"node --test test/*.test.mjs","generate":"node generate.mjs","verify":"node verify.mjs"}
+}
