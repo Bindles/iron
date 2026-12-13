@@ -165,6 +165,7 @@
               <li><a href="#optional-google-one-click">Optional Google one-click</a></li>
               <li><a href="#auth-under-hot-reload">Auth under hot reload</a></li>
               <li><a href="#security-model">Security model</a></li>
+              <li><a href="#audit-events">Audit events</a></li>
               <li><a href="#devise-mapping">Devise mapping</a></li>
               <li><a href="#laravel-rust-auth-compared">Laravel Rust auth, compared</a></li>
               <li><a href="#what-is-not-included">What is not included</a></li>
@@ -187,16 +188,26 @@ digests, and every mutation is CSRF-protected. The Rust and Go ports share one
 core contract; this manual is the Rust side, and the
 <a href="https://github.com/Bindles/ironauth" target="_blank" rel="noreferrer">canonical Go README</a> is the Go side.</p>
 <blockquote>
-<p><strong>Build status, December 10, 2026.</strong> Phase 1 is complete. <code>iron-auth-core</code>
+<p><strong>Build status, December 13, 2026.</strong> Phase 1 is complete. <code>iron-auth-core</code>
 owns the full auth service, <code>iron-auth-axum</code> mounts it on Tower sessions, and
 <code>iron::auth</code> is now a thin wrapper over the same core with the 45 old tests
-unchanged. The external API fixture is in the tree. <code>iron-auth-sqlx</code> is not
+unchanged. The external API fixture is in the tree. The four auth migrations
+create five tables: <code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code> and
+<code>audit_events</code>. <code>iron-auth-sqlx</code> is not
 released yet; SQLx is Phase 2. The iron adapter uses iron&#39;s own database
 adapters. This manual describes the current iron and Axum product. Read
 <a href="/docs/auth-multi-framework">the product map</a>,
 <a href="/docs/auth-multi-framework-blog">the kickoff story</a> and
 <a href="/docs/auth-build-log">the build log</a>.</p>
 </blockquote>
+<p><strong>What ships today.</strong> Registration and password sign-in/out; server-side
+sessions with remember-me, an absolute timeout and sign-in tracking;
+confirmation, password reset, unlock and lockout; magic links; TOTP with
+one-use recovery codes; optional Google one-click; account email and password
+changes and Google linking; scoped API tokens with rotation; and durable auth
+audit events. Passkey ceremonies live in <code>iron-auth-passkey</code>, but no auth route
+mounts them. The layer has no multi-provider OAuth, session inventory, tenant
+isolation or role model, and its throttles are in memory.</p>
 <p>Start with the <a href="/docs/auth-demo">five-minute demo</a> if you want the running product
 first. The <a href="/docs/auth-ports">Rust vs Go comparison</a> explains the second
 implementation, and the <a href="/docs/auth-blog">auth blog</a> records why both exist.</p>
@@ -207,8 +218,8 @@ implementation, and the <a href="/docs/auth-blog">auth blog</a> records why both
 let mut app = Application::new(&quot;blog&quot;);
 app.install_auth(AuthConfig::default())?;
 </code></pre>
-<p><code>install_auth</code> adds the three auth migrations, <code>create_auth</code>,
-<code>create_auth_totp</code> and <code>create_auth_api_tokens</code>, and mounts the router under
+<p><code>install_auth</code> adds the four auth migrations, <code>create_auth</code>,
+<code>create_auth_totp</code>, <code>create_auth_api_tokens</code> and <code>create_auth_audit_events</code>, and mounts
 <code>/auth</code>. <code>app.migrate().await?</code>
 creates the tables. The plain method uses a discarding mailer, so recovery,
 confirmation and magic-link messages are not delivered; for a real deployment
@@ -253,7 +264,7 @@ let router = auth.router(); // already nested under /auth
 <p>This is router-only use, not a standalone auth crate. <code>Auth::new</code> takes an
 <code>iron::orm::Database</code> and an <code>Arc&lt;iron::session::SessionStore&gt;</code>. The handlers
 read and write iron&#39;s <code>Session</code>, use iron&#39;s <code>Request</code>, <code>Response</code> and <code>Status</code>
-types, and the three migrations are iron migrations. You skip the controller
+types, and the four migrations are iron migrations. You skip the controller
 pipeline and the <code>Application</code> container. You do not skip iron&#39;s storage or
 session layer.</p>
 <h4 id="what-true-standalone-support-would-require">What true standalone support would require</h4>
@@ -271,8 +282,8 @@ set headers and map errors. Today <code>http.rs</code> uses iron&#39;s request a
 types throughout.</li>
 <li><strong>Host-owned migrations.</strong> The schema must be a migration the host can run,
 as SQL files or through a migrator it calls. It must not be an
-<code>iron::orm::Migration</code>. The tables stay <code>users</code>, <code>auth_tokens</code> and
-<code>auth_totp</code>.</li>
+<code>iron::orm::Migration</code>. The tables stay <code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>,
+<code>auth_totp</code> and <code>audit_events</code>.</li>
 <li><strong>Tests without iron.</strong> The auth tests must run without iron. Test the
 service directly, and test the axum adapter separately. The iron adapter
 must keep the current tests.</li>
@@ -682,7 +693,7 @@ shown once in the response. <code>POST /auth/api-tokens/{id}/revoke</code> remov
 only when it belongs to the signed-in account. The JSON list uses <code>id</code>, <code>name</code>,
 <code>created_at</code>, <code>expires_at</code> and <code>last_used_at</code>; it never includes the digest or
 the raw value.</p>
-<p>The fourth auth table is <code>auth_api_tokens</code>; <code>install_auth</code> adds its migration.</p>
+<p>The <code>auth_api_tokens</code> table is one of the five auth tables; <code>install_auth</code> adds its migration.</p>
 <p>Recovery and confirmation:</p>
 <pre><code class="language-rust">auth.request_password_reset(&quot;ada@example.com&quot;).await?;
 let user = auth.reset_password(&amp;token, new_password, new_password, &amp;mut session).await?;
@@ -926,6 +937,87 @@ the browser presented, so a stale cookie cannot resume an earlier account.</li>
 <code>X-Content-Type-Options: nosniff</code>, <code>Referrer-Policy: same-origin</code> and
 <code>X-Frame-Options: DENY</code>. The host owns the Content-Security-Policy.</li>
 </ul>
+<h2 id="audit-events">Audit events</h2>
+<p><code>iron::auth</code> records each security event through an <code>AuditSink</code>. The iron
+adapter installs an <code>IronAuditSink</code> on <code>Auth::new</code>, <code>Auth::new_with_mailer</code> and
+<code>Auth::new_with_google</code>, so <code>install_auth</code> writes the <code>audit_events</code> table. A
+bare <code>iron-auth-core</code> service starts with <code>NoopAuditSink</code>; a host passes its own
+sink to the core&#39;s <code>new_with_audit</code>, or the iron adapter&#39;s
+<code>new_with_mailer_and_audit</code> (<code>new_with_google_and_audit</code> with <code>oauth</code>).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Result</th>
+<th>Metadata</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>auth.register</code></td>
+<td>success</td>
+<td><code>email</code></td>
+</tr>
+<tr>
+<td><code>auth.sign_in</code></td>
+<td>success</td>
+<td><code>method</code></td>
+</tr>
+<tr>
+<td><code>auth.sign_in</code></td>
+<td>failure</td>
+<td><code>reason</code></td>
+</tr>
+<tr>
+<td><code>auth.logout</code></td>
+<td>success</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>auth.lockout</code></td>
+<td>success</td>
+<td><code>reason</code>, <code>attempts</code></td>
+</tr>
+<tr>
+<td><code>auth.password_reset</code></td>
+<td>success</td>
+<td><code>method</code></td>
+</tr>
+<tr>
+<td><code>auth.confirm</code></td>
+<td>success</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>auth.unlock</code></td>
+<td>success</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>auth.totp_enable</code></td>
+<td>success</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>auth.totp_disable</code></td>
+<td>success</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>auth.session_revoke</code></td>
+<td>success</td>
+<td><code>reason</code></td>
+</tr>
+</tbody></table></div>
+<p>Each row stores the account id (nullable after an account is deleted), the
+action, <code>success</code> or <code>failure</code>, the client IP when known, a small JSON metadata
+map and the time. The optional <code>user_agent</code> column is left empty by the built-in
+flows; a custom sink may fill it. A sink never receives a password, a raw token,
+a digest or a full session id. Delivery is best effort: a sink failure does not
+change the auth answer.</p>
+<p>The table has indexes on <code>(user_id, created_at)</code>, <code>(action, created_at)</code> and
+<code>created_at</code>. The framework does not ship an admin page or a query API yet; a
+host reads the table through its database adapter. <code>MemoryAuditSink</code> collects
+events in tests, and <code>NoopAuditSink</code> discards them.</p>
 <h2 id="devise-mapping">Devise mapping</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -985,6 +1077,10 @@ the browser presented, so a stale cookie cannot resume an earlier account.</li>
 <tr>
 <td>account editing</td>
 <td><code>change_email</code>, <code>change_password</code>, <code>disconnect_google</code>, <code>/auth/account</code></td>
+</tr>
+<tr>
+<td>audit events</td>
+<td><code>AuthAuditEvent</code>, <code>AuditSink</code>, <code>IronAuditSink</code> (no Devise module)</td>
 </tr>
 </tbody></table></div>
 <h2 id="laravel-rust-auth-compared">Laravel Rust auth, compared</h2>
@@ -1048,7 +1144,8 @@ cargo run -p rust-anything -- prove crates/iron
 credential enumeration, CSRF rejection, lockout and unlock, reset replay and
 expiry, session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, account email and password editing, TOTP enrollment and challenge,
-recovery codes, concurrent recovery-code use, remember-cookie refusal when TOTP
+recovery codes, concurrent recovery-code use, audit rows and redaction,
+remember-cookie refusal when TOTP
 is on, the migrations, the router mounted directly in axum, and
 <code>Application::install_auth</code>. With <code>--features oauth</code> they also cover the Google
 start URL, PKCE/state replay rejection, verified-email account creation, the

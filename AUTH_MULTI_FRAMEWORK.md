@@ -329,13 +329,15 @@ docs check catch the rest.
 
 ### The schema
 
-Three tables, owned by the auth layer:
+Five tables, owned by the auth layer:
 
 | Table | Purpose |
 |---|---|
 | `users` | The auth user row; the application may add columns |
 | `auth_tokens` | Reset, confirmation, unlock, remember, magic and recovery tokens |
 | `auth_totp` | The authenticator secret and enrollment time |
+| `auth_api_tokens` | Scoped API tokens, their expiry and last use |
+| `audit_events` | Durable auth security events, with indexes for user, action and time |
 
 `SCHEMA` is data in `iron-auth-core`: tables, columns, types, nullability,
 primary keys and indexes. `iron-auth-migrations` ships one SQL file per backend.
@@ -373,7 +375,7 @@ Rules:
 4. An existing `users` table works if it has the auth columns and an `id` key.
    The app adds the columns with its own migration. A different table name or
    key needs a custom `AuthStore`.
-5. `auth_tokens`, `auth_api_tokens` and `auth_totp` are auth-owned. The app must not edit them.
+5. `auth_tokens`, `auth_api_tokens`, `auth_totp` and `audit_events` are auth-owned. The app must not edit them.
 6. Every new column is additive and versioned.
 
 ## The adapter contract

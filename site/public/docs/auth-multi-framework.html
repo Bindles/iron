@@ -757,7 +757,7 @@ disagree on a core signature, <code>AUTH_CRATES.md</code> wins; when they disagr
 scope, adapters or the schedule, this page wins. The schema parity test and the
 docs check catch the rest.</p>
 <h3 id="the-schema">The schema</h3>
-<p>Three tables, owned by the auth layer:</p>
+<p>Five tables, owned by the auth layer:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -776,6 +776,14 @@ docs check catch the rest.</p>
 <tr>
 <td><code>auth_totp</code></td>
 <td>The authenticator secret and enrollment time</td>
+</tr>
+<tr>
+<td><code>auth_api_tokens</code></td>
+<td>Scoped API tokens, their expiry and last use</td>
+</tr>
+<tr>
+<td><code>audit_events</code></td>
+<td>Durable auth security events, with indexes for user, action and time</td>
 </tr>
 </tbody></table></div>
 <p><code>SCHEMA</code> is data in <code>iron-auth-core</code>: tables, columns, types, nullability,
@@ -844,7 +852,7 @@ recording the SQL migration as already applied.</li>
 <li>An existing <code>users</code> table works if it has the auth columns and an <code>id</code> key.
 The app adds the columns with its own migration. A different table name or
 key needs a custom <code>AuthStore</code>.</li>
-<li><code>auth_tokens</code>, <code>auth_api_tokens</code> and <code>auth_totp</code> are auth-owned. The app must not edit them.</li>
+<li><code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code> and <code>audit_events</code> are auth-owned. The app must not edit them.</li>
 <li>Every new column is additive and versioned.</li>
 </ol>
 <h2 id="the-adapter-contract">The adapter contract</h2>
@@ -1301,7 +1309,7 @@ not. An external review is a later gate, not a marketing line.</p>
 </tr>
 <tr>
 <td><code>Auth::migration()</code> / <code>migrations()</code></td>
-<td>Same shape; three migrations</td>
+<td>Same shape; four migrations</td>
 </tr>
 <tr>
 <td><code>Application::install_auth</code></td>

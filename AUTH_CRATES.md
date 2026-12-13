@@ -8,7 +8,8 @@ The core `Auth` service, the typed `Principal`/`Decision` API, the neutral
 `auth-axum` demo and the core-backed
 `iron::auth` service are in the tree. The surface covers registration, password and Google
 sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
-unlock, magic links, TOTP, account editing and the JSON session endpoint. The
+unlock, magic links, TOTP, account editing, scoped API tokens, durable audit
+events and the JSON session endpoint. The
 Axum adapter and the iron adapter pass one HTTP parity suite, and
 `crates/iron-auth-api-fixture` type-checks the external service surface. SQLx
 stores are next. This page is the core/Axum/iron slice of
@@ -676,11 +677,13 @@ The module keeps these public exports:
 | `router`, `migration`, `migrations` | Router and migrations |
 | `totp_code` | Test and CLI helper |
 | `IronStore` | Store over iron's `Database`; an advanced host seam |
+| `AuditSink`, `AuthAuditEvent`, `AuditResult`, `AuditError` | Event contract |
+| `IronAuditSink`, `MemoryAuditSink`, `NoopAuditSink` | Durable, memory and discard sinks |
 | `GoogleApi`, `GoogleOAuth`, `GoogleProfile` | With `oauth` |
 
 | Group | Methods |
 |---|---|
-| Constructors | `new`, `new_with_mailer`, `new_with_google` |
+| Constructors | `new`, `new_with_mailer`, `new_with_google`, `new_with_mailer_and_audit`, `new_with_google_and_audit` (`oauth`) |
 | Reads | `config`, `database`, `sessions`, `remember_cookie_name` |
 | Registration | `register` |
 | Sign-in and out | `sign_in`, `current_user`, `resume`, `revoke_remember_token`, `sign_out` |
@@ -702,6 +705,22 @@ calls, including the `oauth` feature, from a crate outside `iron`:
 cargo test -p iron-auth-api-fixture
 cargo test -p iron-auth-api-fixture --features oauth
 ```
+
+### Audit events
+
+The core defines `AuditSink`, `AuthAuditEvent`, `AuditResult` and `AuditError`.
+`NoopAuditSink` is the core default; `MemoryAuditSink` records events for tests.
+The iron adapter's `Auth::new`, `new_with_mailer` and `new_with_google` install
+`IronAuditSink`, which writes the `audit_events` table. Pass a custom sink with
+`new_with_mailer_and_audit`, or `new_with_google_and_audit` with `oauth`.
+
+The built-in actions are `auth.register`, `auth.sign_in` (success or failure),
+`auth.logout`, `auth.lockout`, `auth.password_reset`, `auth.confirm`,
+`auth.unlock`, `auth.totp_enable`, `auth.totp_disable` and
+`auth.session_revoke`. The record carries the account, result, IP, optional
+metadata and time; it never carries a password, a raw token or a session id.
+Delivery is best effort. [The manual](AUTH.md#audit-events) has the metadata
+table and the storage shape.
 
 ### `Auth`
 

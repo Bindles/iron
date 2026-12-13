@@ -12,15 +12,26 @@ digests, and every mutation is CSRF-protected. The Rust and Go ports share one
 core contract; this manual is the Rust side, and the
 [canonical Go README](https://github.com/Bindles/ironauth) is the Go side.
 
-> **Build status, December 10, 2026.** Phase 1 is complete. `iron-auth-core`
+> **Build status, December 13, 2026.** Phase 1 is complete. `iron-auth-core`
 > owns the full auth service, `iron-auth-axum` mounts it on Tower sessions, and
 > `iron::auth` is now a thin wrapper over the same core with the 45 old tests
-> unchanged. The external API fixture is in the tree. `iron-auth-sqlx` is not
+> unchanged. The external API fixture is in the tree. The four auth migrations
+> create five tables: `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp` and
+> `audit_events`. `iron-auth-sqlx` is not
 > released yet; SQLx is Phase 2. The iron adapter uses iron's own database
 > adapters. This manual describes the current iron and Axum product. Read
 > [the product map](AUTH_MULTI_FRAMEWORK.md),
 > [the kickoff story](AUTH_MULTI_FRAMEWORK_BLOG.md) and
 > [the build log](AUTH_BUILD_LOG.md).
+
+**What ships today.** Registration and password sign-in/out; server-side
+sessions with remember-me, an absolute timeout and sign-in tracking;
+confirmation, password reset, unlock and lockout; magic links; TOTP with
+one-use recovery codes; optional Google one-click; account email and password
+changes and Google linking; scoped API tokens with rotation; and durable auth
+audit events. Passkey ceremonies live in `iron-auth-passkey`, but no auth route
+mounts them. The layer has no multi-provider OAuth, session inventory, tenant
+isolation or role model, and its throttles are in memory.
 
 Start with the [five-minute demo](AUTH_DEMO.md) if you want the running product
 first. The [Rust vs Go comparison](AUTH_PORTS.md) explains the second
@@ -574,6 +585,41 @@ That is the same host-owned-state rule as the rest of the reload seam.
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and
   `X-Frame-Options: DENY`. The host owns the Content-Security-Policy.
 
+## Audit events
+
+`iron::auth` records each security event through an `AuditSink`. The iron
+adapter installs an `IronAuditSink` on `Auth::new`, `Auth::new_with_mailer` and
+`Auth::new_with_google`, so `install_auth` writes the `audit_events` table. A
+bare `iron-auth-core` service starts with `NoopAuditSink`; a host passes its own
+sink to the core's `new_with_audit`, or the iron adapter's
+`new_with_mailer_and_audit` (`new_with_google_and_audit` with `oauth`).
+
+| Action | Result | Metadata |
+|---|---|---|
+| `auth.register` | success | `email` |
+| `auth.sign_in` | success | `method` |
+| `auth.sign_in` | failure | `reason` |
+| `auth.logout` | success | — |
+| `auth.lockout` | success | `reason`, `attempts` |
+| `auth.password_reset` | success | `method` |
+| `auth.confirm` | success | — |
+| `auth.unlock` | success | — |
+| `auth.totp_enable` | success | — |
+| `auth.totp_disable` | success | — |
+| `auth.session_revoke` | success | `reason` |
+
+Each row stores the account id (nullable after an account is deleted), the
+action, `success` or `failure`, the client IP when known, a small JSON metadata
+map and the time. The optional `user_agent` column is left empty by the built-in
+flows; a custom sink may fill it. A sink never receives a password, a raw token,
+a digest or a full session id. Delivery is best effort: a sink failure does not
+change the auth answer.
+
+The table has indexes on `(user_id, created_at)`, `(action, created_at)` and
+`created_at`. The framework does not ship an admin page or a query API yet; a
+host reads the table through its database adapter. `MemoryAuditSink` collects
+events in tests, and `NoopAuditSink` discards them.
+
 ## Devise mapping
 
 | Devise | iron |
@@ -591,6 +637,7 @@ That is the same host-owned-state rule as the rest of the reload seam.
 | magic links | `request_magic_link`, `magic_sign_in` (modern addition) |
 | `two_factor_authenticatable` | `begin_totp`, `confirm_totp`, `sign_in_totp`, `disable_totp`, recovery codes |
 | account editing | `change_email`, `change_password`, `disconnect_google`, `/auth/account` |
+| audit events | `AuthAuditEvent`, `AuditSink`, `IronAuditSink` (no Devise module) |
 
 ## Laravel Rust auth, compared
 
@@ -640,7 +687,8 @@ The auth tests cover registration, duplicate emails, sign-in tracking,
 credential enumeration, CSRF rejection, lockout and unlock, reset replay and
 expiry, session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, account email and password editing, TOTP enrollment and challenge,
-recovery codes, concurrent recovery-code use, remember-cookie refusal when TOTP
+recovery codes, concurrent recovery-code use, audit rows and redaction,
+remember-cookie refusal when TOTP
 is on, the migrations, the router mounted directly in axum, and
 `Application::install_auth`. With `--features oauth` they also cover the Google
 start URL, PKCE/state replay rejection, verified-email account creation, the

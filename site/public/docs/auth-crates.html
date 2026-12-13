@@ -185,7 +185,8 @@ The core <code>Auth</code> service, the typed <code>Principal</code>/<code>Decis
 <code>auth-axum</code> demo and the core-backed
 <code>iron::auth</code> service are in the tree. The surface covers registration, password and Google
 sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
-unlock, magic links, TOTP, account editing and the JSON session endpoint. The
+unlock, magic links, TOTP, account editing, scoped API tokens, durable audit
+events and the JSON session endpoint. The
 Axum adapter and the iron adapter pass one HTTP parity suite, and
 <code>crates/iron-auth-api-fixture</code> type-checks the external service surface. SQLx
 stores are next. This page is the core/Axum/iron slice of
@@ -872,6 +873,14 @@ optional.</p>
 <td>Store over iron&#39;s <code>Database</code>; an advanced host seam</td>
 </tr>
 <tr>
+<td><code>AuditSink</code>, <code>AuthAuditEvent</code>, <code>AuditResult</code>, <code>AuditError</code></td>
+<td>Event contract</td>
+</tr>
+<tr>
+<td><code>IronAuditSink</code>, <code>MemoryAuditSink</code>, <code>NoopAuditSink</code></td>
+<td>Durable, memory and discard sinks</td>
+</tr>
+<tr>
 <td><code>GoogleApi</code>, <code>GoogleOAuth</code>, <code>GoogleProfile</code></td>
 <td>With <code>oauth</code></td>
 </tr>
@@ -885,7 +894,7 @@ optional.</p>
 </thead>
 <tbody><tr>
 <td>Constructors</td>
-<td><code>new</code>, <code>new_with_mailer</code>, <code>new_with_google</code></td>
+<td><code>new</code>, <code>new_with_mailer</code>, <code>new_with_google</code>, <code>new_with_mailer_and_audit</code>, <code>new_with_google_and_audit</code> (<code>oauth</code>)</td>
 </tr>
 <tr>
 <td>Reads</td>
@@ -942,6 +951,19 @@ calls, including the <code>oauth</code> feature, from a crate outside <code>iron
 <pre><code class="language-bash">cargo test -p iron-auth-api-fixture
 cargo test -p iron-auth-api-fixture --features oauth
 </code></pre>
+<h3 id="audit-events">Audit events</h3>
+<p>The core defines <code>AuditSink</code>, <code>AuthAuditEvent</code>, <code>AuditResult</code> and <code>AuditError</code>.
+<code>NoopAuditSink</code> is the core default; <code>MemoryAuditSink</code> records events for tests.
+The iron adapter&#39;s <code>Auth::new</code>, <code>new_with_mailer</code> and <code>new_with_google</code> install
+<code>IronAuditSink</code>, which writes the <code>audit_events</code> table. Pass a custom sink with
+<code>new_with_mailer_and_audit</code>, or <code>new_with_google_and_audit</code> with <code>oauth</code>.</p>
+<p>The built-in actions are <code>auth.register</code>, <code>auth.sign_in</code> (success or failure),
+<code>auth.logout</code>, <code>auth.lockout</code>, <code>auth.password_reset</code>, <code>auth.confirm</code>,
+<code>auth.unlock</code>, <code>auth.totp_enable</code>, <code>auth.totp_disable</code> and
+<code>auth.session_revoke</code>. The record carries the account, result, IP, optional
+metadata and time; it never carries a password, a raw token or a session id.
+Delivery is best effort. <a href="/docs/auth#audit-events">The manual</a> has the metadata
+table and the storage shape.</p>
 <h3 id="auth-1"><code>Auth</code></h3>
 <p><code>Auth::new</code> keeps its signature:</p>
 <pre><code class="language-rust">let auth = Auth::new(db, sessions, config)?;
@@ -1001,7 +1023,7 @@ re-exported from the core and keeps its fields.</p>
 <code>Context::current_user()</code> keep their signatures. <code>install_auth</code> adds
 <code>auth.migrations()</code> and mounts <code>auth.router()</code>.</p>
 <p><code>Auth::migration()</code> and <code>Auth::migrations()</code> stay at their current shapes.
-<code>migration()</code> returns the first; <code>migrations()</code> returns all three below. The
+<code>migration()</code> returns the first; <code>migrations()</code> returns all four below. The
 free functions <code>iron::auth::migration()</code> and <code>iron::auth::migrations()</code> stay
 too.</p>
 <h3 id="iron-migrations">Iron migrations</h3>
@@ -1022,12 +1044,16 @@ too.</p>
 <td><code>auth_totp</code></td>
 </tr>
 <tr>
-<td><code>20261211000001 create_auth_api_tokens</code></td>
+<td><code>20261212000001 create_auth_api_tokens</code></td>
 <td><code>auth_api_tokens</code></td>
+</tr>
+<tr>
+<td><code>20261213000001 create_auth_audit_events</code></td>
+<td><code>audit_events</code></td>
 </tr>
 </tbody></table></div>
 <p><code>Application::migrate()</code> runs them. The app still runs the migrations; install
-does not. <code>install_auth</code> registers all three.</p>
+does not. <code>install_auth</code> registers all four.</p>
 <h2 id="migration-ownership">Migration ownership</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -1081,7 +1107,7 @@ pub struct Index {
     pub columns: &amp;&#39;static [&amp;&#39;static str],
     pub unique: bool,
 }
-pub const SCHEMA: &amp;[Table] = &amp;[ /* users, auth_tokens, auth_api_tokens, auth_totp */ ];
+pub const SCHEMA: &amp;[Table] = &amp;[ /* users, auth_tokens, auth_api_tokens, auth_totp, audit_events */ ];
 </code></pre>
 <p>The iron adapter turns <code>SCHEMA</code> into <code>Schema::create_table</code> calls. The SQLx
 crate either renders its SQL files from <code>SCHEMA</code> or keeps hand-written SQL and
@@ -1142,6 +1168,11 @@ configurable.</li>
 <td><code>id</code>, <code>user_id</code>, <code>secret</code>, <code>enabled_at</code>, <code>created_at</code>, <code>updated_at</code></td>
 <td>Unique <code>user_id</code></td>
 </tr>
+<tr>
+<td><code>audit_events</code></td>
+<td><code>id</code>, <code>user_id</code>, <code>action</code>, <code>result</code>, <code>ip</code>, <code>user_agent</code>, <code>metadata</code>, <code>created_at</code>, <code>updated_at</code></td>
+<td>Index <code>(user_id, created_at)</code>; index <code>(action, created_at)</code>; index <code>(created_at)</code></td>
+</tr>
 </tbody></table></div>
 <p>These are the current tables. The follow-up adds the nullable
 <code>auth_totp.last_used_step</code>; see below.</p>
@@ -1167,7 +1198,7 @@ invalid code, so the response does not reveal a replay.</p>
 factor and regenerating recovery codes. A code just used for enrollment cannot
 immediately sign in.</p>
 <p>The follow-up adds a later iron migration and <code>0002_totp_step.sql</code> for SQLx.
-<code>install_auth</code> would then register all four. The 45 tests run before and after.
+<code>install_auth</code> would then register all five. The 45 tests run before and after.
 This is a security fix, not a new feature, and it does not block the refactor.</p>
 <h2 id="test-matrix">Test matrix</h2>
 <p>The 45 current auth tests stay as the behaviour gate. Their cases and
