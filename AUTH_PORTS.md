@@ -82,8 +82,8 @@ the 17 routes both ports mount. A Rust test and a Go test read the same file and
 fail if a listed route stops answering. Routes outside the list are covered by
 each port's own tests. The
 request and response contract is [`conformance/vectors.json`](conformance/vectors.json):
-four cases, run by the canonical Rust and Go ports; the in-repo v0.1 Go copy
-skips the token case. The canonical Go README has the
+four cases, run by Rust and the `ironauth` main branch; the in-repo v0.1 Go
+copy skips the token case. The canonical Go README has the
 full Go route table. Measured numbers for this repository are in the
 performance and test sections below; the canonical Go v0.2.2 README publishes
 no benchmark table. The host manuals have the local setup: [Rust](AUTH.md) and the

@@ -1,8 +1,8 @@
 # Auth conformance vectors
 
-`vectors.json` is the HTTP contract suite the auth ports run. This repository
-holds the canonical copy; the Go repository keeps an identical copy for a
-standalone checkout. Its drift test fails when the two copies differ.
+`vectors.json` is the HTTP contract suite the auth ports run. The Go repository
+holds the canonical copy; this repository keeps an identical vendored copy so a
+standalone Rust checkout runs. The Go drift test fails when the copies differ.
 
 ## Cases
 
@@ -13,9 +13,9 @@ standalone checkout. Its drift test fails when the two copies differ.
 | `csrf-is-required-on-login` | A state-changing POST without a CSRF token is refused before the password is checked. |
 | `ip-spray-is-throttled` | Eight failed sign-ins from one address pass, the ninth is refused. |
 
-The canonical Rust core and the canonical Go module run all four cases. The
-in-repo `go/` v0.1 copy is kept as the porting record and predates API tokens,
-so it skips the token case and runs the other three. The in-repo Go throttle
+Rust and the `ironauth` main branch run all four cases. Published `ironauth`
+v0.2.2 and the in-repo `go/` v0.1 copy predate API tokens; v0.1 runs the other
+three. The in-repo Go throttle
 keys by account and client IP; published `ironauth` v0.2.2 still keys by
 account only. That remains a release gap.
 
