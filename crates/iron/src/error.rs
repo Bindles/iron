@@ -37,6 +37,8 @@ pub enum Error {
     PayloadTooLarge(String),
     /// 422 — validation failed.
     UnprocessableEntity(String),
+    /// 429 — the client sent too many requests in a window.
+    TooManyRequests(String),
     /// 500 — persistence failure.
     Database(String),
     /// 500 — template compilation or rendering failure.
@@ -137,6 +139,19 @@ impl Error {
     pub fn unprocessable(message: impl Into<String>) -> Self {
         Error::UnprocessableEntity(message.into())
     }
+    /// A 429 when the client sent too many requests in a window.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::error::Error;
+    /// let error = Error::too_many_requests("slow down");
+    /// assert_eq!(error.status().code(), 429);
+    /// assert_eq!(error.kind(), "too_many_requests");
+    /// ```
+    pub fn too_many_requests(message: impl Into<String>) -> Self {
+        Error::TooManyRequests(message.into())
+    }
     /// A 500 for a persistence failure.
     ///
     /// # Examples
@@ -209,6 +224,7 @@ impl Error {
             Error::RequestTimeout(_) => Status::REQUEST_TIMEOUT,
             Error::PayloadTooLarge(_) => Status::PAYLOAD_TOO_LARGE,
             Error::UnprocessableEntity(_) => Status::UNPROCESSABLE_ENTITY,
+            Error::TooManyRequests(_) => Status::TOO_MANY_REQUESTS,
             _ => Status::INTERNAL_SERVER_ERROR,
         }
     }
@@ -233,6 +249,7 @@ impl Error {
             | Error::RequestTimeout(m)
             | Error::PayloadTooLarge(m)
             | Error::UnprocessableEntity(m)
+            | Error::TooManyRequests(m)
             | Error::Database(m)
             | Error::Template(m)
             | Error::Config(m)
@@ -260,6 +277,7 @@ impl Error {
             Error::RequestTimeout(_) => "request_timeout",
             Error::PayloadTooLarge(_) => "payload_too_large",
             Error::UnprocessableEntity(_) => "unprocessable_entity",
+            Error::TooManyRequests(_) => "too_many_requests",
             Error::Database(_) => "database",
             Error::Template(_) => "template",
             Error::Config(_) => "config",
@@ -372,5 +390,10 @@ mod tests {
         // them behind the generic 500 page.
         assert!(!timeout.is_server_error());
         assert!(!large.is_server_error());
+
+        let throttled = Error::too_many_requests("slow down");
+        assert_eq!(throttled.status(), Status::TOO_MANY_REQUESTS);
+        assert_eq!(throttled.kind(), "too_many_requests");
+        assert!(!throttled.is_server_error());
     }
 }

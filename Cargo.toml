@@ -13,6 +13,8 @@ members = [
     "crates/iron-jobs",
     "crates/iron-pagination",
     "crates/iron-policy",
+    "crates/iron-cache",
+    "crates/iron-throttle",
     "crates/iron-auth-core",
     "crates/iron-auth-http",
     "crates/iron-auth-passkey",

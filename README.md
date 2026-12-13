@@ -630,6 +630,8 @@ crates/
   iron-storage/    uploads, disk/memory services and variants
   iron-pagination/ Kaminari-shaped pages, metadata and accessible navigation
   iron-policy/     Pundit-shaped policies, scopes and 403 denials
+  iron-cache/      Rails.cache-style caching: memory and file stores, TTLs
+  iron-throttle/   Rate limits over a cache: fixed windows, 429, Retry-After
   iron-admin/      ActiveAdmin-shaped CRUD screens, with no auth in the crate
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
   abi-fingerprint/      compiler/feature ABI identity for iron's dynamic adapter

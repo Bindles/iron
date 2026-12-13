@@ -597,6 +597,31 @@ Exit tests: the module tests for formatting, policy validation, preflight,
 allowed and refused origins; the application tests for an SSE action and for
 CORS on a framework route; the new doc examples; the workspace gate.
 
+### Card — the next batteries: caching and throttling (done, 70 tests green)
+
+The ranking table above put caching at "later: a store seam, serialization and
+an invalidation policy". This card takes that step, and the follow-on every
+application writes by hand: a request limit over the same counter.
+
+**C1 · Caching** (new crate `iron-cache`) — `Store` with read, write, delete,
+clear and an atomic increment; `MemoryStore` for one process and `FileStore`
+for a host that restarts; `Cache` with a prefix, a default TTL, `fetch`, typed
+`get`/`put` over JSON and explicit-TTL variants. 13 unit tests and 28 doc
+tests. A key is hex-encoded before it becomes a file name, a write renames into
+place, and a counter that holds a non-integer is an error, not zero.
+
+**R1 · Rate limiting** (new crate `iron-throttle`) — `Limit`, `Throttle` and
+`Verdict` over any `Store`: a fixed window per key, `attempt` and `peek`,
+`Retry-After` and `X-RateLimit-Remaining` headers, and a `429` through the new
+`Error::too_many_requests`. 6 unit tests and 23 doc tests. The fixed window's
+boundary burst is documented rather than hidden.
+
+Files: `crates/iron-cache/`, `crates/iron-throttle/`, the workspace manifest,
+`crates/iron/src/error.rs`, and the README's crate list.
+
+Exit test: both crates' unit and doc tests pass, and the iron test suite still
+passes with the new error variant.
+
 ### Still open
 
 - **D1 · Database-level constraints and MVCC** — documented as a limit of the

@@ -789,6 +789,25 @@ covered.</li>
 <p>Exit tests: the module tests for formatting, policy validation, preflight,
 allowed and refused origins; the application tests for an SSE action and for
 CORS on a framework route; the new doc examples; the workspace gate.</p>
+<h3 id="card--the-next-batteries-caching-and-throttling-done-70-tests-green">Card — the next batteries: caching and throttling (done, 70 tests green)</h3>
+<p>The ranking table above put caching at &quot;later: a store seam, serialization and
+an invalidation policy&quot;. This card takes that step, and the follow-on every
+application writes by hand: a request limit over the same counter.</p>
+<p><strong>C1 · Caching</strong> (new crate <code>iron-cache</code>) — <code>Store</code> with read, write, delete,
+clear and an atomic increment; <code>MemoryStore</code> for one process and <code>FileStore</code>
+for a host that restarts; <code>Cache</code> with a prefix, a default TTL, <code>fetch</code>, typed
+<code>get</code>/<code>put</code> over JSON and explicit-TTL variants. 13 unit tests and 28 doc
+tests. A key is hex-encoded before it becomes a file name, a write renames into
+place, and a counter that holds a non-integer is an error, not zero.</p>
+<p><strong>R1 · Rate limiting</strong> (new crate <code>iron-throttle</code>) — <code>Limit</code>, <code>Throttle</code> and
+<code>Verdict</code> over any <code>Store</code>: a fixed window per key, <code>attempt</code> and <code>peek</code>,
+<code>Retry-After</code> and <code>X-RateLimit-Remaining</code> headers, and a <code>429</code> through the new
+<code>Error::too_many_requests</code>. 6 unit tests and 23 doc tests. The fixed window&#39;s
+boundary burst is documented rather than hidden.</p>
+<p>Files: <code>crates/iron-cache/</code>, <code>crates/iron-throttle/</code>, the workspace manifest,
+<code>crates/iron/src/error.rs</code>, and the README&#39;s crate list.</p>
+<p>Exit test: both crates&#39; unit and doc tests pass, and the iron test suite still
+passes with the new error variant.</p>
 <h3 id="still-open">Still open</h3>
 <ul>
 <li><strong>D1 · Database-level constraints and MVCC</strong> — documented as a limit of the
