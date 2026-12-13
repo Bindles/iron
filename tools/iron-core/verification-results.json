@@ -8,26 +8,26 @@
     {
       "method": "positive_total",
       "inputs": 36,
-      "p50Ms": 0.286,
-      "p95Ms": 1.576
+      "p50Ms": 0.188,
+      "p95Ms": 0.409
     },
     {
       "method": "net",
       "inputs": 36,
-      "p50Ms": 0.069,
-      "p95Ms": 0.126
+      "p50Ms": 0.03,
+      "p95Ms": 0.111
     },
     {
       "method": "energy",
       "inputs": 36,
-      "p50Ms": 0.215,
-      "p95Ms": 0.404
+      "p50Ms": 0.117,
+      "p95Ms": 0.236
     },
     {
       "method": "short_sum",
       "inputs": 36,
-      "p50Ms": 0.038,
-      "p95Ms": 0.067
+      "p50Ms": 0.044,
+      "p95Ms": 0.128
     }
   ],
   "reduction": {

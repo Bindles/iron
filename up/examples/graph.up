@@ -1,0 +1,25 @@
+fn count(xs: [i32], n: i32) -> i32
+  if n == 0
+    return 0
+  end
+  return at(xs, n - 1) + count(xs, n - 1)
+end
+
+fn main(xs: [i32], key: str) -> i32
+  let shared = xs
+  let changed = push(shared, chars(key))
+  let bag = map()
+  let fields = record()
+  let cycle = put(fields, key, fields)
+  let entries = put(bag, key, shared)
+  let distinct = add(add(set(), key), key)
+  let absent = get(bag, "missing")
+  if same(get(bag, key), xs)
+    if same(get(fields, key), fields)
+      if absent == nil
+        return count(xs, length(xs)) + length(distinct)
+      end
+    end
+  end
+  return 0
+end

@@ -1,0 +1,5 @@
+# The input vector is owned by this function.
+fn main(xs: [i32]) -> [i32]
+  let view = borrow(xs)
+  return view
+end

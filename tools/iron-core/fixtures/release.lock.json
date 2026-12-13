@@ -1,0 +1,64 @@
+{
+  "pins": {
+    "name": "iron_total",
+    "version": "0.1.0",
+    "abi": 1,
+    "contract": "i32[0..1024] -> checked i32",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-pc-windows-msvc\nrelease: 1.97.1\nLLVM version: 22.1.6",
+    "commands": [
+      [
+        "iron_total.rs",
+        "--edition=2021",
+        "-O",
+        "-Cpanic=abort",
+        "-Ccodegen-units=1",
+        "--crate-type=cdylib",
+        "--target=wasm32-unknown-unknown",
+        "-o",
+        "iron_total.wasm"
+      ],
+      [
+        "iron_total.rs",
+        "--edition=2021",
+        "-O",
+        "-Cpanic=abort",
+        "-Ccodegen-units=1",
+        "-Cstrip=symbols",
+        "-Clink-arg=/Brepro",
+        "-Clink-arg=/DEBUG:NONE",
+        "--crate-type=cdylib",
+        "-o",
+        "iron_total.dll"
+      ],
+      [
+        "iron_total.rs",
+        "--edition=2021",
+        "-O",
+        "-Cpanic=abort",
+        "-Ccodegen-units=1",
+        "-Cstrip=symbols",
+        "-Clink-arg=/Brepro",
+        "-Clink-arg=/DEBUG:NONE",
+        "--cfg",
+        "iron_cli",
+        "-o",
+        "iron_total.exe"
+      ]
+    ],
+    "ruby": "205f246447d3361c408cb9050ed2a768e6ebfaf594e6167bb7a0d3b37640864a",
+    "inputs": {
+      "iron_total.mjs": "5ffad9cdfec4c20f9db976c58c55279289a0d6e38cb81d3f7c960193c34d2a9b",
+      "iron_total.py": "3531801ee9ed6e682bc11b2f14019aca3b40830bad81df70f48994359c024acd",
+      "iron_total.rb": "5657b1e0a8cafffb67300413be6c1b8786cc393aec60eb17eca52dd1c7e6fd9f",
+      "iron_total.gemspec": "8b8a400f6fff4c0f291e99f4997f21f6f2f48758ccd784d1c28b0256baba4929",
+      "http.mjs": "e50b59670415230601dbd2ec9a02d03644ff4d2ebf723faa58ceab6e97a61c3f",
+      "index.html": "4682a03f4c322e59b6634b0556db9cf9ee12441864ec2eb6738877ffcb3e46ef",
+      "iron_total.rs": "dd40bbad286977a9529fdb4e96ae4c4208fceba34d07a7f37213be75c7a2fdf1"
+    }
+  },
+  "artifacts": {
+    "iron_total.dll": "ef896edfa443be2b7df86c8a200564463e967cc590de11057f07e19176db9968",
+    "iron_total.exe": "533f6db30ee1eb44a6cbc80ade9fba09f62b2f87a5b353508585878694942a2e",
+    "iron_total.wasm": "1b7162f7cfeecb64933a3cbdc7f614cfc05b044ebf4258740fdf82e1c915444d"
+  }
+}

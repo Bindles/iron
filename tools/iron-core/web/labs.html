@@ -1,0 +1,39 @@
+<section id="labs" hidden>
+<div class="controls"><button id="save-local">Save for offline use</button><span role="status" id="offline"></span></div>
+<div class="split">
+<article><small>01 &nbsp; / &nbsp; BLOCK EDITOR</small><h2>Build a score</h2>
+<p>Start with [2, −3, 5]. Filter the values, square each match and add up the results. Try “filter, square and sum”.</p>
+<div class="controls" id="blocks"><button>Filter positive</button><button>Filter negative</button><button>Square</button><button>Sum</button><button>Undo</button></div>
+<div class="controls"><input id="words" aria-label="Local command" placeholder="Type a command"><button id="apply-words">Run</button><button id="listen">Speak locally</button></div>
+<p id="voice" role="status"></p><strong id="score"></strong><pre id="block-code"></pre>
+<details><summary>Review a peer edit or suggestion</summary>
+<p>Share this revision in Ruby or Python. The other editor can change the comparison or the square block. Keep the base line intact. Paste their revision here to review both edits.</p>
+<div class="controls"><select id="peer-lang" aria-label="Share language"><option value="python">Python</option><option value="ruby">Ruby</option></select><button id="share">Prepare revision</button></div>
+<textarea id="peer" aria-label="Peer revision" spellcheck="false"></textarea>
+<div class="controls"><button id="review">Review changes</button><button id="keep" hidden>Keep mine</button><button id="take" hidden>Use theirs</button><button id="accept" disabled>Confirm edit</button></div>
+<pre id="review-log" role="status"></pre></details>
+</article>
+<article><small>02 &nbsp; / &nbsp; TWO SUM</small><h2>Can an item pair with itself?</h2>
+<p id="challenge"></p><div class="controls"><button id="yes">Returns [0, 0]</button><button id="no">Returns no pair</button></div>
+<p id="why" role="status"></p>
+<div class="controls"><select id="approach" aria-label="Two Sum approach"><option value="pairs">Compare pairs</option><option value="index">Hash lookup</option></select>
+<select id="lesson-lang" aria-label="Lesson language"><option value="ruby">Ruby</option><option value="python">Python</option></select>
+<button id="grade">Test approach</button></div>
+<pre id="lesson-code"></pre><p id="hint"></p><strong id="mastery"></strong><pre id="grades" hidden></pre>
+</article>
+<article><small>03 &nbsp; / &nbsp; PERFORMANCE</small><h2>Where did the work change?</h2>
+<p>Pin a local run of each Two Sum method. The timing uses 640 unique numbers with no match. Four additional cases check the suggested change.</p>
+<div class="controls"><button id="pin-index">Pin lookup</button><button id="pin-pairs">Pin pairs</button></div>
+<div id="timing"></div><p id="advice"></p>
+<div class="controls"><button id="optimize" disabled>Apply recommendation</button><button id="revert" disabled>Revert</button></div>
+<hr><h3>Interleaved writes</h3><p>Each task reads the counter on line 1 and writes its increment on line 2. A cancellation stops a pending write.</p>
+<div class="controls"><button id="race">Interleave</button><button id="serial">Serialize</button><button id="cancel">Cancel B</button></div><pre id="schedule"></pre>
+</article>
+<article><small>04 &nbsp; / &nbsp; RAILS</small><h2>Follow a recorded request</h2>
+<p id="versions"></p><div class="controls" id="captures"></div>
+<div class="controls" id="spans"></div><pre id="span"></pre>
+<p id="replayed" role="status"></p>
+<div class="controls"><button id="attach">Attach failing test</button><button id="repair" disabled>Verify positive total</button></div><pre id="card" hidden></pre>
+<details><summary>Route migration audit</summary><pre id="ledger"></pre></details>
+</article></div>
+</section>
