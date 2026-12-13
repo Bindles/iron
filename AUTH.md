@@ -28,8 +28,9 @@ core contract; this manual is the Rust side, and the
 sessions with remember-me, an absolute timeout and sign-in tracking;
 confirmation, password reset, unlock and lockout; magic links; TOTP with
 one-use recovery codes; optional Google one-click; account email and password
-changes and Google linking; scoped API tokens with rotation; and durable auth
-audit events. Passkey ceremonies live in `iron-auth-passkey`, but no auth route
+changes, Google linking and the account page; CSRF-protected forms and a JSON
+session endpoint; scoped API tokens with rotation; and durable auth audit
+events. Passkey ceremonies live in `iron-auth-passkey`, but no auth route
 mounts them. The layer has no multi-provider OAuth, session inventory, tenant
 isolation or role model, and its throttles are in memory.
 
@@ -608,7 +609,7 @@ sink to the core's `new_with_audit`, or the iron adapter's
 | `auth.totp_disable` | success | — |
 | `auth.session_revoke` | success | `reason` |
 
-Each row stores the account id (nullable after an account is deleted), the
+Each row stores the account id (or `NULL` when the account is unknown), the
 action, `success` or `failure`, the client IP when known, a small JSON metadata
 map and the time. The optional `user_agent` column is left empty by the built-in
 flows; a custom sink may fill it. A sink never receives a password, a raw token,

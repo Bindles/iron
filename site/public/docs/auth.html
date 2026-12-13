@@ -204,8 +204,9 @@ adapters. This manual describes the current iron and Axum product. Read
 sessions with remember-me, an absolute timeout and sign-in tracking;
 confirmation, password reset, unlock and lockout; magic links; TOTP with
 one-use recovery codes; optional Google one-click; account email and password
-changes and Google linking; scoped API tokens with rotation; and durable auth
-audit events. Passkey ceremonies live in <code>iron-auth-passkey</code>, but no auth route
+changes, Google linking and the account page; CSRF-protected forms and a JSON
+session endpoint; scoped API tokens with rotation; and durable auth audit
+events. Passkey ceremonies live in <code>iron-auth-passkey</code>, but no auth route
 mounts them. The layer has no multi-provider OAuth, session inventory, tenant
 isolation or role model, and its throttles are in memory.</p>
 <p>Start with the <a href="/docs/auth-demo">five-minute demo</a> if you want the running product
@@ -1008,7 +1009,7 @@ sink to the core&#39;s <code>new_with_audit</code>, or the iron adapter&#39;s
 <td><code>reason</code></td>
 </tr>
 </tbody></table></div>
-<p>Each row stores the account id (nullable after an account is deleted), the
+<p>Each row stores the account id (or <code>NULL</code> when the account is unknown), the
 action, <code>success</code> or <code>failure</code>, the client IP when known, a small JSON metadata
 map and the time. The optional <code>user_agent</code> column is left empty by the built-in
 flows; a custom sink may fill it. A sink never receives a password, a raw token,

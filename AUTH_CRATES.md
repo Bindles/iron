@@ -714,13 +714,9 @@ The iron adapter's `Auth::new`, `new_with_mailer` and `new_with_google` install
 `IronAuditSink`, which writes the `audit_events` table. Pass a custom sink with
 `new_with_mailer_and_audit`, or `new_with_google_and_audit` with `oauth`.
 
-The built-in actions are `auth.register`, `auth.sign_in` (success or failure),
-`auth.logout`, `auth.lockout`, `auth.password_reset`, `auth.confirm`,
-`auth.unlock`, `auth.totp_enable`, `auth.totp_disable` and
-`auth.session_revoke`. The record carries the account, result, IP, optional
-metadata and time; it never carries a password, a raw token or a session id.
-Delivery is best effort. [The manual](AUTH.md#audit-events) has the metadata
-table and the storage shape.
+The event names and safe metadata keys are in [the manual](AUTH.md#audit-events).
+The record carries the account, result, IP, optional metadata and time; it
+never carries a password, a raw token or a session id. Delivery is best effort.
 
 ### `Auth`
 

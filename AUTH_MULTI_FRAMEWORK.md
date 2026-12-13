@@ -185,6 +185,11 @@ the all-host and all-store rows describe the release target.
 | `iron-auth-conformance` | Shared store, session and HTTP test harnesses; dev only | All | All |
 | `iron::auth` | Core-backed adapter module; current paths and 45 tests | iron | iron ORM |
 
+**Status.** `iron-auth-core`, `iron-auth-http`, `iron-auth-axum`,
+`iron-auth-actix`, `iron-auth-passkey` and `iron::auth` are in the tree. The
+migration, Poem, Rocket, SQLx, SeaORM, Diesel, session-store and conformance
+crates are planned.
+
 The first three columns are the dependency rule:
 
 - Core depends on no framework, no SQL driver and no iron type.
@@ -340,7 +345,8 @@ Five tables, owned by the auth layer:
 | `audit_events` | Durable auth security events, with indexes for user, action and time |
 
 `SCHEMA` is data in `iron-auth-core`: tables, columns, types, nullability,
-primary keys and indexes. `iron-auth-migrations` ships one SQL file per backend.
+primary keys and indexes. The planned `iron-auth-migrations` crate will ship
+one SQL file per backend.
 The iron module renders the same data into `orm::Migration` values.
 `crates/iron/tests/auth_schema_parity.rs` renders both and compares every table,
 column, type, nullability, key and index. The SQLx comparison lands with the

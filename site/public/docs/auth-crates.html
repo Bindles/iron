@@ -957,13 +957,9 @@ cargo test -p iron-auth-api-fixture --features oauth
 The iron adapter&#39;s <code>Auth::new</code>, <code>new_with_mailer</code> and <code>new_with_google</code> install
 <code>IronAuditSink</code>, which writes the <code>audit_events</code> table. Pass a custom sink with
 <code>new_with_mailer_and_audit</code>, or <code>new_with_google_and_audit</code> with <code>oauth</code>.</p>
-<p>The built-in actions are <code>auth.register</code>, <code>auth.sign_in</code> (success or failure),
-<code>auth.logout</code>, <code>auth.lockout</code>, <code>auth.password_reset</code>, <code>auth.confirm</code>,
-<code>auth.unlock</code>, <code>auth.totp_enable</code>, <code>auth.totp_disable</code> and
-<code>auth.session_revoke</code>. The record carries the account, result, IP, optional
-metadata and time; it never carries a password, a raw token or a session id.
-Delivery is best effort. <a href="/docs/auth#audit-events">The manual</a> has the metadata
-table and the storage shape.</p>
+<p>The event names and safe metadata keys are in <a href="/docs/auth#audit-events">the manual</a>.
+The record carries the account, result, IP, optional metadata and time; it
+never carries a password, a raw token or a session id. Delivery is best effort.</p>
 <h3 id="auth-1"><code>Auth</code></h3>
 <p><code>Auth::new</code> keeps its signature:</p>
 <pre><code class="language-rust">let auth = Auth::new(db, sessions, config)?;
