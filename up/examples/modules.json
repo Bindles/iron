@@ -1,0 +1,26 @@
+{
+  "entry": "app",
+  "modules": {
+    "math": "# Double the score\nfn twice(n: i32) -> i32\nreturn n * 2\nend",
+    "score": "use math\nfn score(xs: [i32]) -> i32\nreturn twice(sum(xs)) # include negatives\nend",
+    "app": "use score\nfn main(xs: [i32]) -> i32\nreturn score(xs)\nend"
+  },
+  "tests": [
+    {
+      "args": [
+        [
+          2,
+          -3,
+          5
+        ]
+      ],
+      "expected": 8
+    },
+    {
+      "args": [
+        []
+      ],
+      "expected": 0
+    }
+  ]
+}

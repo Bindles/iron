@@ -1,23 +1,34 @@
 <%- form_with_resource("posts", @post, "", "stack") do |form| %>
-  <% if @errors.base %><p class="field-error"><%= @errors.base.first %></p><% end %>
+  <%- error_summary(@errors, "post") %>
 
   <%- form.label("title", "Title") %>
-  <%- form.text_field("title", @post.title, "A clear headline") %>
-  <% if @errors.title %><p class="field-error"><%= @errors.title.first %></p><% end %>
+  <%- form.text_field("title", @post.title, "A clear headline", @form_attrs.title) %>
+  <%- field_error(@errors, "title", "post") %>
 
   <%- form.label("body", "Body") %>
-  <%- form.text_area("body", @post.body, "Write the post", 10) %>
-  <% if @errors.body %><p class="field-error"><%= @errors.body.first %></p><% end %>
+  <%- form.text_area("body", @post.body, "Write the post", 10, @form_attrs.body) %>
+  <%- field_error(@errors, "body", "post") %>
+
+  <%- form.label("status", "Status") %>
+  <%- form.select("status", @status_options, @post_status, @form_attrs.status) %>
+  <%- field_error(@errors, "status", "post") %>
+  <p class="hint">Drafts stay private. A scheduled post appears on its date.</p>
+
+  <%- form.label("published_on", "Publish date") %>
+  <%- form.date_field("published_on", @form_attrs.date) %>
+  <%- field_error(@errors, "published_on", "post") %>
+  <p class="hint">A published post needs a date. Leave it empty for a draft.</p>
+
+  <%- form.label("category", "Category") %>
+  <%- form.select("category", @category_options, @post_category, @form_attrs.category) %>
+  <p class="hint">The index filter uses this category.</p>
 
   <%- form.label("cover", "Cover image") %>
-  <%- form.file_field("cover", "image/png,image/jpeg,image/gif,image/webp") %>
-  <% if @errors.cover %><p class="field-error"><%= @errors.cover.first %></p><% end %>
+  <%- form.file_field("cover", "image/png,image/jpeg,image/gif,image/webp", @form_attrs.cover) %>
+  <%- field_error(@errors, "cover", "post") %>
   <p class="hint">Optional. Leaving this empty on an edit keeps the current cover.</p>
 
-  <label class="checkbox">
-    <%- form.check_box("published") %>
-    Publish immediately
-  </label>
+  <% if @preview_path %><p class="hint">Draft preview: <code><%= @preview_path %></code></p><% end %>
 
   <% unless @post.id %>
     <fieldset>

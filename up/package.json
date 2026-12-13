@@ -1,0 +1,26 @@
+{
+  "name": "@bindles/up",
+  "version": "0.2.0",
+  "description": "UP language parser, interpreter and portable compiler",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "up": "./cli.mjs"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./project": "./project.mjs"
+  },
+  "files": [
+    "*.mjs",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

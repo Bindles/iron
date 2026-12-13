@@ -230,6 +230,8 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         "content_tag" => content_tag(arguments)?,
         "image_tag" => image_tag(arguments)?,
         "simple_format" => Json::String(simple_format(&first.map(text).unwrap_or_default())),
+        "error_summary" => error_summary(arguments)?,
+        "field_error" => field_error(arguments)?,
         "dom_id" => dom_id(arguments)?,
         "number_to_percentage" => Json::String(number_to_percentage(arguments)),
         "number_with_precision" => Json::String(number_with_precision(arguments)),
@@ -969,14 +971,19 @@ pub fn content_tag(arguments: &[Json]) -> Option<Json> {
     )))
 }
 
-/// `<%- image_tag("/cover.png", "Cover", "cover") %>` — an image.
+/// `<%- image_tag("/cover.png", "Cover", "cover", 800, 450) %>` — an image.
 ///
-/// The source is required; the alt text and class are omitted when empty.
-/// Every attribute is escaped.
+/// The source is required; the alt text, class, width and height are omitted
+/// when empty. Every attribute is escaped.
 pub fn image_tag(arguments: &[Json]) -> Option<Json> {
     let src = arguments.first().map(display)?;
+    if src.trim().is_empty() {
+        return None;
+    }
     let alt = arguments.get(1).map(display).unwrap_or_default();
     let class = arguments.get(2).map(display).unwrap_or_default();
+    let width = arguments.get(3).map(display).unwrap_or_default();
+    let height = arguments.get(4).map(display).unwrap_or_default();
 
     let mut html = format!("<img src=\"{}\"", escaped(&src));
     if !alt.is_empty() {
@@ -985,8 +992,93 @@ pub fn image_tag(arguments: &[Json]) -> Option<Json> {
     if !class.is_empty() {
         html.push_str(&format!(" class=\"{}\"", escaped(&class)));
     }
+    if !width.is_empty() {
+        html.push_str(&format!(" width=\"{}\"", escaped(&width)));
+    }
+    if !height.is_empty() {
+        html.push_str(&format!(" height=\"{}\"", escaped(&height)));
+    }
     html.push('>');
     Some(Json::String(html))
+}
+
+/// `<%- error_summary(@errors, "post") %>` — the form's error summary.
+///
+/// `errors` is the object `Validation::to_json()` returns. Each field is a
+/// key whose value is a list of messages. The summary names every error, links
+/// each field to its input, and uses `role="alert"` so a screen reader
+/// announces it. `base` messages have no input, so they are plain text. An
+/// empty object renders nothing.
+pub fn error_summary(arguments: &[Json]) -> Option<Json> {
+    let Json::Object(errors) = arguments.first()? else {
+        return None;
+    };
+    let prefix = arguments.get(1).map(display).unwrap_or_default();
+    let mut items = Vec::new();
+    for (field, value) in errors {
+        for message in error_messages(value) {
+            if field == "base" {
+                items.push(format!("<li>{}</li>", escaped(&message)));
+            } else {
+                items.push(format!(
+                    "<li><a href=\"#{}_{}\">{}</a></li>",
+                    escaped(&prefix),
+                    escaped(field),
+                    escaped(&format!("{} {message}", inflect::humanize(field)))
+                ));
+            }
+        }
+    }
+    if items.is_empty() {
+        return Some(Json::String(String::new()));
+    }
+    let count = items.len();
+    let word = if count == 1 { "error" } else { "errors" };
+    Some(Json::String(format!(
+        "<div class=\"error-summary\" role=\"alert\" tabindex=\"-1\">\
+         <p><strong>{count} {word} stopped this form.</strong></p>\
+         <ul>{}</ul></div>",
+        items.join("")
+    )))
+}
+
+/// `<%- field_error(@errors, "title", "post") %>` — one field's first error.
+///
+/// The paragraph has the id the input's `aria-describedby` can name. An empty
+/// or absent field renders nothing.
+pub fn field_error(arguments: &[Json]) -> Option<Json> {
+    let Json::Object(errors) = arguments.first()? else {
+        return None;
+    };
+    let field = arguments.get(1).map(display).unwrap_or_default();
+    let prefix = arguments.get(2).map(display).unwrap_or_default();
+    let Some(message) = errors
+        .get(&field)
+        .and_then(|value| error_messages(value).into_iter().next())
+    else {
+        return Some(Json::String(String::new()));
+    };
+    Some(Json::String(format!(
+        "<p class=\"field-error\" id=\"{}_{}_error\">{}</p>",
+        escaped(&prefix),
+        escaped(&field),
+        escaped(&message)
+    )))
+}
+
+/// The messages of one error value, which is an array in `Validation`'s JSON.
+fn error_messages(value: &Json) -> Vec<String> {
+    let values: Vec<&Json> = match value {
+        Json::Array(values) => values.iter().collect(),
+        value => vec![value],
+    };
+    values
+        .into_iter()
+        .filter_map(|value| {
+            let message = display(value);
+            (!message.is_empty()).then_some(message)
+        })
+        .collect()
 }
 
 /// `<%- simple_format(@post.body) %>` — paragraphs from plain text.
@@ -1121,6 +1213,10 @@ mod tests {
         assert_eq!(
             call("date", &[json!("2026-03-07T05:04:03Z")]).unwrap(),
             json!("March  7, 2026")
+        );
+        assert_eq!(
+            call("date", &[json!("2026-12-12")]).unwrap(),
+            json!("December 12, 2026")
         );
         assert_eq!(
             call("year", &[json!("2026-03-07T05:04:03Z")]).unwrap(),
@@ -1624,6 +1720,67 @@ mod tests {
             call("image_tag", &[json!("/x.png")]).unwrap(),
             json!("<img src=\"/x.png\">")
         );
+        assert_eq!(
+            call(
+                "image_tag",
+                &[json!("/cover.png"), json!("Cover"), json!("cover"), json!(800), json!(450)]
+            )
+            .unwrap(),
+            json!("<img src=\"/cover.png\" alt=\"Cover\" class=\"cover\" width=\"800\" height=\"450\">")
+        );
+        assert!(call("image_tag", &[json!(" ")]).is_none());
+    }
+
+    #[test]
+    fn error_helpers_render_accessible_markup() {
+        let errors = json!({
+            "title": ["can't be blank"],
+            "published_on": ["is invalid", "is in the future"],
+            "base": ["the save failed"]
+        });
+        assert_eq!(
+            call(
+                "field_error",
+                &[errors.clone(), json!("title"), json!("post")]
+            )
+            .unwrap(),
+            json!("<p class=\"field-error\" id=\"post_title_error\">can&#39;t be blank</p>")
+        );
+        assert_eq!(
+            call(
+                "field_error",
+                &[errors.clone(), json!("body"), json!("post")]
+            )
+            .unwrap(),
+            json!("")
+        );
+        let summary = call("error_summary", &[errors, json!("post")])
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(summary.contains("<div class=\"error-summary\" role=\"alert\" tabindex=\"-1\">"));
+        assert!(summary.contains("4 errors stopped this form."));
+        assert!(summary.contains("<a href=\"#post_title\">Title can&#39;t be blank</a>"));
+        assert!(summary.contains("<a href=\"#post_published_on\">Published on is invalid</a>"));
+        assert!(summary.contains("<li>the save failed</li>"));
+        assert_eq!(
+            call("error_summary", &[json!({}), json!("post")]).unwrap(),
+            json!("")
+        );
+    }
+
+    #[test]
+    fn error_helpers_escape_their_inputs() {
+        let errors = json!({"title": ["<script>"]});
+        let summary = call("error_summary", &[errors, json!("p<&\"")])
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(!summary.contains("<script>"));
+        assert!(summary.contains("&lt;script&gt;"));
+        assert!(summary.contains("p&lt;&amp;&quot;_title"));
     }
 
     #[test]

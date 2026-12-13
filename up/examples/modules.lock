@@ -1,0 +1,18 @@
+{
+  "version": "up-0.2",
+  "entry": "app",
+  "modules": [
+    [
+      "app",
+      "e45a2009336f0fcd8e36d2751dbb4d8d5249f045664fbad1e0fd6d470ec92dcd"
+    ],
+    [
+      "math",
+      "9f59c1ba53f65ee7285f82a7b531f2ea86767f9662cdeeb3b67edc5ebdcaf0c2"
+    ],
+    [
+      "score",
+      "a8692a83a8e76c85c3036108cdca5e392175a8a7b5e47b41ae0e1182fc5ef1e5"
+    ]
+  ]
+}

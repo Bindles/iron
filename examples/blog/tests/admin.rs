@@ -227,7 +227,7 @@ async fn create_edit_and_destroy_change_the_database_and_redirect() {
         "/admin/posts",
         &cookie,
         format!(
-            "authenticity_token={token}&posts[title]=From%20the%20admin&posts[body]=An%20admin%20body&posts[published]=1"
+            "authenticity_token={token}&posts[title]=From%20the%20admin&posts[body]=An%20admin%20body&posts[published]=1&posts[published_on]=2026-12-01"
         ),
     )
     .await;
@@ -247,6 +247,14 @@ async fn create_edit_and_destroy_change_the_database_and_redirect() {
         "the create's flash survives the guard wrapper"
     );
     let id = id_by_title(&app, "From the admin").await;
+    // The model's before_save hook gives an admin-created post the same
+    // shareable preview token a blog-created post gets.
+    let created = posts(&app)
+        .await
+        .into_iter()
+        .find(|post| post.id == Some(id))
+        .expect("the admin-created post exists");
+    assert!(created.preview_token.is_some());
 
     let edit = visit_ok(&app, &format!("/admin/posts/{id}/edit"), &cookie).await;
     let token = csrf_token(&edit);
@@ -255,7 +263,7 @@ async fn create_edit_and_destroy_change_the_database_and_redirect() {
         &format!("/admin/posts/{id}"),
         &cookie,
         format!(
-            "_method=patch&authenticity_token={token}&posts[title]=Edited%20by%20the%20admin&posts[body]=An%20edited%20body&posts[published]=1"
+            "_method=patch&authenticity_token={token}&posts[title]=Edited%20by%20the%20admin&posts[body]=An%20edited%20body&posts[published]=1&posts[published_on]=2026-12-01"
         ),
     )
     .await;
@@ -359,7 +367,7 @@ async fn the_admin_works_on_memory_json_and_sqlite() {
             "/admin/posts",
             &cookie,
             format!(
-                "authenticity_token={token}&posts[title]=On%20{adapter}&posts[body]=A%20row&posts[published]=1"
+                "authenticity_token={token}&posts[title]=On%20{adapter}&posts[body]=A%20row&posts[published]=1&posts[published_on]=2026-12-01"
             ),
         )
         .await;

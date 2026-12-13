@@ -4,9 +4,9 @@
 **[Website](https://ironrails-vision-rhkd1q.freebuff.site)** · **[Manual](https://ironrails-vision-rhkd1q.freebuff.site/docs/readme)** · **[Auth](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth)** · **[Go port](https://ironauth-oa2pif.freebuff.site/)**
 <!-- /repo-only -->
 
-**Iron Core experiment** · [Try the live compiler and explore the roadmap](https://bindles.github.io/iron-core/#demo) · [Run the three demos](https://github.com/Bindles/iron/tree/main/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
+**Iron Core** · [Live Ruby → UP → Rust](https://bindles.github.io/iron-core/#showcase) · [Learn UP](https://bindles.github.io/iron-core/#up) · [Run locally](https://github.com/Bindles/iron/tree/main/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
 
-Iron Core translates a small Ruby subset into typed operations. Replay a branch, edit pseudocode, emit checked Rust and swap a development handler using Iron hot reload. The Rails inventory reports reconstruction and candidate coverage separately. This work is experimental and independent of the default framework runtime.
+Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run `node preview.mjs` from `tools/iron-core` for background native checks. The [audit](https://github.com/Bindles/iron/blob/main/tools/iron-core/AUDIT.md) describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.
 
 [![CI](https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg)](https://github.com/Bindles/iron/actions/workflows/ci.yml)
 
@@ -53,7 +53,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** at least 2,768 passing tests and doc examples (45 ignored), from the last full gate on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** at least 3,020 passing tests and doc examples (45 ignored), from the last full gate on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -239,7 +239,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # full gate; last run 2,768 tests, 45 ignored
+cargo test  --workspace                       # full gate; last run 3,020 tests, 45 ignored
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -2439,14 +2439,19 @@ equivalent.
 test:
 
 - `home#index` with counts and recent posts;
-- post CRUD with a `before_action`-style filter, strong parameters, validation
-  errors re-rendered with a 422, flash messages and redirects;
+- post CRUD behind sign-in with a `before_action`-style filter, strong
+  parameters, validation errors re-rendered with a 422, flash messages and
+  redirects; only the author or an administrator may edit or delete a post;
 - nested comments under posts, with a partial;
 - a paginated post index using `iron-pagination`, with a real `?page=&per=`
   integration test and the same escaped renderer an application would use;
 - CSRF-protected forms, including a raw `button_to` delete;
 - the post form is a `form_with ... do |form|` builder, so a block helper is
-  exercised by the end-to-end suite;
+  exercised by the end-to-end suite; a status `select` chooses draft,
+  scheduled or published, `date_field` writes the publish date, and the show
+  page formats the body with `simple_format`; the form marks invalid fields
+  through `error_summary`, `field_error`, `aria-invalid` and
+  `aria-describedby`;
 - a cover image uploaded as `multipart/form-data`, stored through
   `iron-storage`'s `DiskService` and served back by the `cover` member route.
   `form.file_field` makes the form multipart, `Params` reads the text parts,
@@ -2457,12 +2462,19 @@ test:
   client chose freely would let one upload be a document that scripts another.
   The file field offers exactly those four, and a refused upload re-renders the
   form with the message rather than losing the typed post:
-- a layout with `content_for`, flash and path helpers;
-- migrations for posts, comments and iron-storage's `attachments` table;
+- drafts and future-dated posts stay out of the index, home page, comments
+  and Atom feed; a per-post preview token opens one draft for sharing;
+- a category `select` and a `?category=` index filter whose pagination keeps
+  the filter;
+- a layout with `content_for`, flash, path, `stylesheet_link_tag` and
+  `image_tag` helpers; the cover carries alt text, width and height;
+- comments formatted with `simple_format` and anchored with `dom_id`;
+- migrations for posts, comments, the publish date, author, owner, category,
+  preview token and iron-storage's `attachments` table;
 - a JSON-file database by default, and one end-to-end test that runs the
   whole app on SQLite.
 
-Its 29 end-to-end tests drive `Application::call`: routing → params → CSRF →
+Its 38 end-to-end tests drive `Application::call`: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 `cargo run -p blog`, or its tests with `cargo test -p blog`. The demo has its
 own guide: [`examples/blog/README.md`](examples/blog/README.md).
@@ -2491,9 +2503,9 @@ cargo test -p iron-cache
 cargo test -p iron-policy
 ```
 
-The last full default gate passed 2,768 tests and doc examples on 2026-12-13, with 45 ignored; later host and auth tests are not in that number. The tests include, among others:
+The last full default gate passed 3,020 tests and doc examples on 2026-12-13, with 45 ignored; later host and auth tests are not in that number. The tests include, among others:
 
-- **647 unit tests** across params, routing (including shallow nesting,
+- **667 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
   formats and streaming), the ORM (associations and conditions, nested
   attributes, callbacks, dirty tracking), all five adapters, transactions,
@@ -2504,7 +2516,7 @@ The last full default gate passed 2,768 tests and doc examples on 2026-12-13, wi
   uses `find_by!` without passing a database (`crates/iron/tests/active_record.rs`);
 - **8 tests** for the code `#[derive(Model)]` generates
   (`crates/iron/tests/derive_model.rs`);
-- **8 unit tests** inside the demo app (models, routes, migrations), **30
+- **8 unit tests** inside the demo app (models, routes, migrations), **38
   blog end-to-end tests** through the real pipeline, one running the whole app
   on SQLite, and **8 admin end-to-end tests** on memory, JSON and SQLite;
 - **41 tests** for `iron-admin`: the index, search, sort and pagination; form

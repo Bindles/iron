@@ -19,6 +19,19 @@ async function main(args){
   if(!path)throw Error('Use scan <rails-root>, split <ruby>, rebuild <json>, emit <ruby|plan> <target>, run or verify <ruby|plan> <array>.');
   if(action==='scan')return inventory(path);
   const source=await readFile(path,'utf8');
+  if(action==='replay'){
+    const {lockProgram,replayTest}=await import('./portable.mjs');
+    const program=arg?lockProgram(await readFile(arg,'utf8'),languageOf(arg)):undefined;
+    const report=replayTest(JSON.parse(source),program);
+    if(!report.passed)process.exitCode=1;
+    return report;
+  }
+  if(action==='ownership')return (await import('./ownership.mjs')).explainOwnership(source);
+  if(action==='build-up'){
+    const {buildUp}=await import('./up-project.mjs');
+    const {lock,results}=buildUp(JSON.parse(source),arg?JSON.parse(await readFile(arg,'utf8')):undefined);
+    return {lock,results};
+  }
   if(action==='split')return deconstruct(source);
   if(action==='rebuild')return rebuild(JSON.parse(source.replace(/^\uFEFF/,'')));
   const language=languageOf(path);
@@ -28,6 +41,16 @@ async function main(args){
   }
   if(action==='fuzz')return differential({source,language},{source:await readFile(arg,'utf8'),language:languageOf(arg)},Number(seed??531));
   if(action==='compare')return compare({source,language},{source:await readFile(arg,'utf8'),language:languageOf(arg)});
+  if(action==='app'||action==='translate'){
+    const {lockProgram,rustApp}=await import('./portable.mjs');
+    const locked=lockProgram(source,language);
+    if(action==='translate')return locked.project(arg||'up').code;
+    const app=rustApp(locked.rust.code);
+    if(!arg)return app;
+    const {writeFile}=await import('node:fs/promises');
+    await writeFile(arg,app,{flag:'wx'});
+    return {rust:arg,compile:'rustc --edition=2021 -O '+JSON.stringify(arg)};
+  }
   const ir=compile(source,language);
   if(action==='emit')return emit(ir,arg||'rust').code;
   if(action==='ir')return ir;

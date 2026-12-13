@@ -7,7 +7,11 @@
     migrations and ERB templates — on tokio and axum.
   </p>
   <div class="hero-actions">
-    <a class="button" href="<%= urls.new_post %>">Write a post</a>
+    <% if signed_in %>
+      <a class="button" href="<%= urls.new_post %>">Write a post</a>
+    <% else %>
+      <a class="button" href="/auth/login">Sign in to write</a>
+    <% end %>
     <a class="button ghost" href="<%= urls.posts %>">Read the blog</a>
   </div>
 </section>
@@ -34,8 +38,9 @@
         <li>
           <a class="post-link" href="<%= join_path(urls.posts, post.id) %>"><h3><%= post.title %></h3></a>
           <p class="meta">
-            <% if post.published %><span class="badge">Published</span><% else %><span class="badge draft">Draft</span><% end %>
-            <%= time_ago(post.created_at) %>
+            <span class="badge">Published</span>
+            <% if post.category %><span class="badge draft"><%= post.category %></span><% end %>
+            <% if post.published_on %>· <%= date(post.published_on) %><% end %>
           </p>
           <p class="excerpt"><%= truncate(post.body, 160) %></p>
         </li>

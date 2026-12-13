@@ -1,24 +1,36 @@
 <section class="page-head">
   <div>
     <h1>Posts</h1>
-    <p class="lede"><%= pluralize(@post_count, "post") %> in the database.</p>
+    <p class="lede"><%= pluralize(@post_count, "post") %> published.</p>
   </div>
-  <a class="button" href="<%= urls.new_post %>">New post</a>
+  <% if signed_in %>
+    <a class="button" href="<%= urls.new_post %>">New post</a>
+  <% else %>
+    <a class="button" href="/auth/login">Sign in to write</a>
+  <% end %>
 </section>
 
+<nav class="filters" aria-label="Filter posts by category">
+  <a <% if @category == "" %>class="active"<% end %> href="/posts">All</a>
+  <% @category_options.each do |option| %>
+    <a <% if @category == option.value %>class="active"<% end %> href="/posts?category=<%= option.value %>"><%= option.label %></a>
+  <% end %>
+</nav>
+
 <% if @post_count == 0 %>
-  <p class="empty">No posts yet. <a href="<%= urls.new_post %>">Write the first one.</a></p>
+  <p class="empty">No posts in this category yet. <a href="/posts">Show every post.</a></p>
 <% else %>
   <% if @posts.empty? %>
-    <p class="empty">No posts on this page. <a href="<%= urls.posts %>">Back to the first page.</a></p>
+    <p class="empty">No posts on this page. <a href="/posts?category=<%= @category %>">Back to the first page.</a></p>
   <% else %>
   <ul class="post-list">
     <% @posts.each do |post| %>
       <li>
         <a class="post-link" href="<%= join_path(urls.posts, post.id) %>"><h2><%= post.title %></h2></a>
         <p class="meta">
-          <% if post.published %><span class="badge">Published</span><% else %><span class="badge draft">Draft</span><% end %>
-          <%= time_ago(post.created_at) %>
+          <span class="badge">Published</span>
+          <% if post.category %><span class="badge draft"><%= post.category %></span><% end %>
+          <% if post.published_on %>· <%= date(post.published_on) %><% end %>
         </p>
         <p class="excerpt"><%= truncate(post.body, 200) %></p>
       </li>
