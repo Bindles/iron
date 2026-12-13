@@ -1,0 +1,24 @@
+name: site links
+
+# One-shot: README.md is too large for the GitHub app's whole-file API, so this
+# workflow rewrites the two link blocks and commits the result. Removed next.
+on:
+  push:
+    paths:
+      - .github/workflows/site-links.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/site-links.py
+      - run: |
+          git config user.name bindles
+          git config user.email bindles@users.noreply.github.com
+          git add README.md
+          git commit -m "Put the site, manual, auth and Go port links under the README title"
+          git push origin HEAD:main
