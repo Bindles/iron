@@ -115,8 +115,8 @@ A framework-agnostic version needs five pieces:
    types throughout.
 4. **Host-owned migrations.** The schema must be a migration the host can run,
    as SQL files or through a migrator it calls. It must not be an
-   `iron::orm::Migration`. The tables stay `users`, `auth_tokens` and
-   `auth_totp`.
+   `iron::orm::Migration`. The tables stay `users`, `auth_tokens`, `auth_api_tokens`,
+   `auth_totp` and `audit_events`.
 5. **Tests without iron.** The auth tests must run without iron. Test the
    service directly, and test the axum adapter separately. The iron adapter
    must keep the current tests.

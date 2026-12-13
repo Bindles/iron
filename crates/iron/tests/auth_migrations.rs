@@ -66,6 +66,12 @@ async fn an_empty_database_gets_the_five_auth_tables() {
 
 #[tokio::test]
 async fn a_rollback_refuses_a_forward_only_auth_migration() {
+    assert!(
+        migrations()
+            .iter()
+            .all(|migration| migration.revert.is_none()),
+        "every auth migration must be forward-only"
+    );
     let db = Database::memory();
     let migrator = Migrator::new(migrations().to_vec());
     migrator.run(&db).await.unwrap();
