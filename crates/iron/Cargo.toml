@@ -37,6 +37,7 @@ bench-mimalloc = ["dep:mimalloc"]
 [dependencies]
 abi-fingerprint = { path = "../abi-fingerprint" }
 iron-derive = { path = "../iron-derive" }
+iron-health = { path = "../iron-health" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

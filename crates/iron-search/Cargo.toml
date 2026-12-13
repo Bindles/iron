@@ -1,0 +1,12 @@
+[package]
+name = "iron-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Framework-neutral search documents, queries and adapter contract"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

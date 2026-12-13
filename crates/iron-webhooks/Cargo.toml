@@ -1,0 +1,12 @@
+[package]
+name = "iron-webhooks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Framework-neutral webhook signing, delivery records and retry policy"
+
+[dependencies]
+hmac = "0.13"
+sha2 = "0.11"

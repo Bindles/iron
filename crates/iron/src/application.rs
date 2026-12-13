@@ -56,6 +56,8 @@ pub struct Application {
     mounted: Vec<axum::Router>,
     /// The opt-in cross-origin policy, applied at the router edge.
     cors: Option<Cors>,
+    /// Liveness and readiness checks exposed by [`Application::mount_health`].
+    health: iron_health::Health,
     /// The installed authentication service, when one is present.
     #[cfg(feature = "auth")]
     auth: Option<Arc<crate::auth::Auth>>,
@@ -143,6 +145,7 @@ impl Application {
             host_migrations,
             mounted: Vec::new(),
             cors: None,
+            health: iron_health::Health::new(),
             #[cfg(feature = "auth")]
             auth: None,
             test_router: Mutex::new(None),
@@ -200,6 +203,62 @@ impl Application {
         self.invalidate_call_router();
         self.mounted.push(router);
         self
+    }
+
+    /// The liveness and readiness registry that [`Application::mount_health`]
+    /// serves.
+    ///
+    /// Register a liveness check with
+    /// [`Health::register_live`](iron_health::Health::register_live), and a
+    /// dependency check with [`Health::register`](iron_health::Health::register).
+    /// An empty registry is healthy.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// app.health()
+    ///     .register("database", || iron::health::CheckResult::healthy())
+    ///     .unwrap();
+    /// ```
+    pub fn health(&self) -> &iron_health::Health {
+        &self.health
+    }
+
+    /// Mount `GET /health` for liveness and `GET /ready` for readiness.
+    ///
+    /// The responses are JSON and use `200` when every check is healthy and
+    /// `503` otherwise. This mounts an axum router through
+    /// [`Application::mount`], so the endpoints work through the in-process
+    /// client and the real server. Call it once.
+    ///
+    /// The checks run on the request task and this adapter adds no timeout: a
+    /// slow check blocks `/health` or `/ready`. Keep checks fast; give a slow
+    /// dependency its own short deadline and report the time it took.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let mut app = Application::new("blog");
+    /// app.mount_health();
+    /// ```
+    pub fn mount_health(&mut self) -> &mut Self {
+        let liveness = self.health.clone();
+        let readiness = self.health.clone();
+        let router = axum::Router::new()
+            .route(
+                "/health",
+                axum::routing::get(move || {
+                    let report = liveness.liveness();
+                    async move { health_response(report) }
+                }),
+            )
+            .route(
+                "/ready",
+                axum::routing::get(move || {
+                    let report = readiness.readiness();
+                    async move { health_response(report) }
+                }),
+            );
+        self.mount(router)
     }
 
     /// Install an opt-in CORS policy for browser APIs.
@@ -1321,6 +1380,20 @@ async fn into_iron_response(response: axum::response::Response) -> Response {
     iron
 }
 
+/// Render one health report as an axum JSON response.
+fn health_response(report: iron_health::Report) -> axum::response::Response {
+    use axum::response::IntoResponse;
+
+    let status = axum::http::StatusCode::from_u16(report.http_status())
+        .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+    (
+        status,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        report.to_json(),
+    )
+        .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1624,6 +1697,47 @@ mod tests {
         app.routes().get_named::<Home>("/pages/:id", "show", "page");
         app.routes().post::<Home>("/pages", "create");
         app
+    }
+
+    #[tokio::test]
+    async fn health_endpoints_report_liveness_and_readiness() {
+        let mut app = Application::new("health");
+        app.health()
+            .register_live("process", iron_health::CheckResult::healthy)
+            .unwrap();
+        app.health()
+            .register("database", iron_health::CheckResult::healthy)
+            .unwrap();
+        app.mount_health();
+
+        let live = app.call(Request::get("/health")).await;
+        assert_eq!(live.status, Status::OK);
+        assert_eq!(live.headers.get("content-type"), Some("application/json"));
+        assert!(live.body_string().contains("\"status\":\"healthy\""));
+
+        let ready = app.call(Request::get("/ready")).await;
+        assert_eq!(ready.status, Status::OK);
+        assert!(ready.body_string().contains("\"database\""));
+
+        app.health().remove("database");
+        app.health()
+            .register("database", || {
+                iron_health::CheckResult::degraded("replica lag")
+            })
+            .unwrap();
+        let degraded = app.call(Request::get("/ready")).await;
+        assert_eq!(degraded.status, Status::SERVICE_UNAVAILABLE);
+        assert!(degraded.body_string().contains("replica lag"));
+
+        app.health().remove("process");
+        app.health()
+            .register_live("process", || {
+                iron_health::CheckResult::degraded("event loop stalled")
+            })
+            .unwrap();
+        let degraded_live = app.call(Request::get("/health")).await;
+        assert_eq!(degraded_live.status, Status::SERVICE_UNAVAILABLE);
+        assert!(degraded_live.body_string().contains("event loop stalled"));
     }
 
     #[tokio::test]

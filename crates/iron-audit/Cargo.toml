@@ -1,0 +1,12 @@
+[package]
+name = "iron-audit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Framework-neutral audit events, actor context, diffs and history"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

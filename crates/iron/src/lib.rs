@@ -155,6 +155,8 @@ pub mod error;
 /// assert_eq!(flash.get("notice"), Some("Saved"));
 /// ```
 pub mod flash;
+/// Liveness and readiness checks, re-exported from `iron-health`.
+pub use iron_health as health;
 /// The HTTP vocabulary: methods, statuses, headers, requests and responses.
 ///
 /// ```
