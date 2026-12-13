@@ -1,0 +1,38 @@
+name: Astra
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: astra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  up-lang:
+    name: UP Lang tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/iron-core/package-lock.json
+      - name: Install the tool dependencies
+        working-directory: tools/iron-core
+        run: npm ci --omit=dev --no-audit --no-fund
+      - name: The Astra files must exist
+        run: |
+          test -f tools/iron-core/UP.md
+          test -f tools/iron-core/up.mjs
+          test -f tools/iron-core/fixtures/positive.up
+      - name: UP Lang tests
+        working-directory: tools/iron-core
+        run: node --test test/*.test.mjs
