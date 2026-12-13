@@ -153,6 +153,7 @@
               <li><a href="#day-6--december-10-2026">Day 6 — December 10, 2026</a></li>
               <li><a href="#day-7--december-10-2026">Day 7 — December 10, 2026</a></li>
               <li><a href="#day-8--december-11-2026">Day 8 — December 11, 2026</a></li>
+              <li><a href="#day-9--december-13-2026">Day 9 — December 13, 2026</a></li>
             </ol>
           </details>
       </aside>
@@ -699,6 +700,45 @@ was full, not because of the code. I removed Cargo&#39;s incremental cache, then
 <ul>
 <li>Add the SQLx store and the remaining framework adapters in Phase 2.</li>
 <li>Keep the auth bench in the release gate.</li>
+</ul>
+<h2 id="day-9--december-13-2026">Day 9 — December 13, 2026</h2>
+<p><strong>Status:</strong> Week 1. Auth request path and documentation.</p>
+<p><strong>Changed</strong></p>
+<ul>
+<li>Dispatcher: load the current user only when a remember cookie exists. A
+public request that never asks for the user does no auth read.</li>
+<li><code>Context::current_user</code>: cache the answer for one request. <code>session_mut()</code>
+clears the cache because the session may change.</li>
+<li><code>AuthStore::find_user_with_totp</code>: read the account and TOTP row together.
+<code>MemoryStore</code> takes one lock; a SQL store can use one join; the default
+keeps the old two calls for other stores.</li>
+<li><code>Auth::remember_cookie_name</code>: build the name once and return <code>&amp;str</code>. This is a
+breaking return-type change from <code>String</code>.</li>
+<li>Updated <code>README.md</code>, <code>AUTH.md</code>, <code>AUTH_BLOG.md</code>, <code>AUTH_CRATES.md</code>,
+<code>AUTH_PORTS.md</code>, the performance budget and the generated site pages.</li>
+</ul>
+<p><strong>Checks</strong></p>
+<ul>
+<li><code>cargo test -p iron-auth-core</code> — pass.</li>
+<li><code>cargo test -p iron --lib</code> — 650 pass after the new cache test.</li>
+<li><code>cargo test -p iron --test auth_http_parity --test auth_iron_store</code> — pass.</li>
+<li><code>cargo test -p iron-auth-axum -p iron-auth-actix</code> — pass.</li>
+<li><code>cargo clippy -p iron-auth-core -p iron --all-targets -- -D warnings</code> and the
+two adapter crates — clean.</li>
+<li>Seven interleaved benchmark rounds, 2,000 samples per path: median
+<code>current_user</code> 0.73 → 0.61 µs; API-token auth 1.53 → 1.35 µs; sign-in 16.9 →
+17.4 ms, which is noise.</li>
+<li><code>bun run docs</code> and <code>bun run check:docs</code> — pass. <code>bun run check:links</code> still
+reports three existing 404s for conformance JSON and <code>DOCTRINE_TASKS.md</code>.</li>
+</ul>
+<p><strong>Decisions</strong></p>
+<ul>
+<li>No order-of-magnitude claim. Sign-in is Argon2id-bound and stays there.</li>
+<li>Quote the seven-round medians, not the first single run.</li>
+</ul>
+<p><strong>Next</strong></p>
+<ul>
+<li>Add the SQLx store and the remaining framework adapters in Phase 2.</li>
 </ul>
 <hr>
 <!--

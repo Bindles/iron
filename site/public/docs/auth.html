@@ -696,42 +696,40 @@ cargo bench -p iron-auth-core --bench auth -- --smoke   # one pass
 </code></pre>
 <p>The harness creates real accounts and signs them in, then samples
 <code>current_user</code> and <code>authenticate_api_token</code> 2,000 times each. It prints p50,
-p95 and mean. Reference run on Windows x86_64, Intel i5-11400, release
-profile, three runs:</p>
+p95 and mean. The latest controlled A/B ran the parent and this change seven
+times each, interleaved. Median p50:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th>Path</th>
-<th align="right">Earlier evidence</th>
-<th align="right">Current p50</th>
+<th align="right">Before</th>
+<th align="right">After</th>
 <th>What dominates</th>
 </tr>
 </thead>
 <tbody><tr>
 <td>Password sign-in</td>
-<td align="right">42.1 ms</td>
-<td align="right">35–41 ms</td>
-<td>Argon2id; unchanged on purpose</td>
+<td align="right">16.9 ms</td>
+<td align="right">17.4 ms</td>
+<td>Argon2id; the difference is noise</td>
 </tr>
 <tr>
 <td><code>current_user</code></td>
-<td align="right">2.2 µs</td>
-<td align="right">1.7–2.3 µs</td>
-<td>one user read, TOTP state, session</td>
+<td align="right">0.73 µs</td>
+<td align="right">0.61 µs</td>
+<td>one user and TOTP read, session</td>
 </tr>
 <tr>
 <td>API-token auth</td>
-<td align="right">5.6 µs</td>
-<td align="right">2.1–3.4 µs</td>
+<td align="right">1.53 µs</td>
+<td align="right">1.35 µs</td>
 <td>SHA-256 digest and one user read</td>
 </tr>
 </tbody></table></div>
-<p>The earlier column came from a single ignored evidence test, not a controlled
-A/B, so read it as a direction. The API-token path fell by about 2.3x because a
-successful request no longer writes <code>last_used_at</code> every time. The session
-check reads the same keys as before. The sign-in range is the Argon2id cost
-plus normal
-machine noise; no Argon2 parameter was reduced.</p>
+<p>The sign-in difference is noise; no Argon2 parameter was reduced. Single-run
+records from earlier passes are kept in the dated sections below, but this table
+is the one to quote. The API-token path fell earlier because a successful
+request no longer writes <code>last_used_at</code> every time.</p>
 <h3 id="2026-12-13-two-allocations-off-the-hot-paths">2026-12-13: two allocations off the hot paths</h3>
 <p>Reference run on Linux x86_64 in this workspace, release profile, 2,000
 samples per path:</p>
@@ -787,11 +785,12 @@ The remember cookie name is built once when the service is created, not on each
 request.</p>
 <p>The one check that is still needed used to read the user and then the TOTP row
 in two separate store calls. <code>AuthStore::find_user_with_totp</code> now returns both,
-and <code>MemoryStore</code> does it under one lock. The iron SQL adapter runs the two
-reads together, and a store can override the default with one join; a store that
-does nothing keeps the old two calls and still compiles. In this workspace, with 2,000 samples per path, that moved
-<code>current_user</code> from 0.70 to 0.55 µs p50 and API-token auth from 1.57 to 1.28 µs
-p50. Sign-in measured 18.3 ms p50, which is Argon2id plus noise.</p>
+and <code>MemoryStore</code> does it under one lock. A SQL store can override the default
+with one join; a store that does nothing keeps the old two calls and still
+compiles. The iron adapter uses that default. Across seven
+interleaved rounds, median <code>current_user</code> p50 moved from 0.73 to 0.61 µs, and
+API-token auth from 1.53 to 1.35 µs. Sign-in was 16.9 ms before and 17.4 ms
+after; the difference is noise.</p>
 <p>The gain is therefore in three places: many requests no longer make the check,
 a request that asks twice makes it once, and a check that does run makes one
 store read instead of two. In a database-backed deployment that is up to two

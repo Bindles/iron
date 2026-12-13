@@ -2138,11 +2138,11 @@ manages the Google link, and turns on TOTP with recovery codes; the second
 factor gates password, magic-link and Google sign-in alike. A remember cookie
 never skips it: a remembered browser must sign in again and pass the challenge.</p>
 <p>The hot paths are measured, not guessed. <code>cargo bench -p iron-auth-core --bench auth</code> signs in real accounts, then samples <code>current_user</code> and API-token auth.
-On this Linux workspace, session checks are 0.55 µs p50, API-token auth is
-1.28 µs p50 and sign-in is 18.3 ms p50 because Argon2id is deliberate. A
-request with no remember cookie and no <code>current_user</code> call now performs no auth
-read at all, and repeated <code>current_user</code> calls in one request reuse the first
-result. A successful API request writes <code>last_used_at</code> at most once a minute,
+On this Linux workspace, seven interleaved rounds put the median session check
+at 0.61 µs p50 and API-token auth at 1.35 µs p50. Sign-in is about 17 ms because
+Argon2id is deliberate. A request with no remember cookie and no <code>current_user</code>
+call now performs no auth read at all, and repeated <code>current_user</code> calls in one
+request reuse the first result. A successful API request writes <code>last_used_at</code> at most once a minute,
 and does not count recovery codes when TOTP is off.</p>
 <h3 id="how-the-flow-works">How the flow works</h3>
 <ol>

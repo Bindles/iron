@@ -416,7 +416,9 @@ pub struct CookieConfig {
 ```
 
 `Auth::remember_cookie_name()` is `{cookies.session_name}_remember`, built once
-when the service is created. The iron adapter sets `session_name` from
+when the service is created, and returns `&str`. The return type changed from
+`String` on 13 December 2026; a caller that needs an owned value calls
+`.to_string()`. The iron adapter sets `session_name` from
 `SessionStore::cookie_name()`. An Axum app
 sets it to the same name it passes to `SessionManagerLayer`. If the two names
 differ, the remember cookie is written under the wrong name. This is one

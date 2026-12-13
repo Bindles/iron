@@ -376,21 +376,19 @@ cargo bench -p iron-auth-core --bench auth -- --smoke   # one pass
 
 The harness creates real accounts and signs them in, then samples
 `current_user` and `authenticate_api_token` 2,000 times each. It prints p50,
-p95 and mean. Reference run on Windows x86_64, Intel i5-11400, release
-profile, three runs:
+p95 and mean. The latest controlled A/B ran the parent and this change seven
+times each, interleaved. Median p50:
 
-| Path | Earlier evidence | Current p50 | What dominates |
+| Path | Before | After | What dominates |
 |---|---:|---:|---|
-| Password sign-in | 42.1 ms | 35–41 ms | Argon2id; unchanged on purpose |
-| `current_user` | 2.2 µs | 1.7–2.3 µs | one user read, TOTP state, session |
-| API-token auth | 5.6 µs | 2.1–3.4 µs | SHA-256 digest and one user read |
+| Password sign-in | 16.9 ms | 17.4 ms | Argon2id; the difference is noise |
+| `current_user` | 0.73 µs | 0.61 µs | one user and TOTP read, session |
+| API-token auth | 1.53 µs | 1.35 µs | SHA-256 digest and one user read |
 
-The earlier column came from a single ignored evidence test, not a controlled
-A/B, so read it as a direction. The API-token path fell by about 2.3x because a
-successful request no longer writes `last_used_at` every time. The session
-check reads the same keys as before. The sign-in range is the Argon2id cost
-plus normal
-machine noise; no Argon2 parameter was reduced.
+The sign-in difference is noise; no Argon2 parameter was reduced. Single-run
+records from earlier passes are kept in the dated sections below, but this table
+is the one to quote. The API-token path fell earlier because a successful
+request no longer writes `last_used_at` every time.
 
 ### 2026-12-13: two allocations off the hot paths
 
@@ -435,11 +433,12 @@ request.
 
 The one check that is still needed used to read the user and then the TOTP row
 in two separate store calls. `AuthStore::find_user_with_totp` now returns both,
-and `MemoryStore` does it under one lock. The iron SQL adapter runs the two
-reads together, and a store can override the default with one join; a store that
-does nothing keeps the old two calls and still compiles. In this workspace, with 2,000 samples per path, that moved
-`current_user` from 0.70 to 0.55 µs p50 and API-token auth from 1.57 to 1.28 µs
-p50. Sign-in measured 18.3 ms p50, which is Argon2id plus noise.
+and `MemoryStore` does it under one lock. A SQL store can override the default
+with one join; a store that does nothing keeps the old two calls and still
+compiles. The iron adapter uses that default. Across seven
+interleaved rounds, median `current_user` p50 moved from 0.73 to 0.61 µs, and
+API-token auth from 1.53 to 1.35 µs. Sign-in was 16.9 ms before and 17.4 ms
+after; the difference is noise.
 
 The gain is therefore in three places: many requests no longer make the check,
 a request that asks twice makes it once, and a check that does run makes one

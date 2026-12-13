@@ -6,9 +6,15 @@ use crate::auth::mailer::{Email, MemoryMailer};
 use crate::auth::service::Auth;
 use crate::auth::user::AuthUser;
 use crate::auth::{migration, migrations};
+use crate::config::{Config, Environment};
+use crate::controller::{Action, AppState, Context};
 use crate::http::{Request, Status};
+use crate::logging::Logger;
 use crate::orm::{Database, Model};
+use crate::params::Params;
+use crate::router::RouteTable;
 use crate::session::{Session, SessionStore};
+use crate::view::ViewEngine;
 use crate::Application;
 
 async fn setup() -> (Auth, MemoryMailer) {
@@ -81,6 +87,56 @@ async fn enable_totp(auth: &Auth) -> (String, Vec<String>) {
     let code = crate::auth::totp_code(&secret, crate::time::now_unix()).unwrap();
     let codes = auth.confirm_totp(user.id.unwrap(), &code).await.unwrap();
     (secret, codes)
+}
+
+#[tokio::test]
+async fn context_current_user_loads_once_per_request() {
+    let db = Database::memory();
+    db.migrate(&migrations()).await.unwrap();
+    let sessions = Arc::new(SessionStore::new("_test_session", 3600));
+    let auth = Auth::new(db.clone(), sessions.clone(), AuthConfig::default()).unwrap();
+    register(&auth).await;
+    let mut session = sessions.load(&Request::get("/"));
+    auth.sign_in("ada@example.com", PASSWORD, false, None, &mut session)
+        .await
+        .unwrap();
+
+    let state = Arc::new(AppState {
+        config: Config::new("test")
+            .with_environment(Environment::Test)
+            .without_csrf(),
+        db: db.clone(),
+        views: Arc::new(ViewEngine::new("does-not-exist", false)),
+        sessions,
+        logger: Logger::disabled(),
+        auth: Some(Arc::new(auth)),
+    });
+    let mut context = Context::new(
+        Request::get("/"),
+        Params::new(),
+        session,
+        state,
+        Arc::new(RouteTable::new()),
+        Action::new("home", "index"),
+    );
+
+    assert!(context.current_user().await.unwrap().is_some());
+
+    // Change the stored version behind the request. A second load would reject
+    // the session; the cached answer must still be returned.
+    let mut user = AuthUser::find_by(&db, "email", "ada@example.com".to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    user.session_version += 1;
+    user.update_columns(&db, &["session_version"])
+        .await
+        .unwrap();
+    assert!(context.current_user().await.unwrap().is_some());
+
+    // A controller that touches the session must see the fresh state.
+    context.session_mut();
+    assert!(context.current_user().await.unwrap().is_none());
 }
 
 #[tokio::test]

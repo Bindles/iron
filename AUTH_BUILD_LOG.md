@@ -564,6 +564,47 @@ hot-reload work.
 - Add the SQLx store and the remaining framework adapters in Phase 2.
 - Keep the auth bench in the release gate.
 
+## Day 9 — December 13, 2026
+
+**Status:** Week 1. Auth request path and documentation.
+
+**Changed**
+
+- Dispatcher: load the current user only when a remember cookie exists. A
+  public request that never asks for the user does no auth read.
+- `Context::current_user`: cache the answer for one request. `session_mut()`
+  clears the cache because the session may change.
+- `AuthStore::find_user_with_totp`: read the account and TOTP row together.
+  `MemoryStore` takes one lock; a SQL store can use one join; the default
+  keeps the old two calls for other stores.
+- `Auth::remember_cookie_name`: build the name once and return `&str`. This is a
+  breaking return-type change from `String`.
+- Updated `README.md`, `AUTH.md`, `AUTH_BLOG.md`, `AUTH_CRATES.md`,
+  `AUTH_PORTS.md`, the performance budget and the generated site pages.
+
+**Checks**
+
+- `cargo test -p iron-auth-core` — pass.
+- `cargo test -p iron --lib` — 650 pass after the new cache test.
+- `cargo test -p iron --test auth_http_parity --test auth_iron_store` — pass.
+- `cargo test -p iron-auth-axum -p iron-auth-actix` — pass.
+- `cargo clippy -p iron-auth-core -p iron --all-targets -- -D warnings` and the
+  two adapter crates — clean.
+- Seven interleaved benchmark rounds, 2,000 samples per path: median
+  `current_user` 0.73 → 0.61 µs; API-token auth 1.53 → 1.35 µs; sign-in 16.9 →
+  17.4 ms, which is noise.
+- `bun run docs` and `bun run check:docs` — pass. `bun run check:links` still
+  reports three existing 404s for conformance JSON and `DOCTRINE_TASKS.md`.
+
+**Decisions**
+
+- No order-of-magnitude claim. Sign-in is Argon2id-bound and stays there.
+- Quote the seven-round medians, not the first single run.
+
+**Next**
+
+- Add the SQLx store and the remaining framework adapters in Phase 2.
+
 ---
 
 <!--

@@ -12,8 +12,8 @@ host. The numbers are machine-dependent.
 | Iron overhead over bare axum | same bench | 3,500 ns/op | The final recorded run is 2.04 µs, down from 2.23 µs. The target is 1.5 µs. |
 | Routed allocations | `cargo bench -p iron --bench alloc` | 24 allocs/op | The final recorded run is 20.00, down from 26.02. The target is 20. |
 | Routed allocation bytes | same bench | 7,200 bytes/op | The final recorded run is 6,559, down from 6,890. The target is 5,500. |
-| `current_user` p50 | `cargo bench -p iron-auth-core --bench auth` | 10 µs | Published baseline is 1.7–2.3 µs. |
-| API-token auth p50 | same bench | 20 µs | Published baseline is 2.1–3.4 µs. |
+| `current_user` p50 | `cargo bench -p iron-auth-core --bench auth` | 10 µs | Seven-round median is 0.61 µs (0.73 before the request-path change). |
+| API-token auth p50 | same bench | 20 µs | Seven-round median is 1.35 µs (1.53 before). |
 | Load p50, logging off | `cargo bench -p iron --bench load` | 500 µs | The final fixed-rate run is 99.0 µs on the Windows reference host. The 2027 target is 80 µs. |
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |

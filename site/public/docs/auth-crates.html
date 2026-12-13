@@ -594,7 +594,9 @@ build <code>AuthConfig</code> with a literal do not break:</p>
 }
 </code></pre>
 <p><code>Auth::remember_cookie_name()</code> is <code>{cookies.session_name}_remember</code>, built once
-when the service is created. The iron adapter sets <code>session_name</code> from
+when the service is created, and returns <code>&amp;str</code>. The return type changed from
+<code>String</code> on 13 December 2026; a caller that needs an owned value calls
+<code>.to_string()</code>. The iron adapter sets <code>session_name</code> from
 <code>SessionStore::cookie_name()</code>. An Axum app
 sets it to the same name it passes to <code>SessionManagerLayer</code>. If the two names
 differ, the remember cookie is written under the wrong name. This is one

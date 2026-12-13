@@ -65,23 +65,6 @@ impl AuthStore for IronStore {
         Ok(user.map(core_user))
     }
 
-    async fn find_user_with_totp(
-        &self,
-        id: i64,
-    ) -> StoreResult<Option<(CoreUser, Option<CoreTotp>)>> {
-        // The two independent reads go out together, so a remote database pays
-        // the larger latency rather than the sum.
-        let (user, totp) = tokio::join!(
-            IronUser::find_optional(&self.db, id),
-            IronTotp::find_by(&self.db, "user_id", id),
-        );
-        let Some(user) = user.map_err(backend)? else {
-            return Ok(None);
-        };
-        let totp = totp.map_err(backend)?;
-        Ok(Some((core_user(user), totp.map(core_totp))))
-    }
-
     async fn find_user_by_email(&self, email: &str) -> StoreResult<Option<CoreUser>> {
         let user = IronUser::find_by(&self.db, "email", email.to_string())
             .await

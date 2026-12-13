@@ -108,9 +108,9 @@ a database-backed service.
 | Load phase, logging off | 99.0 µs p50, 194.9 µs p99 at 20k/s | 40,000 requests; client and server shared one host |
 | Working set after load | 7.9 MiB | Fixed-rate run; one run, not a capacity guarantee |
 | Routed request allocations | 20.00 allocations, 6,559 bytes | 26.02 and 6,890 before this pass; the published brief rounded that to 27 and 7,067 |
-| `current_user` | 1.7–2.3 µs p50 | One user read, TOTP state, session |
-| API-token auth | 2.1–3.4 µs p50 | 5.6 µs before last-used write sampling |
-| Password sign-in | 35–41 ms | Argon2id is deliberate; do not "optimise" this |
+| `current_user` | 0.61 µs p50 | Seven-round interleaved median; 0.73 before the 13 Dec request-path change |
+| API-token auth | 1.35 µs p50 | Seven-round interleaved median; 1.53 before |
+| Password sign-in | 17 ms | Argon2id is deliberate; do not "optimise" this |
 | Hot-reload watch scan | 7.7x small trees, 18.5x large trees (recent-window A/B) | Scan throughput, not patch latency |
 | Default gate | 2,557 tests and doc examples | 43 ignored; refreshed by the final workspace gate on 12 December 2026 |
 

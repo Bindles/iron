@@ -2004,11 +2004,11 @@ never skips it: a remembered browser must sign in again and pass the challenge.
 
 The hot paths are measured, not guessed. `cargo bench -p iron-auth-core --bench
 auth` signs in real accounts, then samples `current_user` and API-token auth.
-On this Linux workspace, session checks are 0.55 µs p50, API-token auth is
-1.28 µs p50 and sign-in is 18.3 ms p50 because Argon2id is deliberate. A
-request with no remember cookie and no `current_user` call now performs no auth
-read at all, and repeated `current_user` calls in one request reuse the first
-result. A successful API request writes `last_used_at` at most once a minute,
+On this Linux workspace, seven interleaved rounds put the median session check
+at 0.61 µs p50 and API-token auth at 1.35 µs p50. Sign-in is about 17 ms because
+Argon2id is deliberate. A request with no remember cookie and no `current_user`
+call now performs no auth read at all, and repeated `current_user` calls in one
+request reuse the first result. A successful API request writes `last_used_at` at most once a minute,
 and does not count recovery codes when TOTP is off.
 
 ### How the flow works

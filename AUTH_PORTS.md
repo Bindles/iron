@@ -300,10 +300,13 @@ is a reason to weaken the hash. The per-request difference is real but small in
 absolute terms: at 1 µs, a session check is not the bottleneck in an
 application that does database work.
 
-The table measures one core `current_user` call. The Rust host now skips that
-call when there is no remember cookie, and caches the answer for the rest of the
-request. A public request that never asks for the user therefore does no auth
-read. The Go host has no request dispatcher, so it has no equivalent saving.
+The Rust cells are an older Windows snapshot. The current Linux run is 0.61 µs
+for `current_user`, 1.35 µs for API-token auth and about 17 ms for sign-in
+(seven interleaved rounds, median). The table measures one core `current_user`
+call. The Rust host now skips that call when there is no remember cookie, and
+caches the answer for the rest of the request. A public request that never asks
+for the user therefore does no auth read. The Go host has no request dispatcher,
+so it has no equivalent saving.
 
 The canonical Go v0.2.2 README publishes no benchmark table, so the Go column
 above is the in-repo v0.1 harness. Do not treat it as a number for v0.2.2.

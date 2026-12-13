@@ -203,21 +203,23 @@ because the session may have changed.
 
 The check that does run also got smaller. The user and the TOTP row used to be
 two store calls. `AuthStore::find_user_with_totp` now returns both; the memory
-store takes one lock, and the iron SQL adapter issues the two reads together.
-A store that does not override the method keeps the old behavior.
+store takes one lock, and a SQL store can use one join. A store that does not
+override the method keeps the old behavior.
 
-Fresh run in this workspace, 2,000 samples per path:
+Seven interleaved rounds in this workspace, 2,000 samples per path, median p50:
 
 ```text
-session_current_user  p50 0.55 us  p95 0.69 us
-api_token_auth        p50 1.28 us  p95 1.29 us
-password_sign_in      p50 18.3 ms  p95 21.9 ms
+                 before   after
+current_user     0.73 us  0.61 us
+api_token_auth   1.53 us  1.35 us
+password_sign_in 16.9 ms  17.4 ms
 ```
 
-That is about 21% off `current_user` and 18% off API-token auth from the
-combined read alone. The rest of the gain is that many requests no longer make
-the load, and a request that asks twice makes it once. Against a database
-store, each skipped request saves up to two round trips.
+That is about 16% off `current_user` and 12% off API-token auth from the
+combined read alone. The sign-in difference is noise. The rest of the gain is
+that many requests no longer make the load, and a request that asks twice makes
+it once. Against a database store, each skipped request saves up to two round
+trips.
 
 There is no honest order-of-magnitude claim for sign-in. Argon2id is the floor,
 and lowering it would make the product worse, not faster. The speed that can be
