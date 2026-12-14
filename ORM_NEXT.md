@@ -3,9 +3,9 @@
 Research report and roadmap for the next iron ORM: faster, lighter and more
 stable on the wider Axum ecosystem.
 
-Date: 2026-12-12. Status: research, with one new diagnostic benchmark. This is
-not a claim that the work below is done. The current tree still has every tax
-named here.
+Date: 2026-12-12; baseline refreshed 2026-12-13. Status: research, with one new
+diagnostic benchmark. This is not a claim that the work below is done. The
+current tree still has every tax named here.
 
 The starting point is the completed parity pass: **81.5 capability**, **295.7
 performance**, **167.2 total** against ActiveRecord 8.1.4.1. That result is
@@ -160,9 +160,9 @@ Selected scenarios from `conformance/orm/iron.json`:
 
 The weak spots are not mysterious:
 
-- `update` is 0.80x. The scenario now uses `Tracked`, iron's dirty-aware
-  path, so it writes only changed columns, as Rails does; a plain `Model::save`
-  still serialises the whole model and sends every column.
+- `update` is 0.80x. The scenario uses `Tracked`, iron's dirty-aware path, so
+  it writes only changed columns, as Rails does; a plain `Model::save` still
+  serialises the whole model and sends every column.
   A December 12 pass cut the local full-row `update` median from 614 ms to
   528 ms for 1,000 saves (three release runs) by caching the `UPDATE` and
   dropping `RETURNING *`. The tracked path measured 485 ms in this run; the

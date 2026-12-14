@@ -57,8 +57,8 @@ performance score is the weighted geometric mean, not an average of the ratios.
 | `count` | 1.50x | 4,650 | 6,953 |
 | `find_by_id` | 2.20x | 16,499 | 36,776 |
 | `find_each` | 2.50x | 325,849 | 814,056 |
-| `update_all` | 3.10x | 7,461 | 23,497 |
 | `where_in` | 2.90x | 2,705 | 7,976 |
+| `update_all` | 3.10x | 7,461 | 23,497 |
 | `where_limit` | 3.10x | 5,182 | 16,037 |
 | `pluck` | 3.30x | 4,179 | 13,614 |
 | `exists` | 3.90x | 8,231 | 32,198 |

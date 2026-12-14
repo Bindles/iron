@@ -48,9 +48,10 @@ categories and 123 weighted points: CRUD and identity, query composition,
 projection and aggregates, batching and bulk writes, associations, callbacks,
 validations, dirty tracking, transactions and concurrency, migrations and
 schema, adapters, model mapping, query safety, and the Rails-shaped call
-surface. It includes four model-mapping features that are still missing
-(`normalizes`, custom serialization, composite primary keys and strict
-loading), so the 81.5 is not produced by leaving hard features out.
+surface. It includes the model-mapping features that are still missing
+(`normalizes`, custom serialization, composite primary keys, strict loading,
+enums and single-table inheritance), so the 81.5 is not produced by leaving
+hard features out.
 
 Each item has a weight. `rails` is 1 when Rails 8.1 has the feature (the
 baseline). `iron` is 1 for a full equivalent, 0.5 for a partial equivalent,
@@ -141,11 +142,11 @@ result is not a claim that iron implements every Rails feature: it does not. It
 is a claim that the combination of supported features and measured speed is
 ahead on this expanded core-ORM matrix.
 
-The two scenarios where iron is slower are named rather than hidden:
+The two slowest scenarios are named rather than hidden:
 
-- `update` 0.80x: the scenario uses `Tracked`, iron's dirty-aware path, because
-  Rails writes only changed attributes. A plain `Model::save` still writes the
-  whole row, and that path is not measured here.
+- `update` 0.80x: the scenario uses `Tracked`, iron's dirty-aware path, so both
+  sides write only changed columns. A plain `Model::save` still writes the whole
+  row, and that path is not measured here.
 - `delete_all` 0.80x: both run one `DELETE`; Rails' run was 13 ms against
   iron's 16 ms in this measurement.
 
