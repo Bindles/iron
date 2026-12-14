@@ -2396,7 +2396,11 @@ db:status                            show every migration as up or down
 ```
 
 Field types: `string`, `text`, `integer`, `bigint`, `boolean`, `float`,
-`timestamp`, `references` (`author:references` → `author_id`).
+`timestamp`, `references` (`author:references` → `author_id`). A reference also
+wires `#[model(belongs_to = ...)]`, an index on the foreign key and a form
+select. `author:references:User` names the target type, and a full path such as
+`author:references:crate::models::user::User` works when the model is not at
+`src/models/user.rs`.
 
 A scaffolded migration is registered with `Migration::reversible` and emits a
 `down`, so `db:rollback` works on a project the CLI just generated. Running

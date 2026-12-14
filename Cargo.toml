@@ -29,6 +29,7 @@ members = [
     "crates/iron-media",
     "crates/iron-money",
     "crates/iron-search",
+    "crates/iron-trace",
     "crates/iron-slug",
     "crates/iron-soft-delete",
     "crates/iron-state",
