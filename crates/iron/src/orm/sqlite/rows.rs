@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 use crate::orm::adapter::{enforce_limits, Aggregate, ColumnType, Query, TableSchema};
 use crate::orm::Model;
 
-use super::super::model::run_load_hooks;
+use crate::orm::model::run_load_hooks;
 
 use super::schema::{create_table_sync, infer_schema, table_exists, SchemaCache};
 use super::sql::{

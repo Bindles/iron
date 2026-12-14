@@ -50,6 +50,25 @@ impl InitializedPost {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, iron::Model)]
+#[model(after_initialize = "mark_initialized_only")]
+struct InitOnlyPost {
+    id: Option<i64>,
+    title: String,
+    initialized: bool,
+    reject: bool,
+}
+
+impl InitOnlyPost {
+    fn mark_initialized_only(&mut self) -> Result<()> {
+        if self.reject {
+            return Err(crate::error::Error::database("load rejected"));
+        }
+        self.initialized = true;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, iron::Model)]
 struct PlainPost {
     id: Option<i64>,
     title: String,
@@ -212,5 +231,47 @@ async fn load_hooks_run_after_find_then_after_initialize() {
             !initialized.found && !initialized.initialized,
             "{name}: a new record does not run the load hooks"
         );
+
+        let (existing, new) = InitializedPost::query(&db)
+            .find_or_initialize_by("title", "Hello", || InitializedPost {
+                id: None,
+                title: String::new(),
+                found: false,
+                initialized: false,
+                updated_at: String::new(),
+            })
+            .await
+            .unwrap();
+        assert!(!new, "{name}: find_or_initialize_by must find the saved row");
+        assert!(
+            existing.found && existing.initialized,
+            "{name}: a found record runs both load hooks"
+        );
     }
+}
+
+#[test]
+fn after_initialize_alone_runs_and_can_stop_a_load() {
+    let loaded = InitOnlyPost::from_row_loaded(json!({
+        "id": 1,
+        "title": "Hello",
+        "initialized": false,
+        "reject": false,
+    }))
+    .unwrap();
+    assert!(
+        loaded.initialized,
+        "after_initialize runs without after_find"
+    );
+
+    let rejected = InitOnlyPost::from_row_loaded(json!({
+        "id": 1,
+        "title": "Hello",
+        "initialized": false,
+        "reject": true,
+    }));
+    assert!(
+        rejected.is_err(),
+        "an error in after_initialize stops the load"
+    );
 }
