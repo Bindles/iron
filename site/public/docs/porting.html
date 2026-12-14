@@ -188,8 +188,8 @@ says otherwise.</li>
 adds, and how to tell it is done. If a card&#39;s work does not fit in one
 focused change, the card was cut wrong; cut it smaller.</li>
 <li><strong>The gate is the same for every card:</strong> <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code>,
-and <code>cargo run -p rust-anything -- prove .</code>. A card is done when the gate
-passes with its tests.</li>
+and <code>cargo run -p rust-anything -- prove . --timeout 2400</code>. A card is done
+when the gate passes with its tests.</li>
 <li><strong>No new dependency without a reason the card states.</strong> A network driver or
 an asset pipeline may justify one; a form helper may not.</li>
 <li><strong>Subagents do not spawn subagents here.</strong> The orchestrator fans tasks out

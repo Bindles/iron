@@ -21,8 +21,8 @@ cards are in [`SUPREMACY.md`](https://github.com/Bindles/iron/blob/main/SUPREMAC
    focused change, the card was cut wrong; cut it smaller.
 4. **The gate is the same for every card:** `cargo fmt --check`, `cargo
    clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
-   and `cargo run -p rust-anything -- prove .`. A card is done when the gate
-   passes with its tests.
+   and `cargo run -p rust-anything -- prove . --timeout 2400`. A card is done
+   when the gate passes with its tests.
 5. **No new dependency without a reason the card states.** A network driver or
    an asset pipeline may justify one; a form helper may not.
 6. **Subagents do not spawn subagents here.** The orchestrator fans tasks out

@@ -156,15 +156,7 @@ pub fn prove(options: &Options) -> Result<Proof, String> {
     prepare(&directory, &harness)?;
 
     let started = Instant::now();
-    let mut command = Command::new(cargo);
-    command
-        .current_dir(&directory)
-        // The harness owns its build. Inheriting the caller's target dir lets
-        // two concurrent proofs overwrite each other's binary.
-        .env("CARGO_TARGET_DIR", directory.join("target"))
-        .args(["run", "--quiet"])
-        .arg("--manifest-path")
-        .arg(directory.join("Cargo.toml"));
+    let mut command = harness_command(&cargo, &directory);
     let outcome = process::run(&mut command, options.timeout);
     let _ = started.elapsed();
 
@@ -278,6 +270,22 @@ fn temp_directory() -> PathBuf {
         "rust-anything-{}-{nanos}-{sequence}",
         std::process::id()
     ))
+}
+
+/// The `cargo run` that builds and runs one generated harness.
+///
+/// The harness builds in its own directory. Inheriting the caller's
+/// `CARGO_TARGET_DIR` lets two concurrent proofs overwrite each other's
+/// binary; `the_harness_builds_in_its_own_target_dir` pins this.
+fn harness_command(cargo: &str, directory: &Path) -> Command {
+    let mut command = Command::new(cargo);
+    command
+        .current_dir(directory)
+        .env("CARGO_TARGET_DIR", directory.join("target"))
+        .args(["run", "--quiet"])
+        .arg("--manifest-path")
+        .arg(directory.join("Cargo.toml"));
+    command
 }
 
 fn prepare(directory: &Path, harness: &str) -> Result<(), String> {
@@ -589,6 +597,18 @@ mod tests {
         assert!(abs.starts_with("/// The absolute value"));
         assert!(abs.ends_with("}"));
         assert_eq!(abs.matches("fn abs").count(), 1);
+    }
+
+    #[test]
+    fn the_harness_builds_in_its_own_target_dir() {
+        let directory = std::env::temp_dir().join("rust-anything-harness-target");
+        let command = harness_command("cargo", &directory);
+        let value = command
+            .get_envs()
+            .find(|(key, _)| key.to_string_lossy() == "CARGO_TARGET_DIR")
+            .and_then(|(_, value)| value);
+        let expected = directory.join("target");
+        assert_eq!(value, Some(expected.as_os_str()));
     }
 
     #[test]
