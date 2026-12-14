@@ -320,7 +320,7 @@ above is the in-repo v0.1 harness. Do not treat it as a number for v0.2.2.
 Rust:
 
 ```bash
-cargo test -p iron --features oauth auth::
+cargo test -p iron-framework --features oauth auth::
 cargo test --workspace
 ```
 

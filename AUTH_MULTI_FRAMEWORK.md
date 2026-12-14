@@ -880,9 +880,9 @@ Exit check:
 
 - `cargo test -p iron-auth-core` passes (42 unit, 17 Google, 25 password/session and 9 flow tests).
 - `cargo test -p iron-auth-axum` passes.
-- `cargo test -p iron --features auth,oauth` passes.
+- `cargo test -p iron-framework --features auth,oauth` passes.
 - `cargo test -p iron-auth-api-fixture --features oauth` passes.
-- `cargo test -p iron --features auth --test auth_schema_parity` passes.
+- `cargo test -p iron-framework --features auth --test auth_schema_parity` passes.
 - The 45 auth tests pass unchanged.
 - The Axum demo registers, signs in and signs out.
 - `AUTH.md`, `AUTH_CRATES.md`, `AUTH_DEMO.md` and the site match.
@@ -1015,8 +1015,8 @@ Commands:
 cargo fmt --all -- --check
 cargo clippy -p iron-auth-core --all-targets -- -D warnings
 cargo test -p iron-auth-core
-cargo test -p iron --features auth,oauth auth::
-cargo test -p iron --features auth --test auth_schema_parity
+cargo test -p iron-framework --features auth,oauth auth::
+cargo test -p iron-framework --features auth --test auth_schema_parity
 cargo test --workspace
 cd site && bun run check:docs
 git add <files>

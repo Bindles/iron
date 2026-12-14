@@ -337,9 +337,9 @@ worker and swapped it too. Both used the shipped `CargoBuilder` and `Watcher`,
 not a test-only shortcut.
 
 Gate at that round: 2,051 passing (881 tests and 1,170 doc examples), 41 ignored;
-`cargo test -p iron --no-default-features --lib` is 401. The Linux and
+`cargo test -p iron-framework --no-default-features --lib` is 401. The Linux and
 Current gate: 2,012 passing (912 tests and 1,100 doc examples), 36 ignored;
-`cargo test -p iron --no-default-features --lib` remains 377. The Linux and
+`cargo test -p iron-framework --no-default-features --lib` remains 377. The Linux and
 macOS dynamic loader paths are not executed by this gate, and arbitrary live
 state is still not transferred across a reload; both are stated in
 `HOT_RELOAD.md` rather than hidden.

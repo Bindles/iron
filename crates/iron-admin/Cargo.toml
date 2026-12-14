@@ -10,12 +10,12 @@ repository.workspace = true
 readme = "README.md"
 
 [dependencies]
-iron = { path = "../iron", default-features = false }
+iron = { package = "iron-framework", path = "../iron", default-features = false }
 iron-pagination = { path = "../iron-pagination" }
 serde_json = { workspace = true }
 percent-encoding = { workspace = true }
 
 [dev-dependencies]
-iron = { path = "../iron", default-features = false, features = ["sqlite"] }
+iron = { package = "iron-framework", path = "../iron", default-features = false, features = ["sqlite"] }
 serde = { workspace = true }
 tokio = { workspace = true }

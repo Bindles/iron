@@ -18,7 +18,7 @@ iron-foundation = { path = "../iron-foundation" }
 iron-orm = { path = "../iron-orm" }
 serde_json = { workspace = true }
 percent-encoding = { workspace = true }
-iron = { path = "../iron", optional = true }
+iron = { package = "iron-framework", path = "../iron", optional = true }
 
 [features]
 default = []

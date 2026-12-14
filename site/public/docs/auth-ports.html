@@ -589,7 +589,7 @@ so it has no equivalent saving.</p>
 above is the in-repo v0.1 harness. Do not treat it as a number for v0.2.2.</p>
 <h2 id="test-evidence">Test evidence</h2>
 <p>Rust:</p>
-<pre><code class="language-bash">cargo test -p iron --features oauth auth::
+<pre><code class="language-bash">cargo test -p iron-framework --features oauth auth::
 cargo test --workspace
 </code></pre>
 <p>The auth tests drive the real router with cookies, not mocks of the HTTP layer.

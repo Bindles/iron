@@ -107,7 +107,7 @@ The widgets:
 changes. New: `cargo test -p iron-view`, and `cargo tree -p iron-view` has no
 `tokio`, `axum` or `tower`.
 
-**Done:** `cargo test -p iron` passes with no assertion edits; `iron-view`
+**Done:** `cargo test -p iron-framework` passes with no assertion edits; `iron-view`
 builds alone.
 
 ### V2 — The embedded loader chain
@@ -192,7 +192,7 @@ and the embedded fallback. It links to the new example.
 
 ```bash
 cargo test -p iron-view
-cargo test -p iron
+cargo test -p iron-framework
 cargo test -p axum-view
 cargo run -p rust-anything -- prove .
 ```

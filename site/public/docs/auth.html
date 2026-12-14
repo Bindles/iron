@@ -1040,8 +1040,8 @@ columns (<code>reset_password_token</code>, <code>confirmation_token</code>, <co
 expiry, and deletes it on use. TOTP recovery codes use the same table with the
 <code>totp_recovery</code> purpose, so their one-use rule comes from one atomic delete.</p>
 <h2 id="prove-it">Prove it</h2>
-<pre><code class="language-bash">cargo test -p iron auth
-cargo clippy -p iron --all-targets -- -D warnings
+<pre><code class="language-bash">cargo test -p iron-framework auth
+cargo clippy -p iron-framework --all-targets -- -D warnings
 cargo run -p rust-anything -- prove crates/iron
 </code></pre>
 <p>The auth tests cover registration, duplicate emails, sign-in tracking,

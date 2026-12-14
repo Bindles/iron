@@ -239,7 +239,7 @@ changes. New: `cargo test -p iron-orm --no-default-features` proves the memory
 and file adapters build without a SQL driver; `cargo tree -p iron-orm` proves
 no `axum` or `tower`.
 
-**Done:** `cargo test -p iron` passes; `iron-orm` builds standalone; the three
+**Done:** `cargo test -p iron-framework` passes; `iron-orm` builds standalone; the three
 feature names still select the three drivers through `iron`.
 
 ### O4 — `Validate` trait, and the generator emits it
@@ -382,7 +382,7 @@ migration that removed an index puts it back.
 ```bash
 cargo test -p iron-foundation -p iron-orm
 cargo test -p iron-orm --no-default-features
-cargo test -p iron
+cargo test -p iron-framework
 cargo test -p orm-axum
 cargo run -p rust-anything -- prove .
 ```

@@ -4,6 +4,11 @@
 **[Website](https://ironrails-vision-rhkd1q.freebuff.site)** · **[Manual](https://ironrails-vision-rhkd1q.freebuff.site/docs/readme)** · **[Auth](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth)** · **[Go port](https://ironauth-oa2pif.freebuff.site/)**
 <!-- /repo-only -->
 
+> **Independent project.** This project is independent of the original Iron
+> framework (2014-2019). The `iron` name on crates.io belongs to that project,
+> so the package name here is `iron-framework`. The library name stays `iron`:
+> `use iron::...` and `#[iron::controller]` do not change.
+
 **Iron Core** · [Live Ruby → UP → Rust](https://bindles.github.io/iron-core/#showcase) · [Learn UP](https://bindles.github.io/iron-core/#up) · [Run locally](https://github.com/Bindles/iron/tree/main/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
 
 Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run `node preview.mjs` from `tools/iron-core` for background native checks. The [audit](https://github.com/Bindles/iron/blob/main/tools/iron-core/AUDIT.md) describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.
@@ -259,13 +264,13 @@ IRON_DATABASE=sqlite:examples/blog/db/development.sqlite3 cargo run -p blog
 
 ### SQL drivers are optional features
 
-The three SQL adapters are default-on Cargo features on the `iron` crate:
+The three SQL adapters are default-on Cargo features on the `iron-framework` package:
 `sqlite`, `postgres` and `mysql`. A build that uses only the in-memory or
 JSON-file adapter can leave all three out:
 
 ```toml
 [dependencies]
-iron = { path = "../iron", default-features = false }
+iron = { package = "iron-framework", path = "../iron", default-features = false }
 ```
 
 `Database::sqlite`, `Database::postgres`, `Database::mysql` and their modules
@@ -1753,7 +1758,7 @@ PostgreSQL is the first network adapter: `Database::postgres(url)` connects
 through `tokio-postgres`, reads its schema from `information_schema`, and binds
 every value as a `$n` parameter. Its contract test is ignored by default
 because it needs a live server; point `IRON_POSTGRES_URL` at a disposable
-database and run `cargo test -p iron --test postgres -- --ignored` to compare
+database and run `cargo test -p iron-framework --test postgres -- --ignored` to compare
 the operations on memory, JSON file, SQLite and PostgreSQL line for line. The
 adapter negotiates no TLS (`NoTls`); terminate TLS in front of the server when
 the network is not trusted.
@@ -1762,7 +1767,7 @@ MySQL is the second: `Database::mysql(url)` connects through `mysql_async`,
 reads its schema from `information_schema`, quotes identifiers with backticks
 and binds every value as a `?` parameter. It is tested against MariaDB 11.4 the
 same way — `IRON_MYSQL_URL=mysql://root@127.0.0.1:3306/iron_test cargo test -p
-iron --test mysql -- --ignored` compares memory, the JSON file, SQLite and
+iron-framework --test mysql -- --ignored` compares memory, the JSON file, SQLite and
 MySQL. MariaDB stores `JSON` as checked `LONGTEXT`; the adapter detects that
 and parses it back. Ordering uses MySQL's default null placement (first
 ascending, last descending), which agrees with the local adapters. The module
@@ -2503,10 +2508,10 @@ own guide: [`examples/blog/README.md`](examples/blog/README.md).
 cargo test --workspace
 
 # the framework's own suite, one subject at a time
-cargo test -p iron router
-cargo test -p iron orm
-cargo test -p iron view
-cargo test -p iron --test derive_model
+cargo test -p iron-framework router
+cargo test -p iron-framework orm
+cargo test -p iron-framework view
+cargo test -p iron-framework --test derive_model
 cargo test -p iron-cli
 cargo test -p blog
 cargo test -p iron-admin
@@ -2589,7 +2594,7 @@ launch documents, not a source of truth.
 
 ```bash
 node scripts/perf-budget.mjs              # request, allocation, auth and load budgets
-cargo bench -p iron --bench load -- --accept iron --smoke --rate 200 --json load.json
+cargo bench -p iron-framework --bench load -- --accept iron --smoke --rate 200 --json load.json
 node scripts/bench-harness.mjs --allow-unavailable  # allocator and accept-loop A/B
 cargo deny check                          # when cargo-deny is installed
 node scripts/sbom.mjs target/sbom.cdx.json
@@ -2834,7 +2839,7 @@ row from one period with a row from another.
 ### What repeated runs measured
 
 `crates/iron/benches/request.rs` measures more than twenty hot-path workloads
-with a dependency-free harness (`cargo bench -p iron --bench request`). The
+with a dependency-free harness (`cargo bench -p iron-framework --bench request`). The
 development machine was shared, so repeated runs give ranges, not one stable
 score. Repeated runs measured:
 
@@ -2877,7 +2882,7 @@ framework, and the project does not claim to be the fastest. A winner's claim
 needs a same-conditions comparison across frameworks, which this suite does not
 run.
 
-A second target, `cargo bench -p iron --bench socket`, sends the same work
+A second target, `cargo bench -p iron-framework --bench socket`, sends the same work
 through a real TCP socket. It serves the router with `axum::serve` on
 `127.0.0.1`, keeps one HTTP/1.1 connection open, and prints each workload
 twice: through `Router::oneshot` (in process) and as one request over the
@@ -2905,7 +2910,7 @@ come from different periods, and the shared host's speed changes between them:
 each table is a same-run comparison, not one shared baseline. The socket target
 runs no TLS, proxy, external load generator or cross-framework comparison.
 
-A third target, `cargo bench -p iron --bench load`, runs the production
+A third target, `cargo bench -p iron-framework --bench load`, runs the production
 picture: 8 keep-alive connections against a fresh server process, 8 worker
 threads, 40,000 `GET /` requests per phase. It now measures three phases: the
 verbose three-line log, the production one-line log, and logging off. The
@@ -3054,7 +3059,7 @@ was met for parameter allocation bytes (60–66% lower) and nearly met for load
 working set (42% lower); routed request time fell 26%, not 50%. Release builds
 take longer to compile because of LTO.
 
-The allocation target is `cargo bench -p iron --bench alloc`; it reports
+The allocation target is `cargo bench -p iron-framework --bench alloc`; it reports
 allocator calls and requested bytes beside each operation. The time targets
 are `request` and `load` above. All three are machine-dependent.
 

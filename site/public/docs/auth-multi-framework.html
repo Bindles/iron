@@ -1660,9 +1660,9 @@ draft. No SQLx yet: the preview is core, Axum and iron.</p>
 <ul>
 <li><code>cargo test -p iron-auth-core</code> passes (42 unit, 17 Google, 25 password/session and 9 flow tests).</li>
 <li><code>cargo test -p iron-auth-axum</code> passes.</li>
-<li><code>cargo test -p iron --features auth,oauth</code> passes.</li>
+<li><code>cargo test -p iron-framework --features auth,oauth</code> passes.</li>
 <li><code>cargo test -p iron-auth-api-fixture --features oauth</code> passes.</li>
-<li><code>cargo test -p iron --features auth --test auth_schema_parity</code> passes.</li>
+<li><code>cargo test -p iron-framework --features auth --test auth_schema_parity</code> passes.</li>
 <li>The 45 auth tests pass unchanged.</li>
 <li>The Axum demo registers, signs in and signs out.</li>
 <li><code>AUTH.md</code>, <code>AUTH_CRATES.md</code>, <code>AUTH_DEMO.md</code> and the site match.</li>
@@ -1786,8 +1786,8 @@ the honest estimate.</p>
 <pre><code class="language-bash">cargo fmt --all -- --check
 cargo clippy -p iron-auth-core --all-targets -- -D warnings
 cargo test -p iron-auth-core
-cargo test -p iron --features auth,oauth auth::
-cargo test -p iron --features auth --test auth_schema_parity
+cargo test -p iron-framework --features auth,oauth auth::
+cargo test -p iron-framework --features auth --test auth_schema_parity
 cargo test --workspace
 cd site &amp;&amp; bun run check:docs
 git add &lt;files&gt;

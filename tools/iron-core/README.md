@@ -125,7 +125,7 @@ The checked [Ruby DSL](fixtures/routes.rb) generates [Iron routes](../../example
 
 ```sh
 cargo test --locked -p iron-ruby-endpoint
-cargo test --locked -p iron --lib orm::
+cargo test --locked -p iron-framework --lib orm::
 cargo test --locked -p blog --test blog --test admin
 cargo test --locked -p iron-jobs --test jobs -p iron-cable --test cable
 cargo build --locked --release -p iron-ruby-endpoint

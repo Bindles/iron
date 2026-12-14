@@ -211,7 +211,7 @@ or latency claim the project did not measure.
 nested-params parsing, inline and named view rendering, JSON serialisation,
 plain and gzip static files, SQLite find, session mint and commit, and
 in-process dispatch with a dependency-free harness
-(`cargo bench -p iron --bench request`).
+(`cargo bench -p iron-framework --bench request`).
 `crates/iron/benches/socket.rs` measures the same routes twice, through
 `Router::oneshot` and over a real keep-alive loopback socket served by
 `axum::serve`, including a bare-axum socket baseline. The README quotes both

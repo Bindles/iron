@@ -91,7 +91,7 @@ edition = "2021"
 [workspace]
 
 [dependencies]
-iron = { path = "%%IRON%%" }
+iron = { package = "iron-framework", path = "%%IRON%%" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # socket2 0.6.6 does not build on Windows; pin the last good release until
@@ -1497,7 +1497,7 @@ mod tests {
     fn cargo_toml_points_at_the_framework() {
         let source = cargo_toml("blog", "../iron");
         assert!(source.contains("name = \"blog\""));
-        assert!(source.contains("iron = { path = \"../iron\" }"));
+        assert!(source.contains("iron = { package = \"iron-framework\", path = \"../iron\" }"));
         assert!(source.contains("[workspace]"));
     }
 }

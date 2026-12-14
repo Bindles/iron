@@ -236,7 +236,7 @@ fn number(args: &[String], index: &mut usize, flag: &str) -> usize {
 fn print_help() {
     println!("iron production load benchmark");
     println!();
-    println!("usage: cargo bench -p iron --bench load -- [options]");
+    println!("usage: cargo bench -p iron-framework --bench load -- [options]");
     println!();
     println!("options:");
     println!("  --connections N   concurrent keep-alive connections (default 8)");

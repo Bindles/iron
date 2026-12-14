@@ -531,7 +531,7 @@ the script cannot see: schema and limit round-trips, <code>restore_rows</code> i
 sequence behaviour, and a failed <code>Database::transaction</code> leaving no row. It is
 ignored by default because it needs a server:</p>
 <pre><code class="language-text">IRON_POSTGRES_URL=postgresql://postgres@127.0.0.1:55432/iron_test \
-    cargo test -p iron --test postgres -- --ignored
+    cargo test -p iron-framework --test postgres -- --ignored
 </code></pre>
 <p><code>tokio-postgres</code> is the one new dependency; the card&#39;s dependency rule allows
 a network driver and the module states why. <code>Database::postgres(url).await</code> is
@@ -564,7 +564,7 @@ pre-existing row with a NULL, a real <code>Migrator</code> run and rollback, a u
 surviving a failed <code>Database::transaction</code>, paging, and <code>restore_rows</code> id and
 sequence behaviour. It is ignored by default because it needs a server:</p>
 <pre><code class="language-text">IRON_MYSQL_URL=mysql://root:root@127.0.0.1:53306/iron_test \
-    cargo test -p iron --test mysql -- --ignored
+    cargo test -p iron-framework --test mysql -- --ignored
 </code></pre>
 <p>The test also caught a real divergence outside its own adapter: SQLite&#39;s plain
 <code>IN</code> let three-valued logic make <code>NOT IN (&#39;Rails&#39;, NULL)</code> return no rows, while
@@ -629,8 +629,8 @@ a load, not a substitute for rebuilding the host.</p>
 <code>crates/iron/src/app_services.rs</code>, <code>crates/iron/src/application.rs</code>, <code>crates/iron/src/lib.rs</code>,
 <code>crates/iron/src/orm/{database,mod}.rs</code>, <code>crates/iron/src/prelude.rs</code>, and the
 network adapter tests&#39; feature gates.</p>
-<p>Exit tests: the default workspace gate; <code>cargo test -p iron --no-default-features</code> (the no-driver test asserts the startup refusal); and
-<code>cargo test -p iron --no-default-features --features sqlite</code>. The ABI constant
+<p>Exit tests: the default workspace gate; <code>cargo test -p iron-framework --no-default-features</code> (the no-driver test asserts the startup refusal); and
+<code>cargo test -p iron-framework --no-default-features --features sqlite</code>. The ABI constant
 is exercised by the external host rather than by iron itself; this tree does
 not ship that host.</p>
 <h3 id="card--extract-the-generation-boundary-for-other-frameworks-done">Card — extract the generation boundary for other frameworks (done)</h3>
@@ -984,7 +984,7 @@ SQLite. The same card fixed SQLite&#39;s handling of a NULL inside an
 the local adapters with the same answers. They are
 <code>crates/iron/tests/postgres.rs</code> and <code>crates/iron/tests/mysql.rs</code>, ignored by
 default because each needs a server, and run with <code>IRON_POSTGRES_URL=…</code> or
-<code>IRON_MYSQL_URL=… cargo test -p iron --test &lt;name&gt; -- --ignored</code>. D1 stays out
+<code>IRON_MYSQL_URL=… cargo test -p iron-framework --test &lt;name&gt; -- --ignored</code>. D1 stays out
 of this stage, because lifting it is a different storage engine.</p>
 <h3 id="stage-3--view-form-and-i18n-parity-landed">Stage 3 — view, form and i18n parity (landed)</h3>
 <p>Two cards, both additive to the APIs wave D left behind.</p>
@@ -1171,10 +1171,10 @@ its limit; P8 cites the index check and keeps the mutation limit.</li>
 stream, six shipped cards, and a board total of 23 of 38 (61%). The snapshot
 README and prompt carry the same counts.</li>
 </ul>
-<p><strong>Verification:</strong> <code>cargo test -p iron orm::tests::falsifiers</code> (2 passed),
+<p><strong>Verification:</strong> <code>cargo test -p iron-framework orm::tests::falsifiers</code> (2 passed),
 <code>cargo test -p blog sql_values_are_bound_on_the_sqlite_route</code> (1 passed),
-<code>cargo test -p iron --test falsifier_index</code> (1 passed; 37 citations: 34 tests and 3 API names),
-<code>cargo test -p iron --test limit_index</code> (1 passed, 11 rows), <code>cargo fmt --check</code>,
+<code>cargo test -p iron-framework --test falsifier_index</code> (1 passed; 37 citations: 34 tests and 3 API names),
+<code>cargo test -p iron-framework --test limit_index</code> (1 passed, 11 rows), <code>cargo fmt --check</code>,
 and the site&#39;s <code>bun run check</code> (docs current, 1,080 internal and 13 external
 links). The full gate is green: <code>cargo fmt --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code> (2,557 passed, 43
 ignored), and <code>cargo run -p rust-anything -- prove . --timeout 2400</code> (4 of 4

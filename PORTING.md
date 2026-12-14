@@ -369,7 +369,7 @@ ignored by default because it needs a server:
 
 ```text
 IRON_POSTGRES_URL=postgresql://postgres@127.0.0.1:55432/iron_test \
-    cargo test -p iron --test postgres -- --ignored
+    cargo test -p iron-framework --test postgres -- --ignored
 ```
 
 `tokio-postgres` is the one new dependency; the card's dependency rule allows
@@ -409,7 +409,7 @@ sequence behaviour. It is ignored by default because it needs a server:
 
 ```text
 IRON_MYSQL_URL=mysql://root:root@127.0.0.1:53306/iron_test \
-    cargo test -p iron --test mysql -- --ignored
+    cargo test -p iron-framework --test mysql -- --ignored
 ```
 
 The test also caught a real divergence outside its own adapter: SQLite's plain
@@ -486,9 +486,9 @@ Files: `crates/iron/Cargo.toml`, `crates/iron/build.rs`,
 `crates/iron/src/orm/{database,mod}.rs`, `crates/iron/src/prelude.rs`, and the
 network adapter tests' feature gates.
 
-Exit tests: the default workspace gate; `cargo test -p iron
+Exit tests: the default workspace gate; `cargo test -p iron-framework
 --no-default-features` (the no-driver test asserts the startup refusal); and
-`cargo test -p iron --no-default-features --features sqlite`. The ABI constant
+`cargo test -p iron-framework --no-default-features --features sqlite`. The ABI constant
 is exercised by the external host rather than by iron itself; this tree does
 not ship that host.
 
@@ -762,7 +762,7 @@ unique-index enforcement and index round-tripping at the `Adapter` seam.
 the local adapters with the same answers. They are
 `crates/iron/tests/postgres.rs` and `crates/iron/tests/mysql.rs`, ignored by
 default because each needs a server, and run with `IRON_POSTGRES_URL=…` or
-`IRON_MYSQL_URL=… cargo test -p iron --test <name> -- --ignored`. D1 stays out
+`IRON_MYSQL_URL=… cargo test -p iron-framework --test <name> -- --ignored`. D1 stays out
 of this stage, because lifting it is a different storage engine.
 
 ### Stage 3 — view, form and i18n parity (landed)
@@ -963,10 +963,10 @@ live board is [`DOCTRINE_TASKS.md`](DOCTRINE_TASKS.md).
   stream, six shipped cards, and a board total of 23 of 38 (61%). The snapshot
   README and prompt carry the same counts.
 
-**Verification:** `cargo test -p iron orm::tests::falsifiers` (2 passed),
+**Verification:** `cargo test -p iron-framework orm::tests::falsifiers` (2 passed),
 `cargo test -p blog sql_values_are_bound_on_the_sqlite_route` (1 passed),
-`cargo test -p iron --test falsifier_index` (1 passed; 37 citations: 34 tests and 3 API names),
-`cargo test -p iron --test limit_index` (1 passed, 11 rows), `cargo fmt --check`,
+`cargo test -p iron-framework --test falsifier_index` (1 passed; 37 citations: 34 tests and 3 API names),
+`cargo test -p iron-framework --test limit_index` (1 passed, 11 rows), `cargo fmt --check`,
 and the site's `bun run check` (docs current, 1,080 internal and 13 external
 links). The full gate is green: `cargo fmt --check`, `cargo clippy --workspace
 --all-targets -- -D warnings`, `cargo test --workspace` (2,557 passed, 43
