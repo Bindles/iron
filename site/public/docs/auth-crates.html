@@ -992,8 +992,9 @@ never carries a password, a raw token or a session id. Delivery is best effort.<
 <p><code>AuditQuery</code> reads the same events back. <code>AuditFilter</code> selects a required
 account, action, result and an inclusive time range; <code>AuditCounters</code> holds the
 success, failure, lockout and reset totals for a filter. <code>MemoryAuditSink</code>
-and <code>IronAuditSink</code> both implement it. <code>IronAuditSink::counters</code> runs one
-aggregate query; <code>events</code> applies <code>LIMIT</code>/<code>OFFSET</code>. The counters are for
+and <code>IronAuditSink</code> both implement it. <code>IronAuditSink::counters</code> runs four
+count queries (success, failure, lockout, reset); <code>events</code> applies
+<code>LIMIT</code>/<code>OFFSET</code>. The counters are for
 operators and tests, not for a security guarantee: a best-effort sink can miss
 an event, and the table has no append-only protection.</p>
 <h3 id="auth-1"><code>Auth</code></h3>

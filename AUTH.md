@@ -31,8 +31,9 @@ one-use codes and one-use recovery codes; optional Google one-click; account ema
 changes, Google linking and the account page; CSRF-protected forms and a JSON
 session endpoint; scoped API tokens with rotation; and durable auth audit
 events. Passkey ceremonies live in `iron-auth-passkey`, but no auth route
-mounts them. The layer has no multi-provider OAuth, session inventory, tenant
-isolation or role model, and its throttles are in memory.
+mounts them. The layer has no multi-provider OAuth, tenant isolation or role
+model, and its throttles are in memory. Session inventory and audit queries
+are in the tree.
 
 Start with the [five-minute demo](AUTH_DEMO.md) if you want the running product
 first. The [Rust vs Go comparison](AUTH_PORTS.md) explains the second
@@ -191,7 +192,7 @@ the matching binary rather than by rolling a migration back.
 | `POST` | `/auth/account/totp/confirm` | Confirm a code and turn TOTP on, with the current password |
 | `POST` | `/auth/account/totp/disable` | Turn TOTP off with a current code and the current password |
 | `POST` | `/auth/account/totp/recovery` | Replace the unused recovery codes, with the current password |
-| `GET` | `/auth/sessions` | List the account's active sessions as JSON |
+| `GET` | `/auth/sessions` | List the account's active sessions (HTML page, or JSON with `Accept: application/json`) |
 | `POST` | `/auth/sessions/{id}/revoke` | Revoke one session owned by the signed-in account |
 | `POST` | `/auth/sessions/revoke-others` | Revoke every other session of the account |
 | `GET`, `POST` | `/auth/password/forgot` | Request a reset link |
@@ -211,9 +212,11 @@ page GET routes always render HTML. The state-changing actions, `/auth/session`,
 `/auth/account`, the TOTP actions, the session routes and the token routes also
 accept `Accept: application/json` (or a JSON request body) and return JSON.
 A password-less account (Google only) has no password to enter; its TOTP
-management requires a sign-in in the last five minutes instead. A host that
-calls `begin_totp`, `confirm_totp`, `disable_totp` or
-`regenerate_totp_recovery_codes` directly authorizes the call itself. Successful JSON sign-ins return `{ "user": …, "remember": true|false, "totp_required":
+management requires a sign-in in the last five minutes instead. A resumed
+remember-only session must sign in again before any two-factor change, even if
+it sends the password. A host that calls `begin_totp`, `confirm_totp`,
+`disable_totp` or `regenerate_totp_recovery_codes` directly authorizes the call
+itself. Successful JSON sign-ins return `{ "user": …, "remember": true|false, "totp_required":
 false }`; the session is in the `Set-Cookie` header. An account with TOTP on
 returns `totp_required: true` and no session until the second factor succeeds.
 Errors use one shape:
@@ -653,6 +656,10 @@ sink to the core's `new_with_audit`, or the iron adapter's
 | `auth.totp_enable` | success | — |
 | `auth.totp_disable` | success | — |
 | `auth.session_revoke` | success | `reason` |
+| `auth.google_link` | success | — |
+| `auth.google_link` | failure | `reason` |
+| `auth.google_unlink` | success | — |
+| `auth.google_unlink` | failure | `reason` |
 
 Each row stores the account id (or `NULL` when the account is unknown), the
 action, `success` or `failure`, the client IP when known, a small JSON metadata
@@ -662,9 +669,10 @@ a digest or a full session id. Delivery is best effort: a sink failure does not
 change the auth answer.
 
 The table has indexes on `(user_id, created_at)`, `(action, created_at)` and
-`created_at`. The framework does not ship an admin page or a query API yet; a
-host reads the table through its database adapter. `MemoryAuditSink` collects
-events in tests, and `NoopAuditSink` discards them.
+`created_at`. The framework does not ship an admin page. `AuditQuery` reads the
+events back by account, action, result and time range, and `AuditCounters`
+returns the success, failure, lockout and reset totals; a host renders them.
+`MemoryAuditSink` collects events in tests, and `NoopAuditSink` discards them.
 
 ## Devise mapping
 

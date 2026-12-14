@@ -1,7 +1,8 @@
-//! HTTP-level checks for two-factor management.
+//! HTTP-level checks for account forms that need the current password.
 //!
 //! A stolen session must not be able to enroll its own authenticator and lock
-//! the owner out. The built-in routes ask for the current password first.
+//! the owner out. The built-in routes ask for the current password first, and
+//! the rendered forms carry the field the route reads.
 
 use std::sync::Arc;
 
@@ -27,6 +28,19 @@ fn params(pairs: &[(&str, &str)]) -> Params {
         params.insert(*key, *value);
     }
     params
+}
+
+fn form_for<'a>(html: &'a str, action: &str) -> &'a str {
+    let start = html.find(action).expect("the form action");
+    let end = html[start..].find("</form>").expect("the form close") + start;
+    &html[start..end]
+}
+
+fn html(reply: &iron_auth_core::Reply) -> String {
+    match &reply.body {
+        iron_auth_core::Body::Html(html) => html.clone(),
+        other => panic!("unexpected body {other:?}"),
+    }
 }
 
 async fn signed_in(auth: &Auth, email: &str) -> MemorySession {
@@ -72,20 +86,77 @@ async fn starting_totp_without_the_current_password_is_refused() {
 }
 
 #[tokio::test]
-async fn the_account_page_asks_for_the_password_before_two_factor_changes() {
+async fn the_totp_start_form_carries_the_password_field() {
     let auth = service();
     let mut session = signed_in(&auth, "totp-page@example.com").await;
     let reply = auth
         .handle(RequestData::new(Method::GET, "/account"), &mut session)
         .await;
-    let html = match &reply.body {
-        iron_auth_core::Body::Html(html) => html.clone(),
-        other => panic!("unexpected body {other:?}"),
-    };
+    let html = html(&reply);
     assert_eq!(reply.status, StatusCode::OK);
+    let form = form_for(&html, "/account/totp/start");
     assert!(
-        html.contains("name=\"password\""),
-        "the TOTP form asks for the current password: {html}"
+        form.contains("name=\"password\""),
+        "the TOTP form asks for the current password: {form}"
     );
-    assert!(html.contains("/account/totp/start"));
+}
+
+#[tokio::test]
+async fn a_remember_only_session_cannot_change_totp() {
+    let auth = service();
+    auth.register("remember@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let mut first = MemorySession::new();
+    let token = auth
+        .sign_in("remember@example.com", PASSWORD, true, None, &mut first)
+        .await
+        .unwrap()
+        .remember_token
+        .unwrap();
+    let mut resumed = MemorySession::new();
+    assert!(auth.resume(&token, &mut resumed).await.unwrap().is_some());
+
+    assert_eq!(
+        start_totp(&auth, &mut resumed, Some(PASSWORD)).await,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn the_password_change_form_sends_the_current_password() {
+    let auth = service();
+    let mut session = signed_in(&auth, "password-form@example.com").await;
+    let reply = auth
+        .handle(RequestData::new(Method::GET, "/account"), &mut session)
+        .await;
+    let html = html(&reply);
+    assert!(
+        form_for(&html, "/account/password").contains("name=\"current_password\""),
+        "the password form asks for the current password"
+    );
+
+    let mut wrong = RequestData::new(Method::POST, "/account/password");
+    wrong.params = params(&[
+        ("current_password", "wrong"),
+        ("password", "a much longer password"),
+        ("password_confirmation", "a much longer password"),
+    ]);
+    wrong.csrf_submitted = Some(session.csrf_token().to_string());
+    assert_eq!(
+        auth.handle(wrong, &mut session).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let mut right = RequestData::new(Method::POST, "/account/password");
+    right.params = params(&[
+        ("current_password", PASSWORD),
+        ("password", "a much longer password"),
+        ("password_confirmation", "a much longer password"),
+    ]);
+    right.csrf_submitted = Some(session.csrf_token().to_string());
+    assert_eq!(
+        auth.handle(right, &mut session).await.status,
+        StatusCode::SEE_OTHER
+    );
 }

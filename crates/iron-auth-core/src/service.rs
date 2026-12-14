@@ -2012,6 +2012,24 @@ impl Auth {
         request: &RequestData,
         session: &dyn Session,
     ) -> AuthResult<()> {
+        // A resumed remember cookie is one factor, not a fresh sign-in. It may
+        // not change the second factor, even with the password: ask the user to
+        // sign in again. This also closes the password-less path, where the
+        // five-minute window would otherwise start at the resume.
+        let methods = session
+            .get(SESSION_METHODS)
+            .await
+            .map_err(AuthError::from_session)?
+            .unwrap_or_default();
+        if methods
+            .split(',')
+            .all(|method| method.trim().is_empty() || method.trim() == "remember")
+        {
+            return Err(AuthError::new(
+                StatusCode::FORBIDDEN,
+                "Sign in again before you change two-factor authentication.",
+            ));
+        }
         if user.password_set {
             let password = request.params.string("password");
             if !password.is_empty() && self.confirm_password(user.id, &password).await? {

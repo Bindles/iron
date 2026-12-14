@@ -755,8 +755,9 @@ never carries a password, a raw token or a session id. Delivery is best effort.
 `AuditQuery` reads the same events back. `AuditFilter` selects a required
 account, action, result and an inclusive time range; `AuditCounters` holds the
 success, failure, lockout and reset totals for a filter. `MemoryAuditSink`
-and `IronAuditSink` both implement it. `IronAuditSink::counters` runs one
-aggregate query; `events` applies `LIMIT`/`OFFSET`. The counters are for
+and `IronAuditSink` both implement it. `IronAuditSink::counters` runs four
+count queries (success, failure, lockout, reset); `events` applies
+`LIMIT`/`OFFSET`. The counters are for
 operators and tests, not for a security guarantee: a best-effort sink can miss
 an event, and the table has no append-only protection.
 

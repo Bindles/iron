@@ -244,9 +244,10 @@ pub(crate) fn account(
     };
     let min = config.minimum_password_length;
     let password_form = format!(
-        r#"<form method="post" action="{}">{}<label>New password<input type="password" name="password" autocomplete="new-password" minlength="{min}" required></label><label>Confirm new password<input type="password" name="password_confirmation" autocomplete="new-password" minlength="{min}" required></label><button type="submit">Change password</button></form>"#,
+        r#"<form method="post" action="{}">{}<label>New password<input type="password" name="password" autocomplete="new-password" minlength="{min}" required></label><label>Confirm new password<input type="password" name="password_confirmation" autocomplete="new-password" minlength="{min}" required></label>{current_password}<button type="submit">Change password</button></form>"#,
         escape_html(&config.path("/account/password")),
         csrf_field(csrf),
+        current_password = current_password,
     );
     // A stolen session must not be able to turn on its own authenticator and
     // lock the owner out. The current password is required when the account
@@ -268,9 +269,10 @@ pub(crate) fn account(
         )
     } else {
         format!(
-            r#"<p class="muted">Authenticator-app codes add a second step after your password, a magic link or Google.</p><form method="post" action="{}">{}<button type="submit">Set up two-factor authentication</button></form>"#,
+            r#"<p class="muted">Authenticator-app codes add a second step after your password, a magic link or Google.</p><form method="post" action="{}">{} {password}<button type="submit">Set up two-factor authentication</button></form>"#,
             escape_html(&config.path("/account/totp/start")),
             csrf_field(csrf),
+            password = password_field,
         )
     };
     let google = if config.google_enabled() {

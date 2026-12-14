@@ -208,8 +208,9 @@ one-use codes and one-use recovery codes; optional Google one-click; account ema
 changes, Google linking and the account page; CSRF-protected forms and a JSON
 session endpoint; scoped API tokens with rotation; and durable auth audit
 events. Passkey ceremonies live in <code>iron-auth-passkey</code>, but no auth route
-mounts them. The layer has no multi-provider OAuth, session inventory, tenant
-isolation or role model, and its throttles are in memory.</p>
+mounts them. The layer has no multi-provider OAuth, tenant isolation or role
+model, and its throttles are in memory. Session inventory and audit queries
+are in the tree.</p>
 <p>Start with the <a href="/docs/auth-demo">five-minute demo</a> if you want the running product
 first. The <a href="/docs/auth-ports">Rust vs Go comparison</a> explains the second
 implementation, and the <a href="/docs/auth-blog">auth blog</a> records why both exist.</p>
@@ -401,7 +402,7 @@ the matching binary rather than by rolling a migration back.</li>
 <tr>
 <td><code>GET</code></td>
 <td><code>/auth/sessions</code></td>
-<td>List the account&#39;s active sessions as JSON</td>
+<td>List the account&#39;s active sessions (HTML page, or JSON with <code>Accept: application/json</code>)</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
@@ -474,9 +475,11 @@ page GET routes always render HTML. The state-changing actions, <code>/auth/sess
 <code>/auth/account</code>, the TOTP actions, the session routes and the token routes also
 accept <code>Accept: application/json</code> (or a JSON request body) and return JSON.
 A password-less account (Google only) has no password to enter; its TOTP
-management requires a sign-in in the last five minutes instead. A host that
-calls <code>begin_totp</code>, <code>confirm_totp</code>, <code>disable_totp</code> or
-<code>regenerate_totp_recovery_codes</code> directly authorizes the call itself. Successful JSON sign-ins return <code>{ &quot;user&quot;: …, &quot;remember&quot;: true|false, &quot;totp_required&quot;: false }</code>; the session is in the <code>Set-Cookie</code> header. An account with TOTP on
+management requires a sign-in in the last five minutes instead. A resumed
+remember-only session must sign in again before any two-factor change, even if
+it sends the password. A host that calls <code>begin_totp</code>, <code>confirm_totp</code>,
+<code>disable_totp</code> or <code>regenerate_totp_recovery_codes</code> directly authorizes the call
+itself. Successful JSON sign-ins return <code>{ &quot;user&quot;: …, &quot;remember&quot;: true|false, &quot;totp_required&quot;: false }</code>; the session is in the <code>Set-Cookie</code> header. An account with TOTP on
 returns <code>totp_required: true</code> and no session until the second factor succeeds.
 Errors use one shape:</p>
 <pre><code class="language-json">{ &quot;error&quot;: { &quot;message&quot;: &quot;Invalid email or password.&quot;, &quot;fields&quot;: {} } }
@@ -1060,6 +1063,26 @@ sink to the core&#39;s <code>new_with_audit</code>, or the iron adapter&#39;s
 <td>success</td>
 <td><code>reason</code></td>
 </tr>
+<tr>
+<td><code>auth.google_link</code></td>
+<td>success</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>auth.google_link</code></td>
+<td>failure</td>
+<td><code>reason</code></td>
+</tr>
+<tr>
+<td><code>auth.google_unlink</code></td>
+<td>success</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>auth.google_unlink</code></td>
+<td>failure</td>
+<td><code>reason</code></td>
+</tr>
 </tbody></table></div>
 <p>Each row stores the account id (or <code>NULL</code> when the account is unknown), the
 action, <code>success</code> or <code>failure</code>, the client IP when known, a small JSON metadata
@@ -1068,9 +1091,10 @@ flows; a custom sink may fill it. A sink never receives a password, a raw token,
 a digest or a full session id. Delivery is best effort: a sink failure does not
 change the auth answer.</p>
 <p>The table has indexes on <code>(user_id, created_at)</code>, <code>(action, created_at)</code> and
-<code>created_at</code>. The framework does not ship an admin page or a query API yet; a
-host reads the table through its database adapter. <code>MemoryAuditSink</code> collects
-events in tests, and <code>NoopAuditSink</code> discards them.</p>
+<code>created_at</code>. The framework does not ship an admin page. <code>AuditQuery</code> reads the
+events back by account, action, result and time range, and <code>AuditCounters</code>
+returns the success, failure, lockout and reset totals; a host renders them.
+<code>MemoryAuditSink</code> collects events in tests, and <code>NoopAuditSink</code> discards them.</p>
 <h2 id="devise-mapping">Devise mapping</h2>
 <div class="table-wrap"><table>
 <thead>

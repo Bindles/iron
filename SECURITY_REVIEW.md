@@ -78,9 +78,13 @@ persistence, or a bypass that needs a stolen session or another precondition;
 - **Status:** fixed at the product surface on 2026-12-14. The four account
   routes ask for the current password before any change and answer `422`
   without it; a password-less account needs a sign-in in the last five minutes.
-  Covered by `crates/iron-auth-core/tests/totp_routes.rs`. The service methods
-  still trust a direct caller, so a host must authorize first (`AUTH.md`).
-  Revoking other sessions and sending a notice after confirmation is not done.
+  Covered by `crates/iron-auth-core/tests/totp_routes.rs`. A resumed
+  remember-only session is refused even when it sends the password, so the
+  five-minute window cannot start from a copied cookie. Residual: the
+  password check does not touch the login throttle, so a stolen full session
+  can guess slowly and learn from the `422`. The service methods still trust a
+  direct caller, so a host must authorize first (`AUTH.md`). Revoking other
+  sessions and sending a notice after confirmation is not done.
 
 ### M2 — A remember token is not rotated on use, so a copied cookie stays valid
 
