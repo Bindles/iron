@@ -47,11 +47,6 @@ impl IronAuditSink {
     pub fn new(db: Database) -> IronAuditSink {
         IronAuditSink { db }
     }
-
-    /// The database this sink writes to.
-    pub fn database(&self) -> &Database {
-        &self.db
-    }
 }
 
 #[async_trait]

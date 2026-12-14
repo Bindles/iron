@@ -86,14 +86,6 @@ impl AuthAuditEvent {
         self
     }
 
-    /// Attach a client user agent.
-    pub fn with_user_agent(mut self, user_agent: Option<&str>) -> Self {
-        self.user_agent = user_agent
-            .filter(|agent| !agent.is_empty())
-            .map(str::to_string);
-        self
-    }
-
     /// Add one safe metadata label.
     pub fn with_metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.metadata.insert(key.into(), value.into());
@@ -116,11 +108,6 @@ impl AuditError {
         AuditError {
             message: message.into(),
         }
-    }
-
-    /// The failure detail.
-    pub fn message(&self) -> &str {
-        &self.message
     }
 }
 
