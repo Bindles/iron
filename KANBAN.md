@@ -107,6 +107,7 @@ items are closed work; a card that re-adds them is a duplicate.
 | C-07 | Auth scopes design | C-00 | `AUTH_SCOPES.md` | Integrator writes the contract; no code |
 | I-20 | G2 references wiring | I-10 | `crates/iron-cli/src/{generators,templates}.rs` | Generated scaffold has `belongs_to` and a select; builds and renders |
 | G2-T | G2 end-to-end test | I-20 | `crates/iron-cli/src/generators.rs` tests | Create a post, then a comment through the form, read `comment.post()` |
+| I-10R | Split destroy into its own module | I-10 | `crates/iron-cli/src/destroy.rs`, `generators.rs` | No behavior change; the CLI tests pass |
 
 ### Wave 1 file ownership
 
@@ -142,7 +143,6 @@ card, not a per-card check.
 
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
-| I-10R | Split destroy into its own module | I-10 | `crates/iron-cli/src/destroy.rs`, `generators.rs` | No behavior change; the CLI tests pass |
 | A11R | Make the through invariant a type | I-11 | `crates/iron-derive/src/lib.rs` | A `has_many_through` cannot be built without a join type |
 | V-02 | Iron emits the trace | V-01 | `crates/iron/src/middleware/trace.rs`, `crates/iron/src/lib.rs` | Route, middleware, controller, queries, render, total in one trace |
 | V-03 | Dev trace endpoint | V-02 | `crates/iron/src/dev/trace_endpoint.rs` | `GET /_iron/trace` returns the ring buffer; 404 outside dev |
@@ -306,7 +306,7 @@ first the kit, then the fixture, then the ports.
 | W0 | C-00..C-07 | One actor. Contracts and docs only |
 | W1 | I-10, I-11, V-01, D-01, D-02 | Five cards, no shared files. Integrate before W2 |
 | W2 | I-20, G2-T, V-02, V-03, H-01 | I-20 reuses I-10's files, so it waits. Integrate |
-| W2b | I-10R, A11R, I-03 | Cleanup and the conformance scaffold; no shared files |
+| W2b | A11R, I-03 | Cleanup and the conformance scaffold; no shared files |
 | W3 | V-04, V-05, B-01, I-12, I-13, H-02 | Six cards. Integrate |
 | W4 | I-21, I-22, B-04, PR-01, PR-02 | Six at most. Integrate |
 | W5 | AUTH-10..17, B-02, B-03 | Only after B-01 and I-24 |

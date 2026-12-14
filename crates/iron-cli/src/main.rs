@@ -15,6 +15,7 @@
 
 mod assets;
 mod cli;
+mod destroy;
 mod dev;
 mod generators;
 mod project;
@@ -102,7 +103,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             fields,
             pretend,
         } => {
-            generators::destroy_model(Path::new("."), &name, &fields, pretend)?.print();
+            destroy::destroy_model(Path::new("."), &name, &fields, pretend)?.print();
             Ok(0)
         }
         cli::Command::DestroyController {
@@ -110,7 +111,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             actions,
             pretend,
         } => {
-            generators::destroy_controller(Path::new("."), &name, &actions, pretend)?.print();
+            destroy::destroy_controller(Path::new("."), &name, &actions, pretend)?.print();
             Ok(0)
         }
         cli::Command::DestroyScaffold {
@@ -118,11 +119,11 @@ fn run(args: &[String]) -> Result<u8, String> {
             fields,
             pretend,
         } => {
-            generators::destroy_scaffold(Path::new("."), &name, &fields, pretend)?.print();
+            destroy::destroy_scaffold(Path::new("."), &name, &fields, pretend)?.print();
             Ok(0)
         }
         cli::Command::DestroyAdmin { name, pretend } => {
-            generators::destroy_admin(Path::new("."), &name, pretend)?.print();
+            destroy::destroy_admin(Path::new("."), &name, pretend)?.print();
             Ok(0)
         }
         cli::Command::DestroyMigration {
@@ -130,7 +131,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             fields,
             pretend,
         } => {
-            generators::destroy_migration(Path::new("."), &name, &fields, pretend)?.print();
+            destroy::destroy_migration(Path::new("."), &name, &fields, pretend)?.print();
             Ok(0)
         }
         cli::Command::Console => project::console(),
