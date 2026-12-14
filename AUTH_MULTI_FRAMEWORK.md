@@ -353,9 +353,9 @@ column, type, nullability, key and index. The SQLx comparison lands with the
 SQLx store. A schema change is a change in one place and a failing test
 everywhere else.
 
-The refactor keeps the current schema and `migrations() -> [Migration; 3]`. The
-API-token table is the third migration and does not block the split.
-and `0002_totp_step.sql`.
+The refactor keeps the current schema and `migrations() -> [Migration; 4]`. The
+API-token table is the third migration and the audit table is the fourth; both
+are additive and do not block the split.
 
 The SQLx SQL, the SeaORM entities and the Diesel schema must agree. The store
 contract's schema case runs against every backend.

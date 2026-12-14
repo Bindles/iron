@@ -1386,7 +1386,7 @@ store contract tests.</li>
 <li><strong>Iron adapter (1–1.5 weeks).</strong> Swap <code>Auth</code> onto the core, add the error and
 mail adapters and the router glue, and keep the 45 tests green.</li>
 <li><strong>Follow-up: TOTP step (0.5 week, after the refactor).</strong> Add the column, the
-claim method, the third migration, <code>all_migrations()</code> and the replay tests.
+claim method, the fifth migration, <code>all_migrations()</code> and the replay tests.
 This is not part of the compatibility gate.</li>
 </ol>
 <p>The slowest parts are the store contract and the HTTP parity harness, not the
@@ -1401,7 +1401,7 @@ migration format and the runner.</li>
 <li><code>users</code> remains the auth user table. The app may add columns; another table
 needs a custom <code>AuthStore</code>.</li>
 <li>The refactor keeps every current feature and the current schema. TOTP replay
-protection is a separate follow-up with a third migration.</li>
+protection is a separate follow-up with a fifth migration.</li>
 <li>The 45 current tests are the behaviour gate. They are not replaced by
 core tests; both run.</li>
 <li>No adapter runs a migration on construction. The app always runs it.</li>

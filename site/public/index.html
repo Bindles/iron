@@ -112,7 +112,7 @@
         <article class="card">
           <span class="num">Rust</span>
           <h3>Part of the framework</h3>
-          <p><code>install_auth</code> adds three migrations, mounts <code>/auth</code> and reuses the application's database and session store. A controller reads <code>ctx.current_user()</code> through the same pipeline as every other action.</p>
+          <p><code>install_auth</code> adds four migrations, mounts <code>/auth</code> and reuses the application's database and session store. A controller reads <code>ctx.current_user()</code> through the same pipeline as every other action.</p>
           <p class="tagline">45 auth tests with <code>oauth</code></p>
         </article>
         <article class="card">
@@ -135,7 +135,7 @@
 <pre><code><span class="k">let mut</span> app = Application::<span class="f">new</span>(<span class="s">"notes"</span>);
 app.<span class="f">install_auth</span>(AuthConfig::<span class="f">default</span>())?;
 app.<span class="f">migrate</span>().<span class="k">await</span>?;</code></pre>
-          <p>Three migrations and the auth router. The application owns the database and session store.</p>
+          <p>Four migrations and the auth router. The application owns the database and session store.</p>
         </article>
         <article class="step">
           <div class="step-head"><span>2</span><h3>Go: one handler</h3></div>
