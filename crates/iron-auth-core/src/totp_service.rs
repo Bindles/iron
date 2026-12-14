@@ -5,7 +5,9 @@ use crate::error::AuthError;
 use crate::model::{AuthToken, TokenPurpose, Totp};
 use crate::service::{lock_expired, Auth, AuthResult, SignIn};
 use crate::session::Session;
-use crate::totp::{generate_recovery, generate_secret, hash_recovery, totp_uri, totp_verify};
+use crate::totp::{
+    generate_recovery, generate_secret, hash_recovery, totp_uri, totp_verified_step, totp_verify,
+};
 use http::StatusCode;
 
 const SESSION_TOTP_USER_ID: &str = "auth.totp_user_id";
@@ -16,6 +18,19 @@ const SESSION_TOTP_METHOD: &str = "auth.totp_method";
 const SESSION_TOTP_IP: &str = "auth.totp_ip";
 const SESSION_TOTP_ATTEMPTS: &str = "auth.totp_attempts";
 const MAX_TOTP_ATTEMPTS: u32 = 5;
+
+/// The outcome of one authenticator-or-recovery check.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TotpCheck {
+    /// A fresh authenticator code; its clock step is now spent.
+    StepAccepted,
+    /// A recovery code; it was removed from the account.
+    RecoveryAccepted,
+    /// A valid authenticator code whose step was already spent.
+    Replayed,
+    /// Neither a valid code nor a usable recovery code.
+    Rejected,
+}
 
 impl Auth {
     pub(crate) async fn totp_enabled(&self, user_id: i64) -> AuthResult<bool> {
@@ -64,6 +79,7 @@ impl Auth {
             enabled_at: String::new(),
             created_at: crate::time::now(),
             updated_at: crate::time::now(),
+            last_used_step: None,
         };
         self.inner
             .store
@@ -114,6 +130,7 @@ impl Auth {
                 enabled_at: crate::time::now(),
                 created_at: row.created_at,
                 updated_at: crate::time::now(),
+                last_used_step: row.last_used_step,
             })
             .await
             .map_err(AuthError::from_store)?;
@@ -140,13 +157,11 @@ impl Auth {
                 "Two-factor authentication is not on.",
             ));
         }
-        if !totp_verify(
-            &row.secret,
-            code,
-            crate::time::now_unix(),
-            &self.inner.config.totp,
-        ) && !self.consume_recovery(user_id, code).await?
-        {
+        if !matches!(
+            self.check_totp_or_recovery(user_id, &row.secret, code)
+                .await?,
+            TotpCheck::StepAccepted | TotpCheck::RecoveryAccepted
+        ) {
             return Err(AuthError::field(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "That code is not valid.",
@@ -163,6 +178,9 @@ impl Auth {
                 enabled_at: String::new(),
                 created_at: row.created_at,
                 updated_at: crate::time::now(),
+                // The row is inert until a new secret is confirmed, and a new
+                // secret must not inherit an old code's step.
+                last_used_step: None,
             })
             .await
             .map_err(AuthError::from_store)?;
@@ -188,12 +206,11 @@ impl Auth {
             ));
         };
         if !row.enabled()
-            || (!totp_verify(
-                &row.secret,
-                code,
-                crate::time::now_unix(),
-                &self.inner.config.totp,
-            ) && !self.consume_recovery(user_id, code).await?)
+            || !matches!(
+                self.check_totp_or_recovery(user_id, &row.secret, code)
+                    .await?,
+                TotpCheck::StepAccepted | TotpCheck::RecoveryAccepted
+            )
         {
             return Err(AuthError::field(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -280,62 +297,69 @@ impl Auth {
             .map_err(AuthError::from_session)?
             .as_deref()
             == Some("true");
-        if totp_verify(
-            &totp.secret,
-            code,
-            crate::time::now_unix(),
-            &self.inner.config.totp,
-        ) {
-            let sign_in = self
-                .complete_sign_in_as(
-                    user,
-                    &[method, crate::decision::AuthenticationMethod::Totp],
-                    remember,
-                    ip,
-                    session,
+        match self.check_totp_or_recovery(id, &totp.secret, code).await? {
+            TotpCheck::StepAccepted => {
+                let sign_in = self
+                    .complete_sign_in_as(
+                        user,
+                        &[method, crate::decision::AuthenticationMethod::Totp],
+                        remember,
+                        ip,
+                        session,
+                    )
+                    .await?;
+                self.clear_totp_challenge(session).await?;
+                return Ok(sign_in);
+            }
+            TotpCheck::RecoveryAccepted => {
+                // A recovery code is a break-glass credential. Using one
+                // revokes every existing browser session, remember cookie and
+                // API token, so a stolen credential cannot survive the
+                // recovery. The new session is created after the version bump.
+                let mut user = user;
+                user.session_version = self
+                    .inner
+                    .store
+                    .revoke_sessions(id)
+                    .await
+                    .map_err(AuthError::from_store)?;
+                self.audit(
+                    AuthAuditEvent::new("auth.session_revoke", AuditResult::Success)
+                        .with_user(id)
+                        .with_metadata("reason", "recovery_code"),
                 )
-                .await?;
-            self.clear_totp_challenge(session).await?;
-            return Ok(sign_in);
-        }
-        if self.consume_recovery(id, code).await? {
-            // A recovery code is a break-glass credential. Using one revokes
-            // every existing browser session, remember cookie and API token,
-            // so a stolen credential cannot survive the recovery. The new
-            // session is created after the version bump.
-            let mut user = user;
-            user.session_version = self
-                .inner
-                .store
-                .revoke_sessions(id)
-                .await
-                .map_err(AuthError::from_store)?;
-            self.audit(
-                AuthAuditEvent::new("auth.session_revoke", AuditResult::Success)
-                    .with_user(id)
-                    .with_metadata("reason", "recovery_code"),
-            )
-            .await;
-            self.notify_security(
-                &user,
-                "A recovery code was used",
-                &format!(
-                    "A recovery code signed in to your {} account. Every other session, remember cookie, API token and one-time link was revoked. If you did not do this, reset your password and regenerate your recovery codes.",
-                    self.inner.config.app_name
-                ),
-            )
-            .await;
-            let sign_in = self
-                .complete_sign_in_as(
-                    user,
-                    &[method, crate::decision::AuthenticationMethod::RecoveryCode],
-                    remember,
-                    ip,
-                    session,
+                .await;
+                self.notify_security(
+                    &user,
+                    "A recovery code was used",
+                    &format!(
+                        "A recovery code signed in to your {} account. Every other session, remember cookie, API token and one-time link was revoked. If you did not do this, reset your password and regenerate your recovery codes.",
+                        self.inner.config.app_name
+                    ),
                 )
-                .await?;
-            self.clear_totp_challenge(session).await?;
-            return Ok(sign_in);
+                .await;
+                let sign_in = self
+                    .complete_sign_in_as(
+                        user,
+                        &[method, crate::decision::AuthenticationMethod::RecoveryCode],
+                        remember,
+                        ip,
+                        session,
+                    )
+                    .await?;
+                self.clear_totp_challenge(session).await?;
+                return Ok(sign_in);
+            }
+            // The code verified but its step is already spent. A replayed code
+            // is answered like a wrong one and costs an attempt, so it neither
+            // signs in nor reveals that the code was once valid.
+            TotpCheck::Replayed => {
+                self.audit(
+                    AuthAuditEvent::new("auth.totp_replay", AuditResult::Failure).with_user(id),
+                )
+                .await;
+            }
+            TotpCheck::Rejected => {}
         }
         let attempts = session
             .get(SESSION_TOTP_ATTEMPTS)
@@ -447,6 +471,48 @@ impl Auth {
         self.inner
             .store
             .replace_tokens(user_id, TokenPurpose::TotpRecovery, &tokens)
+            .await
+            .map_err(AuthError::from_store)
+    }
+
+    /// Accept one authenticator code or recovery code, once.
+    ///
+    /// A valid authenticator code is recorded on its clock step before this
+    /// returns, so the same code cannot be presented again. The result keeps
+    /// the replay case separate for the audit event.
+    async fn check_totp_or_recovery(
+        &self,
+        user_id: i64,
+        secret: &str,
+        code: &str,
+    ) -> AuthResult<TotpCheck> {
+        if let Some(step) = totp_verified_step(
+            secret,
+            code,
+            crate::time::now_unix(),
+            &self.inner.config.totp,
+        ) {
+            return Ok(if self.consume_totp_step(user_id, step).await? {
+                TotpCheck::StepAccepted
+            } else {
+                TotpCheck::Replayed
+            });
+        }
+        Ok(if self.consume_recovery(user_id, code).await? {
+            TotpCheck::RecoveryAccepted
+        } else {
+            TotpCheck::Rejected
+        })
+    }
+
+    /// Record an authenticator step before accepting its code.
+    ///
+    /// Returns `false` when the step was already used, which is how a replayed
+    /// code is refused across processes and restarts.
+    async fn consume_totp_step(&self, user_id: i64, step: i64) -> AuthResult<bool> {
+        self.inner
+            .store
+            .consume_totp_step(user_id, step)
             .await
             .map_err(AuthError::from_store)
     }

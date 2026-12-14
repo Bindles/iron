@@ -31,6 +31,7 @@ pub(crate) struct AuthTotp {
     pub enabled_at: String,
     pub created_at: String,
     pub updated_at: String,
+    pub last_used_step: Option<i64>,
 }
 
 impl AuthTotp {

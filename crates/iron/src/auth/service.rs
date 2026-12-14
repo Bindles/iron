@@ -252,7 +252,7 @@ impl Auth {
     /// Every migration auth needs: users, tokens, TOTP state, API tokens and
     /// audit events. The API-token table carries scopes and adds the column to
     /// an existing table.
-    pub fn migrations(&self) -> [crate::orm::Migration; 4] {
+    pub fn migrations(&self) -> [crate::orm::Migration; 5] {
         super::migrations()
     }
 

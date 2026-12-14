@@ -147,6 +147,8 @@ pub const AUTH_TOTP_COLUMNS: &[Column] = &[
     column("enabled_at", ColumnKind::Timestamp, true, false),
     column("created_at", ColumnKind::Timestamp, false, false),
     column("updated_at", ColumnKind::Timestamp, false, false),
+    // Added after the first TOTP table, so it is last physically too.
+    column("last_used_step", ColumnKind::BigInt, true, false),
 ];
 
 const USERS_INDEXES: &[Index] = &[
@@ -292,9 +294,11 @@ mod tests {
     }
 
     #[test]
-    fn the_first_cut_has_no_last_used_step() {
+    fn totp_tracks_the_last_used_step() {
         let totp = table("auth_totp").unwrap();
-        assert!(totp.column("last_used_step").is_none());
+        let step = totp.column("last_used_step").unwrap();
+        assert!(step.nullable, "an account without a used code has no step");
+        assert_eq!(step.kind, ColumnKind::BigInt);
         assert!(totp.index("index_auth_totp_on_user_id").unwrap().unique);
     }
 

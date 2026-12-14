@@ -2,17 +2,18 @@
 
 //! The auth migrations apply to an empty database and match the core schema.
 //!
-//! The four migrations are forward-only on purpose. A rollback refuses rather
+//! The five migrations are forward-only on purpose. A rollback refuses rather
 //! than guess an inverse that would drop a table the application may depend on.
 
 use iron::auth::migrations;
 use iron::orm::{Database, Migrator};
 
-const VERSIONS: [&str; 4] = [
+const VERSIONS: [&str; 5] = [
     "20261208000001",
     "20261210000001",
     "20261212000001",
     "20261213000001",
+    "20261214000001",
 ];
 
 const TABLES: [&str; 5] = [

@@ -353,6 +353,19 @@ impl AuthStore for MemoryStore {
         Ok(())
     }
 
+    async fn consume_totp_step(&self, user_id: i64, step: i64) -> StoreResult<bool> {
+        let mut inner = self.lock()?;
+        let Some(row) = inner.totp.get_mut(&user_id) else {
+            return Ok(false);
+        };
+        if row.last_used_step.is_some_and(|last| last >= step) {
+            return Ok(false);
+        }
+        row.last_used_step = Some(step);
+        row.updated_at = time::now();
+        Ok(true)
+    }
+
     async fn record_sign_in(
         &self,
         id: i64,

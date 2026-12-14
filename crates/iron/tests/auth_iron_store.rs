@@ -342,3 +342,31 @@ async fn totp_rows_upsert_by_user() {
     assert_eq!(row.secret, "SECOND");
     assert!(row.enabled());
 }
+
+#[tokio::test]
+async fn a_totp_step_is_recorded_once_and_only_forward() {
+    let store = migrated().await;
+    store.insert_user(user("ada@example.com")).await.unwrap();
+    assert!(
+        !store.consume_totp_step(1, 100).await.unwrap(),
+        "an account without a TOTP row accepts no step"
+    );
+    store
+        .upsert_totp(Totp {
+            user_id: 1,
+            secret: "SECRET".to_string(),
+            enabled_at: WHEN.to_string(),
+            ..Totp::default()
+        })
+        .await
+        .unwrap();
+
+    assert!(store.consume_totp_step(1, 100).await.unwrap());
+    assert!(!store.consume_totp_step(1, 100).await.unwrap(), "a replay");
+    assert!(!store.consume_totp_step(1, 99).await.unwrap(), "older step");
+    assert!(store.consume_totp_step(1, 101).await.unwrap());
+    assert_eq!(
+        store.find_totp(1).await.unwrap().unwrap().last_used_step,
+        Some(101)
+    );
+}

@@ -201,6 +201,28 @@ pub trait AuthStore: Send + Sync {
     /// Insert or replace the TOTP row for an account.
     async fn upsert_totp(&self, totp: Totp) -> StoreResult<()>;
 
+    /// Record `step` as the last authenticator step used by an account.
+    ///
+    /// Returns `true` only when `step` is newer than the stored step, so one
+    /// six-digit code cannot be accepted twice inside its clock window. A
+    /// valid code is recorded before the sign-in finishes, which is why this
+    /// is a compare-and-set and not a plain save.
+    ///
+    /// The default reads the row and writes it back, which is not atomic. A
+    /// store that can transact should override it; both stores in this
+    /// workspace do.
+    async fn consume_totp_step(&self, user_id: i64, step: i64) -> StoreResult<bool> {
+        let Some(mut row) = self.find_totp(user_id).await? else {
+            return Ok(false);
+        };
+        if row.last_used_step.is_some_and(|last| last >= step) {
+            return Ok(false);
+        }
+        row.last_used_step = Some(step);
+        self.upsert_totp(row).await?;
+        Ok(true)
+    }
+
     /// Update the sign-in tracking columns and insert the remember token.
     ///
     /// Both writes commit together. A failed insert must not leave a

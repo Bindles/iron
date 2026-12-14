@@ -22,10 +22,20 @@ pub fn totp_code(secret: &str, at_unix: i64) -> Option<String> {
     code_at(secret, at_unix, 30, 6)
 }
 
-pub(crate) fn totp_verify(secret: &str, code: &str, at_unix: i64, config: &TotpConfig) -> bool {
+/// The clock step a code belongs to, or `None` when it does not verify.
+///
+/// The caller records the step before it accepts the code, so one code cannot
+/// be used twice inside its clock window. A step is the period number since
+/// the Unix epoch, not the code itself.
+pub(crate) fn totp_verified_step(
+    secret: &str,
+    code: &str,
+    at_unix: i64,
+    config: &TotpConfig,
+) -> Option<i64> {
     let code = code.trim();
     if code.len() != config.digits || !code.bytes().all(|byte| byte.is_ascii_digit()) {
-        return false;
+        return None;
     }
     let period = config.period.as_secs().max(1) as i64;
     let counter = at_unix / period;
@@ -36,10 +46,14 @@ pub(crate) fn totp_verify(secret: &str, code: &str, at_unix: i64, config: &TotpC
         if code_at(secret, (counter + offset) * period, period, config.digits)
             .is_some_and(|candidate| constant_time_eq(candidate.as_bytes(), code.as_bytes()))
         {
-            return true;
+            return Some(counter + offset);
         }
     }
-    false
+    None
+}
+
+pub(crate) fn totp_verify(secret: &str, code: &str, at_unix: i64, config: &TotpConfig) -> bool {
+    totp_verified_step(secret, code, at_unix, config).is_some()
 }
 
 fn code_at(secret: &str, at_unix: i64, period: i64, digits: usize) -> Option<String> {

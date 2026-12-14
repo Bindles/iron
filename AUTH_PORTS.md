@@ -15,7 +15,7 @@ This page is the long answer. The short one:
 
 | You have | Use | Why |
 |---|---|---|
-| An iron or axum application in Rust | `iron::auth` | The router mounts in axum, but `Auth` still takes iron's `Database` and `SessionStore`. One install call in iron, four migrations. |
+| An iron or axum application in Rust | `iron::auth` | The router mounts in axum, but `Auth` still takes iron's `Database` and `SessionStore`. One install call in iron, five migrations. |
 | A Go service on `net/http` | `github.com/Bindles/ironauth/auth` | It is a standalone module with a `Store` seam. No framework, ORM or Rust toolchain. |
 | Both, in separate services | Both | They share the core behaviour. They do **not** share a database schema or a wire protocol. API tokens exist in Rust and in the unreleased Go main. |
 
@@ -345,7 +345,7 @@ Neither suite is a security audit. Both projects say so in their own words.
 ## Choose one for a demo
 
 - **Show the Rust layer** when the story is "auth is part of the framework":
-  one `install_auth` call, four migrations, `ctx.current_user()`, and a TOTP
+  one `install_auth` call, five migrations, `ctx.current_user()`, and a TOTP
   account page. Run `cargo run -p auth-demo` and open `/auth`.
 - **Show the Go layer** when the story is "auth drops into an existing
   `net/http` service": no framework, a `Store` seam and a handler under

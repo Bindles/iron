@@ -404,6 +404,12 @@ pub struct Totp {
     pub created_at: String,
     /// Update timestamp.
     pub updated_at: String,
+    /// The last authenticator clock step accepted for this account.
+    ///
+    /// A valid code is recorded here before it is accepted, so the same code
+    /// cannot be used twice inside its clock window. `None` means no code has
+    /// been used yet.
+    pub last_used_step: Option<i64>,
 }
 
 impl fmt::Debug for Totp {
@@ -413,6 +419,7 @@ impl fmt::Debug for Totp {
             .field("id", &self.id)
             .field("user_id", &self.user_id)
             .field("enabled", &self.enabled())
+            .field("last_used_step", &self.last_used_step)
             .finish_non_exhaustive()
     }
 }

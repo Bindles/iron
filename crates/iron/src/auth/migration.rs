@@ -1,4 +1,4 @@
-use crate::orm::{Migration, Schema};
+use crate::orm::{ColumnType, Migration, Schema};
 
 /// The first auth migration: `users` and `auth_tokens`.
 ///
@@ -11,16 +11,17 @@ use crate::orm::{Migration, Schema};
 /// This migration alone does not create `auth_totp`, `auth_api_tokens` or
 /// `audit_events`. Use [`migrations`] (or
 /// [`Application::install_auth`](crate::Application::install_auth), which adds
-/// all four) for a full install.
+/// all five) for a full install.
 pub fn migration() -> Migration {
     Migration::new("20261208000001", "create_auth", create_auth)
 }
 
 /// Every migration auth needs, in order: the users and token tables, the TOTP
-/// secret table, then the API-token table. The API-token migration adds the
-/// `scopes` column to an existing table as well as a new one. Recovery codes use
-/// the token table.
-pub fn migrations() -> [Migration; 4] {
+/// secret table, the API-token table, the audit table, then the TOTP replay
+/// column. The API-token migration adds the `scopes` column to an existing
+/// table as well as a new one, and the replay migration adds
+/// `last_used_step` to an existing table. Recovery codes use the token table.
+pub fn migrations() -> [Migration; 5] {
     [
         migration(),
         Migration::new("20261210000001", "create_auth_totp", create_auth_totp),
@@ -36,6 +37,11 @@ pub fn migrations() -> [Migration; 4] {
             "20261213000001",
             "create_auth_audit_events",
             create_auth_audit_events,
+        ),
+        Migration::new(
+            "20261214000001",
+            "add_auth_totp_last_used_step",
+            add_auth_totp_last_used_step,
         ),
     ]
 }
@@ -81,6 +87,16 @@ fn create_auth_totp(schema: &mut Schema) {
         table.timestamps();
     });
     schema.add_unique_index("auth_totp", &["user_id"]);
+}
+
+/// Add the TOTP replay guard to a table that already exists.
+///
+/// A valid authenticator code is recorded on its clock step before it is
+/// accepted, so the same code cannot be used twice inside its window. A new
+/// column, not a changed table body: an already-recorded version would never
+/// run again.
+fn add_auth_totp_last_used_step(schema: &mut Schema) {
+    schema.add_column("auth_totp", "last_used_step", ColumnType::BigInt);
 }
 
 fn create_auth_audit_events(schema: &mut Schema) {

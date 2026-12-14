@@ -15,7 +15,7 @@ core contract; this manual is the Rust side, and the
 > **Build status, December 13, 2026.** Phase 1 is complete. `iron-auth-core`
 > owns the full auth service, `iron-auth-axum` mounts it on Tower sessions, and
 > `iron::auth` is now a thin wrapper over the same core with the 45 old tests
-> unchanged. The external API fixture is in the tree. The four auth migrations
+> unchanged. The external API fixture is in the tree. The five auth migrations
 > create five tables: `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp` and
 > `audit_events`. `iron-auth-sqlx` is not
 > released yet; SQLx is Phase 2. The iron adapter uses iron's own database
@@ -27,7 +27,7 @@ core contract; this manual is the Rust side, and the
 **What ships today.** Registration and password sign-in/out; server-side
 sessions with remember-me, an absolute timeout and sign-in tracking;
 confirmation, password reset, unlock and lockout; magic links; TOTP with
-one-use recovery codes; optional Google one-click; account email and password
+one-use codes and one-use recovery codes; optional Google one-click; account email and password
 changes, Google linking and the account page; CSRF-protected forms and a JSON
 session endpoint; scoped API tokens with rotation; and durable auth audit
 events. Passkey ceremonies live in `iron-auth-passkey`, but no auth route
@@ -49,9 +49,9 @@ let mut app = Application::new("blog");
 app.install_auth(AuthConfig::default())?;
 ```
 
-`install_auth` adds the four auth migrations, `create_auth`,
-`create_auth_totp`, `create_auth_api_tokens` and `create_auth_audit_events`, and mounts
-`/auth`. `app.migrate().await?`
+`install_auth` adds the five auth migrations, `create_auth`,
+`create_auth_totp`, `create_auth_api_tokens`, `create_auth_audit_events` and
+`add_auth_totp_last_used_step`, and mounts `/auth`. `app.migrate().await?`
 creates the tables. The plain method uses a discarding mailer, so recovery,
 confirmation and magic-link messages are not delivered; for a real deployment
 use the mailer form:
@@ -107,7 +107,7 @@ let router = auth.router(); // already nested under /auth
 This is router-only use, not a standalone auth crate. `Auth::new` takes an
 `iron::orm::Database` and an `Arc<iron::session::SessionStore>`. The handlers
 read and write iron's `Session`, use iron's `Request`, `Response` and `Status`
-types, and the four migrations are iron migrations. You skip the controller
+types, and the five migrations are iron migrations. You skip the controller
 pipeline and the `Application` container. You do not skip iron's storage or
 session layer.
 
@@ -543,7 +543,10 @@ That is the same host-owned-state rule as the rest of the reload seam.
   address. A changed Google address rehomes the account only when the new
   address is unused.
 - **Second factor:** RFC 6238 TOTP over HMAC-SHA1, 30-second periods, one
-  period of clock skew and constant-time comparison. The secret is shown once
+  period of clock skew and constant-time comparison. An accepted code records
+  its clock step on the `auth_totp` row before the sign-in finishes, so the
+  same code cannot be used twice; a replay is answered like a wrong code and
+  costs a challenge attempt. The secret is shown once
   and stored on the `auth_totp` row. Each recovery code has 160 random bits and
   only its SHA-256 digest is stored in its own `auth_tokens` row with the
   `totp_recovery` purpose; consuming one is

@@ -319,11 +319,36 @@ impl AuthStore for IronStore {
                         user_id: totp.user_id,
                         secret: totp.secret.clone(),
                         enabled_at: totp.enabled_at.clone(),
+                        last_used_step: totp.last_used_step,
                         ..IronTotp::default()
                     };
                     row.save(&db).await.map_err(unique_token_error)
                 }
             }
+        })
+        .await
+    }
+
+    async fn consume_totp_step(&self, user_id: i64, step: i64) -> StoreResult<bool> {
+        // The transaction makes the read and the write one unit. A store that
+        // can run a conditional UPDATE should compare in the statement itself;
+        // iron's ORM has no portable compared update, so the row is read and
+        // written inside one database transaction instead.
+        self.transaction(move |db| async move {
+            let Some(mut row) = IronTotp::find_by(&db, "user_id", user_id)
+                .await
+                .map_err(backend)?
+            else {
+                return Ok(false);
+            };
+            if row.last_used_step.is_some_and(|last| last >= step) {
+                return Ok(false);
+            }
+            row.last_used_step = Some(step);
+            row.update_columns(&db, &["last_used_step"])
+                .await
+                .map_err(backend)?;
+            Ok(true)
         })
         .await
     }
@@ -652,6 +677,7 @@ fn core_totp(row: IronTotp) -> CoreTotp {
         enabled_at: row.enabled_at,
         created_at: row.created_at,
         updated_at: row.updated_at,
+        last_used_step: row.last_used_step,
     }
 }
 

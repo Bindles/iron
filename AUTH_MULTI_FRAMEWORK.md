@@ -353,9 +353,9 @@ column, type, nullability, key and index. The SQLx comparison lands with the
 SQLx store. A schema change is a change in one place and a failing test
 everywhere else.
 
-The refactor keeps the current schema and `migrations() -> [Migration; 4]`. The
-API-token table is the third migration and the audit table is the fourth; both
-are additive and do not block the split.
+The refactor keeps the current schema and `migrations() -> [Migration; 5]`. The
+API-token table is the third migration, the audit table is the fourth and the
+TOTP replay column is the fifth; all are additive and do not block the split.
 
 The SQLx SQL, the SeaORM entities and the Diesel schema must agree. The store
 contract's schema case runs against every backend.
@@ -725,7 +725,7 @@ This is the gate. If the current API breaks, the product is not done.
 | `Auth::new_with_mailer` | Same signature |
 | `Auth::new_with_google` | Same signature |
 | `Auth::router()` | Same return type |
-| `Auth::migration()` / `migrations()` | Same shape; four migrations |
+| `Auth::migration()` / `migrations()` | Same shape; five migrations |
 | `Application::install_auth` | Same call |
 | `ctx.current_user()` | Same call |
 | `AuthConfig` | Same fields; `CookieConfig` is separate |

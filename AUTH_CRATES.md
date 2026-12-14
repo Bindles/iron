@@ -797,7 +797,7 @@ re-exported from the core and keeps its fields.
 `auth.migrations()` and mounts `auth.router()`.
 
 `Auth::migration()` and `Auth::migrations()` stay at their current shapes.
-`migration()` returns the first; `migrations()` returns all four below. The
+`migration()` returns the first; `migrations()` returns all five below. The
 free functions `iron::auth::migration()` and `iron::auth::migrations()` stay
 too.
 
@@ -811,9 +811,10 @@ The iron layer converts the core schema into `orm::Migration` values:
 | `20261210000001 create_auth_totp` | `auth_totp` |
 | `20261212000001 create_auth_api_tokens` | `auth_api_tokens` |
 | `20261213000001 create_auth_audit_events` | `audit_events` |
+| `20261214000001 add_auth_totp_last_used_step` | `auth_totp.last_used_step` |
 
 `Application::migrate()` runs them. The app still runs the migrations; install
-does not. `install_auth` registers all four.
+does not. `install_auth` registers all five.
 
 ## Migration ownership
 
