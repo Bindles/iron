@@ -1,0 +1,504 @@
+# BATTERIES.md
+
+**Tiny Iron · the complete batteries map**
+
+Status: v1.0, 2026-12-14. Grounded in `origin/main` `9327bee`. The test counts
+are the README's last full gate (3,020 passed, 45 ignored, 2026-12-13); this
+pass did not re-run the suite.
+
+This file is the source of truth for what ships, what is missing, and what
+"done" means. It is the batteries half of the doctrine. The product half is
+[`SUBDOCTRINE.md`](SUBDOCTRINE.md); the work order is
+[`KANBAN.md`](KANBAN.md).
+
+**The one rule.** A battery is a capability an application can add or remove
+without editing its own code. If adding it changes the app's architecture, it
+is not a battery; it is part of the core.
+
+---
+
+## 0. What a battery is
+
+A battery is one app capability. It has one crate, one import path, one
+generator and one doc page. A generated app turns it on. You can remove it in
+one line.
+
+A battery is **not** the HTTP core, the view engine, the CLI, hot reload, the
+model derive or the conformance kit. Those are infrastructure. They ship with
+iron and are not optional.
+
+**The difference that matters:** infrastructure is the shape every app has.
+A battery is a shape an app may choose. Auth, mail, jobs and storage are
+batteries. The router and the ORM are not.
+
+## 1. Status legend
+
+| Mark | Meaning |
+|---|---|
+| ● | The crate or module exists in the tree. Parity is not implied. |
+| ◐ | It exists, but a named part is missing. |
+| ○ | Not found. Planned or out of scope. |
+| — | Infrastructure, not a battery. |
+
+A `●` is a code fact. It is not a claim that the battery passes conformance,
+has a generator, or appears in a proof app. Those are separate checks in the
+contract below.
+
+## 2. The battery contract
+
+Every battery must meet all eight rules. The rules are the doctrine; the crate
+is just the current implementation.
+
+1. **One crate, one path.** `iron::auth`, `iron::mail`, `iron::storage`. The
+   facade re-exports it behind a feature. A battery with two import paths is
+   two batteries.
+2. **One line to add, one line to remove.** No app code changes when it goes.
+   The feature flag is the seam; the app names the capability, not the
+   implementation.
+3. **One generator.** `iron g auth`, `iron g scaffold`, `iron g mail`. A
+   battery that needs hand-wiring in every app is not finished.
+4. **One doc page.** It fits on one screen: what it does, one example, how to
+   remove it, what it costs.
+5. **Shared conformance cases.** If it has behaviour, it has cases in
+   [`CONFORMANCE.md`](CONFORMANCE.md). A battery that only has unit tests has
+   not proven the host contract.
+6. **Trace events.** If it runs per request or per job, it shows in the trace
+   defined by [`TRACE.md`](TRACE.md). A battery that hides its work breaks the
+   "every request shows its path" promise.
+7. **A dependency budget.** The crate lists its dependencies and why. A new
+   dependency needs a line in the doc page, not a surprise in `Cargo.lock`.
+8. **No hidden global state.** No surprise threads, no implicit singletons, no
+   state that survives a hot reload unless the doctrine says the host owns it.
+
+### Definition of done
+
+| Check | Proof |
+|---|---|
+| Crate | `cargo build -p <crate>` |
+| Path | `use iron::<name>` works with the feature on |
+| Feature | On in the generated app; off in a minimal build |
+| Generator | Creates a working example in a fresh app |
+| Docs | One page, one example, one removal note |
+| Cases | Runs in the conformance kit |
+| Trace | Emits the agreed events |
+| Removal | Delete the feature; the app still builds and tests pass |
+| Reference app | Used by at least one proof app |
+| Doctor | `iron doctor` reports its state |
+
+A battery is not done because the crate compiles. It is done when the removal
+test and the shared cases both pass.
+
+## 3. The map
+
+### 3.1 Data and models
+
+| Battery | Path | Rails equal | Owns | State |
+|---|---|---|---|---|
+| `iron::orm` | `crates/iron/src/orm/`, `crates/iron-derive` | Active Record | models, queries, associations, validations, callbacks, transactions | ● |
+| `iron::migrations` | `crates/iron/src/orm/migrations.rs` | ActiveRecord::Migration | schema changes, reversibility, rollback, status | ● |
+| `iron::seeds` | — | `db/seeds.rb` | sample data, idempotent seed command | ○ B-04 |
+| `iron::pagination` | `crates/iron-pagination` | Kaminari | page, per, links, counts | ● |
+| `iron::search` | `crates/iron-search` | Ransack, pg_search | filters, full text, ranking | ● |
+| `iron::soft_delete` | `crates/iron-soft-delete` | Discard | `deleted_at`, default scope, restore | ● |
+| `iron::state` | `crates/iron-state` | AASM | guarded transitions, history | ● |
+| `iron::money` | `crates/iron-money` | money-rails | amount, currency, formatting | ● |
+| `iron::slug` | `crates/iron-slug` | friendly_id | slug generation, history | ● |
+| `iron::audit` | `crates/iron-audit` | PaperTrail | change log, who, when | ● |
+| `iron::tenancy` | `crates/iron-tenancy` | acts_as_tenant | tenant scope, isolation | ● |
+
+`iron::orm` and `iron::migrations` are modules of the `iron` crate, not separate
+crates. That is deliberate: the derive and the query builder share types, and
+splitting them before ORM-06 would duplicate the seam.
+
+### 3.2 Identity and access
+
+| Battery | Path | Rails equal | Owns | State |
+|---|---|---|---|---|
+| `iron::auth` | `crates/iron-auth-*`, facade in `crates/iron/src/auth.rs` | Devise | sessions, registration, reset, confirm, lock, remember, TOTP, magic links, API tokens | ◐ |
+| `iron::policy` | `crates/iron-policy` | Pundit | policies, scopes, authorize | ● |
+| `iron::throttle` | `crates/iron-throttle` | Rack::Attack | rate limits per key | ● |
+| `iron::tokens` | inside `iron-auth-core/src/api_token.rs` | `has_secure_token` | hashed bearer tokens, scopes, rotation, last used | ● |
+
+`iron::tokens` is not a separate battery. It ships inside auth and inherits the
+auth feature. Do not split it: the token table and the user table share a
+scope.
+
+### 3.3 Delivery
+
+| Battery | Path | Rails equal | Owns | State |
+|---|---|---|---|---|
+| views and assets | `crates/iron/src/view/` | Action View | templates, layouts, partials, assets | ● |
+| `iron::mail` | `crates/iron-mail` | Action Mailer | messages, transports, templates | ● |
+| `iron::notifications` | — | Noticed | in-app, mail, realtime notifications | ○ B-03 |
+| `iron::cable` | `crates/iron-cable` | Action Cable | websockets, channels, broadcast | ● |
+| `iron::webhooks` | `crates/iron-webhooks` | — | outbound delivery, signatures, retries | ● |
+| `iron::storage` | `crates/iron-storage` | Active Storage | disk, memory, signed URLs, attachments | ◐ S3 missing |
+| `iron::media` | `crates/iron-media` | variants | image variants, metadata | ● |
+| `iron::admin` | `crates/iron-admin` | ActiveAdmin | CRUD dashboard | ● |
+| `iron::health` | `crates/iron-health` | `/up` | liveness, readiness | ● |
+| `iron::i18n` | `crates/iron/src/view/i18n.rs` | rails-i18n | locales, catalogs, interpolation, plural rules | ◐ |
+
+**i18n is partial.** The view layer has `t()`, five locales and plural rules.
+There is no standalone `iron::i18n` crate, no catalog files, and no shared
+message set. B-01 is the contract that makes auth mail translatable.
+
+### 3.4 Work and scale
+
+| Battery | Path | Rails equal | Owns | State |
+|---|---|---|---|---|
+| `iron::jobs` | `crates/iron-jobs` | Active Job + Sidekiq | enqueue, adapters, retries, run | ● |
+| `iron::schedule` | — | cron | recurring jobs, cron syntax, one leader | ○ B-02 |
+| `iron::cache` | `crates/iron-cache` | `Rails.cache` | memory, file, fetch, expiry | ● |
+| `iron::flags` | `crates/iron-flags` | Flipper | flags, actors, rollout | ● |
+| `iron::guard` | `crates/iron-guard` | Rack::Attack core | token bucket, idempotency records | ● |
+
+`iron-jobs` has jobs, queues, retries and adapters. It has no scheduler. A cron
+expression in a job is a schedule; a scheduler is the thing that runs it. B-02
+is the missing battery, not a feature of jobs.
+
+### 3.5 The dev loop (tools, not batteries)
+
+| Tool | State | Notes |
+|---|---|---|
+| `iron dev` | ● | Build and run, watch, template reload |
+| Hot reload | ● | Generation swap; measured; 270 ms budget defined |
+| Trace and viewer | ○ | V-01 to V-05; no `iron-trace` crate yet |
+| Error overlay | ◐ | Build errors shown; runtime error file/line is H-03 |
+| Generators | ● | G1/G2 gaps; see the board |
+| Console | ● | Typed command set, not a Rust REPL |
+| Doctor and check | ○ | H-04 |
+| Conformance kit | ◐ | Cases exist; the crate and fixture are planned |
+| Deploy | ○ | Out of 1.0 |
+
+### 3.6 Proof apps
+
+| App | Proves | State |
+|---|---|---|
+| `examples/reference` | the four speed numbers | ○ |
+| `examples/blog` | ORM, auth, mail, storage, i18n | ● |
+| `examples/saas` | tenancy, policy, jobs, schedule, webhooks | ○ |
+| `examples/api` | tokens, throttle, search, notifications | ○ |
+
+`examples/blog` exists and is the current end-to-end proof. The other three are
+the 1.0 proof set. A proof app is not a demo: it is the workload the numbers
+come from.
+
+## 4. Auth: current state and gaps
+
+The facade exists. `iron::auth` is on by default (the `auth` feature) and
+mounts with `app.install_auth(...)`. The crates are `iron-auth-core`,
+`-axum`, `-actix`, `-http` and `-passkey`.
+
+### 4.1 Devise audit
+
+| Devise module | Iron | Status |
+|---|---|---|
+| `database_authenticatable` | `Auth::sign_in`, Argon2id | ✅ |
+| `registerable` | `Auth::register`, account edit | ◐ no account deletion |
+| `recoverable` | reset request and consume | ✅ |
+| `rememberable` | remember cookie, resume, 30 days, hashed | ✅ |
+| `trackable` | count, current and last time and IP | ✅ |
+| `validatable` | unique email, 15–128 password, shape check | ✅ |
+| `confirmable` | confirm, resend, grace window | ✅ |
+| `lockable` | attempts, lock, unlock link | ✅ |
+| `timeoutable` | `AuthConfig::timeout`, 30 minutes | ✅ |
+| `omniauthable` | Google only, behind `oauth` | ◐ |
+
+Result: 8 complete, 2 partial. The missing part is not the feature list you
+would expect; it is architecture, views, providers and mail.
+
+### 4.2 Where it is not 1:1
+
+- **One model, one scope.** One user table, one `/auth` mount. No `User` and
+  `Admin` scopes.
+- **Modules are global.** `AuthConfig` applies to every account. No per-model
+  module list.
+- **Views are hard-coded.** `page.rs` builds every page in Rust. No generated
+  view, no `auth:views`.
+- **Mail is plain text.** No templates, no HTML part, no translations. Every
+  string is English.
+- **OAuth is Google-specific.** No provider seam. GitHub, Microsoft and generic
+  OIDC are missing.
+- **Passkeys are a crate, not a flow.** Not wired into routes or pages.
+- **No account deletion.** Devise's `registerable` includes it. Iron has edit,
+  not destroy.
+- **No queued auth mail.** Delivery is inline. A slow SMTP server blocks the
+  request.
+
+### 4.3 Where iron is ahead
+
+Magic links, TOTP with recovery codes, hashed API tokens with scopes and
+rotation, an account page, security notices, session version revocation,
+constant-time CSRF, per-account throttling, enumeration-safe answers, and
+remember-cookie refusal when TOTP is on. Users and sessions survive a hot
+reload because the store is host-owned. Only in-memory throttle counters reset.
+
+### 4.4 Auth cards
+
+**Wave A — no shared files**
+
+| Card | Scope | Files |
+|---|---|---|
+| AUTH-10 | Template lookup before built-in pages; `iron g auth:views` | `page.rs`, new `iron-cli/src/auth_views.rs` |
+| AUTH-11 | Mail templates, HTML and text, `iron::i18n` catalogs | `mailer.rs`, new `templates/auth/*`, locale files |
+| AUTH-12 | Provider-neutral OAuth; Google, GitHub, Microsoft | `oauth.rs`, `google.rs`, new `provider.rs` |
+| AUTH-13 | Passkey sign-in, enrollment and step-up | passkey crate, new `routes_passkey.rs` |
+| AUTH-17 | Queued auth mail through `iron::jobs`, inline fallback | `iron-mail` bridge, new `auth_mail_job.rs` |
+
+**Wave B — serial, shared files**
+
+| Card | Scope |
+|---|---|
+| AUTH-01 | Scopes: more than one model, separate mounts and stores. Alone in its wave. |
+| AUTH-02 | Per-model module selection, built on AUTH-01. |
+| AUTH-18 | Account deletion with password check and full credential revocation. |
+| AUTH-15 | Configurable email format and presence rules. |
+| AUTH-14 | Port the Devise test files as the proof, after the rest. |
+
+`iron::i18n` must land before AUTH-11. That is B-01, the first battery card.
+
+### 4.5 AUTH-01 in one page
+
+The full design is [`AUTH_SCOPES.md`](AUTH_SCOPES.md). A scope is a named auth
+identity. It owns one user table set, one cookie pair, one route prefix, one
+config and one mailer.
+
+- **Tables:** one set per scope. Default `user` keeps `users`, `auth_tokens`,
+  `auth_api_tokens` and `auth_totp`; `admin` gets `admin_users`,
+  `admin_auth_tokens`, `admin_auth_api_tokens` and `admin_auth_totp`. Index
+  names are prefixed too. No shared table with a `scope` column: a missing
+  `WHERE` becomes a cross-scope login.
+- **Routes:** default keeps `/auth`; a scope uses `/<scope>/auth` by default.
+  The prefix is config. Duplicate prefixes fail at startup.
+- **Session:** one envelope `auth.v2 = { "user": {...}, "admin": {...} }`, with
+  the legacy flat session read as `user`. Sign-in rotates the id and clears
+  only that scope. Sign-out removes only that scope and its remember cookie.
+- **Principal:** gains a scope. A token from one scope is a 401 on another
+  route, never a 403.
+- **Migration:** add config, add the registry, add the envelope, change
+  regenerate and sign-out, add `install_auth_in`, add the generator, add
+  isolation tests, add the second scope to the reference app and fixture. No
+  data movement, no forced logout.
+- **Cost:** 11–14 engineer-days, risk-adjusted 13–16. The hard part is session
+  rotation; the schema is mechanical.
+- **Risk:** the current bridge clears the whole session on sign-in. That is the
+  top risk. The envelope is the fix, and it must land before any adapter work.
+
+## 5. ORM: the Active Record checklist
+
+A checked box means the file or API exists. An empty box is a target. An empty
+box is **not** proof that the feature is absent; it means this board has not
+confirmed it.
+
+Known now: migrations exist, the call-site association API exists, the model
+derive exists, and `has_many :through` exists at the call site. The derived
+through association is missing (A11). Dirty tracking, nested attributes,
+callbacks and validations exist.
+
+### 5.1 Schema and migrations
+
+- [x] Migration module exists (`orm/migrations.rs`)
+- [x] Reversible change for every operation
+- [x] Schema dump
+- [ ] Schema load
+- [x] Indexes and unique indexes
+- [ ] Foreign keys and check constraints
+- [x] Remove and rename a column; drop a table
+- [ ] Rename a table
+- [ ] Zero-downtime helpers: add index concurrently, backfill, swap
+- [x] Schema version table and ordered history
+- [x] Rollback of the last N migrations
+- [ ] Rollback to a named version
+
+### 5.2 Associations
+
+- [x] Call-site association API (`orm/associations.rs`)
+- [x] `has_many :through` at the call site
+- [ ] Derived `has_many :through` (A11)
+- [x] `belongs_to`, `has_one`, `has_many`
+- [x] `has_and_belongs_to_many`
+- [ ] Polymorphic `belongs_to` and `has_many :as`
+- [x] `dependent: :destroy` and `:delete_all`
+- [ ] `counter_cache:`
+- [ ] `inverse_of:`
+- [x] Nested attributes
+- [ ] Autosave
+- [x] Eager loading with includes and preload
+
+### 5.3 Models and types
+
+- [x] Table name convention, primary key, foreign key convention
+- [ ] Single table inheritance
+- [ ] Enums with predicates and scopes
+- [ ] JSON and JSONB columns
+- [x] Dirty tracking: changed?, was, changes
+- [ ] Optimistic locking
+- [x] `created_at` and `updated_at`
+- [ ] `touch`
+- [ ] Delegation and concerns
+- [ ] Types: string, text, integer, bigint, float, decimal, boolean, date, time, datetime, binary, uuid, json, Postgres array
+
+### 5.4 Queries
+
+- [x] `where`, `order`, `limit`, `offset`
+- [x] `joins`, `left_joins`, `includes`
+- [x] `group`, `having`, aggregates
+- [x] `pluck`, `pick`, `select`
+- [x] `find`, `find_by`, `first`, `last`, `exists?`
+- [x] `find_each`
+- [ ] `in_batches`
+- [ ] Named scopes and scope merging
+- [ ] `or`, `not`, `merge`
+- [ ] Subqueries and `where` with a relation
+- [ ] `explain`
+- [x] Raw SQL escape hatch with bind values
+
+### 5.5 Writes and transactions
+
+- [x] `save`, `save!`, `update`, `update!`, `destroy`
+- [x] `update_all`, `delete_all`
+- [x] `insert_all`, `upsert_all`
+- [x] Transactions and savepoints
+- [x] Validations: presence, uniqueness, length, format, numericality, inclusion, custom
+- [x] Errors object with field and message
+- [x] Callbacks: before and after save, create, update, destroy; around
+- [ ] `after_commit` runs once per transaction
+
+### 5.6 Safety and the trace
+
+- [ ] Every query appears in the trace with its source line
+- [ ] N+1 detection on by default in development
+- [ ] Strict loading mode
+- [ ] Slow query warning with a threshold
+- [ ] Query count per request and per job
+
+### 5.7 Multi-database
+
+- [x] Connection pool with a size limit
+- [x] SQLite and Postgres adapters
+- [ ] Read replicas and a read/write split (after 1.0)
+- [x] MySQL adapter exists; support is out of 1.0
+
+### 5.8 The proof
+
+The definition of 1:1 is not our opinion. Port the model, association, query
+and persistence parts of the Rails ActiveRecord test suite. Run them in the
+conformance kit. A feature is done when its Rails case passes.
+
+That is O-02. Until it lands, "1:1 Rails ORM" is a direction, not a claim.
+
+## 6. Packaging
+
+One facade crate, `iron`. It re-exports each battery behind a feature: `auth`,
+`orm`, `jobs`, `mail`, `storage`, `cache`, `admin`, `health`, `i18n`, and so
+on.
+
+A generated app enables the standard set, so it feels like Rails. A library user
+enables only what they need, so it stays light. `auth` is default-on today. The
+rest must match that rule or state why not.
+
+Every battery must pass the removal test. A new dependency needs a line in the
+battery's doc page: what it is and why it is there.
+
+**The light rule.** A battery is small enough to read in one sitting and
+remove in one line. If it needs a second crate, that crate is a core or a
+separate battery, not a hidden dependency.
+
+## 7. 1.0 scope and order
+
+**In 1.0:** the auth gaps, the ORM slice, B-01 i18n, B-02 scheduler, B-03
+notifications, B-04 seeds, the trace track, the reload budget, the Go host, and
+the four proof apps.
+
+**Out of 1.0:** deploy, GraphQL, CMS, MySQL, read replicas, provider-neutral
+OAuth beyond GitHub and Microsoft, and passkey UI beyond sign-in and
+enrollment.
+
+**Order**
+
+1. B-01 i18n contract and crate. Auth mail depends on it.
+2. AUTH-10, AUTH-11, AUTH-12, AUTH-13, AUTH-17.
+3. AUTH-01 alone. Then AUTH-02, AUTH-15, AUTH-18.
+4. ORM slice O-01: associations, validations, callbacks. Then O-02: the Rails
+   test port.
+5. B-04 seeds. Then the blog proof app.
+6. B-02 scheduler. Then the SaaS proof app.
+7. B-03 notifications. Then the API proof app.
+8. V-01 to V-05, the trace and viewer.
+9. Go host, both backends behind one interface.
+10. RC-01, the Lobsters count.
+
+**Dependency graph**
+
+| Battery | Needs |
+|---|---|
+| `iron::auth` | orm, mail, i18n |
+| `iron::notifications` | mail, jobs, cable, i18n |
+| `iron::schedule` | jobs |
+| `iron::media` | storage |
+| `iron::admin` | policy, orm |
+| `iron::tenancy` | orm |
+
+## 8. Gaps inside existing batteries
+
+| Battery | Gap | Card |
+|---|---|---|
+| `iron::auth` | the eight items in 4.2 | AUTH-01 to AUTH-18 |
+| `iron::orm` | derived `has_many :through` | A11 |
+| `iron::orm` | the Rails test port | O-02 |
+| `iron::storage` | S3 adapter | ST-01 |
+| `iron::jobs` | scheduler becomes its own battery | B-02 |
+| `iron::mail` | templates, i18n, queued delivery | AUTH-11, AUTH-17 |
+| generators | destroy, `--pretend`, file marker | G1 |
+| generators | references wiring: `belongs_to` and select | G2 |
+| `iron::i18n` | no standalone crate or catalogs | B-01 |
+| `iron::seeds` | no confirmed command | B-04 |
+| trace | no format crate, emit, endpoint, viewer or CLI | V-01 to V-05 |
+
+## 9. Infrastructure, not batteries
+
+| Crate | Role |
+|---|---|
+| `iron` core | HTTP, router, views, ORM core, app services |
+| `iron-cli` | generators, dev loop, console |
+| `iron-derive` | model and association macros |
+| `hotreload`, `hotreload-axum`, `hotreload-cli` | generation swap |
+| `abi-fingerprint` | compiler and feature fingerprint |
+| `rust-anything` | the prover |
+| `iron-conformance` (planned) | shared cases and runners |
+| `iron-guard` | token bucket and idempotency; a neutral core |
+| `iron-trace` (planned) | the trace format |
+
+## 10. Verification
+
+Every battery with behaviour has cases in `conformance/`. Every battery that
+runs per request or per job emits trace events. Every battery has a doctor
+check. Every battery passes the removal test. Every battery appears in one
+proof app.
+
+No battery is called done on a README claim. A test run or a measurement
+decides. The full gate is:
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p rust-anything -- prove .
+```
+
+## 11. Decisions log
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-14 | The map has four battery families plus a dev loop and four proof apps | One page, one source of truth |
+| 2026-12-14 | Tokens live inside auth, not as a separate battery | They already ship there |
+| 2026-12-14 | 1.0 adds i18n, scheduler, notifications and seeds | The app-completing set |
+| 2026-12-14 | SQLite and Postgres at 1.0; MySQL after | Zero-setup plus production |
+| 2026-12-14 | ORM first slice is associations, validations, callbacks | The scaffold generator needs them |
+| 2026-12-14 | Auth parity is defined by the Devise tests, not by opinion | The same rule as the ORM |
+| 2026-12-14 | i18n lands before auth mail | It is on the critical path |
+| 2026-12-14 | A battery is optional; infrastructure is not | The light rule |
+| 2026-12-14 | Every battery has a removal test | A battery you cannot remove is a lock-in |
+
+**Next action:** write the B-01 contract for `iron::i18n`, then start AUTH-11.
+Do not start a battery without a contract card.

@@ -16,9 +16,11 @@
 //!
 //! Associations use the same attribute: `#[model(has_many = "comments:Comment:post_id")]`
 //! generates `comments()`, `has_one` generates an optional one-row method, and
-//! `belongs_to = "author:Author:author_id"` reads the `author_id` field. The
-//! generated methods use `iron::orm::active_record::database()`, so a
-//! controller action can call them without passing a handle.
+//! `belongs_to = "author:Author:author_id"` reads the `author_id` field.
+//! `has_many_through = "tags:Tag:Tagging:post_id:tag_id"` names the method, the
+//! target type, the join type and the two join columns. The generated methods
+//! use `iron::orm::active_record::database()`, so a controller action can call
+//! them without passing a handle.
 //!
 //! Callbacks are declared in `#[model(...)]` and implemented as ordinary
 //! methods, which is what lets a derived model take part in them:
@@ -418,9 +420,35 @@ fn association_method(association: &Association) -> TokenStream2 {
             /// Load this `belongs_to` association with the active database.
             pub async fn #method(&self) -> ::iron::Result<::std::option::Option<#target>> {
                 let db = ::iron::orm::active_record::database()?;
-                db.belongs_to::<#target>(self.#foreign_key).await
+                // A generated `references` field is an `i64`; a hand-written
+                // one may be an `Option<i64>`. `Into` accepts both.
+                db.belongs_to::<#target>(self.#foreign_key.into()).await
             }
         },
+        AssociationKind::HasManyThrough => {
+            let through = association
+                .through
+                .as_ref()
+                .expect("a has_many_through association carries its join type");
+            let join = &through.join;
+            let target_key = &through.target_key;
+            let target_key_lit = LitStr::new(&target_key.to_string(), target_key.span());
+            quote! {
+                /// Load this `has_many_through` association with the active database.
+                pub async fn #method(&self) -> ::iron::Result<::std::vec::Vec<#target>> {
+                    let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
+                        ::iron::Error::database(::std::format!(
+                            "cannot load `{}` for an unsaved {}",
+                            ::std::stringify!(#method),
+                            <Self as ::iron::orm::Model>::table_name()
+                        ))
+                    })?;
+                    let db = ::iron::orm::active_record::database()?;
+                    db.has_many_through::<#join, #target>(#foreign_key_lit, id, #target_key_lit)
+                        .await
+                }
+            }
+        }
     }
 }
 
@@ -435,14 +463,26 @@ struct Association {
     kind: AssociationKind,
     method: syn::Ident,
     target: syn::Type,
+    /// For `belongs_to` this is the field on this model; for `has_many` and
+    /// `has_one` it is the child column; for `has_many_through` it is the join
+    /// column that points at this model.
     foreign_key: syn::Ident,
+    /// Present only for `has_many_through`: the join type and the join column
+    /// that points at the target.
+    through: Option<Through>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+struct Through {
+    join: syn::Type,
+    target_key: syn::Ident,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum AssociationKind {
     HasMany,
     HasOne,
     BelongsTo,
+    HasManyThrough,
 }
 
 impl AssociationKind {
@@ -451,11 +491,15 @@ impl AssociationKind {
             AssociationKind::HasMany => "has_many",
             AssociationKind::HasOne => "has_one",
             AssociationKind::BelongsTo => "belongs_to",
+            AssociationKind::HasManyThrough => "has_many_through",
         }
     }
 }
 
 fn parse_association(kind: AssociationKind, text: &LitStr) -> syn::Result<Association> {
+    if kind == AssociationKind::HasManyThrough {
+        return parse_through_association(text);
+    }
     let value = text.value();
     // Split at the first and last colon only: the middle is a Rust type and
     // may contain `::` (`crate::models::Comment`).
@@ -510,6 +554,88 @@ fn parse_association(kind: AssociationKind, text: &LitStr) -> syn::Result<Associ
         method,
         target,
         foreign_key,
+        through: None,
+    })
+}
+
+/// Split on separators only. A `::` belongs to a Rust path and is not a
+/// separator, so `crate::models::Tagging` stays one part.
+fn split_single_colons(value: &str) -> Vec<&str> {
+    let bytes = value.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (index, byte) in bytes.iter().enumerate() {
+        if *byte != b':' {
+            continue;
+        }
+        let previous_is_colon = index > 0 && bytes[index - 1] == b':';
+        let next_is_colon = index + 1 < bytes.len() && bytes[index + 1] == b':';
+        if previous_is_colon || next_is_colon {
+            continue;
+        }
+        parts.push(&value[start..index]);
+        start = index + 1;
+    }
+    parts.push(&value[start..]);
+    parts
+}
+
+fn through_shape_error(text: &LitStr) -> syn::Error {
+    syn::Error::new_spanned(
+        text,
+        "`has_many_through` needs \"name:Target:Join:join_key:target_key\", \
+         as in `has_many_through = \"tags:Tag:Tagging:post_id:tag_id\"`",
+    )
+}
+
+fn parse_through_type(raw: &str, role: &str, text: &LitStr) -> syn::Result<syn::Type> {
+    syn::parse_str(raw).map_err(|error| {
+        syn::Error::new_spanned(
+            text,
+            ::std::format!("`has_many_through` {role} type `{raw}` is not a Rust type: {error}"),
+        )
+    })
+}
+
+fn parse_through_key(raw: &str, role: &str, text: &LitStr) -> syn::Result<syn::Ident> {
+    syn::parse_str::<syn::Ident>(raw).map_err(|_| {
+        syn::Error::new_spanned(
+            text,
+            ::std::format!("`has_many_through` {role} `{raw}` must be an identifier"),
+        )
+    })
+}
+
+fn parse_through_association(text: &LitStr) -> syn::Result<Association> {
+    let value = text.value();
+    let parts = split_single_colons(&value);
+    if parts.len() != 5 {
+        return Err(through_shape_error(text));
+    }
+    let name = parts[0].trim();
+    let target = parts[1].trim();
+    let join = parts[2].trim();
+    let join_key = parts[3].trim();
+    let target_key = parts[4].trim();
+    if name.is_empty()
+        || target.is_empty()
+        || join.is_empty()
+        || join_key.is_empty()
+        || target_key.is_empty()
+    {
+        return Err(through_shape_error(text));
+    }
+    let method = parse_through_key(name, "method", text)?;
+    let target = parse_through_type(target, "target", text)?;
+    let join = parse_through_type(join, "join", text)?;
+    let foreign_key = parse_through_key(join_key, "join key", text)?;
+    let target_key = parse_through_key(target_key, "target key", text)?;
+    Ok(Association {
+        kind: AssociationKind::HasManyThrough,
+        method,
+        target,
+        foreign_key,
+        through: Some(Through { join, target_key }),
     })
 }
 
@@ -585,6 +711,7 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
                 AssociationKind::HasMany,
                 AssociationKind::HasOne,
                 AssociationKind::BelongsTo,
+                AssociationKind::HasManyThrough,
             ]
             .into_iter()
             .find(|kind| meta.path.is_ident(kind.name()))
@@ -619,7 +746,8 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
             } else {
                 Err(meta.error(
                     "unsupported `#[model]` option; understood: `table = \"...\"`, the nine \
-                     callbacks, and `has_many`, `has_one` or `belongs_to` associations",
+                     callbacks, and `has_many`, `has_one`, `belongs_to` or \
+                     `has_many_through` associations",
                 ))
             }
         })?;
@@ -666,4 +794,88 @@ fn column_kind(name: &str, ty: &syn::Type) -> (&'static str, bool) {
         _ => "Json",
     };
     (kind, nullable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proc_macro2::Span;
+
+    fn text(value: &str) -> LitStr {
+        LitStr::new(value, Span::call_site())
+    }
+
+    fn through_error(value: &str) -> syn::Error {
+        match parse_association(AssociationKind::HasManyThrough, &text(value)) {
+            Ok(_) => panic!("expected `{value}` to be rejected"),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn parses_five_parts_and_keeps_module_paths() {
+        let association = parse_association(
+            AssociationKind::HasManyThrough,
+            &text("tags:crate::models::Tag:crate::models::Tagging:post_id:tag_id"),
+        )
+        .expect("the five-part form parses");
+
+        assert_eq!(association.method.to_string(), "tags");
+        assert_eq!(association.foreign_key.to_string(), "post_id");
+        let through = association
+            .through
+            .expect("a through association has a join");
+        assert_eq!(through.target_key.to_string(), "tag_id");
+        let join = &through.join;
+        assert_eq!(
+            quote!(#join).to_string().replace(' ', ""),
+            "crate::models::Tagging"
+        );
+    }
+
+    #[test]
+    fn rejects_a_four_part_form() {
+        let error = through_error("tags:Tag:Tagging:post_id");
+        let message = error.to_string();
+        assert!(
+            message.contains("name:Target:Join:join_key:target_key"),
+            "{message}"
+        );
+        assert!(
+            message.contains("tags:Tag:Tagging:post_id:tag_id"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn rejects_a_bad_target_type() {
+        let error = through_error("tags:Tag<:Tagging:post_id:tag_id");
+        let message = error.to_string();
+        assert!(message.contains("target type"), "{message}");
+        assert!(message.contains("not a Rust type"), "{message}");
+    }
+
+    #[test]
+    fn rejects_a_bad_join_key() {
+        let error = through_error("tags:Tag:Tagging:post-id:tag_id");
+        assert!(error.to_string().contains("join key"), "{error}");
+    }
+
+    #[test]
+    fn rejects_a_duplicate_method_name() {
+        let input: DeriveInput = syn::parse_quote! {
+            #[model(
+                has_many = "tags:Tag:post_id",
+                has_many_through = "tags:Tag:Tagging:post_id:tag_id"
+            )]
+            struct Post {
+                id: Option<i64>,
+            }
+        };
+        let error = match model_options(&input) {
+            Ok(_) => panic!("expected a duplicate method name to be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.to_string().contains("declared twice"), "{error}");
+    }
 }

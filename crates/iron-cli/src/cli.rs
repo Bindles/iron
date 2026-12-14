@@ -49,11 +49,14 @@ pub struct Field {
     pub name: String,
     /// For `references`, the name without the `_id` suffix.
     pub reference: Option<String>,
+    /// For `references`, an explicit target type after a second colon:
+    /// `post:references:Post` names `Post`.
+    pub reference_type: Option<String>,
     pub kind: FieldKind,
 }
 
 impl Field {
-    /// Parse `name:type`.
+    /// Parse `name:type`, and `name:references:Type` for an explicit target.
     pub fn parse(raw: &str) -> Result<Field, String> {
         let (name, kind) = raw.split_once(':').ok_or_else(|| {
             format!("`{raw}` is not a field; expected name:type, e.g. title:string")
@@ -72,22 +75,46 @@ impl Field {
                 "`{name}` is added automatically and must not be declared"
             ));
         }
+        // A reference may name its target after a second colon:
+        // `post:references:Post`. The rest of the parser is unchanged.
+        let (kind, reference_type) = match kind.split_once(':') {
+            Some((kind, target)) => (kind, Some(target.trim())),
+            None => (kind, None),
+        };
         let kind = FieldKind::parse(kind).ok_or_else(|| {
             format!(
                 "unknown field type `{}`; expected one of: string, text, integer, bigint, boolean, float, timestamp, references",
                 kind.trim()
             )
         })?;
+        let reference_type = match reference_type {
+            None => None,
+            Some(_) if kind != FieldKind::References => {
+                return Err(format!(
+                    "`{raw}` has more than one field type; only references takes a target type, as in post:references:Post"
+                ));
+            }
+            Some(target) => {
+                if !is_type_path(target) {
+                    return Err(format!(
+                        "`{target}` is not a Rust type; expected a name like Post or a path like crate::models::post::Post"
+                    ));
+                }
+                Some(target.to_string())
+            }
+        };
 
         Ok(match kind {
             FieldKind::References => Field {
                 name: format!("{name}_id"),
                 reference: Some(name.to_string()),
+                reference_type,
                 kind,
             },
             _ => Field {
                 name: name.to_string(),
                 reference: None,
+                reference_type: None,
                 kind,
             },
         })
@@ -114,25 +141,54 @@ pub enum Command {
         name: String,
         fields: Vec<Field>,
         force: bool,
+        pretend: bool,
     },
     GenerateController {
         name: String,
         actions: Vec<String>,
         force: bool,
-    },
-    GenerateAdmin {
-        name: String,
-        force: bool,
+        pretend: bool,
     },
     GenerateScaffold {
         name: String,
         fields: Vec<Field>,
         force: bool,
+        pretend: bool,
+    },
+    GenerateAdmin {
+        name: String,
+        force: bool,
+        pretend: bool,
     },
     GenerateMigration {
         name: String,
         fields: Vec<Field>,
         force: bool,
+        pretend: bool,
+    },
+    DestroyModel {
+        name: String,
+        fields: Vec<Field>,
+        pretend: bool,
+    },
+    DestroyController {
+        name: String,
+        actions: Vec<String>,
+        pretend: bool,
+    },
+    DestroyScaffold {
+        name: String,
+        fields: Vec<Field>,
+        pretend: bool,
+    },
+    DestroyAdmin {
+        name: String,
+        pretend: bool,
+    },
+    DestroyMigration {
+        name: String,
+        fields: Vec<Field>,
+        pretend: bool,
     },
     Routes,
     Console,
@@ -168,6 +224,13 @@ COMMANDS:
                                          Create an empty or typed migration; typed
                                          names are add_X_to_TABLE / remove_X_from_TABLE
 
+    destroy model NAME field:type ...    Remove what `generate model` wrote
+    destroy controller NAME action ...   Remove the controller and its views
+    destroy scaffold NAME field:type ... Remove the model, controller, views and migration
+    destroy admin NAME                   Remove the admin resource; print the route lines
+    destroy migration NAME [field:type ...]
+                                         Remove a generated migration
+
     console                              Open the application console: routes, the
                                          database and migrations, loaded from the app
     dev [--refresh]                      Build and run the app, rebuilding on Rust,
@@ -183,12 +246,18 @@ COMMANDS:
 FIELD TYPES:
     string, text, integer, bigint, boolean, float, timestamp, references
     `references` expands to a `<name>_id` column, e.g. author:references → author_id.
+    It also wires a belongs_to and a form select; `author:references:User` names
+    the type, and a full path works when the model is elsewhere.
 
 OPTIONS:
+    --pretend                            Print the paths; write and delete nothing
     -h, --help                           Show this help
     -V, --version                        Show the version
 
 NOTES:
+    `destroy` removes a file only when its first line says it was generated by
+    `iron generate`. It never edits src/routes.rs; it prints the lines to remove.
+
     `iron routes` is a static scan of src/routes.rs. It reports what it can
     see in the source, not a compiled route table; run the app to see the latter.
 
@@ -219,6 +288,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     match args[0].as_str() {
         "new" => parse_new(&args[1..]),
         "generate" | "g" => parse_generate(&args[1..]),
+        "destroy" | "d" => parse_destroy(&args[1..]),
         "console" if args.len() == 1 => Ok(Command::Console),
         "console" => Err("`console` takes no arguments".to_string()),
         "dev" => parse_dev(&args[1..]),
@@ -362,39 +432,48 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
 
     match kind.as_str() {
         "model" | "scaffold" => {
-            let (name, fields, force) = parse_named_with_fields(rest, kind)?;
+            let (name, fields, force, pretend) = parse_named_with_fields(rest, "generate", kind)?;
             if kind == "model" {
                 Ok(Command::GenerateModel {
                     name,
                     fields,
                     force,
+                    pretend,
                 })
             } else {
                 Ok(Command::GenerateScaffold {
                     name,
                     fields,
                     force,
+                    pretend,
                 })
             }
         }
         "controller" => {
-            let (name, actions, force) = parse_named_with_actions(rest)?;
+            let (name, actions, force, pretend) = parse_named_with_actions(rest, "generate")?;
             Ok(Command::GenerateController {
                 name,
                 actions,
                 force,
+                pretend,
             })
         }
         "admin" => {
-            let (name, force) = parse_named(rest, "admin")?;
-            Ok(Command::GenerateAdmin { name, force })
+            let (name, force, pretend) = parse_named(rest, "generate", "admin")?;
+            Ok(Command::GenerateAdmin {
+                name,
+                force,
+                pretend,
+            })
         }
         "migration" => {
-            let (name, fields, force) = parse_named_with_fields(rest, "migration")?;
+            let (name, fields, force, pretend) =
+                parse_named_with_fields(rest, "generate", "migration")?;
             Ok(Command::GenerateMigration {
                 name,
                 fields,
                 force,
+                pretend,
             })
         }
         other => Err(format!(
@@ -403,41 +482,122 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
     }
 }
 
-/// One name and `--force`, for `generate admin`.
-fn parse_named(args: &[String], generator: &str) -> Result<(String, bool), String> {
+fn parse_destroy(args: &[String]) -> Result<Command, String> {
+    let Some(kind) = args.first() else {
+        return Err(
+            "`iron destroy` needs a generator: model, controller, scaffold, admin or migration"
+                .to_string(),
+        );
+    };
+    let rest = &args[1..];
+
+    match kind.as_str() {
+        "model" => {
+            let (name, fields, force, pretend) = parse_named_with_fields(rest, "destroy", "model")?;
+            reject_destroy_force(force)?;
+            Ok(Command::DestroyModel {
+                name,
+                fields,
+                pretend,
+            })
+        }
+        "scaffold" => {
+            let (name, fields, force, pretend) =
+                parse_named_with_fields(rest, "destroy", "scaffold")?;
+            reject_destroy_force(force)?;
+            Ok(Command::DestroyScaffold {
+                name,
+                fields,
+                pretend,
+            })
+        }
+        "controller" => {
+            let (name, actions, force, pretend) = parse_named_with_actions(rest, "destroy")?;
+            reject_destroy_force(force)?;
+            Ok(Command::DestroyController {
+                name,
+                actions,
+                pretend,
+            })
+        }
+        "admin" => {
+            let (name, force, pretend) = parse_named(rest, "destroy", "admin")?;
+            reject_destroy_force(force)?;
+            Ok(Command::DestroyAdmin { name, pretend })
+        }
+        "migration" => {
+            let (name, fields, force, pretend) =
+                parse_named_with_fields(rest, "destroy", "migration")?;
+            reject_destroy_force(force)?;
+            Ok(Command::DestroyMigration {
+                name,
+                fields,
+                pretend,
+            })
+        }
+        other => Err(format!(
+            "unknown destroyer `{other}`; expected model, controller, scaffold, admin or migration"
+        )),
+    }
+}
+
+/// `destroy` never overwrites and never forces a hand-written file out of the
+/// way. Refuse the flag instead of silently ignoring it.
+fn reject_destroy_force(force: bool) -> Result<(), String> {
+    if force {
+        return Err(
+            "`destroy` does not take --force; it only removes files it generated".to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// One name and the flags, for `generate admin` and `destroy admin`.
+fn parse_named(
+    args: &[String],
+    verb: &str,
+    generator: &str,
+) -> Result<(String, bool, bool), String> {
     let mut name = None;
     let mut force = false;
+    let mut pretend = false;
 
     for arg in args {
         if arg == "--force" {
             force = true;
+        } else if arg == "--pretend" {
+            pretend = true;
         } else if arg.starts_with('-') {
             return Err(format!("unknown flag `{arg}`"));
         } else if name.is_none() {
             name = Some(arg.clone());
         } else {
             return Err(format!(
-                "unexpected argument `{arg}`; `generate {generator}` takes one name"
+                "unexpected argument `{arg}`; `{verb} {generator}` takes one name"
             ));
         }
     }
 
-    let name = name.ok_or_else(|| format!("`generate {generator}` needs a name"))?;
+    let name = name.ok_or_else(|| format!("`{verb} {generator}` needs a name"))?;
     validate_resource_name(&name)?;
-    Ok((name, force))
+    Ok((name, force, pretend))
 }
 
 fn parse_named_with_fields(
     args: &[String],
+    verb: &str,
     generator: &str,
-) -> Result<(String, Vec<Field>, bool), String> {
+) -> Result<(String, Vec<Field>, bool, bool), String> {
     let mut name = None;
     let mut fields: Vec<Field> = Vec::new();
     let mut force = false;
+    let mut pretend = false;
 
     for arg in args {
         if arg == "--force" {
             force = true;
+        } else if arg == "--pretend" {
+            pretend = true;
         } else if arg.starts_with('-') {
             return Err(format!("unknown flag `{arg}`"));
         } else if name.is_none() {
@@ -451,19 +611,25 @@ fn parse_named_with_fields(
         }
     }
 
-    let name = name.ok_or_else(|| format!("`generate {generator}` needs a name"))?;
+    let name = name.ok_or_else(|| format!("`{verb} {generator}` needs a name"))?;
     validate_resource_name(&name)?;
-    Ok((name, fields, force))
+    Ok((name, fields, force, pretend))
 }
 
-fn parse_named_with_actions(args: &[String]) -> Result<(String, Vec<String>, bool), String> {
+fn parse_named_with_actions(
+    args: &[String],
+    verb: &str,
+) -> Result<(String, Vec<String>, bool, bool), String> {
     let mut name = None;
     let mut actions = Vec::new();
     let mut force = false;
+    let mut pretend = false;
 
     for arg in args {
         if arg == "--force" {
             force = true;
+        } else if arg == "--pretend" {
+            pretend = true;
         } else if arg.starts_with('-') {
             return Err(format!("unknown flag `{arg}`"));
         } else if name.is_none() {
@@ -481,12 +647,12 @@ fn parse_named_with_actions(args: &[String]) -> Result<(String, Vec<String>, boo
         }
     }
 
-    let name = name.ok_or_else(|| "`generate controller` needs a name".to_string())?;
+    let name = name.ok_or_else(|| format!("`{verb} controller` needs a name"))?;
     validate_resource_name(&name)?;
     if actions.is_empty() {
         actions.push("index".to_string());
     }
-    Ok((name, actions, force))
+    Ok((name, actions, force, pretend))
 }
 
 fn default_iron_path() -> String {
@@ -543,6 +709,11 @@ pub fn is_identifier(value: &str) -> bool {
         _ => return false,
     }
     chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+/// A Rust type path: `Post`, `crate::models::post::Post`.
+fn is_type_path(value: &str) -> bool {
+    !value.is_empty() && value.split("::").all(is_identifier)
 }
 
 #[cfg(test)]
@@ -638,7 +809,36 @@ mod tests {
         assert_eq!(fields[5].kind, FieldKind::Timestamp);
         assert_eq!(fields[6].name, "author_id");
         assert_eq!(fields[6].reference.as_deref(), Some("author"));
+        assert!(fields[6].reference_type.is_none());
         assert_eq!(fields[6].kind.rust_type(), "i64");
+    }
+
+    #[test]
+    fn parses_a_reference_target_type() {
+        let field = Field::parse("post:references:Post").unwrap();
+        assert_eq!(field.name, "post_id");
+        assert_eq!(field.reference.as_deref(), Some("post"));
+        assert_eq!(field.reference_type.as_deref(), Some("Post"));
+        assert_eq!(field.kind, FieldKind::References);
+
+        // A path is kept as written; the derive accepts it.
+        let field = Field::parse("editor:references:crate::models::user::User").unwrap();
+        assert_eq!(
+            field.reference_type.as_deref(),
+            Some("crate::models::user::User")
+        );
+
+        // `belongs_to` is the same field kind.
+        let field = Field::parse("post:belongs_to:Post").unwrap();
+        assert_eq!(field.kind, FieldKind::References);
+    }
+
+    #[test]
+    fn rejects_a_target_type_on_a_non_reference_and_a_bad_path() {
+        assert!(Field::parse("title:string:Post").is_err());
+        assert!(Field::parse("post:references:not a type").is_err());
+        assert!(Field::parse("post:references:Vec<Post>").is_err());
+        assert!(Field::parse("post:references:").is_err());
     }
 
     #[test]
@@ -694,6 +894,7 @@ mod tests {
                 name: "backfill_slugs".to_string(),
                 fields: Vec::new(),
                 force: false,
+                pretend: false,
             }
         );
     }
@@ -707,6 +908,7 @@ mod tests {
                 name: "posts".to_string(),
                 actions: vec!["index".to_string(), "show".to_string()],
                 force: false,
+                pretend: false,
             }
         );
     }
@@ -728,6 +930,7 @@ mod tests {
             Command::GenerateAdmin {
                 name: "posts".to_string(),
                 force: false,
+                pretend: false,
             }
         );
         assert_eq!(
@@ -735,6 +938,7 @@ mod tests {
             Command::GenerateAdmin {
                 name: "post".to_string(),
                 force: true,
+                pretend: false,
             }
         );
     }
@@ -836,6 +1040,95 @@ mod tests {
     #[test]
     fn help_mentions_console() {
         assert!(HELP.contains("iron console"));
+    }
+
+    #[test]
+    fn parses_generate_pretend() {
+        let command = parse(&args(&[
+            "generate",
+            "scaffold",
+            "post",
+            "title:string",
+            "--pretend",
+        ]))
+        .unwrap();
+        assert_eq!(
+            command,
+            Command::GenerateScaffold {
+                name: "post".to_string(),
+                fields: vec![Field::parse("title:string").unwrap()],
+                force: false,
+                pretend: true,
+            }
+        );
+    }
+
+    #[test]
+    fn parses_destroy_forms() {
+        let command = parse(&args(&[
+            "destroy",
+            "model",
+            "post",
+            "title:string",
+            "--pretend",
+        ]))
+        .unwrap();
+        assert_eq!(
+            command,
+            Command::DestroyModel {
+                name: "post".to_string(),
+                fields: vec![Field::parse("title:string").unwrap()],
+                pretend: true,
+            }
+        );
+
+        let command = parse(&args(&["d", "controller", "posts", "index", "preview"])).unwrap();
+        assert_eq!(
+            command,
+            Command::DestroyController {
+                name: "posts".to_string(),
+                actions: vec!["index".to_string(), "preview".to_string()],
+                pretend: false,
+            }
+        );
+
+        let command = parse(&args(&["destroy", "admin", "posts", "--pretend"])).unwrap();
+        assert_eq!(
+            command,
+            Command::DestroyAdmin {
+                name: "posts".to_string(),
+                pretend: true,
+            }
+        );
+
+        let command = parse(&args(&[
+            "destroy",
+            "migration",
+            "add_body_to_posts",
+            "body:text",
+        ]))
+        .unwrap();
+        assert_eq!(
+            command,
+            Command::DestroyMigration {
+                name: "add_body_to_posts".to_string(),
+                fields: vec![Field::parse("body:text").unwrap()],
+                pretend: false,
+            }
+        );
+    }
+
+    #[test]
+    fn destroy_rejects_force() {
+        let error = parse(&args(&["destroy", "model", "post", "--force"])).unwrap_err();
+        assert!(error.contains("--force"), "{error}");
+    }
+
+    #[test]
+    fn help_mentions_destroy_and_pretend() {
+        assert!(HELP.contains("destroy scaffold"));
+        assert!(HELP.contains("destroy migration"));
+        assert!(HELP.contains("--pretend"));
     }
 
     #[test]
