@@ -1,0 +1,127 @@
+{
+  "nav": {
+    "posts": "Wpisy",
+    "new_post": "Nowy wpis",
+    "language": "Język"
+  },
+  "footer": {
+    "tagline": "Zbudowane z iron — konwencje Rails na tokio i axum."
+  },
+  "home": {
+    "eyebrow": "Framework w kształcie Rails dla Rusta",
+    "title": "Konwencje, skompilowane.",
+    "and": "i",
+    "lede_tail": "w jednej tabeli tras. Routing, kontrolery, ORM w kształcie ActiveRecord, migracje i szablony ERB — na tokio i axum.",
+    "write_post": "Napisz wpis",
+    "read_blog": "Czytaj bloga",
+    "wired": "Co jest podłączone",
+    "feature_routes": "Siedem tras REST, wygenerowanych z jednej linii.",
+    "feature_filters": "Filtry, które działają przed akcją i mogą ją zatrzymać.",
+    "feature_has_many": "Zagnieżdżone komentarze przez konwencję post_id.",
+    "feature_flash": "Komunikaty, które przeżywają dokładnie jeden redirect.",
+    "feature_csrf": "Tokeny autentyczności powiązane z sesją w każdym formularzu.",
+    "feature_migrations": "Wersjonowane zmiany schematu, stosowane raz.",
+    "latest": "Najnowsze wpisy",
+    "empty": "Nic jeszcze nie opublikowano.",
+    "write_first": "Napisz pierwszy wpis."
+  },
+  "posts": {
+    "title": "Wpisy",
+    "count": {
+      "one": "%{count} post",
+      "few": "%{count} posty",
+      "many": "%{count} postów"
+    },
+    "in_database": "w bazie danych.",
+    "empty": "Nie ma jeszcze wpisów.",
+    "write_first": "Napisz pierwszy.",
+    "published": "Opublikowany",
+    "draft": "Szkic",
+    "cover_size": {
+      "one": "1 bajt",
+      "few": "%{count} bajty",
+      "many": "%{count} bajtów"
+    },
+    "edit_action": "Edytuj",
+    "delete": "Usuń",
+    "new": {
+      "title": "Nowy wpis",
+      "lede": "Formularz wysyła dane do /posts; resztę robi iron."
+    },
+    "edit": {
+      "title": "Edytuj wpis",
+      "lede": "Wysyłane z _method=patch z czystego formularza HTML."
+    },
+    "form": {
+      "title": "Tytuł",
+      "title_placeholder": "Wyraźny nagłówek",
+      "body": "Treść",
+      "body_placeholder": "Napisz wpis",
+      "cover": "Obraz okładki",
+      "cover_hint": "Opcjonalne. Pozostawienie pustego pola przy edycji zachowuje obecną okładkę.",
+      "publish": "Opublikuj od razu",
+      "first_comment": "Pierwszy komentarz (opcjonalnie)",
+      "save": "Zapisz wpis",
+      "cancel": "Anuluj"
+    }
+  },
+  "comments": {
+    "count": {
+      "one": "%{count} komentarz",
+      "few": "%{count} komentarze",
+      "many": "%{count} komentarzy"
+    },
+    "empty": "Brak komentarzy. Bądź pierwszy.",
+    "add": "Dodaj komentarz",
+    "name": "Imię",
+    "body": "Komentarz",
+    "anonymous": "Anonim",
+    "body_placeholder": "Napisz coś pożytecznego",
+    "submit": "Opublikuj komentarz",
+    "delete": "Usuń komentarz"
+  },
+  "time": {
+    "just_now": "przed chwilą",
+    "about_a_minute": "około minuty temu",
+    "about_an_hour": "około godziny temu",
+    "in_the_future": "w przyszłości",
+    "unknown": "nieznana data",
+    "seconds": {
+      "one": "%{count} sekundę temu",
+      "few": "%{count} sekundy temu",
+      "many": "%{count} sekund temu"
+    },
+    "minutes": {
+      "one": "%{count} minutę temu",
+      "few": "%{count} minuty temu",
+      "many": "%{count} minut temu"
+    },
+    "hours": {
+      "one": "%{count} godzinę temu",
+      "few": "%{count} godziny temu",
+      "many": "%{count} godzin temu"
+    },
+    "days": {
+      "one": "%{count} dzień temu",
+      "few": "%{count} dni temu",
+      "many": "%{count} dni temu"
+    },
+    "months": {
+      "one": "%{count} miesiąc temu",
+      "few": "%{count} miesiące temu",
+      "many": "%{count} miesięcy temu"
+    },
+    "years": {
+      "one": "%{count} rok temu",
+      "few": "%{count} lata temu",
+      "many": "%{count} lat temu"
+    }
+  },
+  "flash": {
+    "post_created": "Wpis został utworzony.",
+    "post_updated": "Wpis został zaktualizowany.",
+    "post_deleted": "Wpis został usunięty.",
+    "comment_added": "Komentarz został dodany.",
+    "comment_deleted": "Komentarz został usunięty."
+  }
+}

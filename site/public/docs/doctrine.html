@@ -592,6 +592,8 @@ source or by hitting it in production.</p>
 <p>Tests are evidence, not decoration. A test that cannot fail is not a test.</p>
 <p><strong>In the code.</strong> 3,020 tests and doc examples across the framework, the derive,
 the CLI, the demo and the prover. The adapter contract is tested by running the <em>same</em> operation
+<strong>In the code.</strong> 912 tests across the framework, the derive, the CLI, the demo
+and the prover. The adapter contract is tested by running the <em>same</em> operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog&#39;s end-to-end tests drive the real pipeline — routing, params, CSRF,
 filters, controller, ORM, template, session — and one of them runs the whole
@@ -942,6 +944,34 @@ changes.</p>
 <td><code>crates/iron/benches/request.rs</code>, <code>crates/iron/benches/socket.rs</code>; the README&#39;s measured numbers; the site&#39;s &quot;Performance ranking&quot; edge; this document&#39;s <a href="#the-performance-model">performance model</a>.</td>
 <td>The project cannot market speed and cannot justify an optimisation by intuition alone.</td>
 <td>A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure, or turns a one-machine baseline into a &quot;fastest&quot; claim.</td>
+</tr>
+<tr>
+<td>P7</td>
+<td><strong>A limitation is named where it is caused.</strong></td>
+<td>The README&#39;s &quot;Not implemented&quot;; module docs next to snapshot transactions, file writes, SQLite strictness, <code>has_one</code>, and the template subset; <code>PORTING.md</code> for the remaining work.</td>
+<td>The project looks less finished; every new edge adds documentation work to the same change.</td>
+<td>A user can discover a limitation only in production or by reading the source.</td>
+</tr>
+<tr>
+<td>P8</td>
+<td><strong>Tests and the prover are evidence, not decoration.</strong> A test can fail; a skipped prover stage is reported as skipped.</td>
+<td>912 tests and 1,100 doc examples across the workspace; the five-adapter contract tests; the blog&#39;s end-to-end tests; the prover&#39;s per-stage verdicts.</td>
+<td>The suite is slower and integration-heavy; a feature without a failing test is conspicuous.</td>
+<td>A test still passes when its behaviour is deleted, or a skipped stage is reported as proved.</td>
+</tr>
+<tr>
+<td>P9</td>
+<td><strong>Transactions are snapshots, not MVCC.</strong> They copy the database before the work, restore it on error, serialise writers, and nest as savepoints.</td>
+<td><code>Database::transaction</code>, <code>snapshot</code> and <code>restore</code>; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback.</td>
+<td>O(database size) per transaction, an exclusive write lock, and a reader can observe a restore.</td>
+<td>The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction.</td>
+</tr>
+<tr>
+<td>P10</td>
+<td><strong>No performance claim without a measurement.</strong> A dependency-free suite measures five hot-path workloads and prints machine-dependent numbers; the README quotes them as measurements, not as a comparison, and the site makes no speed claim.</td>
+<td><code>crates/iron/benches/request.rs</code>; the README&#39;s measured numbers; the site&#39;s &quot;Benchmarks&quot; edge; this document&#39;s <a href="#the-performance-model">performance model</a>.</td>
+<td>The project cannot market speed and cannot justify an optimisation by intuition alone.</td>
+<td>A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure.</td>
 </tr>
 </tbody></table></div>
 <h3 id="what-is-not-promised">What is not promised</h3>

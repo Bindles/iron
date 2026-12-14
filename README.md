@@ -54,6 +54,7 @@ impl PostsController {
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
 - **Tests:** at least 3,020 passing tests and doc examples (45 ignored), from the last full gate on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 2,012 passing — 912 tests and 1,100 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.
 - **License:** MIT.
 
 ---
@@ -240,6 +241,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
 cargo test  --workspace                       # full gate; last run 3,020 tests, 45 ignored
+cargo test  --workspace                       # 2,012 passing (912 tests + 1,100 doc examples)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -582,8 +584,10 @@ drive form submissions, flash and redirects.
 
 ```text
 crates/
+  iron-foundation/ shared vocabulary: Error, HTTP types, inflect, time
+  iron-orm/        Model, query builder, associations, migrations, 5 adapters
+  iron-view/       template engine (ERB subset), helpers, forms, assets, i18n
   iron/            the framework
-    src/http.rs          Method/Status/HeaderMap/Request/Response
     src/params.rs        nested params (`post[tags][]`), strong parameters
     src/multipart.rs     multipart/form-data parts, file uploads
     src/router.rs        the `resources` DSL → axum routes, path helpers
@@ -632,7 +636,9 @@ crates/
     src/inflect.rs       pluralize/singularize/camelize/underscore
     src/time.rs          RFC 3339 timestamps and strftime, no date crate
   iron-derive/     `#[derive(Model)]` and `#[iron::controller]`
+  iron-derive/     `#[derive(Model)]`
   iron-cli/        `new`, `generate`, `routes`, `db:*`, `console`
+  iron-admin/      ActiveAdmin-shaped CRUD; the app owns the guard
   iron-mail/       mailers, SMTP delivery and captured test delivery
   iron-jobs/       jobs, queues, retries and the inline test adapter
   iron-cable/      channels over WebSockets and broadcasting
@@ -653,6 +659,7 @@ crates/
   iron-auth-axum/        Axum router, tower-sessions bridge and current user
   iron-auth-actix/       native Actix bearer extractor, middleware and challenge
 examples/
+  axum-view/            a plain Axum page rendered by `iron-view`
   blog/                 the demo application and its end-to-end tests
   hot-reload/           host + reloadable Axum guest and a Tower/Hyper guest
 ```
@@ -2475,6 +2482,15 @@ test:
   whole app on SQLite.
 
 Its 38 end-to-end tests drive `Application::call`: routing → params → CSRF →
+- a layout with `content_for`, flash and path helpers;
+- migrations for posts, comments and iron-storage's `attachments` table;
+- a guarded admin at `/admin/posts` from `iron-admin`: a demo session password
+  stands in for real authentication, the guard refuses before any query, and
+  create, edit, search and pagination work without JavaScript;
+- a JSON-file database by default, and end-to-end tests that run the whole app
+  on SQLite and JSON.
+
+Its 35 end-to-end tests drive `Application::call`: routing → params → CSRF →
 filters → controller → ORM → template → session. Nothing is mocked. Run it with
 `cargo run -p blog`, or its tests with `cargo test -p blog`. The demo has its
 own guide: [`examples/blog/README.md`](examples/blog/README.md).
@@ -2526,6 +2542,26 @@ The last full default gate passed 3,020 tests and doc examples on 2026-12-13, wi
   scaffold` and runs `cargo check` on it, one that generates a typed
   migration and builds the changed project, and one that adds an admin and
   builds the result;
+912 tests, plus 1,100 doc examples: 2,012 passing in the default gate. The tests include:
+
+- **530 unit tests** across the four library crates that have them: 194 in `iron` (params,
+  routing including shallow nesting, constraints, defaults and wildcards,
+  controllers, formats, sessions, flash, static files, inflections and time),
+  31 in `iron-foundation`, 161 in `iron-orm` (associations, nested attributes,
+  callbacks, dirty tracking, transactions, eager loading, migrations and all
+  five adapters) and 144 in `iron-view` (the template engine, helper blocks,
+  forms, assets and i18n);
+- **8 tests** for the code `#[derive(Model)]` generates
+  (`crates/iron/tests/derive_model.rs`), plus **5** other integration tests in
+  the framework;
+- **10 unit tests** inside the demo app and **37 end-to-end tests** through the
+  real pipeline (30 blog, 7 admin); the admin suite runs the same form
+  submission on memory, JSON and SQLite;
+- **66 CLI tests**, one of which generates a project with `new` + `generate
+  scaffold`, generates its admin, and runs `cargo check` on it, and one that
+  generates a typed migration and builds the changed project;
+- **41 tests** in `iron-admin`: field resolution against SQLite, search and
+  pagination, CRUD, CSRF, the guard contract and a schema check;
 - **113 tests** in the four layer-5 crates: 40 mail (implicit TLS, and a fake
   SMTP server in another OS process), 21 jobs (a queue file performed by
   another process), 26 cable (WebSockets and a file bus crossing an OS-process
@@ -2535,6 +2571,9 @@ The last full default gate passed 3,020 tests and doc examples on 2026-12-13, wi
   windows, escaping and a real adapter query) and 8 policy (owner/admin
   decisions, scopes and the 403 conversion);
 - **58 tests** for the prover described below.
+- **58 tests** for the prover described below;
+- **44 tests** in the extracted hotreload crates and small examples: 39
+  hotreload, 3 abi-fingerprint, 1 axum-view and 1 orm-axum.
 
 The 1.0 criteria are tracked by [FALSIFIERS.md](FALSIFIERS.md) (one
 falsifier per promise), [`AUDIT.md`](AUDIT.md) (the review record and the
@@ -3177,8 +3216,8 @@ lifting it would be a different storage engine.
 The plan in [`PORTING.md`](PORTING.md#a-plan-to-a-finished-port) is landed
 through Stage 6, and all seven Stage 7 criteria are met. Criterion 1 is the
 per-item doc examples: 926 public declarations and 110 trait methods across
-the five original library crates, and 1,073 doc tests, 27 `ignore`d with a stated reason;
-the only exceptions are
+the five original library crates, and 1,100 passing doc examples, 36 `ignore`d
+with a stated reason; the only exceptions are
 macro-generated status constants, module re-exports documented in their module
 files, and `#[doc(hidden)]` test helpers. Criterion 2 is the PostgreSQL and
 MySQL adapters' four-way contract tests, which need `IRON_POSTGRES_URL` or
@@ -3188,6 +3227,8 @@ benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards. The extracted `hotreload` crates are
 outside this five-crate criterion; their one runnable example and seven
 `ignore`d examples bring the workspace to 1,257 doc examples.
+outside this five-crate criterion; their one runnable example is included in
+the workspace total above.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

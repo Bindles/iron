@@ -482,6 +482,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "axum-view"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "iron-view",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1983,6 +1994,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-admin-spec"
+version = "0.1.0"
+dependencies = [
+ "iron",
+ "iron-foundation",
+ "iron-orm",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "iron-audit"
 version = "0.1.0"
 dependencies = [
@@ -2110,10 +2134,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-derive-spec"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "iron-flags"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "iron-foundation"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
  "serde_json",
 ]
 
@@ -2161,6 +2202,23 @@ dependencies = [
 [[package]]
 name = "iron-money"
 version = "0.1.0"
+
+[[package]]
+name = "iron-orm"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "iron-derive-spec",
+ "iron-foundation",
+ "mysql_async",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "uuid",
+]
 
 [[package]]
 name = "iron-pagination"
@@ -2244,6 +2302,15 @@ dependencies = [
  "iron",
  "iron-cache",
  "tokio",
+]
+
+[[package]]
+name = "iron-view"
+version = "0.1.0"
+dependencies = [
+ "iron-foundation",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -2601,6 +2668,18 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "orm-axum"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "iron-orm",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
 
 [[package]]
 name = "p256"

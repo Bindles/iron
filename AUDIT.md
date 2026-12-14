@@ -297,6 +297,8 @@ links, and does not treat a loopback example URL as an external dependency.
 
 Gate at that round: fmt and clippy clean; 2,051 passing (881 tests and 1,170 doc
 examples), 41 ignored; no-default 401; sqlite-only 517 lib tests and 862 doc
+Current gate: fmt and clippy clean; 2,012 passing (912 tests and 1,100 doc
+examples), 36 ignored; no-default 377; sqlite-only 493 lib tests and 862 doc
 examples. The ABI mismatch path is exercised by the host harness with its
 comparator; building two differently-featured workers remains an external
 host test, not something this crate can run alone. The site is published with
@@ -336,6 +338,8 @@ not a test-only shortcut.
 
 Gate at that round: 2,051 passing (881 tests and 1,170 doc examples), 41 ignored;
 `cargo test -p iron --no-default-features --lib` is 401. The Linux and
+Current gate: 2,012 passing (912 tests and 1,100 doc examples), 36 ignored;
+`cargo test -p iron --no-default-features --lib` remains 377. The Linux and
 macOS dynamic loader paths are not executed by this gate, and arbitrary live
 state is still not transferred across a reload; both are stated in
 `HOT_RELOAD.md` rather than hidden.

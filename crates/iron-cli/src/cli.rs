@@ -120,13 +120,13 @@ pub enum Command {
         actions: Vec<String>,
         force: bool,
     },
+    GenerateAdmin {
+        name: String,
+        force: bool,
+    },
     GenerateScaffold {
         name: String,
         fields: Vec<Field>,
-        force: bool,
-    },
-    GenerateAdmin {
-        name: String,
         force: bool,
     },
     GenerateMigration {
@@ -354,7 +354,7 @@ fn parse_new(args: &[String]) -> Result<Command, String> {
 fn parse_generate(args: &[String]) -> Result<Command, String> {
     let Some(kind) = args.first() else {
         return Err(
-            "`iron generate` needs a generator: model, controller, scaffold or migration"
+            "`iron generate` needs a generator: model, controller, scaffold, admin or migration"
                 .to_string(),
         );
     };
@@ -398,7 +398,7 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             })
         }
         other => Err(format!(
-            "unknown generator `{other}`; expected model, controller, scaffold or migration"
+            "unknown generator `{other}`; expected model, controller, scaffold, admin or migration"
         )),
     }
 }

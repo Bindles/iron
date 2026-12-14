@@ -1,0 +1,118 @@
+{
+  "nav": {
+    "posts": "Posts",
+    "new_post": "New post",
+    "language": "Language"
+  },
+  "footer": {
+    "tagline": "Built with iron — Rails conventions on tokio and axum."
+  },
+  "home": {
+    "eyebrow": "A Rails-shaped framework for Rust",
+    "title": "Conventions, compiled.",
+    "and": "and",
+    "lede_tail": "in one route table. Routing, controllers, an ActiveRecord-shaped ORM, migrations and ERB templates — on tokio and axum.",
+    "write_post": "Write a post",
+    "read_blog": "Read the blog",
+    "wired": "What is wired up",
+    "feature_routes": "Seven RESTful routes, generated from one line.",
+    "feature_filters": "Filters that run before the action and can halt it.",
+    "feature_has_many": "Nested comments through the post_id convention.",
+    "feature_flash": "Messages that survive exactly one redirect.",
+    "feature_csrf": "Session-bound authenticity tokens on every form.",
+    "feature_migrations": "Versioned schema changes, applied once.",
+    "latest": "Latest posts",
+    "empty": "Nothing published yet.",
+    "write_first": "Write the first post."
+  },
+  "posts": {
+    "title": "Posts",
+    "count": {
+      "one": "1 post",
+      "other": "%{count} posts"
+    },
+    "in_database": "in the database.",
+    "empty": "No posts yet.",
+    "write_first": "Write the first one.",
+    "published": "Published",
+    "draft": "Draft",
+    "cover_size": {
+      "one": "1 byte",
+      "other": "%{count} bytes"
+    },
+    "edit_action": "Edit",
+    "delete": "Delete",
+    "new": {
+      "title": "New post",
+      "lede": "The form posts to /posts; iron does the rest."
+    },
+    "edit": {
+      "title": "Edit post",
+      "lede": "Submitted with _method=patch from a plain HTML form."
+    },
+    "form": {
+      "title": "Title",
+      "title_placeholder": "A clear headline",
+      "body": "Body",
+      "body_placeholder": "Write the post",
+      "cover": "Cover image",
+      "cover_hint": "Optional. Leaving this empty on an edit keeps the current cover.",
+      "publish": "Publish immediately",
+      "first_comment": "First comment (optional)",
+      "save": "Save post",
+      "cancel": "Cancel"
+    }
+  },
+  "comments": {
+    "count": {
+      "one": "1 comment",
+      "other": "%{count} comments"
+    },
+    "empty": "No comments yet. Be the first.",
+    "add": "Add a comment",
+    "name": "Name",
+    "body": "Comment",
+    "anonymous": "Anonymous",
+    "body_placeholder": "Say something useful",
+    "submit": "Post comment",
+    "delete": "Delete comment"
+  },
+  "time": {
+    "just_now": "just now",
+    "about_a_minute": "about a minute",
+    "about_an_hour": "about an hour",
+    "in_the_future": "in the future",
+    "unknown": "unknown",
+    "seconds": {
+      "one": "1 second ago",
+      "other": "%{count} seconds ago"
+    },
+    "minutes": {
+      "one": "1 minute ago",
+      "other": "%{count} minutes ago"
+    },
+    "hours": {
+      "one": "1 hour ago",
+      "other": "%{count} hours ago"
+    },
+    "days": {
+      "one": "1 day ago",
+      "other": "%{count} days ago"
+    },
+    "months": {
+      "one": "1 month ago",
+      "other": "%{count} months ago"
+    },
+    "years": {
+      "one": "1 year ago",
+      "other": "%{count} years ago"
+    }
+  },
+  "flash": {
+    "post_created": "Post was successfully created.",
+    "post_updated": "Post was successfully updated.",
+    "post_deleted": "Post was deleted.",
+    "comment_added": "Comment was added.",
+    "comment_deleted": "Comment was deleted."
+  }
+}
