@@ -380,10 +380,11 @@ The generated controller also gets `use crate::models::post::Post;` (or the
 path the user wrote), because the options query names the target model.
 
 The label field is `name` if the target model has one, else `title`, else
-`id`. The generator reads `src/models/<target>.rs` for `pub name:` and
-`pub title:` in that order. If the file is absent, it stops before writing
-anything (see 3.3). If neither field exists, it uses `id` and says so in the
-generated comment.
+`id`. The generator reads the target's file for `pub name:` and `pub title:`
+in that order: `src/models/<target>.rs`, or the module a full path names
+(`crate::models::account::User` reads `src/models/account.rs`). If the file is
+absent, it stops before writing anything (see 3.3). If neither field exists,
+it uses `id` and says so in the generated comment.
 
 **Views**
 

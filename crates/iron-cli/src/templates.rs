@@ -876,8 +876,7 @@ fn reference_note(references: &[Reference]) -> String {
     if references.is_empty() {
         String::new()
     } else {
-        "//!\n//! Reference columns are nullable; the form always submits one, and a\n//! missing value becomes 0. Add a presence rule when the reference is\n//! required.\n"
-            .to_string()
+        "//!\n//! Reference columns are nullable; a missing value becomes 0. Add a\n//! presence rule when the reference is required.\n".to_string()
     }
 }
 

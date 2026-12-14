@@ -329,8 +329,8 @@ fn column_type(kind: FieldKind) -> &'static str {
 /// Refuse a `references` field whose target model does not exist.
 ///
 /// Runs before the first write, so a typo leaves the application untouched.
-/// An explicit type skips the check: the user named it, and `cargo check` is
-/// the proof.
+/// A bare explicit type is looked up the same way; a full path is used as
+/// written, and `cargo check` is the proof.
 fn check_reference_targets(root: &Path, fields: &[Field]) -> Result<(), String> {
     for field in fields {
         if field.kind != FieldKind::References {
@@ -418,18 +418,7 @@ fn resolve_references(root: &Path, names: &Names, fields: &[Field]) -> Vec<templ
 
 /// The target field the select shows: `name`, then `title`, then `id`.
 fn reference_label(root: &Path, name: &str, explicit: Option<&str>) -> String {
-    let mut files = vec![format!(
-        "src/models/{}.rs",
-        templates::reference_module(name)
-    )];
-    if let Some(path) = explicit {
-        let last = path.rsplit("::").next().unwrap_or(path);
-        let candidate = format!("src/models/{}.rs", iron::inflect::underscore(last));
-        if !files.contains(&candidate) {
-            files.push(candidate);
-        }
-    }
-    for file in files {
+    for file in reference_model_files(name, explicit) {
         let Ok(source) = std::fs::read_to_string(root.join(file)) else {
             continue;
         };
@@ -439,8 +428,38 @@ fn reference_label(root: &Path, name: &str, explicit: Option<&str>) -> String {
         if source.contains("pub title:") {
             return "title".to_string();
         }
+        return "id".to_string();
     }
     "id".to_string()
+}
+
+/// The files that may hold the target model, most specific first.
+///
+/// `crate::models::account::User` names `src/models/account.rs`, not
+/// `src/models/user.rs`; the module path is what locates the file.
+fn reference_model_files(name: &str, explicit: Option<&str>) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    let mut push = |file: String| {
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    };
+    if let Some(path) = explicit {
+        if let Some(rest) = path.strip_prefix("crate::models::") {
+            let segments: Vec<&str> = rest.split("::").collect();
+            if segments.len() >= 2 {
+                let directory = segments[..segments.len() - 1].join("/");
+                push(format!("src/models/{directory}.rs"));
+            }
+        }
+        let last = path.rsplit("::").next().unwrap_or(path);
+        push(format!("src/models/{}.rs", iron::inflect::underscore(last)));
+    }
+    push(format!(
+        "src/models/{}.rs",
+        templates::reference_module(name)
+    ));
+    files
 }
 
 /// `iron generate scaffold`
@@ -1843,6 +1862,17 @@ mod reference_form_test {
             "the select lists the post: {html}"
         );
 
+        // A failing create re-renders the form, so the select must be there.
+        let invalid = app
+            .call(Request::post("/comments").form("comment[post_id]=1&comment[body]="))
+            .await;
+        assert_eq!(invalid.status, Status::UNPROCESSABLE_ENTITY);
+        let html = String::from_utf8(invalid.body.to_vec()).unwrap();
+        assert!(
+            html.contains("<select name=\"comment[post_id]\" id=\"comment_post_id\">"),
+            "a failing create keeps its select: {html}"
+        );
+
         let response = app
             .call(Request::post("/comments").form("comment[post_id]=1&comment[body]=Nice"))
             .await;
@@ -1863,6 +1893,17 @@ mod reference_form_test {
         .unwrap()
         .expect("the comment finds its post");
         assert_eq!(parent.title, "First post");
+
+        // A failing update re-renders the edit form with the select too.
+        let invalid_update = app
+            .call(Request::patch("/comments/1").form("comment[post_id]=1&comment[body]="))
+            .await;
+        assert_eq!(invalid_update.status, Status::UNPROCESSABLE_ENTITY);
+        let html = String::from_utf8(invalid_update.body.to_vec()).unwrap();
+        assert!(
+            html.contains("<select name=\"comment[post_id]\" id=\"comment_post_id\">"),
+            "a failing update keeps its select: {html}"
+        );
 
         let edit = app.call(Request::get("/comments/1/edit")).await;
         assert_eq!(edit.status, Status::OK);
@@ -2255,6 +2296,27 @@ mod reference_form_test {
             "{model}"
         );
         assert!(!model.contains("use crate::models::post::Post;"), "{model}");
+
+        // A full path names the module that holds the type, so the label is
+        // read from that file, not from src/models/<reference>.rs.
+        std::fs::write(
+            root.join("src/models/account.rs"),
+            "pub struct User {\n    pub id: Option<i64>,\n    pub name: String,\n}\n",
+        )
+        .unwrap();
+        generate_scaffold(
+            &root,
+            "invoice",
+            &[Field::parse("owner:references:crate::models::account::User").unwrap()],
+            false,
+        )
+        .unwrap();
+        let controller =
+            std::fs::read_to_string(root.join("src/controllers/invoices_controller.rs")).unwrap();
+        assert!(
+            controller.contains("json!([owner.id, owner.name.as_str()])"),
+            "{controller}"
+        );
 
         let _ = std::fs::remove_dir_all(root);
     }
