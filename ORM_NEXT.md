@@ -199,7 +199,7 @@ A point read with `Model::find`:
 5. The row is decoded column by column into a `serde_json::Map`, with a
    `String` key for every column.
 6. `Model::from_row` deserialises that map into the model, allocating again.
-7. `from_row_loaded` runs `after_find`.
+7. `from_row_loaded` runs `after_find` and `after_initialize`.
 
 A write with `Model::save`:
 

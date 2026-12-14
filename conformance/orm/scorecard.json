@@ -413,8 +413,8 @@
           "weight": 1,
           "rails": 1,
           "iron": 0.5,
-          "evidence": "after_find_runs_on_load_only",
-          "why": "after_find only; there is no separate after_initialize hook."
+          "evidence": "load_hooks_run_after_find_then_after_initialize",
+          "why": "The load path runs after_find then after_initialize; a new record does not run after_initialize because a bare struct literal has no constructor hook."
         },
         {
           "id": "abort_semantics",

@@ -24,6 +24,9 @@
 //! a hook cannot write, `save` holds the write lock while the hooks run, so
 //! no second writer can commit between a `before_*` hook and the write it
 //! guards.
+//!
+//! A load is separate: `from_row` (or `from_sql_row`), then `after_find`, then
+//! `after_initialize`. A new record and a direct write do not run them.
 
 use serde_json::{Map as JsonMap, Value as Json};
 

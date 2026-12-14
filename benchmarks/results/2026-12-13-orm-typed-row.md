@@ -13,7 +13,7 @@ SQLite `find` and `where`.
   adapter. `Model::find` uses its direct primary-key path, and
   `QueryBuilder::all`/`first`/`last` use it for the typed path. A handle built
   from an arbitrary `Arc<dyn Adapter>` keeps the JSON path.
-- `after_find` still runs on the typed path.
+- `after_find` and `after_initialize` still run on the typed path.
 - Public `find`, `where_eq`, `all`, `first` and `last` signatures are unchanged.
 
 The spike is opt-in. `#[derive(Model)]` does not generate a typed decoder yet;

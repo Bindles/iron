@@ -93,7 +93,8 @@ integrated tree, and `rust-anything prove .` proved 4 of 4 stages.
 ### Wave B — the rest of the stack (done, 418 tests green)
 
 - **A3 · ActiveRecord callbacks** (1) · `orm/model.rs`, `orm/callbacks.rs`,
-  `orm/mod.rs`, `iron-derive/src/lib.rs` — the eight Rails hooks,
+  `orm/mod.rs`, `iron-derive/src/lib.rs` — the eight write hooks and the two
+  load hooks,
   defaulted on `Model` so every existing model compiles unchanged. A
   hand-written impl overrides one; a derived model names it in
   `#[model(before_save = "method")]`, added to the derive by the

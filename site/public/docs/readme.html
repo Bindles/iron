@@ -1619,7 +1619,7 @@ let nested = db
 (<code>post.comments.published</code>), or includes deeper than two levels. <code>has_one</code>
 reads the first child by id — it does not enforce uniqueness.</p>
 <h3 id="callbacks">Callbacks</h3>
-<p>The eight Rails hooks run around a write in Rails&#39; order:</p>
+<p>The eight write hooks run around a write in Rails&#39; order:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1657,11 +1657,13 @@ error stops the write (<code>throw(:abort)</code>); an <code>after_*</code> erro
 write applied unless the save runs inside a transaction. Hooks are synchronous
 and get no database handle, so a callback that writes another record is done
 after <code>save</code> returns — there is no <code>around_*</code>.</p>
-<p><code>after_find</code> runs after every row is loaded. A derived model names it with
-<code>#[model(after_find = &quot;method&quot;)]</code>; <code>from_row_loaded</code> calls it, and <code>find</code>,
-<code>all</code>, queries and association loads use that path. <code>from_row</code> stays a pure
-codec, so building a new record and a direct write do not run the hook. There
-is no separate <code>after_initialize</code> hook.</p>
+<p><code>after_find</code> and <code>after_initialize</code> run after every row is loaded, in that
+order. A derived model names each with <code>#[model(after_find = &quot;method&quot;, after_initialize = &quot;other&quot;)]</code>; <code>from_row_loaded</code> and the SQLite typed path call
+both, and <code>find</code>, <code>all</code>, queries and association loads use those paths.
+<code>from_row</code> stays a pure codec, so building a new record, a direct write and a
+new <code>find_or_initialize_by</code> record do not run the hooks. Rails also runs
+<code>after_initialize</code> for <code>new</code>; a bare Rust struct literal has no constructor to
+intercept, so that part is not automatic.</p>
 <h3 id="dirty-tracking-and-direct-updates">Dirty tracking and direct updates</h3>
 <p>Rails records a dirty attribute when its setter runs. A Rust field has no
 setter to intercept, so iron&#39;s shape is explicit: <code>Tracked&lt;M&gt;</code> keeps the row

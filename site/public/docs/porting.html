@@ -276,7 +276,8 @@ column renamed on both adapters, rollback then re-migrate.</li>
 <h3 id="wave-b--the-rest-of-the-stack-done-418-tests-green">Wave B — the rest of the stack (done, 418 tests green)</h3>
 <ul>
 <li><strong>A3 · ActiveRecord callbacks</strong> (1) · <code>orm/model.rs</code>, <code>orm/callbacks.rs</code>,
-<code>orm/mod.rs</code>, <code>iron-derive/src/lib.rs</code> — the eight Rails hooks,
+<code>orm/mod.rs</code>, <code>iron-derive/src/lib.rs</code> — the eight write hooks and the two
+load hooks,
 defaulted on <code>Model</code> so every existing model compiles unchanged. A
 hand-written impl overrides one; a derived model names it in
 <code>#[model(before_save = &quot;method&quot;)]</code>, added to the derive by the

@@ -1439,7 +1439,7 @@ reads the first child by id — it does not enforce uniqueness.
 
 ### Callbacks
 
-The eight Rails hooks run around a write in Rails' order:
+The eight write hooks run around a write in Rails' order:
 
 | Around | Order |
 |---|---|
@@ -1468,11 +1468,14 @@ write applied unless the save runs inside a transaction. Hooks are synchronous
 and get no database handle, so a callback that writes another record is done
 after `save` returns — there is no `around_*`.
 
-`after_find` runs after every row is loaded. A derived model names it with
-`#[model(after_find = "method")]`; `from_row_loaded` calls it, and `find`,
-`all`, queries and association loads use that path. `from_row` stays a pure
-codec, so building a new record and a direct write do not run the hook. There
-is no separate `after_initialize` hook.
+`after_find` and `after_initialize` run after every row is loaded, in that
+order. A derived model names each with `#[model(after_find = "method",
+after_initialize = "other")]`; `from_row_loaded` and the SQLite typed path call
+both, and `find`, `all`, queries and association loads use those paths.
+`from_row` stays a pure codec, so building a new record, a direct write and a
+new `find_or_initialize_by` record do not run the hooks. Rails also runs
+`after_initialize` for `new`; a bare Rust struct literal has no constructor to
+intercept, so that part is not automatic.
 
 ### Dirty tracking and direct updates
 

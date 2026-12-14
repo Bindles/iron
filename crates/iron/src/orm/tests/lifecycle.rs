@@ -1,4 +1,4 @@
-//! `after_find` runs on a load, not on construction or a direct write.
+//! The load hooks run on a load, not on construction or a direct write.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -23,6 +23,33 @@ impl LoadedPost {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, iron::Model)]
+#[model(after_find = "mark_found", after_initialize = "mark_initialized")]
+struct InitializedPost {
+    id: Option<i64>,
+    title: String,
+    found: bool,
+    initialized: bool,
+    updated_at: String,
+}
+
+impl InitializedPost {
+    fn mark_found(&mut self) -> Result<()> {
+        self.found = true;
+        Ok(())
+    }
+
+    fn mark_initialized(&mut self) -> Result<()> {
+        if !self.found {
+            return Err(crate::error::Error::database(
+                "after_initialize ran before after_find",
+            ));
+        }
+        self.initialized = true;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, iron::Model)]
 struct PlainPost {
     id: Option<i64>,
     title: String,
@@ -33,6 +60,16 @@ fn row() -> serde_json::Value {
         "id": 7,
         "title": "Direct",
         "loaded": false,
+        "updated_at": "",
+    })
+}
+
+fn initialized_row() -> serde_json::Value {
+    json!({
+        "id": 7,
+        "title": "Direct",
+        "found": false,
+        "initialized": false,
         "updated_at": "",
     })
 }
@@ -111,6 +148,69 @@ async fn after_find_runs_on_load_only() {
         assert_eq!(
             loaded.title, "Plain",
             "{name}: default after_find is a no-op"
+        );
+    }
+}
+
+#[tokio::test]
+async fn load_hooks_run_after_find_then_after_initialize() {
+    for (name, db) in [
+        ("memory", Database::memory()),
+        ("sqlite", Database::sqlite_memory().unwrap()),
+    ] {
+        let saved = InitializedPost {
+            id: None,
+            title: "Hello".to_string(),
+            found: false,
+            initialized: false,
+            updated_at: String::new(),
+        }
+        .create(&db)
+        .await
+        .unwrap();
+        assert!(
+            !saved.found && !saved.initialized,
+            "{name}: create must not run the load hooks"
+        );
+
+        let found = InitializedPost::find(&db, saved.id.unwrap()).await.unwrap();
+        assert!(
+            found.found && found.initialized,
+            "{name}: find must run after_find then after_initialize"
+        );
+
+        let all = InitializedPost::all(&db).await.unwrap();
+        assert!(
+            all[0].found && all[0].initialized,
+            "{name}: all must run both load hooks"
+        );
+
+        let built = InitializedPost::from_row(initialized_row()).unwrap();
+        assert!(
+            !built.found && !built.initialized,
+            "{name}: from_row is a pure codec"
+        );
+
+        let loaded = InitializedPost::from_row_loaded(initialized_row()).unwrap();
+        assert!(
+            loaded.found && loaded.initialized,
+            "{name}: from_row_loaded must run both load hooks"
+        );
+
+        let (initialized, new) = InitializedPost::query(&db)
+            .find_or_initialize_by("title", "New", || InitializedPost {
+                id: None,
+                title: String::new(),
+                found: false,
+                initialized: false,
+                updated_at: String::new(),
+            })
+            .await
+            .unwrap();
+        assert!(new);
+        assert!(
+            !initialized.found && !initialized.initialized,
+            "{name}: a new record does not run the load hooks"
         );
     }
 }

@@ -104,8 +104,9 @@ The score does not come from tuning alone. These are new, tested surfaces:
 - **Raw SQL:** `SqliteAdapter::select_raw(sql, params)` binds parameters and
   returns named columns. It is the one deliberate escape hatch from the query
   builder.
-- **Load hook:** `after_find` runs after a row is deserialized, declared as
-  `#[model(after_find = "method")]`.
+- **Load hooks:** `after_find` then `after_initialize` run after a row is
+  deserialized, declared as `#[model(after_find = "method", after_initialize =
+  "other")]`.
 - **Exactly-one reads:** `sole` and `find_sole_by` are a 404 for zero and a 409
   for more than one.
 - **Find-or-build:** `find_or_initialize_by` returns the unsaved model;
@@ -129,7 +130,8 @@ The matrix marks each of these 0 or 0.5, with a one-sentence reason:
 - full `merge` of builders with OR groups (the subset refuses them)
 - partial-column models (`select`)
 - polymorphic associations, counter caches, `inverse_of`, association touch
-- around callbacks, `after_commit`/`after_rollback`, `after_initialize`
+- around callbacks, `after_commit`/`after_rollback`, new-record
+  `after_initialize`
 - uniqueness as a validation and validation contexts
 - optimistic locking, pessimistic locking
 - foreign keys in migrations

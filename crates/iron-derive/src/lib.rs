@@ -162,8 +162,9 @@ pub fn controller(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// Callbacks are declared the same way, as in `#[model(before_save =
 /// "trim_title")]`. The named method must be an inherent method on the
 /// struct taking `&mut self` and returning `Result<()>`; it runs around the
-/// write in Rails' order (see `iron::orm::callbacks`). `after_find` runs when
-/// the generated `from_row` deserializes a row.
+/// write in Rails' order (see `iron::orm::callbacks`). The load hooks
+/// `after_find` and `after_initialize` run in that order when a row is loaded;
+/// the generated `from_row` stays a pure codec.
 #[proc_macro_derive(Model, attributes(model))]
 pub fn derive_model(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -520,7 +521,7 @@ struct Hook {
 }
 
 /// Every callback the derive understands, named as `orm::Model` names them.
-const CALLBACKS: [&str; 9] = [
+const CALLBACKS: [&str; 10] = [
     "before_save",
     "before_create",
     "before_update",
@@ -530,6 +531,7 @@ const CALLBACKS: [&str; 9] = [
     "after_destroy",
     "after_save",
     "after_find",
+    "after_initialize",
 ];
 
 /// Read `#[model(...)]`: the table override and the callbacks.

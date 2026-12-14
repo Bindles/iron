@@ -13,6 +13,8 @@ use crate::error::{Error, Result};
 use crate::orm::adapter::{enforce_limits, Aggregate, ColumnType, Query, TableSchema};
 use crate::orm::Model;
 
+use super::super::model::run_load_hooks;
+
 use super::schema::{create_table_sync, infer_schema, table_exists, SchemaCache};
 use super::sql::{
     bind, join_clause, limit_clause, order_clause_for, query_where_clause, quote_ident, quote_list,
@@ -668,7 +670,7 @@ pub(super) fn find_typed_sync<M: Model>(
         return Ok(None);
     };
     let mut model = M::from_sql_row(row, &schema)?;
-    model.after_find()?;
+    run_load_hooks(&mut model)?;
     Ok(Some(model))
 }
 
@@ -691,7 +693,7 @@ pub(super) fn select_typed_sync<M: Model>(
     let mut out = Vec::new();
     while let Some(row) = rows.next().map_err(sqlite_error)? {
         let mut model = M::from_sql_row(row, &schema)?;
-        model.after_find()?;
+        run_load_hooks(&mut model)?;
         out.push(model);
     }
     Ok(out)

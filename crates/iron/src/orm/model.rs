@@ -9,6 +9,16 @@ use super::query::QueryBuilder;
 use super::Database;
 use crate::error::{Error, Result};
 
+/// Run the load hooks in Rails' order: `after_find`, then
+/// `after_initialize`.
+///
+/// The JSON and SQLite load paths call this once after decoding a row. Keeping
+/// the order here stops the two paths from drifting.
+pub(crate) fn run_load_hooks<M: Model>(model: &mut M) -> Result<()> {
+    model.after_find()?;
+    model.after_initialize()
+}
+
 /// A persisted, typed record.
 ///
 /// Implemented by `#[derive(Model)]`; you should not need to write this by
@@ -80,8 +90,9 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
 
     /// Build a model from a stored row.
     ///
-    /// This is a pure codec: it does not run [`Model::after_find`]. The load
-    /// paths use [`Model::from_row_loaded`] instead.
+    /// This is a pure codec: it does not run [`Model::after_find`] or
+    /// [`Model::after_initialize`]. The load paths use
+    /// [`Model::from_row_loaded`] instead.
     ///
     /// ```
     /// # use iron::orm::Model;
@@ -94,21 +105,22 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// ```
     fn from_row(row: Json) -> Result<Self>;
 
-    /// Build a model from a stored row and run [`Model::after_find`].
+    /// Build a model from a stored row and run the load hooks.
     ///
-    /// The JSON adapters call this, and so does a SQLite handle built from an
+    /// It runs [`Model::after_find`], then [`Model::after_initialize`]. The
+    /// JSON adapters call this, and so does a SQLite handle built from an
     /// `Arc<dyn Adapter>`. A direct call is the explicit "this is a loaded
     /// row" constructor; `from_row` stays a pure codec, so building a new
-    /// record and a direct write do not run the hook.
+    /// record and a direct write do not run the hooks.
     ///
     /// A SQLite handle with the concrete typed path calls
-    /// [`Model::from_sql_row`] and then [`Model::after_find`] instead. The
-    /// default `from_sql_row` builds the same row object, so the result is the
-    /// same unless a model overrides this method itself. A model with a custom
+    /// [`Model::from_sql_row`] and then the same two hooks instead. The default
+    /// `from_sql_row` builds the same row object, so the result is the same
+    /// unless a model overrides this method itself. A model with a custom
     /// `from_row_loaded` should override `from_sql_row` to keep that logic.
     fn from_row_loaded(row: Json) -> Result<Self> {
         let mut record = Self::from_row(row)?;
-        record.after_find()?;
+        run_load_hooks(&mut record)?;
         Ok(record)
     }
 
@@ -117,10 +129,11 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// This is an internal seam for the typed-row spike. The default keeps the
     /// existing JSON path, so a model that does not override it behaves exactly
     /// as before. A model that knows its column order can override it and skip
-    /// the intermediate row map. The load path runs [`Model::after_find`]
-    /// after this returns. A model that overrides [`Model::from_row_loaded`]
-    /// must override this method as well, or the SQLite typed path will skip
-    /// that override.
+    /// the intermediate row map. This is a pure decoder: an override must not
+    /// run the load hooks. The load path runs [`Model::after_find`] and then
+    /// [`Model::after_initialize`] after this returns. A model that overrides
+    /// [`Model::from_row_loaded`] must override this method as well, or the
+    /// SQLite typed path will skip that override.
     #[cfg(feature = "sqlite")]
     #[doc(hidden)]
     fn from_sql_row(row: &rusqlite::Row<'_>, schema: &super::adapter::TableSchema) -> Result<Self> {
@@ -457,7 +470,8 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
         Ok(())
     }
 
-    /// Runs after a row is deserialized from storage.
+    /// Runs after a row is deserialized from storage, before
+    /// [`Model::after_initialize`].
     ///
     /// [`Model::from_row_loaded`] calls this, and the load paths (`find`,
     /// `all`, a query, an association) use that. A derived model names an
@@ -497,6 +511,50 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// # }
     /// ```
     fn after_find(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs after [`Model::after_find`] on a loaded row.
+    ///
+    /// [`Model::from_row_loaded`] calls this, and the load paths (`find`,
+    /// `all`, a query, an association) use that. A derived model names an
+    /// inherent method with `#[model(after_initialize = "method")]`; a
+    /// hand-written model overrides this method. An error stops the load.
+    ///
+    /// `from_row` stays a pure codec, so building a new record and a direct
+    /// write do not run the hook. A bare Rust struct literal has no constructor
+    /// to intercept, so a new record does not run it; Rails does run
+    /// `after_initialize` for `new`.
+    ///
+    /// ```
+    /// # use iron::orm::Model;
+    /// # use serde::{Deserialize, Serialize};
+    /// # use serde_json::json;
+    /// #[derive(Serialize, Deserialize)]
+    /// struct Post { id: Option<i64>, title: String, initialized: bool }
+    /// impl Model for Post {
+    /// #     const COLUMNS: &'static [&'static str] = &["id", "title", "initialized"];
+    /// #     fn id(&self) -> Option<i64> { self.id }
+    /// #     fn set_id(&mut self, id: i64) { self.id = Some(id); }
+    /// #     fn to_row(&self) -> iron::Result<serde_json::Value> {
+    /// #         serde_json::to_value(self).map_err(|e| iron::Error::database(e.to_string()))
+    /// #     }
+    ///     fn from_row(row: serde_json::Value) -> iron::Result<Self> {
+    ///         serde_json::from_value(row).map_err(|e| iron::Error::database(e.to_string()))
+    ///     }
+    ///     fn after_initialize(&mut self) -> iron::Result<()> {
+    ///         self.initialized = true;
+    ///         Ok(())
+    ///     }
+    /// }
+    /// # fn main() {
+    /// let built = Post::from_row(json!({"id": 1, "title": "Hello", "initialized": false})).unwrap();
+    /// assert!(!built.initialized);
+    /// let loaded = Post::from_row_loaded(json!({"id": 1, "title": "Hello", "initialized": false})).unwrap();
+    /// assert!(loaded.initialized);
+    /// # }
+    /// ```
+    fn after_initialize(&mut self) -> Result<()> {
         Ok(())
     }
 
