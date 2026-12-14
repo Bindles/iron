@@ -1,0 +1,12 @@
+[package]
+name = "iron-trace"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+authors = ["iron contributors"]
+description = "Versioned request traces for iron"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

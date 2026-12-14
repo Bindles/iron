@@ -242,7 +242,10 @@ async fn load_hooks_run_after_find_then_after_initialize() {
             })
             .await
             .unwrap();
-        assert!(!new, "{name}: find_or_initialize_by must find the saved row");
+        assert!(
+            !new,
+            "{name}: find_or_initialize_by must find the saved row"
+        );
         assert!(
             existing.found && existing.initialized,
             "{name}: a found record runs both load hooks"
