@@ -214,6 +214,9 @@ impl Auth {
             audit,
         )
         .map_err(|error| crate::Error::internal(error.message().to_string()))?;
+        let core = core.with_session_directory(Arc::new(
+            crate::session::StoreSessionDirectory::new(sessions.clone()),
+        ));
         Ok(Auth {
             inner: Arc::new(Inner {
                 db,
@@ -780,6 +783,10 @@ impl CoreSession for IronSession {
 
     fn csrf_token(&self) -> &str {
         self.inner.csrf_token()
+    }
+
+    fn id(&self) -> Option<&str> {
+        Some(self.inner.id())
     }
 }
 

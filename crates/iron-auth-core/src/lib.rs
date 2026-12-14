@@ -28,6 +28,7 @@
 mod account;
 mod api_token;
 mod audit;
+mod audit_query;
 mod config;
 mod decision;
 mod error;
@@ -51,8 +52,12 @@ mod totp_service;
 pub mod testing;
 
 pub use api_token::{bearer_token, RequestGuard};
+pub use async_trait::async_trait;
 pub use audit::{
     AuditError, AuditResult, AuditSink, AuthAuditEvent, MemoryAuditSink, NoopAuditSink,
+};
+pub use audit_query::{
+    AuditCounters, AuditFilter, AuditQuery, DEFAULT_AUDIT_LIMIT, MAX_AUDIT_LIMIT,
 };
 pub use config::{AuthConfig, CookieConfig, TotpConfig};
 pub use decision::{
@@ -70,6 +75,6 @@ pub use model::{
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
 pub use schema::{table, Column, ColumnKind, Index, Table, SCHEMA};
 pub use service::{Auth, AuthResult, SignIn};
-pub use session::{MemorySession, Session, SessionError};
+pub use session::{MemorySession, Session, SessionDirectory, SessionError, SessionSummary};
 pub use store::{AuthStore, StoreError, StoreResult};
 pub use totp::totp_code;

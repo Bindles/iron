@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "auth-parsers-random"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+iron-auth-core = { path = "../../crates/iron-auth-core" }

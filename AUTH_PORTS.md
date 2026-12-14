@@ -67,6 +67,11 @@ not TOTP or account editing. It and published v0.2.2 have no API tokens:
   nosniff` and `X-Frame-Options: DENY`. Rust adapters set `Referrer-Policy:
   same-origin`; Go sets `no-referrer` and a restrictive CSP. The header split is
   intentional.
+
+The Rust adapter adds session inventory (`/auth/sessions`, revoke one or the
+others) and asks for the current password before a two-factor change. The Go
+copy has neither; it is a v0.1/v0.2 port and this file does not claim parity for
+them.
 - Auth request bodies are capped at 64 KiB.
 
 Rust also ships hashed API bearer tokens: issue, list, revoke, expiry,
@@ -213,7 +218,7 @@ sign in also stops at the challenge.
 |---|---|---|---|
 | Distribution | Module in the `iron` crate | Standalone Go module | Rust's router is axum, but `Auth` still takes iron's database and session store; Go must stand alone. |
 | Persistence | `Database` with memory, JSON, SQLite, PostgreSQL or MySQL | `Store` interface; `MemoryStore` is included | Rust's host already has adapters; Go applications often own their SQL layer. |
-| Schema | Four migrations create `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp`, `audit_events` | No migrations; guide supplies `auth_users` and `auth_tokens` | The framework can install tables; a library should not silently migrate an application. |
+| Schema | Five migrations create `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp`, `audit_events` | No migrations; guide supplies `auth_users` and `auth_tokens` | The framework can install tables; a library should not silently migrate an application. |
 | Async | `async fn` plus `.await` | Blocking methods plus `context.Context` | Each host's normal concurrency model. |
 | Errors | `Result<T, AuthError>` | `(T, error)` with `*auth.Error` | Each language's normal error shape. |
 | Session flags | Session cookie flags live on `SessionStore`; `AuthConfig::secure_cookies` controls only the remember cookie | `Config.SecureCookies` marks both the session and remember cookies | Rust shares the session store with controllers; Go owns the store it creates. |

@@ -951,6 +951,35 @@ calls, including the <code>oauth</code> feature, from a crate outside <code>iron
 <pre><code class="language-bash">cargo test -p iron-auth-api-fixture
 cargo test -p iron-auth-api-fixture --features oauth
 </code></pre>
+<h3 id="frozen-surface-and-how-to-roll-back">Frozen surface and how to roll back</h3>
+<p>The freeze is a signature gate, not a promise that nothing can change.</p>
+<p>Frozen in 1.x:</p>
+<ul>
+<li>The <code>AuthStore</code>, <code>Session</code>, <code>Mailer</code> and <code>AuditSink</code> traits, including the
+one-use methods <code>consume_token</code> and <code>consume_totp_step</code>.</li>
+<li>The <code>iron</code> exports in the table above and their signatures. The external
+fixture <code>crates/iron-auth-api-fixture/tests/api.rs</code> fails on a breaking
+change.</li>
+<li>The public messages in <code>crates/iron-auth-core/src/error.rs</code>: the generic
+credential error, the generic link error, the throttle error, the CSRF error
+and the internal error. A client may match on the status and the message.</li>
+<li>The route table in <a href="/docs/auth#routes">the manual</a> and the five migrations
+listed under <a href="#iron-migrations">Iron migrations</a> below.</li>
+</ul>
+<p>Schema, in order: <code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code>,
+<code>audit_events</code>. The unique indexes are <code>users.email</code>, <code>users.oauth_subject</code>,
+<code>auth_tokens.digest</code>, <code>auth_api_tokens.digest</code> and <code>auth_totp.user_id</code>.</p>
+<p>Changes: within 1.x, additive only. A new column is a new forward migration, a
+row in the schema table and a passing <code>crates/iron/tests/auth_migrations.rs</code>
+and <code>crates/iron/tests/auth_schema_parity.rs</code>. A removed or renamed column, a
+changed trait method or a changed public message needs 2.0.</p>
+<p>Rollback: every auth migration is forward-only by design
+(<code>a_rollback_refuses_a_forward_only_auth_migration</code> in
+<code>crates/iron/tests/auth_migrations.rs</code>). There is no <code>down</code>. To go back,
+restore the database backup taken before the upgrade and run the matching
+binary. A bad migration is corrected by a new forward migration, never by a
+reverse one. A schema change needs the maintainer who owns the schema and one
+reviewer, and it must update both ports&#39; tests when the contract changes.</p>
 <h3 id="audit-events">Audit events</h3>
 <p>The core defines <code>AuditSink</code>, <code>AuthAuditEvent</code>, <code>AuditResult</code> and <code>AuditError</code>.
 <code>NoopAuditSink</code> is the core default; <code>MemoryAuditSink</code> records events for tests.
@@ -960,6 +989,13 @@ The iron adapter&#39;s <code>Auth::new</code>, <code>new_with_mailer</code> and 
 <p>The event names and safe metadata keys are in <a href="/docs/auth#audit-events">the manual</a>.
 The record carries the account, result, IP, optional metadata and time; it
 never carries a password, a raw token or a session id. Delivery is best effort.</p>
+<p><code>AuditQuery</code> reads the same events back. <code>AuditFilter</code> selects a required
+account, action, result and an inclusive time range; <code>AuditCounters</code> holds the
+success, failure, lockout and reset totals for a filter. <code>MemoryAuditSink</code>
+and <code>IronAuditSink</code> both implement it. <code>IronAuditSink::counters</code> runs one
+aggregate query; <code>events</code> applies <code>LIMIT</code>/<code>OFFSET</code>. The counters are for
+operators and tests, not for a security guarantee: a best-effort sink can miss
+an event, and the table has no append-only protection.</p>
 <h3 id="auth-1"><code>Auth</code></h3>
 <p><code>Auth::new</code> keeps its signature:</p>
 <pre><code class="language-rust">let auth = Auth::new(db, sessions, config)?;
@@ -1019,7 +1055,7 @@ re-exported from the core and keeps its fields.</p>
 <code>Context::current_user()</code> keep their signatures. <code>install_auth</code> adds
 <code>auth.migrations()</code> and mounts <code>auth.router()</code>.</p>
 <p><code>Auth::migration()</code> and <code>Auth::migrations()</code> stay at their current shapes.
-<code>migration()</code> returns the first; <code>migrations()</code> returns all four below. The
+<code>migration()</code> returns the first; <code>migrations()</code> returns all five below. The
 free functions <code>iron::auth::migration()</code> and <code>iron::auth::migrations()</code> stay
 too.</p>
 <h3 id="iron-migrations">Iron migrations</h3>
@@ -1047,9 +1083,13 @@ too.</p>
 <td><code>20261213000001 create_auth_audit_events</code></td>
 <td><code>audit_events</code></td>
 </tr>
+<tr>
+<td><code>20261214000001 add_auth_totp_last_used_step</code></td>
+<td><code>auth_totp.last_used_step</code></td>
+</tr>
 </tbody></table></div>
 <p><code>Application::migrate()</code> runs them. The app still runs the migrations; install
-does not. <code>install_auth</code> registers all four.</p>
+does not. <code>install_auth</code> registers all five.</p>
 <h2 id="migration-ownership">Migration ownership</h2>
 <div class="table-wrap"><table>
 <thead>

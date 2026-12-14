@@ -2142,7 +2142,7 @@ let config = AuthConfig {
     base_url: &quot;https://blog.example&quot;.to_string(), // where mail links point
     ..AuthConfig::default()
 };
-app.install_auth(config)?;   // adds four migrations and /auth routes
+app.install_auth(config)?;   // adds five migrations and /auth routes
 app.migrate().await?;
 </code></pre>
 <p>Use <code>install_auth_with_mailer</code> when recovery, confirmation or magic links need

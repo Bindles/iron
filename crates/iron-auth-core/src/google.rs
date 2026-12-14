@@ -7,6 +7,7 @@ use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::audit::{AuditResult, AuthAuditEvent};
 use crate::error::AuthError;
 use crate::model::{AuthUser, PublicUser, UserPatch};
 use crate::service::{lock_expired, Auth, AuthResult, SignIn};
@@ -15,6 +16,7 @@ use crate::session::Session;
 const STATE_KEY: &str = "auth.oauth_state";
 const VERIFIER_KEY: &str = "auth.oauth_verifier";
 const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_LINK: &str = "auth.google_link";
 
 impl Auth {
     /// The URL that starts Google's consent page. Stores state and the PKCE
@@ -89,9 +91,19 @@ impl Auth {
                 "That Google sign-in link is invalid or expired.",
             ));
         }
+        // Load the requester before the policy checks so a refusal can name
+        // the account it belongs to. The account is reused below.
+        let current = self.current_user(session).await?;
         let profile = google.profile(code, &verifier).await?;
         if !profile.email_verified || profile.email.trim().is_empty() || profile.subject.is_empty()
         {
+            self.audit_google_event(
+                GOOGLE_LINK,
+                AuditResult::Failure,
+                current.as_ref().map(|user| user.id),
+                Some("unverified_email"),
+            )
+            .await;
             return Err(AuthError::new(
                 StatusCode::UNAUTHORIZED,
                 "Google did not return a verified email address.",
@@ -104,7 +116,6 @@ impl Auth {
                 "Google returned an unusable email address.",
             ));
         }
-        let current = self.current_user(session).await?;
         let mut user = if let Some(user) = self
             .inner
             .store
@@ -115,6 +126,13 @@ impl Auth {
         {
             if let Some(current) = current.as_ref() {
                 if Some(current.id) != user.id {
+                    self.audit_google_event(
+                        GOOGLE_LINK,
+                        AuditResult::Failure,
+                        Some(current.id),
+                        Some("subject_linked_elsewhere"),
+                    )
+                    .await;
                     return Err(AuthError::new(
                         StatusCode::CONFLICT,
                         "This Google account is already linked to another account. Sign out first.",
@@ -127,6 +145,13 @@ impl Auth {
             user
         } else if let Some(current) = current.as_ref() {
             if current.email != email {
+                self.audit_google_event(
+                    GOOGLE_LINK,
+                    AuditResult::Failure,
+                    Some(current.id),
+                    Some("address_mismatch"),
+                )
+                .await;
                 return Err(AuthError::new(
                     StatusCode::CONFLICT,
                     "Connect Google from an account whose email matches the Google address.",
@@ -145,6 +170,13 @@ impl Auth {
             if user.oauth_subject.as_deref().is_some_and(|subject| {
                 user.oauth_provider != "google" || subject != profile.subject
             }) {
+                self.audit_google_event(
+                    GOOGLE_LINK,
+                    AuditResult::Failure,
+                    user.id,
+                    Some("already_linked"),
+                )
+                .await;
                 return Err(AuthError::new(
                     StatusCode::UNAUTHORIZED,
                     "This account is already linked to a different Google account.",
@@ -161,6 +193,13 @@ impl Auth {
                 .map_err(AuthError::from_store)?
             {
                 Some(_) => {
+                    self.audit_google_event(
+                        GOOGLE_LINK,
+                        AuditResult::Failure,
+                        None,
+                        Some("account_exists"),
+                    )
+                    .await;
                     return Err(AuthError::new(
                         StatusCode::CONFLICT,
                         "An account with this email already exists. Sign in with your password, or reset it if you do not know it, then connect Google from that account.",
@@ -176,6 +215,13 @@ impl Auth {
         };
         if let Some(current) = current.as_ref() {
             if Some(current.id) != user.id {
+                self.audit_google_event(
+                    GOOGLE_LINK,
+                    AuditResult::Failure,
+                    Some(current.id),
+                    Some("subject_linked_elsewhere"),
+                )
+                .await;
                 return Err(AuthError::new(
                     StatusCode::CONFLICT,
                     "This Google account belongs to a different local account. Sign out first.",
@@ -193,6 +239,13 @@ impl Auth {
                 .map_err(AuthError::from_store)?
                 .is_some_and(|other| other.id != user.id)
             {
+                self.audit_google_event(
+                    GOOGLE_LINK,
+                    AuditResult::Failure,
+                    user.id,
+                    Some("email_taken"),
+                )
+                .await;
                 return Err(AuthError::new(
                     StatusCode::CONFLICT,
                     "That Google email is already used by another account.",
@@ -200,6 +253,8 @@ impl Auth {
             }
             user.email = email.clone();
         }
+        let linked_already = user.oauth_subject.as_deref() == Some(profile.subject.as_str())
+            && user.oauth_provider == "google";
         user.oauth_provider = "google".to_string();
         user.oauth_subject = Some(profile.subject.clone());
         self.ensure_current_credentials(&user).await?;
@@ -283,6 +338,13 @@ impl Auth {
                     ));
                 }
             }
+            self.audit_google_event(
+                GOOGLE_LINK,
+                AuditResult::Failure,
+                user.id,
+                Some("store_error"),
+            )
+            .await;
             return Err(AuthError::from_store(error));
         }
         if is_new {
@@ -294,6 +356,12 @@ impl Auth {
                 .map_err(AuthError::from_store)?
                 .ok_or_else(|| AuthError::internal("the new Google account is missing"))?;
         }
+        // A returning linked account is a sign-in, not a new link. Record the
+        // link only when the subject, provider or address actually changed.
+        if !linked_already {
+            self.audit_google_event(GOOGLE_LINK, AuditResult::Success, user.id, None)
+                .await;
+        }
         self.finish_sign_in_as(
             user,
             crate::decision::AuthenticationMethod::Google,
@@ -302,6 +370,25 @@ impl Auth {
             session,
         )
         .await
+    }
+
+    /// Record one Google link event. Metadata is a reason label only: an
+    /// address, a subject, a token or a password must never reach the sink.
+    pub(crate) async fn audit_google_event(
+        &self,
+        action: &str,
+        result: AuditResult,
+        user_id: Option<i64>,
+        reason: Option<&str>,
+    ) {
+        let mut event = AuthAuditEvent::new(action, result);
+        if let Some(user_id) = user_id {
+            event = event.with_user(user_id);
+        }
+        if let Some(reason) = reason {
+            event = event.with_metadata("reason", reason);
+        }
+        self.audit(event).await;
     }
 
     /// The account view returned to callers. Use

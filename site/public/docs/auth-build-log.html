@@ -167,6 +167,7 @@
               <li><a href="#day-7--december-10-2026">Day 7 — December 10, 2026</a></li>
               <li><a href="#day-8--december-11-2026">Day 8 — December 11, 2026</a></li>
               <li><a href="#day-9--december-13-2026">Day 9 — December 13, 2026</a></li>
+              <li><a href="#2026-12-14-the-generated-auth-setup-measured">2026-12-14: the generated auth setup, measured</a></li>
             </ol>
           </details>
       </aside>
@@ -753,6 +754,61 @@ reports three existing 404s for conformance JSON and <code>DOCTRINE_TASKS.md</co
 <ul>
 <li>Add the SQLx store and the remaining framework adapters in Phase 2.</li>
 </ul>
+<h2 id="2026-12-14-the-generated-auth-setup-measured">2026-12-14: the generated auth setup, measured</h2>
+<p><strong>Status:</strong> Run on this machine (Windows, Git Bash). Fresh app, fresh target
+directory, warm Cargo registry. No step was shortened.</p>
+<pre><code class="language-bash">iron new demo --iron-path &lt;repo&gt;/crates/iron
+cd demo
+iron generate auth                          # under 1 s
+CARGO_TARGET_DIR=&lt;tmp&gt;/target cargo build   # 78 s
+./target/debug/demo.exe
+</code></pre>
+<p>The development server picks a free port and prints it
+(<code>listening http://127.0.0.1:51033</code>); read the port from that line. A fresh
+app has no <code>/dashboard</code>, so the protected page is <code>/auth/account</code>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GET /</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td><code>GET /auth/account</code>, signed out</td>
+<td>303 to <code>/auth/login</code></td>
+</tr>
+<tr>
+<td><code>GET /auth/register</code></td>
+<td>200, 32-character CSRF token</td>
+</tr>
+<tr>
+<td><code>POST /auth/register</code></td>
+<td>303 to <code>/</code>, signed in</td>
+</tr>
+<tr>
+<td><code>GET /auth/account</code>, signed in</td>
+<td>200, &quot;Your account&quot;</td>
+</tr>
+<tr>
+<td><code>GET /auth/api-tokens</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td><code>GET /auth/session</code> (<code>Accept: application/json</code>)</td>
+<td>200, JSON user</td>
+</tr>
+</tbody></table></div>
+<p><strong>Elapsed:</strong> 80 s from <code>iron generate auth</code> to the signed-in account page,
+78 s of it the first build. A cold Cargo registry adds its download time. The
+first boot applied all five auth migrations to <code>db/development.json</code>, including
+<code>20261214000001 add_auth_totp_last_used_step</code>.</p>
+<p><strong>Before deploying:</strong> set <code>base_url</code>, switch to <code>install_auth_with_mailer</code>
+(the default discards mail), decide <code>confirmable</code>, and give sessions and
+throttles a shared store for more than one process.</p>
 <hr>
 <!--
 Template:

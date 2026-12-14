@@ -152,6 +152,28 @@ the core service, the Axum adapter and the core-backed iron service; see
 work is a SQL store and the other framework adapters, not the route table or
 the pages. This manual describes the current iron code.
 
+## Upgrade from 0.2
+
+`install_auth` now adds five migrations. The new one is
+`20261214000001 add_auth_totp_last_used_step`; run `app.migrate()` as usual and
+expect exactly one applied migration on an existing database.
+
+- **Existing TOTP rows keep their secret.** `last_used_step` is nullable, so
+every row starts at NULL. The first accepted authenticator code records its
+clock step; from then on the same code is refused inside its window. A row with
+no accepted code since the upgrade behaves as before.
+- **Old password hashes are rewritten once.** After a successful sign-in, a
+hash whose Argon2id parameters are older than the current ones is replaced with
+a current hash. The write compares the verified hash before it saves, so a
+concurrent password reset is not overwritten. It changes no token, session or
+session version. A custom store that does not implement `rehash_password`
+skips this step and still signs in.
+- **The schema upgrade adds no route.** This release does add the
+`/auth/sessions` routes and asks for the current password before a two-factor
+change; an existing page form or API client must send it. The five migrations
+are forward-only, as the earlier four were; recover with a database backup and
+the matching binary rather than by rolling a migration back.
+
 ## Routes
 
 | Method | Path | Purpose |
@@ -165,10 +187,13 @@ the pages. This manual describes the current iron code.
 | `POST` | `/auth/account/email` | Change the address, with the current password |
 | `POST` | `/auth/account/password` | Change the password, with the current one |
 | `POST` | `/auth/account/google/disconnect` | Remove the linked Google subject |
-| `POST` | `/auth/account/totp/start` | Begin TOTP enrollment and show the secret |
-| `POST` | `/auth/account/totp/confirm` | Confirm a code and turn TOTP on |
-| `POST` | `/auth/account/totp/disable` | Turn TOTP off with a current code |
-| `POST` | `/auth/account/totp/recovery` | Replace the unused recovery codes |
+| `POST` | `/auth/account/totp/start` | Begin TOTP enrollment and show the secret, with the current password |
+| `POST` | `/auth/account/totp/confirm` | Confirm a code and turn TOTP on, with the current password |
+| `POST` | `/auth/account/totp/disable` | Turn TOTP off with a current code and the current password |
+| `POST` | `/auth/account/totp/recovery` | Replace the unused recovery codes, with the current password |
+| `GET` | `/auth/sessions` | List the account's active sessions as JSON |
+| `POST` | `/auth/sessions/{id}/revoke` | Revoke one session owned by the signed-in account |
+| `POST` | `/auth/sessions/revoke-others` | Revoke every other session of the account |
 | `GET`, `POST` | `/auth/password/forgot` | Request a reset link |
 | `GET`, `POST` | `/auth/password/reset?token=…` | Choose a new password |
 | `GET`, `POST` | `/auth/confirmation?token=…` | Confirm an address; POST resends |
@@ -183,8 +208,12 @@ the pages. This manual describes the current iron code.
 
 Every page is self-contained HTML with no JavaScript or asset pipeline. The
 page GET routes always render HTML. The state-changing actions, `/auth/session`,
-`/auth/account` and the token routes also accept `Accept: application/json` (or
-a JSON request body) and return JSON. Successful JSON sign-ins return `{ "user": …, "remember": true|false, "totp_required":
+`/auth/account`, the TOTP actions, the session routes and the token routes also
+accept `Accept: application/json` (or a JSON request body) and return JSON.
+A password-less account (Google only) has no password to enter; its TOTP
+management requires a sign-in in the last five minutes instead. A host that
+calls `begin_totp`, `confirm_totp`, `disable_totp` or
+`regenerate_totp_recovery_codes` directly authorizes the call itself. Successful JSON sign-ins return `{ "user": …, "remember": true|false, "totp_required":
 false }`; the session is in the `Set-Cookie` header. An account with TOTP on
 returns `totp_required: true` and no session until the second factor succeeds.
 Errors use one shape:

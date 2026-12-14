@@ -5,11 +5,13 @@
 //! module keeps the core sink contract and writes the `audit_events` table.
 
 use async_trait::async_trait;
-use iron_auth_core::{AuditError, AuditSink, AuthAuditEvent};
+use iron_auth_core::{
+    AuditCounters, AuditError, AuditFilter, AuditQuery, AuditResult, AuditSink, AuthAuditEvent,
+};
 use serde::{Deserialize, Serialize};
 
-use crate::orm::Database;
 use crate::orm::Model as _;
+use crate::orm::{Database, QueryBuilder};
 use crate::Model;
 
 /// One persisted auth security event.
@@ -75,5 +77,101 @@ impl AuditSink for IronAuditSink {
             .await
             .map_err(|error| AuditError::backend(error.to_string()))?;
         Ok(())
+    }
+}
+
+#[async_trait]
+impl AuditQuery for IronAuditSink {
+    async fn query(&self, filter: AuditFilter) -> Result<Vec<AuthAuditEvent>, AuditError> {
+        let mut rows = filtered(&self.db, &filter)
+            .order_desc("id")
+            .limit(filter.page_size() as u32)
+            .all()
+            .await
+            .map_err(|error| AuditError::backend(error.to_string()))?;
+        // The page holds the newest matches; the reader sees them oldest first.
+        rows.reverse();
+        Ok(rows.into_iter().map(event_from).collect())
+    }
+
+    async fn counters(&self, filter: AuditFilter) -> Result<AuditCounters, AuditError> {
+        Ok(AuditCounters {
+            success: count(
+                filtered(&self.db, &filter).where_eq("result", AuditResult::Success.as_str()),
+            )
+            .await?,
+            failure: count(
+                filtered(&self.db, &filter).where_eq("result", AuditResult::Failure.as_str()),
+            )
+            .await?,
+            lockout: count(filtered(&self.db, &filter).where_eq("action", "auth.lockout")).await?,
+            reset: count(filtered(&self.db, &filter).where_eq("action", "auth.password_reset"))
+                .await?,
+        })
+    }
+}
+
+fn filtered(db: &Database, filter: &AuditFilter) -> QueryBuilder<AuthAuditEventRow> {
+    let mut query = AuthAuditEventRow::query(db);
+    if let Some(user_id) = filter.user_id {
+        query = query.where_eq("user_id", user_id);
+    }
+    if let Some(action) = &filter.action {
+        query = query.where_eq("action", action.clone());
+    }
+    if let Some(result) = filter.result {
+        query = query.where_eq("result", result.as_str());
+    }
+    // The core spells times as `YYYY-MM-DD HH:MM:SS` UTC; an iron row keeps
+    // its RFC 3339 spelling. Compare in the stored spelling, not by text.
+    if let Some(since) = &filter.since {
+        query = query.where_gte("created_at", stored_timestamp(since));
+    }
+    if let Some(until) = &filter.until {
+        query = query.where_lte("created_at", stored_timestamp(until));
+    }
+    query
+}
+
+/// Translate a core timestamp into the RFC 3339 spelling a row stores.
+///
+/// A value that is not a time is passed through, so a malformed bound returns
+/// nothing instead of silently matching everything.
+fn stored_timestamp(value: &str) -> String {
+    crate::time::unix_from(value)
+        .map(|seconds| crate::time::UtcTime::from_unix(seconds).to_rfc3339())
+        .unwrap_or_else(|| value.to_string())
+}
+
+/// Translate a stored timestamp into the core spelling.
+fn core_timestamp(value: &str) -> String {
+    crate::time::unix_from(value)
+        .map(|seconds| crate::time::UtcTime::from_unix(seconds).to_db())
+        .unwrap_or_else(|| value.to_string())
+}
+
+async fn count(query: QueryBuilder<AuthAuditEventRow>) -> Result<u64, AuditError> {
+    query
+        .count()
+        .await
+        .map_err(|error| AuditError::backend(error.to_string()))
+}
+
+fn event_from(row: AuthAuditEventRow) -> AuthAuditEvent {
+    AuthAuditEvent {
+        user_id: row.user_id,
+        action: row.action,
+        result: match row.result.as_str() {
+            "failure" => AuditResult::Failure,
+            _ => AuditResult::Success,
+        },
+        ip: row.ip,
+        user_agent: row.user_agent,
+        metadata: row
+            .metadata
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default(),
+        created_at: core_timestamp(&row.created_at),
     }
 }

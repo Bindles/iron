@@ -158,6 +158,7 @@
             <summary>On this page</summary>
             <ol>
               <li><a href="#install-it">Install it</a></li>
+              <li><a href="#upgrade-from-02">Upgrade from 0.2</a></li>
               <li><a href="#routes">Routes</a></li>
               <li><a href="#configuration">Configuration</a></li>
               <li><a href="#service-api">Service API</a></li>
@@ -191,7 +192,7 @@ core contract; this manual is the Rust side, and the
 <p><strong>Build status, December 13, 2026.</strong> Phase 1 is complete. <code>iron-auth-core</code>
 owns the full auth service, <code>iron-auth-axum</code> mounts it on Tower sessions, and
 <code>iron::auth</code> is now a thin wrapper over the same core with the 45 old tests
-unchanged. The external API fixture is in the tree. The four auth migrations
+unchanged. The external API fixture is in the tree. The five auth migrations
 create five tables: <code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code> and
 <code>audit_events</code>. <code>iron-auth-sqlx</code> is not
 released yet; SQLx is Phase 2. The iron adapter uses iron&#39;s own database
@@ -203,7 +204,7 @@ adapters. This manual describes the current iron and Axum product. Read
 <p><strong>What ships today.</strong> Registration and password sign-in/out; server-side
 sessions with remember-me, an absolute timeout and sign-in tracking;
 confirmation, password reset, unlock and lockout; magic links; TOTP with
-one-use recovery codes; optional Google one-click; account email and password
+one-use codes and one-use recovery codes; optional Google one-click; account email and password
 changes, Google linking and the account page; CSRF-protected forms and a JSON
 session endpoint; scoped API tokens with rotation; and durable auth audit
 events. Passkey ceremonies live in <code>iron-auth-passkey</code>, but no auth route
@@ -219,9 +220,9 @@ implementation, and the <a href="/docs/auth-blog">auth blog</a> records why both
 let mut app = Application::new(&quot;blog&quot;);
 app.install_auth(AuthConfig::default())?;
 </code></pre>
-<p><code>install_auth</code> adds the four auth migrations, <code>create_auth</code>,
-<code>create_auth_totp</code>, <code>create_auth_api_tokens</code> and <code>create_auth_audit_events</code>, and mounts
-<code>/auth</code>. <code>app.migrate().await?</code>
+<p><code>install_auth</code> adds the five auth migrations, <code>create_auth</code>,
+<code>create_auth_totp</code>, <code>create_auth_api_tokens</code>, <code>create_auth_audit_events</code> and
+<code>add_auth_totp_last_used_step</code>, and mounts <code>/auth</code>. <code>app.migrate().await?</code>
 creates the tables. The plain method uses a discarding mailer, so recovery,
 confirmation and magic-link messages are not delivered; for a real deployment
 use the mailer form:</p>
@@ -247,7 +248,15 @@ let mailer = Arc::new(AuthMailer::new(transport, &quot;Notes &lt;notes@example.c
 app.install_auth_with_mailer(config, mailer)?;
 </code></pre>
 <p><code>AuthMailer</code> accepts any <code>iron_mail::Transport</code>, including <code>MemoryTransport</code>
-in tests. <a id="standalone-axum"></a></p>
+in tests.</p>
+<h3 id="add-it-to-an-existing-app">Add it to an existing app</h3>
+<p><code>iron generate auth</code> writes <code>src/auth.rs</code>, calls it from <code>src/main.rs</code>, and
+writes <code>AUTH_SETUP.md</code>. The generated module calls <code>install_auth</code>, so the
+routes and the five migrations still come from iron, not from a copy:</p>
+<pre><code class="language-bash">iron generate auth
+</code></pre>
+<p>A second run refuses to overwrite the files; pass <code>--force</code> to replace them.
+<a id="standalone-axum"></a></p>
 <h3 id="axum-without-the-application-layer">Axum without the application layer</h3>
 <p>The router is axum, so an axum service can mount it without <code>Application</code>:</p>
 <pre><code class="language-rust">use std::sync::Arc;
@@ -265,7 +274,7 @@ let router = auth.router(); // already nested under /auth
 <p>This is router-only use, not a standalone auth crate. <code>Auth::new</code> takes an
 <code>iron::orm::Database</code> and an <code>Arc&lt;iron::session::SessionStore&gt;</code>. The handlers
 read and write iron&#39;s <code>Session</code>, use iron&#39;s <code>Request</code>, <code>Response</code> and <code>Status</code>
-types, and the four migrations are iron migrations. You skip the controller
+types, and the five migrations are iron migrations. You skip the controller
 pipeline and the <code>Application</code> container. You do not skip iron&#39;s storage or
 session layer.</p>
 <h4 id="what-true-standalone-support-would-require">What true standalone support would require</h4>
@@ -294,6 +303,27 @@ the core service, the Axum adapter and the core-backed iron service; see
 <a href="/docs/auth-axum">AUTH_AXUM.md</a> and <a href="/docs/auth-crates">AUTH_CRATES.md</a>. The remaining
 work is a SQL store and the other framework adapters, not the route table or
 the pages. This manual describes the current iron code.</p>
+<h2 id="upgrade-from-02">Upgrade from 0.2</h2>
+<p><code>install_auth</code> now adds five migrations. The new one is
+<code>20261214000001 add_auth_totp_last_used_step</code>; run <code>app.migrate()</code> as usual and
+expect exactly one applied migration on an existing database.</p>
+<ul>
+<li><strong>Existing TOTP rows keep their secret.</strong> <code>last_used_step</code> is nullable, so
+every row starts at NULL. The first accepted authenticator code records its
+clock step; from then on the same code is refused inside its window. A row with
+no accepted code since the upgrade behaves as before.</li>
+<li><strong>Old password hashes are rewritten once.</strong> After a successful sign-in, a
+hash whose Argon2id parameters are older than the current ones is replaced with
+a current hash. The write compares the verified hash before it saves, so a
+concurrent password reset is not overwritten. It changes no token, session or
+session version. A custom store that does not implement <code>rehash_password</code>
+skips this step and still signs in.</li>
+<li><strong>The schema upgrade adds no route.</strong> This release does add the
+<code>/auth/sessions</code> routes and asks for the current password before a two-factor
+change; an existing page form or API client must send it. The five migrations
+are forward-only, as the earlier four were; recover with a database backup and
+the matching binary rather than by rolling a migration back.</li>
+</ul>
 <h2 id="routes">Routes</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -351,22 +381,37 @@ the pages. This manual describes the current iron code.</p>
 <tr>
 <td><code>POST</code></td>
 <td><code>/auth/account/totp/start</code></td>
-<td>Begin TOTP enrollment and show the secret</td>
+<td>Begin TOTP enrollment and show the secret, with the current password</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
 <td><code>/auth/account/totp/confirm</code></td>
-<td>Confirm a code and turn TOTP on</td>
+<td>Confirm a code and turn TOTP on, with the current password</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
 <td><code>/auth/account/totp/disable</code></td>
-<td>Turn TOTP off with a current code</td>
+<td>Turn TOTP off with a current code and the current password</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
 <td><code>/auth/account/totp/recovery</code></td>
-<td>Replace the unused recovery codes</td>
+<td>Replace the unused recovery codes, with the current password</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/auth/sessions</code></td>
+<td>List the account&#39;s active sessions as JSON</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/sessions/{id}/revoke</code></td>
+<td>Revoke one session owned by the signed-in account</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/auth/sessions/revoke-others</code></td>
+<td>Revoke every other session of the account</td>
 </tr>
 <tr>
 <td><code>GET</code>, <code>POST</code></td>
@@ -426,8 +471,12 @@ the pages. This manual describes the current iron code.</p>
 </tbody></table></div>
 <p>Every page is self-contained HTML with no JavaScript or asset pipeline. The
 page GET routes always render HTML. The state-changing actions, <code>/auth/session</code>,
-<code>/auth/account</code> and the token routes also accept <code>Accept: application/json</code> (or
-a JSON request body) and return JSON. Successful JSON sign-ins return <code>{ &quot;user&quot;: …, &quot;remember&quot;: true|false, &quot;totp_required&quot;: false }</code>; the session is in the <code>Set-Cookie</code> header. An account with TOTP on
+<code>/auth/account</code>, the TOTP actions, the session routes and the token routes also
+accept <code>Accept: application/json</code> (or a JSON request body) and return JSON.
+A password-less account (Google only) has no password to enter; its TOTP
+management requires a sign-in in the last five minutes instead. A host that
+calls <code>begin_totp</code>, <code>confirm_totp</code>, <code>disable_totp</code> or
+<code>regenerate_totp_recovery_codes</code> directly authorizes the call itself. Successful JSON sign-ins return <code>{ &quot;user&quot;: …, &quot;remember&quot;: true|false, &quot;totp_required&quot;: false }</code>; the session is in the <code>Set-Cookie</code> header. An account with TOTP on
 returns <code>totp_required: true</code> and no session until the second factor succeeds.
 Errors use one shape:</p>
 <pre><code class="language-json">{ &quot;error&quot;: { &quot;message&quot;: &quot;Invalid email or password.&quot;, &quot;fields&quot;: {} } }
@@ -895,7 +944,10 @@ signed-in user can connect Google only to their own account with a matching
 address. A changed Google address rehomes the account only when the new
 address is unused.</li>
 <li><strong>Second factor:</strong> RFC 6238 TOTP over HMAC-SHA1, 30-second periods, one
-period of clock skew and constant-time comparison. The secret is shown once
+period of clock skew and constant-time comparison. An accepted code records
+its clock step on the <code>auth_totp</code> row before the sign-in finishes, so the
+same code cannot be used twice; a replay is answered like a wrong code and
+costs a challenge attempt. The secret is shown once
 and stored on the <code>auth_totp</code> row. Each recovery code has 160 random bits and
 only its SHA-256 digest is stored in its own <code>auth_tokens</code> row with the
 <code>totp_recovery</code> purpose; consuming one is
@@ -1141,6 +1193,19 @@ expiry, and deletes it on use. TOTP recovery codes use the same table with the
 cargo clippy -p iron --all-targets -- -D warnings
 cargo run -p rust-anything -- prove crates/iron
 </code></pre>
+<h3 id="test-helpers">Test helpers</h3>
+<p><code>iron-auth-core</code> has a <code>testing</code> feature for application test suites. It builds
+the real service over <code>MemoryStore</code> and a recording <code>MemoryMailer</code>; no check is
+skipped:</p>
+<pre><code class="language-rust">use iron_auth_core::testing::TestApp;
+
+let app = TestApp::confirmable()?;
+let user = app.register_confirmed(&quot;ada@example.com&quot;, password).await?;
+let (auth, session, signed_in) = app.signed_in(&quot;ada@example.com&quot;, password).await?;
+let token = app.last_link_token(&quot;reset_password&quot;);
+</code></pre>
+<p>An account with TOTP on is refused by <code>signed_in</code>; call <code>password_step</code> and
+<code>finish_totp</code> so the test still passes the second factor.</p>
 <p>The auth tests cover registration, duplicate emails, sign-in tracking,
 credential enumeration, CSRF rejection, lockout and unlock, reset replay and
 expiry, session revocation, confirmation, remember-me, magic links, throttling,

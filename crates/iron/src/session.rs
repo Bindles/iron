@@ -27,6 +27,68 @@ use crate::config::Config;
 use crate::flash::Flash;
 use crate::http::{Request, Response};
 use crate::time;
+#[cfg(feature = "auth")]
+use iron_auth_core::{SessionDirectory, SessionError, SessionSummary};
+
+/// The session inventory over iron's in-process store.
+///
+/// A host with a shared session store implements the core `SessionDirectory`
+/// for that store instead; this adapter is what `Auth::new` installs.
+#[cfg(feature = "auth")]
+#[derive(Debug, Clone)]
+pub struct StoreSessionDirectory {
+    store: Arc<SessionStore>,
+}
+
+#[cfg(feature = "auth")]
+impl StoreSessionDirectory {
+    /// Wrap iron's session store.
+    pub fn new(store: Arc<SessionStore>) -> StoreSessionDirectory {
+        StoreSessionDirectory { store }
+    }
+}
+
+#[cfg(feature = "auth")]
+#[async_trait::async_trait]
+impl SessionDirectory for StoreSessionDirectory {
+    async fn list(&self, user_id: i64) -> std::result::Result<Vec<SessionSummary>, SessionError> {
+        Ok(self
+            .store
+            .sessions_for_user(user_id)
+            .into_iter()
+            .map(|record| SessionSummary {
+                id: record.id,
+                ip: record.ip,
+                user_agent: record.user_agent,
+                signed_in_at: record.signed_in_at,
+                last_seen: record.last_seen,
+                current: false,
+            })
+            .collect())
+    }
+
+    async fn revoke(&self, user_id: i64, id: &str) -> std::result::Result<bool, SessionError> {
+        Ok(self.store.revoke_for_user(user_id, id))
+    }
+}
+
+/// One stored session, as the session routes show it.
+///
+/// This is the plain iron record. The auth adapter maps it to the core's
+/// `SessionSummary`; `iron::session` stays usable without the `auth` feature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRecord {
+    /// The opaque id the cookie carries.
+    pub id: String,
+    /// The client address recorded at sign-in, when known.
+    pub ip: Option<String>,
+    /// The client user agent recorded for the session, when known.
+    pub user_agent: Option<String>,
+    /// When the session started, in the auth timestamp format.
+    pub signed_in_at: String,
+    /// The last time the session was loaded, in the auth timestamp format.
+    pub last_seen: String,
+}
 
 /// The `SameSite` attribute of the session cookie.
 ///
@@ -823,6 +885,63 @@ impl SessionStore {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .retain(|_, entry| now - entry.last_seen < max_age);
         }
+    }
+
+    /// Every stored session for one account, newest activity first.
+    ///
+    /// The auth keys are the ones the core writes: `auth.user_id`,
+    /// `auth.ip`, `auth.user_agent` and `auth.signed_in_at`. A session without
+    /// `auth.user_id` belongs to no account and is skipped.
+    pub fn sessions_for_user(&self, user_id: i64) -> Vec<SessionRecord> {
+        let wanted = user_id.to_string();
+        let mut records = Vec::new();
+        for shard in &self.entries {
+            let Ok(guard) = shard.lock() else {
+                continue;
+            };
+            for (key, entry) in guard.iter() {
+                if entry.data.get("auth.user_id") != Some(&wanted) {
+                    continue;
+                }
+                let ip = entry
+                    .data
+                    .get("auth.ip")
+                    .filter(|ip| !ip.is_empty())
+                    .cloned();
+                records.push(SessionRecord {
+                    id: format!("{key:032x}"),
+                    ip,
+                    user_agent: entry.data.get("auth.user_agent").cloned(),
+                    signed_in_at: entry
+                        .data
+                        .get("auth.signed_in_at")
+                        .cloned()
+                        .unwrap_or_default(),
+                    last_seen: time::UtcTime::from_unix(entry.last_seen).to_db(),
+                });
+            }
+        }
+        records.sort_by(|left, right| right.last_seen.cmp(&left.last_seen));
+        records
+    }
+
+    /// Remove one session id, but only when it belongs to `user_id`.
+    ///
+    /// Returns `false` for an unknown id and for an id owned by another
+    /// account, so the caller cannot probe another account's sessions.
+    pub fn revoke_for_user(&self, user_id: i64, id: &str) -> bool {
+        let Some(key) = key_for(id) else {
+            return false;
+        };
+        let wanted = user_id.to_string();
+        let mut guard = self.lock_shard(key);
+        let owned = guard
+            .get(&key)
+            .is_some_and(|entry| entry.data.get("auth.user_id") == Some(&wanted));
+        if owned {
+            guard.remove(&key);
+        }
+        owned
     }
 
     /// Stop tracking a session id (tests, and `reset_session`).

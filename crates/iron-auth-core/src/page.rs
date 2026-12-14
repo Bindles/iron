@@ -2,6 +2,7 @@
 
 use crate::config::AuthConfig;
 use crate::model::{ApiToken, PublicUser};
+use crate::session::SessionSummary;
 
 pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<&str>) -> String {
     let fields = [
@@ -247,14 +248,23 @@ pub(crate) fn account(
         escape_html(&config.path("/account/password")),
         csrf_field(csrf),
     );
+    // A stolen session must not be able to turn on its own authenticator and
+    // lock the owner out. The current password is required when the account
+    // has one; a Google-only account must have signed in minutes ago.
+    let password_field = if user.password_set {
+        r#"<label>Current password<input type="password" name="password" autocomplete="current-password" required></label>"#
+    } else {
+        ""
+    };
     let totp = if user.totp_enabled {
         format!(
-            r#"<p class="muted">Two-factor authentication is on. <strong>{count}</strong> recovery codes left.</p><form method="post" action="{recovery}">{}<label>Authenticator or recovery code<input type="text" name="code" autocomplete="one-time-code" required></label><button type="submit" class="secondary">New recovery codes</button></form><form method="post" action="{disable}">{}<label>Authenticator or recovery code<input type="text" name="code" autocomplete="one-time-code" required></label><button type="submit" class="secondary">Turn off two-factor authentication</button></form>"#,
+            r#"<p class="muted">Two-factor authentication is on. <strong>{count}</strong> recovery codes left.</p><form method="post" action="{recovery}">{}<label>Authenticator or recovery code<input type="text" name="code" autocomplete="one-time-code" required></label>{password}<button type="submit" class="secondary">New recovery codes</button></form><form method="post" action="{disable}">{}<label>Authenticator or recovery code<input type="text" name="code" autocomplete="one-time-code" required></label>{password}<button type="submit" class="secondary">Turn off two-factor authentication</button></form>"#,
             csrf_field(csrf),
             csrf_field(csrf),
             count = user.totp_recovery_codes,
             recovery = escape_html(&config.path("/account/totp/recovery")),
             disable = escape_html(&config.path("/account/totp/disable")),
+            password = password_field,
         )
     } else {
         format!(
@@ -286,7 +296,11 @@ pub(crate) fn account(
         &format!(
             "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}<h2>Email</h2>{email_form}<h2>Password</h2>{password_note}{password_form}<h2>Two-factor authentication</h2>{totp}<h2>Google</h2>{google}<h2>API tokens</h2><p class=\"muted\">Create a bearer token for a CLI or another non-browser client. The raw value is shown once.</p><p class=\"links\">{}</p><h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
             escape_html(&user.email),
-            link(&config.path("/api-tokens"), "Manage API tokens"),
+            format!(
+                "{} {}",
+                link(&config.path("/api-tokens"), "Manage API tokens"),
+                link(&config.path("/sessions"), "Manage sessions")
+            ),
             escape_html(&config.path("/logout")),
             csrf_field(csrf),
             link(&config.after_sign_in_path, "Continue")
@@ -356,6 +370,105 @@ pub(crate) fn api_tokens(
     )
 }
 
+/// Mask an address before it appears in a page or a JSON list.
+///
+/// IPv4 keeps its network, IPv6 keeps its first two groups, and loopback is
+/// named instead of shown. An address this code cannot read is `unknown`.
+pub(crate) fn mask_ip(ip: &str) -> String {
+    let ip = ip.trim();
+    if ip.is_empty() {
+        return "unknown".to_string();
+    }
+    if ip == "::1" || ip.starts_with("127.") {
+        return "localhost".to_string();
+    }
+    let parts: Vec<&str> = ip.split('.').collect();
+    if parts.len() == 4 && parts.iter().all(|part| part.parse::<u8>().is_ok()) {
+        return format!("{}.{}.{}.0", parts[0], parts[1], parts[2]);
+    }
+    if ip.contains(':') {
+        let groups: Vec<&str> = ip.split(':').filter(|group| !group.is_empty()).collect();
+        if groups.len() >= 2 {
+            return format!("{}:{}::", groups[0], groups[1]);
+        }
+    }
+    "unknown".to_string()
+}
+
+pub(crate) fn sessions(
+    config: &AuthConfig,
+    user: &PublicUser,
+    csrf: &str,
+    sessions: &[SessionSummary],
+    error: Option<&str>,
+) -> String {
+    let error = error
+        .map(|error| {
+            format!(
+                r#"<p class="error" role="alert">{}</p>"#,
+                escape_html(error)
+            )
+        })
+        .unwrap_or_default();
+    let mut rows = String::new();
+    for summary in sessions {
+        let device = summary
+            .user_agent
+            .as_deref()
+            .filter(|agent| !agent.is_empty())
+            .map(|agent| agent.chars().take(80).collect::<String>())
+            .unwrap_or_else(|| "Unknown device".to_string());
+        let ip = summary
+            .ip
+            .as_deref()
+            .map(mask_ip)
+            .unwrap_or_else(|| "unknown".to_string());
+        let current = if summary.current {
+            r#" <span class="muted">(this session)</span>"#
+        } else {
+            ""
+        };
+        let revoke = if summary.current {
+            String::new()
+        } else {
+            format!(
+                r#"<form method="post" action="{}">{}{}<button type="submit" class="secondary">Revoke</button></form>"#,
+                escape_html(&config.path(&format!("/sessions/{}/revoke", summary.id))),
+                csrf_field(csrf),
+                r#"<input type="hidden" name="confirm" value="1">"#,
+            )
+        };
+        rows.push_str(&format!(
+            r#"<li><strong>{device}</strong>{current}<p class="muted">IP {ip} · Started {} · Last seen {}</p>{revoke}</li>"#,
+            escape_html(&summary.signed_in_at),
+            escape_html(&summary.last_seen),
+        ));
+    }
+    let list = if sessions.is_empty() {
+        r#"<p class="muted">No sessions are recorded for this account.</p>"#.to_string()
+    } else {
+        format!(r#"<ul class="tokens">{rows}</ul>"#)
+    };
+    let revoke_others = if sessions.len() > 1 {
+        format!(
+            r#"<form method="post" action="{}">{}<button type="submit" class="secondary">Sign out every other session</button></form><p class="muted">This needs a sign-in from the last five minutes.</p>"#,
+            escape_html(&config.path("/sessions/revoke-others")),
+            csrf_field(csrf),
+        )
+    } else {
+        String::new()
+    };
+    page(
+        config,
+        "Sessions",
+        &format!(
+            r#"<h1>Sessions</h1><p class="muted">Signed in as <strong>{}</strong>. Addresses are masked.</p>{error}{list}{revoke_others}<p class="links">{}</p>"#,
+            escape_html(&user.email),
+            link(&config.path("/account"), "Back to your account")
+        ),
+    )
+}
+
 pub(crate) fn totp_challenge(config: &AuthConfig, csrf: &str, error: Option<&str>) -> String {
     let error = error
         .map(|error| {
@@ -382,8 +495,14 @@ pub(crate) fn totp_setup(
     csrf: &str,
     secret: &str,
     uri: &str,
+    password_required: bool,
     error: Option<&str>,
 ) -> String {
+    let password_field = if password_required {
+        r#"<label>Current password<input type="password" name="password" autocomplete="current-password" required></label>"#
+    } else {
+        ""
+    };
     let error = error
         .map(|error| {
             format!(
@@ -396,12 +515,13 @@ pub(crate) fn totp_setup(
         config,
         "Set up two-factor authentication",
         &format!(
-            r#"<h1>Set up two-factor authentication</h1><p class="muted">Add this secret to your authenticator app, then enter the code it shows.</p><p class="secret"><code>{}</code></p><p class="links"><a href="{}">Open in an authenticator app</a></p>{error}<form method="post" action="{}">{}<label>Authenticator code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label><button type="submit">Turn on two-factor authentication</button></form><p class="links">{}</p>"#,
+            r#"<h1>Set up two-factor authentication</h1><p class="muted">Add this secret to your authenticator app, then enter the code it shows.</p><p class="secret"><code>{}</code></p><p class="links"><a href="{}">Open in an authenticator app</a></p>{error}<form method="post" action="{}">{}<label>Authenticator code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label>{password}<button type="submit">Turn on two-factor authentication</button></form><p class="links">{}</p>"#,
             escape_html(secret),
             escape_html(uri),
             escape_html(&config.path("/account/totp/confirm")),
             csrf_field(csrf),
-            link(&config.path("/account"), "Cancel")
+            link(&config.path("/account"), "Cancel"),
+            password = password_field
         ),
     )
 }

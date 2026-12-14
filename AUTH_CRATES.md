@@ -706,6 +706,40 @@ cargo test -p iron-auth-api-fixture
 cargo test -p iron-auth-api-fixture --features oauth
 ```
 
+### Frozen surface and how to roll back
+
+The freeze is a signature gate, not a promise that nothing can change.
+
+Frozen in 1.x:
+
+- The `AuthStore`, `Session`, `Mailer` and `AuditSink` traits, including the
+  one-use methods `consume_token` and `consume_totp_step`.
+- The `iron` exports in the table above and their signatures. The external
+  fixture `crates/iron-auth-api-fixture/tests/api.rs` fails on a breaking
+  change.
+- The public messages in `crates/iron-auth-core/src/error.rs`: the generic
+  credential error, the generic link error, the throttle error, the CSRF error
+  and the internal error. A client may match on the status and the message.
+- The route table in [the manual](AUTH.md#routes) and the five migrations
+  listed under [Iron migrations](#iron-migrations) below.
+
+Schema, in order: `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp`,
+`audit_events`. The unique indexes are `users.email`, `users.oauth_subject`,
+`auth_tokens.digest`, `auth_api_tokens.digest` and `auth_totp.user_id`.
+
+Changes: within 1.x, additive only. A new column is a new forward migration, a
+row in the schema table and a passing `crates/iron/tests/auth_migrations.rs`
+and `crates/iron/tests/auth_schema_parity.rs`. A removed or renamed column, a
+changed trait method or a changed public message needs 2.0.
+
+Rollback: every auth migration is forward-only by design
+(`a_rollback_refuses_a_forward_only_auth_migration` in
+`crates/iron/tests/auth_migrations.rs`). There is no `down`. To go back,
+restore the database backup taken before the upgrade and run the matching
+binary. A bad migration is corrected by a new forward migration, never by a
+reverse one. A schema change needs the maintainer who owns the schema and one
+reviewer, and it must update both ports' tests when the contract changes.
+
 ### Audit events
 
 The core defines `AuditSink`, `AuthAuditEvent`, `AuditResult` and `AuditError`.
@@ -717,6 +751,14 @@ The iron adapter's `Auth::new`, `new_with_mailer` and `new_with_google` install
 The event names and safe metadata keys are in [the manual](AUTH.md#audit-events).
 The record carries the account, result, IP, optional metadata and time; it
 never carries a password, a raw token or a session id. Delivery is best effort.
+
+`AuditQuery` reads the same events back. `AuditFilter` selects a required
+account, action, result and an inclusive time range; `AuditCounters` holds the
+success, failure, lockout and reset totals for a filter. `MemoryAuditSink`
+and `IronAuditSink` both implement it. `IronAuditSink::counters` runs one
+aggregate query; `events` applies `LIMIT`/`OFFSET`. The counters are for
+operators and tests, not for a security guarantee: a best-effort sink can miss
+an event, and the table has no append-only protection.
 
 ### `Auth`
 

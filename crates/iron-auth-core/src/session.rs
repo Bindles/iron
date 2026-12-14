@@ -29,6 +29,44 @@ impl fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
+/// One server-side session, as an account sees it.
+///
+/// The IP is masked by the route layer before it is shown. `current` marks the
+/// session that made the request; a backend without ids leaves it false.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    /// The backend's opaque session id.
+    pub id: String,
+    /// The client address recorded at sign-in, when known.
+    pub ip: Option<String>,
+    /// The client user agent recorded for the session, when known.
+    pub user_agent: Option<String>,
+    /// When the session started, in the auth timestamp format.
+    pub signed_in_at: String,
+    /// The backend's last activity time, in the auth timestamp format.
+    pub last_seen: String,
+    /// Whether this is the session that made the request.
+    pub current: bool,
+}
+
+/// Lists and revokes the server-side sessions of one account.
+///
+/// The core owns the routes and the ownership rule; the host owns the session
+/// store, so a host that can enumerate its sessions implements this trait. A
+/// host that cannot passes no directory, and the session routes answer 404
+/// rather than pretending the list is empty.
+#[async_trait]
+pub trait SessionDirectory: Send + Sync {
+    /// Every stored session for one account. Never another account's rows.
+    async fn list(&self, user_id: i64) -> Result<Vec<SessionSummary>, SessionError>;
+
+    /// Remove one session id owned by `user_id`.
+    ///
+    /// Returns `false` for an unknown id and for an id owned by another
+    /// account, so the caller cannot probe another account's ids.
+    async fn revoke(&self, user_id: i64, id: &str) -> Result<bool, SessionError>;
+}
+
 /// One request's session.
 ///
 /// `regenerate` has one meaning: a new session id and a new CSRF token. The
@@ -49,6 +87,14 @@ pub trait Session: Send + Sync {
     async fn destroy(&mut self) -> Result<(), SessionError>;
     /// The current CSRF token.
     fn csrf_token(&self) -> &str;
+
+    /// The backend's opaque id for this session, when it has one.
+    ///
+    /// The session routes use it to mark the current row and to keep it
+    /// during revoke-others. A backend without stable ids returns `None`.
+    fn id(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// An in-memory session for tests and demos.
@@ -59,6 +105,7 @@ pub trait Session: Send + Sync {
 pub struct MemorySession {
     data: BTreeMap<String, String>,
     csrf: String,
+    id: Option<String>,
 }
 
 impl MemorySession {
@@ -67,6 +114,16 @@ impl MemorySession {
         MemorySession {
             data: BTreeMap::new(),
             csrf: new_csrf(),
+            id: None,
+        }
+    }
+
+    /// Create an empty session with a fixed id, for tests and the session
+    /// routes' ownership checks.
+    pub fn with_id(id: impl Into<String>) -> MemorySession {
+        MemorySession {
+            id: Some(id.into()),
+            ..MemorySession::new()
         }
     }
 
@@ -117,6 +174,10 @@ impl Session for MemorySession {
     fn csrf_token(&self) -> &str {
         &self.csrf
     }
+
+    fn id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
 }
 
 fn new_csrf() -> String {
@@ -160,6 +221,13 @@ mod tests {
         session.destroy().await.unwrap();
         assert!(session.is_empty());
         assert_eq!(session.get("auth.user_id").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_memory_session_can_carry_an_id() {
+        let session = MemorySession::with_id("session-1");
+        assert_eq!(session.id(), Some("session-1"));
+        assert_eq!(MemorySession::new().id(), None);
     }
 
     #[tokio::test]

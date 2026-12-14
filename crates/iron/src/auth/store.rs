@@ -366,6 +366,9 @@ impl AuthStore for IronStore {
         let mut user = load_user(&self.db, id).await?;
         let columns = apply_patch(&mut user, &patch, false)?;
         if let Some(token) = &remember {
+            // Only the most recent remember token stays valid. A copied older
+            // cookie must not keep a second device signed in.
+            delete_tokens_in(&self.db, id, TokenPurpose::Remember).await?;
             insert_token(&self.db, token).await?;
         }
         if let Err(error) = user.update_columns(&self.db, &columns).await {
@@ -394,6 +397,31 @@ impl AuthStore for IronStore {
                 .await
                 .map_err(backend)?;
             Ok(())
+        })
+        .await
+    }
+
+    async fn rehash_password(
+        &self,
+        id: i64,
+        current_hash: &str,
+        new_hash: String,
+    ) -> StoreResult<bool> {
+        // Compare and write inside one transaction. This is a hash refresh,
+        // not a credential change: no session version, token or counter moves.
+        let current_hash = current_hash.to_string();
+        self.transaction(move |db| async move {
+            let Some(mut user) = IronUser::find_optional(&db, id).await.map_err(backend)? else {
+                return Ok(false);
+            };
+            if user.encrypted_password != current_hash {
+                return Ok(false);
+            }
+            user.encrypted_password = new_hash;
+            user.update_columns(&db, &["encrypted_password"])
+                .await
+                .map_err(backend)?;
+            Ok(true)
         })
         .await
     }

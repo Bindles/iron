@@ -81,6 +81,29 @@ pub trait AuthStore: Send + Sync {
     /// remember tokens are revoked in the same transaction.
     async fn update_user(&self, id: i64, patch: UserPatch) -> StoreResult<()>;
 
+    /// Replace a password hash without touching sessions, tokens or tracking.
+    ///
+    /// `current_hash` makes this a compare-and-set: the row changes only when
+    /// it still holds the hash the caller verified. A concurrent password
+    /// change therefore wins, and a rehash cannot bring an old password back.
+    ///
+    /// Returns `true` when the hash was written and `false` when the row moved
+    /// on. A rehash is housekeeping, not a security decision, so the caller
+    /// treats an error as "leave it for next time" and never fails a sign-in.
+    ///
+    /// The default refuses, so an external store keeps compiling. A store that
+    /// does not implement it rehashes nothing; sign-in is unchanged.
+    async fn rehash_password(
+        &self,
+        _id: i64,
+        _current_hash: &str,
+        _new_hash: String,
+    ) -> StoreResult<bool> {
+        Err(StoreError::Backend(
+            "this store does not support password rehash".to_string(),
+        ))
+    }
+
     /// Move the account to a new email and revoke every token that proved
     /// ownership of the old address, in one transaction.
     ///

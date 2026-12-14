@@ -392,6 +392,9 @@ impl AuthStore for MemoryStore {
 
         inner.users.insert(id, user);
         if let Some(mut token) = remember {
+            // Only the most recent remember token stays valid. A copied older
+            // cookie must not keep a second device signed in.
+            remove_tokens(&mut inner, id, TokenPurpose::Remember);
             token.user_id = id;
             token.purpose = TokenPurpose::Remember;
             token.id = Some(next_id(&mut inner.next_token_id));
@@ -413,6 +416,24 @@ impl AuthStore for MemoryStore {
         remove_tokens(&mut inner, id, TokenPurpose::Remember);
         inner.api_tokens.retain(|_, token| token.user_id != id);
         Ok(())
+    }
+
+    async fn rehash_password(
+        &self,
+        id: i64,
+        current_hash: &str,
+        new_hash: String,
+    ) -> StoreResult<bool> {
+        let mut inner = self.lock()?;
+        let Some(user) = inner.users.get_mut(&id) else {
+            return Ok(false);
+        };
+        if user.encrypted_password != current_hash {
+            return Ok(false);
+        }
+        user.encrypted_password = new_hash;
+        user.updated_at = time::now();
+        Ok(true)
     }
 
     async fn reset_password(&self, id: i64, encrypted_password: String) -> StoreResult<i64> {

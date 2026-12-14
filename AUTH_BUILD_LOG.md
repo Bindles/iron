@@ -605,6 +605,42 @@ hot-reload work.
 
 - Add the SQLx store and the remaining framework adapters in Phase 2.
 
+## 2026-12-14: the generated auth setup, measured
+
+**Status:** Run on this machine (Windows, Git Bash). Fresh app, fresh target
+directory, warm Cargo registry. No step was shortened.
+
+```bash
+iron new demo --iron-path <repo>/crates/iron
+cd demo
+iron generate auth                          # under 1 s
+CARGO_TARGET_DIR=<tmp>/target cargo build   # 78 s
+./target/debug/demo.exe
+```
+
+The development server picks a free port and prints it
+(`listening http://127.0.0.1:51033`); read the port from that line. A fresh
+app has no `/dashboard`, so the protected page is `/auth/account`.
+
+| Step | Result |
+|---|---|
+| `GET /` | 200 |
+| `GET /auth/account`, signed out | 303 to `/auth/login` |
+| `GET /auth/register` | 200, 32-character CSRF token |
+| `POST /auth/register` | 303 to `/`, signed in |
+| `GET /auth/account`, signed in | 200, "Your account" |
+| `GET /auth/api-tokens` | 200 |
+| `GET /auth/session` (`Accept: application/json`) | 200, JSON user |
+
+**Elapsed:** 80 s from `iron generate auth` to the signed-in account page,
+78 s of it the first build. A cold Cargo registry adds its download time. The
+first boot applied all five auth migrations to `db/development.json`, including
+`20261214000001 add_auth_totp_last_used_step`.
+
+**Before deploying:** set `base_url`, switch to `install_auth_with_mailer`
+(the default discards mail), decide `confirmable`, and give sessions and
+throttles a shared store for more than one process.
+
 ---
 
 <!--

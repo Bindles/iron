@@ -197,7 +197,7 @@ side.</p>
 <tbody><tr>
 <td>An iron or axum application in Rust</td>
 <td><code>iron::auth</code></td>
-<td>The router mounts in axum, but <code>Auth</code> still takes iron&#39;s <code>Database</code> and <code>SessionStore</code>. One install call in iron, four migrations.</td>
+<td>The router mounts in axum, but <code>Auth</code> still takes iron&#39;s <code>Database</code> and <code>SessionStore</code>. One install call in iron, five migrations.</td>
 </tr>
 <tr>
 <td>A Go service on <code>net/http</code></td>
@@ -254,6 +254,12 @@ optional <code>/auth/oauth/google/*</code> routes.</li>
 shape (<code>error.message</code> plus <code>error.fields</code>).</li>
 <li>Auth responses set <code>Cache-Control: no-store</code>, <code>X-Content-Type-Options: nosniff</code> and <code>X-Frame-Options: DENY</code>. Rust adapters set <code>Referrer-Policy: same-origin</code>; Go sets <code>no-referrer</code> and a restrictive CSP. The header split is
 intentional.</li>
+</ul>
+<p>The Rust adapter adds session inventory (<code>/auth/sessions</code>, revoke one or the
+others) and asks for the current password before a two-factor change. The Go
+copy has neither; it is a v0.1/v0.2 port and this file does not claim parity for
+them.</p>
+<ul>
 <li>Auth request bodies are capped at 64 KiB.</li>
 </ul>
 <p>Rust also ships hashed API bearer tokens: issue, list, revoke, expiry,
@@ -427,7 +433,7 @@ sign in also stops at the challenge.</p>
 </tr>
 <tr>
 <td>Schema</td>
-<td>Four migrations create <code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code>, <code>audit_events</code></td>
+<td>Five migrations create <code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code>, <code>audit_events</code></td>
 <td>No migrations; guide supplies <code>auth_users</code> and <code>auth_tokens</code></td>
 <td>The framework can install tables; a library should not silently migrate an application.</td>
 </tr>
@@ -607,7 +613,7 @@ the core surface and Google, with a PostgreSQL session-backend test.</p>
 <h2 id="choose-one-for-a-demo">Choose one for a demo</h2>
 <ul>
 <li><strong>Show the Rust layer</strong> when the story is &quot;auth is part of the framework&quot;:
-one <code>install_auth</code> call, four migrations, <code>ctx.current_user()</code>, and a TOTP
+one <code>install_auth</code> call, five migrations, <code>ctx.current_user()</code>, and a TOTP
 account page. Run <code>cargo run -p auth-demo</code> and open <code>/auth</code>.</li>
 <li><strong>Show the Go layer</strong> when the story is &quot;auth drops into an existing
 <code>net/http</code> service&quot;: no framework, a <code>Store</code> seam and a handler under

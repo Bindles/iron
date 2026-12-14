@@ -6,7 +6,7 @@
 //! `GoogleApi`; no framework type appears here.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 use argon2::password_hash::SaltString;
@@ -25,7 +25,7 @@ use crate::mailer::{Mailer, NoopMailer};
 use crate::model::{ApiToken, AuthToken, AuthUser, PublicUser, TokenPurpose, Totp, UserPatch};
 use crate::oauth::GoogleApi;
 use crate::page;
-use crate::session::Session;
+use crate::session::{Session, SessionDirectory, SessionSummary};
 use crate::store::AuthStore;
 use crate::store::StoreError;
 
@@ -36,6 +36,11 @@ const SESSION_USER_ID: &str = "auth.user_id";
 const SESSION_VERSION: &str = "auth.session_version";
 pub(crate) const SESSION_SIGNED_IN_AT: &str = "auth.signed_in_at";
 pub(crate) const SESSION_METHODS: &str = "auth.methods";
+pub(crate) const SESSION_IP: &str = "auth.ip";
+const SESSION_USER_AGENT: &str = "auth.user_agent";
+
+/// How recently a session must have started before it may sign out the others.
+const RECENT_SIGN_IN_SECONDS: i64 = 300;
 
 /// Argon2 needs about 19 MiB per hash. Bound the number that run at once so a
 /// login burst waits for a permit instead of starting an unbounded set of
@@ -85,6 +90,8 @@ pub(crate) struct Inner {
     pub(crate) mailer: Arc<dyn Mailer>,
     pub(crate) google: Option<Arc<dyn GoogleApi>>,
     pub(crate) audit: Arc<dyn AuditSink>,
+    /// The host's session inventory, when it can enumerate its sessions.
+    pub(crate) directory: RwLock<Option<Arc<dyn SessionDirectory>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -208,6 +215,7 @@ impl Auth {
                 mailer,
                 google,
                 audit,
+                directory: RwLock::new(None),
             }),
         })
     }
@@ -225,6 +233,29 @@ impl Auth {
     /// The cookie name a remembered browser sends.
     pub fn remember_cookie_name(&self) -> &str {
         &self.inner.remember_cookie_name
+    }
+
+    /// Attach a session directory so the account can list and revoke its
+    /// server-side sessions.
+    ///
+    /// A host that owns sessions but cannot enumerate them leaves this off;
+    /// the session routes then answer 404 instead of an empty list that looks
+    /// like "no other devices".
+    pub fn with_session_directory(self, directory: Arc<dyn SessionDirectory>) -> Auth {
+        *self
+            .inner
+            .directory
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = Some(directory);
+        self
+    }
+
+    fn session_directory(&self) -> Option<Arc<dyn SessionDirectory>> {
+        self.inner
+            .directory
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 
     /// Record a security event. Delivery is best effort: an audit failure must
@@ -376,7 +407,17 @@ impl Auth {
         // not cleared: an attacker with one valid account must not be able to
         // reset the IP budget and keep spraying other accounts.
         self.clear_throttle(&email_key);
-        self.finish_sign_in(user, remember, ip, session).await
+        // Rehash after the guarded sign-in write, not before it. That write
+        // re-checks the password hash, so a hash changed mid-request would look
+        // like a concurrent password change and fail the sign-in.
+        let rehash_id = user.id;
+        let rehash_hash = user.encrypted_password.clone();
+        let sign_in = self.finish_sign_in(user, remember, ip, session).await?;
+        if let Some(id) = rehash_id {
+            self.rehash_password_if_needed(id, &rehash_hash, password)
+                .await;
+        }
+        Ok(sign_in)
     }
 
     /// The current user for a session, enforcing version, lockout, confirmation
@@ -532,6 +573,19 @@ impl Auth {
                 }
             }
         }
+        // Record the device once per signed-in session. It is best effort: a
+        // host session without room for the key still signs the user in.
+        if user.is_some() {
+            if let Ok(None) = session.get(SESSION_USER_AGENT).await {
+                if let Some(agent) = request
+                    .user_agent
+                    .as_deref()
+                    .filter(|agent| !agent.is_empty())
+                {
+                    let _ = session.set(SESSION_USER_AGENT, agent.to_string()).await;
+                }
+            }
+        }
 
         match action {
             Action::Home => {
@@ -671,6 +725,135 @@ impl Auth {
                     "csrf_token": session.csrf_token(),
                 }),
             )),
+            Action::Sessions => {
+                let Some(user) = user else {
+                    return self.signed_out_reply(&request, session);
+                };
+                let Some(directory) = self.session_directory() else {
+                    return self.status_reply(StatusCode::NOT_FOUND, &request, session);
+                };
+                let mut summaries = match directory.list(user.id).await {
+                    Ok(summaries) => summaries,
+                    Err(error) => {
+                        return self.error_reply(AuthError::from_session(error), &request, session)
+                    }
+                };
+                let current = session.id();
+                for summary in &mut summaries {
+                    summary.current = current == Some(summary.id.as_str());
+                }
+                summaries.sort_by(|left, right| right.last_seen.cmp(&left.last_seen));
+                if request.wants_json {
+                    self.finish(Reply::json(
+                        StatusCode::OK,
+                        serde_json::json!({
+                            "sessions": summaries.iter().map(public_session).collect::<Vec<_>>(),
+                        }),
+                    ))
+                } else {
+                    self.finish(Reply::html(
+                        StatusCode::OK,
+                        page::sessions(
+                            self.config(),
+                            &user,
+                            session.csrf_token(),
+                            &summaries,
+                            None,
+                        ),
+                    ))
+                }
+            }
+            Action::RevokeSession(id) => {
+                let Some(user) = user else {
+                    return self.signed_out_reply(&request, session);
+                };
+                let Some(directory) = self.session_directory() else {
+                    return self.status_reply(StatusCode::NOT_FOUND, &request, session);
+                };
+                match directory.revoke(user.id, &id).await {
+                    Ok(true) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "revoked": true }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(self.inner.config.path("/sessions")))
+                        }
+                    }
+                    Ok(false) => self.error_reply(
+                        AuthError::new(StatusCode::NOT_FOUND, "Session not found."),
+                        &request,
+                        session,
+                    ),
+                    Err(error) => {
+                        self.error_reply(AuthError::from_session(error), &request, session)
+                    }
+                }
+            }
+            Action::RevokeOtherSessions => {
+                let Some(user) = user else {
+                    return self.signed_out_reply(&request, session);
+                };
+                let Some(directory) = self.session_directory() else {
+                    return self.status_reply(StatusCode::NOT_FOUND, &request, session);
+                };
+                match self.recently_signed_in(session).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return self.error_reply(
+                            AuthError::new(
+                                StatusCode::FORBIDDEN,
+                                "Sign in again before signing out other sessions.",
+                            ),
+                            &request,
+                            session,
+                        )
+                    }
+                    Err(error) => return self.error_reply(error, &request, session),
+                }
+                let Some(current) = session.id().map(str::to_string) else {
+                    return self.error_reply(
+                        AuthError::new(
+                            StatusCode::CONFLICT,
+                            "This host cannot identify the current session.",
+                        ),
+                        &request,
+                        session,
+                    );
+                };
+                let summaries = match directory.list(user.id).await {
+                    Ok(summaries) => summaries,
+                    Err(error) => {
+                        return self.error_reply(AuthError::from_session(error), &request, session)
+                    }
+                };
+                let mut revoked = 0usize;
+                for summary in summaries {
+                    if summary.id == current {
+                        continue;
+                    }
+                    match directory.revoke(user.id, &summary.id).await {
+                        Ok(true) => revoked += 1,
+                        Ok(false) => {}
+                        Err(error) => {
+                            return self.error_reply(
+                                AuthError::from_session(error),
+                                &request,
+                                session,
+                            )
+                        }
+                    }
+                }
+                if request.wants_json {
+                    self.finish(Reply::json(
+                        StatusCode::OK,
+                        serde_json::json!({ "revoked": revoked }),
+                    ))
+                } else {
+                    self.finish(Reply::redirect(self.inner.config.path("/sessions")))
+                }
+            }
             Action::Account => {
                 let Some(user) = user else {
                     return self.finish(Reply::redirect(self.inner.config.path("/login")));
@@ -1079,6 +1262,9 @@ impl Auth {
                 let Some(user) = user else {
                     return self.finish(Reply::redirect(self.inner.config.path("/login")));
                 };
+                if let Err(error) = self.totp_management_allowed(&user, &request, session).await {
+                    return self.account_error(error, &request, session);
+                }
                 match self.begin_totp(user.id).await {
                     Ok((secret, uri)) => {
                         if request.wants_json {
@@ -1094,6 +1280,7 @@ impl Auth {
                                     session.csrf_token(),
                                     &secret,
                                     &uri,
+                                    user.password_set,
                                     None,
                                 ),
                             ))
@@ -1106,6 +1293,9 @@ impl Auth {
                 let Some(user) = user else {
                     return self.finish(Reply::redirect(self.inner.config.path("/login")));
                 };
+                if let Err(error) = self.totp_management_allowed(&user, &request, session).await {
+                    return self.account_error(error, &request, session);
+                }
                 let code = request.params.string("code");
                 match self.confirm_totp(user.id, &code).await {
                     Ok(codes) => {
@@ -1133,6 +1323,9 @@ impl Auth {
                 let Some(user) = user else {
                     return self.finish(Reply::redirect(self.inner.config.path("/login")));
                 };
+                if let Err(error) = self.totp_management_allowed(&user, &request, session).await {
+                    return self.account_error(error, &request, session);
+                }
                 let code = request.params.string("code");
                 match self.disable_totp(user.id, &code).await {
                     Ok(()) => {
@@ -1152,6 +1345,9 @@ impl Auth {
                 let Some(user) = user else {
                     return self.finish(Reply::redirect(self.inner.config.path("/login")));
                 };
+                if let Err(error) = self.totp_management_allowed(&user, &request, session).await {
+                    return self.account_error(error, &request, session);
+                }
                 let code = request.params.string("code");
                 match self.regenerate_totp_recovery_codes(user.id, &code).await {
                     Ok(codes) => {
@@ -1453,6 +1649,12 @@ impl Auth {
         user.current_sign_in_ip = ip.unwrap_or("").to_string();
 
         self.start_session(&user, session, methods).await?;
+        if let Some(ip) = ip.filter(|ip| !ip.is_empty()) {
+            session
+                .set(SESSION_IP, ip.to_string())
+                .await
+                .map_err(AuthError::from_session)?;
+        }
         let method = methods
             .iter()
             .map(|method| method.as_str())
@@ -1504,6 +1706,29 @@ impl Auth {
             .await
             .map_err(AuthError::from_session)?;
         Ok(())
+    }
+
+    fn signed_out_reply(&self, request: &RequestData, session: &dyn Session) -> Reply {
+        if request.wants_json {
+            self.error_reply(
+                AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                request,
+                session,
+            )
+        } else {
+            self.finish(Reply::redirect(self.inner.config.path("/login")))
+        }
+    }
+
+    /// Whether the current session started within the recent-sign-in window.
+    async fn recently_signed_in(&self, session: &dyn Session) -> AuthResult<bool> {
+        let signed_in = session
+            .get(SESSION_SIGNED_IN_AT)
+            .await
+            .map_err(AuthError::from_session)?;
+        Ok(signed_in
+            .and_then(|value| crate::time::parse(&value))
+            .is_some_and(|at| crate::time::now_unix().saturating_sub(at) <= RECENT_SIGN_IN_SECONDS))
     }
 
     async fn record_failure(&self, user: &AuthUser, ip: Option<&str>) -> AuthResult<()> {
@@ -1758,11 +1983,86 @@ impl Auth {
             .await
     }
 
+    /// Check the current password for a signed-in account.
+    ///
+    /// No session starts and no counter changes. TOTP management uses it so a
+    /// stolen session cannot enroll its own authenticator.
+    pub async fn confirm_password(&self, user_id: i64, password: &str) -> AuthResult<bool> {
+        let Some(user) = self
+            .inner
+            .store
+            .find_user_by_id(user_id)
+            .await
+            .map_err(AuthError::from_store)?
+        else {
+            return Ok(false);
+        };
+        if user.encrypted_password.is_empty() {
+            return Ok(false);
+        }
+        self.verify_password(password, &user.encrypted_password)
+            .await
+    }
+
+    /// Require the current password, or a fresh sign-in for a password-less
+    /// account, before a two-factor change.
+    async fn totp_management_allowed(
+        &self,
+        user: &PublicUser,
+        request: &RequestData,
+        session: &dyn Session,
+    ) -> AuthResult<()> {
+        if user.password_set {
+            let password = request.params.string("password");
+            if !password.is_empty() && self.confirm_password(user.id, &password).await? {
+                return Ok(());
+            }
+            return Err(AuthError::field(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "That password is not correct.",
+                "password",
+                "is not valid",
+            ));
+        }
+        let signed_in = session
+            .get(SESSION_SIGNED_IN_AT)
+            .await
+            .map_err(AuthError::from_session)?
+            .and_then(|value| crate::time::parse(&value));
+        if signed_in.is_some_and(|at| crate::time::now_unix() - at <= 300) {
+            return Ok(());
+        }
+        Err(AuthError::new(
+            StatusCode::FORBIDDEN,
+            "Sign in again before you change two-factor authentication.",
+        ))
+    }
+
     pub(crate) async fn verify_password(&self, password: &str, hash: &str) -> AuthResult<bool> {
         let password = password.to_string();
         let hash = hash.to_string();
         self.password_task(move || Ok(verify_password_sync(&password, &hash)))
             .await
+    }
+
+    /// Rewrite an old Argon2 hash after a successful sign-in.
+    ///
+    /// `current_hash` is the value the password was checked against. The store
+    /// compare-and-sets it, so a concurrent password change wins and an old
+    /// password cannot come back. Every failure is ignored: a rehash must never
+    /// turn a valid sign-in into an error.
+    async fn rehash_password_if_needed(&self, id: i64, current_hash: &str, password: &str) {
+        if password_hash_is_current(current_hash) {
+            return;
+        }
+        let Ok(new_hash) = self.hash_password(password).await else {
+            return;
+        };
+        let _ = self
+            .inner
+            .store
+            .rehash_password(id, current_hash, new_hash)
+            .await;
     }
 
     /// Pay the same Argon2 cost for an unknown email as for a known one.
@@ -1871,7 +2171,7 @@ impl Auth {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Action {
     Home,
     LoginPage,
@@ -1890,6 +2190,9 @@ enum Action {
     Magic,
     RequestMagic,
     Session,
+    Sessions,
+    RevokeSession(String),
+    RevokeOtherSessions,
     Account,
     ApiTokens,
     IssueApiToken,
@@ -1908,7 +2211,7 @@ enum Action {
 }
 
 impl Action {
-    fn mutation(self) -> bool {
+    fn mutation(&self) -> bool {
         matches!(
             self,
             Action::Login
@@ -1922,6 +2225,8 @@ impl Action {
                 | Action::ChangeEmail
                 | Action::ChangePassword
                 | Action::DisconnectGoogle
+                | Action::RevokeSession(_)
+                | Action::RevokeOtherSessions
                 | Action::IssueApiToken
                 | Action::RevokeApiToken(_)
                 | Action::StartTotp
@@ -1946,6 +2251,8 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             | "/unlock"
             | "/magic"
             | "/session"
+            | "/sessions"
+            | "/sessions/revoke-others"
             | "/account"
             | "/api-tokens"
             | "/account/email"
@@ -1970,6 +2277,7 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             "/unlock" => Ok(Unlock),
             "/magic" => Ok(Magic),
             "/session" => Ok(Session),
+            "/sessions" => Ok(Sessions),
             "/account" => Ok(Account),
             "/api-tokens" => Ok(ApiTokens),
             "/totp" => Ok(TotpPage),
@@ -1980,6 +2288,23 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
         };
     }
     if method == Method::POST {
+        if let Some(rest) = path.strip_prefix("/sessions/") {
+            if rest == "revoke-others" {
+                return Ok(RevokeOtherSessions);
+            }
+            if let Some(id) = rest.strip_suffix("/revoke") {
+                let valid = !id.is_empty()
+                    && id.len() <= 128
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+                return if valid {
+                    Ok(RevokeSession(id.to_string()))
+                } else {
+                    Err(StatusCode::NOT_FOUND)
+                };
+            }
+        }
         if let Some(rest) = path.strip_prefix("/api-tokens/") {
             let Some(id) = rest.strip_suffix("/revoke") else {
                 return Err(StatusCode::NOT_FOUND);
@@ -2016,6 +2341,28 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
     } else {
         Err(StatusCode::NOT_FOUND)
     }
+}
+
+/// Whether a stored hash already uses the parameters `hash_password` writes.
+///
+/// A value this code cannot parse, or one that is not Argon2id, counts as
+/// current. It cannot be verified here, and rewriting a foreign hash would
+/// hide an import mistake instead of fixing it.
+fn password_hash_is_current(hash: &str) -> bool {
+    let Ok(parsed) = PasswordHash::new(hash) else {
+        return true;
+    };
+    if parsed.algorithm.as_str() != "argon2id" {
+        return true;
+    }
+    let argon = Argon2::default();
+    let current = argon.params();
+    let Ok(params) = argon2::Params::try_from(&parsed) else {
+        return false;
+    };
+    params.m_cost() == current.m_cost()
+        && params.t_cost() == current.t_cost()
+        && params.p_cost() == current.p_cost()
 }
 
 fn hash_password_sync(password: &str) -> AuthResult<String> {
@@ -2097,6 +2444,17 @@ pub(crate) fn lock_expired(user: &AuthUser, unlock_in: Duration) -> bool {
         return true;
     };
     crate::time::now_unix() - locked >= unlock_in.as_secs() as i64
+}
+
+fn public_session(summary: &SessionSummary) -> serde_json::Value {
+    serde_json::json!({
+        "id": summary.id,
+        "ip": summary.ip.as_deref().map(page::mask_ip),
+        "user_agent": summary.user_agent,
+        "signed_in_at": summary.signed_in_at,
+        "last_seen": summary.last_seen,
+        "current": summary.current,
+    })
 }
 
 fn public_api_token(token: &ApiToken) -> serde_json::Value {
@@ -2240,6 +2598,77 @@ mod tests {
             .sign_in("missing@example.com", "wrong", false, None, &mut session)
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn an_old_password_hash_is_rehashed_on_sign_in() {
+        use crate::store::AuthStore as _;
+        use argon2::{Algorithm, Params, Version};
+
+        let store = Arc::new(MemoryStore::new());
+        let auth = Auth::new(
+            store.clone(),
+            AuthConfig::default(),
+            CookieConfig::default(),
+        )
+        .unwrap();
+        let user = auth
+            .register("ada@example.com", PASSWORD, PASSWORD)
+            .await
+            .unwrap();
+        let id = user.id;
+        auth.issue_api_token(id, "cli", std::time::Duration::from_secs(3600))
+            .await
+            .unwrap();
+
+        // A real Argon2id hash of the same password, written with the older
+        // and cheaper parameters this project used before tuning them.
+        let entropy = Uuid::new_v4();
+        let salt = SaltString::encode_b64(entropy.as_bytes()).unwrap();
+        let old_hash = Argon2::new(
+            Algorithm::Argon2id,
+            Version::V0x13,
+            Params::new(4096, 1, 1, None).unwrap(),
+        )
+        .hash_password(PASSWORD.as_bytes(), &salt)
+        .unwrap()
+        .to_string();
+        let current = store
+            .find_user_by_id(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .encrypted_password;
+        assert!(store
+            .rehash_password(id, &current, old_hash.clone())
+            .await
+            .unwrap());
+
+        let mut session = MemorySession::new();
+        auth.sign_in("ada@example.com", PASSWORD, false, None, &mut session)
+            .await
+            .unwrap();
+
+        let stored = store
+            .find_user_by_id(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .encrypted_password;
+        assert_ne!(stored, old_hash, "the old parameters were replaced");
+        assert!(password_hash_is_current(&stored));
+        assert!(auth.current_user(&session).await.unwrap().is_some());
+        assert_eq!(
+            auth.list_api_tokens(id).await.unwrap().len(),
+            1,
+            "a rehash must not revoke API tokens"
+        );
+
+        // The replacement hash still verifies the same password.
+        let mut again = MemorySession::new();
+        auth.sign_in("ada@example.com", PASSWORD, false, None, &mut again)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

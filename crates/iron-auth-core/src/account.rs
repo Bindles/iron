@@ -2,6 +2,7 @@
 
 use http::StatusCode;
 
+use crate::audit::AuditResult;
 use crate::error::AuthError;
 use crate::model::{Patch, PublicUser, UserPatch};
 use crate::service::{Auth, AuthResult};
@@ -136,18 +137,39 @@ impl Auth {
             .await
             .map_err(AuthError::from_store)?
         else {
+            self.audit_google_event(
+                "auth.google_unlink",
+                AuditResult::Failure,
+                Some(user_id),
+                Some("no_account"),
+            )
+            .await;
             return Err(AuthError::new(
                 StatusCode::UNAUTHORIZED,
                 "That account is no longer available.",
             ));
         };
         if user.oauth_provider != "google" || user.oauth_subject.is_none() {
+            self.audit_google_event(
+                "auth.google_unlink",
+                AuditResult::Failure,
+                Some(user_id),
+                Some("not_connected"),
+            )
+            .await;
             return Err(AuthError::new(
                 StatusCode::CONFLICT,
                 "Google is not connected to this account.",
             ));
         }
         if user.encrypted_password.is_empty() {
+            self.audit_google_event(
+                "auth.google_unlink",
+                AuditResult::Failure,
+                Some(user_id),
+                Some("password_required"),
+            )
+            .await;
             return Err(AuthError::new(
                 StatusCode::CONFLICT,
                 "Set a password before you disconnect Google.",
@@ -165,6 +187,13 @@ impl Auth {
             )
             .await
             .map_err(AuthError::from_store)?;
+        self.audit_google_event(
+            "auth.google_unlink",
+            AuditResult::Success,
+            Some(user_id),
+            None,
+        )
+        .await;
         Ok(())
     }
 }

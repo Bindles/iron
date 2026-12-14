@@ -93,6 +93,8 @@ pub struct RequestData {
     pub client_ip: Option<String>,
     /// The raw remember cookie, when present.
     pub remember_token: Option<String>,
+    /// The client user agent, when the host passed one.
+    pub user_agent: Option<String>,
 }
 
 impl RequestData {
@@ -106,6 +108,7 @@ impl RequestData {
             csrf_submitted: None,
             client_ip: None,
             remember_token: None,
+            user_agent: None,
         }
     }
 
@@ -152,7 +155,18 @@ impl RequestData {
             csrf_submitted,
             client_ip,
             remember_token: cookie_value(&parts.headers, remember_cookie),
+            user_agent: header_string(&parts.headers, "user-agent"),
         })
+    }
+
+    /// A GET request with no body fields.
+    pub fn get(path: impl Into<String>) -> Self {
+        RequestData::new(Method::GET, path)
+    }
+
+    /// A POST request with no body fields.
+    pub fn post(path: impl Into<String>) -> Self {
+        RequestData::new(Method::POST, path)
     }
 
     /// Read the first forwarded client address, if any.

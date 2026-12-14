@@ -798,9 +798,9 @@ The iron module renders the same data into <code>orm::Migration</code> values.
 column, type, nullability, key and index. The SQLx comparison lands with the
 SQLx store. A schema change is a change in one place and a failing test
 everywhere else.</p>
-<p>The refactor keeps the current schema and <code>migrations() -&gt; [Migration; 4]</code>. The
-API-token table is the third migration and the audit table is the fourth; both
-are additive and do not block the split.</p>
+<p>The refactor keeps the current schema and <code>migrations() -&gt; [Migration; 5]</code>. The
+API-token table is the third migration, the audit table is the fourth and the
+TOTP replay column is the fifth; all are additive and do not block the split.</p>
 <p>The SQLx SQL, the SeaORM entities and the Diesel schema must agree. The store
 contract&#39;s schema case runs against every backend.</p>
 <h3 id="migration-ownership">Migration ownership</h3>
@@ -1314,7 +1314,7 @@ not. An external review is a later gate, not a marketing line.</p>
 </tr>
 <tr>
 <td><code>Auth::migration()</code> / <code>migrations()</code></td>
-<td>Same shape; four migrations</td>
+<td>Same shape; five migrations</td>
 </tr>
 <tr>
 <td><code>Application::install_auth</code></td>

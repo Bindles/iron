@@ -348,6 +348,35 @@ async fn lockout_issues_one_unlock_link_and_unlock_restores_sign_in() {
 }
 
 #[tokio::test]
+async fn a_new_remember_sign_in_revokes_the_old_token() {
+    let (auth, _mailer) = setup().await;
+    register(&auth).await;
+    let first = auth
+        .sign_in("ada@example.com", PASSWORD, true, None, &mut session(&auth))
+        .await
+        .unwrap()
+        .remember_token
+        .unwrap();
+    let second = auth
+        .sign_in("ada@example.com", PASSWORD, true, None, &mut session(&auth))
+        .await
+        .unwrap()
+        .remember_token
+        .unwrap();
+    assert_ne!(first, second);
+    assert!(auth
+        .resume(&first, &mut session(&auth))
+        .await
+        .unwrap()
+        .is_none());
+    assert!(auth
+        .resume(&second, &mut session(&auth))
+        .await
+        .unwrap()
+        .is_some());
+}
+
+#[tokio::test]
 async fn a_reset_is_single_use_and_revokes_old_sessions_and_remember_tokens() {
     let (auth, mailer) = setup().await;
     register(&auth).await;
