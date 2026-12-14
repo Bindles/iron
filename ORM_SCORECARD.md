@@ -8,16 +8,17 @@ and `conformance/orm/iron.json`.
 
 ## Result
 
-Measured on Windows x86_64, December 12, 2026:
+Measured on Windows x86_64, December 13, 2026 (the Rails report is from
+December 12):
 
 | Part | Weight | Score |
 |---|---:|---:|
 | Capability | 60% | 81.5 / 100 (target 80) |
-| Performance | 40% | 283.2 / 100 |
-| **Total** | **100%** | **162.2 / 100** |
+| Performance | 40% | 295.7 / 100 |
+| **Total** | **100%** | **167.2 / 100** |
 
 **Verdict: iron reached 81.5% capability parity and surpassed ActiveRecord by
-62.2% on the total scorecard.** The targets were 80% capability and 10% total.
+67.2% on the total scorecard.** The targets were 80% capability and 10% total.
 By item, 79 of 105 are full, 6 are partial and 20 are missing; the weighted
 score is higher than the raw count because heavily used features carry more
 weight. The capability score is below 100, so this does not claim
@@ -48,30 +49,31 @@ performance score is the weighted geometric mean, not an average of the ratios.
 
 | Scenario | Ratio | ActiveRecord ops/s | iron ops/s |
 |---|---:|---:|---:|
-| `update` | 0.70x | 2,431 | 1,744 |
-| `delete_all` | 0.80x | 772,314 | 601,898 |
-| `sum` | 0.90x | 2,972 | 2,813 |
-| `insert` | 1.00x | 1,831 | 1,865 |
-| `destroy` | 1.40x | 1,375 | 1,990 |
-| `count` | 1.50x | 4,650 | 7,018 |
-| `find_by_id` | 1.90x | 16,499 | 30,547 |
-| `find_each` | 2.40x | 325,849 | 791,085 |
-| `update_all` | 2.80x | 7,461 | 21,068 |
-| `where_in` | 2.90x | 2,705 | 7,869 |
-| `where_limit` | 3.00x | 5,182 | 15,733 |
-| `pluck` | 3.20x | 4,179 | 13,257 |
-| `exists` | 3.90x | 8,231 | 31,774 |
-| `preload` | 5.80x | 977 | 5,690 |
-| `upsert_all` | 8.10x | 9,476 | 76,850 |
-| `transaction_insert` | 9.80x | 2,841 | 27,700 |
-| `bulk_insert` | 11.90x | 10,051 | 119,966 |
+| `update` | 0.80x | 2,431 | 2,061 |
+| `delete_all` | 0.80x | 772,314 | 628,903 |
+| `sum` | 1.00x | 2,972 | 2,875 |
+| `insert` | 1.00x | 1,831 | 1,916 |
+| `destroy` | 1.40x | 1,375 | 1,932 |
+| `count` | 1.50x | 4,650 | 6,953 |
+| `find_by_id` | 2.20x | 16,499 | 36,776 |
+| `find_each` | 2.50x | 325,849 | 814,056 |
+| `update_all` | 3.10x | 7,461 | 23,497 |
+| `where_in` | 2.90x | 2,705 | 7,976 |
+| `where_limit` | 3.10x | 5,182 | 16,037 |
+| `pluck` | 3.30x | 4,179 | 13,614 |
+| `exists` | 3.90x | 8,231 | 32,198 |
+| `preload` | 6.10x | 977 | 5,935 |
+| `upsert_all` | 8.60x | 9,476 | 81,787 |
+| `transaction_insert` | 9.70x | 2,841 | 27,456 |
+| `bulk_insert` | 11.20x | 10,051 | 112,442 |
 
-The three slow rows are named on purpose. `save` writes the whole row, where
-ActiveRecord writes only the changed attributes; the single `DELETE` of
-10,000 rows was 17 ms against 13 ms; and the `SUM` was 355 ms against 337 ms.
-The large gains are structurally explainable: multi-row statements inside one
-savepoint for a bulk write, one `BEGIN`/`COMMIT` for a transaction, and two
-queries for eager loading instead of one per parent.
+The two slow rows are named on purpose. The `update` scenario uses `Tracked`,
+iron's dirty-aware path, so it writes only the changed columns; a plain
+`Model::save` writes the whole row. The single `DELETE` of 10,000 rows was
+16 ms against 13 ms. `SUM` is at parity (348 ms against 337 ms). The large
+gains are structurally explainable: multi-row statements inside one savepoint
+for a bulk write, one `BEGIN`/`COMMIT` for a transaction, and two queries for
+eager loading instead of one per parent.
 
 ## What this pass added
 

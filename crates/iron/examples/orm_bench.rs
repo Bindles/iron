@@ -17,7 +17,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map as JsonMap, Value as Json};
 
-use iron::orm::{Column, ColumnType, Database, Index, Model, TableSchema};
+use iron::orm::{Column, ColumnType, Database, Index, Model, TableSchema, Tracked};
 
 #[derive(Debug, Clone, Serialize, Deserialize, iron::Model)]
 struct Post {
@@ -354,14 +354,23 @@ async fn main() -> iron::Result<()> {
         .delete_all()
         .await?;
 
-    let mut loaded = Post::query(&db).order_asc("id").limit(1_000).all().await?;
+    // Rails saves only the changed attributes. The tracked model is iron's
+    // equivalent, so the update scenario measures the same work.
+    let mut loaded: Vec<Tracked<Post>> = Post::query(&db)
+        .order_asc("id")
+        .limit(1_000)
+        .all()
+        .await?
+        .into_iter()
+        .map(Tracked::new)
+        .collect::<iron::Result<Vec<_>>>()?;
     measure!(results, "update", loaded.len() as u64, {
         for post in &mut loaded {
-            post.views += 1;
+            post.model_mut().views += 1;
             post.save(&db).await?;
         }
     });
-    let loaded_ids: Vec<i64> = loaded.iter().filter_map(|post| post.id).collect();
+    let loaded_ids: Vec<i64> = loaded.iter().filter_map(|post| post.model().id).collect();
     let mut reset = JsonMap::new();
     reset.insert("views".to_string(), json!(0));
     Post::query(&db)

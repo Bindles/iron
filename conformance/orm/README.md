@@ -91,7 +91,7 @@ same 17 scenarios with the same operation counts:
 | `exists` | 5,000 existence checks |
 | `sum` | 1,000 sums |
 | `insert` | 1,000 single-row creates |
-| `update` | 1,000 single-row saves |
+| `update` | 1,000 dirty-aware saves through `Tracked` |
 | `destroy` | 1,000 single-row deletes |
 | `transaction_insert` | 3,000 inserts in one transaction |
 | `bulk_insert` | 10,000 rows through `insert_all` |
@@ -103,6 +103,9 @@ Rules that keep the comparison fair:
 
 - Same schema, same indexes, same seed (10,000 posts, 20,000 comments), same
   operation counts. Seed time is not measured.
+- `update` uses `Tracked`, iron's explicit dirty tracking, so both sides write
+  only the changed attributes. A plain `Model::save` writes the whole row and
+  is not measured here.
 - File-backed SQLite in WAL mode for both. `synchronous` keeps the SQLite
   default on both sides.
 - Both sides run one warm-up pass and then one timed pass. The run order is
@@ -121,15 +124,16 @@ Rules that keep the comparison fair:
 
 ## Current result
 
-Measured on Windows x86_64 on December 12, 2026:
+Measured on Windows x86_64 on December 13, 2026 (the Rails report is from
+December 12):
 
 ```
 capability                       81.5 / 100  (target 80.0)
-performance (geometric mean)    283.2 / 100
-total (60% / 40%)               162.2 / 100
+performance (geometric mean)    295.7 / 100
+total (60% / 40%)               167.2 / 100
 ```
 
-That is **81.5% capability parity** and **62.2% above ActiveRecord** on the
+That is **81.5% capability parity** and **67.2% above ActiveRecord** on the
 total score, against the 80% capability and +10% targets. By item, 79 of the
 105 are full, 6 are partial and 20 are missing; the weighted score is higher
 than a raw feature count because heavily used features carry more weight. The
@@ -137,18 +141,20 @@ result is not a claim that iron implements every Rails feature: it does not. It
 is a claim that the combination of supported features and measured speed is
 ahead on this expanded core-ORM matrix.
 
-The three scenarios where iron is slower are named rather than hidden:
+The two scenarios where iron is slower are named rather than hidden:
 
-- `update` 0.70x: `Model::save` writes the whole row; Rails writes only the
-  changed attributes.
+- `update` 0.80x: the scenario uses `Tracked`, iron's dirty-aware path, because
+  Rails writes only changed attributes. A plain `Model::save` still writes the
+  whole row, and that path is not measured here.
 - `delete_all` 0.80x: both run one `DELETE`; Rails' run was 13 ms against
-  iron's 17 ms in this measurement.
-- `sum` 0.90x: both run one `SUM`; Rails' run was 337 ms against iron's
-  356 ms in this measurement.
+  iron's 16 ms in this measurement.
 
-`insert` is at parity (1.00x). The large gains are in transactions (9.8x),
-bulk insert (11.9x) and upsert (8.1x), where multi-row statements replace a
-statement per row, and in eager loading (5.8x), where one query replaces one
+`sum` is at parity (1.00x): both run one `SUM`; Rails' run was 337 ms against
+iron's 348 ms in this measurement.
+
+`insert` is at parity (1.00x). The large gains are in transactions (9.7x),
+bulk insert (11.2x) and upsert (8.6x), where multi-row statements replace a
+statement per row, and in eager loading (6.1x), where one query replaces one
 per parent.
 
 ## Reproduce

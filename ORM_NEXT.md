@@ -7,8 +7,8 @@ Date: 2026-12-12. Status: research, with one new diagnostic benchmark. This is
 not a claim that the work below is done. The current tree still has every tax
 named here.
 
-The starting point is the completed parity pass: **81.5 capability**, **283.2
-performance**, **162.2 total** against ActiveRecord 8.1.4.1. That result is
+The starting point is the completed parity pass: **81.5 capability**, **295.7
+performance**, **167.2 total** against ActiveRecord 8.1.4.1. That result is
 real on the expanded matrix, but it is measured on SQLite. It is not evidence
 for PostgreSQL or MySQL, and it does not make iron the fastest ORM in Rust.
 
@@ -51,8 +51,8 @@ the SQL builder will not matter.
 
 ### What is already good
 
-- **SQLite batch writes.** `insert_all` is 11.9x Rails, `upsert_all` 8.1x,
-  native transactions 9.8x. The multi-row + savepoint design is sound.
+- **SQLite batch writes.** `insert_all` is 11.2x Rails, `upsert_all` 8.6x,
+  native transactions 9.7x. The multi-row + savepoint design is sound.
 - **Read paths on SQLite.** `where_limit` 3.0x, `pluck` 3.2x, `find_each`
   2.4x, `preload` 5.8x.
 - **Safety.** Values are bound on every SQL adapter. Identifiers are quoted.
@@ -96,7 +96,7 @@ varies by roughly 10–15%; the allocation counts are stable.
 The ORM path is **about 8x slower** than raw typed decoding. Building JSON
 alone costs about **3.2x**; the remaining ORM layer (SQL construction, schema
 lookup, dispatch) costs another **2.4x** over raw JSON. The file-backed
-`find_by_id` benchmark is slower still: 30,547 ops/s, because each file
+`find_by_id` benchmark is slower still: 36,776 ops/s, because each file
 operation leaves the reactor for the blocking pool.
 
 This is the strongest single argument for a typed row path. It is also a
@@ -130,8 +130,8 @@ marketing sentence. Add the harness in Phase 0 and publish the command.
 | Part | Weight | Score |
 |---|---:|---:|
 | Capability | 60% | 81.5 / 100 (target 80) |
-| Performance (geometric mean) | 40% | 283.2 / 100 |
-| **Total** | **100%** | **162.2 / 100** |
+| Performance (geometric mean) | 40% | 295.7 / 100 |
+| **Total** | **100%** | **167.2 / 100** |
 
 The performance score is SQLite-only. PostgreSQL and MySQL have contract tests
 that are ignored by default; they have no benchmark result. Any claim that iron
@@ -145,30 +145,28 @@ Selected scenarios from `conformance/orm/iron.json`:
 
 | Scenario | iron ops/s | Rails ops/s | Ratio |
 |---|---:|---:|---:|
-| `find_by_id` | 30,547 | 16,499 | 1.90x |
-| `where_limit` | 15,733 | 5,182 | 3.00x |
-| `count` | 7,018 | 4,650 | 1.50x |
-| `pluck` | 13,257 | 4,179 | 3.20x |
-| `find_each` | 791,085 | 325,849 | 2.40x |
-| `insert` | 1,865 | 1,831 | 1.00x |
-| `update` | 1,744 | 2,431 | 0.70x |
-| `transaction_insert` | 27,700 | 2,841 | 9.80x |
-| `bulk_insert` | 119,966 | 10,051 | 11.90x |
-| `upsert_all` | 76,850 | 9,476 | 8.10x |
-| `preload` | 5,690 | 977 | 5.80x |
-| `delete_all` | 601,898 | 772,314 | 0.80x |
+| `find_by_id` | 36,776 | 16,499 | 2.20x |
+| `where_limit` | 16,037 | 5,182 | 3.10x |
+| `count` | 6,953 | 4,650 | 1.50x |
+| `pluck` | 13,614 | 4,179 | 3.30x |
+| `find_each` | 814,056 | 325,849 | 2.50x |
+| `insert` | 1,916 | 1,831 | 1.00x |
+| `update` | 2,061 | 2,431 | 0.80x |
+| `transaction_insert` | 27,456 | 2,841 | 9.70x |
+| `bulk_insert` | 112,442 | 10,051 | 11.20x |
+| `upsert_all` | 81,787 | 9,476 | 8.60x |
+| `preload` | 5,935 | 977 | 6.10x |
+| `delete_all` | 628,903 | 772,314 | 0.80x |
 
 The weak spots are not mysterious:
 
-- `update` is 0.70x because `callbacks::save` serialises the whole model and
-  sends every column. Rails writes only changed attributes. Iron has
-  `Tracked`/`update_columns` for partial writes, but the default `save` and the
-  benchmark use the full-row path.
-  A December 12 pass cut the local `update` median from 614 ms to 528 ms for
-  1,000 saves (three release runs) by caching the `UPDATE` and dropping
-  `RETURNING *`. `Tracked::save` now writes only changed columns and keeps an
-  `after_*` hook's change dirty until the next save. The official 0.70x row
-  still measures the whole-row `save`, so it remains the honest comparison.
+- `update` is 0.80x. The scenario now uses `Tracked`, iron's dirty-aware
+  path, so it writes only changed columns, as Rails does; a plain `Model::save`
+  still serialises the whole model and sends every column.
+  A December 12 pass cut the local full-row `update` median from 614 ms to
+  528 ms for 1,000 saves (three release runs) by caching the `UPDATE` and
+  dropping `RETURNING *`. The tracked path measured 485 ms in this run; the
+  remaining gap is the per-save change diff and the SQLite write.
 - `insert` is at parity, not ahead. A single-row insert still pays the JSON
   serialisation, the schema cache lookup and the write lock.
 - `delete_all` is 0.80x. Both sides run one `DELETE`; the difference is small
@@ -1141,7 +1139,7 @@ this is a common Axum mistake.
 
 - Repo: `C:\Project\ironruby\ironruby\1403ac42-e6ce-4892-9d6a-1a93c2fcae0a`
 - rustc 1.100.1, cargo 1.100.1, Axum 0.8.9, Windows x86_64.
-- Scorecard: 81.5 capability, 283.2 performance, 162.2 total.
+- Scorecard: 81.5 capability, 295.7 performance, 167.2 total.
 - SQLite benchmark: 17 scenarios, 10,000 posts, 20,000 comments, release,
   thin LTO, one codegen unit.
 - Row-cost harness: `crates/iron/examples/orm_row_cost.rs`, one 8-column row,
