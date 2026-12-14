@@ -2583,7 +2583,11 @@ db:rollback [N]                      undo the last N applied migrations (default
 db:status                            show every migration as up or down
 </code></pre>
 <p>Field types: <code>string</code>, <code>text</code>, <code>integer</code>, <code>bigint</code>, <code>boolean</code>, <code>float</code>,
-<code>timestamp</code>, <code>references</code> (<code>author:references</code> → <code>author_id</code>).</p>
+<code>timestamp</code>, <code>references</code> (<code>author:references</code> → <code>author_id</code>). A reference also
+wires <code>#[model(belongs_to = ...)]</code>, an index on the foreign key and a form
+select. <code>author:references:User</code> names the target type, and a full path such as
+<code>author:references:crate::models::user::User</code> works when the model is not at
+<code>src/models/user.rs</code>.</p>
 <p>A scaffolded migration is registered with <code>Migration::reversible</code> and emits a
 <code>down</code>, so <code>db:rollback</code> works on a project the CLI just generated. Running
 <code>generate model</code> again for an existing model refuses and writes nothing: the

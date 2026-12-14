@@ -57,36 +57,80 @@ fn run(args: &[String]) -> Result<u8, String> {
             name,
             fields,
             force,
+            pretend,
         } => {
-            generators::generate_model(Path::new("."), &name, &fields, force)?;
+            generators::generate_model_with(Path::new("."), &name, &fields, force, pretend)?;
             Ok(0)
         }
         cli::Command::GenerateController {
             name,
             actions,
             force,
+            pretend,
         } => {
-            generators::generate_controller(Path::new("."), &name, &actions, force)?;
+            generators::generate_controller_with(Path::new("."), &name, &actions, force, pretend)?;
             Ok(0)
         }
         cli::Command::GenerateScaffold {
             name,
             fields,
             force,
+            pretend,
         } => {
-            generators::generate_scaffold(Path::new("."), &name, &fields, force)?;
+            generators::generate_scaffold_with(Path::new("."), &name, &fields, force, pretend)?;
             Ok(0)
         }
-        cli::Command::GenerateAdmin { name, force } => {
-            generators::generate_admin(Path::new("."), &name, force)?;
+        cli::Command::GenerateAdmin {
+            name,
+            force,
+            pretend,
+        } => {
+            generators::generate_admin_with(Path::new("."), &name, force, pretend)?;
             Ok(0)
         }
         cli::Command::GenerateMigration {
             name,
             fields,
             force,
+            pretend,
         } => {
-            generators::generate_migration(Path::new("."), &name, &fields, force)?;
+            generators::generate_migration_with(Path::new("."), &name, &fields, force, pretend)?;
+            Ok(0)
+        }
+        cli::Command::DestroyModel {
+            name,
+            fields,
+            pretend,
+        } => {
+            generators::destroy_model(Path::new("."), &name, &fields, pretend)?.print();
+            Ok(0)
+        }
+        cli::Command::DestroyController {
+            name,
+            actions,
+            pretend,
+        } => {
+            generators::destroy_controller(Path::new("."), &name, &actions, pretend)?.print();
+            Ok(0)
+        }
+        cli::Command::DestroyScaffold {
+            name,
+            fields,
+            pretend,
+        } => {
+            generators::destroy_scaffold(Path::new("."), &name, &fields, pretend)?.print();
+            Ok(0)
+        }
+        cli::Command::DestroyAdmin { name, pretend } => {
+            generators::destroy_admin(Path::new("."), &name, pretend)?.print();
+            Ok(0)
+        }
+        cli::Command::DestroyMigration {
+            name,
+            fields,
+            pretend,
+        } => {
+            generators::destroy_migration(Path::new("."), &name, &fields, pretend)?.print();
             Ok(0)
         }
         cli::Command::Console => project::console(),
