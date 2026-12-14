@@ -72,6 +72,28 @@ impl std::fmt::Debug for SignIn {
     }
 }
 
+/// A remembered browser that resumed its session.
+///
+/// `remember_token` is the new raw cookie value. The presented value is deleted,
+/// so only this one works next time.
+#[derive(Clone)]
+pub struct Resumed {
+    /// The account that resumed.
+    pub user: PublicUser,
+    /// The replacement remember-cookie value, returned once.
+    pub remember_token: String,
+}
+
+impl std::fmt::Debug for Resumed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Resumed")
+            .field("user", &self.user)
+            .field("remember_token", &"[redacted]")
+            .finish()
+    }
+}
+
 /// The application's authentication service.
 ///
 /// This is the Phase 1 public surface over the neutral core. The core owns the
@@ -394,16 +416,21 @@ impl Auth {
     }
 
     /// Resume a remembered browser.
-    pub async fn resume(
-        &self,
-        token: &str,
-        session: &mut Session,
-    ) -> AuthResult<Option<PublicUser>> {
+    ///
+    /// The presented token is used once. The returned value carries the new
+    /// cookie value; the caller must write it, or the browser loses its
+    /// remembered sign-in at the next session expiry.
+    pub async fn resume(&self, token: &str, session: &mut Session) -> AuthResult<Option<Resumed>> {
         let mut bridge = IronSession::new(session.clone());
         let result = self.inner.core.resume(token, &mut bridge).await;
         *session = bridge.into_inner();
         result
-            .map(|user| user.map(public_user))
+            .map(|resumed| {
+                resumed.map(|resumed| Resumed {
+                    user: public_user(resumed.user),
+                    remember_token: resumed.remember_token,
+                })
+            })
             .map_err(AuthError::from_core)
     }
 

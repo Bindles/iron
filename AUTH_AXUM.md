@@ -230,8 +230,10 @@ The demo uses `secure_cookies = false` because it runs on plain localhost. Set
 - The demo sends no email. Reset, confirmation, unlock and magic-link routes
   exist and work when `Auth::new_with_mailer` gets a real `Mailer`; the demo
   uses the default discarding mailer.
-- Remember tokens are not rotated on resume yet. They are version-bound,
-  expiring, and revoked by sign-out, password change and lockout.
+- A resume rotates the remember token: the presented cookie is deleted, the
+  reply carries the replacement, and a reused old cookie does not resume. They
+  are version-bound, expiring, and revoked by sign-out, password change and
+  lockout.
 - TOTP is implemented and available on the account page. Google sign-in is
   implemented behind the `oauth` feature; the demo has no Google client.
 - It provides a native `Authenticated` extractor for bearer tokens and

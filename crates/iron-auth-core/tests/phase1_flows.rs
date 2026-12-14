@@ -183,9 +183,87 @@ async fn json_login_sets_remember_cookie_and_resume_works() {
 
     let raw = remember.value.clone();
     let mut fresh = MemorySession::new();
-    let resumed = auth.resume(&raw, &mut fresh).await.unwrap();
-    assert_eq!(resumed.unwrap().email, "ada@example.com");
+    let resumed = auth.resume(&raw, &mut fresh).await.unwrap().unwrap();
+    assert_eq!(resumed.user.email, "ada@example.com");
+    assert_ne!(resumed.remember_token, raw);
     assert!(auth.current_user(&fresh).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_resume_rotates_the_remember_cookie_and_a_reused_token_fails() {
+    let (auth, _) = service();
+    auth.register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let mut session = MemorySession::new();
+    let reply = login(&auth, &mut session, "ada@example.com", PASSWORD, true, true).await;
+    let raw = reply
+        .cookies
+        .iter()
+        .find(|cookie| cookie.name == auth.remember_cookie_name())
+        .expect("remember cookie")
+        .value
+        .clone();
+
+    // A request that has only the remember cookie resumes and gets a new one.
+    let mut fresh = MemorySession::new();
+    let mut get = request(Method::GET, "/account");
+    get.remember_token = Some(raw.clone());
+    let resumed = auth.handle(get, &mut fresh).await;
+    assert_eq!(resumed.status, StatusCode::OK);
+    let rotated = resumed
+        .cookies
+        .iter()
+        .find(|cookie| cookie.name == auth.remember_cookie_name())
+        .expect("a resume must set the replacement remember cookie")
+        .value
+        .clone();
+    assert_ne!(rotated, raw);
+
+    // The token that was presented is dead, and the replacement works once.
+    assert!(auth
+        .resume(&raw, &mut MemorySession::new())
+        .await
+        .unwrap()
+        .is_none());
+    assert!(auth
+        .resume(&rotated, &mut MemorySession::new())
+        .await
+        .unwrap()
+        .is_some());
+    assert!(auth
+        .resume(&rotated, &mut MemorySession::new())
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn two_concurrent_resumes_have_one_winner() {
+    let (auth, _) = service();
+    auth.register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let raw = auth
+        .sign_in(
+            "ada@example.com",
+            PASSWORD,
+            true,
+            None,
+            &mut MemorySession::new(),
+        )
+        .await
+        .unwrap()
+        .remember_token
+        .expect("remember token");
+
+    let mut first_session = MemorySession::new();
+    let mut second_session = MemorySession::new();
+    let first = auth.resume(&raw, &mut first_session);
+    let second = auth.resume(&raw, &mut second_session);
+    let (first, second) = tokio::join!(first, second);
+    let winners = usize::from(first.unwrap().is_some()) + usize::from(second.unwrap().is_some());
+    assert_eq!(winners, 1, "a remembered cookie may rotate only once");
 }
 
 #[tokio::test]

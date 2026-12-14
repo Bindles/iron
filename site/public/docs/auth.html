@@ -656,7 +656,10 @@ let sign_in = auth.sign_in(&quot;ada@example.com&quot;, password, true, Some(ip)
 let current = auth.current_user(&amp;session).await?;
 auth.sign_out(current.as_ref(), &amp;mut session).await?;
 </code></pre>
-<p><code>SignIn</code> has <code>user</code>, <code>remember_token</code> and <code>totp_required</code>. When TOTP is on,
+<p><code>SignIn</code> has <code>user</code>, <code>remember_token</code> and <code>totp_required</code>. A resume returns
+<code>Resumed { user, remember_token }</code>: it deletes the presented cookie and stores a
+replacement, so a host that calls <code>resume</code> must write the new value. <code>handle</code>
+writes it for an HTTP adapter. When TOTP is on,
 <code>sign_in</code>, <code>magic_sign_in</code> and Google sign-in store a short-lived challenge in
 the session and return <code>totp_required: true</code>; no user is signed in yet.
 <code>sign_in_totp(code, ip, &amp;mut session)</code> accepts an authenticator code or an

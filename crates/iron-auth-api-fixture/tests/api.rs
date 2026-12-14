@@ -178,7 +178,8 @@ async fn every_method_group(auth: &Auth, session: &mut iron::session::Session) {
         .sign_in("a@example.com", PASSWORD, true, Some("127.0.0.1"), session)
         .await;
     let _ = auth.current_user(session).await;
-    let _ = auth.resume("raw", session).await;
+    let resumed: Option<iron::auth::Resumed> = auth.resume("raw", session).await.unwrap();
+    let _ = resumed.map(|resumed| (resumed.user, resumed.remember_token));
     let _ = auth.revoke_remember_token("raw").await;
     let _ = auth.sign_out(None, session).await;
     let _ = auth.request_password_reset("a@example.com").await;

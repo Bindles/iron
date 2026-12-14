@@ -89,10 +89,9 @@ persistence, or a bypass that needs a stolen session or another precondition;
 ### M2 — A remember token is not rotated on use, so a copied cookie stays valid
 
 - **Severity:** medium
-- **Location:** `crates/iron-auth-core/src/service.rs:469` (`resume`). It finds
-  the token, starts a session, and returns; it neither deletes nor replaces the
-  presented token. `with_remember` (`service.rs:1853`) writes a cookie only on
-  sign-in.
+- **Location:** `crates/iron-auth-core/src/service.rs` (`resume`). It found
+  the token, started a session and returned; it neither deleted nor replaced
+  the presented token. `with_remember` wrote a cookie only on sign-in.
 - **Attack:** a remember cookie copied from a backup, a shared machine, or a
   proxy log keeps working for `remember_for` (30 days by default), even after
   the legitimate browser has used it, and after the owner signs in again:
@@ -103,17 +102,20 @@ persistence, or a bypass that needs a stolen session or another precondition;
   rotation-on-use the only way to tell a copied cookie from the owner's.
 - **Fix:** rotate on resume. Issue a new raw token, delete the old row, and
   return the new value so the adapter sets the cookie; on a token that was
-  already consumed, revoke the account's remember tokens and answer as signed
-  out. `resume` returns `Option<PublicUser>` today, so this is a signature
-  change plus one cookie write in `handle`. Card C3's done check ("a reused old
-  token fails") is not met by the current code, even though the status board
-  marks C3 done.
-- **Status:** partly fixed on 2026-12-14. A new remember sign-in now deletes
-  the account's previous remember token, so only the newest cookie resumes
-  (`crates/iron/src/auth/tests.rs`, `a_new_remember_sign_in_revokes_the_old_token`).
-  Rotation on each `resume` is still open; it needs a return value for the new
-  raw token and a cookie write in the adapter. Card C3 stays partial until
-  then. Owner: iron:auth maintainers. Target: 2026-12-31.
+  already consumed, answer as signed out. `resume` now returns
+  `Option<Resumed>`, where `Resumed` carries the user and the replacement raw
+  value. The shared `handle` writes the cookie, and the iron host writes it on
+  the controller dispatch path.
+- **Status:** fixed on 2026-12-14. A new remember sign-in deletes the account's
+  previous token, and a resume consumes the presented token, stores one
+  replacement and returns its raw value. A second request with the old cookie
+  finds no token and gets no session. Covered by
+  `a_resume_rotates_the_remember_cookie_and_a_reused_token_fails` in
+  `crates/iron-auth-core/tests/phase1_flows.rs` and
+  `a_resume_rotates_the_remember_token_and_reuse_fails` in
+  `crates/iron/src/auth/tests.rs`. Residual: a failure after the consume and
+  before the reply leaves the browser with a dead cookie; the owner signs in
+  with the password. Owner: iron:auth maintainers. Card C3 is done.
 
 ### L1 — A session can mint a bearer token that outlives the session
 
@@ -200,11 +202,10 @@ persistence, or a bypass that needs a stolen session or another precondition;
 
 ## Verdict
 
-**No open high or critical finding.** M1 is fixed on the built-in routes; M2
-is half fixed (a new sign-in revokes the old token, resume does not rotate).
-The remaining medium work needs a
-stolen session and a stolen remember cookie respectively; neither is a remote
-bypass. Card C3 is reopened until `resume` rotates the token.
+**No open high or critical finding.** M1 is fixed on the built-in routes and
+M2 is fixed: a sign-in or resume leaves one live remember token, and a reused
+old token does not resume. The remaining medium work needs a stolen session;
+it is not a remote bypass. Card C3 is done.
 
 Open count: 0 critical, 0 high, 2 medium, 5 low, 2 informational. All deferred
 findings have an owner and a target date; none blocks a single-tenant

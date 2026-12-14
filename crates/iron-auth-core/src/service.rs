@@ -72,6 +72,29 @@ impl std::fmt::Debug for SignIn {
     }
 }
 
+/// A remembered browser that resumed its session.
+///
+/// `remember_token` is the new raw cookie value. The value that was presented
+/// is deleted before this is returned, so a copied old cookie cannot resume a
+/// second time.
+#[derive(Clone)]
+pub struct Resumed {
+    /// The account that signed in.
+    pub user: PublicUser,
+    /// The replacement raw remember-cookie value, returned once.
+    pub remember_token: String,
+}
+
+impl std::fmt::Debug for Resumed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Resumed")
+            .field("user", &self.user)
+            .field("remember_token", &"[redacted]")
+            .finish()
+    }
+}
+
 /// The application's authentication service.
 #[derive(Clone)]
 pub struct Auth {
@@ -466,11 +489,15 @@ impl Auth {
     }
 
     /// Resume a remembered browser from its raw cookie value.
+    ///
+    /// The presented token is used once. This deletes it, stores a fresh token
+    /// for the same account, and returns the new raw value. A caller that
+    /// ignores the value leaves the browser with a dead remember cookie.
     pub async fn resume(
         &self,
         raw: &str,
         session: &mut dyn Session,
-    ) -> AuthResult<Option<PublicUser>> {
+    ) -> AuthResult<Option<Resumed>> {
         if raw.is_empty() {
             return Ok(None);
         }
@@ -515,9 +542,44 @@ impl Auth {
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Ok(None);
         }
+        // Consume first, so two requests that present the same cookie cannot
+        // both rotate it. The loser reads "no token" and starts no session.
+        let Some(user_id) = user.id else {
+            return Ok(None);
+        };
+        if self
+            .inner
+            .store
+            .consume_token(&digest(raw), TokenPurpose::Remember)
+            .await
+            .map_err(AuthError::from_store)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let renewed = remember_token(user.session_version);
+        let row = AuthToken::new(
+            user_id,
+            TokenPurpose::Remember,
+            digest(&renewed),
+            crate::time::format(
+                crate::time::now_unix() + self.inner.config.remember_for.as_secs() as i64,
+            ),
+        );
+        // One live remember token per account, as on sign-in. The old row is
+        // already gone, so a failure here fails closed and the browser keeps a
+        // dead cookie until its next password sign-in.
+        self.inner
+            .store
+            .replace_tokens(user_id, TokenPurpose::Remember, &[row])
+            .await
+            .map_err(AuthError::from_store)?;
         self.start_session(&user, session, &[AuthenticationMethod::Remember])
             .await?;
-        Ok(Some(self.public_user(&user).await?))
+        Ok(Some(Resumed {
+            user: self.public_user(&user).await?,
+            remember_token: renewed,
+        }))
     }
 
     /// End a session and revoke its account's remember tokens.
@@ -551,7 +613,31 @@ impl Auth {
     }
 
     /// Dispatch one neutral auth request.
+    ///
+    /// A resume rotates the remember token. The reply carries the replacement
+    /// cookie, unless the action already set or cleared that cookie itself.
     pub async fn handle(&self, request: RequestData, session: &mut dyn Session) -> Reply {
+        let mut renewed = None;
+        let reply = self.dispatch(request, session, &mut renewed).await;
+        match renewed {
+            Some(raw)
+                if !reply
+                    .cookies
+                    .iter()
+                    .any(|cookie| cookie.name == self.remember_cookie_name()) =>
+            {
+                self.with_remember(reply, Some(&raw))
+            }
+            _ => reply,
+        }
+    }
+
+    async fn dispatch(
+        &self,
+        request: RequestData,
+        session: &mut dyn Session,
+        renewed: &mut Option<String>,
+    ) -> Reply {
         let action = match action(&request.method, &request.path) {
             Ok(action) => action,
             Err(status) => return self.status_reply(status, &request, session),
@@ -568,7 +654,11 @@ impl Auth {
         if user.is_none() {
             if let Some(raw) = request.remember_token.as_deref() {
                 match self.resume(raw, session).await {
-                    Ok(found) => user = found,
+                    Ok(Some(resumed)) => {
+                        user = Some(resumed.user);
+                        *renewed = Some(resumed.remember_token);
+                    }
+                    Ok(None) => {}
                     Err(error) => return self.finish(self.error_body(error, &request, session)),
                 }
             }
@@ -1871,17 +1961,24 @@ impl Auth {
         }
     }
 
+    /// The cookie that carries a raw remember token.
+    ///
+    /// A host that resumes outside `handle` writes this cookie itself.
+    pub fn remember_cookie(&self, raw: &str) -> Cookie {
+        Cookie {
+            name: self.remember_cookie_name().to_string(),
+            value: raw.to_string(),
+            max_age: Some(self.inner.config.remember_for.as_secs() as i64),
+            path: "/".to_string(),
+            http_only: true,
+            secure: self.inner.config.secure_cookies,
+            same_site: SameSite::Lax,
+        }
+    }
+
     fn with_remember(&self, reply: Reply, token: Option<&str>) -> Reply {
         match token {
-            Some(token) => reply.cookie(Cookie {
-                name: self.remember_cookie_name().to_string(),
-                value: token.to_string(),
-                max_age: Some(self.inner.config.remember_for.as_secs() as i64),
-                path: "/".to_string(),
-                http_only: true,
-                secure: self.inner.config.secure_cookies,
-                same_site: SameSite::Lax,
-            }),
+            Some(token) => reply.cookie(self.remember_cookie(token)),
             None => reply.cookie(Cookie {
                 name: self.remember_cookie_name().to_string(),
                 value: String::new(),

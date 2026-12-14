@@ -124,7 +124,7 @@ pub use mailer::{Email, Mailer, MemoryMailer};
 pub use migration::{migration, migrations};
 #[cfg(feature = "oauth")]
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
-pub use service::{Auth, AuthResult, SignIn};
+pub use service::{Auth, AuthResult, Resumed, SignIn};
 pub use store::IronStore;
 pub use totp::totp_code;
 pub use user::PublicUser;

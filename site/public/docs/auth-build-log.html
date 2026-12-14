@@ -316,8 +316,9 @@ accepted the Phase 1 vertical; CI was not watched in this session.</li>
 one set of tests. SQLx and the other hosts stay in their planned phases.</li>
 <li>The session trait is <code>Send + Sync</code> because Axum&#39;s handler future is <code>Send</code>.</li>
 <li>The core never knows about <code>tower-sessions</code>; the adapter owns the bridge.</li>
-<li>Remember-token rotation is a follow-up. This preview sets, expires, revokes
-and version-binds the token, but does not rotate it on resume.</li>
+<li>Remember-token rotation was a follow-up in this preview. It set, expired,
+revoked and version-bound the token, but did not rotate it on resume.
+(Superseded 2026-12-14: <code>resume</code> now rotates the token; see <code>CHANGELOG.md</code>.)</li>
 </ul>
 <p><strong>Next</strong></p>
 <ul>

@@ -1484,16 +1484,21 @@ async fn handle_request_inner(
     #[cfg(feature = "auth")]
     let mut resumed_user = None;
     #[cfg(feature = "auth")]
+    let mut renewed_remember = None;
+    #[cfg(feature = "auth")]
     if let Some(auth) = state.auth.as_deref() {
         if let Some(raw) = request.cookie(auth.remember_cookie_name()) {
             if !raw.is_empty() {
                 match auth.current_user(&session).await {
                     Ok(Some(user)) => resumed_user = Some(Some(user)),
-                    _ => {
-                        if let Ok(user) = auth.resume(&raw, &mut session).await {
-                            resumed_user = Some(user);
+                    _ => match auth.resume(&raw, &mut session).await {
+                        Ok(Some(resumed)) => {
+                            renewed_remember = Some(resumed.remember_token);
+                            resumed_user = Some(Some(resumed.user));
                         }
-                    }
+                        Ok(None) => resumed_user = Some(None),
+                        Err(_) => {}
+                    },
                 }
             }
         }
@@ -1527,6 +1532,28 @@ async fn handle_request_inner(
             Ok(response) => response,
             Err(error) => server::error_response(&error, format, state.config.show_exceptions),
         };
+    #[cfg(feature = "auth")]
+    let mut response = response;
+
+    // A resume rotates the remember token. The browser must receive the new
+    // value here, because the old one is already deleted.
+    #[cfg(feature = "auth")]
+    if let (Some(raw), Some(auth)) = (renewed_remember, state.auth.as_deref()) {
+        let name = auth.remember_cookie_name();
+        let already_set = response
+            .headers
+            .get_all("set-cookie")
+            .into_iter()
+            .any(|header| {
+                header
+                    .split_once('=')
+                    .is_some_and(|(key, _)| key.trim() == name)
+            });
+        if !already_set {
+            let cookie = auth.inner.core.remember_cookie(&raw).to_set_cookie();
+            response.headers.append("set-cookie", cookie);
+        }
+    }
 
     log.completed(method, path, response.status, started.elapsed());
     server::to_response(response)

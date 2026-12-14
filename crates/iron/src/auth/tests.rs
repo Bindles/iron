@@ -7,8 +7,8 @@ use crate::auth::service::Auth;
 use crate::auth::user::AuthUser;
 use crate::auth::{migration, migrations};
 use crate::config::{Config, Environment};
-use crate::controller::{Action, AppState, Context};
-use crate::http::{Request, Status};
+use crate::controller::{Action, AppState, Context, Controller};
+use crate::http::{Request, Response, Status};
 use crate::logging::Logger;
 use crate::orm::{Database, Model};
 use crate::params::Params;
@@ -377,6 +377,40 @@ async fn a_new_remember_sign_in_revokes_the_old_token() {
 }
 
 #[tokio::test]
+async fn a_resume_rotates_the_remember_token_and_reuse_fails() {
+    let (auth, _mailer) = setup().await;
+    register(&auth).await;
+    let raw = auth
+        .sign_in("ada@example.com", PASSWORD, true, None, &mut session(&auth))
+        .await
+        .unwrap()
+        .remember_token
+        .unwrap();
+
+    let mut banner = session(&auth);
+    let resumed = auth.resume(&raw, &mut banner).await.unwrap().unwrap();
+    assert_eq!(resumed.user.email, "ada@example.com");
+    assert_ne!(resumed.remember_token, raw);
+
+    // A copied old cookie no longer resumes, and the new one works once.
+    assert!(auth
+        .resume(&raw, &mut session(&auth))
+        .await
+        .unwrap()
+        .is_none());
+    assert!(auth
+        .resume(&resumed.remember_token, &mut session(&auth))
+        .await
+        .unwrap()
+        .is_some());
+    assert!(auth
+        .resume(&resumed.remember_token, &mut session(&auth))
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
 async fn a_reset_is_single_use_and_revokes_old_sessions_and_remember_tokens() {
     let (auth, mailer) = setup().await;
     register(&auth).await;
@@ -525,9 +559,11 @@ async fn remembered_browsers_resume_and_sign_out_revokes_them() {
     let raw = sign_in.remember_token.expect("remember token");
     let mut second = session(&auth);
     let resumed = auth.resume(&raw, &mut second).await.unwrap().unwrap();
-    assert_eq!(resumed.email, "ada@example.com");
+    assert_eq!(resumed.user.email, "ada@example.com");
     assert!(auth.current_user(&second).await.unwrap().is_some());
-    auth.sign_out(Some(&resumed), &mut second).await.unwrap();
+    auth.sign_out(Some(&resumed.user), &mut second)
+        .await
+        .unwrap();
     assert!(auth
         .resume(&raw, &mut session(&auth))
         .await
@@ -783,6 +819,59 @@ async fn application_installs_the_router_and_round_trips_a_cookie_session() {
         .await;
     assert_eq!(stale.status, Status::OK);
     assert!(!stale.body_string().contains("ada@example.com"));
+}
+
+#[tokio::test]
+async fn application_dispatch_rotates_a_remember_cookie() {
+    struct Home {
+        ctx: Context,
+    }
+
+    #[async_trait::async_trait]
+    impl Controller for Home {
+        crate::controller_context!();
+
+        async fn index(&mut self) -> crate::Result<Response> {
+            Ok(Response::text("home"))
+        }
+    }
+
+    let mut app = Application::new("auth-remember-dispatch-test");
+    app.install_auth(AuthConfig::default()).unwrap();
+    app.migrate().await.unwrap();
+    app.root::<Home>("index");
+    let auth = app.auth().unwrap().clone();
+    auth.register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let mut signed_in = app.sessions().load(&Request::get("/"));
+    let raw = auth
+        .sign_in("ada@example.com", PASSWORD, true, None, &mut signed_in)
+        .await
+        .unwrap()
+        .remember_token
+        .expect("remember token");
+
+    let response = app
+        .call(Request::get("/").header("cookie", format!("{}={raw}", auth.remember_cookie_name())))
+        .await;
+    assert_eq!(response.status, Status::OK);
+    let rotated = response
+        .cookie(auth.remember_cookie_name())
+        .expect("application dispatch must write the replacement cookie");
+    assert_ne!(rotated, raw);
+
+    // The presented cookie is dead; the replacement is live.
+    assert!(auth
+        .resume(&raw, &mut session(&auth))
+        .await
+        .unwrap()
+        .is_none());
+    assert!(auth
+        .resume(&rotated, &mut session(&auth))
+        .await
+        .unwrap()
+        .is_some());
 }
 
 #[tokio::test]

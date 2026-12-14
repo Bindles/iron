@@ -535,7 +535,7 @@ impl Auth {
     pub async fn current_user(&amp;self, session: &amp;dyn Session)
         -&gt; AuthResult&lt;Option&lt;PublicUser&gt;&gt;;
     pub async fn resume(&amp;self, raw: &amp;str, session: &amp;mut dyn Session)
-        -&gt; AuthResult&lt;Option&lt;PublicUser&gt;&gt;;
+        -&gt; AuthResult&lt;Option&lt;Resumed&gt;&gt;;
     pub async fn sign_out(
         &amp;self, user: Option&lt;&amp;PublicUser&gt;, session: &amp;mut dyn Session,
     ) -&gt; AuthResult&lt;()&gt;;
@@ -650,7 +650,7 @@ impl Auth {
     pub async fn current_user(&amp;self, session: &amp;dyn Session)
         -&gt; AuthResult&lt;Option&lt;PublicUser&gt;&gt;;
     pub async fn resume(&amp;self, raw: &amp;str, session: &amp;mut dyn Session)
-        -&gt; AuthResult&lt;Option&lt;PublicUser&gt;&gt;;
+        -&gt; AuthResult&lt;Option&lt;Resumed&gt;&gt;;
     pub async fn sign_out(
         &amp;self, user: Option&lt;&amp;PublicUser&gt;, session: &amp;mut dyn Session,
     ) -&gt; AuthResult&lt;()&gt;;
@@ -826,8 +826,9 @@ a migration on construction.</p>
 <h2 id="iron-adapter"><code>iron</code> adapter</h2>
 <p>The current public surface stays. The 45 tests and the demo are the behaviour
 gate; <code>crates/iron-auth-api-fixture</code> is the signature gate and is in the tree.
-An in-crate test can pass after a signature change, so the fixture is not
-optional.</p>
+It binds the return type of every method group, including <code>resume</code>&#39;s
+<code>Option&lt;Resumed&gt;</code>. An in-crate test can pass after a signature change, so the
+fixture is not optional.</p>
 <p>The module keeps these public exports:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -837,8 +838,8 @@ optional.</p>
 </tr>
 </thead>
 <tbody><tr>
-<td><code>Auth</code>, <code>AuthResult</code>, <code>SignIn</code></td>
-<td>Service and return types</td>
+<td><code>Auth</code>, <code>AuthResult</code>, <code>SignIn</code>, <code>Resumed</code></td>
+<td>Service and return types; <code>Resumed</code> carries the replacement remember token</td>
 </tr>
 <tr>
 <td><code>AuthConfig</code>, <code>TotpConfig</code></td>
@@ -1353,8 +1354,8 @@ for a newer step, an older step and two concurrent claims.</p>
 <li><code>HEAD</code> returns headers and no body.</li>
 <li>An unknown path returns <code>404</code>; a wrong method returns <code>405</code>.</li>
 <li>The session cookie is <code>HttpOnly</code>; the host sets <code>SameSite</code> and <code>Secure</code>.</li>
-<li>The remember cookie is set and cleared at the right times. Rotation is a
-follow-up with the remember-token hardening.</li>
+<li>The remember cookie is set, rotated on resume and cleared at the right
+times. A reused old token does not resume.</li>
 <li>Google start redirects with <code>state</code> and PKCE; the callback signs in; a bad
 <code>state</code> is rejected.</li>
 <li>A recovery code signs in once and cannot be reused.</li>

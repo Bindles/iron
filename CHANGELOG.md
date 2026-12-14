@@ -46,8 +46,13 @@ or release number is claimed until an owner cuts the tag.
 - Two-factor management requires the current password on all four account
   routes; a password-less account needs a sign-in in the last five minutes.
   This stops a stolen session from enrolling its own authenticator.
-- A new remember sign-in deletes the account's previous remember token, so only
-  the newest cookie resumes. Rotation on each resume is still open (C3).
+- A remember sign-in or resume leaves exactly one live remember token. A resume
+  deletes the cookie it was given, stores a replacement and writes the new
+  value; a reused old cookie does not resume. Covered by
+  `a_resume_rotates_the_remember_cookie_and_a_reused_token_fails` in
+  `crates/iron-auth-core/tests/phase1_flows.rs` and
+  `a_resume_rotates_the_remember_token_and_reuse_fails` in
+  `crates/iron/src/auth/tests.rs`.
 - `iron generate auth` and the test helpers are documented in `AUTH.md`; the
   migration count is corrected in `AUTH.md`, `AUTH_BLOG.md`, `AUTH_DEMO.md`,
   `AUTH_PORTS.md`, `AUTH_MULTI_FRAMEWORK.md`, `AUTH_CRATES.md` and `README.md`.

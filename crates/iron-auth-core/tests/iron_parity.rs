@@ -562,9 +562,11 @@ async fn remembered_browsers_resume_and_sign_out_revokes_them() {
         .expect("remember token");
     let mut second = MemorySession::new();
     let resumed = auth.resume(&raw, &mut second).await.unwrap().unwrap();
-    assert_eq!(resumed.email, "ada@example.com");
+    assert_eq!(resumed.user.email, "ada@example.com");
     assert!(auth.current_user(&second).await.unwrap().is_some());
-    auth.sign_out(Some(&resumed), &mut second).await.unwrap();
+    auth.sign_out(Some(&resumed.user), &mut second)
+        .await
+        .unwrap();
     assert!(auth
         .resume(&raw, &mut MemorySession::new())
         .await

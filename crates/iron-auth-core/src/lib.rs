@@ -74,7 +74,7 @@ pub use model::{
 };
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
 pub use schema::{table, Column, ColumnKind, Index, Table, SCHEMA};
-pub use service::{Auth, AuthResult, SignIn};
+pub use service::{Auth, AuthResult, Resumed, SignIn};
 pub use session::{MemorySession, Session, SessionDirectory, SessionError, SessionSummary};
 pub use store::{AuthStore, StoreError, StoreResult};
 pub use totp::totp_code;

@@ -283,7 +283,10 @@ let current = auth.current_user(&session).await?;
 auth.sign_out(current.as_ref(), &mut session).await?;
 ```
 
-`SignIn` has `user`, `remember_token` and `totp_required`. When TOTP is on,
+`SignIn` has `user`, `remember_token` and `totp_required`. A resume returns
+`Resumed { user, remember_token }`: it deletes the presented cookie and stores a
+replacement, so a host that calls `resume` must write the new value. `handle`
+writes it for an HTTP adapter. When TOTP is on,
 `sign_in`, `magic_sign_in` and Google sign-in store a short-lived challenge in
 the session and return `totp_required: true`; no user is signed in yet.
 `sign_in_totp(code, ip, &mut session)` accepts an authenticator code or an

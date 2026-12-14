@@ -335,7 +335,7 @@ impl Auth {
     pub async fn current_user(&self, session: &dyn Session)
         -> AuthResult<Option<PublicUser>>;
     pub async fn resume(&self, raw: &str, session: &mut dyn Session)
-        -> AuthResult<Option<PublicUser>>;
+        -> AuthResult<Option<Resumed>>;
     pub async fn sign_out(
         &self, user: Option<&PublicUser>, session: &mut dyn Session,
     ) -> AuthResult<()>;
@@ -466,7 +466,7 @@ impl Auth {
     pub async fn current_user(&self, session: &dyn Session)
         -> AuthResult<Option<PublicUser>>;
     pub async fn resume(&self, raw: &str, session: &mut dyn Session)
-        -> AuthResult<Option<PublicUser>>;
+        -> AuthResult<Option<Resumed>>;
     pub async fn sign_out(
         &self, user: Option<&PublicUser>, session: &mut dyn Session,
     ) -> AuthResult<()>;
@@ -661,14 +661,15 @@ a migration on construction.
 
 The current public surface stays. The 45 tests and the demo are the behaviour
 gate; `crates/iron-auth-api-fixture` is the signature gate and is in the tree.
-An in-crate test can pass after a signature change, so the fixture is not
-optional.
+It binds the return type of every method group, including `resume`'s
+`Option<Resumed>`. An in-crate test can pass after a signature change, so the
+fixture is not optional.
 
 The module keeps these public exports:
 
 | Export | Notes |
 |---|---|
-| `Auth`, `AuthResult`, `SignIn` | Service and return types |
+| `Auth`, `AuthResult`, `SignIn`, `Resumed` | Service and return types; `Resumed` carries the replacement remember token |
 | `AuthConfig`, `TotpConfig` | Policy |
 | `AuthError` | Wrapped core error |
 | `PublicUser` | JSON-safe user |
@@ -1050,8 +1051,8 @@ Run every case against both routers:
 17. `HEAD` returns headers and no body.
 18. An unknown path returns `404`; a wrong method returns `405`.
 19. The session cookie is `HttpOnly`; the host sets `SameSite` and `Secure`.
-20. The remember cookie is set and cleared at the right times. Rotation is a
-    follow-up with the remember-token hardening.
+20. The remember cookie is set, rotated on resume and cleared at the right
+    times. A reused old token does not resume.
 21. Google start redirects with `state` and PKCE; the callback signs in; a bad
     `state` is rejected.
 22. A recovery code signs in once and cannot be reused.

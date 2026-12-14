@@ -147,8 +147,9 @@ adapter and a runnable demo.
   one set of tests. SQLx and the other hosts stay in their planned phases.
 - The session trait is `Send + Sync` because Axum's handler future is `Send`.
 - The core never knows about `tower-sessions`; the adapter owns the bridge.
-- Remember-token rotation is a follow-up. This preview sets, expires, revokes
-  and version-binds the token, but does not rotate it on resume.
+- Remember-token rotation was a follow-up in this preview. It set, expired,
+  revoked and version-bound the token, but did not rotate it on resume.
+  (Superseded 2026-12-14: `resume` now rotates the token; see `CHANGELOG.md`.)
 
 **Next**
 

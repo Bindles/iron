@@ -412,8 +412,10 @@ a proxy that overwrites those headers; a direct client can spoof the IP.</li>
 <li>The demo sends no email. Reset, confirmation, unlock and magic-link routes
 exist and work when <code>Auth::new_with_mailer</code> gets a real <code>Mailer</code>; the demo
 uses the default discarding mailer.</li>
-<li>Remember tokens are not rotated on resume yet. They are version-bound,
-expiring, and revoked by sign-out, password change and lockout.</li>
+<li>A resume rotates the remember token: the presented cookie is deleted, the
+reply carries the replacement, and a reused old cookie does not resume. They
+are version-bound, expiring, and revoked by sign-out, password change and
+lockout.</li>
 <li>TOTP is implemented and available on the account page. Google sign-in is
 implemented behind the <code>oauth</code> feature; the demo has no Google client.</li>
 <li>It provides a native <code>Authenticated</code> extractor for bearer tokens and
