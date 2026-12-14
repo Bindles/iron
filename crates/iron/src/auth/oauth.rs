@@ -73,6 +73,20 @@ pub trait GoogleApi: Send + Sync {
     async fn profile(&self, code: &str, verifier: &str) -> Result<GoogleProfile, AuthError>;
 }
 
+/// Every callback a test built an HTTP provider with. The default-provider
+/// test uses it to prove the config was normalized before the provider was
+/// made.
+#[cfg(test)]
+static BUILT_REDIRECTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(crate) fn built_redirects() -> Vec<String> {
+    BUILT_REDIRECTS
+        .lock()
+        .map(|urls| urls.clone())
+        .unwrap_or_default()
+}
+
 pub(crate) struct GoogleHttp {
     config: GoogleOAuth,
     client: reqwest::Client,
@@ -80,6 +94,10 @@ pub(crate) struct GoogleHttp {
 
 impl GoogleHttp {
     pub(crate) fn new(config: GoogleOAuth) -> Self {
+        #[cfg(test)]
+        if let Ok(mut urls) = BUILT_REDIRECTS.lock() {
+            urls.push(config.redirect_url.clone());
+        }
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
             .build()

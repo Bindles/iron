@@ -1181,6 +1181,34 @@ mod google {
         (auth, fake)
     }
 
+    #[tokio::test]
+    async fn the_default_provider_uses_the_derived_callback() {
+        let db = Database::memory();
+        db.migrate(&migrations()).await.unwrap();
+        let config = AuthConfig {
+            base_url: "https://app.example".to_string(),
+            google: Some(GoogleOAuth::new("client-id", "client-secret")),
+            ..AuthConfig::default()
+        };
+        let auth = Auth::new_with_mailer_and_audit(
+            db,
+            Arc::new(SessionStore::new("_test_session", 3600)),
+            config,
+            Arc::new(MemoryMailer::new()),
+            Arc::new(crate::auth::MemoryAuditSink::new()),
+        )
+        .unwrap();
+        let expected = format!(
+            "{}{}",
+            auth.config().base_url,
+            auth.config().path("/oauth/google/callback")
+        );
+        assert!(
+            crate::auth::oauth::built_redirects().contains(&expected),
+            "the HTTP provider should carry {expected}"
+        );
+    }
+
     fn state(url: &str) -> String {
         url.split("state=")
             .nth(1)

@@ -5,13 +5,14 @@ use async_trait::async_trait;
 use iron_auth_core::{
     ApiToken as CoreApiToken, AuditSink as CoreAuditSink, Auth as CoreAuth,
     AuthConfig as CoreAuthConfig, CookieConfig as CoreCookies, Email as CoreEmail,
-    GoogleApi as CoreGoogleApi, IssuedApiToken as CoreIssuedApiToken, Mailer as CoreMailer,
-    MailerError as CoreMailerError, PublicUser as CorePublicUser, Session as CoreSession,
-    SessionError as CoreSessionError, SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
+    IssuedApiToken as CoreIssuedApiToken, Mailer as CoreMailer, MailerError as CoreMailerError,
+    PublicUser as CorePublicUser, Session as CoreSession, SessionError as CoreSessionError,
+    SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
 };
 #[cfg(feature = "oauth")]
 use iron_auth_core::{
-    AuthError as CoreAuthError, GoogleOAuth as CoreGoogleOAuth, GoogleProfile as CoreGoogleProfile,
+    AuthError as CoreAuthError, GoogleApi as CoreGoogleApi, GoogleOAuth as CoreGoogleOAuth,
+    GoogleProfile as CoreGoogleProfile,
 };
 #[cfg(test)]
 use iron_auth_core::{
@@ -98,6 +99,15 @@ impl std::fmt::Debug for Auth {
     }
 }
 
+/// Where a builder gets its Google provider.
+enum GoogleSource {
+    /// Build the default HTTP provider from the normalized config.
+    Config,
+    /// Use the provider the caller supplied.
+    #[cfg(feature = "oauth")]
+    Provided(Option<Arc<dyn CoreGoogleApi>>),
+}
+
 impl Auth {
     /// Build the service with the default (discarding) mailer.
     pub fn new(db: Database, sessions: Arc<SessionStore>, config: AuthConfig) -> Result<Auth> {
@@ -126,15 +136,7 @@ impl Auth {
         mailer: Arc<dyn Mailer>,
         audit: Arc<dyn CoreAuditSink>,
     ) -> Result<Auth> {
-        #[cfg(feature = "oauth")]
-        let google = config.google.clone().map(|google| {
-            Arc::new(IronGoogle(
-                Arc::new(super::oauth::GoogleHttp::new(google)) as Arc<dyn super::oauth::GoogleApi>
-            )) as Arc<dyn CoreGoogleApi>
-        });
-        #[cfg(not(feature = "oauth"))]
-        let google: Option<Arc<dyn CoreGoogleApi>> = None;
-        Auth::build(db, sessions, config, mailer, google, audit)
+        Auth::build(db, sessions, config, mailer, GoogleSource::Config, audit)
     }
 
     /// Build the service with an explicit one-click provider.
@@ -164,19 +166,41 @@ impl Auth {
         audit: Arc<dyn CoreAuditSink>,
     ) -> Result<Auth> {
         let google = google.map(|google| Arc::new(IronGoogle(google)) as Arc<dyn CoreGoogleApi>);
-        Auth::build(db, sessions, config, mailer, google, audit)
+        Auth::build(
+            db,
+            sessions,
+            config,
+            mailer,
+            GoogleSource::Provided(google),
+            audit,
+        )
     }
 
     /// The one construction path both public builders use.
+    ///
+    /// It normalizes the config before it builds a provider, so a provider
+    /// made from the config sees the derived callback URL.
     fn build(
         db: Database,
         sessions: Arc<SessionStore>,
         config: AuthConfig,
         mailer: Arc<dyn Mailer>,
-        google: Option<Arc<dyn CoreGoogleApi>>,
+        google: GoogleSource,
         audit: Arc<dyn CoreAuditSink>,
     ) -> Result<Auth> {
         let config = config.normalized()?;
+        #[cfg(feature = "oauth")]
+        let google = match google {
+            GoogleSource::Config => config.google.clone().map(|google| {
+                Arc::new(IronGoogle(Arc::new(super::oauth::GoogleHttp::new(google))
+                    as Arc<dyn super::oauth::GoogleApi>)) as Arc<dyn CoreGoogleApi>
+            }),
+            GoogleSource::Provided(google) => google,
+        };
+        #[cfg(not(feature = "oauth"))]
+        let google = match google {
+            GoogleSource::Config => None,
+        };
         let store = Arc::new(IronStore::new(db.clone()));
         let cookies = CoreCookies {
             session_name: sessions.cookie_name().to_string(),
