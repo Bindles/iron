@@ -214,5 +214,6 @@ deployment over TLS with the documented configuration.
 ## Out of scope
 
 Passkeys and WebAuthn (ADR-001), multi-tenant isolation (accepted for 1.x),
-multi-provider OIDC, a shared or SQL session store, host CSP and reverse-proxy
-configuration, the Go port, and dependency vulnerability scanning.
+multi-provider OIDC (Google-only is decided for 1.x in `AUTH_OIDC.md`), a
+shared or SQL session store, host CSP and reverse-proxy configuration, the Go
+port, and dependency vulnerability scanning.

@@ -34,6 +34,8 @@ or release number is claimed until an owner cuts the tag.
   sessions, tokens, mail, HTTP and authorization, with a rollback plan for
   every `replace`.
 - `AUTH_TENANCY.md`: the tenancy decision record for 1.x.
+- `AUTH_OIDC.md`: the Google-only decision record for 1.x, with the checks a
+generic OpenID Connect provider must add in 2.x.
 
 ### Changed
 
@@ -82,5 +84,6 @@ or release number is claimed until an owner cuts the tag.
 
 ### Not in this release
 
-- Generic OAuth/OIDC providers beyond Google and multi-tenant isolation are
-  not part of the current tree. See the card list for their state.
+- Generic OAuth/OIDC providers beyond Google are not part of 1.x;
+  `AUTH_OIDC.md` records the decision and the 2.x requirements. Multi-tenant
+  isolation is decided for 1.x in `AUTH_TENANCY.md`.

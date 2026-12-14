@@ -492,6 +492,12 @@ sign in also stops at the challenge.</p>
 <td>Feature flags are Rust&#39;s build-time tool; Go uses runtime configuration.</td>
 </tr>
 <tr>
+<td>Providers</td>
+<td>Google only in 1.x (<code>AUTH_OIDC.md</code>)</td>
+<td>Google only</td>
+<td>Neither port has a generic OIDC verifier, issuer or audience check.</td>
+</tr>
+<tr>
 <td>Tests</td>
 <td>Rust auth suite with <code>oauth</code>; 18 cover Google</td>
 <td>Canonical Go suite including Google, a stalled SMTP session and TOTP; in-repo v0.1 has 38 core tests</td>

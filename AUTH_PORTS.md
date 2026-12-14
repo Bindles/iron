@@ -228,6 +228,7 @@ sign in also stops at the challenge.
 | TOTP recovery storage | One `auth_tokens` row per recovery code; one atomic delete spends it | SHA-256 digests on the user row; atomic only when the optional `TOTPRecoveryConsumer` is implemented (canonical v0.2.2; in-repo v0.1 has no TOTP) | The Rust table makes atomicity the only path; Go keeps its schema small and documents the store requirement. |
 | Mail | `Mailer` trait; `iron-mail` supplies SMTP; `iron-jobs` supplies `deliver_later` | `Mailer` plus built-in `SMTPMailer` and bounded `QueueMailer` | Rust already has a job crate; Go keeps the queue in the package. |
 | Google switch | Non-default `oauth` Cargo feature | `Config.Google` is nil or set | Feature flags are Rust's build-time tool; Go uses runtime configuration. |
+| Providers | Google only in 1.x (`AUTH_OIDC.md`) | Google only | Neither port has a generic OIDC verifier, issuer or audience check. |
 | Tests | Rust auth suite with `oauth`; 18 cover Google | Canonical Go suite including Google, a stalled SMTP session and TOTP; in-repo v0.1 has 38 core tests | The same risks, not the same test code. |
 
 ### The recovery-code difference is real

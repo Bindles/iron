@@ -549,6 +549,10 @@ configured and the account is not connected, and shows when it is connected. A
 refused anonymous callback links to the forgot-password page as well as back to
 sign in.
 
+Google is the only external provider in 1.x. `AUTH_OIDC.md` records that
+decision and lists the checks a generic OpenID Connect provider must add in
+2.x.
+
 `AUTH_GOOGLE_SETUP.md` is a copy-paste brief for a free agent plus the exact
 free Google Cloud console steps. No paid Google API is involved.
 
