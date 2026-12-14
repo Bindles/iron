@@ -641,7 +641,7 @@ fn ensure_registry(
 }
 
 /// Refuse to generate into a directory that is not an application.
-fn ensure_application(root: &Path) -> Result<(), String> {
+pub(crate) fn ensure_application(root: &Path) -> Result<(), String> {
     if root.join("src/main.rs").exists() {
         return Ok(());
     }

@@ -84,7 +84,20 @@ app.install_auth_with_mailer(config, mailer)?;
 ```
 
 `AuthMailer` accepts any `iron_mail::Transport`, including `MemoryTransport`
-in tests. <a id="standalone-axum"></a>
+in tests.
+
+### Add it to an existing app
+
+`iron generate auth` writes `src/auth.rs`, calls it from `src/main.rs`, and
+writes `AUTH_SETUP.md`. The generated module calls `install_auth`, so the
+routes and the five migrations still come from iron, not from a copy:
+
+```bash
+iron generate auth
+```
+
+A second run refuses to overwrite the files; pass `--force` to replace them.
+<a id="standalone-axum"></a>
 
 ### Axum without the application layer
 
@@ -686,6 +699,24 @@ cargo test -p iron auth
 cargo clippy -p iron --all-targets -- -D warnings
 cargo run -p rust-anything -- prove crates/iron
 ```
+
+### Test helpers
+
+`iron-auth-core` has a `testing` feature for application test suites. It builds
+the real service over `MemoryStore` and a recording `MemoryMailer`; no check is
+skipped:
+
+```rust
+use iron_auth_core::testing::TestApp;
+
+let app = TestApp::confirmable()?;
+let user = app.register_confirmed("ada@example.com", password).await?;
+let (auth, session, signed_in) = app.signed_in("ada@example.com", password).await?;
+let token = app.last_link_token("reset_password");
+```
+
+An account with TOTP on is refused by `signed_in`; call `password_step` and
+`finish_totp` so the test still passes the second factor.
 
 The auth tests cover registration, duplicate emails, sign-in tracking,
 credential enumeration, CSRF rejection, lockout and unlock, reset replay and

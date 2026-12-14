@@ -47,6 +47,9 @@ mod time;
 mod totp;
 mod totp_service;
 
+#[cfg(feature = "testing")]
+pub mod testing;
+
 pub use api_token::{bearer_token, RequestGuard};
 pub use audit::{
     AuditError, AuditResult, AuditSink, AuthAuditEvent, MemoryAuditSink, NoopAuditSink,

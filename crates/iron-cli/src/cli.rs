@@ -129,6 +129,9 @@ pub enum Command {
         name: String,
         force: bool,
     },
+    GenerateAuth {
+        force: bool,
+    },
     GenerateMigration {
         name: String,
         fields: Vec<Field>,
@@ -164,6 +167,8 @@ COMMANDS:
     generate scaffold NAME field:type ... Create model, controller, views and migration
     generate admin NAME                   Create src/admin.rs and the /admin/NAME routes;
                                          the model must exist first
+    generate auth                        Create src/auth.rs and call it from src/main.rs;
+                                         install_auth supplies the routes and migrations
     generate migration NAME [field:type ...]
                                          Create an empty or typed migration; typed
                                          names are add_X_to_TABLE / remove_X_from_TABLE
@@ -354,7 +359,7 @@ fn parse_new(args: &[String]) -> Result<Command, String> {
 fn parse_generate(args: &[String]) -> Result<Command, String> {
     let Some(kind) = args.first() else {
         return Err(
-            "`iron generate` needs a generator: model, controller, scaffold or migration"
+            "`iron generate` needs a generator: model, controller, scaffold, admin, auth or migration"
                 .to_string(),
         );
     };
@@ -389,6 +394,19 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             let (name, force) = parse_named(rest, "admin")?;
             Ok(Command::GenerateAdmin { name, force })
         }
+        "auth" => {
+            let mut force = false;
+            for arg in rest {
+                if arg == "--force" {
+                    force = true;
+                } else {
+                    return Err(format!(
+                        "unexpected argument `{arg}`; `generate auth` takes only --force"
+                    ));
+                }
+            }
+            Ok(Command::GenerateAuth { force })
+        }
         "migration" => {
             let (name, fields, force) = parse_named_with_fields(rest, "migration")?;
             Ok(Command::GenerateMigration {
@@ -398,7 +416,7 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             })
         }
         other => Err(format!(
-            "unknown generator `{other}`; expected model, controller, scaffold or migration"
+            "unknown generator `{other}`; expected model, controller, scaffold, admin, auth or migration"
         )),
     }
 }

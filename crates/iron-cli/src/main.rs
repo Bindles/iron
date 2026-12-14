@@ -14,6 +14,7 @@
 //! ```
 
 mod assets;
+mod auth_generator;
 mod cli;
 mod dev;
 mod generators;
@@ -79,6 +80,10 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         cli::Command::GenerateAdmin { name, force } => {
             generators::generate_admin(Path::new("."), &name, force)?;
+            Ok(0)
+        }
+        cli::Command::GenerateAuth { force } => {
+            auth_generator::generate_auth(Path::new("."), force)?;
             Ok(0)
         }
         cli::Command::GenerateMigration {
