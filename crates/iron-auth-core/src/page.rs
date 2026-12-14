@@ -290,17 +290,18 @@ pub(crate) fn account(
     } else {
         String::new()
     };
+    let token_links = format!(
+        "{} {}",
+        link(&config.path("/api-tokens"), "Manage API tokens"),
+        link(&config.path("/sessions"), "Manage sessions")
+    );
     page(
         config,
         "Your account",
         &format!(
             "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}<h2>Email</h2>{email_form}<h2>Password</h2>{password_note}{password_form}<h2>Two-factor authentication</h2>{totp}<h2>Google</h2>{google}<h2>API tokens</h2><p class=\"muted\">Create a bearer token for a CLI or another non-browser client. The raw value is shown once.</p><p class=\"links\">{}</p><h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
             escape_html(&user.email),
-            format!(
-                "{} {}",
-                link(&config.path("/api-tokens"), "Manage API tokens"),
-                link(&config.path("/sessions"), "Manage sessions")
-            ),
+            token_links,
             escape_html(&config.path("/logout")),
             csrf_field(csrf),
             link(&config.after_sign_in_path, "Continue")
