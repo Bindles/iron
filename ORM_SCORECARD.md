@@ -8,8 +8,8 @@ and `conformance/orm/iron.json`.
 
 ## Result
 
-Measured on Windows x86_64, December 13, 2026 (the Rails report is from
-December 12):
+Measured on Windows x86_64. The reports are stamped December 14, 2026 (iron)
+and December 12, 2026 (Rails), UTC:
 
 | Part | Weight | Score |
 |---|---:|---:|
@@ -70,7 +70,7 @@ performance score is the weighted geometric mean, not an average of the ratios.
 The two slow rows are named on purpose. The `update` scenario uses `Tracked`,
 iron's dirty-aware path, so it writes only the changed columns; a plain
 `Model::save` writes the whole row. The single `DELETE` of 10,000 rows was
-16 ms against 13 ms. `SUM` is at parity (348 ms against 337 ms). The large
+16 ms against 13 ms. `SUM` is within 3% (348 ms against 337 ms). The large
 gains are structurally explainable: multi-row statements inside one savepoint
 for a bulk write, one `BEGIN`/`COMMIT` for a transaction, and two queries for
 eager loading instead of one per parent.
@@ -153,7 +153,7 @@ bun scripts/orm-score.mjs --check
 ```
 
 Run the two benchmarks one after the other, not at the same time. The
-checked-in numbers came from one warm-up and one timed pass per side.
+checked-in numbers came from one small warm-up and one timed pass per side.
 
 The next-step research and roadmap — typed rows, schema and statement caches,
 native transactions, pools, crate split and Axum integration — is in

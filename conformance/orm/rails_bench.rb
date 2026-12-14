@@ -10,8 +10,8 @@
 # Usage:
 #   ruby conformance/orm/rails_bench.rb [--out PATH] [--quick]
 #
-# The output is JSON. Seed time is not measured; every scenario is warmed up
-# once at a smaller size before the timed run.
+# The output is JSON. Seed time is not measured; one small warm-up run precedes
+# the timed scenarios.
 
 require "active_record"
 require "json"
@@ -124,8 +124,8 @@ def measure(results, name, ops)
   warn format("  %-20s %8d ops %8.1f ms", name, ops, seconds * 1000)
 end
 
-# A smaller run of every scenario first, so statement caches, the connection
-# and SQLite's page cache are warm on both sides.
+# A small warm-up run of the main read and write paths, so statement caches,
+# the connection and SQLite's page cache are warm on both sides.
 def warm
   Post.find(1)
   Post.where(published: true).order(created_at: :desc).limit(20).to_a

@@ -109,9 +109,9 @@ Rules that keep the comparison fair:
   is not measured here.
 - File-backed SQLite in WAL mode for both. `synchronous` keeps the SQLite
   default on both sides.
-- Both sides run one warm-up pass and then one timed pass. The run order is
-  sequential, never side by side, so the two processes do not compete for CPU
-  or disk.
+- Both sides run one small warm-up before the timed scenarios, then one timed
+  pass. The run order is sequential, never side by side, so the two processes
+  do not compete for CPU or disk.
 - Ruby 4.0.6 (`x64-mingw-ucrt`), ActiveRecord 8.1.4.1, sqlite3 2.10.2 on the
   SQLite 3.54.1 library, against a Rust release build (`lto = "thin"`, one
   codegen unit) on the bundled SQLite 3.46.0. The library versions differ, so
@@ -125,8 +125,8 @@ Rules that keep the comparison fair:
 
 ## Current result
 
-Measured on Windows x86_64 on December 13, 2026 (the Rails report is from
-December 12):
+Measured on Windows x86_64. The reports are stamped December 14, 2026 (iron)
+and December 12, 2026 (Rails), UTC:
 
 ```
 capability                       81.5 / 100  (target 80.0)
@@ -150,8 +150,8 @@ The two slowest scenarios are named rather than hidden:
 - `delete_all` 0.80x: both run one `DELETE`; Rails' run was 13 ms against
   iron's 16 ms in this measurement.
 
-`sum` is at parity (1.00x): both run one `SUM`; Rails' run was 337 ms against
-iron's 348 ms in this measurement.
+`sum` is within 3% (1.00x when rounded): both run one `SUM`; Rails' run was
+337 ms against iron's 348 ms in this measurement.
 
 `insert` is at parity (1.00x). The large gains are in transactions (9.7x),
 bulk insert (11.2x) and upsert (8.6x), where multi-row statements replace a

@@ -8,8 +8,9 @@
 //! cargo run --release -p iron --example orm_bench -- --out conformance/orm/iron.json
 //! ```
 //!
-//! Seed time is not measured. Each scenario is warmed up once first, then
-//! timed with `std::time::Instant`.
+//! Seed time is not measured. One small warm-up run fills the statement and
+//! page caches before the timed scenarios, which are timed with
+//! `std::time::Instant`.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
