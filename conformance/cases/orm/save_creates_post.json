@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "id": "orm.save.creates_post_then_reads_it",
+  "feature": "orm.save",
+  "level": "core",
+  "notes": "Creates a post with omitted defaults and the next automatic id, then reads the row back. This is the model pipeline create/read case for the fixture.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Post",
+        "attributes": {
+          "user_id": 1,
+          "title": "Conformance post",
+          "body": "Created by the shared case."
+        }
+      },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "Conformance post",
+          "body": "Created by the shared case.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        "errors": {}
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "find", "model": "Post", "id": 13 },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "Conformance post",
+          "body": "Created by the shared case.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      }
+    }
+  ]
+}

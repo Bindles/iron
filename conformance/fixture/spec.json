@@ -1,0 +1,627 @@
+{
+  "fixture_spec": 1,
+  "protocol_version": 1,
+  "seed": 1,
+  "name": "iron-conformance-fixture",
+  "status": "The fixture contract (CONFORMANCE.md section 6). Bump fixture_spec when a table, route, default seed or model rule changes.",
+  "handshake": {
+    "route": "GET /__conformance/ready",
+    "required_fields": [
+      "fixture_spec",
+      "host",
+      "host_version",
+      "protocol_version",
+      "capabilities",
+      "seed"
+    ],
+    "fixture_spec": 1,
+    "protocol_version": 1,
+    "seed": 1,
+    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace"],
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v1 fixture implements all capabilities listed here."
+  },
+  "clock": {
+    "starts_at": "2026-01-01T00:00:00Z",
+    "format": "YYYY-MM-DDTHH:MM:SSZ",
+    "timezone": "UTC",
+    "precision": "whole seconds",
+    "advance_unit": "seconds",
+    "notes": "The fixture uses a test clock. No case path reads the real clock. POST /__conformance/reset restores the clock to starts_at; cases that set clock.at or advance move it from there."
+  },
+  "sql_types": {
+    "integer": {
+      "sqlite": "INTEGER",
+      "postgres": "BIGINT",
+      "json": "integer"
+    },
+    "text": {
+      "sqlite": "TEXT",
+      "postgres": "TEXT",
+      "json": "string"
+    },
+    "boolean": {
+      "sqlite": "INTEGER (0 or 1)",
+      "postgres": "BOOLEAN",
+      "json": "boolean"
+    },
+    "timestamp": {
+      "sqlite": "TEXT",
+      "postgres": "TEXT",
+      "json": "string",
+      "format": "ISO 8601 UTC, YYYY-MM-DDTHH:MM:SSZ"
+    }
+  },
+  "tables": [
+    {
+      "name": "users",
+      "purpose": "Auth, associations and ownership.",
+      "primary_key": ["id"],
+      "columns": [
+        { "name": "id", "type": "integer", "nullable": false, "auto_increment": true },
+        { "name": "email", "type": "text", "nullable": false },
+        { "name": "name", "type": "text", "nullable": false },
+        { "name": "admin", "type": "boolean", "nullable": false, "default": false },
+        { "name": "encrypted_password", "type": "text", "nullable": false },
+        { "name": "created_at", "type": "timestamp", "nullable": false },
+        { "name": "updated_at", "type": "timestamp", "nullable": false }
+      ],
+      "indexes": [
+        { "name": "index_users_on_email", "columns": ["email"], "unique": true }
+      ]
+    },
+    {
+      "name": "posts",
+      "purpose": "ORM reads and writes, tenancy and HTTP create/read/update/delete.",
+      "primary_key": ["id"],
+      "columns": [
+        { "name": "id", "type": "integer", "nullable": false, "auto_increment": true },
+        {
+          "name": "user_id",
+          "type": "integer",
+          "nullable": false,
+          "references": { "table": "users", "column": "id", "on_delete": "cascade" }
+        },
+        { "name": "title", "type": "text", "nullable": false },
+        { "name": "body", "type": "text", "nullable": false, "default": "" },
+        { "name": "published", "type": "boolean", "nullable": false, "default": false },
+        { "name": "created_at", "type": "timestamp", "nullable": false },
+        { "name": "updated_at", "type": "timestamp", "nullable": false }
+      ],
+      "indexes": [
+        { "name": "index_posts_on_user_id", "columns": ["user_id"], "unique": false },
+        { "name": "index_posts_on_published", "columns": ["published"], "unique": false }
+      ]
+    },
+    {
+      "name": "comments",
+      "purpose": "Nested associations and model validation.",
+      "primary_key": ["id"],
+      "columns": [
+        { "name": "id", "type": "integer", "nullable": false, "auto_increment": true },
+        {
+          "name": "post_id",
+          "type": "integer",
+          "nullable": false,
+          "references": { "table": "posts", "column": "id", "on_delete": "cascade" }
+        },
+        {
+          "name": "user_id",
+          "type": "integer",
+          "nullable": false,
+          "references": { "table": "users", "column": "id", "on_delete": "cascade" }
+        },
+        { "name": "body", "type": "text", "nullable": false },
+        { "name": "created_at", "type": "timestamp", "nullable": false },
+        { "name": "updated_at", "type": "timestamp", "nullable": false }
+      ],
+      "indexes": [
+        { "name": "index_comments_on_post_id", "columns": ["post_id"], "unique": false },
+        { "name": "index_comments_on_user_id", "columns": ["user_id"], "unique": false }
+      ]
+    },
+    {
+      "name": "tags",
+      "purpose": "Has-many-through association target.",
+      "primary_key": ["id"],
+      "columns": [
+        { "name": "id", "type": "integer", "nullable": false, "auto_increment": true },
+        { "name": "name", "type": "text", "nullable": false },
+        { "name": "created_at", "type": "timestamp", "nullable": false },
+        { "name": "updated_at", "type": "timestamp", "nullable": false }
+      ],
+      "indexes": [
+        { "name": "index_tags_on_name", "columns": ["name"], "unique": true }
+      ]
+    },
+    {
+      "name": "post_tags",
+      "purpose": "Join table for posts <-> tags.",
+      "primary_key": ["post_id", "tag_id"],
+      "columns": [
+        {
+          "name": "post_id",
+          "type": "integer",
+          "nullable": false,
+          "references": { "table": "posts", "column": "id", "on_delete": "cascade" }
+        },
+        {
+          "name": "tag_id",
+          "type": "integer",
+          "nullable": false,
+          "references": { "table": "tags", "column": "id", "on_delete": "cascade" }
+        }
+      ],
+      "indexes": [
+        { "name": "index_post_tags_on_tag_id", "columns": ["tag_id"], "unique": false }
+      ]
+    },
+    {
+      "name": "api_tokens",
+      "purpose": "Bearer auth assertions.",
+      "primary_key": ["id"],
+      "columns": [
+        { "name": "id", "type": "integer", "nullable": false, "auto_increment": true },
+        {
+          "name": "user_id",
+          "type": "integer",
+          "nullable": false,
+          "references": { "table": "users", "column": "id", "on_delete": "cascade" }
+        },
+        { "name": "name", "type": "text", "nullable": false },
+        { "name": "digest", "type": "text", "nullable": false },
+        { "name": "scopes", "type": "text", "nullable": false, "default": "[]" },
+        { "name": "expires_at", "type": "timestamp", "nullable": true },
+        { "name": "last_used_at", "type": "timestamp", "nullable": true },
+        { "name": "created_at", "type": "timestamp", "nullable": false },
+        { "name": "updated_at", "type": "timestamp", "nullable": false }
+      ],
+      "indexes": [
+        { "name": "index_api_tokens_on_digest", "columns": ["digest"], "unique": true },
+        { "name": "index_api_tokens_on_user_id", "columns": ["user_id"], "unique": false }
+      ]
+    },
+    {
+      "name": "jobs",
+      "purpose": "Queue assertions and POST /jobs/run.",
+      "primary_key": ["id"],
+      "columns": [
+        { "name": "id", "type": "integer", "nullable": false, "auto_increment": true },
+        { "name": "queue", "type": "text", "nullable": false, "default": "default" },
+        { "name": "kind", "type": "text", "nullable": false },
+        { "name": "payload", "type": "text", "nullable": false, "default": "{}" },
+        { "name": "status", "type": "text", "nullable": false, "default": "queued" },
+        { "name": "attempts", "type": "integer", "nullable": false, "default": 0 },
+        { "name": "created_at", "type": "timestamp", "nullable": false },
+        { "name": "updated_at", "type": "timestamp", "nullable": false }
+      ],
+      "indexes": [
+        { "name": "index_jobs_on_status", "columns": ["status"], "unique": false }
+      ]
+    },
+    {
+      "name": "mails",
+      "purpose": "In-memory mailbox assertions.",
+      "primary_key": ["id"],
+      "columns": [
+        { "name": "id", "type": "integer", "nullable": false, "auto_increment": true },
+        { "name": "from_address", "type": "text", "nullable": false },
+        { "name": "to_address", "type": "text", "nullable": false },
+        { "name": "subject", "type": "text", "nullable": false },
+        { "name": "body", "type": "text", "nullable": false },
+        { "name": "created_at", "type": "timestamp", "nullable": false }
+      ],
+      "indexes": [
+        { "name": "index_mails_on_created_at", "columns": ["created_at"], "unique": false }
+      ]
+    }
+  ],
+  "models": {
+    "User": {
+      "table": "users",
+      "primary_key": "id",
+      "associations": {
+        "posts": { "kind": "has_many", "table": "posts", "foreign_key": "user_id" },
+        "comments": { "kind": "has_many", "table": "comments", "foreign_key": "user_id" },
+        "api_tokens": { "kind": "has_many", "table": "api_tokens", "foreign_key": "user_id" }
+      }
+    },
+    "Post": {
+      "table": "posts",
+      "primary_key": "id",
+      "associations": {
+        "comments": { "kind": "has_many", "table": "comments", "foreign_key": "post_id" },
+        "tags": {
+          "kind": "has_many_through",
+          "table": "tags",
+          "join_table": "post_tags",
+          "foreign_key": "post_id",
+          "other_key": "tag_id"
+        },
+        "user": { "kind": "belongs_to", "table": "users", "foreign_key": "user_id" }
+      }
+    },
+    "Comment": {
+      "table": "comments",
+      "primary_key": "id",
+      "associations": {
+        "post": { "kind": "belongs_to", "table": "posts", "foreign_key": "post_id" },
+        "user": { "kind": "belongs_to", "table": "users", "foreign_key": "user_id" }
+      }
+    },
+    "Tag": {
+      "table": "tags",
+      "primary_key": "id",
+      "associations": {
+        "posts": {
+          "kind": "has_many_through",
+          "table": "posts",
+          "join_table": "post_tags",
+          "foreign_key": "tag_id",
+          "other_key": "post_id"
+        }
+      }
+    },
+    "ApiToken": {
+      "table": "api_tokens",
+      "primary_key": "id",
+      "associations": {
+        "user": { "kind": "belongs_to", "table": "users", "foreign_key": "user_id" }
+      }
+    },
+    "Job": {
+      "table": "jobs",
+      "primary_key": "id",
+      "associations": {}
+    },
+    "Mail": {
+      "table": "mails",
+      "primary_key": "id",
+      "associations": {}
+    }
+  },
+  "association_notes": "For has_many, foreign_key is the column on the target table that equals the source row's primary key. For belongs_to, foreign_key is the column on the source table that equals the target row's primary key; an association step returns a rows array with zero or one row. For has_many_through, join_table.foreign_key equals the source primary key, join_table.other_key equals the target primary key, and duplicate target rows are returned once, ordered by target primary key unless an order is given.",
+  "default_seed": {
+    "clock_at": "2026-01-01T00:00:00Z",
+    "notes": "POST /__conformance/reset inserts exactly these rows with these timestamps and resets the clock to clock_at. The three seed users share the same fixed Argon2id hash (production default cost) of the seed password; the hash uses a fixed salt for determinism.",
+    "password": {
+      "plaintext": "correct horse battery staple",
+      "algorithm": "argon2id",
+      "params": { "m": 19456, "t": 2, "p": 1, "version": 19 },
+      "salt_b64": "Y29uZm9ybWFuY2Utc2FsdA",
+      "phc": "$argon2id$v=19$m=19456,t=2,p=1$Y29uZm9ybWFuY2Utc2FsdA$9W1CsDdhPDrExG2qeFXrJDMhX8cMzS+DuxzNqiRo+PY"
+    },
+    "bearer_tokens": [
+      {
+        "token_id": 300,
+        "raw": "iron_api_conformance_seed",
+        "digest_algorithm": "sha256-lowercase-hex",
+        "notes": "Authorization: Bearer <raw> authenticates as api_tokens.user_id when digest equals SHA-256(raw) and expires_at is null or after the test clock."
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "id": 1,
+          "email": "ada@example.com",
+          "name": "Ada Lovelace",
+          "admin": true,
+          "encrypted_password": "$argon2id$v=19$m=19456,t=2,p=1$Y29uZm9ybWFuY2Utc2FsdA$9W1CsDdhPDrExG2qeFXrJDMhX8cMzS+DuxzNqiRo+PY",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 2,
+          "email": "grace@example.com",
+          "name": "Grace Hopper",
+          "admin": false,
+          "encrypted_password": "$argon2id$v=19$m=19456,t=2,p=1$Y29uZm9ybWFuY2Utc2FsdA$9W1CsDdhPDrExG2qeFXrJDMhX8cMzS+DuxzNqiRo+PY",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 3,
+          "email": "alan@example.com",
+          "name": "Alan Turing",
+          "admin": false,
+          "encrypted_password": "$argon2id$v=19$m=19456,t=2,p=1$Y29uZm9ybWFuY2Utc2FsdA$9W1CsDdhPDrExG2qeFXrJDMhX8cMzS+DuxzNqiRo+PY",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "posts": [
+        {
+          "id": 10,
+          "user_id": 1,
+          "title": "First post",
+          "body": "The first seeded post.",
+          "published": true,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 11,
+          "user_id": 1,
+          "title": "Second post",
+          "body": "Another post by Ada.",
+          "published": true,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 12,
+          "user_id": 2,
+          "title": "Draft post",
+          "body": "Not published yet.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 100,
+          "post_id": 10,
+          "user_id": 2,
+          "body": "Nice first post.",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 101,
+          "post_id": 10,
+          "user_id": 3,
+          "body": "Thanks for sharing.",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "tags": [
+        { "id": 200, "name": "tech", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z" },
+        { "id": 201, "name": "news", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z" }
+      ],
+      "post_tags": [
+        { "post_id": 10, "tag_id": 200 },
+        { "post_id": 10, "tag_id": 201 }
+      ],
+      "api_tokens": [
+        {
+          "id": 300,
+          "user_id": 1,
+          "name": "seed token",
+          "digest": "0278946087fb658223ded2cc86e59215aa6b5b8e95ce1e176a3422f6b6ae592a",
+          "scopes": "[\"read\"]",
+          "expires_at": "2027-01-01T00:00:00Z",
+          "last_used_at": null,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "jobs": [],
+      "mails": []
+    },
+    "counts": {
+      "users": 3,
+      "posts": 3,
+      "comments": 2,
+      "tags": 2,
+      "post_tags": 2,
+      "api_tokens": 1,
+      "jobs": 0,
+      "mails": 0
+    },
+    "next_ids": {
+      "users": 4,
+      "posts": 13,
+      "comments": 102,
+      "tags": 202,
+      "api_tokens": 301,
+      "jobs": 1,
+      "mails": 1
+    }
+  },
+  "validations": {
+    "User": [
+      { "field": "email", "rule": "required", "message": "can't be blank" },
+      { "field": "email", "rule": "format", "pattern": "^[^@\\s]+@[^@\\s]+$", "message": "is invalid" },
+      { "field": "email", "rule": "unique", "message": "has already been taken" },
+      { "field": "name", "rule": "required", "message": "can't be blank" },
+      { "field": "encrypted_password", "rule": "required", "message": "can't be blank" }
+    ],
+    "Post": [
+      { "field": "title", "rule": "required", "message": "can't be blank" },
+      { "field": "user_id", "rule": "required", "message": "can't be blank" },
+      { "field": "user_id", "rule": "exists", "table": "users", "message": "must exist" }
+    ],
+    "Comment": [
+      { "field": "body", "rule": "required", "message": "can't be blank" },
+      { "field": "post_id", "rule": "required", "message": "can't be blank" },
+      { "field": "post_id", "rule": "exists", "table": "posts", "message": "must exist" },
+      { "field": "user_id", "rule": "required", "message": "can't be blank" },
+      { "field": "user_id", "rule": "exists", "table": "users", "message": "must exist" }
+    ],
+    "Tag": [
+      { "field": "name", "rule": "required", "message": "can't be blank" },
+      { "field": "name", "rule": "unique", "message": "has already been taken" }
+    ],
+    "ApiToken": [
+      { "field": "user_id", "rule": "required", "message": "can't be blank" },
+      { "field": "user_id", "rule": "exists", "table": "users", "message": "must exist" },
+      { "field": "name", "rule": "required", "message": "can't be blank" },
+      { "field": "digest", "rule": "required", "message": "can't be blank" },
+      { "field": "digest", "rule": "unique", "message": "has already been taken" }
+    ],
+    "Job": [
+      { "field": "kind", "rule": "required", "message": "can't be blank" }
+    ]
+  },
+  "validation_notes": "A required rule treats null, a missing attribute and a whitespace-only string as blank. Rules run in list order; messages for one field keep that order. exists runs only for a present non-blank value. unique compares other rows (on update, excludes the row being updated). Errors are returned as {field: [message, ...]} and the row is null when any error exists. Mail has no validation beyond NOT NULL columns.",
+  "model_endpoint": {
+    "method": "POST",
+    "path": "/__conformance/model",
+    "content_type": "application/json",
+    "request": "The JSON body is the step's when object for kind=model, exactly as defined in CONFORMANCE.md section 4.3, for example {\"kind\":\"model\",\"op\":\"find\",\"model\":\"Post\",\"id\":10}.",
+    "response": "HTTP 200 with a JSON object holding the operation result. Malformed JSON, an unknown op, model, association, column or table returns HTTP 400 with {\"error\": \"message\"}.",
+    "ops": {
+      "find": "Requires model and id. Returns {\"row\": row-or-null}. A missing row is null, not an error.",
+      "all": "Requires model. Optional where, order, limit and offset. Returns {\"rows\": [row, ...]}.",
+      "count": "Requires model. Optional where. Returns {\"count\": integer}.",
+      "association": "Requires model, id and name. Optional where and order. The source row must exist or the endpoint returns {\"rows\": []}. Returns {\"rows\": [row, ...]}.",
+      "save": "Requires model and attributes. Returns {\"row\": row-or-null, \"errors\": {field: [message, ...]}}. Missing attributes with defaults use the default; omitted created_at/updated_at use the current test clock. An optional id attribute inserts with that id; a duplicate id gives errors {\"id\": [\"has already been taken\"]}. Validation failure returns row null and leaves the table unchanged.",
+      "update": "Requires model, id and attributes. Merges attributes into the existing row, sets updated_at to the current test clock and keeps created_at. Returns {\"row\": row-or-null, \"errors\": {...}}. A missing row gives {\"row\": null, \"errors\": {\"id\": [\"not found\"]}}. An id attribute different from the target gives errors {\"id\": [\"cannot be changed\"]}. Validation failure leaves the table unchanged.",
+      "destroy": "Requires model and id. Deletes the row and rows that reference it through on_delete cascade. Returns {\"count\": 1} when deleted, {\"count\": 0} when the row did not exist.",
+      "sql": "Extended cases only. Fields statement and optional binds (array). Uses positional ? placeholders; the fixture translates them to the driver's placeholder style. Returns {\"rows\": [{...}, ...]} for a SELECT; write statements return {\"rows\": []}. Column names are the JSON keys of each row."
+    },
+    "row_format": "A row object contains every column of its table with the JSON type from sql_types. Booleans are JSON booleans, timestamps are UTC strings, SQL NULL is null, and integers are JSON integers.",
+    "defaults": "For save, omitted columns use the column default when one is defined; nullable columns without a default are null; created_at and updated_at use the current test clock. For update, only the provided attributes change; updated_at uses the current test clock and created_at keeps its stored value. Explicit timestamps in given records are kept; omitted timestamps in given records use the current test clock. All inserts and updates are atomic.",
+    "where": "A where object compares equality on one field ({field: value}) or combines with and (non-empty array), or (non-empty array) and not (one where). Unknown fields are HTTP 400. null matches SQL NULL. Equality is type-exact after SQL conversion (boolean, integer, string, null).",
+    "order": "order is a field name or a non-empty array of field names. Prefix a field with - for descending. The primary key ascending is the final tie-breaker. Without order, all and association return rows ordered by primary key ascending (for post_tags, post_id then tag_id).",
+    "limit_offset": "limit and offset are non-negative integers. offset defaults to 0. They apply after where and order for op=all.",
+    "auto_ids": "After reset or given, the next automatic id for a table is the largest existing id + 1, or 1 when the table has no rows. Seed next ids are listed in default_seed.next_ids."
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/posts",
+      "purpose": "List every post.",
+      "response": "200 application/json {\"posts\": [Post, ...]} ordered by id ascending."
+    },
+    {
+      "method": "POST",
+      "path": "/posts",
+      "purpose": "Create a post through the real pipeline.",
+      "request": "application/json with required user_id and title, optional body (default \"\") and published (default false). Timestamps use the test clock; omitted id uses the next automatic id.",
+      "response": "201 application/json {\"post\": Post} on success; 422 {\"errors\": {field: [message, ...]}} on validation failure; 400 {\"error\": \"invalid JSON\"} for malformed JSON or an unknown attribute."
+    },
+    {
+      "method": "GET",
+      "path": "/posts/:id",
+      "purpose": "Read one post.",
+      "response": "200 application/json {\"post\": Post}; 404 {\"error\": \"not found\"} when missing."
+    },
+    {
+      "method": "PATCH",
+      "path": "/posts/:id",
+      "purpose": "Update fields on one post.",
+      "request": "application/json object with any of user_id, title, body, published. Unknown attributes return 400 {\"error\": \"unknown field\"}. Applies the same update rules as the model update op.",
+      "response": "200 application/json {\"post\": Post}; 404 {\"error\": \"not found\"} when missing; 422 {\"errors\": {...}} on validation failure."
+    },
+    {
+      "method": "DELETE",
+      "path": "/posts/:id",
+      "purpose": "Delete one post and its dependent comments and post_tags rows.",
+      "response": "200 application/json {\"deleted\": 1}; 404 {\"error\": \"not found\"} when missing."
+    },
+    {
+      "method": "*",
+      "path": "/auth/*",
+      "purpose": "The full auth router mounted at /auth.",
+      "response": "Implements the public auth routes and allowed statuses in conformance/routes.json and the HTTP flows in conformance/vectors.json for this host (login, register, logout, session, password reset, confirmation, unlock, magic link, API tokens and CSRF). Seed users sign in with the seed password from default_seed.password."
+    },
+    {
+      "method": "POST",
+      "path": "/files",
+      "purpose": "Storage upload.",
+      "request": "Raw request body bytes; Content-Type is stored with the file. Storage lives in a temp directory deleted by reset.",
+      "response": "201 application/json {\"file\": {\"id\": sha256-hex-of-bytes, \"size\": integer bytes, \"content_type\": request Content-Type or application/octet-stream}}."
+    },
+    {
+      "method": "GET",
+      "path": "/files/:id",
+      "purpose": "Storage download.",
+      "response": "200 with the stored bytes and stored Content-Type; 404 {\"error\": \"not found\"} when missing."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/test",
+      "purpose": "Local webhook sink.",
+      "response": "200 application/json {\"received\": true}. The body and headers are accepted and discarded; no network call is made."
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/run",
+      "purpose": "Run the queue once.",
+      "response": "Processes every jobs row with status=queued in id ascending order: sets status=performed, attempts=attempts+1 and updated_at to the test clock. Returns 200 application/json {\"performed\": count}."
+    }
+  ],
+  "test_routes": [
+    {
+      "method": "GET",
+      "path": "/__conformance/ready",
+      "purpose": "Handshake: spec version, host, host version, protocol version, capabilities and seed.",
+      "response": "200 application/json with handshake.required_fields; fixture_spec, protocol_version and seed use the values in handshake. Extra keys are allowed."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/reset",
+      "purpose": "Clear all state and reapply the default seed.",
+      "response": "Clears every table, mailbox, jobs, trace, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/clock",
+      "purpose": "Set or advance the test clock.",
+      "request": "application/json with exactly one of at (ISO 8601 UTC string) or advance (non-negative integer seconds).",
+      "response": "200 application/json {\"now\": \"YYYY-MM-DDTHH:MM:SSZ\"}. Existing rows keep their stored timestamps. Invalid bodies return 400 {\"error\": \"message\"}."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/given",
+      "purpose": "Apply case setup rows after the clock is set; backs Host::apply_given.",
+      "request": "application/json object with optional replace (array of table names cleared in order before inserts, or an object mapping table name to rows to clear and insert) and optional records (object mapping table name to array of row objects). Unknown tables or columns return 400 {\"error\": \"message\"}.",
+      "response": "Deletes the replace tables, inserts records in sorted table-name order and row order, fills omitted defaults and timestamps from the test clock, then sets each affected table's next id to max(id)+1 (or 1 when empty). Returns 200 application/json {\"ok\": true, \"inserted\": count}."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/model",
+      "purpose": "Model operation endpoint for when.kind=model; see model_endpoint.",
+      "response": "See model_endpoint.response."
+    },
+    {
+      "method": "GET",
+      "path": "/__conformance/mail",
+      "purpose": "Read the mailbox.",
+      "response": "200 application/json array of mail rows ordered by id ascending; capture path mail.0.body addresses the first body. Empty mailbox is []."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/mail/clear",
+      "purpose": "Clear the mailbox.",
+      "response": "200 application/json {\"cleared\": count}."
+    },
+    {
+      "method": "GET",
+      "path": "/__conformance/jobs",
+      "purpose": "Read enqueued and performed jobs.",
+      "response": "200 application/json {\"enqueued\": [job rows with status=queued ordered by id], \"performed\": [job rows with status=performed ordered by id]}."
+    },
+    {
+      "method": "GET",
+      "path": "/__conformance/trace",
+      "purpose": "Read the trace buffer.",
+      "response": "200 application/json array of TRACE.md schema-1 documents in completion order, bounded ring. Capture path trace.0... addresses the first document."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/trace/clear",
+      "purpose": "Clear the trace buffer.",
+      "response": "200 application/json {\"cleared\": count}."
+    }
+  ],
+  "determinism": [
+    "The clock starts at 2026-01-01T00:00:00Z on reset. No case path reads the real clock.",
+    "Default seed rows have fixed ids and fixed timestamps from default_seed.clock_at.",
+    "After reset, auto ids start at default_seed.next_ids. After given rows, the next id for each table is max(id)+1, or 1 when the table is empty.",
+    "Rows include every table column in JSON form: integers as integers, booleans as JSON booleans, timestamps as YYYY-MM-DDTHH:MM:SSZ UTC strings, NULL as null.",
+    "Without order, all and association return rows by primary key ascending. With order, requested fields apply with primary key ascending as the final tie-breaker.",
+    "where is equality only, with and/or/not; no SQL is accepted in shared core cases. sql steps are extended only and use ? positional binds.",
+    "save sets created_at and updated_at from the test clock. update keeps created_at and sets updated_at from the test clock.",
+    "Mail goes to the mails table in memory and never to SMTP. Storage uses a temporary directory deleted by reset. Jobs run only through POST /jobs/run.",
+    "Every test-only route returns 404 when CONFORMANCE is not set; the fixture refuses to start unless CONFORMANCE=1 and binds 127.0.0.1 only."
+  ],
+  "safety": [
+    "The fixture refuses to start unless CONFORMANCE=1.",
+    "The fixture binds 127.0.0.1 only and never reads production credentials.",
+    "Test-only routes under /__conformance return 404 when conformance mode is not active.",
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=1."
+  ]
+}

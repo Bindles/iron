@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "id": "orm.save.validation_errors",
+  "feature": "orm.save",
+  "level": "core",
+  "notes": "Exact validation error messages from the fixture spec. A failed save inserts nothing.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Post",
+        "attributes": { "user_id": 999, "title": "" }
+      },
+      "then": {
+        "row": null,
+        "errors": {
+          "title": ["can't be blank"],
+          "user_id": ["must exist"]
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Tag",
+        "attributes": { "name": "tech" }
+      },
+      "then": {
+        "row": null,
+        "errors": { "name": ["has already been taken"] }
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "count", "model": "Post" },
+      "then": { "count": 3 }
+    }
+  ]
+}

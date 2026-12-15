@@ -17,8 +17,9 @@ use sha2::{Digest, Sha256};
 /// Case format version written by this crate.
 pub const CASE_SCHEMA_VERSION: u32 = 1;
 
-/// Fixture spec version assumed by the runner until the fixture spec file
-/// lands. A host handshake with a different value is a setup error.
+/// Fixture spec version the runner expects. Defined in
+/// `conformance/fixture/spec.json` (fixture spec v1). A host handshake with a
+/// different value is a setup error.
 pub const FIXTURE_SPEC_VERSION: u32 = 1;
 
 /// Test clock start for cases that do not set `clock.at`.

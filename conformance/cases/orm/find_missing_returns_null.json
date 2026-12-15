@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "orm.find.missing_returns_null",
+  "feature": "orm.find",
+  "level": "core",
+  "notes": "A missing id returns a null row, not an error.",
+  "steps": [
+    {
+      "when": { "kind": "model", "op": "find", "model": "Post", "id": 999 },
+      "then": { "row": null }
+    }
+  ]
+}

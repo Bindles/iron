@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "orm.all.filters_orders_and_paginates",
+  "feature": "orm.all",
+  "level": "core",
+  "notes": "Exercises and/not/or where trees, ordered rows, limit and offset. Rows compare in order because each step sets order.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "all",
+        "model": "Post",
+        "where": {
+          "and": [
+            { "user_id": 1 },
+            { "not": { "published": false } }
+          ]
+        },
+        "order": "id"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 10,
+            "user_id": 1,
+            "title": "First post",
+            "body": "The first seeded post.",
+            "published": true,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          },
+          {
+            "id": 11,
+            "user_id": 1,
+            "title": "Second post",
+            "body": "Another post by Ada.",
+            "published": true,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "all",
+        "model": "Post",
+        "where": {
+          "or": [
+            { "user_id": 1 },
+            { "published": false }
+          ]
+        },
+        "order": ["id"],
+        "limit": 2,
+        "offset": 1
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 11,
+            "user_id": 1,
+            "title": "Second post",
+            "body": "Another post by Ada.",
+            "published": true,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          },
+          {
+            "id": 12,
+            "user_id": 2,
+            "title": "Draft post",
+            "body": "Not published yet.",
+            "published": false,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    }
+  ]
+}

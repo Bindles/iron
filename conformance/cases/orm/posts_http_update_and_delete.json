@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "orm.posts.http_updates_and_deletes_post",
+  "feature": "orm.posts.http",
+  "level": "core",
+  "notes": "Adds post 20 through given, advances the test clock, patches title and published, deletes the row and confirms a 404 read.",
+  "given": {
+    "records": {
+      "posts": [
+        {
+          "id": 20,
+          "user_id": 1,
+          "title": "HTTP edit target",
+          "body": "Before update.",
+          "published": false
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "advance": 60,
+      "when": {
+        "kind": "http",
+        "method": "PATCH",
+        "path": "/posts/20",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": {
+          "title": "Updated over HTTP",
+          "published": true
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "post": {
+              "id": 20,
+              "user_id": 1,
+              "title": "Updated over HTTP",
+              "body": "Before update.",
+              "published": true,
+              "created_at": "2026-01-01T00:00:00Z",
+              "updated_at": "2026-01-01T00:01:00Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/posts/20",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "deleted": 1 } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/posts/20",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "not found" } }
+      }
+    }
+  ]
+}

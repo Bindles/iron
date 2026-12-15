@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "orm.find.returns_seeded_api_token",
+  "feature": "orm.find",
+  "level": "core",
+  "notes": "Reads the seeded API token, including its fixed digest, JSON-text scopes, nullable columns and expiry timestamp.",
+  "steps": [
+    {
+      "when": { "kind": "model", "op": "find", "model": "ApiToken", "id": 300 },
+      "then": {
+        "row": {
+          "id": 300,
+          "user_id": 1,
+          "name": "seed token",
+          "digest": "0278946087fb658223ded2cc86e59215aa6b5b8e95ce1e176a3422f6b6ae592a",
+          "scopes": "[\"read\"]",
+          "expires_at": "2027-01-01T00:00:00Z",
+          "last_used_at": null,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      }
+    }
+  ]
+}

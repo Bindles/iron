@@ -1,0 +1,418 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iron.freebuff.site/schema/conformance/case.schema.json",
+  "title": "iron conformance case (schema 1)",
+  "description": "One shared conformance case file. Mirrors CONFORMANCE.md section 4. Unknown fields are rejected at every defined object level, except keys that start with x-. Semantic rules that JSON Schema cannot express: capture.match must be a valid regular expression with exactly one capture group and must match one value; results are compared by the runner.",
+  "type": "object",
+  "required": ["schema", "id", "feature", "level", "steps"],
+  "properties": {
+    "schema": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$",
+      "description": "Stable, unique dotted id: feature.case_name."
+    },
+    "feature": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "The claim this case belongs to."
+    },
+    "level": { "enum": ["core", "extended", "quarantine"] },
+    "source": { "type": "string" },
+    "notes": { "type": "string" },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "fixture": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Named fixture setup. Defaults to \"default\"."
+    },
+    "clock": { "$ref": "#/$defs/clock" },
+    "given": { "$ref": "#/$defs/given" },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "patternProperties": { "^x-": {} },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "steps": {
+            "type": "array",
+            "contains": { "$ref": "#/$defs/sqlStep" }
+          }
+        },
+        "required": ["steps"]
+      },
+      "then": {
+        "properties": {
+          "level": { "const": "extended" },
+          "notes": { "type": "string", "pattern": "\\S" }
+        },
+        "required": ["notes"]
+      }
+    }
+  ],
+  "$defs": {
+    "sqlStep": {
+      "type": "object",
+      "required": ["when"],
+      "properties": {
+        "when": {
+          "type": "object",
+          "required": ["kind", "op"],
+          "properties": {
+            "kind": { "const": "model" },
+            "op": { "const": "sql" }
+          }
+        }
+      }
+    },
+    "clock": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "given": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "object",
+          "propertyNames": { "type": "string", "minLength": 1, "pattern": "\\S" },
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "object" }
+          }
+        },
+        "replace": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1, "pattern": "\\S" }
+            },
+            {
+              "type": "object",
+              "propertyNames": { "type": "string", "minLength": 1, "pattern": "\\S" },
+              "additionalProperties": {
+                "type": "array",
+                "items": { "type": "object" }
+              }
+            }
+          ]
+        }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "step": {
+      "type": "object",
+      "required": ["when", "then"],
+      "properties": {
+        "when": { "$ref": "#/$defs/when" },
+        "then": { "$ref": "#/$defs/then" },
+        "capture": { "$ref": "#/$defs/capture" },
+        "advance": { "type": "integer", "minimum": 0 }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "when": {
+      "oneOf": [
+        { "$ref": "#/$defs/httpWhen" },
+        { "$ref": "#/$defs/modelWhen" }
+      ]
+    },
+    "httpWhen": {
+      "type": "object",
+      "required": ["kind", "method", "path"],
+      "properties": {
+        "kind": { "const": "http" },
+        "method": { "type": "string", "pattern": "^\\S+$" },
+        "path": { "type": "string", "pattern": "^/" },
+        "headers": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "form": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "number", "boolean"] }
+        },
+        "json": {},
+        "body": { "type": "string" },
+        "cookies": { "type": "string" }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "modelWhen": {
+      "oneOf": [
+        { "$ref": "#/$defs/modelFind" },
+        { "$ref": "#/$defs/modelAll" },
+        { "$ref": "#/$defs/modelCount" },
+        { "$ref": "#/$defs/modelAssociation" },
+        { "$ref": "#/$defs/modelSave" },
+        { "$ref": "#/$defs/modelUpdate" },
+        { "$ref": "#/$defs/modelDestroy" },
+        { "$ref": "#/$defs/modelSql" }
+      ]
+    },
+    "modelName": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "modelId": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "integer" }
+      ]
+    },
+    "order": {
+      "oneOf": [
+        { "type": "string", "minLength": 1, "pattern": "\\S" },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1, "pattern": "\\S" }
+        }
+      ]
+    },
+    "modelFind": {
+      "type": "object",
+      "required": ["kind", "op", "model", "id"],
+      "properties": {
+        "kind": { "const": "model" },
+        "op": { "const": "find" },
+        "model": { "$ref": "#/$defs/modelName" },
+        "id": { "$ref": "#/$defs/modelId" }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "modelAll": {
+      "type": "object",
+      "required": ["kind", "op", "model"],
+      "properties": {
+        "kind": { "const": "model" },
+        "op": { "const": "all" },
+        "model": { "$ref": "#/$defs/modelName" },
+        "where": { "$ref": "#/$defs/where" },
+        "order": { "$ref": "#/$defs/order" },
+        "limit": { "type": "integer", "minimum": 0 },
+        "offset": { "type": "integer", "minimum": 0 }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "modelCount": {
+      "type": "object",
+      "required": ["kind", "op", "model"],
+      "properties": {
+        "kind": { "const": "model" },
+        "op": { "const": "count" },
+        "model": { "$ref": "#/$defs/modelName" },
+        "where": { "$ref": "#/$defs/where" }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "modelAssociation": {
+      "type": "object",
+      "required": ["kind", "op", "model", "id", "name"],
+      "properties": {
+        "kind": { "const": "model" },
+        "op": { "const": "association" },
+        "model": { "$ref": "#/$defs/modelName" },
+        "id": { "$ref": "#/$defs/modelId" },
+        "name": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "where": { "$ref": "#/$defs/where" },
+        "order": { "$ref": "#/$defs/order" }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "modelSave": {
+      "type": "object",
+      "required": ["kind", "op", "model", "attributes"],
+      "properties": {
+        "kind": { "const": "model" },
+        "op": { "const": "save" },
+        "model": { "$ref": "#/$defs/modelName" },
+        "attributes": { "type": "object" }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "modelUpdate": {
+      "type": "object",
+      "required": ["kind", "op", "model", "id", "attributes"],
+      "properties": {
+        "kind": { "const": "model" },
+        "op": { "const": "update" },
+        "model": { "$ref": "#/$defs/modelName" },
+        "id": { "$ref": "#/$defs/modelId" },
+        "attributes": { "type": "object" }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "modelDestroy": {
+      "type": "object",
+      "required": ["kind", "op", "model", "id"],
+      "properties": {
+        "kind": { "const": "model" },
+        "op": { "const": "destroy" },
+        "model": { "$ref": "#/$defs/modelName" },
+        "id": { "$ref": "#/$defs/modelId" }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "modelSql": {
+      "type": "object",
+      "required": ["kind", "op", "statement"],
+      "properties": {
+        "kind": { "const": "model" },
+        "op": { "const": "sql" },
+        "statement": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "binds": { "type": "array" }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "where": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["and"],
+          "properties": {
+            "and": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/where" }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["or"],
+          "properties": {
+            "or": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/where" }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["not"],
+          "properties": {
+            "not": { "$ref": "#/$defs/where" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "propertyNames": {
+            "minLength": 1,
+            "not": { "enum": ["and", "or", "not"] }
+          },
+          "additionalProperties": {
+            "type": ["string", "number", "boolean", "null"]
+          }
+        }
+      ]
+    },
+    "capture": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+      },
+      "additionalProperties": { "$ref": "#/$defs/captureSpec" }
+    },
+    "captureSpec": {
+      "type": "object",
+      "required": ["from", "match"],
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^[^.]+(\\.[^.]+)*$"
+        },
+        "match": { "type": "string", "minLength": 1 }
+      },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "then": {
+      "type": "object",
+      "properties": {
+        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "headers": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "body": { "$ref": "#/$defs/thenBody" },
+        "rows": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "row": { "type": ["object", "null"] },
+        "count": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "object" },
+        "mail": { "type": "array" },
+        "jobs": { "type": "object" },
+        "trace": { "type": "array" },
+        "cookies": { "type": "object" }
+      },
+      "anyOf": [
+        { "required": ["status"] },
+        { "required": ["headers"] },
+        { "required": ["body"] },
+        { "required": ["rows"] },
+        { "required": ["row"] },
+        { "required": ["count"] },
+        { "required": ["errors"] },
+        { "required": ["mail"] },
+        { "required": ["jobs"] },
+        { "required": ["trace"] },
+        { "required": ["cookies"] }
+      ],
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
+    "thenBody": {
+      "type": "object",
+      "properties": {
+        "json": {},
+        "text": { "type": "string" },
+        "contains": { "type": "string" },
+        "html": { "type": "string" }
+      },
+      "anyOf": [
+        { "required": ["json"] },
+        { "required": ["text"] },
+        { "required": ["contains"] },
+        { "required": ["html"] }
+      ],
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    }
+  }
+}

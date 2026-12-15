@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "id": "orm.given.replace_clears_table",
+  "feature": "orm.given",
+  "level": "core",
+  "notes": "replace clears comments before inserting the given comment. Seed comments are gone; post 10 has no comments left and post 11 has the replacement.",
+  "given": {
+    "replace": ["comments"],
+    "records": {
+      "comments": [
+        { "id": 150, "post_id": 11, "user_id": 1, "body": "Replacement comment." }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "when": { "kind": "model", "op": "count", "model": "Comment" },
+      "then": { "count": 1 }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Post",
+        "id": 11,
+        "name": "comments",
+        "order": "id"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 150,
+            "post_id": 11,
+            "user_id": 1,
+            "body": "Replacement comment.",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Post",
+        "id": 10,
+        "name": "comments",
+        "order": "id"
+      },
+      "then": { "rows": [] }
+    }
+  ]
+}

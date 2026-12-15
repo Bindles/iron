@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "id": "orm.posts.http_validation_errors",
+  "feature": "orm.posts.http",
+  "level": "core",
+  "notes": "POST /posts returns 422 with the same field errors as model save and inserts no row.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/posts",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": { "title": "", "user_id": 999 }
+      },
+      "then": {
+        "status": 422,
+        "body": {
+          "json": {
+            "errors": {
+              "title": ["can't be blank"],
+              "user_id": ["must exist"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "count", "model": "Post" },
+      "then": { "count": 3 }
+    }
+  ]
+}

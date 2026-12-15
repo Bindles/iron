@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "id": "orm.posts.http_creates_and_reads_post",
+  "feature": "orm.posts.http",
+  "level": "core",
+  "notes": "Creates a post over HTTP, captures its id, and reads the row back through GET /posts/:id. This is the HTTP real-pipeline create/read case for the fixture.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/posts",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": {
+          "user_id": 3,
+          "title": "HTTP post",
+          "body": "Created over HTTP.",
+          "published": true
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "post": {
+              "id": 13,
+              "user_id": 3,
+              "title": "HTTP post",
+              "body": "Created over HTTP.",
+              "published": true,
+              "created_at": "2026-01-01T00:00:00Z",
+              "updated_at": "2026-01-01T00:00:00Z"
+            }
+          }
+        }
+      },
+      "capture": {
+        "post_id": { "from": "body.json.post.id", "match": "(\\d+)" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/posts/${post_id}",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "post": {
+              "id": 13,
+              "user_id": 3,
+              "title": "HTTP post",
+              "body": "Created over HTTP.",
+              "published": true,
+              "created_at": "2026-01-01T00:00:00Z",
+              "updated_at": "2026-01-01T00:00:00Z"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

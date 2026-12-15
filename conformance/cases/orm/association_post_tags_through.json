@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id": "orm.association.has_many_through_post_tags",
+  "feature": "orm.association.has_many_through",
+  "level": "core",
+  "notes": "Post.tags joins through post_tags and returns target rows ordered by tag id; a post without join rows returns an empty rows array.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Post",
+        "id": 10,
+        "name": "tags",
+        "order": "id"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 200,
+            "name": "tech",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          },
+          {
+            "id": 201,
+            "name": "news",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Post",
+        "id": 11,
+        "name": "tags",
+        "order": "id"
+      },
+      "then": { "rows": [] }
+    }
+  ]
+}

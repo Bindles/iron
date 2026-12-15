@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "orm.posts.http_lists_seed_posts",
+  "feature": "orm.posts.http",
+  "level": "core",
+  "notes": "GET /posts returns the three seed posts in id order. JSON subset matching lets the response include every column.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/posts",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "posts": [
+              { "id": 10, "user_id": 1, "title": "First post", "published": true },
+              { "id": 11, "user_id": 1, "title": "Second post", "published": true },
+              { "id": 12, "user_id": 2, "title": "Draft post", "published": false }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

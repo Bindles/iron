@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "orm.sql.range_query",
+  "feature": "orm.sql",
+  "level": "extended",
+  "notes": "The equality-only where tree cannot express a range comparison (id >= 11). sql is allowed only at extended level and uses positional ? binds.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "sql",
+        "statement": "SELECT id, title FROM posts WHERE id >= ? ORDER BY id",
+        "binds": [11]
+      },
+      "then": {
+        "rows": [
+          { "id": 11, "title": "Second post" },
+          { "id": 12, "title": "Draft post" }
+        ]
+      }
+    }
+  ]
+}

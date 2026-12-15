@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "orm.destroy.returns_deleted_count",
+  "feature": "orm.destroy",
+  "level": "core",
+  "notes": "Destroys seeded comment 101 once (count 1), again (count 0), confirms the row is gone and one comment remains.",
+  "steps": [
+    {
+      "when": { "kind": "model", "op": "destroy", "model": "Comment", "id": 101 },
+      "then": { "count": 1 }
+    },
+    {
+      "when": { "kind": "model", "op": "destroy", "model": "Comment", "id": 101 },
+      "then": { "count": 0 }
+    },
+    {
+      "when": { "kind": "model", "op": "find", "model": "Comment", "id": 101 },
+      "then": { "row": null }
+    },
+    {
+      "when": { "kind": "model", "op": "count", "model": "Comment" },
+      "then": { "count": 1 }
+    }
+  ]
+}

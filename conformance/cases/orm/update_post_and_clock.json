@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "id": "orm.update.changes_fields_and_updated_at",
+  "feature": "orm.update",
+  "level": "core",
+  "notes": "Advances the test clock by 90 seconds, updates title and published, and keeps created_at and body. Reads the row back to prove persistence.",
+  "steps": [
+    {
+      "advance": 90,
+      "when": {
+        "kind": "model",
+        "op": "update",
+        "model": "Post",
+        "id": 10,
+        "attributes": {
+          "title": "First post (edited)",
+          "published": false
+        }
+      },
+      "then": {
+        "row": {
+          "id": 10,
+          "user_id": 1,
+          "title": "First post (edited)",
+          "body": "The first seeded post.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:01:30Z"
+        },
+        "errors": {}
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "find", "model": "Post", "id": 10 },
+      "then": {
+        "row": {
+          "id": 10,
+          "user_id": 1,
+          "title": "First post (edited)",
+          "body": "The first seeded post.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:01:30Z"
+        }
+      }
+    }
+  ]
+}

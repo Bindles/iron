@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "orm.count.with_and_without_where",
+  "feature": "orm.count",
+  "level": "core",
+  "notes": "Counts seeded rows with and without a where filter.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "count",
+        "model": "Post",
+        "where": { "published": true }
+      },
+      "then": { "count": 2 }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "count",
+        "model": "Comment",
+        "where": { "post_id": 10 }
+      },
+      "then": { "count": 2 }
+    },
+    {
+      "when": { "kind": "model", "op": "count", "model": "Tag" },
+      "then": { "count": 2 }
+    }
+  ]
+}

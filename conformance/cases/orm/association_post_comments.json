@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "id": "orm.association.has_many_post_comments",
+  "feature": "orm.association.has_many",
+  "level": "core",
+  "notes": "Post.comments returns both seeded comments for post 10 and none for post 11.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Post",
+        "id": 10,
+        "name": "comments",
+        "order": "id"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 100,
+            "post_id": 10,
+            "user_id": 2,
+            "body": "Nice first post.",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          },
+          {
+            "id": 101,
+            "post_id": 10,
+            "user_id": 3,
+            "body": "Thanks for sharing.",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Post",
+        "id": 11,
+        "name": "comments",
+        "order": "id"
+      },
+      "then": { "rows": [] }
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "orm.update.missing_row_errors",
+  "feature": "orm.update",
+  "level": "core",
+  "notes": "Updating a missing row returns row null with an id error and changes no rows.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "update",
+        "model": "Post",
+        "id": 999,
+        "attributes": { "title": "Nope" }
+      },
+      "then": {
+        "row": null,
+        "errors": { "id": ["not found"] }
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "count", "model": "Post" },
+      "then": { "count": 3 }
+    }
+  ]
+}

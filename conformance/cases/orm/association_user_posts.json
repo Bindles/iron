@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "id": "orm.association.has_many_user_posts",
+  "feature": "orm.association.has_many",
+  "level": "core",
+  "notes": "User.posts returns the seeded posts in id order; a user with no posts returns an empty rows array.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "User",
+        "id": 1,
+        "name": "posts",
+        "order": "id"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 10,
+            "user_id": 1,
+            "title": "First post",
+            "body": "The first seeded post.",
+            "published": true,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          },
+          {
+            "id": 11,
+            "user_id": 1,
+            "title": "Second post",
+            "body": "Another post by Ada.",
+            "published": true,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "User",
+        "id": 3,
+        "name": "posts",
+        "order": "id"
+      },
+      "then": { "rows": [] }
+    }
+  ]
+}

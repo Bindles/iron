@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iron.freebuff.site/schema/conformance/report.schema.json",
+  "title": "iron conformance report (schema 1)",
+  "description": "One runner report per host. Mirrors CONFORMANCE.md section 5.5 and the runner extension cases_hash from crates/iron-conformance. Fields are stable. Add new fields, never rename one. summary.fail includes timeout cases; total = pass + fail + skip.",
+  "type": "object",
+  "required": [
+    "schema",
+    "host",
+    "host_version",
+    "fixture_spec",
+    "runner",
+    "started",
+    "cases_hash",
+    "summary",
+    "cases"
+  ],
+  "properties": {
+    "schema": { "const": 1 },
+    "host": { "type": "string", "minLength": 1 },
+    "host_version": { "type": "string", "minLength": 1 },
+    "fixture_spec": { "type": "integer", "minimum": 1 },
+    "runner": { "type": "string", "minLength": 1 },
+    "started": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "cases_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the canonical JSON of all loaded cases, sorted by case id."
+    },
+    "summary": { "$ref": "#/$defs/summary" },
+    "cases": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/case" }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "summary": {
+      "type": "object",
+      "required": ["total", "pass", "fail", "skip"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "pass": { "type": "integer", "minimum": 0 },
+        "fail": { "type": "integer", "minimum": 0 },
+        "skip": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "case": {
+      "type": "object",
+      "required": ["id", "status", "duration_ms"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["pass", "fail", "timeout", "skip"] },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "step": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The 1-based step number; present for a pass or a failed step."
+        },
+        "expected": {
+          "description": "The expected value of the failed assertion. Required for fail and timeout."
+        },
+        "actual": {
+          "description": "The actual value of the failed assertion. Required for fail and timeout."
+        },
+        "message": {
+          "type": "string",
+          "description": "The failure or skip reason. Required for fail and timeout."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "enum": ["fail", "timeout"] } },
+            "required": ["status"]
+          },
+          "then": {
+            "required": ["expected", "actual", "message"]
+          }
+        }
+      ],
+      "additionalProperties": true
+    }
+  }
+}

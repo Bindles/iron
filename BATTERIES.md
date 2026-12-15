@@ -168,7 +168,7 @@ is the missing battery, not a feature of jobs.
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Auth vectors exist; runner core (I-12) and fixture shell (I-13) landed; shared schemas/cases, iron host adapter and full fixture are I-02/I-21/I-22 |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02) and fixture shell (I-13) landed; iron host adapter and full fixture are I-21/I-22 |
 | Deploy | ○ | Out of 1.0 |
 
 ### 3.6 Proof apps
@@ -490,7 +490,7 @@ enrollment.
 | `hotreload`, `hotreload-axum`, `hotreload-cli` | generation swap |
 | `abi-fingerprint` | compiler and feature fingerprint |
 | `rust-anything` | the prover |
-| `iron-conformance` | runner core (I-12); iron host adapter is I-21 |
+| `iron-conformance` | runner core (I-12), shared schemas/cases (I-02); iron host adapter is I-21 |
 | `iron-guard` | token bucket and idempotency; a neutral core |
 | `iron-i18n` | shared i18n engine (B-01) |
 | `iron-trace` | trace format, viewer and `iron trace` CLI |
@@ -528,8 +528,9 @@ cargo run -p rust-anything -- prove .
 | 2026-12-15 | AUTH-01 session value is the versioned `auth.v2` envelope (16 KiB, fail closed); legacy flat keys migrate to `user` | Chat-recovered spec of record |
 | 2026-12-15 | Extend existing `vectors.json` auth kit now; add `auth.scopes` to both copies first; HTTP-only | Auth conformance rule |
 | 2026-12-15 | Go auth parity planned as GSC-00..GSC-30 under GO-AUTH-01; canonical target `Bindles/ironauth`; legacy in-repo `go/` v0.1 reconciled in GSC-29 | Chat-recovered Go plan |
+| 2026-12-15 | Shared conformance schemas, fixture spec v1 and core ORM/`/posts` HTTP cases landed (I-02) | I-21 and I-22 need a fixed contract |
 
-**Next action:** B-01, B-04 and PR-01 landed; start AUTH-11, the I-21 iron host adapter, H-01's reference-app p50 + old-generation check, H-02's reload stage harness and PR-02.
+**Next action:** B-01, B-04, PR-01 and I-02 landed; start AUTH-11, the I-21 iron host adapter, the I-22 full fixture, H-01's reference-app p50 + old-generation check, H-02's reload stage harness and PR-02.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.

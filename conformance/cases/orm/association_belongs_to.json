@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "id": "orm.association.belongs_to_post_user",
+  "feature": "orm.association.belongs_to",
+  "level": "core",
+  "notes": "Belongs-to associations return a rows array with one target row: Post.user and Comment.user.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Post",
+        "id": 12,
+        "name": "user"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 2,
+            "email": "grace@example.com",
+            "name": "Grace Hopper",
+            "admin": false,
+            "encrypted_password": "$argon2id$v=19$m=19456,t=2,p=1$Y29uZm9ybWFuY2Utc2FsdA$9W1CsDdhPDrExG2qeFXrJDMhX8cMzS+DuxzNqiRo+PY",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Comment",
+        "id": 100,
+        "name": "user"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 2,
+            "email": "grace@example.com",
+            "name": "Grace Hopper",
+            "admin": false,
+            "encrypted_password": "$argon2id$v=19$m=19456,t=2,p=1$Y29uZm9ybWFuY2Utc2FsdA$9W1CsDdhPDrExG2qeFXrJDMhX8cMzS+DuxzNqiRo+PY",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    }
+  ]
+}

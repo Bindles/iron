@@ -161,6 +161,7 @@ All checks below exited 0 on the combined tree.
 | I-13 | Fixture shell: refuses start without `CONFORMANCE=1`, loopback bind, startup line, `GET /__conformance/ready` handshake | `cargo test -p conformance-fixture` (7 unit + 2 integration); `cargo check -p conformance-fixture --all-targets` |
 | B-04 | `iron db:seed` / `iron db seed` runs the app's `seed`; new apps ship a starter Reminder model, migration and idempotent `src/db/seeds.rs` | `cargo test -p iron-cli generators::` (22 passed); `cli::` (33 passed); `templates::` (12 passed); `a_generated_app_seeds_idempotently_through_db_seed` (1 passed) |
 | PR-01 | Reference app in `examples/reference`: SQLite notes app, migration, idempotent seed, controller/ERB page, smoke test, and Bun/Playwright benchmark script; four numbers published with machine and commit `45e01ba` | `cargo test -p reference` (1 passed); `cargo clippy -p reference --all-targets -- -D warnings`; full measurement exit 0; numbers and trials in `examples/reference/README.md` and `examples/reference/bench/results/45e01ba.json` |
+| I-02 | Shared conformance kit: `case` and `report` JSON schemas (2020-12), fixture spec v1 (8 tables, fixed seed, routes, model endpoint and validation rules) and 21 shared ORM/`/posts` HTTP cases (20 core + 1 extended SQL) | `cargo test -p iron-conformance` (15 unit + 12 runner + 4 shared passed); `cargo clippy -p iron-conformance --all-targets -- -D warnings`; `cargo fmt -p iron-conformance --check` |
 
 Dependency reasons: `regex` (capture/match patterns) and `sha2` (canonical case
 hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
@@ -169,7 +170,7 @@ for V-02.
 
 ### Next wave after this pass
 
-B-04 and PR-01 landed in Waves 3–4 (see the results table). PR-01 publishes
+B-04, PR-01 and I-02 landed in Waves 3–4 (see the results table). PR-01 publishes
 the reference app's clean build (152.31 s), cold start (61.3 ms median),
 requests per second (9,758.1 req/s median) and save-to-screen (4,083.3 ms
 median) at commit `45e01ba`, with machine and raw trials in
@@ -180,9 +181,9 @@ path, not the 270 ms budget; H-02 still builds the generation-swap stage harness
 H-01 is partial: the dev watcher polls every 40 ms and its budget test passes
 (`cargo test -p iron-cli dev::`, 16 passed), and the reference app now exists,
 but the reference-app p50 and the old-generation-serves check still need H-01
-and H-02. I-21 and I-22 still need the shared cases from I-02 before they can
-pass the full core suite. PR-02 (now unblocked by B-04) is the next proof-app
-card.
+and H-02. I-02 landed the shared schemas, fixture spec v1 and core ORM/`/posts`
+HTTP cases, so I-21 and I-22 can run real core cases. PR-02 (now unblocked by
+B-04) is the next proof-app card.
 
 ---
 
@@ -191,8 +192,8 @@ card.
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
 | H-01 | Reload poll 250 → 40 ms (partial: 40 ms poll and reference app landed; reference-app p50 pending) | — | `crates/iron-cli/src/dev.rs` | Save-to-detect p50 ≤ 40 ms on the reference app; old generation serves |
-| I-21 | Iron host conformance | I-12, I-13 | `crates/iron-conformance` runner | Iron passes the shared core cases |
-| I-22 | Fixture end to end | I-13, I-21 | `examples/conformance/**` | Create and read a row through the real pipeline |
+| I-21 | Iron host conformance | I-12, I-13, I-02 | `crates/iron-conformance` runner | Iron passes the shared core cases |
+| I-22 | Fixture end to end | I-02, I-13, I-21 | `examples/conformance/**` | Create and read a row through the real pipeline |
 | H-02 | Reload budget measurement | H-01 | `benchmarks/reload/**`, `PERFORMANCE_BUDGET.md` | 40 / 200 / 10 / 20 measured on `examples/reference` |
 | PR-02 | Blog proof app | B-01, B-04 | `examples/blog/**` | ORM, auth, mail, storage, i18n in one app |
 | PR-03 | SaaS proof app | B-02, B-03 | `examples/saas/**` | Tenancy, policy, jobs, schedule and webhooks in one app |
@@ -285,7 +286,7 @@ copies first and make them fail in both ports (see
 ### Ports
 
 The six core crates exist with source and inline tests. Do **not** rebuild
-them. The open work is the host adapter and the shared cases.
+them. The open work is the host adapter and the full fixture.
 
 | ID | Card | Crate exists | Depends | Done when |
 |---|---|---|---|---|
