@@ -1,7 +1,7 @@
 # iron
 
 <!-- repo-only -->
-**[Website](https://ironrails-vision-rhkd1q.freebuff.site)** · **[Manual](https://ironrails-vision-rhkd1q.freebuff.site/docs/readme)** · **[Auth](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth)** · **[Go port](https://ironauth-oa2pif.freebuff.site/)**
+**[Website](https://iron.freebuff.site)** · **[Manual](https://iron.freebuff.site/docs/readme)** · **[Auth](https://iron.freebuff.site/docs/auth)** · **[Go port](https://ironauth.freebuff.site/)**
 <!-- /repo-only -->
 
 **Iron Core** · [Live Ruby → UP → Rust](https://bindles.github.io/iron-core/#showcase) · [Learn UP](https://bindles.github.io/iron-core/#up) · [Run locally](https://github.com/Bindles/iron/tree/main/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
@@ -2241,7 +2241,7 @@ installs auth, gates `/admin/posts` on `IRON_ADMIN_EMAIL` (default
 
 The same Devise-shaped core auth surface ships for Go's `net/http` as a standalone
 module, [`github.com/Bindles/ironauth`](https://github.com/Bindles/ironauth),
-with its own [documentation site](https://ironauth-oa2pif.freebuff.site/). One
+with its own [documentation site](https://ironauth.freebuff.site/). One
 command adds it to another project:
 
 ```bash
@@ -2275,13 +2275,13 @@ They do not share a schema. Moving an application between them is a data
 migration, not a configuration change. The full comparison is
 [`AUTH_PORTS.md`](AUTH_PORTS.md).
 
-- [Manual](https://ironauth-oa2pif.freebuff.site/docs/readme) — every route, field and rule.
-- [Tutorial](https://ironauth-oa2pif.freebuff.site/docs/tutorial) — a working app in 15 minutes.
-- [Guides](https://ironauth-oa2pif.freebuff.site/docs/guides) — SQL store, mailer, proxies, sessions and testing.
-- [How it was made](https://ironauth-oa2pif.freebuff.site/docs/porting) — the mapping from the Rust implementation.
+- [Manual](https://ironauth.freebuff.site/docs/readme) — every route, field and rule.
+- [Tutorial](https://ironauth.freebuff.site/docs/tutorial) — a working app in 15 minutes.
+- [Guides](https://ironauth.freebuff.site/docs/guides) — SQL store, mailer, proxies, sessions and testing.
+- [How it was made](https://ironauth.freebuff.site/docs/porting) — the mapping from the Rust implementation.
 - [Rust vs Go](AUTH_PORTS.md) — the same contract, the different seams and data models.
 - [Auth blog](AUTH_BLOG.md) — why there are two ports and what the port taught the original.
-- [Rust port](https://ironauth-oa2pif.freebuff.site/docs/rust) — where `iron::auth` lives.
+- [Rust port](https://ironauth.freebuff.site/docs/rust) — where `iron::auth` lives.
 
 ---
 

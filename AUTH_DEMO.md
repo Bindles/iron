@@ -134,7 +134,7 @@ The Go package has its own 15-minute tutorial:
 go get github.com/Bindles/ironauth/auth@v0.2.2
 ```
 
-Follow the [Go tutorial](https://ironauth-oa2pif.freebuff.site/docs/tutorial).
+Follow the [Go tutorial](https://ironauth.freebuff.site/docs/tutorial).
 It mounts the handler in a standard `http.ServeMux` and shows the same sign-in,
 reset and JSON operations.
 
