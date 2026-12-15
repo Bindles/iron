@@ -87,7 +87,7 @@ copy skips the token case. The canonical Go README has the
 full Go route table. Measured numbers for this repository are in the
 performance and test sections below; the canonical Go v0.2.2 README publishes
 no benchmark table. The host manuals have the local setup: [Rust](AUTH.md) and the
-[Go manual](https://ironauth-oa2pif.freebuff.site/docs/readme). The pages are
+[Go manual](https://ironauth.freebuff.site/docs/readme). The pages are
 deliberately self-contained HTML; no JavaScript is required. The exact markup
 is not a compatibility promise; the operations and response data are.
 
@@ -187,7 +187,7 @@ a.Sessions().Commit(sess, w)
 ```
 
 The Go module owns the behaviour, not the storage. A production SQL store is
-application code. The [Go guides](https://ironauth-oa2pif.freebuff.site/docs/guides)
+application code. The [Go guides](https://ironauth.freebuff.site/docs/guides)
 include a PostgreSQL schema and the concurrency rules for `Store`.
 
 ## The same sign-in, step by step
@@ -271,7 +271,7 @@ name the seam the host must provide, and do not pretend the seam is not there.
   CSP. The host owns CSP in the Rust adapters.
 
 The Rust manual has the [full security model](AUTH.md#security-model). The Go
-manual has the [matching model](https://ironauth-oa2pif.freebuff.site/docs/readme#security-model).
+manual has the [matching model](https://ironauth.freebuff.site/docs/readme#security-model).
 
 ## Performance: same machine, different harnesses
 
@@ -349,7 +349,7 @@ Neither suite is a security audit. Both projects say so in their own words.
   account page. Run `cargo run -p auth-demo` and open `/auth`.
 - **Show the Go layer** when the story is "auth drops into an existing
   `net/http` service": no framework, a `Store` seam and a handler under
-  `/auth`. Follow the [Go tutorial](https://ironauth-oa2pif.freebuff.site/docs/tutorial).
+  `/auth`. Follow the [Go tutorial](https://ironauth.freebuff.site/docs/tutorial).
 
 Do not show both at once unless the point is the shared contract. They do not
 share a database. A user created in one is not a user in the other.
@@ -392,9 +392,9 @@ Both are deliberately one-application auth layers:
 - [The canonical Go README](https://github.com/Bindles/ironauth) — Go routes, JSON, tokens and configuration.
 - [The Rust auth manual](AUTH.md) — routes, config, service API, security model.
 - [Try the Rust demo](AUTH_DEMO.md) — five minutes from a blank terminal.
-- [The Go manual](https://ironauth-oa2pif.freebuff.site/docs/readme) — the
+- [The Go manual](https://ironauth.freebuff.site/docs/readme) — the
   matching surface for `net/http`.
-- [How the Go port was made](https://ironauth-oa2pif.freebuff.site/docs/porting)
+- [How the Go port was made](https://ironauth.freebuff.site/docs/porting)
   — the module mapping and deliberate changes.
 - [One auth contract, two runtimes](AUTH_BLOG.md) — the story behind the two
   ports.

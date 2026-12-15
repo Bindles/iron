@@ -6,12 +6,12 @@
   <title>iron — Rails' shape, Rust's guarantees</title>
   <meta name="description" content="iron is a Rails-shaped web framework in Rust with a complete auth layer: resource routing, controllers, an ActiveRecord-shaped ORM, migrations, ERB-style views and Devise-shaped authentication on tokio and axum.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/">
+  <link rel="canonical" href="https://iron.freebuff.site/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="iron — Rails' shape, Rust's guarantees">
   <meta property="og:description" content="A Rails-shaped web framework in Rust: resource routing, controllers, an ActiveRecord-shaped ORM, migrations and ERB-style views on tokio and axum.">
-  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/">
+  <meta property="og:url" content="https://iron.freebuff.site/">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -67,12 +67,9 @@
           What changes when a filter flips? Follow <code>[2, −3, 5]</code> from a Ruby total of 7 to a Rust result of −3. Save a runnable program or replay the steps in Codefield.
         </p>
         <p class="hero-note">
-          3,020+ tests and doc examples across iron, the extracted hotreload
+          3,971 tests and doc examples across iron, the extracted hotreload
           crates, the CLI, demo app, the admin, the auth core and Axum adapter,
           and prover. On tokio and axum. No hidden magic.
-          2,012 tests and doc examples across iron, the extracted hotreload
-          crates, the CLI, demo app and prover. On tokio and axum. No hidden
-          magic.
         </p>
       </div>
 
@@ -98,8 +95,8 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>3,020+</strong><span>tests and doc examples</span></div>
-      <div><strong>2,012</strong><span>tests and doc examples</span></div>
+      <div><strong>3,971</strong><span>tests and doc examples</span></div>
+      <div><strong>145</strong><span>test suites</span></div>
       <div><strong>5</strong><span>database adapters</span></div>
       <div><strong>10</strong><span>doctrine principles</span></div>
       <div><strong>0</strong><span>method_missing</span></div>
@@ -154,6 +151,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <a class="text-link" href="/docs/auth-demo">Run the five-minute demo →</a>
         <a class="text-link" href="/docs/auth-ports">Compare Rust and Go →</a>
         <a class="text-link" href="/docs/auth-blog">Read why there are two ports →</a>
+        <a class="text-link" href="https://ironauth.freebuff.site">Open the Go auth site →</a>
       </div>
     </section>
 
@@ -528,7 +526,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <h2>See the auth flow.<br>Read the contract.</h2>
         <p>MIT licensed. 45 Rust auth tests with <code>oauth</code>, 39 Go auth tests, and a five-minute demo that runs the real router and migrations. The list of what is missing is accurate, and it is in the README.</p>
         <h2>Read the code.<br>Argue with the doctrine.</h2>
-        <p>MIT licensed. 2,012 tests and doc examples. A demo blog that runs on JSON, memory or SQLite, on the same pipeline a real app uses. The list of what is missing is accurate, and it is in the README.</p>
+        <p>MIT licensed. 3,971 tests and doc examples. A demo blog that runs on JSON, memory or SQLite, on the same pipeline a real app uses. The list of what is missing is accurate, and it is in the README.</p>
       </div>
       <div class="cta-actions">
         <a class="btn" href="/docs/auth-demo">Try the auth demo</a>

@@ -1,0 +1,1213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The batteries doctrine — iron</title>
+  <meta name="description" content="What a battery is, the eight rules, the current map of batteries and the done test: one crate, one path, one generator, one doc page and shared conformance cases.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/batteries">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="The batteries doctrine — iron">
+  <meta property="og:description" content="What a battery is, the eight rules, the current map of batteries and the done test: one crate, one path, one generator, one doc page and shared conformance cases.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/batteries">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries" aria-current="page" class="is-active">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#0-what-a-battery-is">0. What a battery is</a></li>
+              <li><a href="#1-status-legend">1. Status legend</a></li>
+              <li><a href="#2-the-battery-contract">2. The battery contract</a></li>
+              <li><a href="#3-the-map">3. The map</a></li>
+              <li><a href="#4-auth-current-state-and-gaps">4. Auth: current state and gaps</a></li>
+              <li><a href="#5-orm-the-active-record-checklist">5. ORM: the Active Record checklist</a></li>
+              <li><a href="#6-packaging">6. Packaging</a></li>
+              <li><a href="#7-10-scope-and-order">7. 1.0 scope and order</a></li>
+              <li><a href="#8-gaps-inside-existing-batteries">8. Gaps inside existing batteries</a></li>
+              <li><a href="#9-infrastructure-not-batteries">9. Infrastructure, not batteries</a></li>
+              <li><a href="#10-verification">10. Verification</a></li>
+              <li><a href="#11-decisions-log">11. Decisions log</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Batteries · v1.0</p>
+<h1 id="batteriesmd">BATTERIES.md</h1>
+<p><strong>Tiny Iron · the complete batteries map</strong></p>
+<p>Status: v1.0, 2026-12-14. Grounded in <code>origin/main</code> <code>85372b1</code>. The test counts
+are the last full workspace gate: 3,971 passing, 0 failures in 145 suites,
+2026-12-14.</p>
+<p>This file is the source of truth for what ships, what is missing, and what
+&quot;done&quot; means. It is the batteries half of the doctrine. The product half is
+<a href="https://github.com/Bindles/iron/blob/main/SUBDOCTRINE.md" target="_blank" rel="noreferrer"><code>SUBDOCTRINE.md</code></a>; the work order is
+<a href="https://github.com/Bindles/iron/blob/main/KANBAN.md" target="_blank" rel="noreferrer"><code>KANBAN.md</code></a>.</p>
+<p><strong>The one rule.</strong> A battery is a capability an application can add or remove
+without editing its own code. If adding it changes the app&#39;s architecture, it
+is not a battery; it is part of the core.</p>
+<hr>
+<h2 id="0-what-a-battery-is">0. What a battery is</h2>
+<p>A battery is one app capability. It has one crate, one import path, one
+generator and one doc page. A generated app turns it on. You can remove it in
+one line.</p>
+<p>A battery is <strong>not</strong> the HTTP core, the view engine, the CLI, hot reload, the
+model derive or the conformance kit. Those are infrastructure. They ship with
+iron and are not optional.</p>
+<p><strong>The difference that matters:</strong> infrastructure is the shape every app has.
+A battery is a shape an app may choose. Auth, mail, jobs and storage are
+batteries. The router and the ORM are not.</p>
+<h2 id="1-status-legend">1. Status legend</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Mark</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>●</td>
+<td>The crate or module exists in the tree. Parity is not implied.</td>
+</tr>
+<tr>
+<td>◐</td>
+<td>It exists, but a named part is missing.</td>
+</tr>
+<tr>
+<td>○</td>
+<td>Not found. Planned or out of scope.</td>
+</tr>
+<tr>
+<td>—</td>
+<td>Infrastructure, not a battery.</td>
+</tr>
+</tbody></table></div>
+<p>A <code>●</code> is a code fact. It is not a claim that the battery passes conformance,
+has a generator, or appears in a proof app. Those are separate checks in the
+contract below.</p>
+<h2 id="2-the-battery-contract">2. The battery contract</h2>
+<p>Every battery must meet all eight rules. The rules are the doctrine; the crate
+is just the current implementation.</p>
+<ol>
+<li><strong>One crate, one path.</strong> <code>iron::auth</code>, <code>iron::mail</code>, <code>iron::storage</code>. The
+facade re-exports it behind a feature. A battery with two import paths is
+two batteries.</li>
+<li><strong>One line to add, one line to remove.</strong> No app code changes when it goes.
+The feature flag is the seam; the app names the capability, not the
+implementation.</li>
+<li><strong>One generator.</strong> <code>iron g auth</code>, <code>iron g scaffold</code>, <code>iron g mail</code>. A
+battery that needs hand-wiring in every app is not finished.</li>
+<li><strong>One doc page.</strong> It fits on one screen: what it does, one example, how to
+remove it, what it costs.</li>
+<li><strong>Shared conformance cases.</strong> If it has behaviour, it has cases in
+<a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a>. A battery that only has unit tests has
+not proven the host contract.</li>
+<li><strong>Trace events.</strong> If it runs per request or per job, it shows in the trace
+defined by <a href="https://github.com/Bindles/iron/blob/main/TRACE.md" target="_blank" rel="noreferrer"><code>TRACE.md</code></a>. A battery that hides its work breaks the
+&quot;every request shows its path&quot; promise.</li>
+<li><strong>A dependency budget.</strong> The crate lists its dependencies and why. A new
+dependency needs a line in the doc page, not a surprise in <code>Cargo.lock</code>.</li>
+<li><strong>No hidden global state.</strong> No surprise threads, no implicit singletons, no
+state that survives a hot reload unless the doctrine says the host owns it.</li>
+</ol>
+<h3 id="definition-of-done">Definition of done</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Crate</td>
+<td><code>cargo build -p &lt;crate&gt;</code></td>
+</tr>
+<tr>
+<td>Path</td>
+<td><code>use iron::&lt;name&gt;</code> works with the feature on</td>
+</tr>
+<tr>
+<td>Feature</td>
+<td>On in the generated app; off in a minimal build</td>
+</tr>
+<tr>
+<td>Generator</td>
+<td>Creates a working example in a fresh app</td>
+</tr>
+<tr>
+<td>Docs</td>
+<td>One page, one example, one removal note</td>
+</tr>
+<tr>
+<td>Cases</td>
+<td>Runs in the conformance kit</td>
+</tr>
+<tr>
+<td>Trace</td>
+<td>Emits the agreed events</td>
+</tr>
+<tr>
+<td>Removal</td>
+<td>Delete the feature; the app still builds and tests pass</td>
+</tr>
+<tr>
+<td>Reference app</td>
+<td>Used by at least one proof app</td>
+</tr>
+<tr>
+<td>Doctor</td>
+<td><code>iron doctor</code> reports its state</td>
+</tr>
+</tbody></table></div>
+<p>A battery is not done because the crate compiles. It is done when the removal
+test and the shared cases both pass.</p>
+<h2 id="3-the-map">3. The map</h2>
+<h3 id="31-data-and-models">3.1 Data and models</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Battery</th>
+<th>Path</th>
+<th>Rails equal</th>
+<th>Owns</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron::orm</code></td>
+<td><code>crates/iron/src/orm/</code>, <code>crates/iron-derive</code></td>
+<td>Active Record</td>
+<td>models, queries, associations, validations, callbacks, transactions</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::migrations</code></td>
+<td><code>crates/iron/src/orm/migrations.rs</code></td>
+<td>ActiveRecord::Migration</td>
+<td>schema changes, reversibility, rollback, status</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::seeds</code></td>
+<td>—</td>
+<td><code>db/seeds.rb</code></td>
+<td>sample data, idempotent seed command</td>
+<td>○ B-04</td>
+</tr>
+<tr>
+<td><code>iron::pagination</code></td>
+<td><code>crates/iron-pagination</code></td>
+<td>Kaminari</td>
+<td>page, per, links, counts</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::search</code></td>
+<td><code>crates/iron-search</code></td>
+<td>Ransack, pg_search</td>
+<td>filters, full text, ranking</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::soft_delete</code></td>
+<td><code>crates/iron-soft-delete</code></td>
+<td>Discard</td>
+<td><code>deleted_at</code>, default scope, restore</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::state</code></td>
+<td><code>crates/iron-state</code></td>
+<td>AASM</td>
+<td>guarded transitions, history</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::money</code></td>
+<td><code>crates/iron-money</code></td>
+<td>money-rails</td>
+<td>amount, currency, formatting</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::slug</code></td>
+<td><code>crates/iron-slug</code></td>
+<td>friendly_id</td>
+<td>slug generation, history</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::audit</code></td>
+<td><code>crates/iron-audit</code></td>
+<td>PaperTrail</td>
+<td>change log, who, when</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::tenancy</code></td>
+<td><code>crates/iron-tenancy</code></td>
+<td>acts_as_tenant</td>
+<td>tenant scope, isolation</td>
+<td>●</td>
+</tr>
+</tbody></table></div>
+<p><code>iron::orm</code> and <code>iron::migrations</code> are modules of the <code>iron</code> crate, not separate
+crates. That is deliberate: the derive and the query builder share types, and
+splitting them before ORM-06 would duplicate the seam.</p>
+<h3 id="32-identity-and-access">3.2 Identity and access</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Battery</th>
+<th>Path</th>
+<th>Rails equal</th>
+<th>Owns</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron::auth</code></td>
+<td><code>crates/iron-auth-*</code>, facade in <code>crates/iron/src/auth.rs</code></td>
+<td>Devise</td>
+<td>sessions, registration, reset, confirm, lock, remember, TOTP, magic links, API tokens</td>
+<td>◐</td>
+</tr>
+<tr>
+<td><code>iron::policy</code></td>
+<td><code>crates/iron-policy</code></td>
+<td>Pundit</td>
+<td>policies, scopes, authorize</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::throttle</code></td>
+<td><code>crates/iron-throttle</code></td>
+<td>Rack::Attack</td>
+<td>rate limits per key</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::tokens</code></td>
+<td>inside <code>iron-auth-core/src/api_token.rs</code></td>
+<td><code>has_secure_token</code></td>
+<td>hashed bearer tokens, scopes, rotation, last used</td>
+<td>●</td>
+</tr>
+</tbody></table></div>
+<p><code>iron::tokens</code> is not a separate battery. It ships inside auth and inherits the
+auth feature. Do not split it: the token table and the user table share a
+scope.</p>
+<h3 id="33-delivery">3.3 Delivery</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Battery</th>
+<th>Path</th>
+<th>Rails equal</th>
+<th>Owns</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>views and assets</td>
+<td><code>crates/iron/src/view/</code></td>
+<td>Action View</td>
+<td>templates, layouts, partials, assets</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::mail</code></td>
+<td><code>crates/iron-mail</code></td>
+<td>Action Mailer</td>
+<td>messages, transports, templates</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::notifications</code></td>
+<td>—</td>
+<td>Noticed</td>
+<td>in-app, mail, realtime notifications</td>
+<td>○ B-03</td>
+</tr>
+<tr>
+<td><code>iron::cable</code></td>
+<td><code>crates/iron-cable</code></td>
+<td>Action Cable</td>
+<td>websockets, channels, broadcast</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::webhooks</code></td>
+<td><code>crates/iron-webhooks</code></td>
+<td>—</td>
+<td>outbound delivery, signatures, retries</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::storage</code></td>
+<td><code>crates/iron-storage</code></td>
+<td>Active Storage</td>
+<td>disk, memory, signed URLs, attachments</td>
+<td>◐ S3 missing</td>
+</tr>
+<tr>
+<td><code>iron::media</code></td>
+<td><code>crates/iron-media</code></td>
+<td>variants</td>
+<td>image variants, metadata</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::admin</code></td>
+<td><code>crates/iron-admin</code></td>
+<td>ActiveAdmin</td>
+<td>CRUD dashboard</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::health</code></td>
+<td><code>crates/iron-health</code></td>
+<td><code>/up</code></td>
+<td>liveness, readiness</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::i18n</code></td>
+<td><code>crates/iron/src/view/i18n.rs</code></td>
+<td>rails-i18n</td>
+<td>locales, catalogs, interpolation, plural rules</td>
+<td>◐</td>
+</tr>
+</tbody></table></div>
+<p><strong>i18n is partial.</strong> The view layer has <code>t()</code>, five locales and plural rules.
+There is no standalone <code>iron::i18n</code> crate, no catalog files, and no shared
+message set. B-01 is the contract that makes auth mail translatable.</p>
+<h3 id="34-work-and-scale">3.4 Work and scale</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Battery</th>
+<th>Path</th>
+<th>Rails equal</th>
+<th>Owns</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron::jobs</code></td>
+<td><code>crates/iron-jobs</code></td>
+<td>Active Job + Sidekiq</td>
+<td>enqueue, adapters, retries, run</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::schedule</code></td>
+<td>—</td>
+<td>cron</td>
+<td>recurring jobs, cron syntax, one leader</td>
+<td>○ B-02</td>
+</tr>
+<tr>
+<td><code>iron::cache</code></td>
+<td><code>crates/iron-cache</code></td>
+<td><code>Rails.cache</code></td>
+<td>memory, file, fetch, expiry</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::flags</code></td>
+<td><code>crates/iron-flags</code></td>
+<td>Flipper</td>
+<td>flags, actors, rollout</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>iron::guard</code></td>
+<td><code>crates/iron-guard</code></td>
+<td>Rack::Attack core</td>
+<td>token bucket, idempotency records</td>
+<td>●</td>
+</tr>
+</tbody></table></div>
+<p><code>iron-jobs</code> has jobs, queues, retries and adapters. It has no scheduler. A cron
+expression in a job is a schedule; a scheduler is the thing that runs it. B-02
+is the missing battery, not a feature of jobs.</p>
+<h3 id="35-the-dev-loop-tools-not-batteries">3.5 The dev loop (tools, not batteries)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>State</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron dev</code></td>
+<td>●</td>
+<td>Build and run, watch, template reload</td>
+</tr>
+<tr>
+<td>Hot reload</td>
+<td>●</td>
+<td>Generation swap; measured; 270 ms budget defined</td>
+</tr>
+<tr>
+<td>Trace and viewer</td>
+<td>○</td>
+<td>V-01 to V-05; no <code>iron-trace</code> crate yet</td>
+</tr>
+<tr>
+<td>Error overlay</td>
+<td>◐</td>
+<td>Build errors shown; runtime error file/line is H-03</td>
+</tr>
+<tr>
+<td>Generators</td>
+<td>●</td>
+<td>G1/G2 gaps; see the board</td>
+</tr>
+<tr>
+<td>Console</td>
+<td>●</td>
+<td>Typed command set, not a Rust REPL</td>
+</tr>
+<tr>
+<td>Doctor and check</td>
+<td>○</td>
+<td>H-04</td>
+</tr>
+<tr>
+<td>Conformance kit</td>
+<td>◐</td>
+<td>Cases exist; the crate and fixture are planned</td>
+</tr>
+<tr>
+<td>Deploy</td>
+<td>○</td>
+<td>Out of 1.0</td>
+</tr>
+</tbody></table></div>
+<h3 id="36-proof-apps">3.6 Proof apps</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>App</th>
+<th>Proves</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>examples/reference</code></td>
+<td>the four speed numbers</td>
+<td>○</td>
+</tr>
+<tr>
+<td><code>examples/blog</code></td>
+<td>ORM, auth, mail, storage, i18n</td>
+<td>●</td>
+</tr>
+<tr>
+<td><code>examples/saas</code></td>
+<td>tenancy, policy, jobs, schedule, webhooks</td>
+<td>○</td>
+</tr>
+<tr>
+<td><code>examples/api</code></td>
+<td>tokens, throttle, search, notifications</td>
+<td>○</td>
+</tr>
+</tbody></table></div>
+<p><code>examples/blog</code> exists and is the current end-to-end proof. The other three are
+the 1.0 proof set. A proof app is not a demo: it is the workload the numbers
+come from.</p>
+<h2 id="4-auth-current-state-and-gaps">4. Auth: current state and gaps</h2>
+<p>The facade exists. <code>iron::auth</code> is on by default (the <code>auth</code> feature) and
+mounts with <code>app.install_auth(...)</code>. The crates are <code>iron-auth-core</code>,
+<code>-axum</code>, <code>-actix</code>, <code>-http</code> and <code>-passkey</code>.</p>
+<h3 id="41-devise-audit">4.1 Devise audit</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Devise module</th>
+<th>Iron</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>database_authenticatable</code></td>
+<td><code>Auth::sign_in</code>, Argon2id</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>registerable</code></td>
+<td><code>Auth::register</code>, account edit</td>
+<td>◐ no account deletion</td>
+</tr>
+<tr>
+<td><code>recoverable</code></td>
+<td>reset request and consume</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>rememberable</code></td>
+<td>remember cookie, resume, 30 days, hashed</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>trackable</code></td>
+<td>count, current and last time and IP</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>validatable</code></td>
+<td>unique email, 15–128 password, shape check</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>confirmable</code></td>
+<td>confirm, resend, grace window</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>lockable</code></td>
+<td>attempts, lock, unlock link</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>timeoutable</code></td>
+<td><code>AuthConfig::timeout</code>, 30 minutes</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>omniauthable</code></td>
+<td>Google only, behind <code>oauth</code></td>
+<td>◐</td>
+</tr>
+</tbody></table></div>
+<p>Result: 8 complete, 2 partial. The missing part is not the feature list you
+would expect; it is architecture, views, providers and mail.</p>
+<h3 id="42-where-it-is-not-11">4.2 Where it is not 1:1</h3>
+<ul>
+<li><strong>One model, one scope.</strong> One user table, one <code>/auth</code> mount. No <code>User</code> and
+<code>Admin</code> scopes.</li>
+<li><strong>Modules are global.</strong> <code>AuthConfig</code> applies to every account. No per-model
+module list.</li>
+<li><strong>Views are hard-coded.</strong> <code>page.rs</code> builds every page in Rust. No generated
+view, no <code>auth:views</code>.</li>
+<li><strong>Mail is plain text.</strong> No templates, no HTML part, no translations. Every
+string is English.</li>
+<li><strong>OAuth is Google-specific.</strong> No provider seam. GitHub, Microsoft and generic
+OIDC are missing.</li>
+<li><strong>Passkeys are a crate, not a flow.</strong> Not wired into routes or pages.</li>
+<li><strong>No account deletion.</strong> Devise&#39;s <code>registerable</code> includes it. Iron has edit,
+not destroy.</li>
+<li><strong>No queued auth mail.</strong> Delivery is inline. A slow SMTP server blocks the
+request.</li>
+</ul>
+<h3 id="43-where-iron-is-ahead">4.3 Where iron is ahead</h3>
+<p>Magic links, TOTP with recovery codes, hashed API tokens with scopes and
+rotation, an account page, security notices, session version revocation,
+constant-time CSRF, per-account throttling, enumeration-safe answers, and
+remember-cookie refusal when TOTP is on. Users and sessions survive a hot
+reload because the store is host-owned. Only in-memory throttle counters reset.</p>
+<h3 id="44-auth-cards">4.4 Auth cards</h3>
+<p><strong>Wave A — no shared files</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Scope</th>
+<th>Files</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>AUTH-10</td>
+<td>Template lookup before built-in pages; <code>iron g auth:views</code></td>
+<td><code>page.rs</code>, new <code>iron-cli/src/auth_views.rs</code></td>
+</tr>
+<tr>
+<td>AUTH-11</td>
+<td>Mail templates, HTML and text, <code>iron::i18n</code> catalogs</td>
+<td><code>mailer.rs</code>, new <code>templates/auth/*</code>, locale files</td>
+</tr>
+<tr>
+<td>AUTH-12</td>
+<td>Provider-neutral OAuth; Google, GitHub, Microsoft</td>
+<td><code>oauth.rs</code>, <code>google.rs</code>, new <code>provider.rs</code></td>
+</tr>
+<tr>
+<td>AUTH-13</td>
+<td>Passkey sign-in, enrollment and step-up</td>
+<td>passkey crate, new <code>routes_passkey.rs</code></td>
+</tr>
+<tr>
+<td>AUTH-17</td>
+<td>Queued auth mail through <code>iron::jobs</code>, inline fallback</td>
+<td><code>iron-mail</code> bridge, new <code>auth_mail_job.rs</code></td>
+</tr>
+</tbody></table></div>
+<p><strong>Wave B — serial, shared files</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Scope</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>AUTH-01</td>
+<td>Scopes: more than one model, separate mounts and stores. Alone in its wave.</td>
+</tr>
+<tr>
+<td>AUTH-02</td>
+<td>Per-model module selection, built on AUTH-01.</td>
+</tr>
+<tr>
+<td>AUTH-18</td>
+<td>Account deletion with password check and full credential revocation.</td>
+</tr>
+<tr>
+<td>AUTH-15</td>
+<td>Configurable email format and presence rules.</td>
+</tr>
+<tr>
+<td>AUTH-14</td>
+<td>Port the Devise test files as the proof, after the rest.</td>
+</tr>
+</tbody></table></div>
+<p><code>iron::i18n</code> must land before AUTH-11. That is B-01, the first battery card.</p>
+<h3 id="45-auth-01-in-one-page">4.5 AUTH-01 in one page</h3>
+<p>The full design is <a href="https://github.com/Bindles/iron/blob/main/AUTH_SCOPES.md" target="_blank" rel="noreferrer"><code>AUTH_SCOPES.md</code></a>. A scope is a named auth
+identity. It owns one user table set, one cookie pair, one route prefix, one
+config and one mailer.</p>
+<ul>
+<li><strong>Tables:</strong> one set per scope. Default <code>user</code> keeps <code>users</code>, <code>auth_tokens</code>,
+<code>auth_api_tokens</code> and <code>auth_totp</code>; <code>admin</code> gets <code>admin_users</code>,
+<code>admin_auth_tokens</code>, <code>admin_auth_api_tokens</code> and <code>admin_auth_totp</code>. Index
+names are prefixed too. No shared table with a <code>scope</code> column: a missing
+<code>WHERE</code> becomes a cross-scope login.</li>
+<li><strong>Routes:</strong> default keeps <code>/auth</code>; a scope uses <code>/&lt;scope&gt;/auth</code> by default.
+The prefix is config. Duplicate prefixes fail at startup.</li>
+<li><strong>Session:</strong> one envelope <code>auth.v2 = { &quot;user&quot;: {...}, &quot;admin&quot;: {...} }</code>, with
+the legacy flat session read as <code>user</code>. Sign-in rotates the id and clears
+only that scope. Sign-out removes only that scope and its remember cookie.</li>
+<li><strong>Principal:</strong> gains a scope. A token from one scope is a 401 on another
+route, never a 403.</li>
+<li><strong>Migration:</strong> add config, add the registry, add the envelope, change
+regenerate and sign-out, add <code>install_auth_in</code>, add the generator, add
+isolation tests, add the second scope to the reference app and fixture. No
+data movement, no forced logout.</li>
+<li><strong>Cost:</strong> 11–14 engineer-days, risk-adjusted 13–16. The hard part is session
+rotation; the schema is mechanical.</li>
+<li><strong>Risk:</strong> the current bridge clears the whole session on sign-in. That is the
+top risk. The envelope is the fix, and it must land before any adapter work.</li>
+</ul>
+<h2 id="5-orm-the-active-record-checklist">5. ORM: the Active Record checklist</h2>
+<p>A checked box means the file or API exists. An empty box is a target. An empty
+box is <strong>not</strong> proof that the feature is absent; it means this board has not
+confirmed it.</p>
+<p>Known now: migrations exist, the call-site association API exists, the model
+derive exists, and <code>has_many :through</code> exists at the call site. The derived
+through association is missing (A11). Dirty tracking, nested attributes,
+callbacks and validations exist.</p>
+<h3 id="51-schema-and-migrations">5.1 Schema and migrations</h3>
+<ul>
+<li><input checked="" disabled="" type="checkbox"> Migration module exists (<code>orm/migrations.rs</code>)</li>
+<li><input checked="" disabled="" type="checkbox"> Reversible change for every operation</li>
+<li><input checked="" disabled="" type="checkbox"> Schema dump</li>
+<li><input disabled="" type="checkbox"> Schema load</li>
+<li><input checked="" disabled="" type="checkbox"> Indexes and unique indexes</li>
+<li><input disabled="" type="checkbox"> Foreign keys and check constraints</li>
+<li><input checked="" disabled="" type="checkbox"> Remove and rename a column; drop a table</li>
+<li><input disabled="" type="checkbox"> Rename a table</li>
+<li><input disabled="" type="checkbox"> Zero-downtime helpers: add index concurrently, backfill, swap</li>
+<li><input checked="" disabled="" type="checkbox"> Schema version table and ordered history</li>
+<li><input checked="" disabled="" type="checkbox"> Rollback of the last N migrations</li>
+<li><input disabled="" type="checkbox"> Rollback to a named version</li>
+</ul>
+<h3 id="52-associations">5.2 Associations</h3>
+<ul>
+<li><input checked="" disabled="" type="checkbox"> Call-site association API (<code>orm/associations.rs</code>)</li>
+<li><input checked="" disabled="" type="checkbox"> <code>has_many :through</code> at the call site</li>
+<li><input disabled="" type="checkbox"> Derived <code>has_many :through</code> (A11)</li>
+<li><input checked="" disabled="" type="checkbox"> <code>belongs_to</code>, <code>has_one</code>, <code>has_many</code></li>
+<li><input checked="" disabled="" type="checkbox"> <code>has_and_belongs_to_many</code></li>
+<li><input disabled="" type="checkbox"> Polymorphic <code>belongs_to</code> and <code>has_many :as</code></li>
+<li><input checked="" disabled="" type="checkbox"> <code>dependent: :destroy</code> and <code>:delete_all</code></li>
+<li><input disabled="" type="checkbox"> <code>counter_cache:</code></li>
+<li><input disabled="" type="checkbox"> <code>inverse_of:</code></li>
+<li><input checked="" disabled="" type="checkbox"> Nested attributes</li>
+<li><input disabled="" type="checkbox"> Autosave</li>
+<li><input checked="" disabled="" type="checkbox"> Eager loading with includes and preload</li>
+</ul>
+<h3 id="53-models-and-types">5.3 Models and types</h3>
+<ul>
+<li><input checked="" disabled="" type="checkbox"> Table name convention, primary key, foreign key convention</li>
+<li><input disabled="" type="checkbox"> Single table inheritance</li>
+<li><input disabled="" type="checkbox"> Enums with predicates and scopes</li>
+<li><input disabled="" type="checkbox"> JSON and JSONB columns</li>
+<li><input checked="" disabled="" type="checkbox"> Dirty tracking: changed?, was, changes</li>
+<li><input disabled="" type="checkbox"> Optimistic locking</li>
+<li><input checked="" disabled="" type="checkbox"> <code>created_at</code> and <code>updated_at</code></li>
+<li><input disabled="" type="checkbox"> <code>touch</code></li>
+<li><input disabled="" type="checkbox"> Delegation and concerns</li>
+<li><input disabled="" type="checkbox"> Types: string, text, integer, bigint, float, decimal, boolean, date, time, datetime, binary, uuid, json, Postgres array</li>
+</ul>
+<h3 id="54-queries">5.4 Queries</h3>
+<ul>
+<li><input checked="" disabled="" type="checkbox"> <code>where</code>, <code>order</code>, <code>limit</code>, <code>offset</code></li>
+<li><input checked="" disabled="" type="checkbox"> <code>joins</code>, <code>left_joins</code>, <code>includes</code></li>
+<li><input checked="" disabled="" type="checkbox"> <code>group</code>, <code>having</code>, aggregates</li>
+<li><input checked="" disabled="" type="checkbox"> <code>pluck</code>, <code>pick</code>, <code>select</code></li>
+<li><input checked="" disabled="" type="checkbox"> <code>find</code>, <code>find_by</code>, <code>first</code>, <code>last</code>, <code>exists?</code></li>
+<li><input checked="" disabled="" type="checkbox"> <code>find_each</code></li>
+<li><input disabled="" type="checkbox"> <code>in_batches</code></li>
+<li><input disabled="" type="checkbox"> Named scopes and scope merging</li>
+<li><input disabled="" type="checkbox"> <code>or</code>, <code>not</code>, <code>merge</code></li>
+<li><input disabled="" type="checkbox"> Subqueries and <code>where</code> with a relation</li>
+<li><input disabled="" type="checkbox"> <code>explain</code></li>
+<li><input checked="" disabled="" type="checkbox"> Raw SQL escape hatch with bind values</li>
+</ul>
+<h3 id="55-writes-and-transactions">5.5 Writes and transactions</h3>
+<ul>
+<li><input checked="" disabled="" type="checkbox"> <code>save</code>, <code>save!</code>, <code>update</code>, <code>update!</code>, <code>destroy</code></li>
+<li><input checked="" disabled="" type="checkbox"> <code>update_all</code>, <code>delete_all</code></li>
+<li><input checked="" disabled="" type="checkbox"> <code>insert_all</code>, <code>upsert_all</code></li>
+<li><input checked="" disabled="" type="checkbox"> Transactions and savepoints</li>
+<li><input checked="" disabled="" type="checkbox"> Validations: presence, uniqueness, length, format, numericality, inclusion, custom</li>
+<li><input checked="" disabled="" type="checkbox"> Errors object with field and message</li>
+<li><input checked="" disabled="" type="checkbox"> Callbacks: before and after save, create, update, destroy; around</li>
+<li><input disabled="" type="checkbox"> <code>after_commit</code> runs once per transaction</li>
+</ul>
+<h3 id="56-safety-and-the-trace">5.6 Safety and the trace</h3>
+<ul>
+<li><input disabled="" type="checkbox"> Every query appears in the trace with its source line</li>
+<li><input disabled="" type="checkbox"> N+1 detection on by default in development</li>
+<li><input disabled="" type="checkbox"> Strict loading mode</li>
+<li><input disabled="" type="checkbox"> Slow query warning with a threshold</li>
+<li><input disabled="" type="checkbox"> Query count per request and per job</li>
+</ul>
+<h3 id="57-multi-database">5.7 Multi-database</h3>
+<ul>
+<li><input checked="" disabled="" type="checkbox"> Connection pool with a size limit</li>
+<li><input checked="" disabled="" type="checkbox"> SQLite and Postgres adapters</li>
+<li><input disabled="" type="checkbox"> Read replicas and a read/write split (after 1.0)</li>
+<li><input checked="" disabled="" type="checkbox"> MySQL adapter exists; support is out of 1.0</li>
+</ul>
+<h3 id="58-the-proof">5.8 The proof</h3>
+<p>The definition of 1:1 is not our opinion. Port the model, association, query
+and persistence parts of the Rails ActiveRecord test suite. Run them in the
+conformance kit. A feature is done when its Rails case passes.</p>
+<p>That is O-02. Until it lands, &quot;1:1 Rails ORM&quot; is a direction, not a claim.</p>
+<h2 id="6-packaging">6. Packaging</h2>
+<p>One facade crate, <code>iron</code>. It re-exports each battery behind a feature: <code>auth</code>,
+<code>orm</code>, <code>jobs</code>, <code>mail</code>, <code>storage</code>, <code>cache</code>, <code>admin</code>, <code>health</code>, <code>i18n</code>, and so
+on.</p>
+<p>A generated app enables the standard set, so it feels like Rails. A library user
+enables only what they need, so it stays light. <code>auth</code> is default-on today. The
+rest must match that rule or state why not.</p>
+<p>Every battery must pass the removal test. A new dependency needs a line in the
+battery&#39;s doc page: what it is and why it is there.</p>
+<p><strong>The light rule.</strong> A battery is small enough to read in one sitting and
+remove in one line. If it needs a second crate, that crate is a core or a
+separate battery, not a hidden dependency.</p>
+<h2 id="7-10-scope-and-order">7. 1.0 scope and order</h2>
+<p><strong>In 1.0:</strong> the auth gaps, the ORM slice, B-01 i18n, B-02 scheduler, B-03
+notifications, B-04 seeds, the trace track, the reload budget, the Go host, and
+the four proof apps.</p>
+<p><strong>Out of 1.0:</strong> deploy, GraphQL, CMS, MySQL, read replicas, provider-neutral
+OAuth beyond GitHub and Microsoft, and passkey UI beyond sign-in and
+enrollment.</p>
+<p><strong>Order</strong></p>
+<ol>
+<li>B-01 i18n contract and crate. Auth mail depends on it.</li>
+<li>AUTH-10, AUTH-11, AUTH-12, AUTH-13, AUTH-17.</li>
+<li>AUTH-01 alone. Then AUTH-02, AUTH-15, AUTH-18.</li>
+<li>ORM slice O-01: associations, validations, callbacks. Then O-02: the Rails
+test port.</li>
+<li>B-04 seeds. Then the blog proof app.</li>
+<li>B-02 scheduler. Then the SaaS proof app.</li>
+<li>B-03 notifications. Then the API proof app.</li>
+<li>V-01 to V-05, the trace and viewer.</li>
+<li>Go host, both backends behind one interface.</li>
+<li>RC-01, the Lobsters count.</li>
+</ol>
+<p><strong>Dependency graph</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Battery</th>
+<th>Needs</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron::auth</code></td>
+<td>orm, mail, i18n</td>
+</tr>
+<tr>
+<td><code>iron::notifications</code></td>
+<td>mail, jobs, cable, i18n</td>
+</tr>
+<tr>
+<td><code>iron::schedule</code></td>
+<td>jobs</td>
+</tr>
+<tr>
+<td><code>iron::media</code></td>
+<td>storage</td>
+</tr>
+<tr>
+<td><code>iron::admin</code></td>
+<td>policy, orm</td>
+</tr>
+<tr>
+<td><code>iron::tenancy</code></td>
+<td>orm</td>
+</tr>
+</tbody></table></div>
+<h2 id="8-gaps-inside-existing-batteries">8. Gaps inside existing batteries</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Battery</th>
+<th>Gap</th>
+<th>Card</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron::auth</code></td>
+<td>the eight items in 4.2</td>
+<td>AUTH-01 to AUTH-18</td>
+</tr>
+<tr>
+<td><code>iron::orm</code></td>
+<td>derived <code>has_many :through</code></td>
+<td>A11</td>
+</tr>
+<tr>
+<td><code>iron::orm</code></td>
+<td>the Rails test port</td>
+<td>O-02</td>
+</tr>
+<tr>
+<td><code>iron::storage</code></td>
+<td>S3 adapter</td>
+<td>ST-01</td>
+</tr>
+<tr>
+<td><code>iron::jobs</code></td>
+<td>scheduler becomes its own battery</td>
+<td>B-02</td>
+</tr>
+<tr>
+<td><code>iron::mail</code></td>
+<td>templates, i18n, queued delivery</td>
+<td>AUTH-11, AUTH-17</td>
+</tr>
+<tr>
+<td>generators</td>
+<td>destroy, <code>--pretend</code>, file marker</td>
+<td>G1</td>
+</tr>
+<tr>
+<td>generators</td>
+<td>references wiring: <code>belongs_to</code> and select</td>
+<td>G2</td>
+</tr>
+<tr>
+<td><code>iron::i18n</code></td>
+<td>no standalone crate or catalogs</td>
+<td>B-01</td>
+</tr>
+<tr>
+<td><code>iron::seeds</code></td>
+<td>no confirmed command</td>
+<td>B-04</td>
+</tr>
+<tr>
+<td>trace</td>
+<td>no format crate, emit, endpoint, viewer or CLI</td>
+<td>V-01 to V-05</td>
+</tr>
+</tbody></table></div>
+<h2 id="9-infrastructure-not-batteries">9. Infrastructure, not batteries</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Crate</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron</code> core</td>
+<td>HTTP, router, views, ORM core, app services</td>
+</tr>
+<tr>
+<td><code>iron-cli</code></td>
+<td>generators, dev loop, console</td>
+</tr>
+<tr>
+<td><code>iron-derive</code></td>
+<td>model and association macros</td>
+</tr>
+<tr>
+<td><code>hotreload</code>, <code>hotreload-axum</code>, <code>hotreload-cli</code></td>
+<td>generation swap</td>
+</tr>
+<tr>
+<td><code>abi-fingerprint</code></td>
+<td>compiler and feature fingerprint</td>
+</tr>
+<tr>
+<td><code>rust-anything</code></td>
+<td>the prover</td>
+</tr>
+<tr>
+<td><code>iron-conformance</code> (planned)</td>
+<td>shared cases and runners</td>
+</tr>
+<tr>
+<td><code>iron-guard</code></td>
+<td>token bucket and idempotency; a neutral core</td>
+</tr>
+<tr>
+<td><code>iron-trace</code> (planned)</td>
+<td>the trace format</td>
+</tr>
+</tbody></table></div>
+<h2 id="10-verification">10. Verification</h2>
+<p>Every battery with behaviour has cases in <code>conformance/</code>. Every battery that
+runs per request or per job emits trace events. Every battery has a doctor
+check. Every battery passes the removal test. Every battery appears in one
+proof app.</p>
+<p>No battery is called done on a README claim. A test run or a measurement
+decides. The full gate is:</p>
+<pre><code class="language-sh">cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p rust-anything -- prove .
+</code></pre>
+<h2 id="11-decisions-log">11. Decisions log</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Date</th>
+<th>Decision</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>2026-12-14</td>
+<td>The map has four battery families plus a dev loop and four proof apps</td>
+<td>One page, one source of truth</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>Tokens live inside auth, not as a separate battery</td>
+<td>They already ship there</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>1.0 adds i18n, scheduler, notifications and seeds</td>
+<td>The app-completing set</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>SQLite and Postgres at 1.0; MySQL after</td>
+<td>Zero-setup plus production</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>ORM first slice is associations, validations, callbacks</td>
+<td>The scaffold generator needs them</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>Auth parity is defined by the Devise tests, not by opinion</td>
+<td>The same rule as the ORM</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>i18n lands before auth mail</td>
+<td>It is on the critical path</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>A battery is optional; infrastructure is not</td>
+<td>The light rule</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>Every battery has a removal test</td>
+<td>A battery you cannot remove is a lock-in</td>
+</tr>
+</tbody></table></div>
+<p><strong>Next action:</strong> write the B-01 contract for <code>iron::i18n</code>, then start AUTH-11.
+Do not start a battery without a contract card.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/doctrine"><span>Previous</span>Doctrine</a>
+<a class="doc-pager-next" href="/docs/porting"><span>Next</span>Porting →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

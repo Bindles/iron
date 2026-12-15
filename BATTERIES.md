@@ -2,9 +2,9 @@
 
 **Tiny Iron · the complete batteries map**
 
-Status: v1.0, 2026-12-14. Grounded in `origin/main` `9327bee`. The test counts
-are the README's last full gate (3,020 passed, 45 ignored, 2026-12-13); this
-pass did not re-run the suite.
+Status: v1.0, 2026-12-14. Grounded in `origin/main` `85372b1`. The test counts
+are the last full workspace gate: 3,971 passing, 0 failures in 145 suites,
+2026-12-14.
 
 This file is the source of truth for what ships, what is missing, and what
 "done" means. It is the batteries half of the doctrine. The product half is

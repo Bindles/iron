@@ -1,7 +1,7 @@
 # iron
 
 <!-- repo-only -->
-**[Website](https://ironrails-vision-rhkd1q.freebuff.site)** · **[Manual](https://ironrails-vision-rhkd1q.freebuff.site/docs/readme)** · **[Auth](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth)** · **[Go port](https://ironauth-oa2pif.freebuff.site/)**
+**Website:** <https://iron.freebuff.site> · **Manual:** [readme](https://iron.freebuff.site/docs/readme) · **Auth:** [auth](https://iron.freebuff.site/docs/auth) · **Go port:** <https://ironauth.freebuff.site/>
 <!-- /repo-only -->
 
 > **Independent project.** This project is independent of the original Iron
@@ -58,8 +58,7 @@ impl PostsController {
 
 - **Status:** 0.1.0, a working framework and a demo application, not a
   drop-in Rails replacement.
-- **Tests:** at least 3,020 passing tests and doc examples (45 ignored), from the last full gate on 2026-12-13, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
-- **Tests:** 2,012 passing — 912 tests and 1,100 doc examples, across iron, the extracted hotreload crates, derive, CLI, the demo app and the prover.
+- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the full workspace run on 2026-12-14, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
 ---
@@ -68,6 +67,7 @@ impl PostsController {
 
 - [What this is](#what-this-is)
 - [What this is not](#what-this-is-not)
+- [Batteries](#batteries)
 - [The wager](#the-wager)
 - [The promise ledger](#the-promise-ledger)
 - [Quick start](#quick-start)
@@ -123,8 +123,9 @@ A convention layer for Rust web applications. It gives you:
   status.
 - **An ERB subset** with layouts, partials, `content_for`, form helpers and a
   deliberately small expression language.
-- **A CLI** that generates an application, models, controllers, scaffolds and
-  migrations, and runs the database commands.
+- **A CLI** that generates an application, models, controllers, scaffolds,
+  admins and migrations, removes the files it wrote, and runs the database
+  commands.
 - **A prover** (`rust-anything`) that reports evidence — parse, type-check,
   lint, test — about a Rust workspace, stage by stage.
 - **A byte cache** for fragments, query results and counters, with memory and
@@ -153,6 +154,16 @@ shape, and Rust can hold it with fewer runtime surprises.
 
 Everything here compiles, runs and is exercised by tests. The list of what is
 *not* here is at the bottom of this file, and it is accurate.
+
+## Batteries
+
+A battery is one app capability that you can add or remove without editing your
+own code: auth, mail, jobs, storage. The rule, the full map and the done test
+are in [`BATTERIES.md`](BATTERIES.md). The router, the ORM and the view engine
+are core, not batteries.
+
+The short version: one crate, one import path, one generator and one doc page.
+If a capability changes the app's architecture, it is not a battery.
 
 ## The wager
 
@@ -245,8 +256,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # full gate; last run 3,020 tests, 45 ignored
-cargo test  --workspace                       # 2,012 passing (912 tests + 1,100 doc examples)
+cargo test  --workspace                       # full gate; 3,971 passing, 0 failures (2026-12-14)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -2253,7 +2263,7 @@ installs auth, gates `/admin/posts` on `IRON_ADMIN_EMAIL` (default
 
 The same Devise-shaped core auth surface ships for Go's `net/http` as a standalone
 module, [`github.com/Bindles/ironauth`](https://github.com/Bindles/ironauth),
-with its own [documentation site](https://ironauth-oa2pif.freebuff.site/). One
+with its own [documentation site](https://ironauth.freebuff.site/). One
 command adds it to another project:
 
 ```bash
@@ -2287,13 +2297,13 @@ They do not share a schema. Moving an application between them is a data
 migration, not a configuration change. The full comparison is
 [`AUTH_PORTS.md`](AUTH_PORTS.md).
 
-- [Manual](https://ironauth-oa2pif.freebuff.site/docs/readme) — every route, field and rule.
-- [Tutorial](https://ironauth-oa2pif.freebuff.site/docs/tutorial) — a working app in 15 minutes.
-- [Guides](https://ironauth-oa2pif.freebuff.site/docs/guides) — SQL store, mailer, proxies, sessions and testing.
-- [How it was made](https://ironauth-oa2pif.freebuff.site/docs/porting) — the mapping from the Rust implementation.
+- [Manual](https://ironauth.freebuff.site/docs/readme) — every route, field and rule.
+- [Tutorial](https://ironauth.freebuff.site/docs/tutorial) — a working app in 15 minutes.
+- [Guides](https://ironauth.freebuff.site/docs/guides) — SQL store, mailer, proxies, sessions and testing.
+- [How it was made](https://ironauth.freebuff.site/docs/porting) — the mapping from the Rust implementation.
 - [Rust vs Go](AUTH_PORTS.md) — the same contract, the different seams and data models.
 - [Auth blog](AUTH_BLOG.md) — why there are two ports and what the port taught the original.
-- [Rust port](https://ironauth-oa2pif.freebuff.site/docs/rust) — where `iron::auth` lives.
+- [Rust port](https://ironauth.freebuff.site/docs/rust) — where `iron::auth` lives.
 
 ---
 
@@ -2395,17 +2405,33 @@ new NAME [DIR]                       Create an application (default DIR: NAME)
 generate model NAME field:type ...   src/models/<name>.rs and a migration
 generate controller NAME action ...  src/controllers/<name>_controller.rs and views
 generate scaffold NAME field:type ... model, controller, views and migration
+generate admin NAME                  src/admin.rs and the /admin/NAME routes;
+                                     the model must exist first
 generate migration NAME [field:type ...]
                                      an empty or typed, reversible migration
 
+destroy model NAME field:type ...    remove what `generate model` wrote
+destroy controller NAME action ...   remove the controller and its views
+destroy scaffold NAME field:type ... remove the model, controller, views and migration
+destroy admin NAME                   remove the admin resource; print the routes to remove
+destroy migration NAME [field:type ...]
+                                     remove a generated migration
+
+--pretend                            print the paths; write and delete nothing
+
 routes                               print the routes declared in src/routes.rs
 console                              open the app console (`cargo run -- console`)
-dev                                  rebuild and restart on Rust, config or manifest changes
+dev [--refresh]                      rebuild and restart on Rust, config or manifest changes;
+                                     --refresh adds browser reload
 assets:clobber                       remove the compiled public/assets directory
 db:migrate                           run `cargo run -- migrate` here
 db:rollback [N]                      undo the last N applied migrations (default 1)
 db:status                            show every migration as up or down
 ```
+
+`iron destroy ...` removes a file only when its first line says the CLI
+generated it. It never edits `src/routes.rs`; it prints the route lines to
+remove. `--pretend` prints the paths and changes nothing.
 
 Field types: `string`, `text`, `integer`, `bigint`, `boolean`, `float`,
 `timestamp`, `references` (`author:references` → `author_id`). A reference also
@@ -2528,7 +2554,7 @@ cargo test -p iron-cache
 cargo test -p iron-policy
 ```
 
-The last full default gate passed 3,020 tests and doc examples on 2026-12-13, with 45 ignored; later host and auth tests are not in that number. The tests include, among others:
+The last full workspace run passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The tests include, among others:
 
 - **667 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2547,42 +2573,21 @@ The last full default gate passed 3,020 tests and doc examples on 2026-12-13, wi
 - **41 tests** for `iron-admin`: the index, search, sort and pagination; form
   resolution from `M::FIELDS`; validation errors; create, update and delete;
   CSRF; and the guard wrapper's context hand-back;
-- **77 CLI tests**, one of which generates a project with `new` + `generate
+- **100 CLI tests**, one of which generates a project with `new` + `generate
   scaffold` and runs `cargo check` on it, one that generates a typed
   migration and builds the changed project, and one that adds an admin and
   builds the result;
-912 tests, plus 1,100 doc examples: 2,012 passing in the default gate. The tests include:
-
-- **530 unit tests** across the four library crates that have them: 194 in `iron` (params,
-  routing including shallow nesting, constraints, defaults and wildcards,
-  controllers, formats, sessions, flash, static files, inflections and time),
-  31 in `iron-foundation`, 161 in `iron-orm` (associations, nested attributes,
-  callbacks, dirty tracking, transactions, eager loading, migrations and all
-  five adapters) and 144 in `iron-view` (the template engine, helper blocks,
-  forms, assets and i18n);
-- **8 tests** for the code `#[derive(Model)]` generates
-  (`crates/iron/tests/derive_model.rs`), plus **5** other integration tests in
-  the framework;
-- **10 unit tests** inside the demo app and **37 end-to-end tests** through the
-  real pipeline (30 blog, 7 admin); the admin suite runs the same form
-  submission on memory, JSON and SQLite;
-- **66 CLI tests**, one of which generates a project with `new` + `generate
-  scaffold`, generates its admin, and runs `cargo check` on it, and one that
-  generates a typed migration and builds the changed project;
-- **41 tests** in `iron-admin`: field resolution against SQLite, search and
-  pagination, CRUD, CSRF, the guard contract and a schema check;
-- **113 tests** in the four layer-5 crates: 40 mail (implicit TLS, and a fake
-  SMTP server in another OS process), 21 jobs (a queue file performed by
-  another process), 26 cable (WebSockets and a file bus crossing an OS-process
+- **The extracted crates** (`iron-foundation`, `iron-orm`, `iron-view`) and the
+  hotreload crates, each with its own suite;
+- **113 tests** in the layer-5 crates: 40 mail (implicit TLS, and a fake SMTP
+  server in another OS process), 21 jobs (a queue file performed by another
+  process), 26 cable (WebSockets and a file bus crossing an OS-process
   boundary) and 26 storage (signed URLs, direct uploads, and a blob written
   and read across a process boundary);
-- **18 tests** in the two new batteries: 10 pagination (normalization, page
+- **18 tests** in the two batteries: 10 pagination (normalization, page
   windows, escaping and a real adapter query) and 8 policy (owner/admin
   decisions, scopes and the 403 conversion);
 - **58 tests** for the prover described below.
-- **58 tests** for the prover described below;
-- **44 tests** in the extracted hotreload crates and small examples: 39
-  hotreload, 3 abi-fingerprint, 1 axum-view and 1 orm-axum.
 
 The 1.0 criteria are tracked by [FALSIFIERS.md](FALSIFIERS.md) (one
 falsifier per promise), [`AUDIT.md`](AUDIT.md) (the review record and the

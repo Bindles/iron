@@ -10,6 +10,10 @@ behaviour the project controls. A claim without code and a test behind it is
 marketing, and marketing belongs in [`MARKETING.md`](MARKETING.md), where it
 can be labelled as such.
 
+The batteries half of this doctrine is [`BATTERIES.md`](BATTERIES.md): what a
+battery is, the current map and the done test. The product half is
+[`SUBDOCTRINE.md`](SUBDOCTRINE.md).
+
 **Status:** pre-1.0, version 0.1.0. The document is part of the project's
 public surface: changing a promise is a breaking change even when no Rust type
 changes. Clarifying a sentence is not. Section [How this document
