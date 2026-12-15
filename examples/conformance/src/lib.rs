@@ -1,9 +1,10 @@
 //! The hand-written conformance fixture for iron.
 //!
-//! This is the shell defined by `CONFORMANCE.md` section 6: it is deterministic,
-//! binds loopback only, refuses to run unless `CONFORMANCE=1`, and answers the
-//! handshake at `GET /__conformance/ready`. The full fixture state, tables,
-//! seed and case routes come with I-22.
+//! This is the deterministic fixture from `CONFORMANCE.md` section 6 and
+//! `conformance/fixture/spec.json` (fixture spec v1). It binds loopback only,
+//! refuses to run unless `CONFORMANCE=1`, and implements the eight spec tables,
+//! the default seed, model and HTTP routes, storage, webhooks, jobs, mail,
+//! trace and the full auth router.
 //!
 //! `cargo run -p conformance-fixture -- --port 0` (with `CONFORMANCE=1`)
 //! prints one startup line:
@@ -12,14 +13,17 @@
 //! conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=1
 //! ```
 
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::{Json, Router};
+mod fixture;
+mod spec;
+mod time;
+
+use std::sync::Arc;
+
 use iron::config::Environment;
 use iron::{Application, Config};
 use serde::Serialize;
+
+use crate::fixture::{build_router, validate_spec, AppState, Fixture};
 
 /// Version of the fixture contract this app implements (`conformance/fixture/spec.json`).
 pub const SPEC_VERSION: u32 = 1;
@@ -31,9 +35,8 @@ pub const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Fixed random seed reported in the handshake. No case may depend on real randomness.
 pub const SEED: u64 = 1;
-/// Optional fixture features this shell implements. The full feature set is
-/// added with the fixture bodies in I-22; an empty list claims nothing yet.
-pub const CAPABILITIES: &[&str] = &[];
+/// Fixture capabilities implemented for fixture spec v1.
+pub const CAPABILITIES: &[&str] = &["http", "model", "clock", "mail", "jobs", "trace"];
 
 /// The handshake returned by `GET /__conformance/ready`.
 ///
@@ -79,7 +82,9 @@ pub fn conformance_enabled() -> bool {
 ///
 /// `Environment::Test` keeps request logging off and prevents any production
 /// default (secure cookies, eager views, exception pages) from leaking into a
-/// conformance run. The fixture always uses the in-memory database.
+/// conformance run. The fixture's spec tables live in an in-memory SQLite
+/// database; auth mirrors the fixture users into iron's auth database so seed
+/// and `given` accounts sign in with the fixture password hashes.
 pub fn fixture_config() -> Config {
     Config::new("conformance-fixture")
         .with_environment(Environment::Test)
@@ -93,26 +98,22 @@ pub fn fixture_config() -> Config {
 /// `/__conformance/*` route answers 404 even though the binary refuses to
 /// start without `CONFORMANCE=1`.
 pub fn build_app(enabled: bool) -> iron::Result<Application> {
+    build_app_with_base_url(enabled, "http://127.0.0.1")
+}
+
+/// Build the fixture app with the absolute base URL used in auth mail links.
+pub fn build_app_with_base_url(enabled: bool, base_url: &str) -> iron::Result<Application> {
+    validate_spec().map_err(iron::Error::internal)?;
+    let fixture = Arc::new(Fixture::new(base_url).map_err(iron::Error::internal)?);
+    let state = Arc::new(AppState { enabled, fixture });
     let mut app = Application::with_config(fixture_config())?;
-    let router = Router::new()
-        .route("/__conformance/ready", get(ready))
-        .with_state(enabled);
-    app.mount(router);
+    app.mount(build_router(state));
     Ok(app)
 }
 
 /// Build the fixture app from the current `CONFORMANCE` environment.
 pub fn build() -> iron::Result<Application> {
     build_app(conformance_enabled())
-}
-
-/// `GET /__conformance/ready`: the handshake. Returns 404 when conformance
-/// mode is not active.
-async fn ready(State(enabled): State<bool>) -> Response {
-    if !enabled {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    Json(Handshake::new()).into_response()
 }
 
 /// The one startup line printed by the binary. The URL token is the base URL
@@ -195,7 +196,10 @@ mod tests {
         assert_eq!(value["host"], "iron");
         assert_eq!(value["host_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(value["protocol_version"], 1);
-        assert!(value["capabilities"].is_array());
+        assert_eq!(
+            value["capabilities"],
+            serde_json::json!(["http", "model", "clock", "mail", "jobs", "trace"])
+        );
         assert_eq!(value["seed"], 1);
     }
 
@@ -215,17 +219,38 @@ mod tests {
         assert_eq!(body["host_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(body["protocol_version"], 1);
         assert_eq!(body["seed"], 1);
-        assert!(body["capabilities"].is_array());
+        assert_eq!(
+            body["capabilities"],
+            serde_json::json!(["http", "model", "clock", "mail", "jobs", "trace"])
+        );
     }
 
     #[tokio::test]
     async fn test_routes_return_404_when_conformance_mode_is_not_active() {
         let app = build_app(false).unwrap();
-        let response = app.call(Request::get("/__conformance/ready")).await;
-        assert_eq!(response.status, Status::NOT_FOUND);
-        // No other conformance route is mounted in the shell either.
-        let other = app.call(Request::get("/__conformance/reset")).await;
-        assert_eq!(other.status, Status::NOT_FOUND);
+        for path in [
+            "/__conformance/ready",
+            "/__conformance/reset",
+            "/__conformance/clock",
+            "/__conformance/given",
+            "/__conformance/model",
+            "/__conformance/mail",
+            "/__conformance/jobs",
+            "/__conformance/trace",
+        ] {
+            let response = if matches!(
+                path,
+                "/__conformance/ready"
+                    | "/__conformance/mail"
+                    | "/__conformance/jobs"
+                    | "/__conformance/trace"
+            ) {
+                app.call(Request::get(path)).await
+            } else {
+                app.call(Request::post(path)).await
+            };
+            assert_eq!(response.status, Status::NOT_FOUND, "{path}");
+        }
     }
 
     #[test]
@@ -266,9 +291,6 @@ mod tests {
 
     #[test]
     fn conformance_enabled_requires_exactly_one() {
-        // Read-only check of the helper's source of truth; env mutation is
-        // avoided here because other tests run in parallel. The child-process
-        // tests cover set, unset and non-1 values.
         let value = std::env::var("CONFORMANCE").ok();
         assert_eq!(conformance_enabled(), value.as_deref() == Some("1"));
     }

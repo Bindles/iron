@@ -1,0 +1,719 @@
+//! Full fixture behavior tests: model endpoint, `/posts` pipeline, seed,
+//! given, clock, files, jobs, mail, trace and the auth router.
+
+use conformance_fixture::{build_app, build_app_with_base_url};
+use iron::{Application, Request, Status};
+use iron_trace::Trace;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+async fn json_call(app: &Application, request: Request) -> (Status, Value) {
+    let response = app.call(request).await;
+    let body = serde_json::from_str(&response.body_string()).unwrap_or(Value::Null);
+    (response.status, body)
+}
+
+fn json_request(method: &str, path: &str, value: Value) -> Request {
+    let request = match method {
+        "POST" => Request::post(path),
+        "PATCH" => Request::patch(path),
+        "DELETE" => Request::delete(path),
+        _ => Request::get(path),
+    };
+    request
+        .header("content-type", "application/json")
+        .header("accept", "application/json")
+        .body(value.to_string())
+}
+
+fn csrf_from_html(body: &str) -> String {
+    body.rsplit_once("name=\"authenticity_token\" value=\"")
+        .expect("a CSRF field")
+        .1
+        .split('"')
+        .next()
+        .expect("a CSRF value")
+        .to_string()
+}
+
+#[tokio::test]
+async fn seed_http_posts_files_trace_and_reset_work_end_to_end() {
+    let app = build_app(true).unwrap();
+
+    let (status, posts) = json_call(&app, Request::get("/posts")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(posts["posts"].as_array().unwrap().len(), 3);
+
+    let (status, created) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/posts",
+            json!({
+                "user_id": 3,
+                "title": "HTTP pipe",
+                "body": "Through the route.",
+                "published": true
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::CREATED);
+    assert_eq!(created["post"]["id"], 13);
+    assert_eq!(created["post"]["created_at"], "2026-01-01T00:00:00Z");
+    assert_eq!(created["post"]["updated_at"], "2026-01-01T00:00:00Z");
+    assert_eq!(created["post"]["published"], true);
+
+    let (status, read) = json_call(&app, Request::get("/posts/13")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(read["post"]["title"], "HTTP pipe");
+
+    let (status, invalid) = json_call(
+        &app,
+        json_request("POST", "/posts", json!({ "user_id": 999, "title": "" })),
+    )
+    .await;
+    assert_eq!(status, Status::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid["errors"]["title"], json!(["can't be blank"]));
+    assert_eq!(invalid["errors"]["user_id"], json!(["must exist"]));
+
+    let (status, unknown) =
+        json_call(&app, json_request("PATCH", "/posts/13", json!({ "id": 1 }))).await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert_eq!(unknown["error"], "unknown field");
+
+    // Trace documents recorded for feature requests are schema-1 valid.
+    let (status, traces) = json_call(&app, Request::get("/__conformance/trace")).await;
+    assert_eq!(status, Status::OK);
+    let traces = traces.as_array().expect("trace array");
+    assert!(traces.len() >= 4, "expected traces, got {traces:?}");
+    let mut saw_create = false;
+    for value in traces {
+        let trace = Trace::from_json(&value.to_string()).expect("schema 1 trace");
+        trace.validate().expect("valid trace");
+        if trace.method == "POST" && trace.path == "/posts" && trace.status == 201 {
+            saw_create = true;
+            assert_eq!(trace.route.as_deref(), Some("/posts"));
+            for phase in ["route", "controller", "query", "render", "response"] {
+                assert!(
+                    trace
+                        .events
+                        .iter()
+                        .any(|event| event.phase.as_str() == phase),
+                    "trace is missing phase {phase}: {trace:?}"
+                );
+            }
+            let response_event = trace
+                .events
+                .iter()
+                .find(|event| event.phase.as_str() == "response")
+                .expect("response event");
+            assert!(
+                response_event.data["bytes"].as_u64().unwrap_or(0) > 0,
+                "response bytes should be recorded: {response_event:?}"
+            );
+        }
+    }
+    assert!(saw_create, "trace buffer should include POST /posts");
+
+    let (status, webhook) = json_call(&app, Request::post("/webhooks/test").body("ignored")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(webhook, json!({ "received": true }));
+
+    let upload = Request::post("/files")
+        .header("content-type", "text/plain")
+        .body("hello");
+    let response = app.call(upload).await;
+    assert_eq!(response.status, Status::CREATED);
+    let uploaded: Value = serde_json::from_str(&response.body_string()).unwrap();
+    let digest = Sha256::digest(b"hello");
+    let expected_id: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(uploaded["file"]["id"], expected_id);
+    assert_eq!(uploaded["file"]["size"], 5);
+    assert_eq!(uploaded["file"]["content_type"], "text/plain");
+
+    let download = app
+        .call(Request::get(format!("/files/{expected_id}")))
+        .await;
+    assert_eq!(download.status, Status::OK);
+    assert_eq!(download.body_string(), "hello");
+    assert_eq!(download.headers.get("content-type"), Some("text/plain"));
+
+    let missing = app.call(Request::get("/files/nope")).await;
+    assert_eq!(missing.status, Status::NOT_FOUND);
+    let missing_json: Value = serde_json::from_str(&missing.body_string()).unwrap();
+    assert_eq!(missing_json["error"], "not found");
+
+    let (status, _) = json_call(&app, Request::post("/__conformance/reset")).await;
+    assert_eq!(status, Status::OK);
+    let (status, traces) = json_call(&app, Request::get("/__conformance/trace")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(traces, json!([]));
+    let (status, mail) = json_call(&app, Request::get("/__conformance/mail")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(mail, json!([]));
+    let (status, jobs) = json_call(&app, Request::get("/__conformance/jobs")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(jobs, json!({ "enqueued": [], "performed": [] }));
+    let (status, posts) = json_call(&app, Request::get("/posts")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(posts["posts"].as_array().unwrap().len(), 3);
+    let gone = app.call(Request::get("/posts/13")).await;
+    assert_eq!(gone.status, Status::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn given_clock_model_jobs_and_mail_follow_the_contract() {
+    let app = build_app(true).unwrap();
+
+    let (status, clock) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/clock",
+            json!({ "at": "2026-02-01T09:30:00Z" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(clock["now"], "2026-02-01T09:30:00Z");
+
+    let (status, invalid_clock) = json_call(
+        &app,
+        json_request("POST", "/__conformance/clock", json!({ "advance": -1 })),
+    )
+    .await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(invalid_clock["error"].is_string());
+
+    let (status, given) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/given",
+            json!({
+                "records": {
+                    "posts": [{
+                        "id": 20,
+                        "user_id": 3,
+                        "title": "Given post"
+                    }],
+                    "jobs": [{
+                        "id": 1,
+                        "kind": "ResetCache"
+                    }],
+                    "mails": [{
+                        "id": 1,
+                        "from_address": "noreply@example.com",
+                        "to_address": "ada@example.com",
+                        "subject": "Hello",
+                        "body": "token=abc123"
+                    }]
+                }
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK, "{given}");
+    assert_eq!(given["inserted"], 3);
+
+    let (status, found) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({ "kind": "model", "op": "find", "model": "Post", "id": 20 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(found["row"]["body"], "");
+    assert_eq!(found["row"]["published"], false);
+    assert_eq!(found["row"]["created_at"], "2026-02-01T09:30:00Z");
+    assert_eq!(found["row"]["updated_at"], "2026-02-01T09:30:00Z");
+
+    let (status, saved) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({
+                "kind": "model",
+                "op": "save",
+                "model": "Post",
+                "attributes": { "user_id": 1, "title": "Saved model post" }
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(saved["row"]["id"], 21);
+    assert_eq!(saved["row"]["created_at"], "2026-02-01T09:30:00Z");
+    assert_eq!(saved["errors"], json!({}));
+
+    let (status, invalid_update) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({
+                "kind": "model",
+                "op": "update",
+                "model": "Post",
+                "id": 21,
+                "attributes": { "title": "  " }
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(invalid_update["row"], Value::Null);
+    assert_eq!(invalid_update["errors"]["title"], json!(["can't be blank"]));
+
+    let (status, tags) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({
+                "kind": "model",
+                "op": "association",
+                "model": "Post",
+                "id": 10,
+                "name": "tags",
+                "order": "name"
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(tags["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(tags["rows"][0]["name"], "news");
+
+    let (status, destroyed) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({ "kind": "model", "op": "destroy", "model": "Post", "id": 10 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(destroyed["count"], 1);
+    let (status, comment) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({ "kind": "model", "op": "find", "model": "Comment", "id": 100 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(comment["row"], Value::Null);
+
+    let (status, sql) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({
+                "kind": "model",
+                "op": "sql",
+                "statement": "SELECT id, title FROM posts WHERE id >= ? ORDER BY id",
+                "binds": [11]
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(sql["rows"][0]["id"], 11);
+    assert_eq!(sql["rows"][1]["id"], 12);
+    assert_eq!(sql["rows"][2]["id"], 20);
+
+    let (status, unknown) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({ "kind": "model", "op": "find", "model": "Nope", "id": 1 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(unknown["error"].is_string());
+
+    let (status, jobs) = json_call(&app, Request::get("/__conformance/jobs")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(jobs["enqueued"].as_array().unwrap().len(), 1);
+    assert_eq!(jobs["enqueued"][0]["queue"], "default");
+    assert_eq!(jobs["enqueued"][0]["payload"], "{}");
+    assert_eq!(jobs["enqueued"][0]["status"], "queued");
+
+    let (status, ran) = json_call(&app, Request::post("/jobs/run")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(ran["performed"], 1);
+    let (status, jobs) = json_call(&app, Request::get("/__conformance/jobs")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(jobs["enqueued"], json!([]));
+    assert_eq!(jobs["performed"][0]["status"], "performed");
+    assert_eq!(jobs["performed"][0]["attempts"], 1);
+    assert_eq!(jobs["performed"][0]["updated_at"], "2026-02-01T09:30:00Z");
+
+    let (status, mail) = json_call(&app, Request::get("/__conformance/mail")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(mail[0]["to_address"], "ada@example.com");
+    assert_eq!(mail[0]["body"], "token=abc123");
+    let (status, cleared) = json_call(&app, Request::post("/__conformance/mail/clear")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(cleared["cleared"], 1);
+    let (status, mail) = json_call(&app, Request::get("/__conformance/mail")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(mail, json!([]));
+
+    // Replacing posts clears the table and restarts its automatic ids.
+    let (status, given) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/given",
+            json!({ "replace": ["posts"], "records": { "posts": [] } }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK, "{given}");
+    let (status, saved) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({
+                "kind": "model",
+                "op": "save",
+                "model": "Post",
+                "attributes": { "user_id": 1, "title": "Fresh table" }
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(saved["row"]["id"], 1);
+}
+
+#[tokio::test]
+async fn auth_router_is_mounted_at_auth_and_seed_users_sign_in() {
+    let app = build_app(true).unwrap();
+
+    let page = app
+        .call(Request::get("/auth/login").header("accept", "text/html"))
+        .await;
+    assert_eq!(page.status, Status::OK, "body: {}", page.body_string());
+    let body = page.body_string();
+    assert!(body.contains("Welcome back"), "body: {body}");
+    assert_eq!(page.headers.get("cache-control"), Some("no-store"));
+    assert_eq!(page.headers.get("x-content-type-options"), Some("nosniff"));
+    let cookie_name = "conformance_session";
+    let anonymous = page.cookie(cookie_name).expect("anonymous session cookie");
+    let csrf = csrf_from_html(&body);
+
+    let login = app
+        .call(
+            Request::post("/auth/login")
+                .header("cookie", format!("{cookie_name}={anonymous}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &csrf)
+                .body(r#"{"email":"ada@example.com","password":"correct horse battery staple"}"#),
+        )
+        .await;
+    assert_eq!(
+        login.status,
+        Status::OK,
+        "login body: {}",
+        login.body_string()
+    );
+    let login_body = login.body_string();
+    assert!(login_body.contains("ada@example.com"), "{login_body}");
+    let signed_in_cookie = login.cookie(cookie_name).expect("signed-in cookie");
+
+    let session = app
+        .call(
+            Request::get("/auth/session")
+                .header("cookie", format!("{cookie_name}={signed_in_cookie}"))
+                .header("accept", "application/json"),
+        )
+        .await;
+    assert_eq!(session.status, Status::OK);
+    let session_body = session.body_string();
+    assert!(session_body.contains("ada@example.com"), "{session_body}");
+    let session_json: Value = serde_json::from_str(&session_body).unwrap();
+    assert_eq!(session_json["user"]["id"], 1);
+    assert_eq!(session_json["user"]["created_at"], "2026-01-01 00:00:00");
+    let session_csrf = session_json["csrf_token"].as_str().expect("session csrf");
+
+    let logout = app
+        .call(
+            Request::post("/auth/logout")
+                .header("cookie", format!("{cookie_name}={signed_in_cookie}"))
+                .header("accept", "application/json")
+                .header("x-csrf-token", session_csrf),
+        )
+        .await;
+    assert_eq!(
+        logout.status,
+        Status::OK,
+        "logout: {}",
+        logout.body_string()
+    );
+    let logout_json: Value = serde_json::from_str(&logout.body_string()).unwrap();
+    assert_eq!(logout_json["signed_out"], true);
+
+    let no_csrf = app
+        .call(
+            Request::post("/auth/login")
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .body(r#"{"email":"nobody@example.com","password":"wrong-password"}"#),
+        )
+        .await;
+    assert_eq!(no_csrf.status, Status::FORBIDDEN);
+    let no_csrf_body: Value = serde_json::from_str(&no_csrf.body_string()).unwrap();
+    assert_eq!(
+        no_csrf_body["error"]["message"],
+        "Can't verify CSRF token authenticity."
+    );
+
+    let root = app.call(Request::get("/auth/")).await;
+    assert_eq!(
+        root.status,
+        Status::SEE_OTHER,
+        "root: {}",
+        root.body_string()
+    );
+}
+
+#[tokio::test]
+async fn auth_seed_bearer_given_users_and_fk_given_follow_the_spec() {
+    let app = build_app_with_base_url(true, "http://127.0.0.1:4567").unwrap();
+
+    // The seed bearer token authenticates through the fixture api_tokens row.
+    let bearer = app
+        .call(
+            Request::get("/auth/session")
+                .header("authorization", "Bearer iron_api_conformance_seed")
+                .header("accept", "application/json"),
+        )
+        .await;
+    assert_eq!(bearer.status, Status::OK, "{}", bearer.body_string());
+    let bearer_json: Value = serde_json::from_str(&bearer.body_string()).unwrap();
+    assert_eq!(bearer_json["user"]["id"], 1);
+    assert_eq!(bearer_json["user"]["email"], "ada@example.com");
+    assert_eq!(bearer_json["user"]["created_at"], "2026-01-01 00:00:00");
+
+    // A token whose row expires before the test clock does not authenticate.
+    let (status, _) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/clock",
+            json!({ "at": "2027-01-02T00:00:00Z" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    let expired = app
+        .call(
+            Request::get("/auth/session")
+                .header("authorization", "Bearer iron_api_conformance_seed")
+                .header("accept", "application/json"),
+        )
+        .await;
+    assert_eq!(expired.status, Status::OK);
+    let expired_json: Value = serde_json::from_str(&expired.body_string()).unwrap();
+    assert_eq!(expired_json["user"], Value::Null);
+
+    let (status, _) = json_call(&app, Request::post("/__conformance/reset")).await;
+    assert_eq!(status, Status::OK);
+
+    // Cross-table foreign keys work with records inserted in sorted table-name
+    // order, and fractional timestamps normalize to whole seconds.
+    let seed_hash = "$argon2id$v=19$m=19456,t=2,p=1$Y29uZm9ybWFuY2Utc2FsdA$9W1CsDdhPDrExG2qeFXrJDMhX8cMzS+DuxzNqiRo+PY";
+    let (status, given) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/given",
+            json!({
+                "records": {
+                    "users": [{
+                        "id": 20,
+                        "email": "new@example.com",
+                        "name": "New User",
+                        "encrypted_password": seed_hash,
+                        "created_at": "2026-01-05T00:00:00Z",
+                        "updated_at": "2026-01-05T00:00:00Z"
+                    }],
+                    "posts": [{
+                        "id": 30,
+                        "user_id": 20,
+                        "title": "Given with user",
+                        "created_at": "2026-01-02T00:00:00.900Z"
+                    }]
+                }
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK, "{given}");
+    assert_eq!(given["inserted"], 2);
+    let (status, post) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({ "kind": "model", "op": "find", "model": "Post", "id": 30 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(post["row"]["user_id"], 20);
+    assert_eq!(post["row"]["created_at"], "2026-01-02T00:00:00Z");
+
+    // A user inserted by `given` signs in with the seed password hash.
+    let page = app
+        .call(Request::get("/auth/login").header("accept", "text/html"))
+        .await;
+    assert_eq!(page.status, Status::OK);
+    let body = page.body_string();
+    let anonymous = page
+        .cookie("conformance_session")
+        .expect("anonymous session cookie");
+    let csrf = csrf_from_html(&body);
+    let login = app
+        .call(
+            Request::post("/auth/login")
+                .header("cookie", format!("conformance_session={anonymous}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &csrf)
+                .body(r#"{"email":"new@example.com","password":"correct horse battery staple"}"#),
+        )
+        .await;
+    assert_eq!(login.status, Status::OK, "login: {}", login.body_string());
+    let login_json: Value = serde_json::from_str(&login.body_string()).unwrap();
+    assert_eq!(login_json["user"]["email"], "new@example.com");
+    assert_eq!(login_json["user"]["created_at"], "2026-01-05 00:00:00");
+
+    // Order validation is checked even when the association source is missing.
+    let (status, bad_order) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/model",
+            json!({
+                "kind": "model",
+                "op": "association",
+                "model": "Post",
+                "id": 999,
+                "name": "tags",
+                "order": "bogus"
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(
+        bad_order["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("bogus"),
+        "{bad_order}"
+    );
+}
+
+#[tokio::test]
+async fn auth_mail_uses_the_fixture_base_url_and_test_clock() {
+    let app = build_app_with_base_url(true, "http://127.0.0.1:4567").unwrap();
+    let (status, _) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/clock",
+            json!({ "at": "2026-03-04T05:06:07Z" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+
+    let page = app
+        .call(Request::get("/auth/password/forgot").header("accept", "text/html"))
+        .await;
+    assert_eq!(page.status, Status::OK, "{}", page.body_string());
+    let body = page.body_string();
+    let anonymous = page
+        .cookie("conformance_session")
+        .expect("anonymous session cookie");
+    let csrf = csrf_from_html(&body);
+    let forgot = app
+        .call(
+            Request::post("/auth/password/forgot")
+                .header("cookie", format!("conformance_session={anonymous}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &csrf)
+                .body(r#"{"email":"ada@example.com"}"#),
+        )
+        .await;
+    assert_eq!(
+        forgot.status,
+        Status::OK,
+        "forgot: {}",
+        forgot.body_string()
+    );
+    let (status, mail) = json_call(&app, Request::get("/__conformance/mail")).await;
+    assert_eq!(status, Status::OK);
+    let mail = mail.as_array().expect("mail array");
+    assert_eq!(mail.len(), 1, "mail: {mail:?}");
+    assert_eq!(mail[0]["to_address"], "ada@example.com");
+    assert_eq!(mail[0]["created_at"], "2026-03-04T05:06:07Z");
+    let body = mail[0]["body"].as_str().unwrap_or_default();
+    assert!(
+        body.contains("http://127.0.0.1:4567/auth/password/reset"),
+        "mail body should link to the bound base URL: {body}"
+    );
+}
+
+#[tokio::test]
+async fn auth_routes_match_the_shared_route_table() {
+    let app = build_app(true).unwrap();
+    let table: Value =
+        serde_json::from_str(include_str!("../../../conformance/routes.json")).unwrap();
+    let routes = table["routes"].as_array().expect("routes array");
+    let mut checked = 0;
+    for route in routes {
+        let method = route["method"].as_str().expect("route method");
+        let path = route["path"].as_str().expect("route path");
+        let full_path = format!("/auth{path}");
+        let request = if method == "POST" {
+            Request::post(&full_path)
+        } else {
+            Request::get(&full_path)
+        };
+        let response = app.call(request).await;
+        let allowed: Vec<u16> = route["expect"]
+            .as_array()
+            .expect("route expect")
+            .iter()
+            .filter_map(Value::as_u64)
+            .map(|code| code as u16)
+            .collect();
+        let code = response.status.code();
+        assert!(
+            allowed.contains(&code),
+            "{method} {full_path} answered {code}, allowed {allowed:?}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 17);
+}

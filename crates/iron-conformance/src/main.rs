@@ -1,14 +1,14 @@
 //! The `conformance` command-line entry point. See `CONFORMANCE.md`.
 //!
-//! I-12 ships the loader, validator, runner and report types. The iron host
-//! adapter named by `--host` is supplied by I-21, which calls
-//! [`iron_conformance::run_cases`] and writes the report with
-//! [`iron_conformance::Report::write`].
+//! Loads and validates cases, connects to the fixture through the iron host
+//! adapter (I-21), runs the selected cases and writes the JSON report.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use iron_conformance::{load_cases_dir, LevelFilter, RunOptions, EXIT_PASS, EXIT_SETUP};
+use iron_conformance::{
+    load_cases_dir, run_cases, IronHost, LevelFilter, RunOptions, EXIT_PASS, EXIT_SETUP,
+};
 
 const USAGE: &str = "\
 conformance - the shared conformance runner for iron hosts
@@ -19,7 +19,7 @@ Usage:
   conformance --help
 
 Options:
-  --host <name>          Host adapter name (the iron adapter arrives in I-21)
+  --host <name>          Host adapter name (iron)
   --cases <directory>    Directory of shared case JSON files (recursive)
   --fixture <url or cmd> Fixture endpoint or command
   --report <path>        Where to write the JSON report
@@ -69,6 +69,12 @@ fn run(args: &[String]) -> Result<u8, String> {
     }
 
     let command = parse_run(&args[1..])?;
+    if command.host != "iron" {
+        return Err(format!(
+            "unknown host adapter `{}` (available: iron)",
+            command.host
+        ));
+    }
     let cases = load_cases_dir(&command.cases).map_err(|error| error.to_string())?;
     if cases.is_empty() {
         return Err(format!(
@@ -82,16 +88,47 @@ fn run(args: &[String]) -> Result<u8, String> {
         fail_on_skip: command.fail_on_skip,
         ..RunOptions::default()
     };
-    let filter = options.filter.as_deref().unwrap_or("<none>");
-    Err(format!(
-        "host adapter `{}` for fixture `{}` is not wired in this crate yet (I-21 supplies the iron host); {} cases loaded and validated for report `{}` (level {}, filter {filter}, fail-on-skip {})",
-        command.host,
-        command.fixture,
-        cases.len(),
-        command.report.display(),
-        options.level,
-        options.fail_on_skip
-    ))
+
+    let mut host =
+        IronHost::with_default_timeout(&command.fixture).map_err(|error| error.to_string())?;
+    let result = run_cases(&mut host, &cases, &options).map_err(|error| error.to_string())?;
+    result.report.write(&command.report).map_err(|error| {
+        format!(
+            "could not write report `{}`: {error}",
+            command.report.display()
+        )
+    })?;
+
+    let summary = &result.report.summary;
+    if result.exit_code == EXIT_PASS {
+        println!(
+            "conformance: {} passed, {} failed, {} skipped ({} total) -> {}",
+            summary.pass,
+            summary.fail,
+            summary.skip,
+            summary.total,
+            command.report.display()
+        );
+    } else {
+        eprintln!(
+            "conformance: {} passed, {} failed, {} skipped ({} total) -> {}",
+            summary.pass,
+            summary.fail,
+            summary.skip,
+            summary.total,
+            command.report.display()
+        );
+        for case in &result.report.cases {
+            if case.status.is_failure() {
+                if let Some(message) = &case.message {
+                    eprintln!("  {} [{}]: {message}", case.id, case.status);
+                } else {
+                    eprintln!("  {} [{}]", case.id, case.status);
+                }
+            }
+        }
+    }
+    Ok(result.exit_code)
 }
 
 fn parse_run(args: &[String]) -> Result<RunCommand, String> {

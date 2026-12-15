@@ -43,6 +43,7 @@
 
 pub mod case;
 pub mod host;
+pub mod iron_host;
 pub mod matcher;
 pub mod runner;
 pub mod time;
@@ -53,6 +54,7 @@ pub use case::{
     Step, Then, ThenBody, When, Where, CASE_SCHEMA_VERSION, DEFAULT_CLOCK, FIXTURE_SPEC_VERSION,
 };
 pub use host::{Handshake, Host, HostError, HostErrorKind};
+pub use iron_host::{IronHost, DEFAULT_TIMEOUT};
 pub use matcher::{subset_matches, value_matches};
 pub use runner::{
     run_cases, run_cases_at, CaseStatus, LevelFilter, Report, ReportCase, RunOptions, RunResult,

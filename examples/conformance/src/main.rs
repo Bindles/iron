@@ -8,7 +8,8 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use conformance_fixture::{
-    build_app, conformance_enabled, fixture_config, parse_args, startup_line, Parsed, USAGE,
+    build_app_with_base_url, conformance_enabled, fixture_config, parse_args, startup_line, Parsed,
+    USAGE,
 };
 
 #[tokio::main]
@@ -38,9 +39,6 @@ async fn run() -> Result<(), String> {
         Parsed::Run(options) => options,
     };
 
-    let app = build_app(true).map_err(|error| format!("could not build app: {error}"))?;
-    let config = fixture_config();
-    let router = app.build_router();
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", options.port))
         .await
         .map_err(|error| format!("could not bind 127.0.0.1:{}: {error}", options.port))?;
@@ -48,6 +46,10 @@ async fn run() -> Result<(), String> {
         .local_addr()
         .map_err(|error| format!("could not read the bound address: {error}"))?;
     let base_url = format!("http://127.0.0.1:{}", local.port());
+    let app = build_app_with_base_url(true, &base_url)
+        .map_err(|error| format!("could not build app: {error}"))?;
+    let config = fixture_config();
+    let router = app.build_router();
 
     // Exactly one line on stdout, so a runner can spawn the fixture and parse
     // the actual port. `iron::server::serve` runs without the boot banner that
