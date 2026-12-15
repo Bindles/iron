@@ -2,7 +2,9 @@
 
 **Tiny Iron · one contract, every host**
 
-Status: v1.0, 2026-12-14. Grounded in `origin/main` `9327bee`.
+Status: v1.0, 2026-12-14; auth conformance addendum 2026-12-15.
+Grounded in `origin/main` `9327bee`; auth checks reconciled against
+`Bindles/iron` `579de68` and canonical `Bindles/ironauth` `00e0ee1`.
 
 This file defines how a feature is proved. A feature is not done because it
 works on one host. It is done when the shared cases pass on every host that
@@ -10,7 +12,9 @@ claims it.
 
 The board entry is [`KANBAN.md`](KANBAN.md). The trace assertions use the
 format in [`TRACE.md`](TRACE.md). The battery contract is in
-[`BATTERIES.md`](BATTERIES.md).
+[`BATTERIES.md`](BATTERIES.md). The auth envelope contract is in
+[`auth-v2-session-envelope.md`](auth-v2-session-envelope.md); the Go auth parity
+plan is [`GO-PARITY.md`](GO-PARITY.md).
 
 ---
 
@@ -50,7 +54,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | Path | What it is | Status |
 |---|---|---|
 | `conformance/README.md` | The current auth contract suite, its cases and how to run it | exists |
-| `conformance/vectors.json` | Four auth HTTP cases, shared by Rust and Go. The Go repo holds the canonical copy; this is the vendored copy | exists |
+| `conformance/vectors.json` | Four auth HTTP cases, shared by Rust and Go. The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy. Add `auth.scopes` vectors to both copies first (§2.3) | exists |
 | `conformance/routes.json` | 17 public auth routes both ports mount, with the statuses each may answer | exists |
 | `conformance/orm/iron.json` | Measured iron ORM benchmark result | exists, **not a case file** |
 | `conformance/orm/rails.json` | Measured ActiveRecord benchmark result | exists, **not a case file** |
@@ -59,8 +63,8 @@ has three different things under `conformance/`, and they must not be mixed.
 | `conformance/orm/README.md` | The ORM scorecard explanation | exists |
 | `crates/iron-auth-core/tests/conformance.rs` | The Rust runner for `vectors.json` | exists |
 | `crates/iron-auth-core/tests/routes.rs` | The Rust runner for `routes.json` | exists |
-| `go/conformance/conformance_test.go` | The Go runner for `vectors.json` | exists |
-| `go/auth/` | The Go auth implementation | exists |
+| `go/conformance/conformance_test.go` | The legacy Go v0.1 runner for the vendored `vectors.json`; the canonical runner is `Bindles/ironauth/conformance` | exists, legacy |
+| `go/auth/` | Legacy Go v0.1 auth copy; the canonical Go port is `Bindles/ironauth` (see GSC-29) | exists, legacy |
 
 The ORM files are a scorecard, not a test suite. They answer "how close is the
 ORM to ActiveRecord on this machine", with an ops/seconds measurement. They
@@ -84,6 +88,47 @@ Everything below is a plan from the handoff. It does not exist yet.
 **Migration rule.** `vectors.json` and `routes.json` stay until the new kit
 covers their cases. Port them into the new envelope one feature at a time. Do
 not delete the old files first; a suite with no replacement is a lost proof.
+
+### 2.3 Auth conformance now (chat recovery, 2026-12-15)
+
+AUTH-01 and Go auth parity do not wait for the wider conformance kit (I-02,
+I-03, I-12, I-13, I-21, I-22). Extend the existing `conformance/vectors.json`
+auth kit now, alongside the migration above.
+
+- **Two identical copies.** Add `auth.scopes` vectors to **both** copies of
+  `conformance/vectors.json`: the canonical copy in `Bindles/ironauth` and the
+  vendored copy in `Bindles/iron`. The drift test
+  (`Bindles/ironauth/conformance/sync_test.go`) compares them. This is the same
+  shared-vector edit as board card `CONFORMANCE-AUTH` and `GSC-02`; one owner
+  updates both copies.
+- **Vectors first, red in both ports.** Write the vectors first and make them
+  fail in both Rust and Go before implementation. Do not weaken a case to make
+  it pass. The vectors stay red until Rust AUTH-01 and Go GSC-20 pass.
+- **HTTP-only.** Auth cases are HTTP-only. Rust and Go may use different
+  storage shapes and still pass the same case files.
+- **Two hosts or it is a parity gap.** A feature is supported only when both
+  ports pass the same case files. A case that only one port runs is a parity
+  gap, not a feature. Until both pass, the feature table says
+  `iron: pass, go: absent`.
+- **Scope-wipe risk in Go.** Canonical `Bindles/ironauth` `SignOut` destroys
+  the whole session and revokes the account's remember tokens. Under `auth.v2`
+  that is a scope-wipe risk and must be fixed before the scope vectors can pass
+  (GSC-08; tests T3 and T7). The legacy in-repo `go/` v0.1 copy has the same
+  destructive sign-out; GSC-29 tracks that copy.
+- **Test IDs.** Unit cases **U1–U17** and shared integration cases **T1–T10**
+  are defined in [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md)
+  §10. T1, T3 and T7 prove two scopes survive sign-in and sign-out of the other
+  scope; T4 proves a version bump or timeout clears only one scope.
+- **Go card plan.** GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md), under the
+  board gate `GO-AUTH-01`.
+- **Defaults checked on 2026-12-15.** Against Rust
+  `crates/iron-auth-core/src/config.rs` and canonical `Bindles/ironauth` main
+  `00e0ee1` `auth/types.go`, every checked default aligns except canonical Go
+  `MinPasswordLength` 12 vs Rust 15 (max 128 matches). Timeout (30 min),
+  remember (30 days), max attempts (5), login throttle and TOTP defaults already
+  align. The legacy in-repo `go/` v0.1 copy already defaults to 15, but predates
+  TOTP and API-token parity; it is not the parity target (GSC-29). Full table:
+  [`GO-PARITY.md`](GO-PARITY.md).
 
 ## 3. Layout
 
@@ -523,6 +568,13 @@ opened. The case stays. The doctrine claim waits.
 
 **A feature is doctrine only when both `iron: pass` and `go: pass` are true.**
 
+**Auth gate.** For auth, this gate uses the existing `conformance/vectors.json`
+now, not the wider kit. Both copies stay identical through the drift test; auth
+cases are HTTP-only; `auth.scopes` stays `iron: pass, go: absent` until both
+ports pass the shared scope vectors. The canonical Go auth repo is
+`Bindles/ironauth`; the legacy in-repo `go/` v0.1 copy is reconciled under
+GSC-29.
+
 ## 9. Claim states
 
 | State | Meaning |
@@ -555,6 +607,8 @@ report links, date.
    decides.
 6. Do not convert a failing core case to `extended` to ship.
 7. Do not delete the old `vectors.json` before the new kit covers its cases.
+8. Do not add `auth.scopes` to only one copy of `vectors.json` or to only one
+   port; a case that only one port runs is a parity gap.
 
 ## 12. Migration from the current suite
 
@@ -582,6 +636,12 @@ The old auth runner (`crates/iron-auth-core/tests/conformance.rs`) and the old
 Go runner (`go/conformance/conformance_test.go`) stay until the new kit covers
 their four cases. Then they are deleted in one card that updates both READMEs.
 
+**Auth exception (2026-12-15).** AUTH-01 and Go auth parity do not wait for
+I-02/I-03 or the new fixture. Extend the existing auth kit now: add
+`auth.scopes` vectors to both copies of `conformance/vectors.json` first, make
+them fail in both ports, then pass Rust AUTH-01 (`AUTH-01/C-01..C-06`) and Go
+GSC-00..GSC-30. The wider migration above continues in parallel.
+
 ## 13. Decisions log
 
 | Date | Decision | Reason |
@@ -595,6 +655,12 @@ their four cases. Then they are deleted in one card that updates both READMEs.
 | 2026-12-14 | No retries | A flake is a failure |
 | 2026-12-14 | The ORM scorecard is not a case file | Benchmark evidence and behaviour proof are different things |
 | 2026-12-14 | Keep `vectors.json` until the new kit covers it | A suite with no replacement is a lost proof |
+| 2026-12-15 | Extend the existing `vectors.json` auth kit now; add `auth.scopes` to both copies first and make them fail in both ports | AUTH-01 needs the shared proof before implementation |
+| 2026-12-15 | Auth conformance cases are HTTP-only | Rust and Go may use different storage shapes |
+| 2026-12-15 | Go auth scope parity is tracked by GSC-00..GSC-30 under GO-AUTH-01 | One plan for envelope, scopes, defaults and TOTP replay |
 
-**Next action:** I-02 writes the two schemas from this file. Then I-03 scaffolds
-the crate and the fixture. Do not port a case until the schema is fixed.
+**Next action:** I-02 writes the two schemas from this file, and I-03 scaffolds
+the crate and fixture. In parallel, add `auth.scopes` to both copies of
+`conformance/vectors.json`, make it fail in both ports, then land Rust
+`AUTH-01/C-01..C-06` and Go GSC-00..GSC-30 (see [`GO-PARITY.md`](GO-PARITY.md)).
+Do not port a wider case until the schema is fixed.

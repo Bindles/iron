@@ -801,7 +801,7 @@ reload because the store is host-owned. Only in-memory throttle counters reset.<
 </thead>
 <tbody><tr>
 <td>AUTH-01</td>
-<td>Scopes: more than one model, separate mounts and stores. Alone in its wave.</td>
+<td>Scopes: more than one model, separate mounts and stores. Alone in its wave; split into <code>AUTH-01/C-01..C-06</code>, with envelope core <code>AUTH-01/C-02</code> before adapters.</td>
 </tr>
 <tr>
 <td>AUTH-02</td>
@@ -822,30 +822,45 @@ reload because the store is host-owned. Only in-memory throttle counters reset.<
 </tbody></table></div>
 <p><code>iron::i18n</code> must land before AUTH-11. That is B-01, the first battery card.</p>
 <h3 id="45-auth-01-in-one-page">4.5 AUTH-01 in one page</h3>
-<p>The full design is <a href="https://github.com/Bindles/iron/blob/main/AUTH_SCOPES.md" target="_blank" rel="noreferrer"><code>AUTH_SCOPES.md</code></a>. A scope is a named auth
-identity. It owns one user table set, one cookie pair, one route prefix, one
-config and one mailer.</p>
+<p>The full scope/mount design is <a href="https://github.com/Bindles/iron/blob/main/AUTH_SCOPES.md" target="_blank" rel="noreferrer"><code>AUTH_SCOPES.md</code></a>; the normative
+session value format is
+<a href="https://github.com/Bindles/iron/blob/main/auth-v2-session-envelope.md" target="_blank" rel="noreferrer"><code>auth-v2-session-envelope.md</code></a>; the Go work plan
+is <a href="https://github.com/Bindles/iron/blob/main/GO-PARITY.md" target="_blank" rel="noreferrer"><code>GO-PARITY.md</code></a> (GSC-00..GSC-30 under <code>GO-AUTH-01</code>). A scope is
+a named auth identity. It owns one user table set, one cookie pair, one route
+prefix, one config and one mailer.</p>
 <ul>
 <li><strong>Tables:</strong> one set per scope. Default <code>user</code> keeps <code>users</code>, <code>auth_tokens</code>,
 <code>auth_api_tokens</code> and <code>auth_totp</code>; <code>admin</code> gets <code>admin_users</code>,
 <code>admin_auth_tokens</code>, <code>admin_auth_api_tokens</code> and <code>admin_auth_totp</code>. Index
 names are prefixed too. No shared table with a <code>scope</code> column: a missing
 <code>WHERE</code> becomes a cross-scope login.</li>
-<li><strong>Routes:</strong> default keeps <code>/auth</code>; a scope uses <code>/&lt;scope&gt;/auth</code> by default.
-The prefix is config. Duplicate prefixes fail at startup.</li>
-<li><strong>Session:</strong> one envelope <code>auth.v2 = { &quot;user&quot;: {...}, &quot;admin&quot;: {...} }</code>, with
-the legacy flat session read as <code>user</code>. Sign-in rotates the id and clears
-only that scope. Sign-out removes only that scope and its remember cookie.</li>
+<li><strong>Routes:</strong> default keeps <code>/auth</code>; a named scope uses <code>/&lt;scope&gt;/auth</code> by
+default. The prefix is config. Duplicate prefixes fail at startup.</li>
+<li><strong>Session:</strong> one key <code>auth.v2</code> holds one JSON string
+<code>{ &quot;v&quot;: 2, &quot;scopes&quot;: { &quot;user&quot;: {...}, &quot;admin&quot;: {...} } }</code>. Each scope entry
+has <code>user_id</code>, <code>session_version</code>, <code>csrf</code> and <code>started_at</code>; the envelope is
+capped at 16 KiB. Malformed, missing-field, oversized or unsupported-version
+envelopes fail closed for every scope and never fall back to legacy keys. If
+<code>auth.v2</code> is absent, legacy flat keys read as <code>user</code>; writes emit <code>auth.v2</code>
+only. A stale version or timeout clears only that scope. Sign-in rotates the
+session id and replaces only that scope; sign-out removes only that scope and
+its remember cookie/token. CSRF is per scope.</li>
 <li><strong>Principal:</strong> gains a scope. A token from one scope is a 401 on another
 route, never a 403.</li>
 <li><strong>Migration:</strong> add config, add the registry, add the envelope, change
 regenerate and sign-out, add <code>install_auth_in</code>, add the generator, add
 isolation tests, add the second scope to the reference app and fixture. No
-data movement, no forced logout.</li>
+data movement, no forced logout. The default scope keeps its tables, routes
+and cookies.</li>
+<li><strong>Conformance:</strong> extend the existing <code>conformance/vectors.json</code> auth kit now.
+Add <code>auth.scopes</code> vectors to both copies first and make them fail in both
+ports before implementation. Auth cases are HTTP-only; the feature table
+stays <code>iron: pass, go: absent</code> until Go passes the same vectors.</li>
 <li><strong>Cost:</strong> 11–14 engineer-days, risk-adjusted 13–16. The hard part is session
 rotation; the schema is mechanical.</li>
 <li><strong>Risk:</strong> the current bridge clears the whole session on sign-in. That is the
-top risk. The envelope is the fix, and it must land before any adapter work.</li>
+top risk. The envelope is the fix, and <code>AUTH-01/C-02</code> must land before any
+adapter work. Go&#39;s <code>SignOut</code> has the same scope-wipe risk (GSC-08).</li>
 </ul>
 <h2 id="5-orm-the-active-record-checklist">5. ORM: the Active Record checklist</h2>
 <p>A checked box means the file or API exists. An empty box is a target. An empty
@@ -1025,6 +1040,36 @@ test port.</li>
 <td>AUTH-01 to AUTH-18</td>
 </tr>
 <tr>
+<td><code>iron::auth</code></td>
+<td>AUTH-01 scopes and <code>auth.v2</code> envelope not implemented</td>
+<td>AUTH-01/C-01..C-06</td>
+</tr>
+<tr>
+<td><code>iron::auth</code></td>
+<td>Go auth lacks scopes; canonical <code>SignOut</code> wipes the whole session</td>
+<td>GO-AUTH-01, GSC-00..GSC-30, GSC-08</td>
+</tr>
+<tr>
+<td><code>iron::auth</code></td>
+<td>canonical Go default <code>MinPasswordLength</code> 12 vs Rust 15 (legacy in-repo v0.1 defaults 15)</td>
+<td>GSC-03, GSC-29</td>
+</tr>
+<tr>
+<td><code>iron::auth</code></td>
+<td>canonical Go TOTP code accepted twice within window (<code>ironauth/PARITY.md</code>)</td>
+<td>GSC-26</td>
+</tr>
+<tr>
+<td><code>iron::auth</code></td>
+<td>canonical Go has in-memory session store only; legacy in-repo v0.1 has unpublished <code>SessionBackend</code> + Postgres adapter</td>
+<td>GSC-25, GSC-29</td>
+</tr>
+<tr>
+<td><code>iron::notifications</code></td>
+<td>not implemented</td>
+<td>B-03</td>
+</tr>
+<tr>
 <td><code>iron::orm</code></td>
 <td>derived <code>has_many :through</code></td>
 <td>A11</td>
@@ -1186,9 +1231,26 @@ cargo run -p rust-anything -- prove .
 <td>Every battery has a removal test</td>
 <td>A battery you cannot remove is a lock-in</td>
 </tr>
+<tr>
+<td>2026-12-15</td>
+<td>AUTH-01 session value is the versioned <code>auth.v2</code> envelope (16 KiB, fail closed); legacy flat keys migrate to <code>user</code></td>
+<td>Chat-recovered spec of record</td>
+</tr>
+<tr>
+<td>2026-12-15</td>
+<td>Extend existing <code>vectors.json</code> auth kit now; add <code>auth.scopes</code> to both copies first; HTTP-only</td>
+<td>Auth conformance rule</td>
+</tr>
+<tr>
+<td>2026-12-15</td>
+<td>Go auth parity planned as GSC-00..GSC-30 under GO-AUTH-01; canonical target <code>Bindles/ironauth</code>; legacy in-repo <code>go/</code> v0.1 reconciled in GSC-29</td>
+<td>Chat-recovered Go plan</td>
+</tr>
 </tbody></table></div>
 <p><strong>Next action:</strong> write the B-01 contract for <code>iron::i18n</code>, then start AUTH-11.
-Do not start a battery without a contract card.</p>
+Add <code>auth.scopes</code> vectors to both copies of <code>conformance/vectors.json</code> and make
+them fail in both ports before <code>AUTH-01/C-02</code> and the GSC cards. Do not start a
+battery without a contract card.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/doctrine"><span>Previous</span>Doctrine</a>

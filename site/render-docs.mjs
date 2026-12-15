@@ -474,7 +474,7 @@ const rewriteLinks = (markdown, page) => {
         `(/docs/${file === "BATTERIES" ? "batteries" : file.toLowerCase()}${anchor})`,
     )
     .replace(
-      /\((SUBDOCTRINE|KANBAN|CONFORMANCE|TRACE|AUTH_SCOPES)\.md(#[^)]*)?\)/g,
+      /\((SUBDOCTRINE|KANBAN|CONFORMANCE|TRACE|AUTH_SCOPES|GO-PARITY|auth-v2-session-envelope)\.md(#[^)]*)?\)/g,
       (_match, file, anchor = "") =>
         `(https://github.com/Bindles/iron/blob/main/${file}.md${anchor})`,
     )
