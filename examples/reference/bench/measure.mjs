@@ -95,9 +95,8 @@ function parseArgs(argv) {
     skipSaveToScreen: false,
     skipPrebuild: false,
     keepCleanTarget: false,
-    trialsClean: 1,
     trialsCold: 7,
-    trialsRps: 3,
+    trialsRps: 5,
     rpsSeconds: 5,
     rpsWarmupSeconds: 2,
     rpsConcurrency: 32,
@@ -131,7 +130,6 @@ Usage: bun examples/reference/bench/measure.mjs [options]
   --skip-save-to-screen    skip the Chromium save-to-screen measurement
   --skip-prebuild          do not run cargo build -p iron-cli -p reference first
   --keep-clean-target      keep the temporary clean-build target directory
-  --trials-clean N         clean builds to run (default 1)
   --trials-cold N          cold-start trials (default 7)
   --trials-rps N           throughput phases (default 3)
   --rps-seconds N          seconds per throughput phase (default 5)
@@ -163,9 +161,6 @@ Usage: bun examples/reference/bench/measure.mjs [options]
         break;
       case "--keep-clean-target":
         options.keepCleanTarget = true;
-        break;
-      case "--trials-clean":
-        options.trialsClean = Math.floor(number());
         break;
       case "--trials-cold":
         options.trialsCold = Math.floor(number());
@@ -338,17 +333,26 @@ function measureCleanBuild(options) {
     return { result: null, binary: options.binary, cleanup: null, targetDir: null };
   }
   const cleanTarget = mkdtempSync(join(os.tmpdir(), "iron-reference-clean-"));
-  log(`clean build: cargo build --release -p reference (fresh target ${cleanTarget})`);
-  const env = { ...process.env };
-  delete env.CARGO_TARGET_DIR;
-  const trials = [];
-  for (let trial = 0; trial < options.trialsClean; trial += 1) {
-    const targetDir =
-      options.trialsClean === 1 ? cleanTarget : join(cleanTarget, `trial-${trial + 1}`);
+  const cleanup = () => {
+    if (options.keepCleanTarget) {
+      log(`keeping clean target ${cleanTarget}`);
+      return;
+    }
+    try {
+      rmSync(cleanTarget, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (error) {
+      log(`could not remove ${cleanTarget}: ${error.message}`);
+    }
+  };
+
+  try {
+    log(`clean build: cargo build --release -p reference (fresh target ${cleanTarget})`);
+    const env = { ...process.env };
+    delete env.CARGO_TARGET_DIR;
     const started = performance.now();
     const build = spawnSync(
       "cargo",
-      ["build", "--locked", "--release", "-p", "reference", "--target-dir", targetDir],
+      ["build", "--locked", "--release", "-p", "reference", "--target-dir", cleanTarget],
       {
         cwd: repoRoot,
         env,
@@ -362,40 +366,25 @@ function measureCleanBuild(options) {
       const tail = `${build.stdout ?? ""}\n${build.stderr ?? ""}`.trim().split(/\r?\n/).slice(-25).join("\n");
       throw new Error(`clean build failed (exit ${build.status}):\n${tail}`);
     }
-    log(`clean build trial ${trial + 1}: ${round(seconds, 2)} s`);
-    trials.push(round(seconds, 2));
-  }
-  const binary = join(
-    options.trialsClean === 1 ? cleanTarget : join(cleanTarget, `trial-${options.trialsClean}`),
-    "release",
-    exeName,
-  );
-  if (!existsSync(binary)) {
-    throw new Error(`clean build did not produce ${binary}`);
-  }
-  const cleanup = () => {
-    if (options.keepCleanTarget) {
-      log(`keeping clean target ${cleanTarget}`);
-      return;
+    const binary = join(cleanTarget, "release", exeName);
+    if (!existsSync(binary)) {
+      throw new Error(`clean build did not produce ${binary}`);
     }
-    try {
-      rmSync(cleanTarget, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    } catch (error) {
-      log(`could not remove ${cleanTarget}: ${error.message}`);
-    }
-  };
-  return {
-    result: {
-      seconds: trials[trials.length - 1],
-      median_seconds: round(median(trials) ?? 0, 2),
-      trials,
-      target_dir: "fresh temporary directory per build",
-      command: "cargo build --locked --release -p reference",
-    },
-    binary,
-    cleanup,
-    targetDir: cleanTarget,
-  };
+    log(`clean build: ${round(seconds, 2)} s`);
+    return {
+      result: {
+        seconds: round(seconds, 2),
+        target_dir: "fresh temporary directory",
+        command: "cargo build --locked --release -p reference",
+      },
+      binary,
+      cleanup,
+      targetDir: cleanTarget,
+    };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -775,6 +764,7 @@ async function measureSaveToScreen(options, tempRoot) {
   const trials = [];
   let warmupMs = null;
   let restored = false;
+  let restoreError = null;
   const restore = () => {
     if (restored) return;
     restored = true;
@@ -782,6 +772,7 @@ async function measureSaveToScreen(options, tempRoot) {
       atomicWrite(HOME_RS, originalSource);
       log(`restored ${HOME_RS}`);
     } catch (error) {
+      restoreError = error;
       console.error(`[measure] could not restore ${HOME_RS}: ${error.message}`);
     }
   };
@@ -842,6 +833,9 @@ async function measureSaveToScreen(options, tempRoot) {
     killTree(dev);
     await sleep(250);
     removeDbFiles(dbPath);
+    if (restoreError) {
+      throw new Error(`could not restore ${HOME_RS}: ${restoreError.message}`);
+    }
   }
 }
 
