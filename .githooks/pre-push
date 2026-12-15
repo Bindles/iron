@@ -7,9 +7,16 @@
 # one command, which is only for your own unshared branch.
 set -eu
 
+main=$(git worktree list --porcelain | sed -n 's/^worktree //p' | head -1)
+# Use the main worktree's script, not the one in this worktree: an old branch
+# may not have it, and the claim lives in the shared .git folder.
+agents="$main/scripts/agents.mjs"
+
 status=0
+pushes_main=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ -z "${local_sha:-}" ] && continue
+  [ "$remote_ref" = "refs/heads/main" ] && pushes_main=1
   if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
     if [ "${AGENTS_ALLOW_FORCE:-0}" = "1" ]; then
       echo "pre-push: allowing the deletion of $remote_ref (AGENTS_ALLOW_FORCE=1)." >&2
@@ -33,9 +40,22 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   fi
 done
 
+# A push to main needs a live claim on the main worktree. Fail closed: if the
+# check cannot run, the push to main does not run.
+if [ "$pushes_main" = "1" ]; then
+  if ! command -v bun >/dev/null 2>&1 || [ ! -f "$agents" ]; then
+    echo "pre-push: refused a push to main: bun or $agents is missing." >&2
+    status=1
+  elif ! bun "$agents" claim --check --worktree "$main"; then
+    echo "pre-push: a push to main needs a live claim on the main worktree." >&2
+    echo "  Run: bun scripts/agents.mjs claim --worktree \"$main\"" >&2
+    status=1
+  fi
+fi
+
 # The branch is leaving this machine; keep the uncommitted files too.
-if command -v bun >/dev/null 2>&1 && [ -f scripts/agents.mjs ]; then
-  bun scripts/agents.mjs snapshot --quiet ||
+if command -v bun >/dev/null 2>&1 && [ -f "$agents" ]; then
+  bun "$agents" snapshot --quiet ||
     echo "pre-push: snapshot failed; commit or run the backup before you lose this work." >&2
 fi
 

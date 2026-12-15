@@ -1,0 +1,19 @@
+#!/bin/sh
+# A merge into main needs a live claim on the main worktree.
+set -eu
+
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)
+[ "$branch" = "main" ] || exit 0
+
+main=$(git worktree list --porcelain | sed -n 's/^worktree //p' | head -1)
+agents="$main/scripts/agents.mjs"
+if ! command -v bun >/dev/null 2>&1 || [ ! -f "$agents" ]; then
+  echo "pre-merge-commit: refused a merge into main: bun or $agents is missing." >&2
+  exit 1
+fi
+if ! bun "$agents" claim --check --worktree "$main"; then
+  echo "pre-merge-commit: a merge into main needs a live claim on the main worktree." >&2
+  echo "  Run: bun scripts/agents.mjs claim --worktree \"$main\"" >&2
+  exit 1
+fi
+exit 0

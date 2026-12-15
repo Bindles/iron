@@ -97,6 +97,15 @@ jobs:
         working-directory: site
         run: bun run check:docs
 
+  agents:
+    name: Agent safety scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Run the agent safety tests
+        run: bun test scripts/agents.test.mjs
+
   orm:
     name: ORM score
     runs-on: ubuntu-latest
