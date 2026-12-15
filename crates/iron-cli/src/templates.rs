@@ -144,12 +144,13 @@ pub fn main_rs(app_name: &str) -> String {
         r#"//! The %%APP%% application.
 //!
 //! Run with `cargo run`; `cargo run -- console` opens the application
-//! console, and `cargo run -- migrate`, `cargo run -- rollback [N]` and
-//! `cargo run -- status` (every migration, `up` or `down`) are the database
-//! commands.
+//! console, and `cargo run -- migrate`, `cargo run -- rollback [N]`,
+//! `cargo run -- status` (every migration, `up` or `down`) and
+//! `cargo run -- seed` are the database commands.
 
 mod console;
 mod controllers;
+mod db;
 mod migrations;
 mod models;
 mod routes;
@@ -170,8 +171,8 @@ async fn main() -> Result<()> {
     app.add_migrations(migrations::all());
 
     // `cargo run -- console` is what `iron console` runs; `migrate` is what
-    // `iron db:migrate` calls, and `rollback [N]` and `status` are
-    // `db:rollback` and `db:status`.
+    // `iron db:migrate` calls, `rollback [N]` and `status` are `db:rollback`
+    // and `db:status`, and `seed` is what `iron db:seed` calls.
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
         Some("console") => {
@@ -187,6 +188,17 @@ async fn main() -> Result<()> {
                     println!("applied {version}");
                 }
             }
+            return Ok(());
+        }
+        Some("seed") => {
+            // `iron db:seed` works on a fresh app: apply pending migrations,
+            // then load the idempotent seeds from src/db/seeds.rs.
+            let applied = app.migrate().await?;
+            for version in applied {
+                println!("applied {version}");
+            }
+            let created = db::seeds::run(app.database()).await?;
+            println!("Seed complete: {created} new reminder(s).");
             return Ok(());
         }
         Some("rollback") => {
@@ -370,6 +382,85 @@ pub fn draw(app: &mut Application) {
 
 pub fn models_mod_rs() -> String {
     "//! Models.\n//!\n//! `iron generate model` appends to this file.\n".to_string()
+}
+
+/// `src/models/reminder.rs`, the starter model a new application ships with.
+pub fn reminder_model_rs() -> String {
+    r#"//! Reminder model — the starter row `iron db:seed` loads.
+//!
+//! Rows live in the `reminders` table. Replace this model with your own, or
+//! keep it as a small example of `#[derive(iron::Model)]`.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, iron::Model)]
+pub struct Reminder {
+    pub id: Option<i64>,
+    pub title: String,
+    pub body: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+"#
+    .to_string()
+}
+
+/// `src/db/mod.rs`, the database module parent of `seeds.rs`.
+pub fn db_mod_rs() -> String {
+    r#"//! Database helpers for this application.
+
+pub mod seeds;
+"#
+    .to_string()
+}
+
+/// `src/db/seeds.rs`, the idempotent starter seed data.
+pub fn seeds_rs() -> String {
+    r#"//! Seed data for the application.
+//!
+//! `iron db:seed` runs this file through `cargo run -- seed`. Every seed is
+//! idempotent: it looks up a stable key before it inserts, so a second run
+//! changes nothing.
+
+use iron::prelude::*;
+
+use crate::models::Reminder;
+
+/// The fixed starter rows a new application begins with.
+pub const SAMPLE_REMINDERS: [(&str, &str); 2] = [
+    (
+        "Welcome to your new app",
+        "This row was loaded by `iron db:seed`. Edit src/db/seeds.rs to add your own data.",
+    ),
+    (
+        "Seeds are idempotent",
+        "Run `iron db:seed` again: existing rows are kept and no duplicates are added.",
+    ),
+];
+
+/// Apply the starter seeds. Returns the number of rows created by this run.
+///
+/// Add your own seeds here. Look up a stable key first, then save only the
+/// missing rows, so running the command again leaves the data unchanged.
+pub async fn run(db: &Database) -> Result<usize> {
+    let mut created = 0;
+    for (title, body) in SAMPLE_REMINDERS {
+        let (mut reminder, new) = Reminder::query(db)
+            .find_or_initialize_by("title", title, || Reminder {
+                title: String::new(),
+                body: body.to_string(),
+                ..Default::default()
+            })
+            .await?;
+        if new {
+            reminder.save(db).await?;
+            created += 1;
+        }
+    }
+    Ok(created)
+}
+"#
+    .to_string()
 }
 
 pub fn controllers_mod_rs() -> String {
@@ -679,6 +770,21 @@ cargo run -- migrate
 iron db:migrate
 ```
 
+## Seeds
+
+`src/db/seeds.rs` loads two sample reminders. Each seed is looked up by title
+before insert, so running the seed command again adds no duplicates:
+
+```sh
+cargo run -- seed
+# or, from the framework checkout:
+iron db:seed
+```
+
+`iron db:seed` also applies pending migrations, so it works on a fresh app.
+Edit `src/db/seeds.rs` to add your own seed data. Keep each seed idempotent by
+checking a stable key before you insert.
+
 ## Generating code
 
 ```sh
@@ -699,6 +805,8 @@ src/routes.rs          route table
 src/models/            #[derive(iron::Model)] structs
 src/controllers/       Controller implementations
 src/migrations/        timestamped schema changes
+src/db/seeds.rs        idempotent seed data (iron db:seed)
+src/models/reminder.rs starter Reminder model
 views/                 ERB templates
 views/layouts/         application layout
 public/                static files
@@ -1712,6 +1820,24 @@ mod tests {
         assert!(main.contains("mod console;"));
         assert!(main.contains("Some(\"console\")"));
         assert!(main.contains("console::start(app)"));
+        assert!(main.contains("mod db;"));
+        assert!(main.contains("Some(\"seed\")"));
+        assert!(main.contains("db::seeds::run(app.database())"));
+        assert!(main.contains("Seed complete:"));
+
+        let seeds = seeds_rs();
+        assert!(seeds.contains("pub async fn run(db: &Database) -> Result<usize>"));
+        assert!(seeds.contains("find_or_initialize_by"));
+        assert!(seeds.contains("reminder.save(db)"));
+        assert!(seeds.contains("SAMPLE_REMINDERS"));
+
+        let reminder = reminder_model_rs();
+        assert!(reminder.contains("pub struct Reminder"));
+        assert!(reminder.contains("iron::Model"));
+
+        let generated_readme = readme("blog");
+        assert!(generated_readme.contains("iron db:seed"));
+        assert!(generated_readme.contains("cargo run -- seed"));
 
         let routes = routes_rs();
         assert!(routes.contains("// iron:routes"));

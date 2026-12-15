@@ -1,0 +1,24 @@
+<section class="hero">
+  <p class="eyebrow">iron reference</p>
+  <h1>Reference notes</h1>
+  <p class="lede">
+    A SQLite-backed workload for the four published numbers:
+    clean build, cold start, requests per second and save-to-screen.
+  </p>
+  <p class="edition">Edition <span id="edition"><%= @edition %></span></p>
+</section>
+
+<section class="panel">
+  <h2><%= @count %> notes in the workload</h2>
+  <ul class="notes">
+    <% @notes.each do |note| %>
+      <li>
+        <span class="position"><%= note.position %></span>
+        <div>
+          <strong><%= note.title %></strong>
+          <p><%= note.body %></p>
+        </div>
+      </li>
+    <% end %>
+  </ul>
+</section>

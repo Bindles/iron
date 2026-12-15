@@ -20,6 +20,7 @@ use crate::cors::Cors;
 use crate::error::{Error, Result};
 use crate::http::{Method, Request, Response, Status};
 use crate::logging::{Logger, RequestLog};
+use crate::middleware::trace::{self, TraceBuffer, TraceSession};
 use crate::orm::{Database, Migration, Migrator};
 use crate::params::Params;
 use crate::router::{Handler, Route, RouteTable, Router};
@@ -67,6 +68,8 @@ pub struct Application {
     /// The installed authentication service, when one is present.
     #[cfg(feature = "auth")]
     auth: Option<Arc<crate::auth::Auth>>,
+    /// The development request-trace ring buffer.
+    trace: TraceBuffer,
     /// The router built for the in-process test client. Every builder
     /// mutation clears it; `Application::run` still builds its own router
     /// once, so this cache only removes repeated setup from tests.
@@ -156,6 +159,7 @@ impl Application {
             host: services.host,
             #[cfg(feature = "auth")]
             auth: None,
+            trace: TraceBuffer::default(),
             test_router: Mutex::new(None),
         }
     }
@@ -197,6 +201,19 @@ impl Application {
     /// a controller's `current_user` and an auth page see one session.
     pub fn sessions(&self) -> &Arc<SessionStore> {
         &self.sessions
+    }
+
+    /// The ring buffer that keeps finished request traces in development.
+    ///
+    /// Every route shares the handle. Reading it returns a copy of one trace
+    /// and never blocks a request.
+    pub fn trace_buffer(&self) -> TraceBuffer {
+        self.trace.clone()
+    }
+
+    /// The most recent request trace, when tracing is on.
+    pub fn last_trace(&self) -> Option<iron_trace::Trace> {
+        self.trace.latest()
     }
 
     /// Mount an axum router beside iron's controller routes.
@@ -938,6 +955,13 @@ impl Application {
             auth: self.auth.clone(),
         });
 
+        let trace_buffer = self.trace.clone();
+        let layers: Arc<Vec<&'static str>> = Arc::new(if self.cors.is_some() {
+            vec!["cors"]
+        } else {
+            Vec::new()
+        });
+
         let mut router = axum::Router::new();
 
         for route in table.routes().iter() {
@@ -954,11 +978,18 @@ impl Application {
                 target: Action::new(route.controller.clone(), route.action.clone()),
             };
 
+            let buffer = trace_buffer.clone();
+            let layers = layers.clone();
             let endpoint = move |Path(path_params): Path<HashMap<String, String>>,
                                  request: axum::extract::Request| {
                 let state = state.clone();
                 let endpoint_state = endpoint_state.clone();
-                async move { handle_request(state, endpoint_state, path_params, request).await }
+                let buffer = buffer.clone();
+                let layers = layers.clone();
+                async move {
+                    handle_request(state, endpoint_state, path_params, request, buffer, layers)
+                        .await
+                }
             };
 
             let method_router = match route.method {
@@ -987,10 +1018,24 @@ impl Application {
             router = router.merge(mounted.clone());
         }
 
+        // The development trace endpoint is not mounted in production. Its
+        // handler checks the environment and loopback peer again, so a
+        // directly registered route stays dark outside development.
+        if self.config.is_development() {
+            router = router.merge(crate::dev::trace_endpoint::router(
+                self.trace.clone(),
+                &self.config,
+            ));
+        }
+
         let fallback_state = state.clone();
+        let fallback_buffer = trace_buffer.clone();
+        let fallback_layers = layers.clone();
         let router = router.fallback(move |request: axum::extract::Request| {
             let state = fallback_state.clone();
-            async move { handle_fallback(state, request).await }
+            let buffer = fallback_buffer.clone();
+            let layers = fallback_layers.clone();
+            async move { handle_fallback(state, request, buffer, layers).await }
         });
 
         if let Some(cors) = &self.cors {
@@ -1187,6 +1232,42 @@ struct Endpoint {
 async fn handle_fallback(
     state: SharedState,
     request: axum::extract::Request,
+    buffer: TraceBuffer,
+    layers: Arc<Vec<&'static str>>,
+) -> axum::response::Response {
+    if !trace::enabled(&state.config) {
+        return dispatch_fallback(state, request).await;
+    }
+    let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
+    let path = crate::http::normalize_path(request.uri().path());
+    let request_id = trace::request_id(
+        request
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok()),
+    );
+    let session = TraceSession::new(
+        buffer,
+        request_id,
+        method.as_str(),
+        path,
+        trace::started_at_now(),
+        None,
+    );
+    for layer in layers.iter() {
+        session.record_middleware(layer);
+    }
+    let scoped = session.clone();
+    let response = trace::scope(scoped, dispatch_fallback(state, request)).await;
+    let status = response.status().as_u16();
+    let bytes = trace::response_bytes(&response);
+    session.finish(status, bytes);
+    response
+}
+
+async fn dispatch_fallback(
+    state: SharedState,
+    request: axum::extract::Request,
 ) -> axum::response::Response {
     let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
     let requested_path = request.uri().path().to_string();
@@ -1255,6 +1336,49 @@ async fn handle_fallback(
 }
 
 async fn handle_request(
+    state: SharedState,
+    endpoint: Endpoint,
+    path_params: HashMap<String, String>,
+    request: axum::extract::Request,
+    buffer: TraceBuffer,
+    layers: Arc<Vec<&'static str>>,
+) -> axum::response::Response {
+    if !trace::enabled(&state.config) {
+        return dispatch_request(state, endpoint, path_params, request).await;
+    }
+    let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
+    let path = crate::http::normalize_path(request.uri().path());
+    let request_id = trace::request_id(
+        request
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok()),
+    );
+    let route = endpoint.route.pattern.clone();
+    let session = TraceSession::new(
+        buffer,
+        request_id,
+        method.as_str(),
+        path,
+        trace::started_at_now(),
+        Some(route.as_str()),
+    );
+    for layer in layers.iter() {
+        session.record_middleware(layer);
+    }
+    let scoped = session.clone();
+    let response = trace::scope(
+        scoped,
+        dispatch_request(state, endpoint, path_params, request),
+    )
+    .await;
+    let status = response.status().as_u16();
+    let bytes = trace::response_bytes(&response);
+    session.finish(status, bytes);
+    response
+}
+
+async fn dispatch_request(
     state: SharedState,
     endpoint: Endpoint,
     path_params: HashMap<String, String>,
@@ -1503,6 +1627,7 @@ async fn handle_request_inner(
             }
         }
     }
+    let controller_name = format!("{}#{}", target.controller, target.action);
     let mut context = Context::new_with_format(
         request,
         params,
@@ -1527,10 +1652,18 @@ async fn handle_request_inner(
     // A controller action and its filters can use the Rails-style model calls
     // without passing the database: the task-local scope lives for exactly
     // this dispatch.
+    let controller_span = trace::begin_controller(controller_name);
     let response =
         match crate::orm::active_record::with_database(state.db.clone(), handler(context)).await {
-            Ok(response) => response,
-            Err(error) => server::error_response(&error, format, state.config.show_exceptions),
+            Ok(response) => {
+                trace::end_span(controller_span);
+                response
+            }
+            Err(error) => {
+                trace::end_span(controller_span);
+                trace::controller_failed(controller_span);
+                server::error_response(&error, format, state.config.show_exceptions)
+            }
         };
     #[cfg(feature = "auth")]
     let mut response = response;

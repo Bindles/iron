@@ -2452,6 +2452,7 @@ async fn run_action<C: Controller>(controller: &mut C, action: &str) -> Result<R
 /// A handled error is logged too: `rescue_from` chooses the response, it does
 /// not make a failure disappear from the log.
 fn handle_error<C: Controller>(controller: &mut C, error: &Error) -> Response {
+    crate::middleware::trace::controller_error();
     match controller.rescue_from(error) {
         Some(response) => {
             let context = controller.context();

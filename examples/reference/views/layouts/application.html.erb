@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reference notes · iron</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">iron <span>reference</span></a>
+    <nav>
+      <a href="/">Notes</a>
+      <a href="/__hotreload/status">Reload state</a>
+    </nav>
+  </header>
+
+  <main>
+    <%= yield %>
+  </main>
+
+  <footer class="footer">
+    <p>The iron reference workload: SQLite, one migration, one query and one ERB page.</p>
+  </footer>
+</body>
+</html>

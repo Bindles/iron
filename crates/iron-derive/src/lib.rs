@@ -386,38 +386,42 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
 fn association_method(association: &Association) -> TokenStream2 {
     let method = &association.method;
     let target = &association.target;
-    let foreign_key = &association.foreign_key;
-    let foreign_key_lit = LitStr::new(&foreign_key.to_string(), foreign_key.span());
-    match association.kind {
-        AssociationKind::HasMany => quote! {
-            /// Load this `has_many` association with the active database.
-            pub async fn #method(&self) -> ::iron::Result<::std::vec::Vec<#target>> {
-                let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
-                    ::iron::Error::database(::std::format!(
-                        "cannot load `{}` for an unsaved {}",
-                        ::std::stringify!(#method),
-                        <Self as ::iron::orm::Model>::table_name()
-                    ))
-                })?;
-                let db = ::iron::orm::active_record::database()?;
-                db.has_many::<#target>(#foreign_key_lit, id).await
+    match &association.shape {
+        AssociationShape::HasMany { foreign_key } => {
+            let foreign_key_lit = LitStr::new(&foreign_key.to_string(), foreign_key.span());
+            quote! {
+                /// Load this `has_many` association with the active database.
+                pub async fn #method(&self) -> ::iron::Result<::std::vec::Vec<#target>> {
+                    let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
+                        ::iron::Error::database(::std::format!(
+                            "cannot load `{}` for an unsaved {}",
+                            ::std::stringify!(#method),
+                            <Self as ::iron::orm::Model>::table_name()
+                        ))
+                    })?;
+                    let db = ::iron::orm::active_record::database()?;
+                    db.has_many::<#target>(#foreign_key_lit, id).await
+                }
             }
-        },
-        AssociationKind::HasOne => quote! {
-            /// Load this `has_one` association with the active database.
-            pub async fn #method(&self) -> ::iron::Result<::std::option::Option<#target>> {
-                let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
-                    ::iron::Error::database(::std::format!(
-                        "cannot load `{}` for an unsaved {}",
-                        ::std::stringify!(#method),
-                        <Self as ::iron::orm::Model>::table_name()
-                    ))
-                })?;
-                let db = ::iron::orm::active_record::database()?;
-                db.has_one::<#target>(#foreign_key_lit, id).await
+        }
+        AssociationShape::HasOne { foreign_key } => {
+            let foreign_key_lit = LitStr::new(&foreign_key.to_string(), foreign_key.span());
+            quote! {
+                /// Load this `has_one` association with the active database.
+                pub async fn #method(&self) -> ::iron::Result<::std::option::Option<#target>> {
+                    let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
+                        ::iron::Error::database(::std::format!(
+                            "cannot load `{}` for an unsaved {}",
+                            ::std::stringify!(#method),
+                            <Self as ::iron::orm::Model>::table_name()
+                        ))
+                    })?;
+                    let db = ::iron::orm::active_record::database()?;
+                    db.has_one::<#target>(#foreign_key_lit, id).await
+                }
             }
-        },
-        AssociationKind::BelongsTo => quote! {
+        }
+        AssociationShape::BelongsTo { foreign_key } => quote! {
             /// Load this `belongs_to` association with the active database.
             pub async fn #method(&self) -> ::iron::Result<::std::option::Option<#target>> {
                 let db = ::iron::orm::active_record::database()?;
@@ -426,13 +430,12 @@ fn association_method(association: &Association) -> TokenStream2 {
                 db.belongs_to::<#target>(self.#foreign_key.into()).await
             }
         },
-        AssociationKind::HasManyThrough => {
-            let through = association
-                .through
-                .as_ref()
-                .expect("a has_many_through association carries its join type");
-            let join = &through.join;
-            let target_key = &through.target_key;
+        AssociationShape::HasManyThrough {
+            join,
+            join_key,
+            target_key,
+        } => {
+            let join_key_lit = LitStr::new(&join_key.to_string(), join_key.span());
             let target_key_lit = LitStr::new(&target_key.to_string(), target_key.span());
             quote! {
                 /// Load this `has_many_through` association with the active database.
@@ -445,7 +448,7 @@ fn association_method(association: &Association) -> TokenStream2 {
                         ))
                     })?;
                     let db = ::iron::orm::active_record::database()?;
-                    db.has_many_through::<#join, #target>(#foreign_key_lit, id, #target_key_lit)
+                    db.has_many_through::<#join, #target>(#join_key_lit, id, #target_key_lit)
                         .await
                 }
             }
@@ -460,22 +463,35 @@ struct ModelOptions {
     associations: Vec<Association>,
 }
 
+/// One association declaration. The shape carries the keys, so a
+/// `has_many_through` cannot be built without its join type and join keys.
 struct Association {
-    kind: AssociationKind,
     method: syn::Ident,
     target: syn::Type,
-    /// For `belongs_to` this is the field on this model; for `has_many` and
-    /// `has_one` it is the child column; for `has_many_through` it is the join
-    /// column that points at this model.
-    foreign_key: syn::Ident,
-    /// Present only for `has_many_through`: the join type and the join column
-    /// that points at the target.
-    through: Option<Through>,
+    shape: AssociationShape,
 }
 
-struct Through {
-    join: syn::Type,
-    target_key: syn::Ident,
+enum AssociationShape {
+    HasMany {
+        /// The child column that points at this model.
+        foreign_key: syn::Ident,
+    },
+    HasOne {
+        /// The child column that points at this model.
+        foreign_key: syn::Ident,
+    },
+    BelongsTo {
+        /// The field on this model that holds the target id.
+        foreign_key: syn::Ident,
+    },
+    HasManyThrough {
+        /// The join model.
+        join: Box<syn::Type>,
+        /// The join column that points at this model.
+        join_key: syn::Ident,
+        /// The join column that points at the target.
+        target_key: syn::Ident,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -550,12 +566,16 @@ fn parse_association(kind: AssociationKind, text: &LitStr) -> syn::Result<Associ
             ),
         )
     })?;
+    let shape = match kind {
+        AssociationKind::HasMany => AssociationShape::HasMany { foreign_key },
+        AssociationKind::HasOne => AssociationShape::HasOne { foreign_key },
+        AssociationKind::BelongsTo => AssociationShape::BelongsTo { foreign_key },
+        AssociationKind::HasManyThrough => return parse_through_association(text),
+    };
     Ok(Association {
-        kind,
         method,
         target,
-        foreign_key,
-        through: None,
+        shape,
     })
 }
 
@@ -632,11 +652,13 @@ fn parse_through_association(text: &LitStr) -> syn::Result<Association> {
     let foreign_key = parse_through_key(join_key, "join key", text)?;
     let target_key = parse_through_key(target_key, "target key", text)?;
     Ok(Association {
-        kind: AssociationKind::HasManyThrough,
         method,
         target,
-        foreign_key,
-        through: Some(Through { join, target_key }),
+        shape: AssociationShape::HasManyThrough {
+            join: Box::new(join),
+            join_key: foreign_key,
+            target_key,
+        },
     })
 }
 
@@ -823,16 +845,34 @@ mod tests {
         .expect("the five-part form parses");
 
         assert_eq!(association.method.to_string(), "tags");
-        assert_eq!(association.foreign_key.to_string(), "post_id");
-        let through = association
-            .through
-            .expect("a through association has a join");
-        assert_eq!(through.target_key.to_string(), "tag_id");
-        let join = &through.join;
+        let AssociationShape::HasManyThrough {
+            join,
+            join_key,
+            target_key,
+        } = &association.shape
+        else {
+            panic!("the through declaration must build a through shape");
+        };
+        assert_eq!(join_key.to_string(), "post_id");
+        assert_eq!(target_key.to_string(), "tag_id");
         assert_eq!(
             quote!(#join).to_string().replace(' ', ""),
             "crate::models::Tagging"
         );
+    }
+
+    #[test]
+    fn a_plain_association_has_no_join_type() {
+        let association =
+            parse_association(AssociationKind::HasMany, &text("comments:Comment:post_id"))
+                .expect("the three-part form parses");
+        assert_eq!(association.method.to_string(), "comments");
+        match &association.shape {
+            AssociationShape::HasMany { foreign_key } => {
+                assert_eq!(foreign_key.to_string(), "post_id");
+            }
+            _ => panic!("a has_many must keep its plain shape"),
+        }
     }
 
     #[test]

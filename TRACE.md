@@ -276,3 +276,8 @@ rule applies.
 | V-05 | Text output matches the fixture, `--json` round-trips, exit codes are `0/1/2` |
 
 A trace feature is done when the same document passes all five.
+
+Evidence (2026-12-15): `cargo test -p iron-framework --test trace` (4 passed),
+`cargo test -p iron-framework --test trace_endpoint` (4 passed),
+`cargo test -p iron-cli trace` (17 passed), and
+`bun test crates/iron-trace/viewer/viewer.test.mjs` (6 passed); all exit 0.

@@ -51,6 +51,8 @@ iron-tenancy = { version = "0.1.0", path = "../iron-tenancy" }
 iron-webhooks = { version = "0.1.0", path = "../iron-webhooks" }
 iron-derive = { version = "0.1.0", path = "../iron-derive" }
 iron-health = { version = "0.1.0", path = "../iron-health" }
+iron-i18n = { version = "0.1.0", path = "../iron-i18n" }
+iron-trace = { version = "0.1.0", path = "../iron-trace" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

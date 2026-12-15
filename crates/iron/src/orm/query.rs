@@ -807,9 +807,13 @@ impl<M: Model> QueryBuilder<M> {
     async fn load(self) -> Result<Vec<M>> {
         #[cfg(feature = "sqlite")]
         if let Some(sqlite) = self.db.sqlite_adapter() {
-            return sqlite
-                .select_typed::<M>(&M::table_name(), &self.query)
-                .await;
+            let table = M::table_name();
+            return crate::middleware::trace::traced_query(
+                || format!("select {table}"),
+                sqlite.select_typed::<M>(&table, &self.query),
+                |rows| rows.len(),
+            )
+            .await;
         }
         let rows = self
             .db

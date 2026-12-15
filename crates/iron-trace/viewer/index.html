@@ -1,0 +1,1070 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iron trace viewer</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #17202a;
+    --muted: #5b6673;
+    --line: #d8dee6;
+    --track: #eef1f5;
+    --route: #1d4ed8;
+    --middleware: #6d28d9;
+    --controller: #0f766e;
+    --query: #b45309;
+    --render: #be185d;
+    --response: #15803d;
+    --job: #0369a1;
+    --mail: #7e22ce;
+    --cache: #57534e;
+    --unknown: #6b7280;
+    --warn-bg: #fff7e6;
+    --warn-line: #d97706;
+    --warn-ink: #7c2d12;
+    --error-bg: #fef2f2;
+    --error-line: #dc2626;
+    --error-ink: #7f1d1d;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  body { padding: 24px 16px 48px; }
+
+  main, .page-header {
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+
+  .page-header h1 {
+    margin: 0 0 4px;
+    font-size: 22px;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+
+  .lede {
+    margin: 0 0 18px;
+    color: var(--muted);
+    max-width: 78ch;
+  }
+
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+  }
+
+  .loader { margin-bottom: 16px; }
+
+  .control-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin: 0 0 12px;
+  }
+
+  .control-row:last-of-type { margin-bottom: 0; }
+
+  .control-row label {
+    flex: 0 0 130px;
+    font-weight: 600;
+  }
+
+  .control-row input[type="file"],
+  .control-row input[type="url"],
+  .control-row textarea {
+    flex: 1 1 280px;
+    min-width: 0;
+    font: inherit;
+    color: inherit;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 8px;
+  }
+
+  .control-row input[type="url"] { max-width: 560px; }
+
+  .control-row textarea {
+    flex-basis: 100%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+    resize: vertical;
+  }
+
+  button {
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: #1f2937;
+    border: 1px solid #1f2937;
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+
+  button:hover { background: #111827; }
+  button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+  button[disabled] { opacity: 0.55; cursor: progress; }
+
+  .hint {
+    margin: 12px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  .banner {
+    margin: 0 0 16px;
+    border: 1px solid var(--warn-line);
+    border-left-width: 5px;
+    border-radius: 8px;
+    background: var(--warn-bg);
+    color: var(--warn-ink);
+    padding: 10px 14px;
+  }
+
+  .banner.error {
+    border-color: var(--error-line);
+    background: var(--error-bg);
+    color: var(--error-ink);
+  }
+
+  .banner strong { display: block; margin-bottom: 4px; }
+  .banner ul { margin: 4px 0 0; padding-left: 20px; }
+  .banner li { margin: 2px 0; }
+
+  .result { padding: 16px 16px 20px; }
+
+  .summary {
+    margin: 0 0 14px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .timeline { overflow-x: auto; }
+
+  .axis-row,
+  .event-row {
+    display: grid;
+    grid-template-columns: minmax(220px, 300px) minmax(320px, 1fr);
+    column-gap: 14px;
+    align-items: center;
+  }
+
+  .axis-row {
+    height: 26px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .axis-track {
+    position: relative;
+    height: 100%;
+    min-width: 320px;
+  }
+
+  .tick {
+    position: absolute;
+    top: 4px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tick:first-child { transform: none; }
+  .tick:last-child { transform: translateX(-100%); }
+
+  .event-row {
+    min-height: 30px;
+    padding: 2px 0;
+    border-radius: 6px;
+  }
+
+  .event-row:hover,
+  .event-row:focus-visible {
+    background: #f1f5fb;
+    outline: none;
+  }
+
+  .event-row:focus-visible {
+    box-shadow: 0 0 0 2px #93c5fd inset;
+  }
+
+  .event-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding-left: calc(var(--depth, 0) * 16px);
+  }
+
+  .phase {
+    flex: 0 0 auto;
+    display: inline-block;
+    min-width: 78px;
+    padding: 1px 6px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    color: var(--phase-color, var(--unknown));
+    background: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+
+  .phase-route { --phase-color: var(--route); }
+  .phase-middleware { --phase-color: var(--middleware); }
+  .phase-controller { --phase-color: var(--controller); }
+  .phase-query { --phase-color: var(--query); }
+  .phase-render { --phase-color: var(--render); }
+  .phase-response { --phase-color: var(--response); }
+  .phase-job { --phase-color: var(--job); }
+  .phase-mail { --phase-color: var(--mail); }
+  .phase-cache { --phase-color: var(--cache); }
+  .phase-unknown { --phase-color: var(--unknown); }
+
+  .event-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+  }
+
+  .event-track {
+    position: relative;
+    height: 18px;
+    min-width: 320px;
+    background: var(--track);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .bar {
+    position: absolute;
+    top: 3px;
+    height: 12px;
+    min-width: 2px;
+    border-radius: 3px;
+    background: var(--phase-color, var(--unknown));
+  }
+
+  .empty {
+    margin: 12px 0 0;
+    color: var(--muted);
+  }
+
+  .tooltip {
+    position: fixed;
+    z-index: 20;
+    max-width: min(420px, calc(100vw - 24px));
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #111827;
+    background: #111827;
+    color: #f9fafb;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-line;
+    pointer-events: none;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  }
+
+  @media (max-width: 640px) {
+    body { padding: 14px 8px 32px; }
+    .control-row label { flex-basis: 100%; }
+    .axis-row,
+    .event-row { grid-template-columns: minmax(150px, 190px) minmax(300px, 1fr); }
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #0f141a;
+      --panel: #161d26;
+      --ink: #e6edf3;
+      --muted: #9aa7b4;
+      --line: #2b3643;
+      --track: #222c38;
+      --warn-bg: #3a2a10;
+      --warn-line: #d97706;
+      --warn-ink: #fde68a;
+      --error-bg: #3a1717;
+      --error-line: #ef4444;
+      --error-ink: #fecaca;
+    }
+    .control-row input[type="file"],
+    .control-row input[type="url"],
+    .control-row textarea { background: #0f141a; color: var(--ink); }
+    button { background: #e5e7eb; color: #111827; border-color: #e5e7eb; }
+    button:hover { background: #fff; }
+    .phase { background: #0f141a; }
+    .event-row:hover, .event-row:focus-visible { background: #1c2633; }
+  }
+</style>
+</head>
+<body>
+<header class="page-header">
+  <h1>Iron trace viewer</h1>
+  <p class="lede">One schema-1 trace document, one timeline. Open a trace JSON file, paste a document, or fetch it from a local dev endpoint.</p>
+</header>
+
+<main>
+  <section class="loader" aria-label="Load a trace">
+    <div class="control-row">
+      <label for="trace-file">Trace file</label>
+      <input id="trace-file" type="file" accept=".json,application/json">
+      <button type="button" id="load-example">Load example</button>
+    </div>
+    <div class="control-row">
+      <label for="trace-paste">Paste JSON</label>
+      <textarea id="trace-paste" rows="6" spellcheck="false" placeholder='{"schema": 1, "request_id": "...", "events": [...]}'></textarea>
+      <button type="button" id="show-pasted">Show pasted trace</button>
+    </div>
+    <form class="control-row" id="fetch-form">
+      <label for="trace-url">Dev endpoint</label>
+      <input id="trace-url" type="url" inputmode="url" autocomplete="off" placeholder="http://127.0.0.1:3000/_iron/trace">
+      <button type="submit" id="fetch-trace">Fetch trace</button>
+    </form>
+    <p class="hint">The file and paste paths work from <code>file://</code>. Only <strong>Fetch trace</strong> sends a request, and only to a local endpoint URL you enter.</p>
+  </section>
+
+  <div id="warning" class="banner" role="alert" aria-live="polite" hidden></div>
+
+  <section id="result" class="result" aria-live="polite" hidden>
+    <p id="summary" class="summary"></p>
+    <div class="timeline">
+      <div class="axis-row">
+        <div class="axis-corner">event</div>
+        <div class="axis-track" id="axis" aria-hidden="true"></div>
+      </div>
+      <div id="events" class="events" role="list" aria-label="Trace events"></div>
+    </div>
+    <p id="empty" class="empty" hidden>This trace has no events.</p>
+  </section>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+</main>
+
+<script id="trace-core">
+(function (root) {
+  "use strict";
+
+  var SCHEMA_VERSION = 1;
+  var CLOCK_SLACK_MS = 1.0;
+  var PHASES = [
+    "route",
+    "middleware",
+    "controller",
+    "query",
+    "render",
+    "response",
+    "job",
+    "mail",
+    "cache"
+  ];
+  var PHASE_SET = new Set(PHASES);
+
+  function isObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+
+  function describeValue(value) {
+    if (value === undefined) return "missing";
+    if (value === null) return "null";
+    if (typeof value === "string") return JSON.stringify(value);
+    if (typeof value === "number") return String(value);
+    if (Array.isArray(value)) return "an array";
+    return typeof value;
+  }
+
+  function isFiniteNumber(value) {
+    return typeof value === "number" && Number.isFinite(value);
+  }
+
+  function formatMs(value) {
+    return isFiniteNumber(value) ? value.toFixed(1) : "?";
+  }
+
+  function formatData(data) {
+    if (!isObject(data)) return "{}";
+    try {
+      return JSON.stringify(data);
+    } catch (error) {
+      return String(data);
+    }
+  }
+
+  function eventLabel(event, index) {
+    if (isObject(event) && Number.isInteger(event.id)) {
+      return "Event " + event.id;
+    }
+    return "Event at index " + index;
+  }
+
+  // Validate a parsed trace document against TRACE.md section 2 and the
+  // schema-1 field types. Returns { fatal, errors }. A fatal result means the
+  // document cannot be drawn at all (bad JSON shape or unknown schema).
+  function validateTrace(doc) {
+    var errors = [];
+
+    if (!isObject(doc)) {
+      return { fatal: true, errors: ["The document must be a JSON object."] };
+    }
+
+    if (doc.schema !== SCHEMA_VERSION) {
+      return {
+        fatal: true,
+        errors: [
+          "Unsupported schema " + describeValue(doc.schema) +
+            "; this viewer supports schema " + SCHEMA_VERSION + "."
+        ]
+      };
+    }
+
+    if (typeof doc.request_id !== "string") {
+      errors.push("request_id must be a string.");
+    }
+    if (typeof doc.method !== "string") {
+      errors.push("method must be a string.");
+    }
+    if (typeof doc.path !== "string") {
+      errors.push("path must be a string.");
+    }
+    if (doc.route !== undefined && doc.route !== null && typeof doc.route !== "string") {
+      errors.push("route must be a string or null.");
+    }
+    if (!Number.isInteger(doc.status) || doc.status < 0) {
+      errors.push("status must be a non-negative integer.");
+    }
+    if (typeof doc.started_at !== "string") {
+      errors.push("started_at must be a string.");
+    }
+
+    var totalValid = isFiniteNumber(doc.total_ms) && doc.total_ms >= 0;
+    if (!isFiniteNumber(doc.total_ms)) {
+      errors.push("total_ms must be a finite number.");
+    } else if (doc.total_ms < 0) {
+      errors.push("total_ms must not be negative.");
+    }
+
+    if (!Array.isArray(doc.events)) {
+      errors.push("events must be an array.");
+      return { fatal: true, errors: errors };
+    }
+
+    var seen = new Map();
+    var previousStart = null;
+    var previousId = null;
+
+    doc.events.forEach(function (event, index) {
+      var label = eventLabel(event, index);
+
+      if (!isObject(event)) {
+        errors.push(label + " must be an object.");
+        return;
+      }
+
+      var id = null;
+      if (!Number.isInteger(event.id) || event.id < 0) {
+        errors.push(label + ": id must be a non-negative integer.");
+      } else {
+        id = event.id;
+        label = "Event " + id;
+      }
+
+      if (!PHASE_SET.has(event.phase)) {
+        errors.push(label + ": unknown phase " + describeValue(event.phase) + ".");
+      }
+      if (typeof event.name !== "string") {
+        errors.push(label + ": name must be a string.");
+      }
+
+      var parent = null;
+      if (event.parent !== undefined && event.parent !== null) {
+        if (!Number.isInteger(event.parent) || event.parent < 0) {
+          errors.push(label + ": parent must be a non-negative integer or null.");
+        } else {
+          parent = event.parent;
+        }
+      }
+
+      if (event.data !== undefined && !isObject(event.data)) {
+        errors.push(label + ": data must be an object.");
+      }
+
+      var startValid = false;
+      var durationValid = false;
+      var start = 0;
+      var duration = 0;
+      var end = 0;
+
+      if (!isFiniteNumber(event.start_ms)) {
+        errors.push(label + ": start_ms must be a finite number.");
+      } else if (event.start_ms < 0) {
+        errors.push(label + ": start_ms must not be negative.");
+      } else {
+        start = event.start_ms;
+        startValid = true;
+      }
+
+      if (!isFiniteNumber(event.duration_ms)) {
+        errors.push(label + ": duration_ms must be a finite number.");
+      } else if (event.duration_ms < 0) {
+        errors.push(label + ": duration_ms must not be negative.");
+      } else {
+        duration = event.duration_ms;
+        durationValid = true;
+      }
+
+      if (startValid && durationValid) {
+        end = start + duration;
+      }
+
+      if (id !== null) {
+        if (seen.has(id)) {
+          errors.push("Event " + id + ": duplicate event id.");
+        } else {
+          if (parent !== null && !seen.has(parent)) {
+            errors.push(
+              label + ": parent " + parent + " is not an earlier event."
+            );
+          } else if (parent !== null && startValid && durationValid) {
+            var parentRange = seen.get(parent);
+            if (
+              start + CLOCK_SLACK_MS < parentRange.start ||
+              end > parentRange.end + CLOCK_SLACK_MS
+            ) {
+              errors.push(
+                label + ": event is outside the range of parent " + parent + "."
+              );
+            }
+          }
+        }
+      } else if (parent !== null && !seen.has(parent)) {
+        errors.push(label + ": parent " + parent + " is not an earlier event.");
+      }
+
+      if (totalValid && startValid && durationValid) {
+        if (end > doc.total_ms + CLOCK_SLACK_MS) {
+          errors.push(label + ": event ends after total_ms.");
+        }
+      }
+
+      if (
+        startValid &&
+        id !== null &&
+        previousStart !== null &&
+        previousId !== null
+      ) {
+        if (start < previousStart || (start === previousStart && id <= previousId)) {
+          errors.push(
+            label + ": events must be ordered by start_ms, then id."
+          );
+        }
+      }
+
+      if (id !== null && !seen.has(id) && startValid && durationValid) {
+        seen.set(id, { start: start, end: end });
+      }
+      if (startValid && id !== null) {
+        previousStart = start;
+        previousId = id;
+      }
+    });
+
+    return { fatal: false, errors: errors };
+  }
+
+  // Build the rows the viewer can safely draw, preserving event order. Events
+  // whose start time is unusable are skipped so a partially valid document can
+  // still be inspected; validation has already reported why.
+  function buildRows(trace) {
+    var events = isObject(trace) && Array.isArray(trace.events) ? trace.events : [];
+    var depths = new Map();
+    var rows = [];
+
+    events.forEach(function (event, index) {
+      if (!isObject(event)) return;
+      if (!isFiniteNumber(event.start_ms) || event.start_ms < 0) return;
+
+      var duration =
+        isFiniteNumber(event.duration_ms) && event.duration_ms >= 0
+          ? event.duration_ms
+          : 0;
+      var id = Number.isInteger(event.id) && event.id >= 0 ? event.id : null;
+      var parent =
+        Number.isInteger(event.parent) && event.parent >= 0 ? event.parent : null;
+      var depth = 0;
+      if (parent !== null && parent !== id && depths.has(parent)) {
+        depth = depths.get(parent) + 1;
+      }
+      if (id !== null && !depths.has(id)) {
+        depths.set(id, depth);
+      }
+
+      var phaseKnown = PHASE_SET.has(event.phase);
+      rows.push({
+        index: index,
+        id: id,
+        parent: parent,
+        depth: depth,
+        phase: phaseKnown ? event.phase : "unknown",
+        phaseLabel: typeof event.phase === "string" ? event.phase : "unknown",
+        name: typeof event.name === "string" ? event.name : "(unnamed event)",
+        start: event.start_ms,
+        duration: duration,
+        data: isObject(event.data) ? event.data : {}
+      });
+    });
+
+    return rows;
+  }
+
+  function countPhase(trace, phase) {
+    var events = isObject(trace) && Array.isArray(trace.events) ? trace.events : [];
+    var count = 0;
+    events.forEach(function (event) {
+      if (isObject(event) && event.phase === phase) count += 1;
+    });
+    return count;
+  }
+
+  function summarize(trace) {
+    var queries = countPhase(trace, "query");
+    var renders = countPhase(trace, "render");
+    var method = typeof trace.method === "string" ? trace.method : "?";
+    var path = typeof trace.path === "string" ? trace.path : "?";
+    var status = Number.isInteger(trace.status) ? String(trace.status) : "?";
+    var route = typeof trace.route === "string" ? " · route " + trace.route : "";
+    var requestId =
+      typeof trace.request_id === "string" ? trace.request_id : "?";
+
+    return (
+      method + " " + path + route +
+      " · status " + status +
+      " · " + formatMs(trace.total_ms) + " ms" +
+      " · " + queries + (queries === 1 ? " query" : " queries") +
+      " · " + renders + (renders === 1 ? " render" : " renders") +
+      " · request " + requestId
+    );
+  }
+
+  function eventDetail(row) {
+    return (
+      "name: " + row.name + "\n" +
+      "phase: " + row.phaseLabel + "\n" +
+      "start_ms: " + formatMs(row.start) + "\n" +
+      "duration_ms: " + formatMs(row.duration) + "\n" +
+      "data: " + formatData(row.data)
+    );
+  }
+
+  root.IronTraceCore = {
+    SCHEMA_VERSION: SCHEMA_VERSION,
+    CLOCK_SLACK_MS: CLOCK_SLACK_MS,
+    PHASES: PHASES.slice(),
+    validateTrace: validateTrace,
+    buildRows: buildRows,
+    summarize: summarize,
+    eventDetail: eventDetail,
+    formatMs: formatMs,
+    formatData: formatData
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+
+<script id="trace-app">
+(function () {
+  "use strict";
+
+  var core = window.IronTraceCore;
+
+  var fileInput = document.getElementById("trace-file");
+  var pasteInput = document.getElementById("trace-paste");
+  var showPasted = document.getElementById("show-pasted");
+  var loadExample = document.getElementById("load-example");
+  var fetchForm = document.getElementById("fetch-form");
+  var urlInput = document.getElementById("trace-url");
+  var fetchButton = document.getElementById("fetch-trace");
+  var warning = document.getElementById("warning");
+  var result = document.getElementById("result");
+  var summary = document.getElementById("summary");
+  var axis = document.getElementById("axis");
+  var eventsBox = document.getElementById("events");
+  var empty = document.getElementById("empty");
+  var tooltip = document.getElementById("tooltip");
+
+  var EXAMPLE_TRACE = {
+    schema: 1,
+    request_id: "01J8Z3K4Q7",
+    method: "GET",
+    path: "/posts/10",
+    route: "/posts/:id",
+    status: 200,
+    started_at: "2026-12-14T10:00:00.000Z",
+    total_ms: 12.4,
+    events: [
+      {
+        id: 1,
+        parent: null,
+        phase: "route",
+        name: "match",
+        start_ms: 0.0,
+        duration_ms: 0.3,
+        data: { route: "/posts/:id" }
+      },
+      {
+        id: 2,
+        parent: null,
+        phase: "middleware",
+        name: "cors",
+        start_ms: 0.3,
+        duration_ms: 0.1,
+        data: { layer: "cors" }
+      },
+      {
+        id: 3,
+        parent: null,
+        phase: "controller",
+        name: "PostsController#show",
+        start_ms: 0.6,
+        duration_ms: 10.1,
+        data: {}
+      },
+      {
+        id: 4,
+        parent: 3,
+        phase: "query",
+        name: "select posts",
+        start_ms: 4.2,
+        duration_ms: 1.8,
+        data: { rows: 1 }
+      },
+      {
+        id: 5,
+        parent: 3,
+        phase: "render",
+        name: "views/posts/show.html.erb",
+        start_ms: 6.5,
+        duration_ms: 3.4,
+        data: { format: "html" }
+      },
+      {
+        id: 6,
+        parent: null,
+        phase: "response",
+        name: "send",
+        start_ms: 11.9,
+        duration_ms: 0.5,
+        data: { bytes: 4821 }
+      }
+    ]
+  };
+
+  function hideWarning() {
+    warning.hidden = true;
+    warning.textContent = "";
+    warning.className = "banner";
+  }
+
+  function showWarning(title, messages, kind) {
+    warning.hidden = false;
+    warning.className = "banner" + (kind === "error" ? " error" : "");
+    warning.textContent = "";
+
+    var heading = document.createElement("strong");
+    heading.textContent = title;
+    warning.appendChild(heading);
+
+    var list = document.createElement("ul");
+    var items = messages && messages.length ? messages : ["The trace is not valid."];
+    items.forEach(function (message) {
+      var item = document.createElement("li");
+      item.textContent = message;
+      list.appendChild(item);
+    });
+    warning.appendChild(list);
+  }
+
+  function hideTooltip() {
+    if (tooltip) tooltip.hidden = true;
+  }
+
+  function clearResult() {
+    summary.textContent = "";
+    axis.replaceChildren();
+    eventsBox.replaceChildren();
+    empty.hidden = true;
+    result.hidden = true;
+    hideTooltip();
+  }
+
+  function drawAxis(totalMs) {
+    axis.replaceChildren();
+    var total = Number.isFinite(totalMs) && totalMs > 0 ? totalMs : 0;
+
+    if (total === 0) {
+      var only = document.createElement("span");
+      only.className = "tick";
+      only.style.left = "0%";
+      only.textContent = "0.0 ms";
+      axis.appendChild(only);
+      return;
+    }
+
+    for (var step = 0; step <= 4; step += 1) {
+      var fraction = step / 4;
+      var tick = document.createElement("span");
+      tick.className = "tick";
+      tick.style.left = (fraction * 100) + "%";
+      tick.textContent = core.formatMs(total * fraction) + " ms";
+      axis.appendChild(tick);
+    }
+  }
+
+  function detailText(row) {
+    return core.eventDetail(row);
+  }
+
+  function showTooltip(row, x, y) {
+    if (!tooltip) return;
+    tooltip.textContent = detailText(row);
+    tooltip.hidden = false;
+    var width = 420;
+    var left = Math.max(8, Math.min(x + 14, (window.innerWidth || 1024) - width - 8));
+    var top = Math.max(8, Math.min(y + 14, (window.innerHeight || 768) - 140));
+    tooltip.style.left = left + "px";
+    tooltip.style.top = top + "px";
+  }
+
+  function makeRow(row, scaleTotal) {
+    var phaseClass = "phase-" + (row.phase === "unknown" ? "unknown" : row.phase);
+    var detail = detailText(row);
+    var element = document.createElement("div");
+    element.className = "event-row";
+    element.setAttribute("role", "listitem");
+    element.setAttribute("tabindex", "0");
+    element.setAttribute("aria-label", detail.replace(/\n/g, "; "));
+    element.title = detail;
+    element.style.setProperty("--depth", String(row.depth));
+
+    var label = document.createElement("div");
+    label.className = "event-label";
+
+    var badge = document.createElement("span");
+    badge.className = "phase " + phaseClass;
+    badge.textContent = row.phaseLabel;
+    label.appendChild(badge);
+
+    var name = document.createElement("span");
+    name.className = "event-name";
+    name.textContent = row.name;
+    label.appendChild(name);
+
+    var track = document.createElement("div");
+    track.className = "event-track";
+
+    var bar = document.createElement("div");
+    bar.className = "bar " + phaseClass;
+    var leftPct = Math.max(0, Math.min(100, (row.start / scaleTotal) * 100));
+    var widthPct = Math.max(0, Math.min(100 - leftPct, (row.duration / scaleTotal) * 100));
+    bar.style.left = leftPct + "%";
+    bar.style.width = widthPct + "%";
+    bar.style.minWidth = "2px";
+    bar.setAttribute("aria-hidden", "true");
+    track.appendChild(bar);
+
+    element.appendChild(label);
+    element.appendChild(track);
+
+    element.addEventListener("mouseenter", function (event) {
+      showTooltip(row, event.clientX || 0, event.clientY || 0);
+    });
+    element.addEventListener("mousemove", function (event) {
+      showTooltip(row, event.clientX || 0, event.clientY || 0);
+    });
+    element.addEventListener("mouseleave", hideTooltip);
+    element.addEventListener("focus", function () {
+      var rect = element.getBoundingClientRect ? element.getBoundingClientRect() : { left: 0, bottom: 0 };
+      showTooltip(row, rect.left, rect.bottom + 4);
+    });
+    element.addEventListener("blur", hideTooltip);
+
+    return element;
+  }
+
+  function drawTrace(trace) {
+    hideTooltip();
+    summary.textContent = core.summarize(trace);
+    var rows = core.buildRows(trace);
+    var total = Number.isFinite(trace.total_ms) && trace.total_ms > 0 ? trace.total_ms : 0;
+    var scaleTotal = total > 0 ? total : 1;
+
+    drawAxis(total);
+    eventsBox.replaceChildren();
+    rows.forEach(function (row) {
+      eventsBox.appendChild(makeRow(row, scaleTotal));
+    });
+
+    empty.hidden = rows.length !== 0;
+    result.hidden = false;
+  }
+
+  function isLocalEndpoint(url) {
+    if (url.charAt(0) === "/") return true;
+    try {
+      var base = window.location && window.location.href ? window.location.href : "http://127.0.0.1/";
+      var parsed = new URL(url, base);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      var host = parsed.hostname.toLowerCase();
+      return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function loadText(text, sourceLabel) {
+    var source = sourceLabel || "trace";
+    if (typeof text !== "string" || text.trim() === "") {
+      clearResult();
+      showWarning("Cannot read trace", ["The input from " + source + " is empty."], "error");
+      return false;
+    }
+
+    var documentValue;
+    try {
+      documentValue = JSON.parse(text);
+    } catch (error) {
+      clearResult();
+      showWarning(
+        "Cannot read trace",
+        ["The input from " + source + " is not valid JSON: " + error.message],
+        "error"
+      );
+      return false;
+    }
+
+    var validation = core.validateTrace(documentValue);
+    if (validation.fatal) {
+      clearResult();
+      showWarning("Cannot read trace", validation.errors, "error");
+      return false;
+    }
+
+    if (validation.errors.length > 0) {
+      showWarning("Validation warning", validation.errors, "warning");
+    } else {
+      hideWarning();
+    }
+
+    drawTrace(documentValue);
+    return validation.errors.length === 0;
+  }
+
+  if (fileInput) {
+    fileInput.addEventListener("change", function () {
+      var file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var text = typeof reader.result === "string" ? reader.result : "";
+        if (pasteInput) pasteInput.value = text;
+        loadText(text, "file " + file.name);
+      };
+      reader.onerror = function () {
+        clearResult();
+        showWarning("Cannot read trace", ["Could not read the selected file."], "error");
+      };
+      reader.readAsText(file);
+    });
+  }
+
+  if (showPasted) {
+    showPasted.addEventListener("click", function () {
+      loadText(pasteInput ? pasteInput.value : "", "the paste box");
+    });
+  }
+
+  if (loadExample) {
+    loadExample.addEventListener("click", function () {
+      var text = JSON.stringify(EXAMPLE_TRACE, null, 2);
+      if (pasteInput) pasteInput.value = text;
+      loadText(text, "the example");
+    });
+  }
+
+  if (fetchForm) {
+    fetchForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var url = urlInput ? urlInput.value.trim() : "";
+      if (url === "") {
+        clearResult();
+        showWarning("Cannot read trace", ["Enter a dev endpoint URL first."], "error");
+        return;
+      }
+      if (!isLocalEndpoint(url)) {
+        clearResult();
+        showWarning(
+          "Cannot read trace",
+          ["Only a local dev endpoint (localhost, 127.0.0.1 or a path on this server) can be fetched."],
+          "error"
+        );
+        return;
+      }
+      fetchButton.disabled = true;
+      fetch(url, { headers: { Accept: "application/json" } })
+        .then(function (response) {
+          if (!response.ok) {
+            throw new Error("HTTP " + response.status + (response.statusText ? " " + response.statusText : ""));
+          }
+          return response.text();
+        })
+        .then(function (text) {
+          if (pasteInput) pasteInput.value = text;
+          loadText(text, url);
+        })
+        .catch(function (error) {
+          clearResult();
+          showWarning("Cannot read trace", ["Could not fetch " + url + ": " + error.message], "error");
+        })
+        .finally(function () {
+          fetchButton.disabled = false;
+        });
+    });
+  }
+
+  window.IronTraceViewer = {
+    loadText: loadText,
+    loadTrace: drawTrace,
+    example: EXAMPLE_TRACE
+  };
+})();
+</script>
+</body>
+</html>

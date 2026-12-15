@@ -164,6 +164,11 @@ impl Generator {
     }
 }
 
+/// The first migration every new application carries: the starter `reminders`
+/// table. Dated before generated migrations, so `next_version` keeps newer
+/// migrations sorted after it.
+pub(crate) const STARTER_MIGRATION_VERSION: &str = "20260101000000";
+
 /// `iron new`
 pub fn new_project(
     name: &str,
@@ -209,6 +214,21 @@ pub fn new_project(
     generator.write("README.md", &templates::readme(name))?;
     generator.write(".gitignore", &templates::gitignore())?;
     generator.write("db/.gitkeep", "")?;
+
+    // Starter model, migration and idempotent seed data. The generated main
+    // wires `mod db;` and `cargo run -- seed` (`iron db:seed`).
+    let reminder = Names::new("reminder")?;
+    let reminder_fields = vec![Field::parse("title:string")?, Field::parse("body:text")?];
+    generator.write("src/models/reminder.rs", &templates::reminder_model_rs())?;
+    register_model(&mut generator, &reminder)?;
+    let (module, file, entry) = migration_pieces(STARTER_MIGRATION_VERSION, &reminder);
+    generator.write(
+        &file,
+        &templates::migration_module(STARTER_MIGRATION_VERSION, &reminder, &reminder_fields),
+    )?;
+    register_migration(&mut generator, &module, &entry)?;
+    generator.write("src/db/mod.rs", &templates::db_mod_rs())?;
+    generator.write("src/db/seeds.rs", &templates::seeds_rs())?;
 
     println!();
     println!("Created {name} in {directory}.");
@@ -1088,9 +1108,13 @@ mod tests {
             "src/console.rs",
             "src/routes.rs",
             "src/models/mod.rs",
+            "src/models/reminder.rs",
             "src/controllers/mod.rs",
             "src/controllers/home_controller.rs",
             "src/migrations/mod.rs",
+            "src/migrations/m20260101000000_create_reminders.rs",
+            "src/db/mod.rs",
+            "src/db/seeds.rs",
             "views/layouts/application.html.erb",
             "views/home/index.html.erb",
             "public/app.css",
@@ -1113,6 +1137,19 @@ mod tests {
         let console = std::fs::read_to_string(directory.join("src/console.rs")).unwrap();
         assert!(console.contains("pub async fn start(app: Application)"));
         assert!(console.contains("\"routes\" =>"));
+
+        let main_source = std::fs::read_to_string(directory.join("src/main.rs")).unwrap();
+        assert!(main_source.contains("mod db;"));
+        assert!(main_source.contains("Some(\"seed\")"));
+        assert!(main_source.contains("db::seeds::run(app.database())"));
+        let seeds = std::fs::read_to_string(directory.join("src/db/seeds.rs")).unwrap();
+        assert!(seeds.contains("find_or_initialize_by"));
+        assert!(seeds.contains("reminder.save(db)"));
+        let models = std::fs::read_to_string(directory.join("src/models/mod.rs")).unwrap();
+        assert!(models.contains("pub mod reminder;"));
+        let registry = std::fs::read_to_string(directory.join("src/migrations/mod.rs")).unwrap();
+        assert!(registry.contains("m20260101000000_create_reminders"));
+        assert!(registry.contains("create_reminders"));
 
         let _ = std::fs::remove_dir_all(root);
     }
@@ -1147,7 +1184,11 @@ mod tests {
 
         let model_path = app.join("src/models/post.rs");
         let model = std::fs::read_to_string(&model_path).unwrap();
-        assert_eq!(migration_files(&app).len(), 1, "the table is created once");
+        assert_eq!(
+            migration_files(&app).len(),
+            2,
+            "the starter table and the post table are created once"
+        );
 
         generate_migration(
             &app,
@@ -1165,8 +1206,8 @@ mod tests {
         );
         assert_eq!(
             migration_files(&app).len(),
-            2,
-            "exactly one typed migration was added"
+            3,
+            "the starter, post and typed migrations are present"
         );
         let update = typed_migration_source(&app, "add_body_to_posts");
         assert!(
@@ -1194,6 +1235,75 @@ mod tests {
         assert!(
             status.success(),
             "a generated application with a typed migration and admin must compile"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// B-04: `iron db:seed` loads the starter data in a generated app and a
+    /// second run changes nothing. The test runs the generated app's real
+    /// `seed` command, then the CLI seed helper, and compares the database.
+    #[test]
+    fn a_generated_app_seeds_idempotently_through_db_seed() {
+        let root = temp_dir("seeds");
+        let app = root.join("shop");
+        let framework = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("crates directory")
+            .join("iron");
+        new_project(
+            "shop",
+            app.to_str().unwrap(),
+            framework.to_str().unwrap(),
+            false,
+        )
+        .unwrap();
+
+        let target = root.join("target");
+        let first = std::process::Command::new("cargo")
+            .args(["run", "--quiet", "--", "seed"])
+            .current_dir(&app)
+            .env("CARGO_TARGET_DIR", &target)
+            .output()
+            .expect("cargo should be available");
+        assert!(
+            first.status.success(),
+            "the generated app seed must run:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&first.stdout),
+            String::from_utf8_lossy(&first.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&first.stdout);
+        assert!(
+            stdout.contains("Seed complete: 2 new reminder(s)."),
+            "the first run creates the two starter rows: {stdout}"
+        );
+
+        let db_path = app.join("db/development.json");
+        let after_first =
+            std::fs::read_to_string(&db_path).expect("the seed writes db/development.json");
+        assert_eq!(
+            after_first.matches("\"Welcome to your new app\"").count(),
+            1,
+            "the first seeded reminder is stored once"
+        );
+        assert_eq!(
+            after_first.matches("\"Seeds are idempotent\"").count(),
+            1,
+            "the second seeded reminder is stored once"
+        );
+
+        let code =
+            crate::seed::db_seed_in(&app, Some(&target)).expect("the CLI seed helper should run");
+        assert_eq!(code, 0, "iron db:seed exits 0");
+        let after_second = std::fs::read_to_string(&db_path).unwrap();
+        assert_eq!(
+            after_first, after_second,
+            "a second seed run changes nothing"
+        );
+        assert_eq!(
+            after_second.matches("\"Welcome to your new app\"").count(),
+            1,
+            "no duplicate seed rows appear"
         );
 
         let _ = std::fs::remove_dir_all(root);

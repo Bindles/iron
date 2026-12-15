@@ -312,10 +312,13 @@ impl ViewEngine {
     /// # }
     /// ```
     pub fn render(&self, name: &str, assigns: &Assigns) -> Result<String> {
-        self.with_render_context(|| {
+        let trace = crate::middleware::trace::start_render();
+        let result = self.with_render_context(|| {
             let template = self.load(name)?;
             template.render(assigns, None, self)
-        })
+        });
+        crate::middleware::trace::finish_render(trace, name);
+        result
     }
 
     /// Render a template inside a layout, which receives the body as `yield`.
@@ -340,7 +343,8 @@ impl ViewEngine {
         // One context for the page and the layout: the layout's `yield` and
         // its `content_for` blocks belong to the same render, and a nested
         // `render` call would restore the context too early.
-        self.with_render_context(|| {
+        let trace = crate::middleware::trace::start_render();
+        let result = self.with_render_context(|| {
             let template = self.load(name)?;
             let content = template.render(assigns, None, self)?;
             match layout {
@@ -355,7 +359,9 @@ impl ViewEngine {
                     template.render(assigns, Some(&content), self)
                 }
             }
-        })
+        });
+        crate::middleware::trace::finish_render(trace, name);
+        result
     }
 
     /// Render an in-memory template. Used by tests and by error pages.

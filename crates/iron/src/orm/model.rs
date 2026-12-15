@@ -645,10 +645,14 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
         };
         #[cfg(feature = "sqlite")]
         if let Some(sqlite) = db.sqlite_adapter() {
-            return sqlite
-                .find_typed::<Self>(&Self::table_name(), id)
-                .await?
-                .ok_or_else(missing);
+            let table = Self::table_name();
+            return crate::middleware::trace::traced_query(
+                || format!("find {table}"),
+                sqlite.find_typed::<Self>(&table, id),
+                |row| usize::from(row.is_some()),
+            )
+            .await?
+            .ok_or_else(missing);
         }
         Self::query(db)
             .where_eq("id", id)

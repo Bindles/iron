@@ -9,8 +9,10 @@
 //! iron db:migrate
 //! iron db:rollback 2
 //! iron db:status
+//! iron db:seed
 //! iron console
 //! iron dev
+//! iron trace
 //! ```
 
 mod assets;
@@ -20,7 +22,9 @@ mod destroy;
 mod dev;
 mod generators;
 mod project;
+mod seed;
 mod templates;
+mod trace;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -141,6 +145,11 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         cli::Command::Console => project::console(),
         cli::Command::Dev { refresh } => dev::run(refresh),
+        cli::Command::Trace {
+            json,
+            request_id,
+            url,
+        } => Ok(trace::run(&url, request_id.as_deref(), json)),
         cli::Command::AssetsClobber => assets::clobber(),
         cli::Command::Routes => {
             print!("{}", project::routes_report(Path::new("."))?);
@@ -149,5 +158,6 @@ fn run(args: &[String]) -> Result<u8, String> {
         cli::Command::DbMigrate => project::db_migrate(),
         cli::Command::DbRollback { steps } => project::db_rollback(steps),
         cli::Command::DbStatus => project::db_status(),
+        cli::Command::DbSeed => seed::db_seed(),
     }
 }

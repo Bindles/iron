@@ -2,7 +2,10 @@
 
 **Tiny Iron · one contract, every host**
 
-Status: v1.0, 2026-12-14; auth conformance addendum 2026-12-15.
+Status: v1.0, 2026-12-14; auth conformance addendum and implementation note 2026-12-15.
+Implementation status: I-03 scaffold, I-12 runner core (`crates/iron-conformance`)
+and I-13 fixture shell (`examples/conformance`, handshake only) are in the tree.
+I-02 schemas/cases/spec, I-21 iron host adapter and I-22 full fixture remain planned.
 Grounded in `origin/main` `9327bee`; auth checks reconciled against
 `Bindles/iron` `579de68` and canonical `Bindles/ironauth` `00e0ee1`.
 
@@ -73,7 +76,9 @@ them under `cases/`.
 
 ### 2.2 Planned files
 
-Everything below is a plan from the handoff. It does not exist yet.
+The schema, cases, spec and reports below remain planned. The two crates marked
+"exists" below landed as I-03/I-12/I-13 on 2026-12-15; the fixture currently
+exposes only the handshake.
 
 | Path | What it will be | Card |
 |---|---|---|
@@ -82,8 +87,8 @@ Everything below is a plan from the handoff. It does not exist yet.
 | `conformance/cases/` | The shared cases, by feature | I-02 |
 | `conformance/fixture/spec.json` | The fixture contract | I-02 |
 | `conformance/reports/` | The last report per host | I-02 |
-| `crates/iron-conformance/` | The Rust runner and case loader | I-03, I-12 |
-| `examples/conformance/` | The fixture app, package `conformance-fixture` | I-03, I-13 |
+| `crates/iron-conformance/` | The Rust runner and case loader | I-03, I-12 — exists (runner core; iron host adapter I-21) |
+| `examples/conformance/` | The fixture app, package `conformance-fixture` | I-03, I-13 — exists (handshake shell; full fixture I-22) |
 
 **Migration rule.** `vectors.json` and `routes.json` stay until the new kit
 covers their cases. Port them into the new envelope one feature at a time. Do
@@ -369,7 +374,10 @@ the same report shape.
 
 1. Load every case. Validate it against the schema. Reject unknown fields.
 2. Connect to the fixture. Read the handshake: fixture spec version, host name,
-   host version, protocol version, capabilities.
+   host version, protocol version, capabilities. `GET /__conformance/ready`
+   returns these JSON keys: `fixture_spec` (integer), `host` (string),
+   `host_version` (string), `protocol_version` (integer), `capabilities`
+   (array of strings) and `seed` (the fixed seed). Extra keys are allowed.
 3. Refuse to run if the spec version differs. This is a setup error, not a test
    failure.
 4. For each case: reset the fixture, set the clock, apply the seed, run the
@@ -496,6 +504,17 @@ Test-only routes, all under `__conformance`:
 | `GET /__conformance/jobs` | Read enqueued and performed jobs. |
 | `GET /__conformance/trace` | Read the trace buffer. |
 | `POST /__conformance/trace/clear` | Clear the trace buffer. |
+
+`GET /__conformance/ready` returns the handshake as JSON. The shell in
+`examples/conformance` returns:
+
+```json
+{"fixture_spec":1,"host":"iron","host_version":"0.1.0","protocol_version":1,"capabilities":[],"seed":1}
+```
+
+The runner reads `fixture_spec`, `host`, `host_version`, `protocol_version`,
+`capabilities` and `seed`; extra keys are allowed. The field name is
+`protocol_version`, matching the runner's `Handshake` type (I-12).
 
 The fixture may also expose a model endpoint for `when.kind = "model"`. Its
 path and request shape are part of the spec, not the case format, so a host can

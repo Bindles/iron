@@ -61,8 +61,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-/// How often the watched tree is re-read.
-const POLL: Duration = Duration::from_millis(250);
+/// How often the watched tree is re-read. The reload budget allows 40 ms to
+/// detect a save, so the scan must run at least that often.
+const POLL: Duration = Duration::from_millis(40);
 
 /// Run `iron dev` in the current application.
 ///
@@ -927,6 +928,56 @@ mod tests {
         assert_eq!(
             package_name("[dependencies]\nname = \"iron\"\n").as_deref(),
             None
+        );
+    }
+
+    #[test]
+    fn the_poll_interval_stays_within_the_reload_budget() {
+        assert!(
+            POLL <= Duration::from_millis(40),
+            "iron dev polls every {POLL:?}; the reload budget allows 40 ms to detect a save"
+        );
+        assert!(POLL > Duration::ZERO);
+    }
+
+    #[test]
+    fn a_saved_rust_file_is_detected_promptly() {
+        // This mirrors one watcher tick: save, sleep one poll interval,
+        // rescan. Saving just before the sleep is the worst phase of the
+        // interval, so this median is an upper bound on the average
+        // save-to-detect time.
+        let temp = Temp::new("poll");
+        temp.write("src/main.rs", "fn main() { let version = 0; }");
+        let mut latencies = Vec::new();
+        for version in 1..=12 {
+            let before = ChangeStamp::scan(&temp.0);
+            let saved = Instant::now();
+            temp.write(
+                "src/main.rs",
+                &format!("fn main() {{ let version = {version}; }}"),
+            );
+            loop {
+                std::thread::sleep(POLL);
+                let after = ChangeStamp::scan(&temp.0);
+                if restart_needed(&before, &after) {
+                    latencies.push(saved.elapsed());
+                    break;
+                }
+                assert!(
+                    saved.elapsed() < Duration::from_secs(2),
+                    "a saved Rust file was not detected"
+                );
+            }
+        }
+        latencies.sort();
+        let p50 = latencies[latencies.len() / 2];
+        println!("save-to-detect p50: {:.1} ms", p50.as_secs_f64() * 1000.0);
+        // Four times the 40 ms budget leaves room for slow CI machines. The
+        // old 250 ms poll sat well above this bound.
+        assert!(
+            p50 <= Duration::from_millis(120),
+            "save-to-detect p50 is {:.1} ms",
+            p50.as_secs_f64() * 1000.0
         );
     }
 }

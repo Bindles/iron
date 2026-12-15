@@ -96,7 +96,7 @@ test and the shared cases both pass.
 |---|---|---|---|---|
 | `iron::orm` | `crates/iron/src/orm/`, `crates/iron-derive` | Active Record | models, queries, associations, validations, callbacks, transactions | ● |
 | `iron::migrations` | `crates/iron/src/orm/migrations.rs` | ActiveRecord::Migration | schema changes, reversibility, rollback, status | ● |
-| `iron::seeds` | — | `db/seeds.rb` | sample data, idempotent seed command | ○ B-04 |
+| `iron::seeds` | `crates/iron-cli/src/seed.rs`, generated `src/db/seeds.rs` | `db/seeds.rb` | sample data, idempotent seed command | ● |
 | `iron::pagination` | `crates/iron-pagination` | Kaminari | page, per, links, counts | ● |
 | `iron::search` | `crates/iron-search` | Ransack, pg_search | filters, full text, ranking | ● |
 | `iron::soft_delete` | `crates/iron-soft-delete` | Discard | `deleted_at`, default scope, restore | ● |
@@ -136,11 +136,12 @@ scope.
 | `iron::media` | `crates/iron-media` | variants | image variants, metadata | ● |
 | `iron::admin` | `crates/iron-admin` | ActiveAdmin | CRUD dashboard | ● |
 | `iron::health` | `crates/iron-health` | `/up` | liveness, readiness | ● |
-| `iron::i18n` | `crates/iron/src/view/i18n.rs` | rails-i18n | locales, catalogs, interpolation, plural rules | ◐ |
+| `iron::i18n` | `crates/iron-i18n/` | rails-i18n | locales, catalogs, interpolation, plural rules, fallback | ● |
 
-**i18n is partial.** The view layer has `t()`, five locales and plural rules.
-There is no standalone `iron::i18n` crate, no catalog files, and no shared
-message set. B-01 is the contract that makes auth mail translatable.
+**i18n ships (B-01).** The shared engine is `crates/iron-i18n`, used through
+`iron::view::i18n` and `iron_view::i18n`. Catalogs, interpolation (including
+`%%`), nine plural rules and fallback are tested; the contract is
+[`I18N.md`](I18N.md). Auth mail translation is AUTH-11.
 
 ### 3.4 Work and scale
 
@@ -162,12 +163,12 @@ is the missing battery, not a feature of jobs.
 |---|---|---|
 | `iron dev` | ● | Build and run, watch, template reload |
 | Hot reload | ● | Generation swap; measured; 270 ms budget defined |
-| Trace and viewer | ○ | V-01 to V-05; no `iron-trace` crate yet |
+| Trace and viewer | ● | V-01 to V-05 and V-04T: `iron-trace`, dev endpoint, viewer and `iron trace` |
 | Error overlay | ◐ | Build errors shown; runtime error file/line is H-03 |
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Cases exist; the crate and fixture are planned |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12) and fixture shell (I-13) landed; shared schemas/cases, iron host adapter and full fixture are I-02/I-21/I-22 |
 | Deploy | ○ | Out of 1.0 |
 
 ### 3.6 Proof apps
@@ -472,9 +473,8 @@ enrollment.
 | `iron::mail` | templates, i18n, queued delivery | AUTH-11, AUTH-17 |
 | generators | destroy, `--pretend`, file marker | G1 |
 | generators | references wiring: `belongs_to` and select | G2 |
-| `iron::i18n` | no standalone crate or catalogs | B-01 |
-| `iron::seeds` | no confirmed command | B-04 |
-| trace | no format crate, emit, endpoint, viewer or CLI | V-01 to V-05 |
+| `iron::i18n` | auth mail catalogs and templates | AUTH-11 |
+| trace | Go parity and production sampling config | GO-03; V-02 sampling |
 
 ## 9. Infrastructure, not batteries
 
@@ -486,9 +486,10 @@ enrollment.
 | `hotreload`, `hotreload-axum`, `hotreload-cli` | generation swap |
 | `abi-fingerprint` | compiler and feature fingerprint |
 | `rust-anything` | the prover |
-| `iron-conformance` (planned) | shared cases and runners |
+| `iron-conformance` | runner core (I-12); iron host adapter is I-21 |
 | `iron-guard` | token bucket and idempotency; a neutral core |
-| `iron-trace` (planned) | the trace format |
+| `iron-i18n` | shared i18n engine (B-01) |
+| `iron-trace` | trace format, viewer and `iron trace` CLI |
 
 ## 10. Verification
 
@@ -524,7 +525,7 @@ cargo run -p rust-anything -- prove .
 | 2026-12-15 | Extend existing `vectors.json` auth kit now; add `auth.scopes` to both copies first; HTTP-only | Auth conformance rule |
 | 2026-12-15 | Go auth parity planned as GSC-00..GSC-30 under GO-AUTH-01; canonical target `Bindles/ironauth`; legacy in-repo `go/` v0.1 reconciled in GSC-29 | Chat-recovered Go plan |
 
-**Next action:** write the B-01 contract for `iron::i18n`, then start AUTH-11.
+**Next action:** B-01 and B-04 landed; start AUTH-11, the I-21 iron host adapter, PR-01 and PR-02.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.

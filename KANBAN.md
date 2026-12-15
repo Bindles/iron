@@ -5,7 +5,7 @@ against its source", 2026-12-13). The clone used for this board is
 `work/batteries-doctrine`, cut from that commit. Reconciled 2026-12-15 with the
 chat-recovered docs and checked against `Bindles/iron` main `579de68` and
 canonical `Bindles/ironauth` main `00e0ee1`; re-check `origin/main` before
-starting a card. Lanes below still record the 2026-12-14 status snapshot.
+starting a card. The 2026-12-15 integration merged `origin/main` `9f83b89`; the lanes below record the verified state after that pass.
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
@@ -91,7 +91,9 @@ items are closed work; a card that re-adds them is a duplicate.
 
 ---
 
-## Now — this pass
+## Done — this pass (verified 2026-12-15)
+
+All cards in this section are complete. Cards from `Ready` that also landed are listed under "Wave results" below.
 
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
@@ -141,25 +143,47 @@ Integration then runs `cargo fmt --check`, the three checks above on the
 combined tree, and records the exit codes. The full workspace gate is a later
 card, not a per-card check.
 
+### Wave results (verified 2026-12-15)
+
+All checks below exited 0 on the combined tree.
+
+| Card | Result | Evidence |
+|---|---|---|
+| A11R | `has_many_through` needs a join type (`AssociationShape::HasManyThrough`); no `.expect` | `cargo test -p iron-derive` (6 unit passed); `cargo test -p iron-framework --test derive_through` (3 passed) |
+| V-02 | Request trace emitter and ring buffer; route, middleware, controller, query, render, response events | `cargo test -p iron-framework --test trace` (4 passed) |
+| V-03 | Dev-only `GET`/`DELETE /_iron/trace`, request-id filter, loopback peer guard; 404 outside dev | `cargo test -p iron-framework --test trace_endpoint` (4 passed); `--lib dev::` (3 passed) |
+| V-04 | Self-contained static viewer with file load, timeline, warning banner | `bun test crates/iron-trace/viewer/viewer.test.mjs` (6 passed) |
+| V-04T | Viewer test suite and fixture; renders one file with no network | same 6 passed |
+| V-05 | `iron trace [--json] [--request-id ID] [--url URL]`; text matches TRACE.md fixture; exit codes 0/1/2 | `cargo test -p iron-cli trace` (17 passed); `cargo test -p iron-cli cli` (34 passed) |
+| B-01 | Shared `iron-i18n` engine, catalogs, interpolation, 9 plural rules, fallback; view wrappers use it; `I18N.md` | `cargo test -p iron-i18n` (15 unit + 10 doctests); `cargo test -p iron-view` (74 passed); `--lib view::` (141 passed) |
+| I-03 | `iron-i18n`, `iron-conformance` and `examples/conformance` are workspace members | `cargo metadata --format-version 1`; `cargo check --locked -p iron-framework -p iron-cli -p iron-conformance -p conformance-fixture --all-targets` |
+| I-12 | Conformance core: schema-1 loader/validator, canonical hash, matchers, captures, generic host runner, report and exit codes | `cargo test -p iron-conformance` (15 unit + 12 integration); `cargo clippy -p iron-conformance --all-targets -- -D warnings` |
+| I-13 | Fixture shell: refuses start without `CONFORMANCE=1`, loopback bind, startup line, `GET /__conformance/ready` handshake | `cargo test -p conformance-fixture` (7 unit + 2 integration); `cargo check -p conformance-fixture --all-targets` |
+| B-04 | `iron db:seed` / `iron db seed` runs the app's `seed`; new apps ship a starter Reminder model, migration and idempotent `src/db/seeds.rs` | `cargo test -p iron-cli generators::` (22 passed); `cli::` (33 passed); `templates::` (12 passed); `a_generated_app_seeds_idempotently_through_db_seed` (1 passed) |
+
+Dependency reasons: `regex` (capture/match patterns) and `sha2` (canonical case
+hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
+`serde_json` for V-05; `iron-i18n` for B-01; `iron-trace` in `iron-framework`
+for V-02.
+
+### Next wave after this pass
+
+B-04 landed in Wave 3 (see the results table). H-01 is partial: the dev watcher
+polls every 40 ms and its budget test passes (`cargo test -p iron-cli dev::`,
+16 passed), but the reference-app p50 and the old-generation-serves check still
+need PR-01 and H-02. I-21 and I-22 still need the shared cases from I-02 before
+they can pass the full core suite. PR-01 and PR-02 (now unblocked by B-04) are
+the next proof-app cards.
+
 ---
 
 ## Ready — after Now integrates
 
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
-| A11R | Make the through invariant a type | I-11 | `crates/iron-derive/src/lib.rs` | A `has_many_through` cannot be built without a join type |
-| V-02 | Iron emits the trace | V-01 | `crates/iron/src/middleware/trace.rs`, `crates/iron/src/lib.rs` | Route, middleware, controller, queries, render, total in one trace |
-| V-03 | Dev trace endpoint | V-02 | `crates/iron/src/dev/trace_endpoint.rs` | `GET /_iron/trace` returns the ring buffer; 404 outside dev |
-| V-04 | Static viewer | V-01 | `crates/iron-trace/viewer/index.html` | One HTML file draws the timeline from JSON; no build step |
-| V-05 | `iron trace` CLI | V-02 | `crates/iron-cli/src/trace.rs` | Prints the same trace as text; JSON with `--json` |
-| H-01 | Reload poll 250 → 40 ms | — | `crates/iron-cli/src/dev.rs` | Save-to-detect p50 ≤ 40 ms on the reference app; old generation serves |
-| B-01 | i18n contract and crate | — | `I18N.md`, `crates/iron-i18n/**` | Catalogs, interpolation, plural rules, fallback; `t()` uses it |
-| I-03 | Scaffold conformance crate and fixture | C-04 | root `Cargo.toml` members, `crates/iron-conformance/**`, `examples/conformance/**` | Both packages are workspace members |
-| I-12 | Conformance core | I-03 | `crates/iron-conformance/**` | A fake host passes; a wrong host fails exactly one case |
-| I-13 | Fixture shell | I-03 | `examples/conformance/**` | Fixture builds, handshake works, one smoke test |
+| H-01 | Reload poll 250 → 40 ms (partial: 40 ms poll landed; reference-app p50 pending) | — | `crates/iron-cli/src/dev.rs` | Save-to-detect p50 ≤ 40 ms on the reference app; old generation serves |
 | I-21 | Iron host conformance | I-12, I-13 | `crates/iron-conformance` runner | Iron passes the shared core cases |
 | I-22 | Fixture end to end | I-13, I-21 | `examples/conformance/**` | Create and read a row through the real pipeline |
-| B-04 | Seeds | I-10 | `crates/iron-cli/src/{cli,generators,templates}.rs`, `src/db/seeds.rs` | `iron db:seed` loads idempotent seed data in a generated app |
 | H-02 | Reload budget measurement | H-01 | `benchmarks/reload/**`, `PERFORMANCE_BUDGET.md` | 40 / 200 / 10 / 20 measured on `examples/reference` |
 | PR-01 | Reference app | — | `examples/reference/**` | Four published numbers on one app |
 | PR-02 | Blog proof app | B-01, B-04 | `examples/blog/**` | ORM, auth, mail, storage, i18n in one app |
@@ -169,7 +193,8 @@ card, not a per-card check.
 **Why this order.** I-20 reuses I-10's generator files, so it cannot share a
 wave with it. V-02 needs V-01's format. B-01 is the first battery because auth
 mail (AUTH-11) needs it. Seeds come before the blog proof app because a new app
-must have data on day one.
+must have data on day one. The 2026-12-15 pass landed A11R, V-02..V-05, V-04T,
+B-01, I-03, I-12, I-13 and B-04; H-01 is partial until PR-01 and H-02.
 
 ---
 
@@ -201,7 +226,6 @@ must have data on day one.
 | ORM-05 | Changed-column updates | O-01 | ORM | `update` beats the current 0.70× Rails result |
 | H-03 | Error overlay beyond build errors | V-02 | dev overlay | Runtime error shows file and line; old generation serves |
 | H-04 | `iron doctor` | — | CLI | Reports database, port, migration, reload and battery state |
-| V-04T | Viewer tests | V-04 | viewer | One trace file renders; no network |
 
 **Not in 1.0:** deploy, GraphQL, CMS, MySQL, read replicas, provider-neutral
 OAuth beyond GitHub and Microsoft, passkey UI beyond sign-in and enrollment.
@@ -352,13 +376,8 @@ its gap is open.
 
 | ID | Gap | Card / owner |
 |---|---|---|
-| G1 | ORM has no `destroy`, no `--pretend`, no generated-file marker. | I-10 |
-| G2 | ORM has no `belongs_to` derive/select wiring in generated scaffolds. | I-20 |
-| A11 | ORM has no derived `has_many_through`. | I-11 |
 | JOBS | `iron-jobs` has no scheduler. | B-02 |
 | STORAGE | `iron-storage` has no S3 backend. | ST-01 |
-| SEEDS | No `seeds` command. | B-04 |
-| I18N | No standalone `iron::i18n` crate or catalogs. | B-01 |
 | NOTIFY | `iron::notifications` is not implemented. | B-03 |
 | AUTH-SCOPE | Go auth has no scopes; `auth.scopes` stays reference until Go passes. | GSC-00..GSC-30 / GO-AUTH-01 |
 | SIGN-OUT | Go `SignOut` destroys the whole session and revokes account remember tokens; scope-wipe risk under `auth.v2`. | GSC-08 |

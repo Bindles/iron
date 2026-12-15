@@ -198,13 +198,22 @@ pub enum Command {
     Dev {
         refresh: bool,
     },
+    Trace {
+        json: bool,
+        request_id: Option<String>,
+        url: String,
+    },
     AssetsClobber,
     DbMigrate,
     DbRollback {
         steps: usize,
     },
     DbStatus,
+    DbSeed,
 }
+
+/// The base URL `iron trace` reads from when `--url` is not given.
+pub const DEFAULT_TRACE_URL: &str = "http://127.0.0.1:3000";
 
 pub const HELP: &str = "\
 iron — a Rails-shaped framework for Rust
@@ -243,10 +252,17 @@ COMMANDS:
                                          templates reload live. --refresh adds
                                          browser reload through a loopback proxy
     routes                               Print the routes declared in src/routes.rs
+    trace [--json] [--request-id ID] [--url URL]
+                                         Print the latest development request trace
+                                         as text; --json prints the JSON document;
+                                         --url sets the app base URL (default:
+                                         http://127.0.0.1:3000)
     assets:clobber                       Remove the compiled public/assets directory
     db:migrate                           Run `cargo run -- migrate` in the current directory
     db:rollback [N]                      Undo the last N applied migrations (default: 1)
     db:status                            Show which migrations are applied
+    db:seed                              Apply pending migrations and load idempotent
+                                         seed data from src/db/seeds.rs
 
 FIELD TYPES:
     string, text, integer, bigint, boolean, float, timestamp, references
@@ -275,7 +291,9 @@ EXAMPLES:
     iron generate scaffold post title:string body:text published:boolean
     iron db:migrate
     iron db:rollback 2
+    iron db:seed
     iron console
+    iron trace
 ";
 
 /// Parse the arguments after the program name.
@@ -297,6 +315,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "console" if args.len() == 1 => Ok(Command::Console),
         "console" => Err("`console` takes no arguments".to_string()),
         "dev" => parse_dev(&args[1..]),
+        "trace" => parse_trace(&args[1..]),
         "routes" => Ok(Command::Routes),
         "assets:clobber" if args.len() == 1 => Ok(Command::AssetsClobber),
         "assets:clobber" => Err("`assets:clobber` takes no arguments".to_string()),
@@ -305,6 +324,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "db:migrate" => Err("`db:migrate` takes no arguments".to_string()),
         "db:rollback" => parse_rollback(&args[1..]),
         "db:status" => parse_db_status(&args[1..]),
+        "db:seed" if args.len() == 1 => Ok(Command::DbSeed),
+        "db:seed" => Err("`db:seed` takes no arguments".to_string()),
         "db" => parse_db(&args[1..]),
         other => Err(format!(
             "unknown command `{other}`\n\nRun `iron --help` for usage."
@@ -328,6 +349,57 @@ fn parse_dev(args: &[String]) -> Result<Command, String> {
     Ok(Command::Dev { refresh })
 }
 
+/// `trace` accepts `--json`, `--request-id ID` and `--url URL` in any order.
+fn parse_trace(args: &[String]) -> Result<Command, String> {
+    let mut json = false;
+    let mut request_id: Option<String> = None;
+    let mut url = DEFAULT_TRACE_URL.to_string();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--json" {
+            json = true;
+        } else if arg == "--request-id" {
+            index += 1;
+            let value = args
+                .get(index)
+                .ok_or_else(|| "--request-id needs a value".to_string())?;
+            request_id = Some(non_empty_trace_value("--request-id", value)?);
+        } else if let Some(value) = arg.strip_prefix("--request-id=") {
+            request_id = Some(non_empty_trace_value("--request-id", value)?);
+        } else if arg == "--url" {
+            index += 1;
+            let value = args
+                .get(index)
+                .ok_or_else(|| "--url needs a value".to_string())?;
+            url = non_empty_trace_value("--url", value)?;
+        } else if let Some(value) = arg.strip_prefix("--url=") {
+            url = non_empty_trace_value("--url", value)?;
+        } else if arg.starts_with('-') {
+            return Err(format!(
+                "unknown trace flag `{arg}`; expected --json, --request-id <id> or --url <url>"
+            ));
+        } else {
+            return Err(format!(
+                "unexpected argument `{arg}`; `iron trace` takes no positional arguments"
+            ));
+        }
+        index += 1;
+    }
+    Ok(Command::Trace {
+        json,
+        request_id,
+        url,
+    })
+}
+
+fn non_empty_trace_value(flag: &str, value: &str) -> Result<String, String> {
+    if value.is_empty() {
+        return Err(format!("{flag} needs a non-empty value"));
+    }
+    Ok(value.to_string())
+}
+
 /// The `assets` command aliases: `assets clobber`.
 fn parse_assets(args: &[String]) -> Result<Command, String> {
     match args.first().map(String::as_str) {
@@ -340,17 +412,19 @@ fn parse_assets(args: &[String]) -> Result<Command, String> {
     }
 }
 
-/// The `db` command aliases: `db migrate`, `db rollback [N]`, `db status`.
+/// The `db` command aliases: `db migrate`, `db rollback [N]`, `db status`, `db seed`.
 fn parse_db(args: &[String]) -> Result<Command, String> {
     match args.first().map(String::as_str) {
         Some("migrate") if args.len() == 1 => Ok(Command::DbMigrate),
         Some("migrate") => Err("`db migrate` takes no arguments".to_string()),
         Some("rollback") => parse_rollback(&args[1..]),
         Some("status") => parse_db_status(&args[1..]),
+        Some("seed") if args.len() == 1 => Ok(Command::DbSeed),
+        Some("seed") => Err("`db seed` takes no arguments".to_string()),
         Some(other) => Err(format!(
-            "unknown db command `{other}`; expected migrate, rollback or status"
+            "unknown db command `{other}`; expected migrate, rollback, status or seed"
         )),
-        None => Err("`iron db` needs a command: migrate, rollback or status".to_string()),
+        None => Err("`iron db` needs a command: migrate, rollback, status or seed".to_string()),
     }
 }
 
@@ -1003,12 +1077,24 @@ mod tests {
     }
 
     #[test]
+    fn parses_db_seed_forms() {
+        assert_eq!(parse(&args(&["db:seed"])).unwrap(), Command::DbSeed);
+        assert_eq!(parse(&args(&["db", "seed"])).unwrap(), Command::DbSeed);
+        assert!(HELP.contains("db:seed"));
+        assert!(HELP.contains("iron db:seed"));
+        assert!(parse(&args(&["db:seed", "extra"])).is_err());
+        assert!(parse(&args(&["db", "seed", "extra"])).is_err());
+    }
+
+    #[test]
     fn rejects_bad_rollback_and_status_arguments() {
         assert!(parse(&args(&["db:rollback", "0"])).is_err());
         assert!(parse(&args(&["db:rollback", "two"])).is_err());
         assert!(parse(&args(&["db:rollback", "2", "3"])).is_err());
         assert!(parse(&args(&["db:status", "extra"])).is_err());
         assert!(parse(&args(&["db:migrate", "extra"])).is_err());
+        assert!(parse(&args(&["db:seed", "extra"])).is_err());
+        assert!(parse(&args(&["db", "seed", "extra"])).is_err());
         assert!(parse(&args(&["db"])).is_err());
         assert!(parse(&args(&["db", "unknown"])).is_err());
     }
@@ -1033,6 +1119,66 @@ mod tests {
         assert!(parse(&args(&["dev", "--refresh", "extra"])).is_err());
         assert!(HELP.contains("iron dev") || HELP.contains("    dev"));
         assert!(HELP.contains("--refresh"));
+    }
+
+    #[test]
+    fn parses_trace_defaults_and_flags() {
+        assert_eq!(
+            parse(&args(&["trace"])).unwrap(),
+            Command::Trace {
+                json: false,
+                request_id: None,
+                url: DEFAULT_TRACE_URL.to_string(),
+            }
+        );
+        assert_eq!(
+            parse(&args(&["trace", "--json"])).unwrap(),
+            Command::Trace {
+                json: true,
+                request_id: None,
+                url: DEFAULT_TRACE_URL.to_string(),
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "trace",
+                "--request-id",
+                "01J8Z3K4Q7",
+                "--url",
+                "http://127.0.0.1:4100",
+                "--json",
+            ]))
+            .unwrap(),
+            Command::Trace {
+                json: true,
+                request_id: Some("01J8Z3K4Q7".to_string()),
+                url: "http://127.0.0.1:4100".to_string(),
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "trace",
+                "--request-id=abc",
+                "--url=http://127.0.0.1:4100/",
+            ]))
+            .unwrap(),
+            Command::Trace {
+                json: false,
+                request_id: Some("abc".to_string()),
+                url: "http://127.0.0.1:4100/".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_bad_trace_arguments() {
+        assert!(parse(&args(&["trace", "--nope"])).is_err());
+        assert!(parse(&args(&["trace", "extra"])).is_err());
+        assert!(parse(&args(&["trace", "--request-id"])).is_err());
+        assert!(parse(&args(&["trace", "--request-id", ""])).is_err());
+        assert!(parse(&args(&["trace", "--url"])).is_err());
+        assert!(parse(&args(&["trace", "--url", ""])).is_err());
+        assert!(HELP.contains("trace [--json]"));
     }
 
     #[test]

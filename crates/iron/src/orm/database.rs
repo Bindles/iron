@@ -53,6 +53,7 @@ pub struct Database {
 
 impl Database {
     pub(super) fn from_adapter(adapter: Arc<dyn Adapter>) -> Database {
+        let adapter = crate::middleware::trace::wrap_adapter(adapter);
         Database {
             adapter,
             transactions: Arc::new(tokio::sync::Mutex::new(())),

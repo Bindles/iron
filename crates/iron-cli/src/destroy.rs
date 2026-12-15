@@ -595,6 +595,7 @@ mod tests {
             Field::parse("title:string").unwrap(),
             Field::parse("body:text").unwrap(),
         ];
+        let models_before = std::fs::read_to_string(root.join("src/models/mod.rs")).unwrap();
         generate_scaffold(&root, "post", &fields, false).unwrap();
         let routes_before = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
 
@@ -622,9 +623,12 @@ mod tests {
         );
 
         let models = std::fs::read_to_string(root.join("src/models/mod.rs")).unwrap();
+        assert_eq!(
+            models, models_before,
+            "destroy restores the starter model registry"
+        );
         assert!(!models.contains("pub mod post;"), "{models}");
         assert!(!models.contains("pub use post::Post;"), "{models}");
-        assert!(!models.contains("#[allow(unused_imports)]"), "{models}");
         let controllers = std::fs::read_to_string(root.join("src/controllers/mod.rs")).unwrap();
         assert!(!controllers.contains("posts_controller"), "{controllers}");
         let migrations = std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap();
@@ -758,14 +762,15 @@ mod tests {
     fn destroy_model_removes_the_migration_and_registry() {
         let root = temp_dir("destroy-model");
         new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        let migrations_before = migration_files(&root);
         let fields = vec![Field::parse("title:string").unwrap()];
         generate_model(&root, "post", &fields, false).unwrap();
-        assert_eq!(migration_files(&root).len(), 1);
+        assert_eq!(migration_files(&root).len(), migrations_before.len() + 1);
 
         let report = destroy_model(&root, "post", &fields, false).unwrap();
 
         assert!(!root.join("src/models/post.rs").exists());
-        assert_eq!(migration_files(&root).len(), 0);
+        assert_eq!(migration_files(&root), migrations_before);
         let models = std::fs::read_to_string(root.join("src/models/mod.rs")).unwrap();
         assert!(!models.contains("pub mod post;"), "{models}");
         let migrations = std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap();
@@ -782,6 +787,7 @@ mod tests {
     fn destroy_migration_removes_the_file_and_registration() {
         let root = temp_dir("destroy-migration");
         new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        let migrations_before = migration_files(&root);
         generate_migration(
             &root,
             "add_body_to_posts",
@@ -789,11 +795,11 @@ mod tests {
             false,
         )
         .unwrap();
-        assert_eq!(migration_files(&root).len(), 1);
+        assert_eq!(migration_files(&root).len(), migrations_before.len() + 1);
 
         let report = destroy_migration(&root, "add_body_to_posts", &[], false).unwrap();
 
-        assert_eq!(migration_files(&root).len(), 0);
+        assert_eq!(migration_files(&root), migrations_before);
         let registry = std::fs::read_to_string(root.join("src/migrations/mod.rs")).unwrap();
         assert!(!registry.contains("add_body_to_posts"), "{registry}");
         assert!(report

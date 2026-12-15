@@ -138,6 +138,8 @@ pub mod controller;
 /// assert!(cors.validate().is_ok());
 /// ```
 pub mod cors;
+/// Development-only helpers, including the request-trace endpoint.
+mod dev;
 /// The error type every layer returns.
 ///
 /// ```
@@ -223,6 +225,14 @@ pub mod inflect;
 /// let _ = logger;
 /// ```
 pub mod logging;
+/// Request tracing, the trace ring buffer and shared request middleware.
+///
+/// ```
+/// # use iron::middleware::trace::TraceBuffer;
+/// let buffer = TraceBuffer::new(50);
+/// assert!(buffer.is_empty());
+/// ```
+pub mod middleware;
 /// `multipart/form-data` parsing, including file parts.
 ///
 /// ```

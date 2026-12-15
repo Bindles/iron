@@ -1,0 +1,22 @@
+[package]
+name = "iron-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The shared conformance runner and case loader for iron hosts."
+
+[lib]
+name = "iron_conformance"
+path = "src/lib.rs"
+
+[[bin]]
+name = "conformance"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"

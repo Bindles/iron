@@ -1,0 +1,16 @@
+[package]
+name = "iron-i18n"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Catalogs, interpolation, plural rules and fallback for iron."
+
+[lib]
+name = "iron_i18n"
+path = "src/lib.rs"
+
+[dependencies]
+iron-foundation = { path = "../iron-foundation" }
+serde_json.workspace = true
