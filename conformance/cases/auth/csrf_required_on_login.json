@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "auth.csrf.required_on_login",
+  "feature": "auth.csrf",
+  "level": "core",
+  "source": "conformance/vectors.json:csrf-is-required-on-login",
+  "notes": "Ported from the legacy csrf-is-required-on-login vector. A state-changing login POST with no CSRF token and no session cookie is refused with 403 before the password is checked.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "email": "nobody@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": {
+        "status": 403,
+        "body": {
+          "json": {
+            "error": { "message": "Can't verify CSRF token authenticity." }
+          }
+        }
+      }
+    }
+  ]
+}

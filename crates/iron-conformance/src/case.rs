@@ -270,6 +270,8 @@ pub struct ThenBody {
     pub contains: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_contains: Option<Vec<String>>,
 }
 
 /// One capture rule.
@@ -981,14 +983,49 @@ fn parse_then(value: &Value, context: &str) -> Result<Then, CaseError> {
 
 fn parse_then_body(value: &Value, context: &str) -> Result<ThenBody, CaseError> {
     let object = expect_object(value, context)?;
-    check_unknown(object, &["json", "text", "contains", "html"], context)?;
+    check_unknown(
+        object,
+        &["json", "text", "contains", "html", "not_contains"],
+        context,
+    )?;
     let json = object.get("json").cloned();
     let text = optional_string(object, "text", context)?;
     let contains = optional_string(object, "contains", context)?;
     let html = optional_string(object, "html", context)?;
-    if json.is_none() && text.is_none() && contains.is_none() && html.is_none() {
+    let not_contains = match object.get("not_contains") {
+        None => None,
+        Some(value) => {
+            let items = value
+                .as_array()
+                .filter(|items| !items.is_empty())
+                .ok_or_else(|| {
+                    CaseError::new(format!(
+                        "{context}.not_contains: must be a non-empty array of strings"
+                    ))
+                })?;
+            let mut needles = Vec::with_capacity(items.len());
+            for (index, item) in items.iter().enumerate() {
+                let needle = item
+                    .as_str()
+                    .filter(|text| !text.is_empty())
+                    .ok_or_else(|| {
+                        CaseError::new(format!(
+                            "{context}.not_contains[{index}]: must be a non-empty string"
+                        ))
+                    })?;
+                needles.push(needle.to_string());
+            }
+            Some(needles)
+        }
+    };
+    if json.is_none()
+        && text.is_none()
+        && contains.is_none()
+        && html.is_none()
+        && not_contains.is_none()
+    {
         return Err(CaseError::new(format!(
-            "{context}: at least one of json, text, contains or html is required"
+            "{context}: at least one of json, text, contains, html or not_contains is required"
         )));
     }
     Ok(ThenBody {
@@ -996,6 +1033,7 @@ fn parse_then_body(value: &Value, context: &str) -> Result<ThenBody, CaseError> 
         text,
         contains,
         html,
+        not_contains,
     })
 }
 

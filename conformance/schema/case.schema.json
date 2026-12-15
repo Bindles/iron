@@ -403,13 +403,19 @@
         "json": {},
         "text": { "type": "string" },
         "contains": { "type": "string" },
-        "html": { "type": "string" }
+        "html": { "type": "string" },
+        "not_contains": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
       },
       "anyOf": [
         { "required": ["json"] },
         { "required": ["text"] },
         { "required": ["contains"] },
-        { "required": ["html"] }
+        { "required": ["html"] },
+        { "required": ["not_contains"] }
       ],
       "patternProperties": { "^x-": {} },
       "additionalProperties": false

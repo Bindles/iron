@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "id": "auth.throttle.ip_spray_is_throttled",
+  "feature": "auth.throttle",
+  "level": "core",
+  "source": "conformance/vectors.json:ip-spray-is-throttled",
+  "notes": "Ported from the legacy ip-spray-is-throttled vector. The fixture trusts X-Forwarded-For for the client address, so the header gives the case one fixed client IP. Eight failed sign-ins against different emails answer 401 and the ninth answers 429. The fixture sets throttle_attempts to 2, matching vectors.json, so the per-IP budget is 8 (2 * 4).",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": {
+        "status": 200,
+        "headers": {
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff"
+        },
+        "body": { "html": "Welcome back" }
+      },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray0@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray1@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray2@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray3@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray4@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray5@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray6@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray7@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.7"
+        },
+        "json": {
+          "email": "spray8@example.com",
+          "password": "wrong-password"
+        }
+      },
+      "then": { "status": 429 }
+    }
+  ]
+}

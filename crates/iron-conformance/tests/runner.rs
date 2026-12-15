@@ -246,7 +246,7 @@ fn passing_cases() -> Vec<Value> {
             json!({
                 "status": 200,
                 "headers": { "Content-Type": "application/json" },
-                "body": { "json": { "ok": "$not_null" } }
+                "body": { "json": { "ok": "$not_null" }, "not_contains": ["error"] }
             }),
         ),
         http_case(
@@ -522,6 +522,12 @@ fn assertion_failures_report_expected_actual_and_message() {
             "/ok",
             json!({ "status": 200, "body": { "html": "Goodbye" } }),
         ),
+        http_case(
+            "bad.not_contains",
+            "GET",
+            "/ok",
+            json!({ "status": 200, "body": { "not_contains": ["ok"] } }),
+        ),
         model_case(
             "bad.rows_ordered",
             json!({ "kind": "model", "op": "all", "model": "Post", "order": "id" }),
@@ -556,6 +562,7 @@ fn assertion_failures_report_expected_actual_and_message() {
         "body.text",
         "body.contains",
         "body.html",
+        "body.not_contains",
         "rows[0] (ordered)",
         "did not match as a set",
         "row:",

@@ -394,6 +394,19 @@ fn shared_cases_match_the_case_schema_and_load() {
     assert!(loaded.iter().any(|case| {
         case.id == "orm.posts.http_creates_and_reads_post" && case.level.as_str() == "core"
     }));
+    for id in [
+        "auth.session.register_session_token_lifecycle",
+        "auth.login.csrf_and_bad_password",
+        "auth.csrf.required_on_login",
+        "auth.throttle.ip_spray_is_throttled",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected ported auth case `{id}` at core level"
+        );
+    }
     let sql = loaded
         .iter()
         .find(|case| case.id == "orm.sql.range_query")
@@ -515,6 +528,19 @@ fn case_schema_rejects_unknown_fields_and_unleveled_sql() {
         .validate(&case_schema, &extended_ok)
         .expect("extended sql with notes is valid");
     parse_case(extended_ok).expect("extended sql with notes parses");
+
+    let mut with_not_contains = base.clone();
+    with_not_contains["steps"][0]["then"] =
+        json!({ "body": { "not_contains": ["digest", "iron_api_"] } });
+    validator
+        .validate(&case_schema, &with_not_contains)
+        .expect("body.not_contains is valid");
+    parse_case(with_not_contains).expect("body.not_contains parses");
+
+    let mut bad_not_contains = base.clone();
+    bad_not_contains["steps"][0]["then"] = json!({ "body": { "not_contains": [] } });
+    assert!(validator.validate(&case_schema, &bad_not_contains).is_err());
+    assert!(parse_case(bad_not_contains).is_err());
 
     let mut bad_status = base.clone();
     bad_status["steps"][0]["then"] = json!({ "status": 99 });

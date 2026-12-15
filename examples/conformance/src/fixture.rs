@@ -129,8 +129,8 @@ impl Fixture {
         let config = AuthConfig {
             app_name: "conformance-fixture".to_string(),
             base_url: self.base_url.clone(),
-            throttle_attempts: 2,
-            trust_proxy_headers: true,
+            throttle_attempts: spec().auth.throttle_attempts,
+            trust_proxy_headers: spec().auth.trust_proxy_headers,
             ..AuthConfig::default()
         };
         let mailer: Arc<dyn Mailer> = Arc::new(FixtureMailer {
@@ -2308,6 +2308,9 @@ pub fn validate_spec() -> Result<(), String> {
     }
     if spec.clock.starts_at != spec.default_seed.clock_at {
         return Err("fixture clock starts_at does not match default seed clock".to_string());
+    }
+    if spec.auth.throttle_attempts == 0 {
+        return Err("fixture auth throttle_attempts must be greater than zero".to_string());
     }
     Ok(())
 }

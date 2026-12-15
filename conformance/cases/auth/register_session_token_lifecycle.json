@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "id": "auth.session.register_session_token_lifecycle",
+  "feature": "auth.session",
+  "level": "core",
+  "source": "conformance/vectors.json:register-session-token-lifecycle",
+  "notes": "Ported from the legacy register-session-token-lifecycle vector. The auth router is mounted at /auth. Captures the HTML form CSRF token, registers with JSON, takes the post-sign-in CSRF token from the JSON session, issues one token, lists it without a digest or raw value, revokes it and signs out. The raw token must start with the iron_api_ prefix; the not_contains check keeps the digest and the one-time raw value out of later responses.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": {
+        "status": 200,
+        "headers": {
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff"
+        },
+        "body": { "html": "Welcome back" }
+      },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/register",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "conformance@example.com",
+          "password": "correct horse battery staple",
+          "password_confirmation": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "user": { "email": "conformance@example.com" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "conformance@example.com" }
+          }
+        }
+      },
+      "capture": {
+        "csrf": {
+          "from": "body.json.csrf_token",
+          "match": "(.+)"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/api-tokens",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "tokens": [] }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/api-tokens",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "name": "cli",
+          "expires_in_days": "30"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "token": { "name": "cli" }
+          },
+          "not_contains": ["digest"]
+        }
+      },
+      "capture": {
+        "id": {
+          "from": "body.json.token.id",
+          "match": "(\\d+)"
+        },
+        "raw": {
+          "from": "body.json.raw",
+          "match": "^(iron_api_.*)$"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/api-tokens",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "tokens": [{ "name": "cli" }]
+          },
+          "not_contains": ["digest", "iron_api_"]
+        }
+      },
+      "capture": {
+        "id": {
+          "from": "body.json.tokens.0.id",
+          "match": "(\\d+)"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/api-tokens/${id}/revoke",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "revoked": true }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/api-tokens",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "tokens": [] }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/logout",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "signed_out": true }
+        }
+      }
+    }
+  ]
+}

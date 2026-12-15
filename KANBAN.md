@@ -184,9 +184,10 @@ H-01 is partial: the dev watcher polls every 40 ms and its budget test passes
 (`cargo test -p iron-cli dev::`, 16 passed), and the reference app now exists,
 but the reference-app p50 and the old-generation-serves check still need H-01
 and H-02. I-02 landed the shared schemas, fixture spec v1 and core ORM/`/posts`
-HTTP cases; I-21 and I-22 now run them end to end on the iron host (20/20 core,
-21/21 with `--level all`). PR-02 (now unblocked by B-04) is the next proof-app
-card, and P-01..P-06 are unblocked for the battery hosts.
+HTTP cases; I-21 and I-22 run them end to end on the iron host (24/24 core,
+25/25 with `--level all`), including the four ported `vectors.json` auth cases
+under `conformance/cases/auth`. PR-02 (now unblocked by B-04) is the next
+proof-app card, and P-01..P-06 are unblocked for the battery hosts.
 
 ---
 

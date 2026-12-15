@@ -28,6 +28,7 @@ pub struct FixtureSpec {
     pub seed: u64,
     pub handshake: HandshakeSpec,
     pub clock: ClockSpec,
+    pub auth: AuthSpec,
     pub tables: Vec<TableSpec>,
     pub models: BTreeMap<String, ModelSpec>,
     pub default_seed: SeedSpec,
@@ -43,6 +44,12 @@ pub struct HandshakeSpec {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ClockSpec {
     pub starts_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AuthSpec {
+    pub throttle_attempts: u32,
+    pub trust_proxy_headers: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

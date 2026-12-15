@@ -13,7 +13,8 @@ standalone Rust checkout runs. The Go drift test fails when the copies differ.
 | `csrf-is-required-on-login` | A state-changing POST without a CSRF token is refused before the password is checked. |
 | `ip-spray-is-throttled` | Eight failed sign-ins from one address pass, the ninth is refused. |
 
-Rust and the `ironauth` main branch run all four cases. Published `ironauth`
+Rust and the `ironauth` main branch run all four cases. All four are also
+ported to the shared kit under `conformance/cases/auth`. Published `ironauth`
 v0.2.2 and the in-repo `go/` v0.1 copy predate API tokens; v0.1 runs the other
 three. The in-repo Go throttle
 keys by account and client IP; published `ironauth` v0.2.2 still keys by

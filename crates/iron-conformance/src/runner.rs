@@ -614,6 +614,24 @@ fn evaluate_then(when: &When, then: &Then, actual: &Value) -> Result<(), Asserti
                 ));
             }
         }
+        if let Some(forbidden) = &body.not_contains {
+            let Some(actual_value) = actual_text(actual) else {
+                return Err(AssertionFailure::new(
+                    Value::Array(forbidden.iter().cloned().map(Value::String).collect()),
+                    Value::Null,
+                    "body.not_contains: the step result has no body text",
+                ));
+            };
+            for needle in forbidden {
+                if actual_value.contains(needle.as_str()) {
+                    return Err(AssertionFailure::new(
+                        Value::String(format!("body without substring {needle:?}")),
+                        Value::String(actual_value),
+                        format!("body.not_contains: body contains forbidden substring {needle:?}"),
+                    ));
+                }
+            }
+        }
     }
 
     if let Some(expected_rows) = &then.rows {

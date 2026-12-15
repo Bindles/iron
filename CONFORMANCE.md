@@ -8,8 +8,8 @@ I-03 scaffold, I-12 runner core (`crates/iron-conformance`), I-13 fixture shell,
 I-21 iron host adapter (`IronHost` over `Host` and the `--host iron` CLI) and
 I-22 full fixture (`examples/conformance`, all fixture spec v1 routes and
 capabilities) are in the tree. The shared core cases pass end to end on iron:
-20 passed, 0 failed, 0 skipped; `--level all` adds the extended SQL case
-(21 passed, 0 failed, 0 skipped).
+24 passed, 0 failed, 0 skipped (20 ORM/HTTP plus 4 ported auth cases);
+`--level all` adds the extended SQL case (25 passed, 0 failed, 0 skipped).
 Grounded in `origin/main` `9327bee`; auth checks reconciled against
 `Bindles/iron` `579de68` and canonical `Bindles/ironauth` `00e0ee1`.
 
@@ -61,7 +61,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | Path | What it is | Status |
 |---|---|---|
 | `conformance/README.md` | The current auth contract suite, its cases and how to run it | exists |
-| `conformance/vectors.json` | Four auth HTTP cases, shared by Rust and Go. The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy. Add `auth.scopes` vectors to both copies first (§2.3) | exists |
+| `conformance/vectors.json` | Four auth HTTP cases, shared by Rust and Go. The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; all four are ported to `conformance/cases/auth`. Add `auth.scopes` vectors to both copies first (§2.3) | exists |
 | `conformance/routes.json` | 17 public auth routes both ports mount, with the statuses each may answer | exists |
 | `conformance/orm/iron.json` | Measured iron ORM benchmark result | exists, **not a case file** |
 | `conformance/orm/rails.json` | Measured ActiveRecord benchmark result | exists, **not a case file** |
@@ -89,7 +89,7 @@ full fixture spec v1 app.
 |---|---|---|
 | `conformance/schema/case.schema.json` | JSON Schema for one case | I-02 — exists |
 | `conformance/schema/report.schema.json` | JSON Schema for one report | I-02 — exists |
-| `conformance/cases/` | The shared cases, by feature (ORM model operations and `/posts` HTTP CRUD now; auth, jobs, mail, storage and trace later) | I-02 — exists |
+| `conformance/cases/` | The shared cases, by feature (ORM model operations, `/posts` HTTP CRUD and the four ported auth vectors now; jobs, mail, storage and trace later) | I-02 — exists |
 | `conformance/fixture/spec.json` | The fixture contract, fixture spec v1 | I-02 — exists |
 | `conformance/reports/` | The last report per host (CI writes reports later) | I-02 — exists (`.gitkeep`) |
 | `crates/iron-conformance/` | The Rust runner and case loader | I-03, I-12, I-21 — exists (runner core and iron host adapter) |
@@ -153,7 +153,7 @@ conformance/
     report.schema.json      exists (I-02)
   cases/
     orm/                    exists (I-02: 20 core cases + 1 extended SQL case)
-    auth/                   planned
+    auth/                   exists (4 ported vectors.json auth cases)
     jobs/                   planned
     mail/                   planned
     storage/                planned
@@ -300,6 +300,7 @@ object keyed by table name whose rows are inserted after the table is cleared.
 | `body.text` | Exact text. |
 | `body.contains` | Substring match. |
 | `body.html` | Substring match, after normalising whitespace. |
+| `body.not_contains` | Array of substrings that must be absent from the body text. |
 | `rows` | Expected rows. |
 | `row` | Expected single row or null. |
 | `count` | Exact number. |
@@ -661,7 +662,7 @@ to port, not the first thing to throw away.
 | 2 | I-03 | Scaffold `crates/iron-conformance` and `examples/conformance`; add both to the workspace. |
 | 3 | I-12 | Build the case loader and a fake host. The fake host passes; a wrong host fails one case. |
 | 4 | I-13 | Build the fixture shell and the test-only routes. One smoke test. |
-| 5 | I-21 | Implement the iron host adapter over `Host` and the `--host iron` CLI; the shared core cases pass end to end (landed 2026-12-15: 20 core, 21 with `--level all`). The four `vectors.json` auth cases remain in the legacy kit until ported. |
+| 5 | I-21 | Implement the iron host adapter over `Host` and the `--host iron` CLI; the shared core cases pass end to end (landed 2026-12-15: 24 core, 25 with `--level all`). The four `vectors.json` auth cases are ported to `conformance/cases/auth`. |
 | 6 | I-22 | Run the fixture end to end: create and read a row through the real pipeline (landed 2026-12-15: full fixture spec v1). |
 | 7 | O-02 | Port the first Rails ORM cases. |
 | 8 | AUTH-14 | Port the Devise cases. |
@@ -701,7 +702,7 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 
 **Next action:** I-02, I-03, I-12, I-13, I-21 and I-22 landed. Next are the
 P-01..P-06 battery hosts over the fixture and a Go host runner over the same
-case files; the four `vectors.json` auth cases still need porting into the new
-envelope. In parallel, add `auth.scopes` to both copies of
+case files. The four `vectors.json` auth cases are ported into
+`conformance/cases/auth`. In parallel, add `auth.scopes` to both copies of
 `conformance/vectors.json`, make it fail in both ports, then land Rust
 `AUTH-01/C-01..C-06` and Go GSC-00..GSC-30 (see [`GO-PARITY.md`](GO-PARITY.md)).

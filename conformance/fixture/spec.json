@@ -28,6 +28,11 @@
     "advance_unit": "seconds",
     "notes": "The fixture uses a test clock. No case path reads the real clock. POST /__conformance/reset restores the clock to starts_at; cases that set clock.at or advance move it from there."
   },
+  "auth": {
+    "throttle_attempts": 2,
+    "trust_proxy_headers": true,
+    "notes": "The auth router uses the conformance/vectors.json config throttle_attempts and trusts X-Forwarded-For/X-Real-IP for the client address, so HTTP cases can set the client IP for login throttling with a header. With throttle_attempts 2 the account budget is 2 and the per-IP budget is 8 (2 * 4)."
+  },
   "sql_types": {
     "integer": {
       "sqlite": "INTEGER",
