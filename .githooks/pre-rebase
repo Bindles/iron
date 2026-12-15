@@ -1,0 +1,14 @@
+#!/bin/sh
+# Keep the pre-rebase tip and the uncommitted files before history is rewritten.
+set -eu
+
+if command -v bun >/dev/null 2>&1 && [ -f scripts/agents.mjs ]; then
+  bun scripts/agents.mjs snapshot --quiet || true
+fi
+
+branch=$(git rev-parse --abbrev-ref HEAD)
+[ "$branch" = "HEAD" ] && exit 0
+time=$(date -u +%Y%m%dT%H%M%SZ)
+name=$(printf '%s' "$branch" | tr '/ ' '--')
+git update-ref "refs/agents/pre-rebase/$name/$time" HEAD
+exit 0

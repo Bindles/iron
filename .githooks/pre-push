@@ -1,0 +1,42 @@
+#!/bin/sh
+# Refuse a push that would overwrite another agent's branch.
+#
+# Git sends four fields per ref on stdin: local ref, local sha, remote ref and
+# remote sha. A non-zero remote sha that is not an ancestor of the local sha
+# is a force push. It is blocked unless AGENTS_ALLOW_FORCE=1 is set for this
+# one command, which is only for your own unshared branch.
+set -eu
+
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "${local_sha:-}" ] && continue
+  if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
+    if [ "${AGENTS_ALLOW_FORCE:-0}" = "1" ]; then
+      echo "pre-push: allowing the deletion of $remote_ref (AGENTS_ALLOW_FORCE=1)." >&2
+    else
+      echo "pre-push: refused to delete $remote_ref." >&2
+      echo "  Another agent may still need that branch. Keep it." >&2
+      status=1
+    fi
+    continue
+  fi
+  [ "$remote_sha" = "0000000000000000000000000000000000000000" ] && continue
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    if [ "${AGENTS_ALLOW_FORCE:-0}" = "1" ]; then
+      echo "pre-push: allowing a non-fast-forward update of $remote_ref (AGENTS_ALLOW_FORCE=1)." >&2
+    else
+      echo "pre-push: refused a non-fast-forward update of $remote_ref." >&2
+      echo "  Another agent may have based work on this branch. Merge it; do not force it." >&2
+      echo "  For your own unshared branch: AGENTS_ALLOW_FORCE=1 git push ..." >&2
+      status=1
+    fi
+  fi
+done
+
+# The branch is leaving this machine; keep the uncommitted files too.
+if command -v bun >/dev/null 2>&1 && [ -f scripts/agents.mjs ]; then
+  bun scripts/agents.mjs snapshot --quiet ||
+    echo "pre-push: snapshot failed; commit or run the backup before you lose this work." >&2
+fi
+
+exit "$status"

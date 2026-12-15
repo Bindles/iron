@@ -3,6 +3,33 @@
 These are the checks that need a real process or a real browser, so they live
 outside `cargo test`.
 
+## `agents.mjs`
+
+Keeps work safe when several agents share the repository. It never edits a
+file and never moves another agent's branch.
+
+| Command | What it does |
+|---|---|
+| `status` | Lists every worktree with its branch, dirty files, ahead/behind counts and upstream. |
+| `check` | Fails when the current worktree has uncommitted files. |
+| `snapshot [--all] [--worktree PATH]` | Saves tracked and untracked files as a commit under `refs/agents/snapshots/<branch>/<time>`. |
+| `watch [--minutes N]` | Snapshots every worktree every N minutes (default 10). |
+| `backup [--out DIR]` | Snapshots every worktree, then writes a bundle of every ref, a manifest and a SHA-256 file. |
+| `list` | Shows the newest snapshots and bundles. |
+| `restore <ref> [dir]` | Checks a snapshot out in a new detached worktree. |
+| `install-hooks` | Writes shared wrappers in `.git/hooks` that call `.githooks/`, so every worktree of the clone is covered. |
+
+The snapshot commit is built with a temporary index, so `git status` and the
+files do not change. Ignored files are not included. A backup is written in
+`agent-backups/` in the project folder; the bundle holds every branch, tag and
+snapshot, including branches that are not on a remote. It is on one disk, so
+copy it to another drive or a private remote.
+
+The hooks in `.githooks/` block a non-fast-forward push and a branch delete,
+and save the old tip before a rebase. `install-hooks` writes shared wrappers in
+`.git/hooks`, so every worktree of the clone is covered. Install them once per
+clone. `AGENTS.md` has the rules for agents.
+
 ## `browser-gate.mjs`
 
 Runs the generated application in a real browser and proves four promises of
@@ -68,6 +95,11 @@ a screenshot under `--artifacts-dir`.
 - The gate edits `views/home/index.html.erb` and
   `src/controllers/home_controller.rs` by exact text. A scaffold change must
   update the block at the top of the script.
+
+## `agent-sync.sh`
+
+Fails when the current branch does not contain `origin/main`, and warns about
+uncommitted files. Run it before work and before a push.
 
 ## Workflows
 
