@@ -319,7 +319,9 @@ A step can capture a value for a later step.
 ```
 
 Then `${token}` is replaced in later paths, bodies, headers and form fields.
-Capture is limited to one match. No capture across cases.
+Capture is limited to one match. No capture across cases. A `from` path that
+starts with `body.json` reads the parsed JSON body for every allowed host
+result shape: raw string, `body.text` or `body.json`.
 
 The `match` is a regular expression used only by the runner, not by `then`. It
 must have exactly one group and must match once. A capture that matches zero or
@@ -412,6 +414,7 @@ runner lives in the Go repo. Both produce the same report shape.
   "fixture_spec": 1,
   "runner": "iron-conformance 0.1.0",
   "started": "2026-12-14T10:00:00Z",
+  "cases_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "summary": { "total": 120, "pass": 119, "fail": 0, "skip": 1 },
   "cases": [
     {

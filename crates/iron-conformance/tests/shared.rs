@@ -739,6 +739,41 @@ fn resolve_placeholders(path: &str) -> String {
     regex.replace_all(path, "captured").into_owned()
 }
 
+type SeedIndex = BTreeMap<String, BTreeMap<i64, Value>>;
+
+fn assert_seed_expectation(
+    seed_index: &SeedIndex,
+    table_name: &str,
+    expected: &Value,
+    full_row: bool,
+    context: &str,
+) {
+    let Value::Object(expected_map) = expected else {
+        return;
+    };
+    let Some(id) = expected_map.get("id").and_then(Value::as_i64) else {
+        return;
+    };
+    let Some(seed_row) = seed_index.get(table_name).and_then(|rows| rows.get(&id)) else {
+        return;
+    };
+    if full_row {
+        assert_eq!(
+            expected, seed_row,
+            "{context}: expected seeded `{table_name}` row {id} differs from default_seed.rows"
+        );
+    } else {
+        let seed_map = seed_row.as_object().expect("seed row object");
+        for (key, value) in expected_map {
+            assert_eq!(
+                seed_map.get(key),
+                Some(value),
+                "{context}: expected `{table_name}` field `{key}` differs from default_seed.rows"
+            );
+        }
+    }
+}
+
 #[test]
 fn fixture_spec_matches_contract_and_shared_cases() {
     let spec = read_json(&conformance_path(&["fixture", "spec.json"]));
@@ -924,6 +959,17 @@ fn fixture_spec_matches_contract_and_shared_cases() {
             Some(expected_next),
             "next id mismatch for `{name}`"
         );
+    }
+
+    let mut seed_index: SeedIndex = BTreeMap::new();
+    for (name, rows) in seed_rows {
+        let mut by_id = BTreeMap::new();
+        for row in rows.as_array().expect("seed table rows") {
+            if let Some(id) = row.get("id").and_then(Value::as_i64) {
+                by_id.insert(id, row.clone());
+            }
+        }
+        seed_index.insert(name.clone(), by_id);
     }
 
     let password = &seed["password"];
@@ -1155,6 +1201,16 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                 )
             });
         let case = parse_case(raw).expect("shared case parses");
+        let mutates_rows = case.steps.iter().any(|step| match &step.when {
+            When::Model(model) => matches!(
+                model.op,
+                iron_conformance::ModelOp::Save
+                    | iron_conformance::ModelOp::Update
+                    | iron_conformance::ModelOp::Destroy
+            ),
+            When::Http(http) => !http.method.eq_ignore_ascii_case("GET"),
+        });
+        let check_seed_values = case.given.is_none() && !mutates_rows;
         if let Some(given) = &case.given {
             for table_name in &given.replace {
                 assert!(
@@ -1243,6 +1299,15 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                                     case.id
                                 );
                             }
+                            if check_seed_values {
+                                assert_seed_expectation(
+                                    &seed_index,
+                                    table_name,
+                                    row,
+                                    false,
+                                    &format!("case `{}` step {step_number} SQL", case.id),
+                                );
+                            }
                         }
                     }
                     _ => {
@@ -1292,6 +1357,18 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                                     "case `{}` step {step_number}: association row must have every `{target_table}` column",
                                     case.id
                                 );
+                                if check_seed_values {
+                                    assert_seed_expectation(
+                                        &seed_index,
+                                        target_table,
+                                        row,
+                                        true,
+                                        &format!(
+                                            "case `{}` step {step_number} association",
+                                            case.id
+                                        ),
+                                    );
+                                }
                             }
                         } else if let Some(rows) = step.then.rows.as_deref() {
                             for row in rows {
@@ -1305,6 +1382,15 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                                     "case `{}` step {step_number}: row must have every `{table_name}` column",
                                     case.id
                                 );
+                                if check_seed_values {
+                                    assert_seed_expectation(
+                                        &seed_index,
+                                        table_name,
+                                        row,
+                                        true,
+                                        &format!("case `{}` step {step_number} rows", case.id),
+                                    );
+                                }
                             }
                         }
                         if let Some(Value::Object(row)) = &step.then.row {
@@ -1316,6 +1402,16 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                                 "case `{}` step {step_number}: row must have every `{table_name}` column",
                                 case.id
                             );
+                            if check_seed_values {
+                                let expected_row = Value::Object(row.clone());
+                                assert_seed_expectation(
+                                    &seed_index,
+                                    table_name,
+                                    &expected_row,
+                                    true,
+                                    &format!("case `{}` step {step_number} row", case.id),
+                                );
+                            }
                         }
                         if let Some(Value::Object(errors)) = &step.then.errors {
                             for key in errors.keys() {
@@ -1341,9 +1437,19 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                                     case.id
                                 );
                             }
+                            if check_seed_values {
+                                assert_seed_expectation(
+                                    &seed_index,
+                                    "posts",
+                                    post,
+                                    false,
+                                    &format!("case `{}` step {step_number} HTTP list", case.id),
+                                );
+                            }
                         }
                     }
-                    if let Some(Value::Object(post)) = object.get("post") {
+                    if let Some(post) = object.get("post") {
+                        let post = post.as_object().expect("expected post object");
                         for key in post.keys() {
                             assert!(
                                 post_columns.contains(key),

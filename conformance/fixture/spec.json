@@ -454,7 +454,7 @@
       { "field": "kind", "rule": "required", "message": "can't be blank" }
     ]
   },
-  "validation_notes": "A required rule treats null, a missing attribute and a whitespace-only string as blank. Rules run in list order; messages for one field keep that order. exists runs only for a present non-blank value. unique compares other rows (on update, excludes the row being updated). Errors are returned as {field: [message, ...]} and the row is null when any error exists. Mail has no validation beyond NOT NULL columns.",
+  "validation_notes": "A required rule treats null, a missing attribute and a whitespace-only string as blank. Rules run in list order; messages for one field keep that order. exists runs only for a present non-blank value. unique compares other rows (on update, excludes the row being updated). Errors are returned as {field: [message, ...]} and the row is null when any error exists. Model save and update and HTTP POST/PATCH /posts use these rules and messages. A successful save or update returns errors {}; a failed model save/update or an HTTP validation failure returns errors {field: [message, ...]} and changes no rows. Mail has no validation beyond NOT NULL columns.",
   "model_endpoint": {
     "method": "POST",
     "path": "/__conformance/model",
@@ -466,12 +466,12 @@
       "all": "Requires model. Optional where, order, limit and offset. Returns {\"rows\": [row, ...]}.",
       "count": "Requires model. Optional where. Returns {\"count\": integer}.",
       "association": "Requires model, id and name. Optional where and order. The source row must exist or the endpoint returns {\"rows\": []}. Returns {\"rows\": [row, ...]}.",
-      "save": "Requires model and attributes. Returns {\"row\": row-or-null, \"errors\": {field: [message, ...]}}. Missing attributes with defaults use the default; omitted created_at/updated_at use the current test clock. An optional id attribute inserts with that id; a duplicate id gives errors {\"id\": [\"has already been taken\"]}. Validation failure returns row null and leaves the table unchanged.",
-      "update": "Requires model, id and attributes. Merges attributes into the existing row, sets updated_at to the current test clock and keeps created_at. Returns {\"row\": row-or-null, \"errors\": {...}}. A missing row gives {\"row\": null, \"errors\": {\"id\": [\"not found\"]}}. An id attribute different from the target gives errors {\"id\": [\"cannot be changed\"]}. Validation failure leaves the table unchanged.",
+      "save": "Requires model and attributes. Returns {\"row\": row-or-null, \"errors\": {field: [message, ...]}}. Missing attributes with defaults use the default; omitted created_at/updated_at use the current test clock. An optional id attribute inserts with that id; a duplicate id gives errors {\"id\": [\"has already been taken\"]}. Validation failure returns row null and leaves the table unchanged. On success errors is {}.",
+      "update": "Requires model, id and attributes. Merges attributes into the existing row, sets updated_at to the current test clock and keeps created_at. Returns {\"row\": row-or-null, \"errors\": {...}}. A missing row gives {\"row\": null, \"errors\": {\"id\": [\"not found\"]}}. An id attribute different from the target gives errors {\"id\": [\"cannot be changed\"]}. Validation failure leaves the table unchanged. On success errors is {}.",
       "destroy": "Requires model and id. Deletes the row and rows that reference it through on_delete cascade. Returns {\"count\": 1} when deleted, {\"count\": 0} when the row did not exist.",
       "sql": "Extended cases only. Fields statement and optional binds (array). Uses positional ? placeholders; the fixture translates them to the driver's placeholder style. Returns {\"rows\": [{...}, ...]} for a SELECT; write statements return {\"rows\": []}. Column names are the JSON keys of each row."
     },
-    "row_format": "A row object contains every column of its table with the JSON type from sql_types. Booleans are JSON booleans, timestamps are UTC strings, SQL NULL is null, and integers are JSON integers.",
+    "row_format": "A row object contains every column of its table with the JSON type from sql_types. Booleans are JSON booleans, timestamps are UTC strings, SQL NULL is null, and integers are JSON integers. Rows in model results and HTTP Post responses use this full row format.",
     "defaults": "For save, omitted columns use the column default when one is defined; nullable columns without a default are null; created_at and updated_at use the current test clock. For update, only the provided attributes change; updated_at uses the current test clock and created_at keeps its stored value. Explicit timestamps in given records are kept; omitted timestamps in given records use the current test clock. All inserts and updates are atomic.",
     "where": "A where object compares equality on one field ({field: value}) or combines with and (non-empty array), or (non-empty array) and not (one where). Unknown fields are HTTP 400. null matches SQL NULL. Equality is type-exact after SQL conversion (boolean, integer, string, null).",
     "order": "order is a field name or a non-empty array of field names. Prefix a field with - for descending. The primary key ascending is the final tie-breaker. Without order, all and association return rows ordered by primary key ascending (for post_tags, post_id then tag_id).",
@@ -483,27 +483,27 @@
       "method": "GET",
       "path": "/posts",
       "purpose": "List every post.",
-      "response": "200 application/json {\"posts\": [Post, ...]} ordered by id ascending."
+      "response": "200 application/json {\"posts\": [Post, ...]} ordered by id ascending; every Post is a full row in row_format."
     },
     {
       "method": "POST",
       "path": "/posts",
       "purpose": "Create a post through the real pipeline.",
-      "request": "application/json with required user_id and title, optional body (default \"\") and published (default false). Timestamps use the test clock; omitted id uses the next automatic id.",
-      "response": "201 application/json {\"post\": Post} on success; 422 {\"errors\": {field: [message, ...]}} on validation failure; 400 {\"error\": \"invalid JSON\"} for malformed JSON or an unknown attribute."
+      "request": "application/json with required user_id and title, optional body (default \"\") and published (default false). Timestamps use the test clock; omitted id uses the next automatic id. Validation uses the Post rules and messages in validations, the same as model save.",
+      "response": "201 application/json {\"post\": Post} on success, where Post is a full row in row_format; 422 {\"errors\": {field: [message, ...]}} on validation failure with no row inserted; 400 {\"error\": \"invalid JSON\"} for malformed JSON or an unknown attribute."
     },
     {
       "method": "GET",
       "path": "/posts/:id",
       "purpose": "Read one post.",
-      "response": "200 application/json {\"post\": Post}; 404 {\"error\": \"not found\"} when missing."
+      "response": "200 application/json {\"post\": Post}, a full row in row_format; 404 {\"error\": \"not found\"} when missing."
     },
     {
       "method": "PATCH",
       "path": "/posts/:id",
       "purpose": "Update fields on one post.",
       "request": "application/json object with any of user_id, title, body, published. Unknown attributes return 400 {\"error\": \"unknown field\"}. Applies the same update rules as the model update op.",
-      "response": "200 application/json {\"post\": Post}; 404 {\"error\": \"not found\"} when missing; 422 {\"errors\": {...}} on validation failure."
+      "response": "200 application/json {\"post\": Post}, a full row in row_format; 404 {\"error\": \"not found\"} when missing; 422 {\"errors\": {field: [message, ...]}} on validation failure with the row unchanged."
     },
     {
       "method": "DELETE",
@@ -567,8 +567,8 @@
       "method": "POST",
       "path": "/__conformance/given",
       "purpose": "Apply case setup rows after the clock is set; backs Host::apply_given.",
-      "request": "application/json object with optional replace (array of table names cleared in order before inserts, or an object mapping table name to rows to clear and insert) and optional records (object mapping table name to array of row objects). Unknown tables or columns return 400 {\"error\": \"message\"}.",
-      "response": "Deletes the replace tables, inserts records in sorted table-name order and row order, fills omitted defaults and timestamps from the test clock, then sets each affected table's next id to max(id)+1 (or 1 when empty). Returns 200 application/json {\"ok\": true, \"inserted\": count}."
+      "request": "application/json object with optional replace (array of table names cleared in order, or an object mapping table name to rows to clear and insert; the runner normalizes the object form into replace plus records before calling Host::apply_given) and optional records (object mapping table name to array of row objects). Unknown tables or columns return 400 {\"error\": \"message\"}.",
+      "response": "Clears every table in replace in order, inserts records in sorted table-name order and row order, and fills omitted defaults and timestamps from the test clock. For each table cleared or inserted into, sets its next auto id to max(id)+1, or 1 when empty; tables not in replace or records keep their next id. Returns 200 application/json {\"ok\": true, \"inserted\": count}."
     },
     {
       "method": "POST",

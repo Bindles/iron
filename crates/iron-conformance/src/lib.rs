@@ -21,7 +21,8 @@
 //! * `status`: integer HTTP status.
 //! * `headers`: object of header name to string value.
 //! * `body`: either a string, or an object with `text` (raw string) and/or
-//!   `json` (parsed JSON). A raw string is parsed as JSON for `body.json`.
+//!   `json` (parsed JSON). A raw string or `text` is parsed as JSON for
+//!   `body.json` assertions and for captures whose path starts with `body.json`.
 //! * `rows`: array, `row`: object or null, `count`: integer, `errors`: object.
 //! * `mail`, `jobs`, `trace`, `cookies`: any JSON value.
 //! * Any extra keys are allowed and are addressable by capture `from` paths

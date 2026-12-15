@@ -911,7 +911,7 @@ fn apply_captures(
     variables: &mut BTreeMap<String, String>,
 ) -> Result<(), AssertionFailure> {
     for (name, spec) in captures {
-        let Some(found) = lookup_path(actual, &spec.from) else {
+        let Some(found) = lookup_result_path(actual, &spec.from) else {
             return Err(AssertionFailure::new(
                 Value::String(format!("field `{}`", spec.from)),
                 Value::Null,
@@ -968,6 +968,24 @@ fn apply_captures(
         variables.insert(name.clone(), captured);
     }
     Ok(())
+}
+
+/// Resolve a capture path against a step result. A `body.json` prefix uses
+/// the same parsed JSON as `then.body.json`, so raw and text-only bodies work.
+fn lookup_result_path(actual: &Value, path: &str) -> Option<Value> {
+    if let Some(rest) = path.strip_prefix("body.json") {
+        if rest.is_empty() {
+            return actual_json(actual);
+        }
+        if let Some(rest) = rest.strip_prefix('.') {
+            let json = actual_json(actual)?;
+            return lookup_path(&json, rest).cloned();
+        }
+    }
+    if path == "body.text" {
+        return actual_text(actual).map(Value::String);
+    }
+    lookup_path(actual, path).cloned()
 }
 
 fn lookup_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {

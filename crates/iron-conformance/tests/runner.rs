@@ -763,6 +763,82 @@ fn captures_from_mail_and_model_placeholders() {
 }
 
 #[test]
+fn captures_read_body_json_from_raw_or_text_body() {
+    let mut host = FakeHost::new();
+    host.respond(
+        "GET",
+        "/raw",
+        json!({
+            "status": 200,
+            "headers": { "content-type": "application/json" },
+            "body": "{\"post\":{\"id\":13}}"
+        }),
+    );
+    host.respond(
+        "GET",
+        "/text",
+        json!({
+            "status": 200,
+            "headers": { "content-type": "application/json" },
+            "body": { "text": "{\"post\":{\"id\":27}}" }
+        }),
+    );
+    let cases = cases_from(vec![
+        json!({
+            "schema": 1,
+            "id": "capture.raw_body_json",
+            "feature": "capture.body",
+            "level": "core",
+            "steps": [
+                {
+                    "when": { "kind": "http", "method": "GET", "path": "/raw" },
+                    "then": { "status": 200, "body": { "json": { "post": { "id": 13 } } } },
+                    "capture": {
+                        "post_id": { "from": "body.json.post.id", "match": "(\\d+)" }
+                    }
+                },
+                {
+                    "when": { "kind": "http", "method": "GET", "path": "/posts/${post_id}" },
+                    "then": { "status": 200 }
+                }
+            ]
+        }),
+        json!({
+            "schema": 1,
+            "id": "capture.text_body_json",
+            "feature": "capture.body",
+            "level": "core",
+            "steps": [
+                {
+                    "when": { "kind": "http", "method": "GET", "path": "/text" },
+                    "then": { "status": 200, "body": { "json": { "post": { "id": 27 } } } },
+                    "capture": {
+                        "post_id": { "from": "body.json.post.id", "match": "(\\d+)" }
+                    }
+                },
+                {
+                    "when": { "kind": "http", "method": "GET", "path": "/posts/${post_id}" },
+                    "then": { "status": 200 }
+                }
+            ]
+        }),
+    ]);
+    let result = run(&mut host, &cases, &RunOptions::default());
+    assert_eq!(result.exit_code, EXIT_PASS);
+    assert_eq!(result.report.summary.pass, 2);
+    let mut followed = BTreeSet::new();
+    for when in &host.seen {
+        if let When::Http(request) = when {
+            if request.path.starts_with("/posts/") {
+                followed.insert(request.path.clone());
+            }
+        }
+    }
+    assert!(followed.contains("/posts/13"), "{followed:?}");
+    assert!(followed.contains("/posts/27"), "{followed:?}");
+}
+
+#[test]
 fn capture_failures_fail_the_step() {
     let zero_match = json!({
         "schema": 1,
