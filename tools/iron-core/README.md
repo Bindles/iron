@@ -1,5 +1,7 @@
 # Iron Core · from a Ruby edit to a running service
 
+[Product vision and release targets](PRODUCT-SPEC.md) · [Twelve-month board](KANBAN.md) · [Next agent handoff](HANDOFF.md)
+
 [UP Lang 0.2 and bounded comparison guide](UP.md) · [Working UP program](fixtures/positive.up) · [Portability audit](AUDIT.md)
 
 [Interactive demos and Kanban](https://bindles.github.io/iron-core/) · [Specification](SPEC.md) · [Acceptance cards](BOARD.md) · [Iron framework](../../README.md)

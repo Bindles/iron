@@ -1,5 +1,7 @@
 # Iron × Codefield · implementation board
 
+Continue with the [2026–27 delivery board](KANBAN.md) and [agent handoff](HANDOFF.md).
+
 [Spec](SPEC.md) · [Runbook](README.md) · [Existing framework backlog](../../PORTING.md)
 
 All 67 listed acceptance tests have evidence for the stated fixtures. Verification applies to each row’s measured domain. See [the portability audit](AUDIT.md) for remaining runtime and language limits.
