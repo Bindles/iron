@@ -659,6 +659,43 @@ fn matchers_apply_inside_assertions() {
 }
 
 #[test]
+fn audit_state_assertion_checks_the_store() {
+    let mut host = FakeHost::new();
+    host.respond(
+        "GET",
+        "/audit",
+        json!({
+            "status": 201,
+            "audit": [{ "id": 1, "actor": "user:1" }]
+        }),
+    );
+    let cases = cases_from(vec![
+        http_case(
+            "audit.pass",
+            "GET",
+            "/audit",
+            json!({ "status": 201, "audit": [{ "id": 1, "actor": "user:1" }] }),
+        ),
+        http_case(
+            "audit.fail",
+            "GET",
+            "/audit",
+            json!({ "status": 201, "audit": [] }),
+        ),
+    ]);
+    let options = RunOptions {
+        filter: Some("audit.".to_string()),
+        ..RunOptions::default()
+    };
+    let result = run(&mut host, &cases, &options);
+    assert_eq!(result.exit_code, EXIT_FAILURE);
+    assert_eq!(result.report.cases[0].status, CaseStatus::Pass);
+    assert_eq!(result.report.cases[1].status, CaseStatus::Fail);
+    let message = result.report.cases[1].message.as_deref().expect("message");
+    assert!(message.contains("audit:"), "{message}");
+}
+
+#[test]
 fn captures_from_mail_and_model_placeholders() {
     let mut host = FakeHost::new();
     host.respond("GET", "/token", token_response());
@@ -1060,14 +1097,14 @@ fn setup_failures_are_setup_errors_not_case_failures() {
     assert!(error.to_string().contains("handshake"), "{error}");
 
     let mut host = FakeHost::new();
-    host.spec_override = Some(2);
+    host.spec_override = Some(3);
     let error = run_cases_at(&mut host, &cases, &RunOptions::default(), STARTED)
         .expect_err("spec mismatch is a setup error");
     assert_eq!(
         error,
         SetupError::FixtureSpec {
-            expected: 1,
-            actual: 2
+            expected: 2,
+            actual: 3
         }
     );
     assert!(
@@ -1300,7 +1337,7 @@ fn report_has_stable_fields_summary_hash_and_written_json() {
     assert_eq!(result.report.schema, 1);
     assert_eq!(result.report.host, "fake");
     assert_eq!(result.report.host_version, "9.9.9");
-    assert_eq!(result.report.fixture_spec, 1);
+    assert_eq!(result.report.fixture_spec, 2);
     assert!(
         result.report.runner.starts_with("iron-conformance "),
         "{}",
@@ -1314,7 +1351,7 @@ fn report_has_stable_fields_summary_hash_and_written_json() {
     assert_eq!(value["schema"], 1);
     assert_eq!(value["host"], "fake");
     assert_eq!(value["host_version"], "9.9.9");
-    assert_eq!(value["fixture_spec"], 1);
+    assert_eq!(value["fixture_spec"], 2);
     assert_eq!(value["started"], STARTED);
     assert_eq!(value["cases_hash"], hash_cases(&cases));
     assert_eq!(value["summary"]["total"], 3);

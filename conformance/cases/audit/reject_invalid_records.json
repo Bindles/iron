@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "id": "audit.validation.rejects_empty_labels_and_fields",
+  "feature": "audit.record",
+  "level": "core",
+  "notes": "Rejects empty actor, action and subject labels, an empty change field name, before without after, an unknown attribute and malformed JSON with HTTP 400 and an error message. None of the rejected requests records an event or consumes an id: the final valid record receives id 1 and the store holds only that event.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": { "actor": "", "action": "update", "subject": "post:1" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "audit": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": { "actor": "user:1", "action": "", "subject": "post:1" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "audit": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": { "actor": "user:1", "action": "update", "subject": "" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "audit": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "actor": "user:1",
+          "action": "update",
+          "subject": "post:1",
+          "before": { "": 1 },
+          "after": {}
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "audit": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "actor": "user:1",
+          "action": "update",
+          "subject": "post:1",
+          "before": { "title": "Old" }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "audit": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "actor": "user:1",
+          "action": "update",
+          "subject": "post:1",
+          "id": 99
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "audit": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": {
+          "Accept": "application/json",
+          "Content-Type": "application/json"
+        },
+        "body": "not json"
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "audit": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": { "actor": "user:1", "action": "update", "subject": "post:1" }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "event": {
+              "id": 1,
+              "actor": "user:1",
+              "action": "update",
+              "subject": "post:1",
+              "request_id": null,
+              "timestamp_ms": 1767225600000,
+              "changes": []
+            }
+          }
+        },
+        "audit": [
+          {
+            "id": 1,
+            "actor": "user:1",
+            "action": "update",
+            "subject": "post:1",
+            "request_id": null,
+            "timestamp_ms": 1767225600000,
+            "changes": []
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -407,6 +407,20 @@ fn shared_cases_match_the_case_schema_and_load() {
             "expected ported auth case `{id}` at core level"
         );
     }
+    for id in [
+        "audit.record.fields_and_request_id",
+        "audit.diff.top_level_field_changes",
+        "audit.validation.rejects_empty_labels_and_fields",
+        "audit.list.filters_by_subject",
+        "audit.history.restore_and_replay",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected audit case `{id}` at core level"
+        );
+    }
     let sql = loaded
         .iter()
         .find(|case| case.id == "orm.sql.range_query")
@@ -537,6 +551,18 @@ fn case_schema_rejects_unknown_fields_and_unleveled_sql() {
         .expect("body.not_contains is valid");
     parse_case(with_not_contains).expect("body.not_contains parses");
 
+    let mut with_audit = base.clone();
+    with_audit["steps"][0]["then"] = json!({ "audit": [] });
+    validator
+        .validate(&case_schema, &with_audit)
+        .expect("then.audit is valid");
+    parse_case(with_audit).expect("then.audit parses");
+
+    let mut bad_audit = base.clone();
+    bad_audit["steps"][0]["then"] = json!({ "audit": {} });
+    assert!(validator.validate(&case_schema, &bad_audit).is_err());
+    assert!(parse_case(bad_audit).is_err());
+
     let mut bad_not_contains = base.clone();
     bad_not_contains["steps"][0]["then"] = json!({ "body": { "not_contains": [] } });
     assert!(validator.validate(&case_schema, &bad_not_contains).is_err());
@@ -597,7 +623,7 @@ fn report_schema_accepts_runner_reports_and_extension_fields() {
         schema: 1,
         host: "fixture".to_string(),
         host_version: "0.1.0".to_string(),
-        fixture_spec: 1,
+        fixture_spec: 2,
         runner: "iron-conformance 0.1.0".to_string(),
         started: "2026-12-15T12:00:00Z".to_string(),
         cases_hash: hash,
@@ -839,9 +865,10 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    let expected_capabilities: BTreeSet<&str> = ["http", "model", "clock", "mail", "jobs", "trace"]
-        .into_iter()
-        .collect();
+    let expected_capabilities: BTreeSet<&str> =
+        ["http", "model", "clock", "mail", "jobs", "trace", "audit"]
+            .into_iter()
+            .collect();
     assert_eq!(capabilities, expected_capabilities);
     assert_eq!(spec["clock"]["starts_at"], json!(DEFAULT_CLOCK));
 
@@ -1178,6 +1205,10 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         ("GET", "/files/:id"),
         ("POST", "/webhooks/test"),
         ("POST", "/jobs/run"),
+        ("GET", "/audit"),
+        ("POST", "/audit"),
+        ("POST", "/audit/:id/restore"),
+        ("POST", "/audit/:id/replay"),
     ] {
         assert!(
             has_route(routes, method, path),
@@ -1200,6 +1231,8 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         ("GET", "/__conformance/jobs"),
         ("GET", "/__conformance/trace"),
         ("POST", "/__conformance/trace/clear"),
+        ("GET", "/__conformance/audit"),
+        ("POST", "/__conformance/audit/clear"),
     ] {
         assert!(
             has_route(test_routes, method, path),
@@ -1273,12 +1306,13 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                         case.id
                     );
                     let resolved = resolve_placeholders(&http.path);
+                    let path_only = resolved.split('?').next().unwrap_or(&resolved);
                     let matched = routes.iter().any(|route| {
                         let method = route["method"].as_str().unwrap_or("");
                         let method_ok = method == "*" || method.eq_ignore_ascii_case(&http.method);
                         method_ok
                             && route_pattern(route["path"].as_str().unwrap_or(""))
-                                .is_match(&resolved)
+                                .is_match(path_only)
                     });
                     assert!(
                         matched,

@@ -164,6 +164,7 @@ All checks below exited 0 on the combined tree.
 | I-02 | Shared conformance kit: `case` and `report` JSON schemas (2020-12), fixture spec v1 (8 tables, fixed seed, routes, model endpoint and validation rules) and 21 shared ORM/`/posts` HTTP cases (20 core + 1 extended SQL) | `cargo test -p iron-conformance` (15 unit + 13 runner + 4 shared passed); `cargo clippy -p iron-conformance --all-targets -- -D warnings`; `cargo fmt -p iron-conformance --check` |
 | I-21 | Iron host adapter over `Host`: HTTP/1.1 client with cookie jars, form/JSON requests, model requests, capture/state merge (`mail`, `jobs`, `trace`, `cookies`), fixture spawn/startup/shutdown, and `--host iron` CLI wiring | `cargo test -p iron-conformance` (21 unit + 13 runner + 4 shared passed); real CLI: 20 core cases passed, 0 failed, 0 skipped; `--level all`: 21 passed; `cargo clippy -p iron-conformance --all-targets -- -D warnings` |
 | I-22 | Full fixture from `conformance/fixture/spec.json`: SQLite schema/seed/reset, model endpoint, `/posts` through real `iron::Application` routes, files, webhooks, jobs, mail, trace, test clock and auth router (all 17 shared auth routes, seed/given sign-in, seed bearer token, test-clock mail links) | `cargo test -p conformance-fixture` (10 unit + 6 fixture + 2 handshake passed); real CLI core 20/20 and `--level all` 21/21; `cargo clippy -p conformance-fixture --all-targets -- -D warnings` |
+| P-01 | Audit host adapter under fixture spec v2: `/audit` record/list/restore/replay routes over the host audit store, `/__conformance/audit` test routes, `then.audit` assertion, `audit` capability and five shared audit cases | `cargo test -p iron-conformance` (21 unit + 14 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 7 fixture + 2 handshake passed); real CLI: 29/29 core and 30/30 `--level all`; clippy clean |
 
 Dependency reasons: `regex` (capture/match patterns) and `sha2` (canonical case
 hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
@@ -183,11 +184,13 @@ path, not the 270 ms budget; H-02 still builds the generation-swap stage harness
 H-01 is partial: the dev watcher polls every 40 ms and its budget test passes
 (`cargo test -p iron-cli dev::`, 16 passed), and the reference app now exists,
 but the reference-app p50 and the old-generation-serves check still need H-01
-and H-02. I-02 landed the shared schemas, fixture spec v1 and core ORM/`/posts`
-HTTP cases; I-21 and I-22 run them end to end on the iron host (24/24 core,
-25/25 with `--level all`), including the four ported `vectors.json` auth cases
-under `conformance/cases/auth`. PR-02 (now unblocked by B-04) is the next
-proof-app card, and P-01..P-06 are unblocked for the battery hosts.
+and H-02. I-02 landed the shared schemas, fixture spec and core ORM/`/posts`
+HTTP cases; I-21 and I-22 run them end to end on the iron host, including the
+four ported `vectors.json` auth cases under `conformance/cases/auth`. P-01
+added the audit host adapter under fixture spec v2 and five shared audit cases;
+the iron host now passes 29/29 core and 30/30 with `--level all`. PR-02 (now
+unblocked by B-04) is the next proof-app card, and P-02..P-06 remain open for
+the battery hosts.
 
 ---
 
@@ -375,8 +378,9 @@ describe contracts, not status.
 | Design cards | `site/public/design/card-board/` | The published board | `bun run check:docs` |
 
 The next six ports on the long-term plan are audit, flags, tenant, webhooks,
-media and job adapters. They are **gated**, not ready. The order is deliberate:
-first the kit, then the fixture, then the ports.
+media and job adapters. They were **gated** on the kit and fixture; P-01 (audit)
+has landed under fixture spec v2. P-02..P-06 remain open in the order first the
+kit, then the fixture, then the ports.
 
 ---
 

@@ -1,8 +1,8 @@
-//! Full fixture implementation for fixture spec v1.
+//! Full fixture implementation for fixture spec v2.
 //!
 //! The fixture keeps the eight spec tables in an in-memory SQLite database and
-//! exposes the `/posts` pipeline, the auth router, storage, webhooks, jobs and
-//! the test-only routes under `/__conformance`.
+//! exposes the `/posts` pipeline, the auth router, the audit adapter, storage,
+//! webhooks, jobs and the test-only routes under `/__conformance`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -18,6 +18,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
+use iron::audit::MemoryAuditStore;
 use iron::auth::{Auth, AuthConfig, Email, Mailer};
 use iron::orm::Database;
 use iron::session::SessionStore;
@@ -49,11 +50,11 @@ fn internal(message: impl Into<String>) -> ApiError {
     (StatusCode::INTERNAL_SERVER_ERROR, message.into())
 }
 
-fn json_error(status: StatusCode, message: impl Into<String>) -> Response {
+pub(crate) fn json_error(status: StatusCode, message: impl Into<String>) -> Response {
     (status, Json(json!({ "error": message.into() }))).into_response()
 }
 
-fn json_response(status: StatusCode, value: Value) -> Response {
+pub(crate) fn json_response(status: StatusCode, value: Value) -> Response {
     (status, Json(value)).into_response()
 }
 
@@ -74,13 +75,14 @@ pub struct Fixture {
     base_url: String,
 }
 
-struct FixtureInner {
+pub(crate) struct FixtureInner {
     conn: Connection,
-    clock: i64,
+    pub(crate) clock: i64,
     files: BTreeMap<String, StoredFile>,
     storage_dir: PathBuf,
     trace: VecDeque<Trace>,
     trace_seq: u64,
+    pub(crate) audit: MemoryAuditStore,
     users_generation: u64,
 }
 
@@ -96,8 +98,8 @@ impl Drop for FixtureInner {
 }
 
 impl Fixture {
-    pub fn new(base_url: &str) -> Result<Self, String> {
-        let inner = FixtureInner::new()?;
+    pub fn new(base_url: &str, audit: MemoryAuditStore) -> Result<Self, String> {
+        let inner = FixtureInner::new(audit)?;
         Ok(Fixture {
             inner: Mutex::new(inner),
             auth_router: tokio::sync::Mutex::new(None),
@@ -224,7 +226,7 @@ impl Mailer for FixtureMailer {
     }
 }
 
-fn lock_fixture(fixture: &Fixture) -> MutexGuard<'_, FixtureInner> {
+pub(crate) fn lock_fixture(fixture: &Fixture) -> MutexGuard<'_, FixtureInner> {
     fixture
         .inner
         .lock()
@@ -232,7 +234,7 @@ fn lock_fixture(fixture: &Fixture) -> MutexGuard<'_, FixtureInner> {
 }
 
 impl FixtureInner {
-    fn new() -> Result<Self, String> {
+    fn new(audit: MemoryAuditStore) -> Result<Self, String> {
         let conn = Connection::open_in_memory().map_err(|error| error.to_string())?;
         initialize_schema(&conn)?;
         let clock = parse_utc(&spec().default_seed.clock_at)
@@ -245,6 +247,7 @@ impl FixtureInner {
             storage_dir,
             trace: VecDeque::new(),
             trace_seq: 0,
+            audit,
             users_generation: 0,
         };
         reset_inner(&mut inner)?;
@@ -436,6 +439,7 @@ fn reset_inner(inner: &mut FixtureInner) -> Result<(), String> {
     inner.storage_dir = create_storage_dir()?;
     inner.trace.clear();
     inner.trace_seq = 0;
+    inner.audit.clear().map_err(|error| error.to_string())?;
     inner.users_generation += 1;
     Ok(())
 }
@@ -1645,6 +1649,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/__conformance/jobs", get(conformance_jobs))
         .route("/__conformance/trace", get(conformance_trace))
         .route("/__conformance/trace/clear", post(conformance_trace_clear))
+        .merge(crate::audit::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             trace_middleware,
@@ -1652,7 +1657,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-fn require_enabled(state: &AppState) -> Option<Response> {
+pub(crate) fn require_enabled(state: &AppState) -> Option<Response> {
     (!state.enabled).then(not_found)
 }
 
@@ -2184,6 +2189,12 @@ fn trace_route(_method: &str, path: &str) -> Option<String> {
         Some("/webhooks/test".to_string())
     } else if path == "/jobs/run" {
         Some("/jobs/run".to_string())
+    } else if path == "/audit" {
+        Some("/audit".to_string())
+    } else if path.starts_with("/audit/") && path.ends_with("/restore") {
+        Some("/audit/:id/restore".to_string())
+    } else if path.starts_with("/audit/") && path.ends_with("/replay") {
+        Some("/audit/:id/replay".to_string())
     } else if path == "/auth" || path.starts_with("/auth/") {
         Some("/auth/*".to_string())
     } else {
@@ -2202,6 +2213,14 @@ fn trace_controller(method: &str, path: &str) -> String {
         ("GET", path) if path.starts_with("/files/") => "FilesController#show".to_string(),
         ("POST", "/webhooks/test") => "WebhooksController#create".to_string(),
         ("POST", "/jobs/run") => "JobsController#run".to_string(),
+        ("GET", "/audit") => "AuditController#index".to_string(),
+        ("POST", "/audit") => "AuditController#record".to_string(),
+        ("POST", path) if path.starts_with("/audit/") && path.ends_with("/restore") => {
+            "AuditController#restore".to_string()
+        }
+        ("POST", path) if path.starts_with("/audit/") && path.ends_with("/replay") => {
+            "AuditController#replay".to_string()
+        }
         (_, path) if path == "/auth" || path.starts_with("/auth/") => {
             "AuthController#dispatch".to_string()
         }
@@ -2219,6 +2238,9 @@ fn trace_query(method: &str, path: &str) -> String {
         ("POST", "/files") => "insert files".to_string(),
         ("GET", path) if path.starts_with("/files/") => "select files".to_string(),
         ("POST", "/jobs/run") => "update jobs".to_string(),
+        ("GET", "/audit") => "select audit_events".to_string(),
+        ("POST", "/audit") => "insert audit_events".to_string(),
+        ("POST", path) if path.starts_with("/audit/") => "select audit_events".to_string(),
         _ => "select".to_string(),
     }
 }

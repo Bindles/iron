@@ -168,7 +168,7 @@ is the missing battery, not a feature of jobs.
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21) and full fixture (I-22) landed; shared core cases pass end to end on iron (24/24 core, 25/25 with `--level all`), including the four `vectors.json` auth cases ported to `conformance/cases/auth`; jobs/mail/storage/trace shared cases, `auth.scopes` vectors and the Go host are still open |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22) and P-01 audit host adapter/fixture spec v2 landed; shared core cases pass end to end on iron (29/29 core, 30/30 with `--level all`), including the four `vectors.json` auth cases ported to `conformance/cases/auth` and five shared audit cases with `then.audit`; jobs/mail/storage/trace shared cases, `auth.scopes` vectors, P-02..P-06 battery hosts and the Go host are still open |
 | Deploy | ○ | Out of 1.0 |
 
 ### 3.6 Proof apps
@@ -490,7 +490,7 @@ enrollment.
 | `hotreload`, `hotreload-axum`, `hotreload-cli` | generation swap |
 | `abi-fingerprint` | compiler and feature fingerprint |
 | `rust-anything` | the prover |
-| `iron-conformance` | runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21) |
+| `iron-conformance` | runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and `then.audit` assertion (P-01) |
 | `iron-guard` | token bucket and idempotency; a neutral core |
 | `iron-i18n` | shared i18n engine (B-01) |
 | `iron-trace` | trace format, viewer and `iron trace` CLI |
@@ -530,8 +530,9 @@ cargo run -p rust-anything -- prove .
 | 2026-12-15 | Go auth parity planned as GSC-00..GSC-30 under GO-AUTH-01; canonical target `Bindles/ironauth`; legacy in-repo `go/` v0.1 reconciled in GSC-29 | Chat-recovered Go plan |
 | 2026-12-15 | Shared conformance schemas, fixture spec v1 and core ORM/`/posts` HTTP cases landed (I-02) | I-21 and I-22 need a fixed contract |
 | 2026-12-15 | Iron host adapter and full fixture landed (I-21, I-22); shared core cases pass end to end (24/24 core, 25/25 with `--level all`); the four `vectors.json` auth cases are ported to `conformance/cases/auth` | The reference host now runs the shared kit, including the ported auth vectors |
+| 2026-12-15 | P-01 audit host adapter landed under fixture spec v2: `/audit` record/list/restore/replay routes, `then.audit`, `audit` capability and five shared audit cases; iron passes 29/29 core and 30/30 with `--level all` | Audit cases pass in the fixture |
 
-**Next action:** B-01, B-04, PR-01, I-02, I-21 and I-22 landed; start AUTH-11, H-01's reference-app p50 + old-generation check, H-02's reload stage harness, PR-02 and the P-01..P-06 battery hosts.
+**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22 and P-01 landed; start AUTH-11, H-01's reference-app p50 + old-generation check, H-02's reload stage harness, PR-02 and the P-02..P-06 battery hosts.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.

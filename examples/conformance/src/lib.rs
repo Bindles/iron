@@ -1,18 +1,19 @@
 //! The hand-written conformance fixture for iron.
 //!
 //! This is the deterministic fixture from `CONFORMANCE.md` section 6 and
-//! `conformance/fixture/spec.json` (fixture spec v1). It binds loopback only,
+//! `conformance/fixture/spec.json` (fixture spec v2). It binds loopback only,
 //! refuses to run unless `CONFORMANCE=1`, and implements the eight spec tables,
 //! the default seed, model and HTTP routes, storage, webhooks, jobs, mail,
-//! trace and the full auth router.
+//! trace, the audit adapter and the full auth router.
 //!
 //! `cargo run -p conformance-fixture -- --port 0` (with `CONFORMANCE=1`)
 //! prints one startup line:
 //!
 //! ```text
-//! conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=1
+//! conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=2
 //! ```
 
+mod audit;
 mod fixture;
 mod spec;
 mod time;
@@ -26,7 +27,7 @@ use serde::Serialize;
 use crate::fixture::{build_router, validate_spec, AppState, Fixture};
 
 /// Version of the fixture contract this app implements (`conformance/fixture/spec.json`).
-pub const SPEC_VERSION: u32 = 1;
+pub const SPEC_VERSION: u32 = 2;
 /// Name this host reports in the handshake and in reports.
 pub const HOST_NAME: &str = "iron";
 /// Host crate version reported in the handshake.
@@ -35,8 +36,8 @@ pub const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Fixed random seed reported in the handshake. No case may depend on real randomness.
 pub const SEED: u64 = 1;
-/// Fixture capabilities implemented for fixture spec v1.
-pub const CAPABILITIES: &[&str] = &["http", "model", "clock", "mail", "jobs", "trace"];
+/// Fixture capabilities implemented for fixture spec v2.
+pub const CAPABILITIES: &[&str] = &["http", "model", "clock", "mail", "jobs", "trace", "audit"];
 
 /// The handshake returned by `GET /__conformance/ready`.
 ///
@@ -104,9 +105,10 @@ pub fn build_app(enabled: bool) -> iron::Result<Application> {
 /// Build the fixture app with the absolute base URL used in auth mail links.
 pub fn build_app_with_base_url(enabled: bool, base_url: &str) -> iron::Result<Application> {
     validate_spec().map_err(iron::Error::internal)?;
-    let fixture = Arc::new(Fixture::new(base_url).map_err(iron::Error::internal)?);
-    let state = Arc::new(AppState { enabled, fixture });
     let mut app = Application::with_config(fixture_config())?;
+    let audit = app.audit().clone();
+    let fixture = Arc::new(Fixture::new(base_url, audit).map_err(iron::Error::internal)?);
+    let state = Arc::new(AppState { enabled, fixture });
     app.mount(build_router(state));
     Ok(app)
 }
@@ -192,13 +194,13 @@ mod tests {
     #[test]
     fn handshake_reports_spec_host_version_protocol_capabilities_and_seed() {
         let value = serde_json::to_value(Handshake::new()).unwrap();
-        assert_eq!(value["fixture_spec"], 1);
+        assert_eq!(value["fixture_spec"], 2);
         assert_eq!(value["host"], "iron");
         assert_eq!(value["host_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(value["protocol_version"], 1);
         assert_eq!(
             value["capabilities"],
-            serde_json::json!(["http", "model", "clock", "mail", "jobs", "trace"])
+            serde_json::json!(["http", "model", "clock", "mail", "jobs", "trace", "audit"])
         );
         assert_eq!(value["seed"], 1);
     }
@@ -214,14 +216,14 @@ mod tests {
             .is_some_and(|value| value.starts_with("application/json")));
         let body: serde_json::Value =
             serde_json::from_str(&response.body_string()).expect("ready body must be JSON");
-        assert_eq!(body["fixture_spec"], 1);
+        assert_eq!(body["fixture_spec"], 2);
         assert_eq!(body["host"], "iron");
         assert_eq!(body["host_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(body["protocol_version"], 1);
         assert_eq!(body["seed"], 1);
         assert_eq!(
             body["capabilities"],
-            serde_json::json!(["http", "model", "clock", "mail", "jobs", "trace"])
+            serde_json::json!(["http", "model", "clock", "mail", "jobs", "trace", "audit"])
         );
     }
 
@@ -237,6 +239,8 @@ mod tests {
             "/__conformance/mail",
             "/__conformance/jobs",
             "/__conformance/trace",
+            "/__conformance/audit",
+            "/__conformance/audit/clear",
         ] {
             let response = if matches!(
                 path,
@@ -244,6 +248,7 @@ mod tests {
                     | "/__conformance/mail"
                     | "/__conformance/jobs"
                     | "/__conformance/trace"
+                    | "/__conformance/audit"
             ) {
                 app.call(Request::get(path)).await
             } else {
@@ -286,7 +291,7 @@ mod tests {
         let line = startup_line("http://127.0.0.1:43210");
         let tokens: Vec<&str> = line.split_whitespace().collect();
         assert!(tokens.contains(&"http://127.0.0.1:43210"));
-        assert!(tokens.contains(&"fixture_spec=1"));
+        assert!(tokens.contains(&"fixture_spec=2"));
     }
 
     #[test]

@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "id": "audit.list.filters_by_subject",
+  "feature": "audit.list",
+  "level": "core",
+  "notes": "Records three events for two subjects and lists them through GET /audit in insertion order. The subject query returns only that subject's events in insertion order, an unknown subject returns an empty list, and an unknown query parameter returns HTTP 400.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": { "actor": "user:1", "action": "create", "subject": "post:1" }
+      },
+      "then": {
+        "status": 201,
+        "body": { "json": { "event": { "id": 1 } } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": { "actor": "user:2", "action": "create", "subject": "post:2" }
+      },
+      "then": {
+        "status": 201,
+        "body": { "json": { "event": { "id": 2 } } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": { "actor": "user:1", "action": "update", "subject": "post:1" }
+      },
+      "then": {
+        "status": 201,
+        "body": { "json": { "event": { "id": 3 } } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "events": [
+              {
+                "id": 1,
+                "actor": "user:1",
+                "action": "create",
+                "subject": "post:1",
+                "request_id": null,
+                "timestamp_ms": 1767225600000,
+                "changes": []
+              },
+              {
+                "id": 2,
+                "actor": "user:2",
+                "action": "create",
+                "subject": "post:2",
+                "request_id": null,
+                "timestamp_ms": 1767225600000,
+                "changes": []
+              },
+              {
+                "id": 3,
+                "actor": "user:1",
+                "action": "update",
+                "subject": "post:1",
+                "request_id": null,
+                "timestamp_ms": 1767225600000,
+                "changes": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/audit?subject=post:1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "events": [
+              {
+                "id": 1,
+                "actor": "user:1",
+                "action": "create",
+                "subject": "post:1",
+                "request_id": null,
+                "timestamp_ms": 1767225600000,
+                "changes": []
+              },
+              {
+                "id": 3,
+                "actor": "user:1",
+                "action": "update",
+                "subject": "post:1",
+                "request_id": null,
+                "timestamp_ms": 1767225600000,
+                "changes": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/audit?subject=post:9",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "events": [] } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/audit?subject=post:1&bogus=1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } }
+      }
+    }
+  ]
+}

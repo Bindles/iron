@@ -379,6 +379,7 @@
         "mail": { "type": "array" },
         "jobs": { "type": "object" },
         "trace": { "type": "array" },
+        "audit": { "type": "array" },
         "cookies": { "type": "object" }
       },
       "anyOf": [
@@ -392,6 +393,7 @@
         { "required": ["mail"] },
         { "required": ["jobs"] },
         { "required": ["trace"] },
+        { "required": ["audit"] },
         { "required": ["cookies"] }
       ],
       "patternProperties": { "^x-": {} },

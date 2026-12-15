@@ -1,5 +1,5 @@
 //! Full fixture behavior tests: model endpoint, `/posts` pipeline, seed,
-//! given, clock, files, jobs, mail, trace and the auth router.
+//! given, clock, files, jobs, mail, trace, audit and the auth router.
 
 use conformance_fixture::{build_app, build_app_with_base_url};
 use iron::{Application, Request, Status};
@@ -399,6 +399,152 @@ async fn given_clock_model_jobs_and_mail_follow_the_contract() {
     .await;
     assert_eq!(status, Status::OK);
     assert_eq!(saved["row"]["id"], 1);
+}
+
+#[tokio::test]
+async fn audit_adapter_records_lists_restores_replays_and_resets() {
+    let app = build_app(true).unwrap();
+
+    let (status, events) = json_call(&app, Request::get("/__conformance/audit")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(events, json!([]));
+
+    let (status, created) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/audit",
+            json!({
+                "actor": "user:7",
+                "action": "update",
+                "subject": "post:3",
+                "before": { "title": "Old", "drop": 1, "gap": null },
+                "after": { "title": "New", "add": true }
+            }),
+        )
+        .header("x-request-id", "req-42"),
+    )
+    .await;
+    assert_eq!(status, Status::CREATED, "{created}");
+    let event = &created["event"];
+    assert_eq!(event["id"], 1);
+    assert_eq!(event["actor"], "user:7");
+    assert_eq!(event["action"], "update");
+    assert_eq!(event["subject"], "post:3");
+    assert_eq!(event["request_id"], "req-42");
+    assert_eq!(event["timestamp_ms"], 1_767_225_600_000u64);
+    assert_eq!(
+        event["changes"],
+        json!([
+            { "field": "add", "before": null, "after": true },
+            { "field": "drop", "before": 1, "after": null },
+            { "field": "gap", "before": null, "after": null },
+            { "field": "title", "before": "Old", "after": "New" }
+        ])
+    );
+
+    let stored = app.audit().events().unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(serde_json::to_value(&stored[0]).unwrap(), *event);
+
+    let (status, invalid) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/audit",
+            json!({ "actor": "", "action": "update", "subject": "post:3" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(invalid["error"].is_string());
+    assert_eq!(app.audit().events().unwrap().len(), 1);
+
+    let (status, _) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/audit",
+            json!({ "actor": "system", "action": "touch", "subject": "post:4" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::CREATED);
+    let (status, listed) = json_call(&app, Request::get("/audit")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(listed["events"].as_array().unwrap().len(), 2);
+    let (status, filtered) = json_call(&app, Request::get("/audit?subject=post:3")).await;
+    assert_eq!(status, Status::OK);
+    let filtered_events = filtered["events"].as_array().unwrap();
+    assert_eq!(filtered_events.len(), 1);
+    assert_eq!(filtered_events[0]["id"], 1);
+    let (status, unknown_query) = json_call(&app, Request::get("/audit?bogus=1")).await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(unknown_query["error"].is_string());
+
+    let (status, restored) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/audit/1/restore",
+            json!({ "target": { "title": "New", "add": true } }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK, "{restored}");
+    assert_eq!(
+        restored["target"],
+        json!({ "title": "Old", "drop": 1, "gap": null })
+    );
+    let (status, replayed) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/audit/1/replay",
+            json!({ "target": { "title": "Old", "drop": 1, "gap": null } }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK, "{replayed}");
+    assert_eq!(replayed["target"], json!({ "title": "New", "add": true }));
+    let (status, missing) = json_call(
+        &app,
+        json_request("POST", "/audit/99/restore", json!({ "target": {} })),
+    )
+    .await;
+    assert_eq!(status, Status::NOT_FOUND);
+    assert_eq!(missing["error"], "not found");
+    let (status, bad_target) = json_call(
+        &app,
+        json_request("POST", "/audit/1/restore", json!({ "target": [] })),
+    )
+    .await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(bad_target["error"].is_string());
+
+    let (status, cleared) = json_call(&app, Request::post("/__conformance/audit/clear")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(cleared["cleared"], 2);
+    let (status, _) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/audit",
+            json!({ "actor": "system", "action": "touch", "subject": "post:4" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::CREATED);
+    let (status, events) = json_call(&app, Request::get("/__conformance/audit")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(events[0]["id"], 1, "ids restart after clear: {events}");
+
+    let (status, _) = json_call(&app, Request::post("/__conformance/reset")).await;
+    assert_eq!(status, Status::OK);
+    let (status, events) = json_call(&app, Request::get("/__conformance/audit")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(events, json!([]));
+    assert!(app.audit().events().unwrap().is_empty());
 }
 
 #[tokio::test]

@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "id": "audit.history.restore_and_replay",
+  "feature": "audit.history",
+  "level": "core",
+  "notes": "Records an update with before and after snapshots, including a field that was JSON null before and removed after. POST /audit/:id/restore writes every before value back and removes added fields; replay writes every after value and removes dropped fields, so the JSON null distinction is preserved. Missing event ids return 404 and an invalid target returns 400.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "actor": "user:7",
+          "action": "update",
+          "subject": "post:3",
+          "before": {
+            "title": "Old",
+            "drop": 1,
+            "gap": null,
+            "keep": "same"
+          },
+          "after": {
+            "title": "New",
+            "add": true,
+            "keep": "same"
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "event": {
+              "id": 1,
+              "actor": "user:7",
+              "action": "update",
+              "subject": "post:3",
+              "request_id": null,
+              "timestamp_ms": 1767225600000,
+              "changes": [
+                { "field": "add", "before": null, "after": true },
+                { "field": "drop", "before": 1, "after": null },
+                { "field": "gap", "before": null, "after": null },
+                { "field": "title", "before": "Old", "after": "New" }
+              ]
+            }
+          }
+        }
+      },
+      "capture": {
+        "event_id": { "from": "body.json.event.id", "match": "(\\d+)" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit/${event_id}/restore",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "target": {
+            "title": "New",
+            "add": true,
+            "keep": "same"
+          }
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "target": {
+              "title": "Old",
+              "drop": 1,
+              "gap": null,
+              "keep": "same"
+            }
+          },
+          "not_contains": ["\"add\""]
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit/${event_id}/replay",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "target": {
+            "title": "Old",
+            "drop": 1,
+            "gap": null,
+            "keep": "same"
+          }
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "target": {
+              "title": "New",
+              "add": true,
+              "keep": "same"
+            }
+          },
+          "not_contains": ["\"drop\"", "\"gap\""]
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit/999/restore",
+        "headers": { "Accept": "application/json" },
+        "json": { "target": {} }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "not found" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit/${event_id}/restore",
+        "headers": { "Accept": "application/json" },
+        "json": { "target": [] }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit/${event_id}/replay",
+        "headers": { "Accept": "application/json" },
+        "json": {}
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } }
+      }
+    }
+  ]
+}

@@ -361,6 +361,11 @@ impl IronHost {
                 object.insert("trace".to_string(), trace);
             }
         }
+        if let Ok(audit) = self.fetch_state("/__conformance/audit") {
+            if audit.is_array() {
+                object.insert("audit".to_string(), audit);
+            }
+        }
     }
 
     fn execute_http(&mut self, request: &HttpWhen) -> Result<Value, HostError> {

@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "id": "audit.diff.top_level_field_changes",
+  "feature": "audit.record",
+  "level": "core",
+  "notes": "POST /audit with before and after objects computes changes through iron_audit::diff. Fields are compared at the top level and returned in field-name order; equal fields, including a JSON null that stays null, are omitted. body was removed, cover was added and title changed. The missing side of a change is null in the event.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/audit",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "actor": "user:7",
+          "action": "update",
+          "subject": "post:3",
+          "before": {
+            "title": "Old",
+            "draft": true,
+            "body": "Text",
+            "note": null
+          },
+          "after": {
+            "title": "New",
+            "draft": true,
+            "cover": "a.png",
+            "note": null
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "event": {
+              "id": 1,
+              "actor": "user:7",
+              "action": "update",
+              "subject": "post:3",
+              "request_id": null,
+              "timestamp_ms": 1767225600000,
+              "changes": [
+                { "field": "body", "before": "Text", "after": null },
+                { "field": "cover", "before": null, "after": "a.png" },
+                { "field": "title", "before": "Old", "after": "New" }
+              ]
+            }
+          }
+        },
+        "audit": [
+          {
+            "id": 1,
+            "actor": "user:7",
+            "action": "update",
+            "subject": "post:3",
+            "request_id": null,
+            "timestamp_ms": 1767225600000,
+            "changes": [
+              { "field": "body", "before": "Text", "after": null },
+              { "field": "cover", "before": null, "after": "a.png" },
+              { "field": "title", "before": "Old", "after": "New" }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
