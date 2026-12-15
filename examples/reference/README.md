@@ -1,0 +1,150 @@
+# iron reference app
+
+The reference app is the fixed workload for iron's four published speed numbers:
+**clean build**, **cold start**, **requests per second** and **save-to-screen**.
+Every release measures the same app so the numbers can move only with iron, not
+with the demo.
+
+The app is small but real: a SQLite database, one migration, an idempotent seed
+of 12 notes, an ORM list query and count, an ERB layout and view, and a CSS
+file. It uses iron's SQLite feature only (`default-features = false, features =
+["sqlite"]`), so a clean build does not compile auth, Postgres or MySQL.
+
+## Published numbers
+
+Measured on **2026-12-15** at commit
+[`45e01ba183983464773a198168a3ecea8b7bebae`](https://github.com/Bindles/iron/commit/45e01ba183983464773a198168a3ecea8b7bebae)
+(`45e01ba`, clean tree, branch `iron-auth/v1`). The measured tree contains this
+app and `bench/measure.mjs`; the next commit adds this README, the raw result
+file and the board updates and changes no app or benchmark code.
+
+| Number | Published result | Raw trials |
+|---|---|---|
+| Clean build | **152.31 s** | 1 clean release build in a fresh target directory |
+| Cold start | **61.3 ms** median | 7 trials: 38.5, 40.5, 59.1, 61.3, 63.3, 64.0, 203.9 ms |
+| Requests per second | **9,758.1 req/s** median | 5 phases: 9,575.2, 9,755.0, 9,758.1, 9,796.4, 9,938.7 req/s (0 errors) |
+| Save-to-screen | **4,083.3 ms** median | 5 trials: 3,416.6, 3,849.9, 4,083.3, 4,132.8, 4,666.2 ms |
+
+The raw JSON with every trial and phase is
+[`bench/results/45e01ba.json`](bench/results/45e01ba.json).
+
+### Machine and tools
+
+| | |
+|---|---|
+| Machine | Windows 11 Home, build 10.0.26300, x64 |
+| CPU | 11th Gen Intel Core i5-11400 @ 2.60 GHz, 12 logical cores |
+| Memory | 15.7 GiB |
+| Rust | rustc 1.100.1 (20ddd0171 2026-11-25), cargo 1.100.1 (3acc79c0c 2026-11-05) |
+| Runner | bun 1.4.2; Bun's `node:http` client for load |
+| Browser | Playwright 1.55.0, headless Chromium, viewport 1280x800 |
+
+### How each number was measured
+
+- **Clean build** — `cargo build --locked --release -p reference` with
+  `--target-dir` set to a fresh temporary directory that did not exist before.
+  This includes all dependencies and the workspace release profile (thin LTO,
+  codegen-units = 1, debug line-tables-only, symbols stripped). The directory
+  is deleted after the run, including when the build fails.
+- **Cold start** — spawn the release binary with `IRON_ENV=production`,
+  `HOST=127.0.0.1`, a free port and `IRON_DATABASE=sqlite:<new temp file>`. The
+  timer starts just before spawn. The trial ends when `GET /` first returns HTTP
+  200 with the seeded home page in the body, so it covers process start,
+  migrations, the idempotent seed, the SQLite query, ERB render and the first
+  response. Each trial uses a new database. Trial 1 was 203.9 ms (first run of
+  the freshly built binary); trials 2–7 were 38.5–64.0 ms, giving the 61.3 ms
+  median.
+- **Requests per second** — one release server process with a fresh SQLite
+  database, warmed for 2 s, then five measured 5 s phases with 32 keep-alive
+  clients on `127.0.0.1` requesting `GET /` through Bun's `node:http` client on
+  the same machine. Every response must be HTTP 200 and contain the page (mean
+  3,773 bytes). The median of the five phase rates is published. The client
+  shares the CPU with the server, so this is an end-to-end same-machine
+  measurement, not a server-only ceiling.
+- **Save-to-screen** — run `iron dev --refresh` with the workspace debug target,
+  load the page in headless Chromium, then save an edit to the `EDITION` literal
+  in `src/controllers/home.rs`. The timer starts with the atomic save and ends
+  two animation frames after `#edition` shows the new text. One unmeasured
+  warmup cycle (3,883.1 ms) runs first; the five measured trials are listed
+  above. The script restores the source file in `finally` and exits non-zero if
+  the restore fails.
+
+### Noise and the H-01/H-02 baseline
+
+These are single-machine measurements on a shared Windows PC. In this run the
+five throughput phases spanned 9,575–9,939 req/s (about 4%); an earlier run on
+the same machine spanned about 25%. Cold start and save-to-screen also have a
+slow tail (the first cold trial and the slowest save trial are visible above).
+Compare medians across repeated runs on the same machine and treat small
+differences as noise.
+
+PR-01 provides the fixed app, the committed baseline and the raw trials.
+**Save-to-screen here is the current supervised `iron dev --refresh` path:**
+save → incremental debug rebuild → restart the app → browser reload → paint. It
+is **not** the 270 ms split in `SUBDOCTRINE.md` (40 detect + 200 build + 10
+swap/warm + 20 paint) and does not claim that budget is met. H-01 still owns the
+reference-app save-to-detect p50 (≤ 40 ms) and old-generation-serves check in
+`crates/iron-cli/src/dev.rs`. H-02 still owns the generation-swap stage harness
+(`benchmarks/reload/**`) and the budget measurement in `PERFORMANCE_BUDGET.md`;
+this app and commit are the workload and baseline those cards measure against.
+
+## Run the app
+
+```sh
+cargo run -p reference
+# open http://127.0.0.1:3000
+```
+
+`PORT`, `HOST`, `IRON_ENV` and `IRON_DATABASE` (`sqlite:<path>`) work as in any
+iron app. Without `IRON_DATABASE`, the app uses `db/reference.sqlite3` under
+this directory. The app sets its views and public paths from its own root, so
+it works from any working directory. Access request logging is off: the
+workload measures the framework path, not stdout.
+
+## Test
+
+```sh
+cargo test -p reference
+```
+
+The smoke test applies migrations twice, seeds twice (12 new notes, then 0),
+checks the row count, renders `/`, and checks that an unknown route is 404.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `src/main.rs`, `src/lib.rs` | Binary entry point, config, `prepare`, seed rows |
+| `src/models/mod.rs` | `Note` model (`notes` table) |
+| `src/migrations.rs` | `create_notes` migration with a `position` index |
+| `src/controllers/home.rs` | `HomeController::index`; the `EDITION` marker edited by save-to-screen |
+| `src/routes.rs` | `GET /` |
+| `views/layouts/application.html.erb`, `views/home/index.html.erb` | ERB page |
+| `public/app.css` | Stylesheet |
+| `tests/reference.rs` | Smoke test |
+| `bench/measure.mjs` | The four-number benchmark script |
+| `bench/results/<commit>.json` | Raw published result for a commit |
+
+## Measure
+
+From the repository root, on a clean tree (so the recorded commit is real):
+
+```sh
+bun examples/reference/bench/measure.mjs \
+  --playwright-dir /path/to/dir-with-node_modules \
+  --out examples/reference/bench/results/$(git rev-parse --short HEAD).json
+```
+
+`--playwright-dir` is a directory whose `node_modules/playwright` has Chromium
+installed (for example, a folder where you ran `npm install playwright` and
+`npx playwright install chromium`). The script also needs `cargo`, `rustc`, git
+and enough free disk for one fresh release target directory, which it deletes
+at the end.
+
+The script prints progress to stderr and the raw JSON to stdout and `--out`.
+Useful flags: `--skip-save-to-screen`, `--skip-runtime`,
+`--skip-clean-build --binary <path>`, `--trials-cold N`, `--trials-rps N`
+(default 5), `--rps-seconds N`, `--rps-concurrency N`, `--trials-save N`, and
+`--help`. `save-to-screen` first runs `cargo build --locked -p iron-cli -p
+reference` in the workspace target (skipped with `--skip-prebuild`) and kills
+the `iron dev` process tree on exit.

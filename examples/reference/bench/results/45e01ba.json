@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "app": "examples/reference",
+  "measured_at": "2026-12-15T20:55:38.024Z",
+  "commit": "45e01ba183983464773a198168a3ecea8b7bebae",
+  "branch": "iron-auth/v1",
+  "dirty": false,
+  "dirty_files": [],
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "version": "Windows 11 Home",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz",
+    "logical_cores": 12,
+    "memory_gib": 15.7
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "runtime": "bun 1.4.2",
+    "playwright": "1.55.0"
+  },
+  "workload": {
+    "route": "GET /",
+    "database": "SQLite, one notes table, one migration, 12 idempotent seed notes",
+    "page": "ERB layout + home view + one CSS file; one ORM list query, one count query",
+    "release_profile": "workspace [profile.release]: thin LTO, codegen-units = 1, debug line-tables-only, strip symbols",
+    "access_logs": false,
+    "runtime_env": "IRON_ENV=production, HOST=127.0.0.1, IRON_DATABASE=sqlite:<fresh temp file>"
+  },
+  "measurements": {
+    "clean_build": {
+      "seconds": 152.31,
+      "target_dir": "fresh temporary directory",
+      "command": "cargo build --locked --release -p reference"
+    },
+    "cold_start_ms": {
+      "median_ms": 61.3,
+      "min_ms": 38.5,
+      "max_ms": 203.9,
+      "trials_ms": [
+        203.9,
+        40.5,
+        59.1,
+        61.3,
+        63.3,
+        38.5,
+        64
+      ],
+      "fresh_database_per_trial": true,
+      "ready_condition": "first HTTP 200 on GET / with seeded notes in the body"
+    },
+    "requests_per_second": {
+      "median_rps": 9758.1,
+      "min_rps": 9575.2,
+      "max_rps": 9938.7,
+      "concurrency": 32,
+      "phase_seconds": 5,
+      "warmup_seconds": 2,
+      "keep_alive": true,
+      "client": "Bun node:http on 127.0.0.1 (same machine)",
+      "route": "GET /",
+      "phases": [
+        {
+          "requests": 49714,
+          "errors": 0,
+          "seconds": 5.002,
+          "rps": 9938.7,
+          "response_bytes_mean": 3773
+        },
+        {
+          "requests": 47891,
+          "errors": 0,
+          "seconds": 5.002,
+          "rps": 9575.2,
+          "response_bytes_mean": 3773
+        },
+        {
+          "requests": 48997,
+          "errors": 0,
+          "seconds": 5.002,
+          "rps": 9796.4,
+          "response_bytes_mean": 3773
+        },
+        {
+          "requests": 48812,
+          "errors": 0,
+          "seconds": 5.004,
+          "rps": 9755,
+          "response_bytes_mean": 3773
+        },
+        {
+          "requests": 48808,
+          "errors": 0,
+          "seconds": 5.002,
+          "rps": 9758.1,
+          "response_bytes_mean": 3773
+        }
+      ]
+    },
+    "save_to_screen_ms": {
+      "median_ms": 4083.3,
+      "min_ms": 3416.6,
+      "max_ms": 4666.2,
+      "trials_ms": [
+        3849.9,
+        4083.3,
+        4666.2,
+        4132.8,
+        3416.6
+      ],
+      "warmup_ms": 3883.1,
+      "browser": "Chromium (Playwright), headless, 1280x800",
+      "editor": "examples/reference/src/controllers/home.rs EDITION literal",
+      "reload_command": "iron dev --refresh",
+      "start_event": "start of atomic save of the Rust source file",
+      "end_event": "two animation frames after #edition shows the new text"
+    }
+  }
+}

@@ -175,14 +175,18 @@ is the missing battery, not a feature of jobs.
 
 | App | Proves | State |
 |---|---|---|
-| `examples/reference` | the four speed numbers | ○ |
+| `examples/reference` | the four speed numbers | ● |
 | `examples/blog` | ORM, auth, mail, storage, i18n | ● |
 | `examples/saas` | tenancy, policy, jobs, schedule, webhooks | ○ |
 | `examples/api` | tokens, throttle, search, notifications | ○ |
 
-`examples/blog` exists and is the current end-to-end proof. The other three are
-the 1.0 proof set. A proof app is not a demo: it is the workload the numbers
-come from.
+`examples/blog` exists and is the current end-to-end proof. `examples/reference`
+exists and publishes the four speed numbers with machine and commit in
+[`examples/reference/README.md`](examples/reference/README.md) (PR-01). Its
+save-to-screen number is the supervised `iron dev --refresh` rebuild/restart
+path; H-02 still owns the generation-swap stage harness and the budget update.
+The SaaS and API apps are the remaining 1.0 proof set. A proof app is not a
+demo: it is the workload the numbers come from.
 
 ## 4. Auth: current state and gaps
 
@@ -525,7 +529,7 @@ cargo run -p rust-anything -- prove .
 | 2026-12-15 | Extend existing `vectors.json` auth kit now; add `auth.scopes` to both copies first; HTTP-only | Auth conformance rule |
 | 2026-12-15 | Go auth parity planned as GSC-00..GSC-30 under GO-AUTH-01; canonical target `Bindles/ironauth`; legacy in-repo `go/` v0.1 reconciled in GSC-29 | Chat-recovered Go plan |
 
-**Next action:** B-01 and B-04 landed; start AUTH-11, the I-21 iron host adapter, PR-01 and PR-02.
+**Next action:** B-01, B-04 and PR-01 landed; start AUTH-11, the I-21 iron host adapter, H-01's reference-app p50 + old-generation check, H-02's reload stage harness and PR-02.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.
