@@ -110,7 +110,7 @@ The stores live in `HostServices`, carried by `AppServices`, `Application` and
 handoff. The flag test changes a flag after the router exists. The tenancy host
 has a tenant store and a fail-closed `Context::require_tenant`; the test covers
 a missing tenant (404), a disabled tenant (403) and a malformed host (400).
-`cargo test -p iron --lib` passes 656 tests; clippy `-D warnings` and
+`cargo test -p iron-framework --lib` passes 656 tests; clippy `-D warnings` and
 `cargo fmt --check` pass. The new `AppState`
 field is recorded in `UPGRADING.md`.
 
@@ -126,7 +126,7 @@ the state tests check that the stored sequence continues (1 then 2) and that
 history stays at the core's 16-record cap. The slug test also checks invalid
 text (400) and a cycle (409). The guard test checks a 429 with a positive
 `Retry-After`, the replay status and header, and a missing key's 400. `cargo
-test -p iron --lib` passes 662 tests; clippy `-D warnings` and `cargo fmt
+test -p iron-framework --lib` passes 662 tests; clippy `-D warnings` and `cargo fmt
 --check` pass.
 
 **Host work still open:** Axum adapters, database-backed stores for audit and

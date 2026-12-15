@@ -728,9 +728,12 @@ fn ensure_admin_dependency(root: &Path, pretend: bool) -> Result<(), String> {
     }
     let iron_line = manifest
         .lines()
-        .find(|line| line.trim_start().starts_with("iron = { path ="))
+        .find(|line| {
+            let line = line.trim_start();
+            line.starts_with("iron = {") && line.contains("path =")
+        })
         .ok_or_else(|| {
-            "Cargo.toml has no `iron = { path = ... }` dependency to build the admin path from"
+            "Cargo.toml has no `iron = { ... path = ... }` dependency to build the admin path from"
                 .to_string()
         })?;
     let marker = "path = \"";
@@ -1101,7 +1104,7 @@ mod tests {
         }
 
         let manifest = std::fs::read_to_string(directory.join("Cargo.toml")).unwrap();
-        assert!(manifest.contains("iron = { path = \"/tmp/iron\" }"));
+        assert!(manifest.contains("iron = { package = \"iron-framework\", path = \"/tmp/iron\" }"));
         assert!(
             !manifest.contains("iron-admin"),
             "the admin dependency is added only when an admin is generated"

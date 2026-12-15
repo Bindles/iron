@@ -17,7 +17,7 @@
   "C04": ["node measure-native.mjs","A deliberately broken generated call produced rustc E0599 and mapped to positive_total.rb line 5. The report separates fresh builds, incremental builds and executable reuse."],
   "D01": ["cargo test --locked -p iron-ruby-endpoint","Positive total, empty input, invalid values and checked overflow on an Iron endpoint."],
   "D02": ["node generate.mjs --check && cargo test --locked -p iron-ruby-endpoint","The checked Ruby DSL generates nested read-only routes and binds registered controller hooks. Invalid parent IDs stop before middleware."],
-  "D03": ["cargo test --locked -p iron --lib orm::","Iron adapter tests cover reversible migrations and callback order. The blog integration tests exercise nested comments, validation and SQLite."],
+  "D03": ["cargo test --locked -p iron-framework --lib orm::","Iron adapter tests cover reversible migrations and callback order. The blog integration tests exercise nested comments, validation and SQLite."],
   "D04": ["cargo test --locked -p blog --test blog --test admin","Signed-in CRUD, templates, CSRF and sessions use the Iron blog. Job and WebSocket suites run separately. Generated API docs cover the Ruby service."],
   "D05": ["node test-live.mjs","The reload host changed 7 to 4 and retained it on rejection. smoke-release.ps1 checks the standalone Windows endpoint in a fresh directory."],
   "E01": ["node --test test/*.test.mjs","Read-only discovery reconstructs the four-file shop. Only one method is a candidate. No imported app is booted."],

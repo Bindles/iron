@@ -5,7 +5,7 @@
 //! throughputs. Run it against a release build:
 //!
 //! ```text
-//! cargo run --release -p iron --example orm_bench -- --out conformance/orm/iron.json
+//! cargo run --release -p iron-framework --example orm_bench -- --out conformance/orm/iron.json
 //! ```
 //!
 //! Seed time is not measured. One small warm-up run fills the statement and

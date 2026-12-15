@@ -8,7 +8,7 @@ authors.workspace = true
 description = "Rails-shaped jobs and queues for iron"
 
 [dependencies]
-iron = { path = "../iron" }
+iron = { package = "iron-framework", path = "../iron" }
 tokio.workspace = true
 # The file adapter writes a job's kind and payload as JSON. Both crates are
 # already in the workspace dependency graph (iron uses serde_json for params

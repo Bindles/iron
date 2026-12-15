@@ -246,8 +246,8 @@ The demo uses `secure_cookies = false` because it runs on plain localhost. Set
 ```bash
 cargo test -p iron-auth-core
 cargo test -p iron-auth-axum
-cargo test -p iron --features auth --test auth_iron_store
-cargo test -p iron --features auth --test auth_http_parity
+cargo test -p iron-framework --features auth --test auth_iron_store
+cargo test -p iron-framework --features auth --test auth_http_parity
 cargo test -p iron-auth-api-fixture
 cargo test -p iron-auth-api-fixture --features oauth
 cargo check -p auth-axum

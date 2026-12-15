@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const siteDir = fileURLToPath(new URL(".", import.meta.url));
 const root = dirname(siteDir);
-const siteUrl = "https://ironrails-vision-rhkd1q.freebuff.site";
+const siteUrl = "https://iron.freebuff.site";
 const outDir = join(siteDir, "public/docs");
 const check = process.argv.includes("--check");
 if (!check) await mkdir(outDir, { recursive: true });
@@ -188,6 +188,18 @@ const docs = [
     title: "The iron doctrine — iron",
     description:
       "The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.",
+  },
+  {
+    key: "batteries",
+    source: "BATTERIES.md",
+    out: "batteries.html",
+    url: "/docs/batteries",
+    label: "Batteries",
+    small: "The map",
+    kicker: "Documentation · Batteries · v1.0",
+    title: "The batteries doctrine — iron",
+    description:
+      "What a battery is, the eight rules, the current map of batteries and the done test: one crate, one path, one generator, one doc page and shared conformance cases.",
   },
   {
     key: "porting",
@@ -457,9 +469,14 @@ const rewriteLinks = (markdown, page) => {
         `(/docs/${file === "HOSTS" ? "hosts" : "hosts-blog"}${anchor})`,
     )
     .replace(
-      /\((DOCTRINE|README|PORTING|CACHE|FALSIFIERS|AUDIT|UPGRADING)\.md(#[^)\s]+)?\)/g,
+      /\((DOCTRINE|README|PORTING|CACHE|FALSIFIERS|AUDIT|UPGRADING|BATTERIES)\.md(#[^)\s]+)?\)/g,
       (_match, file, anchor = "") =>
-        `(/docs/${file.toLowerCase()}${anchor})`,
+        `(/docs/${file === "BATTERIES" ? "batteries" : file.toLowerCase()}${anchor})`,
+    )
+    .replace(
+      /\((SUBDOCTRINE|KANBAN|CONFORMANCE|TRACE|AUTH_SCOPES|GO-PARITY|auth-v2-session-envelope)\.md(#[^)]*)?\)/g,
+      (_match, file, anchor = "") =>
+        `(https://github.com/Bindles/iron/blob/main/${file}.md${anchor})`,
     )
     .replace(/\(LICENSE\)/g, "(/docs/license)")
     .replace(/\[`MARKETING\.md`\]\(MARKETING\.md\)/g, "`MARKETING.md`")

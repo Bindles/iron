@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! IRON_MYSQL_URL=mysql://root:root@127.0.0.1:3306/iron_test \
-//!     cargo test -p iron --test mysql -- --ignored --nocapture
+//!     cargo test -p iron-framework --test mysql -- --ignored --nocapture
 //! ```
 //!
 //! Point `IRON_MYSQL_URL` at a throwaway database: the test drops the tables

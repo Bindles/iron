@@ -12,7 +12,7 @@
 //! in-memory database with the same rows. That keeps the comparison about
 //! decoding, not disk I/O, while still showing SQLite's own cost.
 //!
-//! Run with `cargo bench -p iron --bench orm`; `--smoke` runs a tiny workload.
+//! Run with `cargo bench -p iron-framework --bench orm`; `--smoke` runs a tiny workload.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::future::Future;

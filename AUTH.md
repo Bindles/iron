@@ -739,8 +739,8 @@ expiry, and deletes it on use. TOTP recovery codes use the same table with the
 ## Prove it
 
 ```bash
-cargo test -p iron auth
-cargo clippy -p iron --all-targets -- -D warnings
+cargo test -p iron-framework auth
+cargo clippy -p iron-framework --all-targets -- -D warnings
 cargo run -p rust-anything -- prove crates/iron
 ```
 

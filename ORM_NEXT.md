@@ -176,7 +176,7 @@ The weak spots are not mysterious:
 
 ### 1.3 Footprint
 
-Measured on this Windows x86_64 machine, release profile, `cargo tree -p iron
+Measured on this Windows x86_64 machine, release profile, `cargo tree -p iron-framework
 -e normal` unique crate names:
 
 | Feature set | Crates |
@@ -797,7 +797,7 @@ report with one command per line.
 Run:
 
 ```bash
-cargo run --release -p iron --example orm_row_cost
+cargo run --release -p iron-framework --example orm_row_cost
 ```
 
 Current result: about 200k ops/s, 66 allocations, 2.7 KB per ORM find; raw typed
@@ -1177,7 +1177,7 @@ optimistic locking, but network transactions still pay the snapshot tax below.
 ## Appendix C — reproduce the row cost
 
 ```bash
-cargo run --release -p iron --example orm_row_cost
+cargo run --release -p iron-framework --example orm_row_cost
 ```
 
 Expected shape (numbers move with the machine):

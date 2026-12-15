@@ -10,6 +10,10 @@ behaviour the project controls. A claim without code and a test behind it is
 marketing, and marketing belongs in [`MARKETING.md`](MARKETING.md), where it
 can be labelled as such.
 
+The batteries half of this doctrine is [`BATTERIES.md`](BATTERIES.md): what a
+battery is, the current map and the done test. The product half is
+[`SUBDOCTRINE.md`](SUBDOCTRINE.md).
+
 **Status:** pre-1.0, version 0.1.0. The document is part of the project's
 public surface: changing a promise is a breaking change even when no Rust type
 changes. Clarifying a sentence is not. Section [How this document
@@ -383,6 +387,8 @@ Tests are evidence, not decoration. A test that cannot fail is not a test.
 
 **In the code.** 3,020 tests and doc examples across the framework, the derive,
 the CLI, the demo and the prover. The adapter contract is tested by running the *same* operation
+**In the code.** 912 tests across the framework, the derive, the CLI, the demo
+and the prover. The adapter contract is tested by running the *same* operation
 script against the in-memory and SQLite adapters and comparing answers. The
 blog's end-to-end tests drive the real pipeline — routing, params, CSRF,
 filters, controller, ORM, template, session — and one of them runs the whole
@@ -645,6 +651,10 @@ changes.
 | P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | The workspace suite (counted in the README); the five-adapter contract tests; the blog's end-to-end tests; the prover's per-stage verdicts; `every_test_named_in_the_falsifiers_still_exists` checks that the evidence names in `FALSIFIERS.md` still exist. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
 | P9 | **Transactions are native where the adapter supports them, snapshots otherwise.** SQLite uses `BEGIN`/`COMMIT` and savepoints; the memory and file adapters copy and restore, serialise writers, and nest as savepoints. Neither claims MVCC. | `Database::transaction` and its native branch; `snapshot` and `restore`; the module docs state both costs; tests cover rollback, nesting, panic rollback and a dropped future. | SQLite pays one round trip. The fallback is O(database size) with an exclusive write lock, and a reader can observe a restore. | The docs claim MVCC, or they call a snapshot a native SQL transaction (or the reverse). |
 | P10 | **No performance claim without a measurement.** A dependency-free suite measures more than twenty hot-path workloads and prints machine-dependent numbers; a socket target measures the same routes in process and over a real keep-alive loopback socket; both include a bare-axum baseline on the same runtime, and the README quotes the results as measurements, not as a ranking. | `crates/iron/benches/request.rs`, `crates/iron/benches/socket.rs`; the README's measured numbers; the site's "Performance ranking" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure, or turns a one-machine baseline into a "fastest" claim. |
+| P7 | **A limitation is named where it is caused.** | The README's "Not implemented"; module docs next to snapshot transactions, file writes, SQLite strictness, `has_one`, and the template subset; `PORTING.md` for the remaining work. | The project looks less finished; every new edge adds documentation work to the same change. | A user can discover a limitation only in production or by reading the source. |
+| P8 | **Tests and the prover are evidence, not decoration.** A test can fail; a skipped prover stage is reported as skipped. | 912 tests and 1,100 doc examples across the workspace; the five-adapter contract tests; the blog's end-to-end tests; the prover's per-stage verdicts. | The suite is slower and integration-heavy; a feature without a failing test is conspicuous. | A test still passes when its behaviour is deleted, or a skipped stage is reported as proved. |
+| P9 | **Transactions are snapshots, not MVCC.** They copy the database before the work, restore it on error, serialise writers, and nest as savepoints. | `Database::transaction`, `snapshot` and `restore`; the module docs state the cost and the reader window; tests cover rollback, nesting and panic rollback. | O(database size) per transaction, an exclusive write lock, and a reader can observe a restore. | The docs claim row-level isolation or MVCC, or the code calls the snapshot a real SQL transaction. |
+| P10 | **No performance claim without a measurement.** A dependency-free suite measures five hot-path workloads and prints machine-dependent numbers; the README quotes them as measurements, not as a comparison, and the site makes no speed claim. | `crates/iron/benches/request.rs`; the README's measured numbers; the site's "Benchmarks" edge; this document's [performance model](#the-performance-model). | The project cannot market speed and cannot justify an optimisation by intuition alone. | A README, site page, post or issue quotes a speed, throughput or latency claim the project did not measure. |
 
 ### What is not promised
 

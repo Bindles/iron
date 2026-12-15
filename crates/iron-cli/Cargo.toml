@@ -11,7 +11,7 @@ name = "iron"
 path = "src/main.rs"
 
 [dependencies]
-iron = { path = "../iron" }
+iron = { package = "iron-framework", path = "../iron" }
 axum = { version = "0.8", features = ["http1", "tokio"] }
 hotreload-axum = { path = "../hotreload-axum" }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }

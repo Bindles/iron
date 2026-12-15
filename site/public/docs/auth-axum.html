@@ -6,12 +6,12 @@
   <title>Axum auth: the Phase 1 preview — iron</title>
   <meta name="description" content="Run the first neutral auth host: the Axum router, tower-sessions bridge, current-user helper, memory stores, CSRF, remember-me and a five-minute demo, with the preview limits named.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-axum">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/auth-axum">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Axum auth: the Phase 1 preview — iron">
   <meta property="og:description" content="Run the first neutral auth host: the Axum router, tower-sessions bridge, current-user helper, memory stores, CSRF, remember-me and a five-minute demo, with the preview limits named.">
-  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-axum">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/auth-axum">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -92,6 +92,10 @@
           <a href="/docs/doctrine">
             <span>Doctrine</span>
             <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
           </a>
           <a href="/docs/porting">
             <span>Porting</span>
@@ -426,8 +430,8 @@ want the account and not the full principal.</li>
 <h2 id="test-the-preview">Test the preview</h2>
 <pre><code class="language-bash">cargo test -p iron-auth-core
 cargo test -p iron-auth-axum
-cargo test -p iron --features auth --test auth_iron_store
-cargo test -p iron --features auth --test auth_http_parity
+cargo test -p iron-framework --features auth --test auth_iron_store
+cargo test -p iron-framework --features auth --test auth_http_parity
 cargo test -p iron-auth-api-fixture
 cargo test -p iron-auth-api-fixture --features oauth
 cargo check -p auth-axum

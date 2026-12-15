@@ -6,12 +6,12 @@
   <title>One auth layer, every Rust host — iron</title>
   <meta name="description" content="The multi-framework auth product: Axum, Actix-web, Poem, Rocket and iron adapters, SQLx, SeaORM and Diesel stores, docs, demos, blogs and the 26-week build map.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-multi-framework">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/auth-multi-framework">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="One auth layer, every Rust host — iron">
   <meta property="og:description" content="The multi-framework auth product: Axum, Actix-web, Poem, Rocket and iron adapters, SQLx, SeaORM and Diesel stores, docs, demos, blogs and the 26-week build map.">
-  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-multi-framework">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/auth-multi-framework">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -92,6 +92,10 @@
           <a href="/docs/doctrine">
             <span>Doctrine</span>
             <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
           </a>
           <a href="/docs/porting">
             <span>Porting</span>
@@ -1673,9 +1677,9 @@ draft. No SQLx yet: the preview is core, Axum and iron.</p>
 <ul>
 <li><code>cargo test -p iron-auth-core</code> passes (42 unit, 17 Google, 25 password/session and 9 flow tests).</li>
 <li><code>cargo test -p iron-auth-axum</code> passes.</li>
-<li><code>cargo test -p iron --features auth,oauth</code> passes.</li>
+<li><code>cargo test -p iron-framework --features auth,oauth</code> passes.</li>
 <li><code>cargo test -p iron-auth-api-fixture --features oauth</code> passes.</li>
-<li><code>cargo test -p iron --features auth --test auth_schema_parity</code> passes.</li>
+<li><code>cargo test -p iron-framework --features auth --test auth_schema_parity</code> passes.</li>
 <li>The 45 auth tests pass unchanged.</li>
 <li>The Axum demo registers, signs in and signs out.</li>
 <li><code>AUTH.md</code>, <code>AUTH_CRATES.md</code>, <code>AUTH_DEMO.md</code> and the site match.</li>
@@ -1799,8 +1803,8 @@ the honest estimate.</p>
 <pre><code class="language-bash">cargo fmt --all -- --check
 cargo clippy -p iron-auth-core --all-targets -- -D warnings
 cargo test -p iron-auth-core
-cargo test -p iron --features auth,oauth auth::
-cargo test -p iron --features auth --test auth_schema_parity
+cargo test -p iron-framework --features auth,oauth auth::
+cargo test -p iron-framework --features auth --test auth_schema_parity
 cargo test --workspace
 cd site &amp;&amp; bun run check:docs
 git add &lt;files&gt;

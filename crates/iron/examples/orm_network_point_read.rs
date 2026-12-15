@@ -14,7 +14,7 @@
 //! IRON_POSTGRES_URL=postgresql://postgres@127.0.0.1:55432/iron_test \
 //! IRON_BENCH_ROWS=10 IRON_BENCH_WARMUP=2 IRON_BENCH_SAMPLES=1 \
 //! IRON_BENCH_READS=20 IRON_BENCH_WORKERS=2 IRON_BENCH_CONCURRENT_READS=2 \
-//!   cargo run --release -p iron --example orm_network_point_read -- postgres --json before.json
+//!   cargo run --release -p iron-framework --example orm_network_point_read -- postgres --json before.json
 //! ```
 
 use std::hint::black_box;

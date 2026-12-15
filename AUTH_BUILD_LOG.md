@@ -427,7 +427,7 @@ parity harness.
   link checker found three rendered links that still pointed at the Markdown
   file instead of `/docs/auth-axum`.
 - Deployed `site/public` to the preview and production sites. Production is
-  published at `https://ironrails-vision-rhkd1q.freebuff.site`.
+  published at `https://iron.freebuff.site`.
 - `bun run check:links` after deploy — 24 pages, 1,079 internal links and 13
   external links pass. The five auth pages return 200, and `auth-crates`
   shows `Phase 1 complete`.

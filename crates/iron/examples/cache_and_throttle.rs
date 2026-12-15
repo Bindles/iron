@@ -3,7 +3,7 @@
 //! Run the app:
 //!
 //! ```text
-//! cargo run -p iron --example cache_and_throttle
+//! cargo run -p iron-framework --example cache_and_throttle
 //! ```
 //!
 //! Ask for the quote twice. The second answer carries `x-cache: HIT` and does

@@ -2,10 +2,14 @@
 
 **Tiny Iron · the product doctrine**
 
-Status: v1.0, 2026-12-14. This is the short doctrine. It says what the product
-is for, what the loop is, and what the project refuses to do. The long
-engineering doctrine is [`DOCTRINE.md`](DOCTRINE.md); the batteries map is
+Status: v1.0, 2026-12-14; reconciled with the 2026-12-15 chat-recovered
+doctrine. This is the short doctrine. It says what the product is for, what the
+loop is, and what the project refuses to do. The long engineering doctrine is
+[`DOCTRINE.md`](DOCTRINE.md); the batteries map is
 [`BATTERIES.md`](BATTERIES.md); the work order is [`KANBAN.md`](KANBAN.md).
+The auth scope design is [`AUTH_SCOPES.md`](AUTH_SCOPES.md), with the session
+envelope spec in [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md)
+and the Go parity plan in [`GO-PARITY.md`](GO-PARITY.md).
 
 If this file and `DOCTRINE.md` disagree, `DOCTRINE.md` wins on engineering
 promises and this file wins on product direction. A change to either is a
@@ -30,6 +34,47 @@ Three targets, each measurable:
 it fastest before the four numbers are published. The fourth commitment is the
 differentiator: **you watch it work.** Hot reload and the request trace are not
 tools beside the framework. They are the loop.
+
+---
+
+## The 11 principles
+
+The recovered chat doctrine restates 11 principles. The sections below expand
+them.
+
+1. **Copy the Rails shape, not hidden behavior.** If Rails does something by
+   hidden convention, iron names the file or refuses the feature. A percentage
+   in a slide is not a count.
+2. **Keep every piece explicit and optional.** Batteries are included, but each
+   battery has a removal path and an app that removes it still builds.
+3. **Hot reload is the core feature and must be best in class.** Code,
+   templates, styles and routes reload; the socket never rebinds; running
+   requests finish on the code they started with.
+4. **Meet the 270 ms reload budget.** 40 ms detect + 200 ms build + 10 ms
+   swap/warm + 20 ms paint = 270 ms, measured on `examples/reference` with the
+   machine and commit recorded.
+5. **The host owns what survives.** The listener, database pool, sessions and
+   telemetry live in the host; each reload builds fresh app state; docs name
+   what resets, such as in-memory throttle counters.
+6. **A bad change never takes the app down.** The old generation keeps serving;
+   a failed build shows file and line on the error page; identical bytes are
+   not swapped.
+7. **Every request shows its path.** One trace, two views: a picture for a
+   person and JSON for an agent. After a reload, replay the last request and
+   compare the time.
+8. **Match Rails Active Record 1:1.** The ORM target is Rails Active Record.
+   The first slice is associations, validations and callbacks; the proof is
+   ported Rails ORM test cases (O-02).
+9. **Match Devise, and put every gap on the board.** Full Devise parity is the
+   goal. Eight modules are complete; `registerable` lacks account deletion;
+   `omniauthable` is Google-only; API tokens already live in `iron::auth`.
+10. **One contract, every host.** A feature is supported only when the shared
+    conformance cases pass on every host that claims it. Auth cases are
+    HTTP-only; Rust and Go may store data differently. Go is host two and gets
+    the same reload bar and cases.
+11. **Publish numbers on one reference app.** Clean build, cold start, requests
+    per second and save-to-screen are measured on `examples/reference` and
+    published with the machine and commit every release.
 
 ---
 
@@ -157,10 +202,12 @@ measured and improved alone.
 
 Measured on Windows 11, i5-11400, 19.4 MiB dev worker. The breakdown is the
 2026-12-12 handoff measurement; [`HOT_RELOAD.md`](HOT_RELOAD.md) records the
-generation-swap pieces. H-02 re-measures the four stages on
-`examples/reference` and publishes the result. The watcher already has a
-content cache; a warm scan is 1.2–5.0 ms. The 40 ms detect is a poll setting,
-not a rewrite.
+generation-swap pieces. The recovered chat handoff records the same swap/warm
+window as 3.1 ms stage + load + warm plus 0.64 ms first request (about 3.7 ms
+total), with swap p50 8.66 ms and p95 9.53 ms; the public row keeps the rounded
+3.7 ms figure. H-02 re-measures the four stages on `examples/reference` and
+publishes the result. The watcher already has a content cache; a warm scan is
+1.2–5.0 ms. The 40 ms detect is a poll setting, not a rewrite.
 
 **The rule.** A reload feature is not done until it meets the bar on the
 reference app. A number without the machine, the commit and the app is not a
@@ -218,6 +265,38 @@ Four more that follow from the engineering doctrine:
 | The trace is one format, two views | The viewer and the agent read the same JSON; no second instrumentation |
 | Go gets the same bar | No lower bar for host two; a feature may be iron-only, but it is marked |
 | Rails compat is a count | A real app and a route table decide, not a feature matrix |
+
+## Fixed decisions from the chats (2026-12-15 recovery)
+
+- **Hot reload:** best in class and a core feature; budget **270 ms**
+  (40 detect + 200 build + 10 swap/warm + 20 paint).
+- **Batteries:** included, each piece optional; every battery has a removal
+  path. Missing for 1.0: scheduler, notifications, seeds, i18n.
+- **ORM:** match Rails Active Record 1:1; first slice associations,
+  validations and callbacks; proof is ported Rails cases (O-02).
+- **Auth:** match Devise and put every gap on the board. Eight modules are
+  complete; `registerable` lacks account deletion; `omniauthable` is
+  Google-only; API tokens live in `iron::auth`.
+- **AUTH-01:** `auth.v2` versioned session envelope with per-scope tables;
+  malformed or unsupported envelopes fail closed; legacy flat keys map to the
+  `user` scope. See [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md)
+  and [`AUTH_SCOPES.md`](AUTH_SCOPES.md).
+- **Databases at 1.0:** SQLite and Postgres.
+- **Go worker:** new repo `Bindles/gohotreload`; one `Worker` interface with
+  process and shared-library backends; choose the default by measurement;
+  process wins a tie because unload is real.
+- **Go auth parity:** GSC-00..GSC-30 under `GO-AUTH-01`; canonical repo
+  `Bindles/ironauth`, with the legacy in-repo `go/` v0.1 copy reconciled in
+  GSC-29. See [`GO-PARITY.md`](GO-PARITY.md).
+- **Conformance:** extend the existing `conformance/vectors.json` auth kit now;
+  add `auth.scopes` vectors to both copies first, write the vectors first and
+  make them fail in both ports before implementation. Auth cases are HTTP-only.
+  See [`CONFORMANCE.md`](CONFORMANCE.md) §2.3.
+- **Reference and proof apps:** `examples/reference` for the four published
+  numbers; proof apps reference, blog, SaaS and API.
+- **Parallel delivery:** shaped by `Bindles/skills`
+  `parallel-delivery/SKILL.md`: one owner per file, contracts first, narrow
+  checks per card, waves of at most six.
 
 ## The first measurable win
 

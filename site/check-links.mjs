@@ -6,13 +6,13 @@
 //
 // The default is the published production site. Pass a base URL to check the
 // preview deployment instead.
-const baseArg = process.argv[2] ?? "https://ironrails-vision-rhkd1q.freebuff.site/";
+const baseArg = process.argv[2] ?? "https://iron.freebuff.site/";
 const base = new URL(baseArg);
 const baseOrigin = base.origin;
 // Pages carry an absolute canonical URL. When the crawler checks a preview,
 // treat that production URL as the current base instead of a broken external
 // link.
-const productionOrigin = "https://ironrails-vision-rhkd1q.freebuff.site";
+const productionOrigin = "https://iron.freebuff.site";
 const extraStarts =
   process.argv.length > 2
     ? process.argv.slice(3)

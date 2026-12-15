@@ -4,7 +4,7 @@
 //! how much of a point read is the ORM's JSON row boundary?
 //!
 //! ```text
-//! cargo run --release -p iron --example orm_row_cost
+//! cargo run --release -p iron-framework --example orm_row_cost
 //! ```
 //!
 //! The first line is `Database::sqlite_memory` + `Post::find`, which includes

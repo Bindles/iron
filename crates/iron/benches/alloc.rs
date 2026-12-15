@@ -6,7 +6,7 @@
 //! machine-dependent like the other targets; the workload definitions and the
 //! ratio between two runs on the same machine are the useful parts.
 //!
-//! Run with `cargo bench -p iron --bench alloc`; `--smoke` runs a tiny fixed
+//! Run with `cargo bench -p iron-framework --bench alloc`; `--smoke` runs a tiny fixed
 //! workload so CI can prove the binary executes.
 
 use std::alloc::{GlobalAlloc, Layout, System};

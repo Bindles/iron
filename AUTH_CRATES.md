@@ -1075,8 +1075,8 @@ cargo test -p iron-auth-axum
 cargo test -p iron-auth-sqlx --features sqlite
 cargo test -p iron-auth-sqlx --features postgres   # CI service
 cargo test -p iron-auth-sqlx --features mysql      # CI service
-cargo test -p iron --no-default-features --features auth
-cargo test -p iron --features auth,oauth
+cargo test -p iron-framework --no-default-features --features auth
+cargo test -p iron-framework --features auth,oauth
 cargo test --workspace
 cargo tree -p iron-auth-core   # no axum, iron, sqlx or tower-sessions
 ```

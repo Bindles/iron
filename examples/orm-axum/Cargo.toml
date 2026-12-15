@@ -1,0 +1,16 @@
+[package]
+name = "orm-axum"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A plain Axum app that uses iron-orm without the iron framework."
+
+[dependencies]
+axum = "0.8"
+iron-orm = { path = "../../crates/iron-orm" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

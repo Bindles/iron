@@ -169,7 +169,7 @@ ActiveRecord 8.1.4.1 in the checked-in reports.
 ruby conformance/orm/rails_bench.rb --out conformance/orm/rails.json
 
 # 2. iron side, release build
-cargo run --release -p iron --example orm_bench -- --out conformance/orm/iron.json
+cargo run --release -p iron-framework --example orm_bench -- --out conformance/orm/iron.json
 
 # 3. score
 bun scripts/orm-score.mjs --check
@@ -195,7 +195,7 @@ not score a `--quick` report.
   fair network database comparison needs a server and a latency budget that
   this repository does not pin.
 - `--check` verifies the targets and that every supported item has evidence;
-  it does not run the tests. Run `cargo test -p iron --lib orm` (or the wider
+  it does not run the tests. Run `cargo test -p iron-framework --lib orm` (or the wider
   suite) before you trust a score.
 - The capability scale is a judgement. The weights and the missing list are in
   `scorecard.json`, so a reader can disagree item by item instead of arguing

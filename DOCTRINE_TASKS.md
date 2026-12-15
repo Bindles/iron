@@ -63,7 +63,7 @@ falsifiers;` line in `crates/iron/src/orm/tests.rs`. No other file.
 **Falsifier.** The first test fails if `save` starts calling `validate`; the
 second fails if construction, `Drop`, or a lazy path reads storage.
 
-**Done when.** `cargo test -p iron orm::tests::falsifiers` passes. The
+**Done when.** `cargo test -p iron-framework orm::tests::falsifiers` passes. The
 assertions are the mutation checks: a `save` that calls `validate`, or a
 builder that selects on construction or drop, fails them.
 
@@ -106,7 +106,7 @@ missing name in one failure.
 
 **Falsifier.** Delete or rename a cited test and this test fails.
 
-**Done when.** `cargo test -p iron --test falsifier_index` passes.
+**Done when.** `cargo test -p iron-framework --test falsifier_index` passes.
 
 **Limit.** This detects missing evidence, not a test that still passes when its
 behaviour is deleted. That mutation gap stays named in P8's status.
@@ -131,7 +131,7 @@ and the benchmark ranking.
 **Falsifier.** Delete or move any indexed target without updating the table,
 and the test fails.
 
-**Done when.** `cargo test -p iron --test limit_index` passes.
+**Done when.** `cargo test -p iron-framework --test limit_index` passes.
 
 **Limit.** This checks that the index points at living prose, not that the
 prose is semantically complete; P7's status says that part is review.

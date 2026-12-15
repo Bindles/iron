@@ -152,7 +152,7 @@ measured speed are ahead of the 80% capability target.
 
 ```bash
 ruby conformance/orm/rails_bench.rb --out conformance/orm/rails.json
-cargo run --release -p iron --example orm_bench -- --out conformance/orm/iron.json
+cargo run --release -p iron-framework --example orm_bench -- --out conformance/orm/iron.json
 bun scripts/orm-score.mjs --check
 ```
 

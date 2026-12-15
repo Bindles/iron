@@ -63,7 +63,7 @@ Enable the optional feature; the default `auth` feature stays simple:
 
 ```toml
 [dependencies]
-iron = { path = "crates/iron", features = ["oauth"] }
+iron = { package = "iron-framework", path = "crates/iron", features = ["oauth"] }
 ```
 
 ```rust

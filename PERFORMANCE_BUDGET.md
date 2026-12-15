@@ -8,13 +8,13 @@ host. The numbers are machine-dependent.
 
 | Check | Source | Budget | Why |
 |---|---|---:|---|
-| Routed `GET /`, prebuilt router | `cargo bench -p iron --bench request` | 5,000 ns/op | The final recorded run is 3.19 µs, down from 3.34 µs. The target in `RESEARCH_2027.md` is 2.5 µs. |
+| Routed `GET /`, prebuilt router | `cargo bench -p iron-framework --bench request` | 5,000 ns/op | The final recorded run is 3.19 µs, down from 3.34 µs. The target in `RESEARCH_2027.md` is 2.5 µs. |
 | Iron overhead over bare axum | same bench | 3,500 ns/op | The final recorded run is 2.04 µs, down from 2.23 µs. The target is 1.5 µs. |
-| Routed allocations | `cargo bench -p iron --bench alloc` | 24 allocs/op | The final recorded run is 20.00, down from 26.02. The target is 20. |
+| Routed allocations | `cargo bench -p iron-framework --bench alloc` | 24 allocs/op | The final recorded run is 20.00, down from 26.02. The target is 20. |
 | Routed allocation bytes | same bench | 7,200 bytes/op | The final recorded run is 6,559, down from 6,890. The target is 5,500. |
 | `current_user` p50 | `cargo bench -p iron-auth-core --bench auth` | 10 µs | Seven-round median is 0.61 µs (0.73 before the request-path change). |
 | API-token auth p50 | same bench | 20 µs | Seven-round median is 1.35 µs (1.53 before). |
-| Load p50, logging off | `cargo bench -p iron --bench load` | 500 µs | The final fixed-rate run is 99.0 µs on the Windows reference host. The 2027 target is 80 µs. |
+| Load p50, logging off | `cargo bench -p iron-framework --bench load` | 500 µs | The final fixed-rate run is 99.0 µs on the Windows reference host. The 2027 target is 80 µs. |
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
@@ -54,8 +54,8 @@ The script can also read saved bench output. Add `--skip-auth` and
 benches:
 
 ```bash
-cargo bench -p iron --bench request > request.txt
-cargo bench -p iron --bench alloc > alloc.txt
+cargo bench -p iron-framework --bench request > request.txt
+cargo bench -p iron-framework --bench alloc > alloc.txt
 node scripts/perf-budget.mjs --request-file request.txt --alloc-file alloc.txt \
   --skip-auth --skip-load
 ```
@@ -81,7 +81,7 @@ The load benchmark also supports a fixed aggregate rate, an accept-loop choice
 and JSON output:
 
 ```bash
-cargo bench -p iron --bench load -- --accept iron --smoke --rate 200 --json load.json
+cargo bench -p iron-framework --bench load -- --accept iron --smoke --rate 200 --json load.json
 ```
 
 `--accept axum` selects the `axum::serve` baseline. `--accept iron` selects the

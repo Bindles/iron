@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! IRON_POSTGRES_URL=postgresql://postgres@127.0.0.1:5432/iron_test \
-//!     cargo test -p iron --test postgres -- --ignored --nocapture
+//!     cargo test -p iron-framework --test postgres -- --ignored --nocapture
 //! ```
 //!
 //! Point `IRON_POSTGRES_URL` at a throwaway database: the test drops the two

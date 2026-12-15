@@ -126,7 +126,7 @@ an HTML response. On the same host it measured:
 
 The allocation count did not rise. The 5,500-byte target is still open. The
 change is in `crates/iron/src/http.rs`; the bench is
-`cargo bench -p iron --bench alloc`.
+`cargo bench -p iron-framework --bench alloc`.
 
 A fresh A/B on this tree kept the allocator decision: system + iron measured
 99.0 µs p50 / 194.9 µs p99 at 7.9 MiB, and mimalloc + iron measured 97.6 µs p50
@@ -136,8 +136,8 @@ jemalloc remains unmeasurable on this Windows host because it does not link.
 The raw repeats are in
 [`results/2026-12-12-windows-allocator-pass.json`](results/2026-12-12-windows-allocator-pass.json).
 
-The allocation bench is `cargo bench -p iron --bench alloc`; the request bench
-is `cargo bench -p iron --bench request`. A new session that no action reads or
+The allocation bench is `cargo bench -p iron-framework --bench alloc`; the request bench
+is `cargo bench -p iron-framework --bench request`. A new session that no action reads or
 changes now skips its cookie, store insert and id. An explicit
 `SessionStore::commit` still writes the session, so direct callers keep the old
 behavior.

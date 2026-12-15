@@ -407,7 +407,7 @@ dependencies = [
 name = "auth-demo"
 version = "0.1.0"
 dependencies = [
- "iron",
+ "iron-framework",
  "tokio",
 ]
 
@@ -479,6 +479,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "axum-view"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "iron-view",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -567,8 +578,8 @@ dependencies = [
 name = "blog"
 version = "0.1.0"
 dependencies = [
- "iron",
  "iron-admin",
+ "iron-framework",
  "iron-pagination",
  "iron-storage",
  "serde",
@@ -1921,61 +1932,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
-name = "iron"
-version = "0.1.0"
-dependencies = [
- "abi-fingerprint",
- "argon2 0.5.3",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "brotli 7.0.0",
- "deadpool-postgres",
- "flate2",
- "futures-util",
- "hmac",
- "hyper",
- "hyper-util",
- "iron-audit",
- "iron-auth-axum",
- "iron-auth-core",
- "iron-cache",
- "iron-derive",
- "iron-flags",
- "iron-guard",
- "iron-health",
- "iron-media",
- "iron-money",
- "iron-search",
- "iron-slug",
- "iron-soft-delete",
- "iron-state",
- "iron-tenancy",
- "iron-throttle",
- "iron-webhooks",
- "mimalloc",
- "mysql_async",
- "percent-encoding",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "sha1 0.11.0",
- "sha2 0.10.9",
- "tikv-jemallocator",
- "tokio",
- "tokio-postgres",
- "tower",
- "tower-sessions",
- "uuid",
-]
-
-[[package]]
 name = "iron-admin"
 version = "0.1.0"
 dependencies = [
- "iron",
+ "iron-framework",
  "iron-pagination",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "iron-admin-spec"
+version = "0.1.0"
+dependencies = [
+ "iron-foundation",
+ "iron-framework",
+ "iron-orm",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -2007,7 +1981,7 @@ name = "iron-auth-api-fixture"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "iron",
+ "iron-framework",
  "tokio",
 ]
 
@@ -2072,7 +2046,7 @@ name = "iron-cable"
 version = "0.1.0"
 dependencies = [
  "futures-util",
- "iron",
+ "iron-framework",
  "serde",
  "serde_json",
  "tokio",
@@ -2096,12 +2070,21 @@ dependencies = [
  "axum",
  "hotreload-axum",
  "hyper-util",
- "iron",
+ "iron-framework",
  "tokio",
 ]
 
 [[package]]
 name = "iron-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "iron-derive-spec"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
@@ -2118,6 +2101,64 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-foundation"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde_json",
+]
+
+[[package]]
+name = "iron-framework"
+version = "0.1.0"
+dependencies = [
+ "abi-fingerprint",
+ "argon2 0.5.3",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "brotli 7.0.0",
+ "deadpool-postgres",
+ "flate2",
+ "futures-util",
+ "hmac",
+ "hyper",
+ "hyper-util",
+ "iron-audit",
+ "iron-auth-axum",
+ "iron-auth-core",
+ "iron-cache",
+ "iron-derive",
+ "iron-flags",
+ "iron-guard",
+ "iron-health",
+ "iron-media",
+ "iron-money",
+ "iron-search",
+ "iron-slug",
+ "iron-soft-delete",
+ "iron-state",
+ "iron-tenancy",
+ "iron-throttle",
+ "iron-webhooks",
+ "mimalloc",
+ "mysql_async",
+ "percent-encoding",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.10.9",
+ "tikv-jemallocator",
+ "tokio",
+ "tokio-postgres",
+ "tower",
+ "tower-sessions",
+ "uuid",
+]
+
+[[package]]
 name = "iron-guard"
 version = "0.1.0"
 
@@ -2129,7 +2170,7 @@ version = "0.1.0"
 name = "iron-jobs"
 version = "0.1.0"
 dependencies = [
- "iron",
+ "iron-framework",
  "serde",
  "serde_json",
  "tokio",
@@ -2140,7 +2181,7 @@ name = "iron-mail"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "iron",
+ "iron-framework",
  "iron-jobs",
  "rcgen",
  "rustls",
@@ -2163,10 +2204,27 @@ name = "iron-money"
 version = "0.1.0"
 
 [[package]]
+name = "iron-orm"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "iron-derive-spec",
+ "iron-foundation",
+ "mysql_async",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "uuid",
+]
+
+[[package]]
 name = "iron-pagination"
 version = "0.1.0"
 dependencies = [
- "iron",
+ "iron-framework",
  "serde",
  "serde_json",
  "tokio",
@@ -2176,7 +2234,7 @@ dependencies = [
 name = "iron-policy"
 version = "0.1.0"
 dependencies = [
- "iron",
+ "iron-framework",
  "tokio",
 ]
 
@@ -2184,7 +2242,7 @@ dependencies = [
 name = "iron-ruby-endpoint"
 version = "0.1.0"
 dependencies = [
- "iron",
+ "iron-framework",
  "serde_json",
  "tokio",
 ]
@@ -2222,7 +2280,7 @@ version = "0.1.0"
 name = "iron-storage"
 version = "0.1.0"
 dependencies = [
- "iron",
+ "iron-framework",
  "serde",
  "serde_json",
  "tokio",
@@ -2241,8 +2299,8 @@ dependencies = [
 name = "iron-throttle"
 version = "0.1.0"
 dependencies = [
- "iron",
  "iron-cache",
+ "iron-framework",
  "tokio",
 ]
 
@@ -2252,6 +2310,15 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "iron-view"
+version = "0.1.0"
+dependencies = [
+ "iron-foundation",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -2609,6 +2676,18 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "orm-axum"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "iron-orm",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
 
 [[package]]
 name = "p256"

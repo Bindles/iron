@@ -6,12 +6,12 @@
   <title>The auth manual — iron</title>
   <meta name="description" content="The complete iron auth surface: install it, the route table, configuration defaults, service API, TOTP and recovery codes, Google one-click, the security model and the Devise mapping.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/auth">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="The auth manual — iron">
   <meta property="og:description" content="The complete iron auth surface: install it, the route table, configuration defaults, service API, TOTP and recovery codes, Google one-click, the security model and the Devise mapping.">
-  <meta property="og:url" content="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/auth">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -92,6 +92,10 @@
           <a href="/docs/doctrine">
             <span>Doctrine</span>
             <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
           </a>
           <a href="/docs/porting">
             <span>Porting</span>
@@ -1219,8 +1223,8 @@ columns (<code>reset_password_token</code>, <code>confirmation_token</code>, <co
 expiry, and deletes it on use. TOTP recovery codes use the same table with the
 <code>totp_recovery</code> purpose, so their one-use rule comes from one atomic delete.</p>
 <h2 id="prove-it">Prove it</h2>
-<pre><code class="language-bash">cargo test -p iron auth
-cargo clippy -p iron --all-targets -- -D warnings
+<pre><code class="language-bash">cargo test -p iron-framework auth
+cargo clippy -p iron-framework --all-targets -- -D warnings
 cargo run -p rust-anything -- prove crates/iron
 </code></pre>
 <h3 id="test-helpers">Test helpers</h3>

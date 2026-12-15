@@ -122,7 +122,7 @@ sign out and sign in again. The password is accepted, then the challenge asks
 for the code. Use one recovery code and watch it fail the second time. That is
 the whole product in about five minutes.
 
-For a Go demo, the [tutorial](https://ironauth-oa2pif.freebuff.site/docs/tutorial)
+For a Go demo, the [tutorial](https://ironauth.freebuff.site/docs/tutorial)
 mounts the handler in a normal `http.ServeMux`. The same operations appear. The
 difference is the code around them: a `Store` instead of an ORM, and
 `context.Context` instead of `.await`.
@@ -153,7 +153,7 @@ not the framework.
 
 Read the [Rust vs Go comparison](AUTH_PORTS.md) for the table, the code and the
 data-model differences. Read the [Rust manual](AUTH.md) or the
-[Go manual](https://ironauth-oa2pif.freebuff.site/docs/readme) for the full
+[Go manual](https://ironauth.freebuff.site/docs/readme) for the full
 surface.
 
 ## Two allocations off the request path
