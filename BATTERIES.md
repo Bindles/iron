@@ -2,7 +2,7 @@
 
 **Tiny Iron · the complete batteries map**
 
-Status: v1.0, 2026-12-14. Grounded in `origin/main` `85372b1`. The test counts
+Status: v1.0, 2026-12-14. Grounded in `origin/main` `08eaa9e`. The test counts
 are the last full workspace gate: 3,971 passing, 0 failures in 145 suites,
 2026-12-14.
 
