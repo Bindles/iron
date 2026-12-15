@@ -80,11 +80,30 @@ const fetchOnce = async (url, options = {}) => {
   }
 };
 
+// Rails returns 429 in bursts, so wait as long as it asks, then back off.
+const retryDelay = (response, attempt) => {
+  const header = response.headers.get("retry-after");
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds * 1000, 60000);
+    }
+    const date = Date.parse(header);
+    if (!Number.isNaN(date)) {
+      return Math.max(0, Math.min(date - Date.now(), 60000));
+    }
+  }
+  return 1000 * 2 ** attempt;
+};
+
 const fetchWithTimeout = async (url, options = {}) => {
   let response = await fetchOnce(url, options);
-  if (!response.error && response.status === 429) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (response.error || response.status !== 429) return response;
     await response.body?.cancel().catch(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) =>
+      setTimeout(resolve, retryDelay(response, attempt)),
+    );
     response = await fetchOnce(url, options);
   }
   return response;

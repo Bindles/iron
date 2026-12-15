@@ -1,0 +1,30 @@
+name: Site links
+
+on:
+  schedule:
+    # Weekly, Monday 06:00 UTC. The link check calls third-party hosts, so it
+    # is not a pull-request gate; a broken link shows up here instead.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-links
+  cancel-in-progress: true
+
+jobs:
+  links:
+    name: Internal and external links
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install the site tools
+        working-directory: site
+        run: bun install --frozen-lockfile
+      - name: Check the production site
+        working-directory: site
+        run: bun run check:links

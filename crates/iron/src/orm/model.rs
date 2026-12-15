@@ -522,9 +522,10 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// hand-written model overrides this method. An error stops the load.
     ///
     /// `from_row` stays a pure codec, so building a new record and a direct
-    /// write do not run the hook. A bare Rust struct literal has no constructor
-    /// to intercept, so a new record does not run it; Rails does run
-    /// `after_initialize` for `new`.
+    /// write do not run the hook. [`Model::save`] calls
+    /// [`Model::initialize_new`] when it inserts a record with no id, so the
+    /// first save runs this hook once. Call `initialize_new` yourself to run
+    /// the hook before that save.
     ///
     /// ```
     /// # use iron::orm::Model;
@@ -556,6 +557,42 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// ```
     fn after_initialize(&mut self) -> Result<()> {
         Ok(())
+    }
+
+    /// Finish a new record: run [`Model::after_initialize`].
+    ///
+    /// A bare Rust struct literal cannot run a hook, so [`Model::save`] calls
+    /// this once when it inserts a record with no id, before `before_save`.
+    /// That is the supported new-record path, the equivalent of Rails' `new`:
+    /// a literal plus `create` or `save` runs `after_initialize` once. No row
+    /// was loaded, so `after_find` does not run. Call it yourself only to run
+    /// the hook before the save; the save then runs it again.
+    ///
+    /// ```
+    /// # use iron::orm::Model;
+    /// # use serde::{Deserialize, Serialize};
+    /// #[derive(Debug, Clone, Serialize, Deserialize, iron::Model)]
+    /// #[model(after_initialize = "mark")]
+    /// struct Post {
+    ///     id: Option<i64>,
+    ///     title: String,
+    ///     initialized: bool,
+    /// }
+    ///
+    /// impl Post {
+    ///     fn mark(&mut self) -> iron::Result<()> {
+    ///         self.initialized = true;
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// let mut post = Post { id: None, title: "Hello".into(), initialized: false };
+    /// assert!(!post.initialized);
+    /// post.initialize_new().unwrap();
+    /// assert!(post.initialized);
+    /// ```
+    fn initialize_new(&mut self) -> Result<()> {
+        self.after_initialize()
     }
 
     // ----- class methods (Rails' `Post.all`, `Post.find`, ...) -------------
@@ -866,11 +903,19 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
     /// `examples/blog`). Keeping `save` free of hidden validation means it
     /// never silently accepts or silently rejects a record.
     ///
+    /// An insert runs [`Model::initialize_new`] first, so `after_initialize`
+    /// runs once for a new record. An update does not run it.
+    ///
     /// The callbacks are not hidden either: they are the model's own
     /// [`before_save`](Model::before_save) and friends, visible in its impl.
     /// Rails wraps every save in a transaction; this one does not, so an
     /// `after_*` error after the write only returns the error unless the
     /// save runs inside [`Database::transaction`].
+    ///
+    /// A model with a `lock_version` column is checked: the update matches
+    /// the version the record was loaded with, writes the next one, and a
+    /// version another write already moved is a `stale object` error.
+    /// `update_columns` and `touch` do not check it, as in Rails.
     ///
     /// ```
     /// # use iron::orm::{Database, Model};

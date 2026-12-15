@@ -24,3 +24,6 @@ Thumbs.db
 
 # Uploads the demo blog writes when it runs.
 /examples/blog/storage
+
+# The deploy stamp names the commit of one deploy; it is not source.
+site/public/build.json

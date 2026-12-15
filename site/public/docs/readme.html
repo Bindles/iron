@@ -200,7 +200,7 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · README · v0.1.0</p>
 <h1 id="iron">iron</h1>
-<p><strong>Iron Core</strong> · <a href="https://bindles.github.io/iron-core/#showcase" target="_blank" rel="noreferrer">Live Ruby → UP → Rust</a> · <a href="https://bindles.github.io/iron-core/#up" target="_blank" rel="noreferrer">Learn UP</a> · <a href="https://github.com/Bindles/iron/tree/main/tools/iron-core" target="_blank" rel="noreferrer">Run locally</a> · <a href="https://bindles.github.io/iron-core/#journal" target="_blank" rel="noreferrer">Build notes</a></p>
+<p><strong>Iron Core</strong> · <a href="https://ironrails-vision-rhkd1q.freebuff.site/iron-core/#showcase" target="_blank" rel="noreferrer">Live Ruby → UP → Rust</a> · <a href="https://ironrails-vision-rhkd1q.freebuff.site/iron-core/#up" target="_blank" rel="noreferrer">Learn UP</a> · <a href="https://github.com/Bindles/iron/tree/main/tools/iron-core" target="_blank" rel="noreferrer">Run locally</a> · <a href="https://ironrails-vision-rhkd1q.freebuff.site/iron-core/#journal" target="_blank" rel="noreferrer">Build notes</a></p>
 <p>Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run <code>node preview.mjs</code> from <code>tools/iron-core</code> for background native checks. The <a href="https://github.com/Bindles/iron/blob/main/tools/iron-core/AUDIT.md" target="_blank" rel="noreferrer">audit</a> describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.</p>
 <p><a href="https://github.com/Bindles/iron/actions/workflows/ci.yml" target="_blank" rel="noreferrer"><img src="https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
 <p><strong>Rails&#39; conventions, in Rust, on <a href="https://tokio.rs" target="_blank" rel="noreferrer">tokio</a> and <a href="https://github.com/tokio-rs/axum" target="_blank" rel="noreferrer">axum</a>.</strong></p>
@@ -1472,7 +1472,7 @@ controller action without extra arguments.</p>
 <p>This is a call surface, not a byte-for-byte Ruby port. Association access is a
 method call (<code>post.comments()</code>, or inside <code>ar!</code>), not a field, because a Rust
 field cannot start an async query. STI, polymorphic associations, counter
-caches, optimistic locking and generated dynamic finders are not implemented.
+caches and generated dynamic finders are not implemented.
 The literal <code>Post.find_by(id: 1)</code> text is valid only inside <code>ar!</code>; the plain
 Rust spelling is <code>find_by!(Post, id: 1)</code>.</p>
 <h3 id="queries">Queries</h3>
@@ -1660,10 +1660,19 @@ after <code>save</code> returns — there is no <code>around_*</code>.</p>
 <p><code>after_find</code> and <code>after_initialize</code> run after every row is loaded, in that
 order. A derived model names each with <code>#[model(after_find = &quot;method&quot;, after_initialize = &quot;other&quot;)]</code>; <code>from_row_loaded</code> and the SQLite typed path call
 both, and <code>find</code>, <code>all</code>, queries and association loads use those paths.
-<code>from_row</code> stays a pure codec, so building a new record, a direct write and a
-new <code>find_or_initialize_by</code> record do not run the hooks. Rails also runs
-<code>after_initialize</code> for <code>new</code>; a bare Rust struct literal has no constructor to
-intercept, so that part is not automatic.</p>
+<code>from_row</code> stays a pure codec, so a direct write and a new
+<code>find_or_initialize_by</code> record do not run the load hooks.</p>
+<p>A new record runs <code>after_initialize</code> once, when it is first saved: <code>save</code>
+calls <code>Model::initialize_new</code> before <code>before_save</code>, so a literal plus <code>create</code>
+or <code>save</code> is the Rails <code>new</code> shape:</p>
+<pre><code class="language-rust">let post = Post { id: None, title: &quot;Hello&quot;.into(), initialized: false }
+    .create(&amp;db)
+    .await?;
+assert!(post.initialized);   // after_initialize only; no row was loaded
+</code></pre>
+<p>A literal that is never saved does not run it, and <code>after_find</code> does not run
+for a new record. <code>Model::initialize_new</code> runs it on an unsaved record when
+you need it before the save; the save then runs it again.</p>
 <h3 id="dirty-tracking-and-direct-updates">Dirty tracking and direct updates</h3>
 <p>Rails records a dirty attribute when its setter runs. A Rust field has no
 setter to intercept, so iron&#39;s shape is explicit: <code>Tracked&lt;M&gt;</code> keeps the row
@@ -1702,6 +1711,29 @@ local edits to other fields local.</p>
 <p>What is not here: dirty tracking on a bare model — the baseline is
 <code>Tracked</code>&#39;s. <code>save</code> still writes the whole row; dirty tracking records what
 changed, it does not make <code>save</code> partial.</p>
+<h3 id="optimistic-locking">Optimistic locking</h3>
+<p>A model with a <code>lock_version: i64</code> column turns on Rails&#39; optimistic locking.
+<code>save</code> sends the guard in the same <code>UPDATE</code>:</p>
+<pre><code class="language-rust">#[derive(Debug, Clone, Serialize, Deserialize, Model)]
+struct Post { id: Option&lt;i64&gt;, title: String, lock_version: i64 }
+
+let mut first = Post { id: None, title: &quot;Hello&quot;.into(), lock_version: 0 }
+    .create(&amp;db)
+    .await?;
+let mut second = Post::find(&amp;db, first.id.unwrap()).await?;
+
+first.title = &quot;First&quot;.into();
+first.save(&amp;db).await?;             // lock_version is now 1
+second.title = &quot;Second&quot;.into();
+let stale = second.save(&amp;db).await; // Err: starts with &quot;stale object&quot;
+assert!(stale.is_err());
+</code></pre>
+<p><code>save</code> sets <code>lock_version = old + 1</code> and matches <code>id</code> and the old version.
+Zero matching rows means another write moved the version, or the row is gone,
+and the call returns an error that starts with <code>stale object</code>. SQL adapters run
+the check and the write as one statement; the memory and file adapters run it
+under the database write lock. <code>update_columns</code> and <code>touch</code> do not check or
+bump the version, as in Rails. A new row keeps the value you set, usually <code>0</code>.</p>
 <h3 id="nested-attributes">Nested attributes</h3>
 <p>Rails&#39; <code>accepts_nested_attributes_for :comments</code> is an explicit trait impl,
 and the save is an explicit call, so <code>Model::save</code> still writes no children:</p>

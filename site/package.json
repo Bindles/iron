@@ -7,6 +7,8 @@
     "docs": "bun render-docs.mjs",
     "check:docs": "bun render-docs.mjs --check",
     "check:links": "bun check-links.mjs",
+    "stamp": "bun stamp-build.mjs",
+    "check:live": "bun check-live.mjs",
     "check": "bun run check:docs && bun run check:links"
   },
   "devDependencies": {

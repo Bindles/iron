@@ -4,7 +4,7 @@
 **[Website](https://ironrails-vision-rhkd1q.freebuff.site)** · **[Manual](https://ironrails-vision-rhkd1q.freebuff.site/docs/readme)** · **[Auth](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth)** · **[Go port](https://ironauth-oa2pif.freebuff.site/)**
 <!-- /repo-only -->
 
-**Iron Core** · [Live Ruby → UP → Rust](https://bindles.github.io/iron-core/#showcase) · [Learn UP](https://bindles.github.io/iron-core/#up) · [Run locally](https://github.com/Bindles/iron/tree/main/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
+**Iron Core** · [Live Ruby → UP → Rust](https://ironrails-vision-rhkd1q.freebuff.site/iron-core/#showcase) · [Learn UP](https://ironrails-vision-rhkd1q.freebuff.site/iron-core/#up) · [Run locally](https://github.com/Bindles/iron/tree/main/tools/iron-core) · [Build notes](https://ironrails-vision-rhkd1q.freebuff.site/iron-core/#journal)
 
 Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run `node preview.mjs` from `tools/iron-core` for background native checks. The [audit](https://github.com/Bindles/iron/blob/main/tools/iron-core/AUDIT.md) describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.
 
@@ -1294,7 +1294,7 @@ controller action without extra arguments.
 This is a call surface, not a byte-for-byte Ruby port. Association access is a
 method call (`post.comments()`, or inside `ar!`), not a field, because a Rust
 field cannot start an async query. STI, polymorphic associations, counter
-caches, optimistic locking and generated dynamic finders are not implemented.
+caches and generated dynamic finders are not implemented.
 The literal `Post.find_by(id: 1)` text is valid only inside `ar!`; the plain
 Rust spelling is `find_by!(Post, id: 1)`.
 
@@ -1472,10 +1472,23 @@ after `save` returns — there is no `around_*`.
 order. A derived model names each with `#[model(after_find = "method",
 after_initialize = "other")]`; `from_row_loaded` and the SQLite typed path call
 both, and `find`, `all`, queries and association loads use those paths.
-`from_row` stays a pure codec, so building a new record, a direct write and a
-new `find_or_initialize_by` record do not run the hooks. Rails also runs
-`after_initialize` for `new`; a bare Rust struct literal has no constructor to
-intercept, so that part is not automatic.
+`from_row` stays a pure codec, so a direct write and a new
+`find_or_initialize_by` record do not run the load hooks.
+
+A new record runs `after_initialize` once, when it is first saved: `save`
+calls `Model::initialize_new` before `before_save`, so a literal plus `create`
+or `save` is the Rails `new` shape:
+
+```rust
+let post = Post { id: None, title: "Hello".into(), initialized: false }
+    .create(&db)
+    .await?;
+assert!(post.initialized);   // after_initialize only; no row was loaded
+```
+
+A literal that is never saved does not run it, and `after_find` does not run
+for a new record. `Model::initialize_new` runs it on an unsaved record when
+you need it before the save; the save then runs it again.
 
 ### Dirty tracking and direct updates
 
@@ -1521,6 +1534,34 @@ local edits to other fields local.
 What is not here: dirty tracking on a bare model — the baseline is
 `Tracked`'s. `save` still writes the whole row; dirty tracking records what
 changed, it does not make `save` partial.
+
+### Optimistic locking
+
+A model with a `lock_version: i64` column turns on Rails' optimistic locking.
+`save` sends the guard in the same `UPDATE`:
+
+```rust
+#[derive(Debug, Clone, Serialize, Deserialize, Model)]
+struct Post { id: Option<i64>, title: String, lock_version: i64 }
+
+let mut first = Post { id: None, title: "Hello".into(), lock_version: 0 }
+    .create(&db)
+    .await?;
+let mut second = Post::find(&db, first.id.unwrap()).await?;
+
+first.title = "First".into();
+first.save(&db).await?;             // lock_version is now 1
+second.title = "Second".into();
+let stale = second.save(&db).await; // Err: starts with "stale object"
+assert!(stale.is_err());
+```
+
+`save` sets `lock_version = old + 1` and matches `id` and the old version.
+Zero matching rows means another write moved the version, or the row is gone,
+and the call returns an error that starts with `stale object`. SQL adapters run
+the check and the write as one statement; the memory and file adapters run it
+under the database write lock. `update_columns` and `touch` do not check or
+bump the version, as in Rails. A new row keeps the value you set, usually `0`.
 
 ### Nested attributes
 

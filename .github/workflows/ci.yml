@@ -96,3 +96,14 @@ jobs:
       - name: Check the generated docs
         working-directory: site
         run: bun run check:docs
+
+  orm:
+    name: ORM score
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Check the score
+        run: bun scripts/orm-score.mjs --check
+      - name: Check the score in the docs
+        run: bun scripts/check-score-docs.mjs

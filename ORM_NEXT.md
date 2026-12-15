@@ -7,10 +7,12 @@ Date: 2026-12-12; baseline refreshed 2026-12-14 (UTC). Status: research, with
 one new diagnostic benchmark. This is not a claim that the work below is done.
 The current tree still has every tax named here.
 
-The starting point is the completed parity pass: **81.5 capability**, **295.7
-performance**, **167.2 total** against ActiveRecord 8.1.4.1. That result is
-real on the expanded matrix, but it is measured on SQLite. It is not evidence
-for PostgreSQL or MySQL, and it does not make iron the fastest ORM in Rust.
+The starting point was the completed parity pass: **81.5 capability**, **295.7
+performance**, **167.2 total** against ActiveRecord 8.1.4.1. The current pass,
+after `Model::initialize_new` and optimistic locking, reports **83.5
+capability** and **168.4 total**. That result is real on the expanded matrix,
+but it is measured on SQLite. It is not evidence for PostgreSQL or MySQL, and
+it does not make iron the fastest ORM in Rust.
 
 The thesis of this report is simple: the next large gains are not in more
 features or clever SQL. They are in removing four structural taxes:
@@ -129,9 +131,9 @@ marketing sentence. Add the harness in Phase 0 and publish the command.
 
 | Part | Weight | Score |
 |---|---:|---:|
-| Capability | 60% | 81.5 / 100 (target 80) |
+| Capability | 60% | 83.5 / 100 (target 80) |
 | Performance (geometric mean) | 40% | 295.7 / 100 |
-| **Total** | **100%** | **167.2 / 100** |
+| **Total** | **100%** | **168.4 / 100** |
 
 The performance score is SQLite-only. PostgreSQL and MySQL have contract tests
 that are ignored by default; they have no benchmark result. Any claim that iron
@@ -1139,7 +1141,7 @@ this is a common Axum mistake.
 
 - Repo: `C:\Project\ironruby\ironruby\1403ac42-e6ce-4892-9d6a-1a93c2fcae0a`
 - rustc 1.100.1, cargo 1.100.1, Axum 0.8.9, Windows x86_64.
-- Scorecard: 81.5 capability, 295.7 performance, 167.2 total.
+- Scorecard: 83.5 capability, 295.7 performance, 168.4 total.
 - SQLite benchmark: 17 scenarios, 10,000 posts, 20,000 comments, release,
   thin LTO, one codegen unit.
 - Row-cost harness: `crates/iron/examples/orm_row_cost.rs`, one 8-column row,
@@ -1156,10 +1158,10 @@ Query composition                  96.7  (14.5/15)
 Projection and aggregates          87.5  (7/8)
 Batching and bulk writes           90.0  (9/10)
 Associations                       81.7  (12.3/15)
-Callbacks and lifecycle            62.5  (5/8)
+Callbacks and lifecycle            68.8  (5.5/8)
 Validations                        85.0  (8.5/10)
 Dirty tracking                    100.0  (5/5)
-Transactions and concurrency       65.0  (6.5/10)
+Transactions and concurrency       85.0  (8.5/10)
 Migrations and schema              87.5  (7/8)
 Adapters and infrastructure        68.8  (5.5/8)
 Model mapping                      33.3  (3/9)
@@ -1167,9 +1169,10 @@ Query safety                      100.0  (3/3)
 Rails-shaped call surface         100.0  (2/2)
 ```
 
-The low model-mapping and transaction scores are not accidents. They point at
-the same architecture gaps this report names: JSON mapping, snapshot
-transactions, no pool, no partial models, no composite keys, no strict loading.
+The low model-mapping score is not an accident. It points at the same
+architecture gaps this report names: JSON mapping, no partial models, no
+composite keys, no strict loading. The transaction score is 85.0 after
+optimistic locking, but network transactions still pay the snapshot tax below.
 
 ## Appendix C — reproduce the row cost
 

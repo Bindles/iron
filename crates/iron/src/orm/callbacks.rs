@@ -26,10 +26,18 @@
 //! guards.
 //!
 //! A load is separate: `from_row` (or `from_sql_row`), then `after_find`, then
-//! `after_initialize`. A new record and a direct write do not run them.
+//! `after_initialize`. A new record runs only `after_initialize`, through
+//! [`Model::initialize_new`]; `save` calls it on an insert, because a bare
+//! struct literal cannot. A direct write runs no load hook.
+//!
+//! An update of a model with a `lock_version` column is guarded: the statement
+//! matches the version the record was loaded with, writes the next one, and a
+//! version another write already moved is a `stale object` error.
+//! `update_columns` and `touch` do not check it, as in Rails.
 
 use serde_json::{Map as JsonMap, Value as Json};
 
+use super::adapter::{Query, Where, WhereOp};
 use super::Database;
 use super::Model;
 use crate::error::{Error, Result};
@@ -69,6 +77,13 @@ async fn save_inner<M: Model>(
     // committed halfway through someone else's rollback.
     let _writing = db.writing().await;
 
+    // A literal has no constructor to intercept, so the first save is the
+    // closest point to Rails' `new`: run after_initialize once, before the
+    // save hooks. An update has an id and does not run it.
+    if model.id().is_none() {
+        model.initialize_new()?;
+    }
+
     model.before_save()?;
     let inserting = model.id().is_none();
     if inserting {
@@ -84,6 +99,21 @@ async fn save_inner<M: Model>(
             model.set_timestamps("", &now);
             let row = model.to_row()?;
             let mut changes = into_object(row)?;
+            let lock_version = if M::COLUMNS.contains(&"lock_version") {
+                let old = changes
+                    .get("lock_version")
+                    .and_then(Json::as_i64)
+                    .ok_or_else(|| {
+                        Error::database(format!(
+                            "`{}` has a lock_version column that is not an integer",
+                            M::table_name()
+                        ))
+                    })?;
+                changes.insert("lock_version".to_string(), Json::from(old + 1));
+                Some(old)
+            } else {
+                None
+            };
             let stored = if let Some(baseline) = baseline {
                 changes.retain(|column, value| baseline.get(column) != Some(value));
                 let mut stored = baseline.clone();
@@ -94,11 +124,35 @@ async fn save_inner<M: Model>(
             } else {
                 None
             };
-            // `save` does not use the stored row. On SQLite this skips
-            // `RETURNING *` and decoding every column just to throw it away.
-            db.adapter()
-                .update_discarding_row(&table, id, changes)
-                .await?;
+            if let Some(old) = lock_version {
+                // One statement checks the version and writes the next one, so
+                // two writers cannot both pass the check on a SQL adapter.
+                let query = Query {
+                    wheres: vec![
+                        Where::new("id", WhereOp::Eq, Json::from(id)),
+                        Where::new("lock_version", WhereOp::Eq, Json::from(old)),
+                    ],
+                    ..Query::new()
+                };
+                let updated = db.adapter().update_where(&table, &query, changes).await?;
+                if updated != 1 {
+                    return Err(Error::Conflict(format!(
+                        "stale object: `{table}` row {id} no longer has lock_version {old}"
+                    )));
+                }
+                let mut row = model.to_row()?;
+                let Json::Object(object) = &mut row else {
+                    return Err(Error::database("model did not serialise to an object"));
+                };
+                object.insert("lock_version".to_string(), Json::from(old + 1));
+                *model = M::from_row(row)?;
+            } else {
+                // `save` does not use the stored row. On SQLite this skips
+                // `RETURNING *` and decoding every column just to throw it away.
+                db.adapter()
+                    .update_discarding_row(&table, id, changes)
+                    .await?;
+            }
             model.after_update()?;
             stored
         }

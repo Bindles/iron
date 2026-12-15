@@ -13,13 +13,13 @@ and December 12, 2026 (Rails), UTC:
 
 | Part | Weight | Score |
 |---|---:|---:|
-| Capability | 60% | 81.5 / 100 (target 80) |
+| Capability | 60% | 83.5 / 100 (target 80) |
 | Performance | 40% | 295.7 / 100 |
-| **Total** | **100%** | **167.2 / 100** |
+| **Total** | **100%** | **168.4 / 100** |
 
-**Verdict: iron reached 81.5% capability parity and surpassed ActiveRecord by
-67.2% on the total scorecard.** The targets were 80% capability and 10% total.
-By item, 79 of 105 are full, 6 are partial and 20 are missing; the weighted
+**Verdict: iron reached 83.5% capability parity and surpassed ActiveRecord by
+68.4% on the total scorecard.** The targets were 80% capability and 10% total.
+By item, 81 of 105 are full, 5 are partial and 19 are missing; the weighted
 score is higher than the raw count because heavily used features carry more
 weight. The capability score is below 100, so this does not claim
 feature-for-feature parity: it claims that the supported features plus the
@@ -31,10 +31,10 @@ Query composition                  96.7  (14.5/15)
 Projection and aggregates          87.5  (7/8)
 Batching and bulk writes           90.0  (9/10)
 Associations                       81.7  (12.3/15)
-Callbacks and lifecycle            62.5  (5/8)
+Callbacks and lifecycle            68.8  (5.5/8)
 Validations                        85.0  (8.5/10)
 Dirty tracking                    100.0  (5/5)
-Transactions and concurrency       65.0  (6.5/10)
+Transactions and concurrency       85.0  (8.5/10)
 Migrations and schema              87.5  (7/8)
 Adapters and infrastructure        68.8  (5.5/8)
 Model mapping                      33.3  (3/9)
@@ -106,7 +106,7 @@ The score does not come from tuning alone. These are new, tested surfaces:
   builder.
 - **Load hooks:** `after_find` then `after_initialize` run after a row is
   deserialized, declared as `#[model(after_find = "method", after_initialize =
-  "other")]`.
+  "other")]`. `Model::initialize_new` runs `after_initialize` for a new record, and `save` calls it on insert.
 - **Exactly-one reads:** `sole` and `find_sole_by` are a 404 for zero and a 409
   for more than one.
 - **Find-or-build:** `find_or_initialize_by` returns the unsaved model;
@@ -118,6 +118,9 @@ The score does not come from tuning alone. These are new, tested surfaces:
 - **Direct writes:** `Model::touch` writes only `updated_at`;
   `Model::update_columns` writes only the named columns. Neither runs a
   callback.
+- **Optimistic locking:** a `lock_version` column is checked and incremented in
+  the same `UPDATE`; a stale `save` returns an error that starts with
+  `stale object`. `update_columns` and `touch` stay unchecked, as in Rails.
 - **Dirty methods:** `Tracked::attribute_was` and `restore_attributes`.
 - **Validations:** `absence` and `acceptance`.
 - **Query safety:** bulk writes reject an unknown column and a mixed column
@@ -130,10 +133,9 @@ The matrix marks each of these 0 or 0.5, with a one-sentence reason:
 - full `merge` of builders with OR groups (the subset refuses them)
 - partial-column models (`select`)
 - polymorphic associations, counter caches, `inverse_of`, association touch
-- around callbacks, `after_commit`/`after_rollback`, new-record
-  `after_initialize`
+- around callbacks, `after_commit`/`after_rollback`
 - uniqueness as a validation and validation contexts
-- optimistic locking, pessimistic locking
+- pessimistic locking
 - foreign keys in migrations
 - a connection pool, a query cache, raw SQL on the memory and file adapters
 - per-model connection switching, upsert timestamps and a non-id conflict
@@ -142,7 +144,7 @@ The matrix marks each of these 0 or 0.5, with a one-sentence reason:
 - enums and single-table inheritance
 - `normalizes`, custom serialization, composite primary keys, strict loading
 
-These are real gaps. The 81.5 is not produced by leaving them out: the matrix
+These are real gaps. The 83.5 is not produced by leaving them out: the matrix
 includes them, and the score is a claim that the supported features plus the
 measured speed are ahead of the 80% capability target.
 

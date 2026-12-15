@@ -412,9 +412,9 @@
           "id": "after_find_initialize",
           "weight": 1,
           "rails": 1,
-          "iron": 0.5,
-          "evidence": "load_hooks_run_after_find_then_after_initialize",
-          "why": "The load path runs after_find then after_initialize; a new record does not run after_initialize because a bare struct literal has no constructor hook."
+          "iron": 1,
+          "evidence": "a_new_record_runs_after_initialize_once_when_saved",
+          "why": "Loads run after_find then after_initialize; the first save of a new record runs after_initialize through Model::initialize_new, the supported equivalent of Rails' new."
         },
         {
           "id": "abort_semantics",
@@ -568,8 +568,9 @@
           "id": "optimistic_locking",
           "weight": 2,
           "rails": 1,
-          "iron": 0,
-          "why": "lock_version is not read or checked on update."
+          "iron": 1,
+          "evidence": "stale_lock_version_is_rejected_on_save",
+          "why": "save checks lock_version in the UPDATE, increments it, and fails a stale write; update_columns stays unchecked, as in Rails."
         },
         {
           "id": "pessimistic_locking",
