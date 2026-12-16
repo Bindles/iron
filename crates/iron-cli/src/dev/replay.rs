@@ -59,7 +59,7 @@ pub(super) fn state_path(root: &Path, package: &str) -> PathBuf {
         .join(format!(".iron-dev-replay-{}", sanitize(package)))
 }
 
-fn sanitize(package: &str) -> String {
+pub(super) fn sanitize(package: &str) -> String {
     package
         .chars()
         .map(|character| {
@@ -83,6 +83,45 @@ pub(super) fn reset_capture(state_dir: &Path) -> bool {
     }
 }
 
+/// Codegen flags appended to the application's own units.
+///
+/// The dev profile defaults to multiple codegen units and thin local LTO for
+/// the binary. For the small edit-compile-link loop in `iron dev`, a single
+/// codegen unit makes the binary's link step cheaper and `lto=off` removes the
+/// local LTO pass from the library and binary. Neither changes program
+/// behaviour. The flags are appended after cargo's own arguments and recorded
+/// in the snapshot, so replay compiles with the same arguments and keeps the
+/// incremental cache warm.
+fn tuning_flags(kind: CrateKind) -> &'static [&'static str] {
+    match kind {
+        CrateKind::Lib => &["-C", "lto=off"],
+        CrateKind::Bin => &["-C", "lto=off", "-C", "codegen-units=1"],
+    }
+}
+
+/// Whether this wrapper call belongs to the application's own primary unit.
+/// A dependency can have the same crate name as the application, so cargo's
+/// `CARGO_PRIMARY_PACKAGE` marker is required before touching the arguments.
+fn primary_unit(args: &[OsString], package: &str) -> Option<Summary> {
+    let primary = std::env::var_os("CARGO_PRIMARY_PACKAGE")
+        .is_some_and(|value| !value.is_empty() && value != "0" && value != "false");
+    if !primary {
+        return None;
+    }
+    let summary = summarize(args)?;
+    (summary.crate_name == package).then_some(summary)
+}
+
+/// Append the dev tuning flags for a captured primary unit. Returns the
+/// arguments cargo would have used when the unit is not the application.
+fn tuned_args(args: &[OsString], summary: Option<&Summary>) -> Vec<OsString> {
+    let mut effective = args.to_vec();
+    if let Some(summary) = summary {
+        effective.extend(tuning_flags(summary.kind).iter().map(OsString::from));
+    }
+    effective
+}
+
 /// Entry point for the process cargo starts as `RUSTC_WRAPPER`.
 ///
 /// The first argument is the real compiler; the rest are cargo's rustc
@@ -94,11 +133,16 @@ pub(super) fn run_wrapper() -> ! {
         eprintln!("iron dev rustc wrapper: missing rustc path");
         std::process::exit(2);
     };
-    let status = Command::new(rustc).args(args).status();
+    let package = std::env::var(PACKAGE_ENV).ok();
+    let summary = package
+        .as_deref()
+        .and_then(|package| primary_unit(args, package));
+    let effective = tuned_args(args, summary.as_ref());
+    let status = Command::new(rustc).args(&effective).status();
     match status {
         Ok(status) => {
             if status.success() {
-                capture(rustc, args);
+                capture(rustc, &effective);
             }
             std::process::exit(status.code().unwrap_or(1));
         }
@@ -160,15 +204,15 @@ fn capture_env_key(key: &OsStr) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Invocation {
-    rustc: OsString,
-    cwd: PathBuf,
-    args: Vec<OsString>,
-    env: Vec<(OsString, OsString)>,
+pub(super) struct Invocation {
+    pub(super) rustc: OsString,
+    pub(super) cwd: PathBuf,
+    pub(super) args: Vec<OsString>,
+    pub(super) env: Vec<(OsString, OsString)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CrateKind {
+pub(super) enum CrateKind {
     Lib,
     Bin,
 }
@@ -183,10 +227,10 @@ impl CrateKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Summary {
-    crate_name: String,
-    kind: CrateKind,
-    out_dir: PathBuf,
+pub(super) struct Summary {
+    pub(super) crate_name: String,
+    pub(super) kind: CrateKind,
+    pub(super) out_dir: PathBuf,
 }
 
 /// Read `--crate-name`, `--crate-type` and `--out-dir` from rustc arguments.
@@ -194,7 +238,7 @@ struct Summary {
 /// The shape is cargo's own: separate flag/value arguments (or `--flag=value`).
 /// An unusual crate type such as `cdylib` returns `None`, which disables the
 /// replay rather than guessing which artifact the binary needs.
-fn summarize(args: &[OsString]) -> Option<Summary> {
+pub(super) fn summarize(args: &[OsString]) -> Option<Summary> {
     let mut crate_name = None;
     let mut crate_type = None;
     let mut out_dir = None;
@@ -293,7 +337,7 @@ fn load_invocation(path: &Path) -> Result<Invocation, String> {
 }
 
 /// Load the captured units for `package`, library first and binary last.
-fn load_snapshot(state_dir: &Path, package: &str) -> Result<Vec<Invocation>, String> {
+pub(super) fn load_snapshot(state_dir: &Path, package: &str) -> Result<Vec<Invocation>, String> {
     let mut invocations = Vec::new();
     let lib_path = state_dir.join("lib.invocation");
     let lib_present = lib_path.is_file();
@@ -436,7 +480,7 @@ fn deploy(artifact: &Path, out_dir: &Path, package: &str) -> Result<(), ()> {
         .map_err(|_| ())
 }
 
-enum InvocationResult {
+pub(super) enum InvocationResult {
     Success { linked: Option<PathBuf> },
     Failed { message: String },
 }
@@ -447,7 +491,7 @@ struct StreamState {
     link_artifact: Option<PathBuf>,
 }
 
-fn run_invocation(invocation: &Invocation) -> std::io::Result<InvocationResult> {
+pub(super) fn run_invocation(invocation: &Invocation) -> std::io::Result<InvocationResult> {
     let output = Command::new(&invocation.rustc)
         .args(&invocation.args)
         .current_dir(&invocation.cwd)
@@ -823,6 +867,40 @@ mod tests {
             summarize(&other.args).unwrap().crate_name,
             "build_script_build"
         );
+    }
+
+    #[test]
+    fn primary_units_get_the_dev_tuning_flags() {
+        let lib = invocation("lib", Path::new("out"));
+        let lib_summary = Summary {
+            crate_name: "demo".to_string(),
+            kind: CrateKind::Lib,
+            out_dir: PathBuf::from("out"),
+        };
+        let tuned = tuned_args(&lib.args, Some(&lib_summary));
+        assert_eq!(
+            &tuned[tuned.len() - 2..],
+            &[OsString::from("-C"), OsString::from("lto=off")]
+        );
+
+        let bin = invocation("bin", Path::new("out"));
+        let bin_summary = Summary {
+            kind: CrateKind::Bin,
+            ..lib_summary
+        };
+        let tuned = tuned_args(&bin.args, Some(&bin_summary));
+        assert_eq!(
+            &tuned[tuned.len() - 4..],
+            &[
+                OsString::from("-C"),
+                OsString::from("lto=off"),
+                OsString::from("-C"),
+                OsString::from("codegen-units=1"),
+            ]
+        );
+
+        let untouched = tuned_args(&lib.args, None);
+        assert_eq!(untouched, lib.args);
     }
 
     #[test]

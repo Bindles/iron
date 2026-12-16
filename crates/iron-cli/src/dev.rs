@@ -63,6 +63,8 @@ mod build;
 mod process;
 mod refresh;
 mod replay;
+mod thin;
+mod watch;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -121,6 +123,7 @@ pub fn run(refresh: bool) -> Result<u8, String> {
     println!("Watching {} Rust file(s)", stamp.rust.files());
     let mut child: Option<Running> = None;
     build_and_start(root, &package, proxy.as_ref(), &mut child, false);
+    let watch = watch::WindowsWatch::new(root);
 
     loop {
         if let Some(running) = child.as_mut() {
@@ -130,7 +133,11 @@ pub fn run(refresh: bool) -> Result<u8, String> {
             }
         }
 
-        std::thread::sleep(POLL);
+        if let Some(watch) = &watch {
+            watch.wait(POLL);
+        } else {
+            std::thread::sleep(POLL);
+        }
         let next = ChangeStamp::scan(root);
 
         if restart_needed(&stamp, &next) {
@@ -181,6 +188,38 @@ fn build_and_start(
         proxy.status.begin();
     }
     let started = Instant::now();
+    // A live thin host replaces its plugin in place for source-only edits.
+    // The old host keeps serving during compile, link and activation.
+    if rust_only {
+        if let (Some(proxy), Some(running)) = (proxy, child.as_mut()) {
+            if let Some(host) = running.thin.as_mut() {
+                match host.rebuild() {
+                    thin::BuildOutcome::Built(dll) => {
+                        let build_elapsed = started.elapsed();
+                        println!("Built in {:.1} ms", millis(build_elapsed));
+                        let ready_started = Instant::now();
+                        match thin::activate(host, &dll) {
+                            Ok(()) => {
+                                println!("Ready in {:.1} ms", millis(ready_started.elapsed()));
+                                proxy.status.success(build_elapsed);
+                            }
+                            Err(error) => {
+                                proxy.status.failure(error.clone());
+                                eprintln!("{error}");
+                            }
+                        }
+                        return;
+                    }
+                    thin::BuildOutcome::Failed(error) => {
+                        proxy.status.failure(error.clone());
+                        eprintln!("{error}");
+                        return;
+                    }
+                    thin::BuildOutcome::Unavailable => {}
+                }
+            }
+        }
+    }
     println!("Building…");
     let outcome = if rust_only {
         match replay::try_replay(root, package) {
@@ -197,6 +236,32 @@ fn build_and_start(
             // Harness contract: benchmarks/reload/measure.mjs reads the
             // `Built in <n> ms` and `Ready in <n> ms` lines as stage boundaries.
             println!("Built in {:.1} ms", millis(build_elapsed));
+            if let Some(proxy) = proxy {
+                let can_start_thin = child.as_ref().is_none_or(|running| running.thin.is_none())
+                    && (rust_only || child.is_none());
+                if can_start_thin {
+                    if let Some(host) = thin::setup(root, package).unwrap_or(None) {
+                        match activate_thin(root, package, proxy, host) {
+                            Ok((running, ready)) => {
+                                println!("Running {}", running.child.id());
+                                println!("Ready in {:.1} ms", millis(ready));
+                                proxy.status.success(build_elapsed);
+                                let previous = child.take();
+                                *child = Some(running);
+                                if let Some(mut previous) = previous {
+                                    previous.stop();
+                                }
+                                return;
+                            }
+                            Err(error) => {
+                                if timing_enabled() {
+                                    eprintln!("[iron dev timing] thin host start failed: {error}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             match activate(root, package, proxy, child) {
                 Ok((running, ready, previous)) => {
                     println!("Running {}", running.child.id());
@@ -297,6 +362,42 @@ fn activate(
     }
 }
 
+/// Start a thin host process, wait for its first HTTP answer, and point the
+/// proxy at it. This runs once at startup or after a fallback restart; later
+/// source edits activate plugin DLLs in the same process.
+fn activate_thin(
+    root: &Path,
+    package: &str,
+    proxy: &refresh::Proxy,
+    mut host: thin::Host,
+) -> Result<(Running, Duration), String> {
+    let ready_started = Instant::now();
+    let port = proxy.reserve_child_port()?;
+    host.port = port;
+    let mut new_child = spawn_thin_host(root, package, host, port, Some(proxy.status.clone()))?;
+    let readiness =
+        process::wait_until_ready(port, READY_TIMEOUT, || child_exited(new_child.try_wait()));
+    match readiness {
+        process::Readiness::Ready => {}
+        process::Readiness::Exited => {
+            new_child.stop();
+            return Err(
+                "the thin host exited before it was ready; using the normal path".to_string(),
+            );
+        }
+        process::Readiness::TimedOut => {
+            new_child.stop();
+            return Err(format!(
+                "the thin host did not answer on port {port} within {} ms; using the normal path",
+                READY_TIMEOUT.as_millis()
+            ));
+        }
+    }
+    let ready = ready_started.elapsed();
+    proxy.set_child_port(port);
+    Ok((new_child, ready))
+}
+
 /// Whether `try_wait` reported that the child exited.
 ///
 /// A status-check error is treated as "still running" so one transient error
@@ -310,7 +411,7 @@ fn millis(duration: Duration) -> f64 {
 }
 
 /// Whether the opt-in `IRON_DEV_TIMING=1` stage diagnostics are enabled.
-fn timing_enabled() -> bool {
+pub(super) fn timing_enabled() -> bool {
     std::env::var_os("IRON_DEV_TIMING").is_some_and(|value| !value.is_empty() && value != "0")
 }
 
@@ -470,12 +571,49 @@ fn spawn(
             binary.display()
         ));
     }
+    spawn_executable(root, package, &binary, child_port, &[], status, None)
+}
+
+/// Start a persistent thin host for `package`, passing the first plugin path.
+fn spawn_thin_host(
+    root: &Path,
+    package: &str,
+    host: thin::Host,
+    port: u16,
+    status: Option<hotreload_axum::LiveReload>,
+) -> Result<Running, String> {
+    let binary = host.host_exe.clone();
+    if !binary.is_file() {
+        return Err(format!("thin host {} does not exist", binary.display()));
+    }
+    let plugin = host.initial_plugin().to_string_lossy().into_owned();
+    spawn_executable(
+        root,
+        package,
+        &binary,
+        Some(port),
+        &[("IRON_THIN_PLUGIN", plugin)],
+        status,
+        Some(host),
+    )
+}
+
+/// Spawn one executable with staging, dotenv, private port and stderr capture.
+fn spawn_executable(
+    root: &Path,
+    package: &str,
+    binary: &Path,
+    child_port: Option<u16>,
+    extra_env: &[(&str, String)],
+    status: Option<hotreload_axum::LiveReload>,
+    thin: Option<thin::Host>,
+) -> Result<Running, String> {
     // On Windows the running image locks its file, so cargo cannot replace
     // `target/debug/<package>.exe` while the old child is alive. Each child
     // runs from its own staged link; the old link stays locked, not the build
     // output, and is removed when that child stops.
-    let staged = process::stage_binary(&binary, package)?;
-    let executable = staged.as_deref().unwrap_or(&binary);
+    let staged = process::stage_binary(binary, package)?;
+    let executable = staged.as_deref().unwrap_or(binary);
     let mut command = Command::new(executable);
     if status.is_some() {
         // The overlay needs panic output; the reader thread forwards every
@@ -494,6 +632,9 @@ fn spawn(
             // watcher is swapping them. This is a dev server even when the
             // host application set IRON_ENV=production.
             .env("IRON_DEV", "1");
+    }
+    for (key, value) in extra_env {
+        command.env(key, value);
     }
     let mut child = command.spawn().map_err(|error| {
         if let Some(staged) = &staged {
@@ -529,7 +670,11 @@ fn spawn(
                 });
         }
     }
-    Ok(Running { child, staged })
+    Ok(Running {
+        child,
+        staged,
+        thin,
+    })
 }
 
 /// Put `.env` values into a command's environment.
@@ -624,6 +769,8 @@ struct Running {
     child: Child,
     /// The staged executable this child runs from, when staging is needed.
     staged: Option<PathBuf>,
+    /// Thin host state when this child is a persistent plugin host.
+    thin: Option<thin::Host>,
 }
 
 impl Running {

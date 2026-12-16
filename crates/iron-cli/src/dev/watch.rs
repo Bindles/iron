@@ -1,0 +1,153 @@
+//! Native Windows directory wakeup for the `iron dev` watcher loop.
+//!
+//! Polling every 40 ms is the fallback. On Windows change handles on the
+//! watched folders wake the loop as soon as a file changes; the loop still
+//! runs the normal content scan after every wake, so a missed notification
+//! cannot lose an edit. Only the watched folders are registered, so build
+//! output under `target/` does not wake the loop.
+
+use std::path::Path;
+use std::time::Duration;
+
+#[cfg(windows)]
+mod imp {
+    use std::ffi::c_void;
+    use std::path::Path;
+    use std::time::Duration;
+
+    type Handle = *mut c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn FindFirstChangeNotificationW(
+            path: *const u16,
+            watch_subtree: i32,
+            filter: u32,
+        ) -> Handle;
+        fn FindNextChangeNotification(handle: Handle) -> i32;
+        fn FindCloseChangeNotification(handle: Handle) -> i32;
+        fn WaitForMultipleObjects(
+            count: u32,
+            handles: *const Handle,
+            wait_all: i32,
+            milliseconds: u32,
+        ) -> u32;
+    }
+
+    const WAIT_OBJECT_0: u32 = 0;
+    const WAIT_TIMEOUT: u32 = 0x102;
+    const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+    const FILE_NOTIFY_CHANGE_FILE_NAME: u32 = 0x01;
+    const FILE_NOTIFY_CHANGE_DIR_NAME: u32 = 0x02;
+    const FILE_NOTIFY_CHANGE_SIZE: u32 = 0x08;
+    const FILE_NOTIFY_CHANGE_LAST_WRITE: u32 = 0x10;
+    const FILE_NOTIFY_CHANGE_CREATION: u32 = 0x40;
+
+    pub(super) struct Watch {
+        handles: Vec<Handle>,
+    }
+
+    fn open(path: &Path, recursive: bool) -> Option<Handle> {
+        use std::os::windows::ffi::OsStrExt;
+        let absolute = std::path::absolute(path).ok()?;
+        let wide: Vec<u16> = absolute
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let filter = FILE_NOTIFY_CHANGE_FILE_NAME
+            | FILE_NOTIFY_CHANGE_DIR_NAME
+            | FILE_NOTIFY_CHANGE_SIZE
+            | FILE_NOTIFY_CHANGE_LAST_WRITE
+            | FILE_NOTIFY_CHANGE_CREATION;
+        let handle =
+            unsafe { FindFirstChangeNotificationW(wide.as_ptr(), i32::from(recursive), filter) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            None
+        } else {
+            Some(handle)
+        }
+    }
+
+    impl Watch {
+        pub(super) fn new(root: &Path) -> Option<Watch> {
+            // The root is non-recursive so `target/` writes do not signal.
+            // Each watched folder gets its own recursive handle.
+            let mut handles = Vec::new();
+            if let Some(handle) = open(root, false) {
+                handles.push(handle);
+            }
+            for folder in ["src", "config", "views", "public"] {
+                let path = root.join(folder);
+                if path.is_dir() {
+                    if let Some(handle) = open(&path, true) {
+                        handles.push(handle);
+                    }
+                }
+            }
+            if handles.is_empty() {
+                None
+            } else {
+                Some(Watch { handles })
+            }
+        }
+
+        /// Wait up to `timeout` for a change, then re-arm the signaled handle.
+        pub(super) fn wait(&self, timeout: Duration) {
+            let milliseconds = timeout.as_millis().min(u32::MAX as u128) as u32;
+            let count = self.handles.len().min(u32::MAX as usize) as u32;
+            let result =
+                unsafe { WaitForMultipleObjects(count, self.handles.as_ptr(), 0, milliseconds) };
+            if result >= WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + count {
+                let index = (result - WAIT_OBJECT_0) as usize;
+                if let Some(handle) = self.handles.get(index) {
+                    unsafe {
+                        FindNextChangeNotification(*handle);
+                    }
+                }
+            } else if result == WAIT_TIMEOUT {
+                // The caller runs its normal scan after a timeout.
+            }
+        }
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            for handle in &self.handles {
+                unsafe {
+                    FindCloseChangeNotification(*handle);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use std::path::Path;
+    use std::time::Duration;
+
+    pub(super) struct Watch;
+
+    impl Watch {
+        pub(super) fn new(_root: &Path) -> Option<Watch> {
+            None
+        }
+
+        pub(super) fn wait(&self, _timeout: Duration) {}
+    }
+}
+
+pub(super) struct WindowsWatch(imp::Watch);
+
+impl WindowsWatch {
+    /// Watch the app folders recursively, or return `None` to use the sleep.
+    pub(super) fn new(root: &Path) -> Option<WindowsWatch> {
+        imp::Watch::new(root).map(WindowsWatch)
+    }
+
+    /// Wait up to `timeout` for a filesystem change.
+    pub(super) fn wait(&self, timeout: Duration) {
+        self.0.wait(timeout)
+    }
+}
