@@ -5,29 +5,43 @@
 //   bun check-live.mjs https://ironrails-vision-rhkd1q-preview.freebuff.site/
 //
 // `/build.json` names the commit the deploy came from, so a stale deploy is
-// visible by name. The page bytes must match too: the site deploys the files
-// in `public/` unchanged.
+// visible by name. Every file under `public/` is served unchanged, so its
+// bytes must match the live site too.
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { docs } from "./docs-registry.mjs";
+import { siteUrl } from "./docs-registry.mjs";
 
 const siteDir = fileURLToPath(new URL(".", import.meta.url));
 const root = dirname(siteDir);
 const localDir = join(siteDir, "public");
-const baseArg = process.argv[2] ?? "https://iron.freebuff.site/";
+const baseArg = process.argv[2] ?? `${siteUrl}/`;
 const base = new URL(baseArg);
 if (!base.pathname.endsWith("/")) base.pathname += "/";
 
-// Local file, then the URL path the site serves it from.
-const pages = [
-  ["index.html", ""],
-  ...docs.map((doc) => [`docs/${doc.out}`, doc.url]),
-  ["iron-core/index.html", "iron-core/"],
-  ["robots.txt", "robots.txt"],
-  ["sitemap.xml", "sitemap.xml"],
-];
+const listFiles = async (dir, prefix = "") => {
+  const files = [];
+  const entries = await readdir(dir, { withFileTypes: true });
+  entries.sort((left, right) => left.name.localeCompare(right.name));
+  for (const entry of entries) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      files.push(...(await listFiles(join(dir, entry.name), rel)));
+    } else if (rel !== "build.json") {
+      files.push(rel);
+    }
+  }
+  return files;
+};
+
+// A page is served at its clean URL; an index page at its directory URL.
+const urlPathFor = (rel) => {
+  if (rel === "index.html") return "";
+  if (rel.endsWith("/index.html")) return rel.slice(0, -"index.html".length);
+  if (rel.endsWith(".html")) return rel.slice(0, -".html".length);
+  return rel;
+};
 
 const head = execFileSync("git", ["rev-parse", "HEAD"], {
   cwd: root,
@@ -72,15 +86,9 @@ console.log(
 );
 if (!commitOk) failures.push("commit");
 
-for (const [localPath, urlPath] of pages) {
-  const url = new URL(urlPath, base);
-  let local;
-  try {
-    local = new Uint8Array(await readFile(join(localDir, localPath)));
-  } catch {
-    console.log(`skip ${localPath}  not in this checkout`);
-    continue;
-  }
+for (const localPath of await listFiles(localDir)) {
+  const url = new URL(urlPathFor(localPath), base);
+  const local = new Uint8Array(await readFile(join(localDir, localPath)));
 
   try {
     const live = await fetchBytes(url);

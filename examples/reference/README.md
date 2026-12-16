@@ -88,7 +88,8 @@ DOM in 4.0 ms; raw trials are in `benchmarks/reload/results/0ed78dc.json`.
 `benchmarks/reload/README.md` and `PERFORMANCE_BUDGET.md` record the method and
 history. The harness is `benchmarks/reload/measure.mjs`; the baseline at commit
 `9f6ef8f` measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms) in
-`benchmarks/reload/results/9f6ef8f.json`. On 2026-12-16 at commit `a9e9a51` the same harness measured
+`benchmarks/reload/results/9f6ef8f.json`. On 2026-12-16 at commit `a9e9a51` the
+same harness measured
 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) after the
 fast-linker, short-probe and paint changes, with the runtime error overlay and
 `iron doctor` added in the same pass; raw trials are in
