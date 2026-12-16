@@ -23,92 +23,106 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 ## Published result
 
 Measured on **2026-12-16** at commit
-[`0a9f515758c08eeebebfdf1d52e84dcf839a05dc`](https://github.com/Bindles/iron/commit/0a9f515758c08eeebebfdf1d52e84dcf839a05dc)
-(`0a9f515`, clean tree, branch `hot-reload/behold`):
+[`895e6b2a91ad54610af1fa48cdec208b4dc0f33d`](https://github.com/Bindles/iron/commit/895e6b2a91ad54610af1fa48cdec208b4dc0f33d)
+(`895e6b2`, clean tree, branch `hot-reload/behold`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **3.0 ms** | yes | 3, 2, 3, 3, 2, 8, 3 |
-| Rebuild | 200 ms | **409.8 ms** | no | 420, 408.9, 408.1, 409.8, 406.6, 412.8, 421.3 |
-| Swap, warm, first request | 10 ms | **24.6 ms** | no | 24, 25.7, 24.6, 24.4, 24.7, 24.9, 24.1 |
-| DOM update (diagnostic) | — | **4.0 ms** | — | 3, 3, 4, 4, 4, 3, 4 |
-| Paint the change | 20 ms | **27.0 ms** | no | 28, 25, 27, 22, 27, 29, 29 |
-| **Total** | **270 ms** | **462.7 ms** | no | 475, 461.6, 462.7, 459.2, 460.3, 474.7, 477.4 |
+| Detect the save | 40 ms | **8.0 ms** | yes | 2, 10, 8, 8, 8, 8, 8 |
+| Rebuild | 200 ms | **223.5 ms** | no | 216.2, 212, 235.6, 240.6, 217.2, 224.4, 223.5 |
+| Swap, warm, first request | 10 ms | **1.0 ms** | yes | 0.9, 1.2, 1.1, 1, 1, 1.3, 1 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 4, 3, 4, 4, 4, 4 |
+| Paint the change | 20 ms | **29.0 ms** | no | 25, 21, 33, 31, 29, 27, 30 |
+| **Total** | **270 ms** | **260.7 ms** | yes | 244.1, 244.2, 277.7, 280.6, 255.2, 260.7, 262.5 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/0a9f515.json`](results/0a9f515.json).
+[`results/895e6b2.json`](results/895e6b2.json).
 
-The safety checks passed in the same run: 73 old-generation HTTP 200 responses
-during the build (87 requests during the check), 0 failures, and 6 new-generation
+The safety checks passed in the same run: 192 old-generation HTTP 200 responses
+during the build (201 requests during the check), 0 failures, and 5 new-generation
 200 responses after ready; the failed build kept the old generation at HTTP 200
 with the compiler error in `/__hotreload/status` and an unchanged generation
 counter (generation 2).
 
-The previous clean run at `6d73d5a` measured 8.0 / 422.4 / 24.6 / 29.0 ms
-(total 479.9 ms) in [`results/6d73d5a.json`](results/6d73d5a.json). The earlier
-published pass at `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0
-ms (total 1,192.6 ms) in [`results/cf6cbc4.json`](results/cf6cbc4.json).
-The pre-hardening run at `57b302c` measured 16.0 / 937.1 / 229.3 / 23.0 ms
-(total 1,207.4 ms) in [`results/57b302c.json`](results/57b302c.json). The
-previous published pass at `ca6e32a` measured 12.0 / 1,568.3 / 232.2 / 26.0 ms
-(total 1,841.5 ms) in [`results/ca6e32a.json`](results/ca6e32a.json). Earlier
-runs: `a9e9a51` 14.0 / 2,031.9 / 240.3 / 36.0 ms (total 2,327.1 ms) in
+The previous clean run at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms
+(total 462.7 ms) in [`results/0a9f515.json`](results/0a9f515.json); the first
+thin-host run at `6d73d5a` measured 8.0 / 422.4 / 24.6 / 29.0 ms (total 479.9 ms)
+in [`results/6d73d5a.json`](results/6d73d5a.json), and `cf6cbc4` measured
+12.0 / 915.6 / 232.8 / 29.0 ms (total 1,192.6 ms) in
+[`results/cf6cbc4.json`](results/cf6cbc4.json). Earlier runs: `57b302c`
+16.0 / 937.1 / 229.3 / 23.0 ms (total 1,207.4 ms) in
+[`results/57b302c.json`](results/57b302c.json); `ca6e32a` 12.0 / 1,568.3 /
+232.2 / 26.0 ms (total 1,841.5 ms) in
+[`results/ca6e32a.json`](results/ca6e32a.json); `a9e9a51` 14.0 / 2,031.9 /
+240.3 / 36.0 ms (total 2,327.1 ms) in
 [`results/a9e9a51.json`](results/a9e9a51.json); the baseline at `9f6ef8f`
 measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms); and a
-same-session control at the branch point `d6871ab` measured 14.0 / 3,495.0 /
-383.3 / 30.0 ms (total 3,957.4 ms) in
-[`results/d6871ab.json`](results/d6871ab.json). Shared-host run variation is
-visible in the raw trials; compare medians and the control together.
+same-session control at `d6871ab` measured 14.0 / 3,495.0 / 383.3 / 30.0 ms
+(total 3,957.4 ms) in [`results/d6871ab.json`](results/d6871ab.json).
+Shared-host run variation is visible in the raw trials; compare medians and the
+control together.
 
 What changed in this pass:
 
-- **Persistent thin-plugin host.** On Windows GNU, the first build sets up a
-  host process from the captured binary invocation and exports its symbols.
-  A source-only edit compiles the app as a plugin from copied sources plus a
-  generated entrypoint, links it with the captured library arguments against a
-  reduced host import library (`nm` + `dlltool`), and activates it with one
-  loopback POST. The host loads the DLL, runs app `prepare` (migrations and
-  seed) on a fresh Tokio runtime and swaps the router; old DLLs stay mapped so
-  in-flight requests never run unloaded code. Setup/link failures and
-  non-Windows hosts fall back to replay/process restart; plugin compile errors
-  keep the old generation. Later generations reuse the host's `AppServices` and
-  run `routes::draw` plus `migrations::all`, so setup done directly in the app's
-  `build()` beyond those services is not re-run (documented limitation).
-  Rebuild is 409.8 ms
-  and swap/warm 24.6 ms (fresh DLL Windows load scan ~19 ms + prepare ~2 ms).
-- **Tournament flags (contender A).** The plugin keeps `opt-level=1` with
-  `lto=off`, `embed-bitcode=no`, adds `debug-assertions=off`,
-  `codegen-units=16` and `llvm-args=-fast-isel`, emits `metadata,link` (no
-  dep-info), exports only `iron_thin_build`/`iron_thin_prepare` via a `.def`,
-  and links with `--gc-sections --strip-all --icf=all --file-alignment=512
-  --section-alignment=4096`. The live plugin disables debug assertions as a
-  documented dev-only tradeoff.
-- **Native watcher (contender D).** Windows change handles wake the loop for
-  the root (non-recursive, for `Cargo.toml`/`.env`) and `src`, `config`,
-  `views`, `public` (recursive); the 40 ms content scan remains as the
-  fallback. Detect median is 3.0 ms (was 12.0 ms; build writes under `target/`
-  do not wake it).
-- **Render and paint.** Keep the in-place body swap; paint is still the
-  double-rAF floor at 29.0 ms with 4.0 ms DOM update.
+- **Guarded controller hot slice (adopted from contender `hot-slice-2`).**
+  When setup finds one simple controller file, it compiles a scaffold once
+  against the app's captured `rmeta` and warms an incremental hot compile. A
+  controller-only edit is checked against a `src/` snapshot (only
+  `controllers/home.rs` changed; same type, struct block and action signatures),
+  expanded from `#[iron::controller]` into the plain `iron::Controller` impl,
+  compiled with `--emit=obj`, `opt-level=0`, `codegen-units=5` and linked
+  before the scaffold rlib with `--allow-multiple-definition`. Anything else
+  falls back to the full plugin path; the hot path stays disabled for that
+  session after a non-controller edit. Controller action bodies, templates data
+  and editions reload through this path; the scaffold keeps the existing routes
+  and migrations.
+- **Full plugin goes object-only (`rustc-tuner-2`).** The fallback plugin uses
+  `--emit=obj` with `codegen-units=11` instead of rlib linking with whole-archive;
+  `opt-level=1`, fast-isel, debug-assertions off and the entrypoint `.def`
+  remain. A full plugin rebuild is the fallback for first setup, non-controller
+  edits and hot-link failures.
+- **Named-pipe bytes and manual PE loader (`reflective-loader`).** `rust-lld`
+  writes the DLL to a per-generation named pipe, so activation POSTs raw PE
+  bytes to `/__iron_dev/activate_bytes` instead of loading a fresh file from disk.
+  The host maps the PE image by hand and calls the entrypoints; it falls back to
+  `LoadLibraryW` when needed. Hot-slice activation sends `skip-prepare|` and
+  skips `prepare` (services stay alive); initial/full activations still run
+  `prepare`. Old images stay mapped. Corrupt or missing bytes keep the old
+  generation; chunked HTTP request bodies still return 501.
+- **Not adopted.** A real iron/axum `server::serve` host needing extra
+  `--extern axum/tower` paths was skipped because those paths are build-hash
+  specific. The second `watcher-paint-2` study found the watcher already near
+  its ~4 ms floor and no paint gain from SSE-pushed HTML; watcher and paint are
+  unchanged.
+- **Stability evidence.** A separate `stability-matrix` agent ran 73/73 checks
+  on the previous host: HTTP parity (GET/HEAD/POST/405, chunked 501), 2,979
+  concurrent GETs over 8 reloads, 20 saves, bursts, compile/link-failure fallback
+  and a 60-generation soak (handles/threads stable, private bytes +1.45 MiB,
+  working set +22.4 MiB, ~0.37 MiB/generation retained DLL working set).
 
-**Tournament (four parallel contenders, serial judge round).** Each contender
-worked in scratch only and returned a reproducible benchmark. The judge ran all
-four serially on the idle host; the A, C and D medians below are from that
-round, and B's median is its 5-trial contender report:
+**Second tournament (six parallel contenders).** Each contender worked in
+scratch; the merged result was measured by the official harness:
 
-| Contender | Serial median save→new HTTP 200 | Result |
+| Contender | Scratch measurement | Result |
 |---|---:|---|
-| C hot-slice controller plugin | 263.4 ms (compile 173.3 + link 61.5 + activate 24.6) | Fastest in its sandbox, not adopted: only controller/route edits with matching struct layout and stable app API; needs a generated base scaffold and new imports regenerate the import library (~0.6–1.1 s setup). Listed as a future scoped fast path. |
-| A thin-plugin runtime flags | 478.8 ms (compile 387.8 + link 64.2 + activate 21.7, plugin 168,448 B) | Adopted: merged into the persistent thin host. |
-| B direct cached-link exe | 756.3 ms (build 515.8 + swap 238.0; contender 5-trial report) | Not adopted: slower than the thin host and Windows-GNU-only link-plan caching. |
-| D native watcher + paint/control study | detect 9.2 ms vs 30.5 ms with 40 ms poll; paint already at two-rAF floor | Watcher adopted; HTTP transport and paint rewrites dropped (noise-level gain). |
+| `hot-slice-2` guarded controller slice | save→HTTP 244.8 ms median (guard 2.0, compile 168.8, link 52.0, skip-prepare activation 16.9, GET 1.2); DLL 89,088 B; 1.5 s setup | Adopted: generic parser/guards and hot compile path. |
+| `rustc-tuner-2` full plugin objects | build 402.4 ms vs 445.3 ms baseline with `--emit=obj` + cgu 11 | Adopted: full plugin fallback path. |
+| `reflective-loader` | activation 3.2 ms vs 21.7 ms, link 57.8 vs 67.0 ms; 40-gen soak passed | Adopted: host manual PE loader, pipe bytes, byte activation. |
+| `framework-host` | real iron/axum server, activation 26.7–28.6 ms, full HTTP fidelity | Skipped: needs extra axum/tower extern paths outside `deps`; build() limitation remains. |
+| `stability-matrix` | 73/73 checks on HEAD `470e6d7`; soak and concurrency clean | Evidence only; limitations documented (chunked 501, services reuse, retained DLL growth). |
+| `watcher-paint-2` | watcher ~4 ms floor; no paint gain from HTML-in-SSE | No change; keep current watcher and in-place swap. |
 
-The combined result is 462.7 ms total, 61.2% below the 1,192.6 ms published at
-`cf6cbc4` (2.6× faster). The remaining rebuild floor is rustc compiling the
-whole app plugin (~385–400 ms); hot-slice shows a controller-only edit can
-reach ~263 ms, but it is not general enough to ship without more guards.
+The official clean run is **260.7 ms total** (43.7% below `0a9f515`'s 462.7 ms,
+4.6× faster than `cf6cbc4`'s 1,192.6 ms) and is inside the 270 ms total budget.
+Detect (8.0 ms) and swap/warm (1.0 ms) are inside budget; rebuild (223.5 ms) and
+paint (29.0 ms) remain over their individual budgets. The hot slice is scoped to
+one simple controller and falls back to the full plugin for other edits; full
+rebuilds still need rustc codegen, and the manual loader retains a TLS-index
+caveat (fallback `LoadLibraryW`). The host still reuses services from the
+previous generation, so setup done only in `build()` beyond `from_services`,
+`routes::draw` and `migrations::all` is not re-run.
 
 What changed in the previous pass (`cf6cbc4`):
 
@@ -149,12 +163,14 @@ What changed in the previous pass (`cf6cbc4`):
   published hot patchers) are in `HOT_RELOAD.md` and
   `PERFORMANCE_BUDGET.md`.
 
-Detect still meets its budget; rebuild (409.8 ms), swap/warm (24.6 ms) and
-paint (27.0 ms) are over budget. The thin host removed the ~230 ms executable
-restart scan, but rustc compiling the app plugin (~0.39 s) and the ~19 ms fresh
-DLL load scan remain; paint is near the double-rAF floor (17-33 ms at 60 Hz)
-even though the text reaches the DOM in 4 ms. The in-process `cdylib` swap is a
-different path measured in `HOT_RELOAD.md`.
+Detect (8.0 ms) and swap/warm (1.0 ms) meet their budgets, and total (260.7 ms)
+meets the 270 ms bar. Rebuild (223.5 ms) is still over 200 ms and paint (29.0 ms)
+is over 20 ms. The thin host, manual PE loader and guarded controller slice
+removed the old ~230 ms executable restart scan and the fresh DLL disk scan, but
+hot-slice rustc codegen and rust-lld linking still cost ~220 ms; paint is near
+the double-rAF floor (17-33 ms at 60 Hz) even though the text reaches the DOM in
+4 ms. The in-process `cdylib` swap is a different path measured in
+`HOT_RELOAD.md`.
 
 ## What it checks
 

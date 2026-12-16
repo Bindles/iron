@@ -207,35 +207,69 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `0a9f515` (clean seven-trial run) the median stages
-were detect 3.0 ms, rebuild 409.8 ms, swap/warm 24.6 ms and paint 27.0 ms
-(total 462.7 ms); the text reached the DOM in a median 4.0 ms. Source-only
-edits on Windows GNU use the persistent thin-plugin host: the first build
-compiles a host from the captured binary invocation; later edits compile the
-app as a tuned plugin against a reduced import library, link it with rust-lld,
-and activate it with one loopback POST. The host loads the DLL, runs `prepare`
-on a fresh Tokio runtime and swaps the router while keeping old DLLs mapped;
-setup/link failures and non-Windows hosts fall back to replay/restart. The
-previous clean runs at `6d73d5a` and `cf6cbc4` were 479.9 ms and 1,192.6 ms
-(the `cf6cbc4` total is 2.6× slower than `0a9f515`); the pre-hardening run at `57b302c` was
-16.0 / 937.1 / 229.3 / 23.0 ms (total 1,207.4 ms), the pass at `ca6e32a` was
-12.0 / 1,568.3 / 232.2 / 26.0 ms (total 1,841.5 ms), and `a9e9a51` was
-14.0 / 2,031.9 / 240.3 / 36.0 ms (total 2,327.1 ms). `PERFORMANCE_BUDGET.md` and
-`benchmarks/reload/README.md` record the method, trials and limits. The refresh
-client swaps the body of a script-free page in place (so the EventSource stays
-open and the page keeps its scroll) and falls back to a full reload for pages
-with application scripts, a changed `<head>`, a redirected or non-HTML
-response, or a failed fetch. Paint is measured two animation frames after
-`#edition` changes, a 17-33 ms floor at 60 Hz even when the DOM update takes
-5 ms. On this Windows host the 24.6 ms swap stage is the fresh DLL load scan
-(~19 ms) plus `prepare` (~2 ms) and the HTTP probe; supervising a child restart
-previously paid a ~230-250 ms first-execution scan of each linked executable.
+On the reference app at `895e6b2` (clean seven-trial run) the median stages
+were detect 8.0 ms, rebuild 223.5 ms, swap/warm 1.0 ms and paint 29.0 ms
+(total 260.7 ms, inside the 270 ms total budget); the text reached the DOM in a
+median 4.0 ms. Source-only edits on Windows GNU use the persistent thin-plugin
+host. A controller-only edit takes the guarded hot-slice fast path: setup
+prebuilds a scaffold and an incremental cache, the edit is checked against a
+`src/` snapshot (only the single simple controller changed; same type, struct
+layout and action signatures), `#[iron::controller]` is expanded into the plain
+`iron::Controller` impl, compiled to objects with `opt-level=0` and
+`codegen-units=5`, and linked before the scaffold rlib with
+`--allow-multiple-definition`. Other edits use the full plugin path
+(`--emit=obj`, `codegen-units=11`, fast-isel, `opt-level=1`). `rust-lld` writes
+plugin bytes to a named pipe; the host maps the PE image by hand (with a
+`LoadLibraryW` fallback if needed) and swaps the router while old images stay
+mapped. Hot-slice activation sends `skip-prepare|` and skips `prepare`
+(services stay alive); full/initial activations run `prepare` on a fresh Tokio
+runtime. Invalid, missing or corrupt inputs keep the old generation; link or
+setup failures fall back to the full plugin or replay/restart. The previous
+clean runs were `0a9f515` 462.7 ms, `6d73d5a` 479.9 ms, `cf6cbc4`
+1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a` 1,841.5 ms and `a9e9a51`
+2,327.1 ms. `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` record
+the method, trials and limits. The refresh client swaps the body of a
+script-free page in place (so the EventSource stays open and the page keeps its
+scroll) and falls back to a full reload for pages with application scripts, a
+changed `<head>`, a redirected or non-HTML response, or a failed fetch. Paint is
+measured two animation frames after `#edition` changes, a 17-33 ms floor at
+60 Hz even when the DOM update takes 5 ms. The swap stage is now ~1 ms because
+the DLL is loaded from pipe bytes without a fresh file scan and the hot slice
+skips `prepare`; supervising a child restart previously paid a ~230-250 ms
+first-execution scan of each linked executable. The hot slice handles one simple
+controller; a controller edit outside its guard falls back to the full plugin
+and disables the hot path for that session. Later generations reuse the host's
+`AppServices` and run `routes::draw` plus `migrations::all`, so setup done
+directly in `build()` beyond those services is not re-run; the host's
+hand-rolled HTTP parser still returns 501 for chunked request bodies.
 
 #### Reload speed experiments (2026-12-16)
 
 Several faster-sounding paths were measured on this Windows host; direct
-rustc replay was adopted, the rest stayed out of `iron dev`:
+rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
 
+- **Guarded controller slice, object plugins, pipe bytes and manual PE loading
+  (adopted in pass 5).** A six-contender tournament in scratch produced:
+  `hot-slice-2` (guarded controller-only slice, save→HTTP 244.8 ms median:
+  guard 2.0, compile 168.8, link 52.0, skip-prepare activation 16.9, GET
+  1.2 ms; 89,088 B DLL; 1.5 s setup incl. dlltool); `rustc-tuner-2` (full
+  plugin `--emit=obj` + cgu 11: build 402.4 vs 445.3 ms baseline);
+  `reflective-loader` (manual PE mapping + named-pipe lld bytes: activation
+  3.2 vs 21.7 ms, link 57.8 vs 67.0 ms, 40-generation soak passed, TLS-index
+  caveat with `LoadLibraryW` fallback); `stability-matrix` (73/73 checks on
+  HEAD `470e6d7`: HTTP parity, 2,979 concurrent GETs over 8 reloads, 20 saves,
+  bursts, compile/link-failure fallback, 60-generation soak with stable
+  handles/threads, private bytes +1.45 MiB and working set +22.4 MiB);
+  `framework-host` (real iron/axum server, activation 26.7–28.6 ms, skipped
+  because axum/tower extern paths are build-hash specific outside `deps`);
+  `watcher-paint-2` (watcher ~4 ms floor; HTML-in-SSE gave no paint gain; no
+  change). The merge produced the official clean run at `895e6b2`:
+  detect 8.0, rebuild 223.5, swap/warm 1.0, paint 29.0 ms (total 260.7 ms,
+  inside the 270 ms total budget; rebuild and paint still over individual
+  budgets). The hot guard rejects non-controller edits, struct-layout changes,
+  signature changes and unsupported controller shapes; those use the full
+  plugin path. Hot compile errors report normally and keep the old generation;
+  a hot link failure falls back to the full plugin.
 - **Direct rustc replay and app debug override (adopted).** A real-edit cargo
   rebuild had a 1,620 ms median; `profile.dev.package.reference.debug=0` alone
   measured 1,509 ms, and replaying the captured exact lib+bin invocations
@@ -300,7 +334,8 @@ rustc replay was adopted, the rest stayed out of `iron dev`:
   (jump-table patch libraries), `rustd`, `blaze` and `Relax` report much
   faster edits on Linux/macOS, but their Windows support is MSVC-only or
   untested, and workspace-crate patching is limited or experimental. None is
-  verified on Windows GNU, so `iron dev` stays on the supervised restart path.
+  verified on Windows GNU, so `iron dev` stays on the guarded thin-plugin path
+  with full-plugin and replay/restart fallbacks.
 
 A template or asset change should not rebuild Rust. Give the host a separate
 refresh path:
