@@ -232,8 +232,8 @@ fn activate(
         let readiness = process::wait_until_ready(port, READY_TIMEOUT, || {
             new_child
                 .try_wait()
-                .map(|status| status.is_none())
-                .unwrap_or(true)
+                .map(|status| status.is_some())
+                .unwrap_or(false)
         });
         match readiness {
             process::Readiness::Ready => {}
