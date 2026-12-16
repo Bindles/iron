@@ -11,21 +11,22 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { docs } from "./docs-registry.mjs";
 
 const siteDir = fileURLToPath(new URL(".", import.meta.url));
 const root = dirname(siteDir);
 const localDir = join(siteDir, "public");
-const baseArg =
-  process.argv[2] ?? "https://ironrails-vision-rhkd1q.freebuff.site/";
+const baseArg = process.argv[2] ?? "https://iron.freebuff.site/";
 const base = new URL(baseArg);
 if (!base.pathname.endsWith("/")) base.pathname += "/";
 
 // Local file, then the URL path the site serves it from.
 const pages = [
   ["index.html", ""],
-  ["docs/readme.html", "docs/readme"],
-  ["docs/auth.html", "docs/auth"],
+  ...docs.map((doc) => [`docs/${doc.out}`, doc.url]),
   ["iron-core/index.html", "iron-core/"],
+  ["robots.txt", "robots.txt"],
+  ["sitemap.xml", "sitemap.xml"],
 ];
 
 const head = execFileSync("git", ["rev-parse", "HEAD"], {

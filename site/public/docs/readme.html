@@ -955,7 +955,12 @@ the page after binding, and <code>--poll</code> sets the watcher interval for sl
 filesystems. The <code>hotreload</code> watcher hashes files in parallel with a fixed
 four-lane block mix and 128 KiB read blocks; a full scan-benchmark run measured
 7.7x on 2,000 small files and 18.5x on 32 MiB of large files. That bench uses a
-new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. A custom Axum host can use
+new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. On
+<code>examples/reference</code> through <code>iron dev --refresh</code>, the clean seven-trial run at
+<code>0ed78dc</code> measured detect 8.0 ms, rebuild 173.7 ms, swap/warm 3.5 ms and paint
+27.0 ms (total 211.3 ms; inside the 270 ms total budget, with paint still over
+20 ms); raw trials are in <code>benchmarks/reload/results/0ed78dc.json</code> and the
+method is in <a href="benchmarks/reload/README.md"><code>benchmarks/reload/README.md</code></a>. A custom Axum host can use
 <code>hotreload_axum::LiveReload</code> for the same refresh routes, injection and
 build-error overlay without the CLI. The
 same byte protocol lets other frameworks implement the required C functions,

@@ -334,10 +334,10 @@ test and the shared cases both pass.</p>
 </tr>
 <tr>
 <td><code>iron::seeds</code></td>
-<td>—</td>
+<td><code>crates/iron-cli/src/seed.rs</code>, generated <code>src/db/seeds.rs</code></td>
 <td><code>db/seeds.rb</code></td>
 <td>sample data, idempotent seed command</td>
-<td>○ B-04</td>
+<td>●</td>
 </tr>
 <tr>
 <td><code>iron::pagination</code></td>
@@ -518,15 +518,16 @@ scope.</p>
 </tr>
 <tr>
 <td><code>iron::i18n</code></td>
-<td><code>crates/iron/src/view/i18n.rs</code></td>
+<td><code>crates/iron-i18n/</code></td>
 <td>rails-i18n</td>
-<td>locales, catalogs, interpolation, plural rules</td>
-<td>◐</td>
+<td>locales, catalogs, interpolation, plural rules, fallback</td>
+<td>●</td>
 </tr>
 </tbody></table></div>
-<p><strong>i18n is partial.</strong> The view layer has <code>t()</code>, five locales and plural rules.
-There is no standalone <code>iron::i18n</code> crate, no catalog files, and no shared
-message set. B-01 is the contract that makes auth mail translatable.</p>
+<p><strong>i18n ships (B-01).</strong> The shared engine is <code>crates/iron-i18n</code>, used through
+<code>iron::view::i18n</code> and <code>iron_view::i18n</code>. Catalogs, interpolation (including
+<code>%%</code>), nine plural rules and fallback are tested; the contract is
+<a href="I18N.md"><code>I18N.md</code></a>. Auth mail translation is AUTH-11.</p>
 <h3 id="34-work-and-scale">3.4 Work and scale</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -594,12 +595,12 @@ is the missing battery, not a feature of jobs.</p>
 <tr>
 <td>Hot reload</td>
 <td>●</td>
-<td>Generation swap; measured; 270 ms budget defined</td>
+<td>Generation swap; reload bar measured on <code>examples/reference</code> at <code>0ed78dc</code> (detect 8.0, rebuild 173.7, swap/warm 3.5, paint 27.0; total 211.3 ms; paint over its 20 ms budget); 270 ms budget defined</td>
 </tr>
 <tr>
 <td>Trace and viewer</td>
-<td>○</td>
-<td>V-01 to V-05; no <code>iron-trace</code> crate yet</td>
+<td>●</td>
+<td>V-01 to V-05 and V-04T: <code>iron-trace</code>, dev endpoint, viewer and <code>iron trace</code></td>
 </tr>
 <tr>
 <td>Error overlay</td>
@@ -624,7 +625,7 @@ is the missing battery, not a feature of jobs.</p>
 <tr>
 <td>Conformance kit</td>
 <td>◐</td>
-<td>Cases exist; the crate and fixture are planned</td>
+<td>Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, GO-00 Go runner and GO-01 Go fixture landed; shared core cases pass end to end on iron (34/34 core, 35/35 with <code>--level all</code>), including the four <code>vectors.json</code> auth cases ported to <code>conformance/cases/auth</code>, five shared audit cases with <code>then.audit</code> and five shared flags cases with <code>then.flags</code>; the Go runner loads the same files (same <code>cases_hash</code>) and its fixture passes all 35 shared cases (34/34 core, 35/35 with <code>--level all</code>), including the audit and flags adapters and auth users synced with the <code>users</code> table; jobs/mail/storage/trace shared cases, <code>auth.scopes</code> vectors, P-03..P-06 battery hosts and GO-02/GO-03 are still open</td>
 </tr>
 <tr>
 <td>Deploy</td>
@@ -644,7 +645,7 @@ is the missing battery, not a feature of jobs.</p>
 <tbody><tr>
 <td><code>examples/reference</code></td>
 <td>the four speed numbers</td>
-<td>○</td>
+<td>●</td>
 </tr>
 <tr>
 <td><code>examples/blog</code></td>
@@ -662,9 +663,19 @@ is the missing battery, not a feature of jobs.</p>
 <td>○</td>
 </tr>
 </tbody></table></div>
-<p><code>examples/blog</code> exists and is the current end-to-end proof. The other three are
-the 1.0 proof set. A proof app is not a demo: it is the workload the numbers
-come from.</p>
+<p><code>examples/blog</code> exists and is the current end-to-end proof. <code>examples/reference</code>
+exists and publishes the four speed numbers with machine and commit in
+<code>examples/reference/README.md</code> (PR-01). Its
+save-to-screen number is the supervised <code>iron dev --refresh</code> path. The reload
+bar on this app at commit <code>0ed78dc</code> measured detect 8.0 ms (within the 40 ms
+budget), rebuild 173.7 ms (within 200 ms), swap/warm 3.5 ms (within 10 ms) and
+paint 27.0 ms (over 20 ms), total 211.3 ms (within 270 ms); the old generation
+serves through builds and failed builds under <code>iron dev --refresh</code>. Raw trials
+are in <code>benchmarks/reload/results/0ed78dc.json</code>; <code>benchmarks/reload/README.md</code>
+and <code>PERFORMANCE_BUDGET.md</code> record the method and history. The baseline at
+<code>9f6ef8f</code> was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).
+The SaaS and API apps are the remaining 1.0 proof set. A proof app is not a
+demo: it is the workload the numbers come from.</p>
 <h2 id="4-auth-current-state-and-gaps">4. Auth: current state and gaps</h2>
 <p>The facade exists. <code>iron::auth</code> is on by default (the <code>auth</code> feature) and
 mounts with <code>app.install_auth(...)</code>. The crates are <code>iron-auth-core</code>,
@@ -1106,18 +1117,13 @@ test port.</li>
 </tr>
 <tr>
 <td><code>iron::i18n</code></td>
-<td>no standalone crate or catalogs</td>
-<td>B-01</td>
-</tr>
-<tr>
-<td><code>iron::seeds</code></td>
-<td>no confirmed command</td>
-<td>B-04</td>
+<td>auth mail catalogs and templates</td>
+<td>AUTH-11</td>
 </tr>
 <tr>
 <td>trace</td>
-<td>no format crate, emit, endpoint, viewer or CLI</td>
-<td>V-01 to V-05</td>
+<td>Go parity and production sampling config</td>
+<td>GO-03; V-02 sampling</td>
 </tr>
 </tbody></table></div>
 <h2 id="9-infrastructure-not-batteries">9. Infrastructure, not batteries</h2>
@@ -1153,16 +1159,24 @@ test port.</li>
 <td>the prover</td>
 </tr>
 <tr>
-<td><code>iron-conformance</code> (planned)</td>
-<td>shared cases and runners</td>
+<td><code>iron-conformance</code></td>
+<td>runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and <code>then.audit</code> assertion (P-01), flags adapter cases and <code>then.flags</code> assertion (P-02)</td>
+</tr>
+<tr>
+<td><code>go/conformance</code></td>
+<td>Go conformance runner and fixture over the shared cases (GO-00, GO-01); fixture spec v3 with <code>http</code>, <code>model</code>, <code>clock</code>, <code>audit</code> and <code>flags</code>, auth users synced with the <code>users</code> table, all 35 shared cases</td>
 </tr>
 <tr>
 <td><code>iron-guard</code></td>
 <td>token bucket and idempotency; a neutral core</td>
 </tr>
 <tr>
-<td><code>iron-trace</code> (planned)</td>
-<td>the trace format</td>
+<td><code>iron-i18n</code></td>
+<td>shared i18n engine (B-01)</td>
+</tr>
+<tr>
+<td><code>iron-trace</code></td>
+<td>trace format, viewer and <code>iron trace</code> CLI</td>
 </tr>
 </tbody></table></div>
 <h2 id="10-verification">10. Verification</h2>
@@ -1246,8 +1260,43 @@ cargo run -p rust-anything -- prove .
 <td>Go auth parity planned as GSC-00..GSC-30 under GO-AUTH-01; canonical target <code>Bindles/ironauth</code>; legacy in-repo <code>go/</code> v0.1 reconciled in GSC-29</td>
 <td>Chat-recovered Go plan</td>
 </tr>
+<tr>
+<td>2026-12-15</td>
+<td>Shared conformance schemas, fixture spec v1 and core ORM/<code>/posts</code> HTTP cases landed (I-02)</td>
+<td>I-21 and I-22 need a fixed contract</td>
+</tr>
+<tr>
+<td>2026-12-15</td>
+<td>Iron host adapter and full fixture landed (I-21, I-22); shared core cases pass end to end (24/24 core, 25/25 with <code>--level all</code>); the four <code>vectors.json</code> auth cases are ported to <code>conformance/cases/auth</code></td>
+<td>The reference host now runs the shared kit, including the ported auth vectors</td>
+</tr>
+<tr>
+<td>2026-12-15</td>
+<td>P-01 audit host adapter landed under fixture spec v2: <code>/audit</code> record/list/restore/replay routes, <code>then.audit</code>, <code>audit</code> capability and five shared audit cases; iron passes 29/29 core and 30/30 with <code>--level all</code></td>
+<td>Audit cases pass in the fixture</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>H-01/H-02 landed the reload bar baseline at commit <code>9f6ef8f</code>: detect 22.0 ms (within 40 ms budget), rebuild 2,528.7 ms, swap/warm 333.9 ms, paint 51.0 ms; old generation serves through builds and failed builds under <code>iron dev --refresh</code>; raw trials in <code>benchmarks/reload/results/9f6ef8f.json</code></td>
+<td>Reference-app reload bar measured</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>P-02 flags host adapter landed under fixture spec v3: <code>/flags</code> list/upsert/evaluate routes, <code>/__conformance/flags</code> test routes, <code>then.flags</code>, <code>flags</code> capability and five shared flags cases; iron passes 34/34 core and 35/35 with <code>--level all</code></td>
+<td>Flags cases pass in the fixture; kill switch works</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>Go fixture adds audit and flags adapters, syncs auth users with the <code>users</code> table and adds spawned fixture CLI tests; Go passes 35/35 shared cases with <code>--level all</code> (exit 0)</td>
+<td>The second host now passes the full shared kit</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>Direct in-memory hot-slice mapping at <code>0ed78dc</code> measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms; detect, rebuild, swap and total inside budget, paint over 20 ms); 60 <code>dev::</code> tests passed; raw trials in <code>benchmarks/reload/results/0ed78dc.json</code></td>
+<td>Reload rebuild is under its 200 ms budget; paint remains the open stage</td>
+</tr>
 </tbody></table></div>
-<p><strong>Next action:</strong> write the B-01 contract for <code>iron::i18n</code>, then start AUTH-11.
+<p><strong>Next action:</strong> B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01 and H-02 landed; start AUTH-11, PR-02 and the P-03..P-06 battery hosts.
 Add <code>auth.scopes</code> vectors to both copies of <code>conformance/vectors.json</code> and make
 them fail in both ports before <code>AUTH-01/C-02</code> and the GSC cards. Do not start a
 battery without a contract card.</p>

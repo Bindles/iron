@@ -311,7 +311,7 @@ the client falls back to the 500 ms status poll.</p>
 </tr>
 </tbody></table></div>
 <p>The status object is stable:</p>
-<pre><code class="language-json">{&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;}
+<pre><code class="language-json">{&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;runtime_error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;}
 </code></pre>
 <p><code>generation</code> changes only after a successful swap, a refresh-path change or a
 stylesheet refresh. <code>mode</code> is <code>reload</code> or <code>styles</code>; <code>styles</code> asks the client to
@@ -320,7 +320,12 @@ reloading. A full reload also restores the scroll position through
 <code>sessionStorage</code>. <code>building</code> is true while Cargo or the loader is working.
 <code>error</code> is the
 compiler or loader message, capped at 16 KiB, or <code>null</code>. <code>last_build_ms</code> is the
-last successful build time. The overlay writes the error with <code>textContent</code>, so
+last successful build time. <code>runtime_error</code> is a runtime failure captured by
+<code>iron dev --refresh</code>: a Rust panic from the child&#39;s stderr with its file, line
+and column plus message, or an HTTP 5xx status from the child through the
+proxy. It shows the overlay with the title &quot;Runtime error — the server is
+still serving.&quot; without reloading the page, and it clears when the next
+successful build swaps in a new generation. The overlay writes the error with <code>textContent</code>, so
 a compiler message cannot inject HTML, and it has Copy, Dismiss and Escape
 controls. A page whose Content-Security-Policy forbids scripts or a same-origin
 context (a sandbox without <code>allow-scripts</code> and <code>allow-same-origin</code>) still gets
@@ -332,6 +337,203 @@ direction of the data, the browser reconnects by itself, and the worker still
 implements nothing. The fallback poll sends one small request every 500 ms only
 when EventSource is absent or failing. The generation swap itself is atomic;
 the refresh is a developer convenience and never runs in a production host.</p>
+<h4 id="iron-dev-reload-loop"><code>iron dev</code> reload loop</h4>
+<p><code>iron dev</code> runs the application as a child process and rebuilds it through
+Cargo. Its development build asks for a fast linker on the app binary only:
+<code>cargo rustc --bin &lt;package&gt; -- -C linker=&lt;rust-lld&gt;</code> on Windows GNU (the
+toolchain&#39;s <code>rust-lld.exe</code> found through <code>rustc --print sysroot</code>, with PATH
+fallbacks), <code>-C link-arg=-fuse-ld=&lt;mold|lld&gt;</code> on Unix when the developer did
+not set <code>RUSTFLAGS</code>, and <code>--config target.&lt;triple&gt;.linker=…</code> on Windows MSVC.
+On Windows GNU and Unix the same invocation also gets <code>-C strip=symbols -C debuginfo=0</code> plus <code>--config profile.dev.package.&lt;package&gt;.debug=0</code>: the
+reference binary shrinks from 137 MB to 10 MB and the app crate&#39;s library is
+built without debug info too, cutting the incremental rebuild by about a
+quarter before replay. Those arguments change only the application package&#39;s
+fingerprint; dependency fingerprints stay shared with plain <code>cargo build</code> and
+<code>cargo test</code>, and switching between <code>iron dev</code> and a plain cargo build can
+recompile the app crate once. On Windows MSVC Cargo fingerprints the linker
+config as usual, so switching between <code>iron dev</code> and plain builds can rebuild
+dependencies once. A missing linker, a custom <code>[[bin]]</code> target, or
+<code>IRON_DEV_NO_FAST_LINKER=1</code> falls back to plain <code>cargo build</code>. Nothing is
+written to the application manifest or <code>.cargo/config.toml</code>.</p>
+<p>On the Windows GNU and Unix fast path, <code>iron dev</code> also sets itself as
+<code>RUSTC_WRAPPER</code> for the cargo build (when no compiler wrapper is configured
+through env, <code>.env</code>, or cargo config/<code>CARGO_HOME</code>). A hidden early mode in the
+<code>iron</code> executable forwards every compiler call and records the application
+package&#39;s own <code>lib</code> and <code>bin</code> <code>rustc</code> invocations (exact arguments, current
+directory and environment, excluding wrapper variables and
+<code>CARGO_MAKEFLAGS</code>). The snapshot lives under
+<code>target/debug/.iron-dev-replay-&lt;package&gt;</code> (owner-only permissions on Unix,
+cleared by the next capturing cargo build). When only <code>src/**/*.rs</code> changed,
+the dev loop skips cargo and replays those invocations directly; rustc&#39;s JSON
+messages are parsed so warnings and errors still reach the terminal and the
+overlay (ANSI stripped for the overlay), and the linked binary named by the
+JSON artifact message is hard-linked to <code>target/debug/&lt;package&gt;</code> (copied if a
+link is refused). A snapshot whose binary links the package&#39;s own library
+must include the captured library call, so a partial snapshot cannot serve a
+stale rlib. Internal wrapper variables are set after <code>.env</code> application. A
+replay compile error leaves the old child serving and reports the compiler
+tail on the same <code>build failed</code> path as cargo. A missing or unusual snapshot
+(custom <code>[[bin]]</code>, non-lib/bin crate type, configured wrapper, opt-out) falls
+back to cargo; manifest, config or <code>.env</code> changes run cargo again (recapturing
+when cargo compiles the app units; otherwise the next Rust edit falls back to
+cargo until a capturing build). Direct replay bypasses ~450-550 ms of cargo
+startup and keeps the incremental cache warm because the arguments and
+environment match cargo&#39;s.</p>
+<p>With <code>--refresh</code>, the new child starts on a fresh loopback port and is probed
+with a short (5 ms) connect timeout until it answers one HTTP request; the
+proxy switches only after that, so the old child serves through builds and
+failed builds. The old child stops after the new generation is published.
+<code>IRON_DEV_TIMING=1</code> prints reserve, spawn, probe, ready and stop-old
+milliseconds to stderr. The proxy sets <code>TCP_NODELAY</code> on accepted and upstream
+connections and injects the refresh client; the client uses the status&#39;s
+<code>runtime_error</code> field for the runtime overlay described above. <code>iron doctor</code>
+prints a checklist of the project, port, database, migrations, reload inputs
+and declared batteries for the current directory.</p>
+<p>On the reference app at <code>0ed78dc</code> (clean seven-trial run) the median stages
+were detect 8.0 ms, rebuild 173.7 ms, swap/warm 3.5 ms and paint 27.0 ms
+(total 211.3 ms, inside the 270 ms total budget; rebuild is inside its 200 ms
+budget and paint remains over 20 ms); the text reached the DOM in a median
+4.0 ms. Source-only edits on Windows GNU use the persistent thin-plugin host.
+A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
+a scaffold DLL and an incremental cache, the edit is checked against a <code>src/</code>
+snapshot (only the single simple controller changed; same type, struct layout
+and action signatures), <code>#[iron::controller]</code> is expanded into action-wrapper
+functions (<code>__iron_hot_action_N</code>) plus an inherent impl, and compiled to objects
+with <code>opt-level=0</code> and <code>codegen-units=5</code>. A watcher thread reads the object
+files while rustc closes them; the CLI preflights them as COFF against host
+exports and runtime symbols, and the host maps them directly into executable
+memory (sections, relocations, import slots, jump thunks, <code>.pdata</code> registration)
+and patches the scaffold&#39;s <code>__iron_hot_slot_N</code> dispatch slots; hot edits no
+longer spawn <code>rust-lld</code>. Other edits use the full plugin path (<code>--emit=obj</code>,
+<code>codegen-units=11</code>, fast-isel, <code>opt-level=1</code>) with <code>rust-lld</code> writing bytes to
+a named pipe and the host manual PE loader (with a <code>LoadLibraryW</code> fallback). A
+hot compile failure retries the full plugin before reporting a build failure;
+parse or preflight failures fall back to the full plugin as well. If the host
+rejects a hot activation after preflight (mapping, allocation or slot failure),
+the old generation stays serving while the CLI rebuilds and activates the full
+plugin once and disables the hot path for the session.
+Images with non-boilerplate TLS data route to <code>LoadLibraryW</code> so they get a real
+TLS index; the standard 8-byte zero Rust GNU CRT TLS template stays on the
+manual fast path. Debug assertions and overflow checks are off in the dev-only
+hot/full plugin builds. Hot-slice activation sends <code>skip-prepare|</code> and skips
+<code>prepare</code> (services stay alive); full/initial activations run <code>prepare</code> on a
+fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
+link or setup failures fall back to the full plugin or replay/restart. Previous
+clean runs: <code>53309e0</code> 228.6 ms, <code>77b751f</code> 245.0 ms, <code>895e6b2</code> 260.7 ms,
+<code>0a9f515</code> 462.7 ms,
+<code>6d73d5a</code> 479.9 ms, <code>cf6cbc4</code> 1,192.6 ms, <code>57b302c</code> 1,207.4 ms, <code>ca6e32a</code>
+1,841.5 ms and <code>a9e9a51</code> 2,327.1 ms. <code>PERFORMANCE_BUDGET.md</code> and
+<code>benchmarks/reload/README.md</code> record the method, trials and limits. The refresh client swaps the body of a
+script-free page in place (so the EventSource stays open and the page keeps its
+scroll) and falls back to a full reload for pages with application scripts, a
+changed <code>&lt;head&gt;</code>, a redirected or non-HTML response, or a failed fetch. Paint is
+measured two animation frames after <code>#edition</code> changes, a 17-33 ms floor at
+60 Hz even when the DOM update takes 5 ms. The swap stage is now ~1 ms because
+the DLL is loaded from pipe bytes without a fresh file scan and the hot slice
+skips <code>prepare</code>; supervising a child restart previously paid a ~230-250 ms
+first-execution scan of each linked executable. The hot slice handles one simple
+controller; a controller edit outside its guard falls back to the full plugin
+and disables the hot path for that session. Later generations reuse the host&#39;s
+<code>AppServices</code> and run <code>routes::draw</code> plus <code>migrations::all</code>, so setup done
+directly in <code>build()</code> beyond those services is not re-run; the host&#39;s
+hand-rolled HTTP parser still returns 501 for chunked request bodies.</p>
+<h4 id="reload-speed-experiments-2026-12-16">Reload speed experiments (2026-12-16)</h4>
+<p>Several faster-sounding paths were measured on this Windows host; direct
+rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:</p>
+<ul>
+<li><strong>Guarded controller slice, object plugins, pipe bytes and manual PE loading
+(adopted in pass 5).</strong> A six-contender tournament in scratch produced:
+<code>hot-slice-2</code> (guarded controller-only slice, save→HTTP 244.8 ms median:
+guard 2.0, compile 168.8, link 52.0, skip-prepare activation 16.9, GET
+1.2 ms; 89,088 B DLL; 1.5 s setup incl. dlltool); <code>rustc-tuner-2</code> (full
+plugin <code>--emit=obj</code> + cgu 11: build 402.4 vs 445.3 ms baseline);
+<code>reflective-loader</code> (manual PE mapping + named-pipe lld bytes: activation
+3.2 vs 21.7 ms, link 57.8 vs 67.0 ms, 40-generation soak passed, TLS-index
+caveat with <code>LoadLibraryW</code> fallback); <code>stability-matrix</code> (73/73 checks on
+HEAD <code>470e6d7</code>: HTTP parity, 2,979 concurrent GETs over 8 reloads, 20 saves,
+bursts, compile/link-failure fallback, 60-generation soak with stable
+handles/threads, private bytes +1.45 MiB and working set +22.4 MiB);
+<code>framework-host</code> (real iron/axum server, activation 26.7–28.6 ms, skipped
+because axum/tower extern paths are build-hash specific outside <code>deps</code>);
+<code>watcher-paint-2</code> (watcher ~4 ms floor; HTML-in-SSE gave no paint gain; no
+change). The merge produced the official clean run at <code>895e6b2</code> (260.7 ms);
+audit hardening at <code>77b751f</code> added hot-compile full-plugin retry and TLS
+routing, with the final clean run: detect 2.0, rebuild 220.4, swap/warm 1.0,
+paint 24.0 ms (total 245.0 ms, inside the 270 ms total budget; rebuild and
+paint still over individual budgets). The next pass at <code>53309e0</code> mapped
+hot-slice objects directly in the host (rebuild 187.0 ms); after the
+host-rejection fallback fix at <code>0ed78dc</code> the final clean run measured detect
+8.0, rebuild 173.7, swap/warm 3.5, paint 27.0 ms (total 211.3 ms; rebuild now
+inside 200 ms, paint still over 20 ms). The hot guard rejects non-controller
+edits, struct-layout changes, signature changes and unsupported controller
+shapes; those use the full plugin path. A hot compile failure retries the
+full plugin (only real compiler errors fail the build); a hot link failure
+falls back to the full plugin.</li>
+<li><strong>Direct rustc replay and app debug override (adopted).</strong> A real-edit cargo
+rebuild had a 1,620 ms median; <code>profile.dev.package.reference.debug=0</code> alone
+measured 1,509 ms, and replaying the captured exact lib+bin invocations
+measured 1,120 ms baseline and 1,022 ms with debug=0. Per-unit baseline:
+reference lib ~599 ms, bin ~478 ms, cargo overhead ~450-550 ms. Exact
+<code>--json</code>/error-format arguments plus cwd and env kept the incremental cache;
+dropping <code>CARGO_MAKEFLAGS</code> was safe. Shipped in <code>iron dev</code> with cargo
+fallback; harness rebuild fell from 1,568.3 ms at <code>ca6e32a</code> to 915.6 ms at
+<code>cf6cbc4</code> (937.1 ms pre-hardening at <code>57b302c</code>).</li>
+<li><strong>Thin-plugin host (adopted in pass 4).</strong> A persistent host is compiled once
+from the captured binary invocation and exports the statically linked
+framework and app symbols. Each source edit copies app sources plus a
+generated entrypoint, compiles with the captured library arguments (contender
+A: fast-isel at <code>opt-level=1</code>, cgu 16, debug-assertions off in the live
+plugin, metadata+link emit), links with <code>rust-lld</code> against a cached reduced
+import library (<code>nm</code> + <code>dlltool</code>), and activates with a loopback POST. The
+plugin exports only its entrypoints (<code>.def</code>) with gc/strip/icf and 512/4096
+alignment. A first spike of tiny DLLs loaded in 0.6-2.4 ms, while a full
+<code>cdylib</code> was 10.1 MB/249.5 ms; contender A&#39;s plugin measured 168,448 B and the
+integrated plugin (with <code>prepare</code>) is 283,648 B; activation
+is 24.6 ms (fresh DLL load scan ~19 ms + prepare ~2 ms), with rebuild 409.8 ms.
+Old DLLs stay mapped; setup/link failures and non-Windows hosts fall back to
+replay/restart, while compile errors keep the old generation. Later
+generations reuse the host&#39;s <code>AppServices</code> and run <code>routes::draw</code> plus
+<code>migrations::all</code>; setup done directly in the app&#39;s <code>build()</code> beyond those
+services is not re-run, a documented limitation.</li>
+<li><strong>Tournament (four scratch contenders, serial judge).</strong> A thin runtime flags
+478.8 ms total (adopted); B direct cached-link exe 756.3 ms (build 515.8 +
+swap 238.0, not adopted); C hot-slice controller plugin 263.4 ms (compile
+173.3 + link 61.5 + activate 24.6, not adopted: requires a base scaffold,
+only controller/route edits with matching struct layout and stable app API,
+and new imports regenerate the import library ~0.6–1.1 s); D native watcher
+9.2 ms vs 30.5 ms poll and paint/control study (watcher adopted: 3.0 ms harness
+detect; HTTP transport and paint rewrites dropped as noise-level).</li>
+<li><strong>Nightly Cranelift and parallel frontend.</strong> Nightly 1.102.0 with
+<code>-Zcodegen-backend=cranelift</code> measured a steady reference rebuild of about
+1.40-1.41 s against about 1.62 s for the stable stripped binary; <code>cargo check</code> alone is about 0.62 s, so codegen is only part of the rebuild.
+<code>-Zthreads=8</code> and <code>-C prefer-dynamic</code> gave no incremental gain, and
+Cranelift&#39;s Windows unwinding/dylib support is incomplete. Not worth a
+nightly toolchain requirement.</li>
+<li><strong>In-process <code>cdylib</code> swap.</strong> A prototype worker built the reference app as
+a 10.1 MB cdylib (<code>cargo rustc --lib -- -C linker=rust-lld -C strip=symbols</code>): incremental build 1.8 s median, fresh-content first
+<code>dlopen</code> 249.5 ms median (1.0 ms cached), start to first HTTP 200 11.9 ms,
+stop 0.9 ms. A freshly built DLL pays the same ~250 ms Windows first-load
+scan as a fresh exe, so the swap is no faster and the build is slower.</li>
+<li><strong>Fresh image scan probes.</strong> A fresh 5 MB hello exe took ~89 ms to start
+(15 ms cached); a stripped 10 MB copy of the reference app still took
+~250-300 ms on first run; a fresh 5 MB DLL took ~55 ms (1 ms cached). The
+scan follows code content/complexity, not debug info or path. Without an
+administrator-created Dev Drive or a Defender exclusion, the ~230 ms swap
+floor stays.</li>
+<li><strong>Paint prototypes.</strong> On a synthetic page, headless Chromium measured a
+double-rAF of ~38 ms for a full reload, ~22 ms for fetch + DOM swap and
+~23 ms for SSE-pushed HTML; FCP was ~9 ms. Chromium flags that uncap rAF
+shrink the probe to single-digit ms but do not change the real frame
+cadence, so the harness keeps default headless pacing. The real harness
+picked fetch + in-place body swap (paint 36.0 → 26.0 ms in that pass, 29.0 ms
+now; DOM update 4.0 ms).</li>
+<li><strong>Published function-level hot patchers.</strong> Dioxus <code>subsecond</code>
+(jump-table patch libraries), <code>rustd</code>, <code>blaze</code> and <code>Relax</code> report much
+faster edits on Linux/macOS, but their Windows support is MSVC-only or
+untested, and workspace-crate patching is limited or experimental. None is
+verified on Windows GNU, so <code>iron dev</code> stays on the guarded thin-plugin path
+with full-plugin and replay/restart fallbacks.</li>
+</ul>
 <p>A template or asset change should not rebuild Rust. Give the host a separate
 refresh path:</p>
 <pre><code class="language-bash">cargo run -p hotreload-cli -- \
@@ -869,7 +1071,12 @@ manifest, config and <code>.env</code> changes, loads <code>.env</code> into the
 process variable wins), and reloads templates in place. With <code>--refresh</code> it
 also puts a loopback proxy in front of the child, so a template edit or a
 successful restart reloads the page, and a stylesheet edit swaps styles
-without reloading.</li>
+without reloading. Under <code>--refresh</code> the old child keeps serving while the new
+child builds and starts on a fresh loopback port; the proxy switches only
+after the new child answers, and a failed build keeps the old child with the
+error in the overlay. Plain <code>iron dev</code> still builds before stopping the old
+child and keeps it on a failed build, but a successful swap stops it before
+the new one binds the same port.</li>
 <li><code>hotreload</code> is the in-process generation swap: the listener, Tokio runtime
 and infrastructure survive, in-flight requests finish on their generation,
 and a failed build keeps the old generation serving. It is stronger for

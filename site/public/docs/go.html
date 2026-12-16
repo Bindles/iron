@@ -174,6 +174,7 @@
               <li><a href="#security-model">Security model</a></li>
               <li><a href="#tests">Tests</a></li>
               <li><a href="#performance">Performance</a></li>
+              <li><a href="#conformance-runner-and-fixture">Conformance runner and fixture</a></li>
               <li><a href="#documentation">Documentation</a></li>
               <li><a href="#scope-for-this-release">Scope for this release</a></li>
               <li><a href="#license">License</a></li>
@@ -203,9 +204,9 @@ import a web framework, an ORM or a template engine.</p>
 <ul>
 <li><strong>Version:</strong> v0.1.0</li>
 <li><strong>Go:</strong> 1.25 or newer</li>
-<li><strong>Tests:</strong> 53 top-level tests, all passing (<code>go test ./...</code>); <code>go vet ./...</code>
-and <code>go test -race ./...</code> pass under Go 1.25.7. The live PostgreSQL tests are
-opt-in; see <a href="/docs/go-postgres"><code>auth/postgres</code></a>.</li>
+<li><strong>Tests:</strong> all tests pass with <code>go test ./...</code> and <code>go vet ./...</code> (Go 1.27.5).
+The live PostgreSQL tests are opt-in; see
+<a href="/docs/go-postgres"><code>auth/postgres</code></a>.</li>
 <li><strong>License:</strong> MIT</li>
 </ul>
 <h2 id="install-it">Install it</h2>
@@ -724,12 +725,15 @@ go test ./...
 go test -race ./...
 go vet ./...
 </code></pre>
-<p>The 38 tests cover registration, duplicate emails, sign-in tracking, credential
+<p>The auth tests cover registration, duplicate emails, sign-in tracking, credential
 enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
 session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, the memory store, the HTTP surface, session regeneration, backend
 expiry and failures, a session shared by two stores, and the Google link rules.
-They use <code>httptest</code> and a cookie jar, not mocks of the HTTP layer.</p>
+They use <code>httptest</code> and a cookie jar, not mocks of the HTTP layer. The
+conformance runner and fixture tests cover shared case parsing and hashing,
+matchers, cookie jars, state captures, the fixture routes, seed bearer
+authentication, API-token table sync and <code>given</code> constraints.</p>
 <h2 id="performance">Performance</h2>
 <pre><code class="language-bash">cd go
 go test ./auth -run &#39;^$&#39; -bench . -benchmem
@@ -768,6 +772,16 @@ number is lower because the read lock is shared. Sign-in includes the
 deliberate Argon2id cost
 (19 MiB, two iterations); the benchmark is there to keep that cost visible,
 not to suggest it should be reduced.</p>
+<h2 id="conformance-runner-and-fixture">Conformance runner and fixture</h2>
+<p>The Go host has a runner (<code>go/cmd/conformance</code>) and a fixture
+(<code>go/cmd/conformance-fixture</code>) over the shared <code>conformance/cases</code> files. The
+runner loads the same files as the iron runner and computes the same
+<code>cases_hash</code>; the fixture implements fixture spec v3 with the <code>http</code>, <code>model</code>,
+<code>clock</code>, <code>audit</code> and <code>flags</code> capabilities and passes all 35 shared cases. It
+keeps auth users in sync with its <code>users</code> table. It does not implement mail,
+jobs or trace.</p>
+<p>Build commands, runner flags, fixture routes, current results and limits are in
+<a href="conformance/README.md"><code>conformance/README.md</code></a>.</p>
 <h2 id="documentation">Documentation</h2>
 <ul>
 <li><a href="/docs/go-tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>

@@ -79,17 +79,16 @@ Compare medians across repeated runs on the same machine and treat small
 differences as noise.
 
 PR-01 provides the fixed app, the committed baseline and the raw trials.
-**Save-to-screen here is the current supervised `iron dev --refresh` path:**
-save → incremental debug rebuild → restart the app → browser reload → paint. It
-is **not** the 270 ms split in `SUBDOCTRINE.md` (40 detect + 200 build + 10
-swap/warm + 20 paint) and does not claim that budget is met. H-01 and H-02 later
-measured that split on this app at commit `9f6ef8f`: save-to-detect median
-22.0 ms (within the 40 ms budget), rebuild 2,528.7 ms, swap/warm/first request
-333.9 ms and paint 51.0 ms (all over budget); the old generation served through
-builds and failed builds under `iron dev --refresh`. The harness is
-`benchmarks/reload/measure.mjs`, raw trials are in
-`benchmarks/reload/results/9f6ef8f.json`, and `PERFORMANCE_BUDGET.md` records
-the baseline. On 2026-12-16 at commit `a9e9a51` the same harness measured
+**Save-to-screen here is the supervised `iron dev --refresh` path:** save →
+rebuild → swap → browser reload → paint. The latest clean seven-trial run at
+commit `0ed78dc` measured detect 8.0 ms, rebuild 173.7 ms, swap/warm/first
+request 3.5 ms and paint 27.0 ms (total 211.3 ms; detect, rebuild, swap and
+total are inside the budgets, paint is over 20 ms), with the text reaching the
+DOM in 4.0 ms; raw trials are in `benchmarks/reload/results/0ed78dc.json`.
+`benchmarks/reload/README.md` and `PERFORMANCE_BUDGET.md` record the method and
+history. The harness is `benchmarks/reload/measure.mjs`; the baseline at commit
+`9f6ef8f` measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms) in
+`benchmarks/reload/results/9f6ef8f.json`. On 2026-12-16 at commit `a9e9a51` the same harness measured
 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) after the
 fast-linker, short-probe and paint changes, with the runtime error overlay and
 `iron doctor` added in the same pass; raw trials are in

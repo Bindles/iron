@@ -162,7 +162,7 @@ is the missing battery, not a feature of jobs.
 | Tool | State | Notes |
 |---|---|---|
 | `iron dev` | ● | Build and run, watch, template reload |
-| Hot reload | ● | Generation swap; reload bar measured on `examples/reference` at `9f6ef8f` (detect 22.0 ms meets budget; rebuild, swap/warm and paint over budget); 270 ms budget defined |
+| Hot reload | ● | Generation swap; reload bar measured on `examples/reference` at `0ed78dc` (detect 8.0, rebuild 173.7, swap/warm 3.5, paint 27.0; total 211.3 ms; paint over its 20 ms budget); 270 ms budget defined |
 | Trace and viewer | ● | V-01 to V-05 and V-04T: `iron-trace`, dev endpoint, viewer and `iron trace` |
 | Error overlay | ◐ | Build errors shown; runtime error file/line is H-03 |
 | Generators | ● | G1/G2 gaps; see the board |
@@ -183,13 +183,14 @@ is the missing battery, not a feature of jobs.
 `examples/blog` exists and is the current end-to-end proof. `examples/reference`
 exists and publishes the four speed numbers with machine and commit in
 [`examples/reference/README.md`](examples/reference/README.md) (PR-01). Its
-save-to-screen number is the supervised `iron dev --refresh` rebuild/restart
-path. H-01 and H-02 measured the reload bar on this app at commit `9f6ef8f`:
-detect 22.0 ms (within the 40 ms budget), rebuild 2,528.7 ms, swap/warm
-333.9 ms and paint 51.0 ms (all over budget); the old generation serves through
-builds and failed builds under `iron dev --refresh`. Raw trials are in
-`benchmarks/reload/results/9f6ef8f.json`; `benchmarks/reload/README.md` and
-`PERFORMANCE_BUDGET.md` record the method and baseline.
+save-to-screen number is the supervised `iron dev --refresh` path. The reload
+bar on this app at commit `0ed78dc` measured detect 8.0 ms (within the 40 ms
+budget), rebuild 173.7 ms (within 200 ms), swap/warm 3.5 ms (within 10 ms) and
+paint 27.0 ms (over 20 ms), total 211.3 ms (within 270 ms); the old generation
+serves through builds and failed builds under `iron dev --refresh`. Raw trials
+are in `benchmarks/reload/results/0ed78dc.json`; `benchmarks/reload/README.md`
+and `PERFORMANCE_BUDGET.md` record the method and history. The baseline at
+`9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).
 The SaaS and API apps are the remaining 1.0 proof set. A proof app is not a
 demo: it is the workload the numbers come from.
 
@@ -540,6 +541,7 @@ cargo run -p rust-anything -- prove .
 | 2026-12-16 | H-01/H-02 landed the reload bar baseline at commit `9f6ef8f`: detect 22.0 ms (within 40 ms budget), rebuild 2,528.7 ms, swap/warm 333.9 ms, paint 51.0 ms; old generation serves through builds and failed builds under `iron dev --refresh`; raw trials in `benchmarks/reload/results/9f6ef8f.json` | Reference-app reload bar measured |
 | 2026-12-16 | P-02 flags host adapter landed under fixture spec v3: `/flags` list/upsert/evaluate routes, `/__conformance/flags` test routes, `then.flags`, `flags` capability and five shared flags cases; iron passes 34/34 core and 35/35 with `--level all` | Flags cases pass in the fixture; kill switch works |
 | 2026-12-16 | Go fixture adds audit and flags adapters, syncs auth users with the `users` table and adds spawned fixture CLI tests; Go passes 35/35 shared cases with `--level all` (exit 0) | The second host now passes the full shared kit |
+| 2026-12-16 | Direct in-memory hot-slice mapping at `0ed78dc` measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms; detect, rebuild, swap and total inside budget, paint over 20 ms); 60 `dev::` tests passed; raw trials in `benchmarks/reload/results/0ed78dc.json` | Reload rebuild is under its 200 ms budget; paint remains the open stage |
 
 **Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01 and H-02 landed; start AUTH-11, PR-02 and the P-03..P-06 battery hosts.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make

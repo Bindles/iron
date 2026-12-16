@@ -39,7 +39,9 @@ do not edit the stamp by hand.
 
 ## Hosts
 
-- Production (canonical): <https://ironrails-vision-rhkd1q.freebuff.site>
+- Production (canonical): <https://iron.freebuff.site>
 - Preview: <https://ironrails-vision-rhkd1q-preview.freebuff.site>
+- <https://ironrails-vision-rhkd1q.freebuff.site> redirects to the canonical
+  production host.
 - <https://bindles.github.io/iron-core/> is a mirror of the Iron Core demo. It
   is not the canonical host for the docs or the demo.
