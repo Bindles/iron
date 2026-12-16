@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 2.0 ms at `77b751f` (seven trials, clean tree; native watcher). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 220.4 ms; guarded controller hot slice + object link, still over budget. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 1.0 ms; manual PE load from pipe bytes + skip-prepare, within budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 24.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 8.0 ms at `53309e0` (seven trials, clean tree; native watcher). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 187.0 ms at `53309e0`; guarded controller hot slice maps objects directly in the host (no `rust-lld`), within budget. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 3.4 ms; manual PE load from pipe bytes + skip-prepare, within budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 30.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -112,38 +112,41 @@ jemalloc cannot link instead of stopping the other runs.
 
 H-01/H-02 measure the four stages of the 270 ms split through the real
 `iron dev --refresh` loop on the reference app. Source-only edits on Windows GNU
-now use the persistent thin-plugin host (plugin compile+link and DLL activation);
-other edits fall back to the supervised process-restart path (cargo rebuild, new
-child process, proxy port switch). Both are separate from the in-process
-`cdylib` generation swap in `crates/hotreload`.
+now use the persistent thin-plugin host (the guarded hot slice maps objects
+directly in the host; other plugins compile+link and activate); other edits
+fall back to the supervised process-restart path (cargo rebuild, new child
+process, proxy port switch). Both are separate from the in-process `cdylib`
+generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `77b751f` (clean tree, branch
+Measured on **2026-12-16** at commit `53309e0` (clean tree, branch
 `hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **2.0 ms** | yes |
-| Rebuild | 200 ms | **220.4 ms** | no |
-| Swap, warm, first request | 10 ms | **1.0 ms** | yes |
-| Paint the change | 20 ms | **24.0 ms** | no |
-| **Total** | **270 ms** | **245.0 ms** | yes |
+| Detect the save | 40 ms | **8.0 ms** | yes |
+| Rebuild | 200 ms | **187.0 ms** | yes |
+| Swap, warm, first request | 10 ms | **3.4 ms** | yes |
+| Paint the change | 20 ms | **30.0 ms** | no |
+| **Total** | **270 ms** | **228.6 ms** | yes |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
 `MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
 has no budget and is not added to the total.
 
-Safety checks in the same run: 240 old-generation HTTP 200 responses through a
-build (2,488 requests during the check) with 0 failures and 8 new-generation 200
+Safety checks in the same run: 33 old-generation HTTP 200 responses through a
+build (44 requests during the check) with 0 failures and 6 new-generation 200
 responses after ready; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter
 (generation 2). Raw trials, machine data and the method are in
-[`benchmarks/reload/results/77b751f.json`](benchmarks/reload/results/77b751f.json),
+[`benchmarks/reload/results/53309e0.json`](benchmarks/reload/results/53309e0.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The previous clean run at `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms (total
+The previous clean run at `77b751f` measured 2.0 / 220.4 / 1.0 / 24.0 ms (total
+245.0 ms) in [`benchmarks/reload/results/77b751f.json`](benchmarks/reload/results/77b751f.json);
+the clean run at `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms (total
 260.7 ms) in [`benchmarks/reload/results/895e6b2.json`](benchmarks/reload/results/895e6b2.json);
 `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms (total 462.7 ms) in
 [`benchmarks/reload/results/0a9f515.json`](benchmarks/reload/results/0a9f515.json);
@@ -164,6 +167,37 @@ and a same-session control at `d6871ab` was 14.0 / 3,495.0 / 383.3 / 30.0 ms
 (total 3,957.4 ms) in
 [`benchmarks/reload/results/d6871ab.json`](benchmarks/reload/results/d6871ab.json).
 This pass adds:
+
+- **Direct in-memory hot-slice mapping.** The scaffold exports `__iron_hot_slot_N`
+  dispatch slots and the expanded controller compiles action wrappers
+  (`__iron_hot_action_N`). A watcher thread reads the object files while rustc
+  closes them, hiding the first-read scan behind rustc's exit tail; the CLI
+  preflights the COFF objects against host exports and runtime symbols, packs
+  the scaffold and objects, and POSTs `/__iron_dev/activate_hot` with
+  `skip-prepare|`. The host maps the objects directly into executable memory
+  near the host module (sections, relocations 1/3/4, import slots, jump thunks,
+  sorted `.pdata` with `RtlAddFunctionTable`, section protections), patches the
+  slots, and calls the scaffold build. Hot edits no longer spawn `rust-lld`.
+- **Fallback and safety unchanged.** Guard failures, compile failures, COFF
+  parse/preflight failures, unsupported sections/relocations and host mapping
+  failures fall back to the full plugin path; a compile failure keeps the old
+  generation and retries the full plugin; non-controller edits disable the hot
+  path for the session; old hot images stay mapped.
+- **Not adopted.** Unstable `-Z` flags were rejected. Hot `cdylib`/`staticlib`/
+  `bin` variants dropped controller code or changed the crate disambiguator.
+  `--emit=obj=-` avoids object files but forces `codegen-units=1` and compiles
+  ~40-50 ms slower. Linker flags such as `--icf`, `--strip-all`, `--gc-sections`
+  and minimal system-library sets gave no reliable win.
+- **Limits.** The hot slice handles one simple controller and falls back to the
+  full plugin otherwise. Full rebuilds still run rustc codegen and `rust-lld`;
+  paint remains at the double-rAF floor and over its 20 ms budget; images with
+  real TLS data use `LoadLibraryW`; later generations still reuse
+  `from_services`, `routes::draw` and `migrations::all`, so setup done directly
+  in `build()` beyond those services is not re-run. Official result at
+  `53309e0`: 8.0 / 187.0 / 3.4 / 30.0 ms, total 228.6 ms (inside the 270 ms
+  total budget and inside the 200 ms rebuild budget; paint remains over 20 ms).
+
+The previous pass (`77b751f`) added:
 
 - **Guarded controller hot slice.** Setup discovers one simple controller,
   compiles a scaffold against the app's captured `rmeta` and warms an incremental
@@ -244,14 +278,14 @@ The previous pass (`cf6cbc4`) added:
   in-place body swap for script-free pages with `dom_update_ms`, and the fixed
   readiness early-exit check.
 
-Detect (2.0 ms) and swap/warm (1.0 ms) meet their budgets, and total (245.0 ms)
-meets the 270 ms bar. Rebuild (220.4 ms) is over 200 ms and paint (24.0 ms) is
-over 20 ms. The thin host, manual PE loader and guarded controller slice removed
-the executable restart scan and fresh DLL disk load scan, but rustc compiling
-the hot controller and rust-lld linking still cost ~220 ms; paint is close to the
-17-33 ms double-rAF floor at 60 Hz even though the text reaches the DOM in
-4.0 ms. The in-process `cdylib` swap is a different path measured in
-`HOT_RELOAD.md`.
+Detect (8.0 ms), rebuild (187.0 ms) and swap/warm (3.4 ms) meet their budgets,
+and total (228.6 ms) meets the 270 ms bar; paint (30.0 ms) is over 20 ms. The
+thin host, manual PE loader and guarded controller slice removed the executable
+restart scan and fresh DLL disk load scan, and the hot slice now maps objects
+directly in the host instead of spawning `rust-lld`. Rustc compiling the hot
+controller (~170 ms) is now the main rebuild cost; paint is close to the 17-33 ms
+double-rAF floor at 60 Hz even though the text reaches the DOM in 4.0 ms. The
+in-process `cdylib` swap is a different path measured in `HOT_RELOAD.md`.
 
 ### Reload speed experiments (2026-12-16)
 

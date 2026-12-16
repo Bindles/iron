@@ -37,14 +37,15 @@ These are local diagnostic numbers, not a production capacity claim.
 
 [`reload/measure.mjs`](reload/measure.mjs) measures the four stages of the
 270 ms reload bar on `examples/reference` through `iron dev --refresh`.
-At commit `77b751f` the seven-trial medians were 2.0 ms detect (within the
-40 ms budget), 220.4 ms rebuild, 1.0 ms swap/warm/first request (within the
-10 ms budget) and 24.0 ms paint (total 245.0 ms, within the 270 ms total
-budget); the guarded controller hot slice, manual PE loader and pipe bytes
-served the old generation through builds and failed builds, while rebuild and
-paint remain over their individual budgets. Method and raw trials:
+At commit `53309e0` the seven-trial medians were 8.0 ms detect (within the
+40 ms budget), 187.0 ms rebuild (within the 200 ms budget), 3.4 ms
+swap/warm/first request (within the 10 ms budget) and 30.0 ms paint (total
+228.6 ms, within the 270 ms total budget); the guarded controller hot slice
+(now mapping objects directly in the host without `rust-lld`), manual PE loader
+and pipe bytes served the old generation through builds and failed builds,
+while paint remains over its 20 ms budget. Method and raw trials:
 [`reload/README.md`](reload/README.md) and
-[`reload/results/77b751f.json`](reload/results/77b751f.json).
+[`reload/results/53309e0.json`](reload/results/53309e0.json).
 
 ## Harness
 

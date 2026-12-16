@@ -212,6 +212,21 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 | S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()` and extracted into a tested `child_exited` helper; re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (36 passed) |
 | S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
 
+### Reload speed pass 6 (verified 2026-12-16)
+
+The sixth 2026-12-16 pass at `53309e0` brought the clean seven-trial rebuild
+median under its 200 ms budget: detect 8.0 ms, rebuild 187.0 ms, swap/warm
+3.4 ms, paint 30.0 ms, DOM update 4.0 ms, total 228.6 ms (inside the 270 ms
+total budget; paint still over 20 ms). Safety checks passed: 33 old-generation
+HTTP 200 responses during build (44 requests during the check, 0 failures),
+6 new-generation 200 responses after ready, and a failed build kept generation
+2 at HTTP 200 with the error reported.
+
+| Card | Result | Evidence |
+|---|---|---|
+| S-14 | Direct in-memory hot-slice mapping: scaffold exports `__iron_hot_slot_N` dispatch slots and the expanded controller compiles `__iron_hot_action_N` wrappers; a watcher thread reads object files while rustc closes them; CLI preflights COFF objects against host exports/runtime symbols; host maps objects near the host module (sections, relocations 1/3/4, import slots, jump thunks, sorted `.pdata` + `RtlAddFunctionTable`, protections), patches slots, calls scaffold build; no `rust-lld` spawn per hot edit; guard scope unchanged; failures fall back to full plugin | Official clean run at `53309e0`: rebuild median 187.0 ms (raw 169.1-200.7), swap/warm 3.4 ms, total 228.6 ms; 54 `dev::` tests passed; raw trials in `benchmarks/reload/results/53309e0.json` |
+| S-15 | Safety and fallback verification for the direct mapper: local probe confirmed a broken controller edit keeps the old generation with the error and unchanged generation counter, the next controller edit returns to the hot path, a non-controller edit falls back to the full plugin and disables the hot path, and old hot images stay mapped | Local probe results: hot 172.3 ms / generation 2; failed build old served, generation 2 unchanged; recovery hot 164.5 ms / generation 3; routes fallback logs `changed files [routes.rs] are not controller-only`, subsequent controller edits full plugin; official harness checks passed (33 old-generation 200s, 0 failures, failed build kept generation 2) |
+
 ### Reload speed pass 5 (verified 2026-12-16)
 
 The fifth 2026-12-16 pass at `895e6b2` cut the clean seven-trial total from

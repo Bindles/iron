@@ -207,34 +207,37 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `77b751f` (clean seven-trial run) the median stages
-were detect 2.0 ms, rebuild 220.4 ms, swap/warm 1.0 ms and paint 24.0 ms
-(total 245.0 ms, inside the 270 ms total budget); the text reached the DOM in a
-median 4.0 ms. Source-only edits on Windows GNU use the persistent thin-plugin
-host. A controller-only edit takes the guarded hot-slice fast path: setup
-prebuilds a scaffold and an incremental cache, the edit is checked against a
-`src/` snapshot (only the single simple controller changed; same type, struct
-layout and action signatures), `#[iron::controller]` is expanded into the plain
-`iron::Controller` impl, compiled to objects with `opt-level=0` and
-`codegen-units=5`, and linked before the scaffold rlib with
-`--allow-multiple-definition`. Other edits use the full plugin path
-(`--emit=obj`, `codegen-units=11`, fast-isel, `opt-level=1`). A hot compile
-failure retries the full plugin before reporting a build failure, so valid
-controller edits using crate-root items missing from the hot scaffold compile
-and serve; only real compiler errors fail the build. `rust-lld` writes plugin
-bytes to a named pipe; the host maps the PE image by hand (with a `LoadLibraryW`
-fallback) and swaps the router while old images stay mapped. Images with
-non-boilerplate TLS data route to `LoadLibraryW` so they get a real TLS index;
-the standard 8-byte zero Rust GNU CRT TLS template stays on the manual fast
-path. Debug assertions and overflow checks are off in the dev-only hot/full
-plugin builds. Hot-slice activation sends `skip-prepare|` and skips `prepare`
-(services stay alive); full/initial activations run `prepare` on a fresh Tokio
-runtime. Invalid, missing or corrupt inputs keep the old generation; link or
-setup failures fall back to the full plugin or replay/restart. The previous
-clean runs were `895e6b2` 260.7 ms, `0a9f515` 462.7 ms, `6d73d5a` 479.9 ms,
-`cf6cbc4` 1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a` 1,841.5 ms and
-`a9e9a51` 2,327.1 ms. `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` record
-the method, trials and limits. The refresh client swaps the body of a
+On the reference app at `53309e0` (clean seven-trial run) the median stages
+were detect 8.0 ms, rebuild 187.0 ms, swap/warm 3.4 ms and paint 30.0 ms
+(total 228.6 ms, inside the 270 ms total budget; rebuild is inside its 200 ms
+budget and paint remains over 20 ms); the text reached the DOM in a median
+4.0 ms. Source-only edits on Windows GNU use the persistent thin-plugin host.
+A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
+a scaffold DLL and an incremental cache, the edit is checked against a `src/`
+snapshot (only the single simple controller changed; same type, struct layout
+and action signatures), `#[iron::controller]` is expanded into action-wrapper
+functions (`__iron_hot_action_N`) plus an inherent impl, and compiled to objects
+with `opt-level=0` and `codegen-units=5`. A watcher thread reads the object
+files while rustc closes them; the CLI preflights them as COFF against host
+exports and runtime symbols, and the host maps them directly into executable
+memory (sections, relocations, import slots, jump thunks, `.pdata` registration)
+and patches the scaffold's `__iron_hot_slot_N` dispatch slots; hot edits no
+longer spawn `rust-lld`. Other edits use the full plugin path (`--emit=obj`,
+`codegen-units=11`, fast-isel, `opt-level=1`) with `rust-lld` writing bytes to
+a named pipe and the host manual PE loader (with a `LoadLibraryW` fallback). A
+hot compile failure retries the full plugin before reporting a build failure;
+parse, preflight or mapping failures fall back to the full plugin as well.
+Images with non-boilerplate TLS data route to `LoadLibraryW` so they get a real
+TLS index; the standard 8-byte zero Rust GNU CRT TLS template stays on the
+manual fast path. Debug assertions and overflow checks are off in the dev-only
+hot/full plugin builds. Hot-slice activation sends `skip-prepare|` and skips
+`prepare` (services stay alive); full/initial activations run `prepare` on a
+fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
+link or setup failures fall back to the full plugin or replay/restart. Previous
+clean runs: `77b751f` 245.0 ms, `895e6b2` 260.7 ms, `0a9f515` 462.7 ms,
+`6d73d5a` 479.9 ms, `cf6cbc4` 1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a`
+1,841.5 ms and `a9e9a51` 2,327.1 ms. `PERFORMANCE_BUDGET.md` and
+`benchmarks/reload/README.md` record the method, trials and limits. The refresh client swaps the body of a
 script-free page in place (so the EventSource stays open and the page keeps its
 scroll) and falls back to a full reload for pages with application scripts, a
 changed `<head>`, a redirected or non-HTML response, or a failed fetch. Paint is
@@ -273,7 +276,10 @@ rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
   audit hardening at `77b751f` added hot-compile full-plugin retry and TLS
   routing, with the final clean run: detect 2.0, rebuild 220.4, swap/warm 1.0,
   paint 24.0 ms (total 245.0 ms, inside the 270 ms total budget; rebuild and
-  paint still over individual budgets). The hot guard rejects non-controller
+  paint still over individual budgets). The next pass at `53309e0` mapped
+  hot-slice objects directly in the host and measured detect 8.0, rebuild
+  187.0, swap/warm 3.4, paint 30.0 ms (total 228.6 ms; rebuild now inside
+  200 ms, paint still over 20 ms). The hot guard rejects non-controller
   edits, struct-layout changes, signature changes and unsupported controller
   shapes; those use the full plugin path. A hot compile failure retries the
   full plugin (only real compiler errors fail the build); a hot link failure

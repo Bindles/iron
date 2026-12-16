@@ -113,7 +113,11 @@ pass at commit `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms medians (total
 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total
 budget), with the text reaching the DOM in 4.0 ms; raw trials are in
 `benchmarks/reload/results/895e6b2.json` and
-`benchmarks/reload/results/77b751f.json`. This app remains the fixed workload.
+`benchmarks/reload/results/77b751f.json`. The next pass at `53309e0` measured
+8.0 / 187.0 / 3.4 / 30.0 ms medians (total 228.6 ms, inside the 270 ms total
+budget; rebuild now inside the 200 ms budget, paint still over 20 ms), with the
+text reaching the DOM in 4.0 ms; raw trials are in
+`benchmarks/reload/results/53309e0.json`. This app remains the fixed workload.
 
 ## Run the app
 
