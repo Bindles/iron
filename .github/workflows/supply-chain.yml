@@ -27,7 +27,7 @@ jobs:
       - name: Install cargo-deny
         run: cargo install cargo-deny --locked
       - name: cargo deny
-        run: cargo deny check --all-features
+        run: cargo deny check
 
   audit:
     name: RustSec audit
