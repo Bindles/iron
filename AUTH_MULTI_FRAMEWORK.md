@@ -784,8 +784,9 @@ The site is the public face. It must show the product, not only the plan.
 | `/docs/auth-upgrading` | iron to core, version by version |
 
 The site build is `bun run docs`; the drift check is `bun run check:docs`. A
-page that is not in `site/render-docs.mjs` is not published. The sidebar gets
-groups when the adapter pages land: Start, Frameworks, Stores, Security, Build.
+page that is not in `site/docs-registry.mjs` is not published. The sidebar
+gets groups when the adapter pages land: Start, Frameworks, Stores, Security,
+Build.
 
 ## Blog series
 
