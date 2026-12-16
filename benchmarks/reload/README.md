@@ -69,8 +69,12 @@ What changed in this pass:
   reduced host import library (`nm` + `dlltool`), and activates it with one
   loopback POST. The host loads the DLL, runs app `prepare` (migrations and
   seed) on a fresh Tokio runtime and swaps the router; old DLLs stay mapped so
-  in-flight requests never run unloaded code. Any setup/link failure or
-  non-Windows host falls back to replay/process restart. Rebuild is 422.4 ms
+  in-flight requests never run unloaded code. Setup/link failures and
+  non-Windows hosts fall back to replay/process restart; plugin compile errors
+  keep the old generation. Later generations reuse the host's `AppServices` and
+  run `routes::draw` plus `migrations::all`, so setup done directly in the app's
+  `build()` beyond those services is not re-run (documented limitation).
+  Rebuild is 422.4 ms
   and swap/warm 24.6 ms (fresh DLL Windows load scan ~19 ms + prepare ~2 ms).
 - **Tournament flags (contender A).** The plugin keeps `opt-level=1` with
   `lto=off`, `embed-bitcode=no`, adds `debug-assertions=off`,
@@ -88,8 +92,9 @@ What changed in this pass:
   double-rAF floor at 29.0 ms with 4.0 ms DOM update.
 
 **Tournament (four parallel contenders, serial judge round).** Each contender
-worked in scratch only and returned a reproducible benchmark; all four were
-re-measured serially on the idle host:
+worked in scratch only and returned a reproducible benchmark. The judge ran all
+four serially on the idle host; the A, C and D medians below are from that
+round, and B's median is its 5-trial contender report:
 
 | Contender | Serial median save→new HTTP 200 | Result |
 |---|---:|---|

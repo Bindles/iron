@@ -281,6 +281,13 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<Host>) {
                 headers.push((name, value));
             }
         }
+        if headers.iter().any(|(name, value)| {
+            name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked")
+        }) {
+            let json = "{\"ok\":false,\"error\":\"chunked request bodies are not supported by the thin dev host\"}";
+            let _ = respond_json(&mut stream, 501, "Not Implemented", json, true).await;
+            return;
+        }
         let body_start = header_end + 4;
         while buffer.len() < body_start + content_length {
             let mut chunk = [0u8; 8192];
@@ -352,14 +359,20 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<Host>) {
             continue;
         };
         let head_only = method == "HEAD";
-        let mut request = if method == "POST" {
-            Request::post(&target)
-        } else if method == "GET" || method == "HEAD" {
-            Request::get(&target)
+        let framework_method = if method == "HEAD" {
+            Method::Get
         } else {
-            Request::new(Method::Get, &target)
+            match Method::parse(&method) {
+                Ok(method) => method,
+                Err(_) => {
+                    let json = "{\"ok\":false,\"error\":\"unsupported HTTP method\"}";
+                    let _ = respond_json(&mut stream, 405, "Method Not Allowed", json, true).await;
+                    return;
+                }
+            }
         };
-        if method == "POST" {
+        let mut request = Request::new(framework_method, &target);
+        if method != "GET" && method != "HEAD" {
             request = request.body(body);
         }
         for (name, value) in &headers {

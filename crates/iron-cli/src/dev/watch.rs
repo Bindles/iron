@@ -35,7 +35,7 @@ mod imp {
     }
 
     const WAIT_OBJECT_0: u32 = 0;
-    const WAIT_TIMEOUT: u32 = 0x102;
+    const WAIT_FAILED: u32 = 0xFFFF_FFFF;
     const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
     const FILE_NOTIFY_CHANGE_FILE_NAME: u32 = 0x01;
     const FILE_NOTIFY_CHANGE_DIR_NAME: u32 = 0x02;
@@ -93,21 +93,26 @@ mod imp {
         }
 
         /// Wait up to `timeout` for a change, then re-arm the signaled handle.
-        pub(super) fn wait(&self, timeout: Duration) {
+        /// Returns false if the wait or re-arm failed; the caller drops the
+        /// watch and falls back to the normal sleep-and-scan loop.
+        pub(super) fn wait(&mut self, timeout: Duration) -> bool {
             let milliseconds = timeout.as_millis().min(u32::MAX as u128) as u32;
             let count = self.handles.len().min(u32::MAX as usize) as u32;
             let result =
                 unsafe { WaitForMultipleObjects(count, self.handles.as_ptr(), 0, milliseconds) };
+            if result == WAIT_FAILED {
+                return false;
+            }
             if result >= WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + count {
                 let index = (result - WAIT_OBJECT_0) as usize;
-                if let Some(handle) = self.handles.get(index) {
-                    unsafe {
-                        FindNextChangeNotification(*handle);
-                    }
+                let Some(handle) = self.handles.get(index) else {
+                    return false;
+                };
+                if unsafe { FindNextChangeNotification(*handle) } == 0 {
+                    return false;
                 }
-            } else if result == WAIT_TIMEOUT {
-                // The caller runs its normal scan after a timeout.
             }
+            true
         }
     }
 
@@ -134,7 +139,9 @@ mod imp {
             None
         }
 
-        pub(super) fn wait(&self, _timeout: Duration) {}
+        pub(super) fn wait(&mut self, _timeout: Duration) -> bool {
+            true
+        }
     }
 }
 
@@ -146,8 +153,9 @@ impl WindowsWatch {
         imp::Watch::new(root).map(WindowsWatch)
     }
 
-    /// Wait up to `timeout` for a filesystem change.
-    pub(super) fn wait(&self, timeout: Duration) {
+    /// Wait up to `timeout` for a filesystem change. Returns false when the
+    /// native watch failed and the caller must fall back to sleeping.
+    pub(super) fn wait(&mut self, timeout: Duration) -> bool {
         self.0.wait(timeout)
     }
 }

@@ -162,9 +162,12 @@ This pass adds:
 
 - **Persistent thin-plugin host.** Compiles a host once from the captured binary
   invocation, then builds each source edit as a tuned plugin against a reduced
-  host import library and activates it in-process; old DLLs stay mapped and any
-  setup/link failure falls back to replay/restart. Rebuild 422.4 ms, swap/warm
-  24.6 ms, total 479.9 ms (59.8% below `cf6cbc4`, 2.5× faster).
+  host import library and activates it in-process; old DLLs stay mapped, setup/
+  link failures fall back to replay/restart and plugin compile errors keep the
+  old generation. Later generations reuse the host's `AppServices` and run
+  `routes::draw` plus `migrations::all`; setup done directly in `build()` beyond
+  those services is not re-run (documented limitation). Rebuild 422.4 ms,
+  swap/warm 24.6 ms, total 479.9 ms (59.8% below `cf6cbc4`, 2.5× faster).
 - **Tournament flags (contender A).** Fast-isel at `opt-level=1`, cgu 16,
   debug-assertions off, metadata+link emit, entrypoint `.def`, gc/strip/icf and
   compact file/section alignment; the live plugin disables debug assertions as a

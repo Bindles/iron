@@ -8,8 +8,12 @@
 //! reduced import library for the host. The plugin is loaded into the running
 //! host and its router replaces the old one without restarting the process.
 //! Old libraries stay mapped until the host exits, so requests still using a
-//! previous generation never point at unloaded code. Any failure falls back to
-//! the normal replay and process-swap path.
+//! previous generation never point at unloaded code. Setup and link failures,
+//! and non-Windows hosts, fall back to the normal replay and process-swap path;
+//! rustc diagnostics from the plugin compile keep the old generation serving.
+//! Later generations reuse the host's `AppServices` and run `routes::draw` plus
+//! `migrations::all`; setup done directly in the app's `build()` (beyond the
+//! services) is not re-run, so apps that rely on that need the fallback path.
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -183,13 +187,19 @@ impl Host {
                 .join("plugins")
                 .join(format!("plugin-{}.dll", self.next_generation));
             if let Err(error) = std::fs::create_dir_all(dll.parent().unwrap_or(&self.work_dir)) {
-                return BuildOutcome::Failed(format!("could not create plugin folder: {error}"));
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] thin link unavailable: {error}");
+                }
+                return BuildOutcome::Unavailable;
             }
             let _ = std::fs::remove_file(&dll);
             match self.link_plugin(&rlib, &dll) {
                 Ok(()) => BuildOutcome::Built(dll),
                 Err(error) => {
-                    BuildOutcome::Failed(format!("build failed; thin link failed: {error}"))
+                    if super::timing_enabled() {
+                        eprintln!("[iron dev timing] thin link unavailable: {error}");
+                    }
+                    BuildOutcome::Unavailable
                 }
             }
         }
@@ -505,6 +515,19 @@ fn copy_tree_changed(source: &Path, destination: &Path) -> Result<(), String> {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }
                 std::fs::write(&target, bytes).map_err(|error| error.to_string())?;
+            }
+        }
+    }
+    if let Ok(existing) = std::fs::read_dir(destination) {
+        for entry in existing.flatten() {
+            if source.join(entry.file_name()).exists() {
+                continue;
+            }
+            let target = entry.path();
+            if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+                let _ = std::fs::remove_dir_all(&target);
+            } else {
+                let _ = std::fs::remove_file(&target);
             }
         }
     }

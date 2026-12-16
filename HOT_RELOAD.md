@@ -257,7 +257,11 @@ rustc replay was adopted, the rest stayed out of `iron dev`:
   `cdylib` was 10.1 MB/249.5 ms; contender A's plugin measured 168,448 B and the
   integrated plugin (with `prepare`) is 283,648 B; activation
   is 24.6 ms (fresh DLL load scan ~19 ms + prepare ~2 ms), with rebuild 422.4 ms.
-  Old DLLs stay mapped; any failure falls back to replay/restart.
+  Old DLLs stay mapped; setup/link failures and non-Windows hosts fall back to
+  replay/restart, while compile errors keep the old generation. Later
+  generations reuse the host's `AppServices` and run `routes::draw` plus
+  `migrations::all`; setup done directly in the app's `build()` beyond those
+  services is not re-run, a documented limitation.
 - **Tournament (four scratch contenders, serial judge).** A thin runtime flags
   478.8 ms total (adopted); B direct cached-link exe 756.3 ms (build 515.8 +
   swap 238.0, not adopted); C hot-slice controller plugin 263.4 ms (compile

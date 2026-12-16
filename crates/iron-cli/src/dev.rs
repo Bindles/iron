@@ -123,7 +123,7 @@ pub fn run(refresh: bool) -> Result<u8, String> {
     println!("Watching {} Rust file(s)", stamp.rust.files());
     let mut child: Option<Running> = None;
     build_and_start(root, &package, proxy.as_ref(), &mut child, false);
-    let watch = watch::WindowsWatch::new(root);
+    let mut watch = watch::WindowsWatch::new(root);
 
     loop {
         if let Some(running) = child.as_mut() {
@@ -133,10 +133,14 @@ pub fn run(refresh: bool) -> Result<u8, String> {
             }
         }
 
-        if let Some(watch) = &watch {
-            watch.wait(POLL);
+        let watch_ok = if let Some(watch) = watch.as_mut() {
+            watch.wait(POLL)
         } else {
             std::thread::sleep(POLL);
+            true
+        };
+        if !watch_ok {
+            watch = None;
         }
         let next = ChangeStamp::scan(root);
 
