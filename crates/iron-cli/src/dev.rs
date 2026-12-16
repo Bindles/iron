@@ -28,14 +28,19 @@
 //! each request to the child and adds the same live-refresh client as
 //! `hotreload-axum::LiveReload`: a template edit reloads the page, a stylesheet
 //! edit swaps styles in place, and a Rust edit reloads it after the new child
-//! is running. A failed build keeps the old page and shows the compiler error
-//! in the overlay instead.
+//! is running. The old child keeps serving while the new one builds and starts
+//! on a fresh loopback port; the proxy moves new requests only after the new
+//! child answers. A failed build leaves the old child serving and shows the
+//! compiler error in the overlay instead.
 //!
 //! The app is started with `HOST=127.0.0.1` and a private `PORT`; the proxy
 //! listens on the app's normal public address. Only the proxy injects HTML.
 //! Without `--refresh`, `iron dev` starts no proxy and changes no response. The
 //! application itself never imports a live-reload hook, so production keeps
-//! the exact response path it had before.
+//! the exact response path it had before. Plain `iron dev` still builds before
+//! stopping the old child and keeps it on a failed build, but a successful swap
+//! must stop the old child before the new one can bind the same port; the
+//! zero-gap old-generation promise belongs to the `--refresh` proxy path.
 //!
 //! ## Process handling
 //!
@@ -54,6 +59,7 @@
 //! directory configured only in `.cargo/config.toml` is not read; generated
 //! applications do not use one.
 
+mod process;
 mod refresh;
 
 use std::io::Read;
@@ -64,6 +70,9 @@ use std::time::{Duration, Instant};
 /// How often the watched tree is re-read. The reload budget allows 40 ms to
 /// detect a save, so the scan must run at least that often.
 const POLL: Duration = Duration::from_millis(40);
+
+/// How long a freshly spawned child may take to answer its first HTTP probe.
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Run `iron dev` in the current application.
 ///
@@ -99,41 +108,9 @@ pub fn run(refresh: bool) -> Result<u8, String> {
     let mut stamp = ChangeStamp::scan(root);
     println!("Watching {} Rust file(s)", stamp.rust.files());
     let mut child: Option<Running> = None;
-    let mut start = true;
+    build_and_start(root, &package, proxy.as_ref(), &mut child);
 
     loop {
-        if start {
-            start = false;
-            if let Some(proxy) = &proxy {
-                proxy.status.begin();
-            }
-            let started = Instant::now();
-            match build(root) {
-                Ok(()) => match spawn(root, &package, proxy.as_ref().map(|proxy| proxy.child_port))
-                {
-                    Ok(running) => {
-                        if let Some(proxy) = &proxy {
-                            proxy.status.success(started.elapsed());
-                        }
-                        println!("Running {}", running.0.id());
-                        child = Some(running);
-                    }
-                    Err(error) => {
-                        if let Some(proxy) = &proxy {
-                            proxy.status.failure(error.clone());
-                        }
-                        eprintln!("{error}");
-                    }
-                },
-                Err(error) => {
-                    if let Some(proxy) = &proxy {
-                        proxy.status.failure(error.clone());
-                    }
-                    eprintln!("{error}");
-                }
-            }
-        }
-
         if let Some(running) = child.as_mut() {
             if let Some(status) = running.try_wait()? {
                 report_exit(status);
@@ -147,11 +124,8 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         if restart_needed(&stamp, &next) {
             let reason = restart_reason(&stamp, &next).unwrap_or("watched files changed");
             println!("Restarting: {reason}");
-            if let Some(mut running) = child.take() {
-                running.stop();
-            }
             stamp = next;
-            start = true;
+            build_and_start(root, &package, proxy.as_ref(), &mut child);
             continue;
         }
         if views_changed(&stamp, &next) || assets_changed(&stamp, &next) {
@@ -171,6 +145,97 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         }
         stamp = next;
     }
+}
+
+/// Build the app and make the new child current.
+///
+/// The old child stays alive while cargo builds. With the refresh proxy, the
+/// new child starts on a fresh loopback port and the proxy switches to it only
+/// after it answers its first HTTP probe. A failed build or a child that never
+/// answers leaves the old child running.
+fn build_and_start(
+    root: &Path,
+    package: &str,
+    proxy: Option<&refresh::Proxy>,
+    child: &mut Option<Running>,
+) {
+    if let Some(proxy) = proxy {
+        proxy.status.begin();
+    }
+    let started = Instant::now();
+    match build(root) {
+        Ok(()) => {
+            let build_elapsed = started.elapsed();
+            // Harness contract: benchmarks/reload/measure.mjs reads the
+            // `Built in <n> ms` and `Ready in <n> ms` lines as stage boundaries.
+            println!("Built in {:.1} ms", millis(build_elapsed));
+            match activate(root, package, proxy, child) {
+                Ok((running, ready)) => {
+                    println!("Running {}", running.child.id());
+                    if let Some(ready) = ready {
+                        println!("Ready in {:.1} ms", millis(ready));
+                    }
+                    if let Some(proxy) = proxy {
+                        proxy.status.success(build_elapsed);
+                    }
+                    *child = Some(running);
+                }
+                Err(error) => {
+                    if let Some(proxy) = proxy {
+                        proxy.status.failure(error.clone());
+                    }
+                    eprintln!("{error}");
+                }
+            }
+        }
+        Err(error) => {
+            if let Some(proxy) = proxy {
+                proxy.status.failure(error.clone());
+            }
+            eprintln!("{error}");
+        }
+    }
+}
+
+/// Start the freshly built binary and make it the active child.
+///
+/// `old` is taken and stopped only after the new child answers, so a spawn or
+/// readiness failure leaves the old child in place. Without the proxy both
+/// children would bind the same application port, so the old one stops first.
+fn activate(
+    root: &Path,
+    package: &str,
+    proxy: Option<&refresh::Proxy>,
+    old: &mut Option<Running>,
+) -> Result<(Running, Option<Duration>), String> {
+    if let Some(proxy) = proxy {
+        let ready_started = Instant::now();
+        let port = proxy.reserve_child_port()?;
+        let mut new_child = spawn(root, package, Some(port))?;
+        if !process::wait_until_ready(port, READY_TIMEOUT) {
+            new_child.stop();
+            return Err(format!(
+                "the new application did not answer on port {port} within {} ms; keeping the old generation",
+                READY_TIMEOUT.as_millis()
+            ));
+        }
+        let ready = ready_started.elapsed();
+        proxy.set_child_port(port);
+        if let Some(mut running) = old.take() {
+            running.stop();
+        }
+        Ok((new_child, Some(ready)))
+    } else {
+        if let Some(mut running) = old.take() {
+            running.stop();
+        }
+        let child = spawn(root, package, None)?;
+        Ok((child, None))
+    }
+}
+
+fn millis(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
 }
 
 /// The `[package] name` from a manifest, without a TOML dependency.
@@ -315,7 +380,13 @@ fn spawn(root: &Path, package: &str, child_port: Option<u16>) -> Result<Running,
             binary.display()
         ));
     }
-    let mut command = Command::new(&binary);
+    // On Windows the running image locks its file, so cargo cannot replace
+    // `target/debug/<package>.exe` while the old child is alive. Each child
+    // runs from its own staged link; the old link stays locked, not the build
+    // output, and is removed when that child stops.
+    let staged = process::stage_binary(&binary, package)?;
+    let executable = staged.as_deref().unwrap_or(&binary);
+    let mut command = Command::new(executable);
     command.current_dir(root);
     apply_environment(&mut command, root);
     if let Some(port) = child_port {
@@ -329,10 +400,13 @@ fn spawn(root: &Path, package: &str, child_port: Option<u16>) -> Result<Running,
             // host application set IRON_ENV=production.
             .env("IRON_DEV", "1");
     }
-    let child = command
-        .spawn()
-        .map_err(|error| format!("could not start {}: {error}", binary.display()))?;
-    Ok(Running(child))
+    let child = command.spawn().map_err(|error| {
+        if let Some(staged) = &staged {
+            let _ = std::fs::remove_file(staged);
+        }
+        format!("could not start {}: {error}", binary.display())
+    })?;
+    Ok(Running { child, staged })
 }
 
 /// Put `.env` values into a command's environment.
@@ -423,11 +497,15 @@ fn parse_env_value(value: &str) -> String {
 }
 
 /// The application process, killed and reaped when it is dropped.
-struct Running(Child);
+struct Running {
+    child: Child,
+    /// The staged executable this child runs from, when staging is needed.
+    staged: Option<PathBuf>,
+}
 
 impl Running {
     fn try_wait(&mut self) -> Result<Option<ExitStatus>, String> {
-        self.0
+        self.child
             .try_wait()
             .map_err(|error| format!("could not check the application: {error}"))
     }
@@ -435,8 +513,11 @@ impl Running {
     fn stop(&mut self) {
         // The process may have exited between the check and the kill; that is
         // not an error, and `wait` below still reaps it.
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if let Some(staged) = self.staged.take() {
+            let _ = std::fs::remove_file(staged);
+        }
     }
 }
 

@@ -1,11 +1,13 @@
 //! The browser-refresh proxy for `iron dev --refresh`.
 //!
 //! The proxy listens on the application's public address and forwards each
-//! request to the private child port. [`LiveReload`] adds the refresh client to
-//! an HTML response: a template edit reloads the page, a stylesheet edit swaps
-//! styles in place, and a Rust edit reloads it after the new child is running.
-//! A failed build keeps the old page and shows the compiler error in the
-//! overlay instead.
+//! request to the current child's private loopback port. [`LiveReload`] adds
+//! the refresh client to an HTML response: a template edit reloads the page, a
+//! stylesheet edit swaps styles in place, and a Rust edit reloads it after the
+//! new child is running. While a rebuild or a new child starts, the old child
+//! keeps serving; the proxy switches its upstream port only after the new child
+//! answers. A failed build keeps the old page and shows the compiler error in
+//! the overlay instead.
 //!
 //! A Content-Security-Policy does not stop the refresh and is not disabled.
 //! When the policy already allows the client and both host connections, it is
@@ -16,6 +18,8 @@
 
 use std::net::{SocketAddr, TcpListener as StdTcpListener};
 use std::path::Path;
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -33,8 +37,8 @@ use super::parse_env;
 pub(super) struct Proxy {
     /// The address printed for the browser.
     address: SocketAddr,
-    /// The private port the child must bind.
-    pub(super) child_port: u16,
+    /// The private port of the child that currently owns new requests.
+    upstream: Arc<AtomicU16>,
     /// Build state and the browser client shared with the proxy.
     pub(super) status: LiveReload,
 }
@@ -43,6 +47,23 @@ impl Proxy {
     /// The browser URL for the proxy's public address.
     pub(super) fn url(&self) -> String {
         display_url(self.address)
+    }
+
+    /// The private port the proxy forwards to now (tests inspect it before a
+    /// real child replaces the initial reservation).
+    #[cfg(test)]
+    pub(super) fn child_port(&self) -> u16 {
+        self.upstream.load(Ordering::Acquire)
+    }
+
+    /// Make a ready child the new upstream without rebinding the public port.
+    pub(super) fn set_child_port(&self, port: u16) {
+        self.upstream.store(port, Ordering::Release);
+    }
+
+    /// Reserve an unused loopback port for the next child.
+    pub(super) fn reserve_child_port(&self) -> Result<u16, String> {
+        free_loopback_port()
     }
 }
 
@@ -113,6 +134,8 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
         .set_nonblocking(true)
         .map_err(|error| format!("could not prepare browser refresh listener: {error}"))?;
     let child_port = free_loopback_port()?;
+    let upstream = Arc::new(AtomicU16::new(child_port));
+    let server_upstream = Arc::clone(&upstream);
     let status = LiveReload::new();
     let server_status = status.clone();
 
@@ -137,7 +160,7 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
                         return;
                     }
                 };
-                let app = proxy_router(child_port, server_status);
+                let app = proxy_router(server_upstream, server_status);
                 if let Err(error) = axum::serve(listener, app).await {
                     eprintln!("browser refresh stopped: {error}");
                 }
@@ -147,7 +170,7 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
 
     Ok(Proxy {
         address,
-        child_port,
+        upstream,
         status,
     })
 }
@@ -162,13 +185,15 @@ fn free_loopback_port() -> Result<u16, String> {
         .map_err(|error| format!("could not read the application port: {error}"))
 }
 
-/// A router that forwards every request to the child and adds the refresh client.
-fn proxy_router(child_port: u16, status: LiveReload) -> Router {
-    let upstream = format!("127.0.0.1:{child_port}");
+/// A router that forwards every request to the current child and adds the
+/// refresh client. The upstream port is read per request, so a ready new child
+/// takes new requests without rebinding the public listener.
+fn proxy_router(upstream: Arc<AtomicU16>, status: LiveReload) -> Router {
     let client = Client::builder(TokioExecutor::new()).build(HttpConnector::new());
     let app = Router::new().fallback(move |request: Request| {
         let client = client.clone();
-        let upstream = upstream.clone();
+        let port = upstream.load(Ordering::Acquire);
+        let upstream = format!("127.0.0.1:{port}");
         async move { forward(client, upstream, request).await }
     });
     status.wrap(app)
@@ -368,7 +393,7 @@ mod tests {
             "{waiting}"
         );
 
-        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port)).unwrap();
+        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port())).unwrap();
         let (sent, received) = mpsc::channel();
         std::thread::spawn(move || {
             let (mut socket, _) = upstream.accept().unwrap();
@@ -400,11 +425,63 @@ mod tests {
     }
 
     #[test]
+    fn switching_the_child_port_moves_new_requests_to_the_new_generation() {
+        use std::io::{Read, Write};
+
+        let proxy = start_proxy("127.0.0.1:0").unwrap();
+        let old_port = proxy.child_port();
+        let old_upstream = StdTcpListener::bind(("127.0.0.1", old_port)).unwrap();
+        let old_server = std::thread::spawn(move || {
+            let (mut socket, _) = old_upstream.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            let _ = socket.read(&mut buffer);
+            let body = "<html><body>old generation</body></html>";
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+
+        let old = get(&proxy, "/");
+        assert!(old.contains("old generation"), "{old}");
+        old_server.join().unwrap();
+
+        // The old child can still be bound while the new child starts. Only
+        // after the switch do new requests reach the new upstream.
+        let hold_old_port = StdTcpListener::bind(("127.0.0.1", old_port)).unwrap();
+        let new_port = proxy.reserve_child_port().unwrap();
+        assert_ne!(new_port, old_port);
+        drop(hold_old_port);
+        let new_upstream = StdTcpListener::bind(("127.0.0.1", new_port)).unwrap();
+        let new_server = std::thread::spawn(move || {
+            let (mut socket, _) = new_upstream.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            let _ = socket.read(&mut buffer);
+            let body = "<html><body>new generation</body></html>";
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+        proxy.set_child_port(new_port);
+
+        let new = get(&proxy, "/");
+        assert!(new.contains("new generation"), "{new}");
+        new_server.join().unwrap();
+    }
+
+    #[test]
     fn a_csp_page_still_gets_the_refresh_client() {
         use std::io::{Read, Write};
 
         let proxy = start_proxy("127.0.0.1:0").unwrap();
-        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port)).unwrap();
+        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port())).unwrap();
         std::thread::spawn(move || {
             let (mut socket, _) = upstream.accept().unwrap();
             let mut buffer = [0u8; 4096];
@@ -444,7 +521,7 @@ mod tests {
         use std::sync::mpsc;
 
         let proxy = start_proxy("127.0.0.1:0").unwrap();
-        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port)).unwrap();
+        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port())).unwrap();
         let (sent, received) = mpsc::channel();
         std::thread::spawn(move || {
             // The form submission. Save the request, then answer like a
