@@ -195,6 +195,7 @@ pub enum Command {
     },
     Routes,
     Console,
+    Doctor,
     Dev {
         refresh: bool,
     },
@@ -251,6 +252,8 @@ COMMANDS:
                                          config, .env or Cargo.toml changes;
                                          templates reload live. --refresh adds
                                          browser reload through a loopback proxy
+    doctor                               Report database, port, migration, reload
+                                         and battery state for this application
     routes                               Print the routes declared in src/routes.rs
     trace [--json] [--request-id ID] [--url URL]
                                          Print the latest development request trace
@@ -314,6 +317,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "destroy" | "d" => parse_destroy(&args[1..]),
         "console" if args.len() == 1 => Ok(Command::Console),
         "console" => Err("`console` takes no arguments".to_string()),
+        "doctor" if args.len() == 1 => Ok(Command::Doctor),
+        "doctor" => Err("`doctor` takes no arguments".to_string()),
         "dev" => parse_dev(&args[1..]),
         "trace" => parse_trace(&args[1..]),
         "routes" => Ok(Command::Routes),
@@ -1103,6 +1108,14 @@ mod tests {
     fn parses_console() {
         assert_eq!(parse(&args(&["console"])).unwrap(), Command::Console);
         assert!(parse(&args(&["console", "extra"])).is_err());
+    }
+
+    #[test]
+    fn parses_doctor() {
+        assert_eq!(parse(&args(&["doctor"])).unwrap(), Command::Doctor);
+        assert!(parse(&args(&["doctor", "extra"])).is_err());
+        assert!(HELP.contains("doctor"));
+        assert!(HELP.contains("battery state"));
     }
 
     #[test]

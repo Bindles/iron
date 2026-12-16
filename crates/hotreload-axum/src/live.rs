@@ -91,6 +91,9 @@ struct Status {
     generation: u64,
     building: bool,
     error: Option<String>,
+    /// A panic or failed request from the serving generation. Unlike `error`
+    /// this is not a build failure: the page stays loaded under the overlay.
+    runtime_error: Option<String>,
     last_build_ms: Option<u64>,
     mode: Mode,
 }
@@ -136,6 +139,7 @@ impl LiveReload {
         let mut status = self.lock();
         status.building = false;
         status.error = None;
+        status.runtime_error = None;
         status.mode = Mode::Reload;
         status.generation = status.generation.saturating_add(1);
         status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
@@ -150,6 +154,22 @@ impl LiveReload {
         let mut status = self.lock();
         status.building = false;
         status.error = Some(truncate_error(error));
+        self.publish(&status);
+    }
+
+    /// Record a runtime error from the serving application.
+    ///
+    /// The generation and the build `error` are left alone: the page stays
+    /// loaded and the overlay shows the panic or failed request. An identical
+    /// message is not pushed again, so a panic in a hot loop does not flood
+    /// the stream. The next successful build clears it.
+    pub fn runtime_error(&self, message: String) {
+        let message = truncate_error(message);
+        let mut status = self.lock();
+        if status.runtime_error.as_deref() == Some(message.as_str()) {
+            return;
+        }
+        status.runtime_error = Some(message);
         self.publish(&status);
     }
 
@@ -351,6 +371,7 @@ fn status_json_value(status: &Status) -> String {
         "generation": status.generation,
         "building": status.building,
         "error": status.error,
+        "runtime_error": status.runtime_error,
         "last_build_ms": status.last_build_ms,
         "mode": status.mode.as_str(),
     })
@@ -1192,7 +1213,40 @@ mod tests {
         assert_eq!(value["error"], serde_json::Value::Null);
         assert_eq!(value["last_build_ms"], 42);
         assert_eq!(value["mode"], "reload");
+        assert_eq!(value["runtime_error"], serde_json::Value::Null);
         assert_eq!(live.generation(), 1);
+    }
+
+    #[test]
+    fn a_runtime_error_is_exposed_and_cleared_by_the_next_success() {
+        let live = LiveReload::new();
+        live.success(Duration::from_millis(10));
+        live.runtime_error(
+            "Panic in thread 'tokio-runtime-worker' at src/controllers/home.rs:34:9".to_string(),
+        );
+
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["generation"], 1);
+        assert_eq!(
+            value["runtime_error"],
+            "Panic in thread 'tokio-runtime-worker' at src/controllers/home.rs:34:9"
+        );
+
+        // A failing build does not clear the old generation's runtime error.
+        live.begin();
+        live.failure("error[E0308]: mismatched types".to_string());
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(
+            value["runtime_error"],
+            "Panic in thread 'tokio-runtime-worker' at src/controllers/home.rs:34:9"
+        );
+
+        // A ready new generation clears it.
+        live.begin();
+        live.success(Duration::from_millis(20));
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["generation"], 2);
+        assert_eq!(value["runtime_error"], serde_json::Value::Null);
     }
 
     #[test]
@@ -1740,5 +1794,41 @@ mod tests {
         assert!(done.contains("\"building\":false"), "{done}");
         assert!(done.contains("\"generation\":3"), "{done}");
         assert!(done.contains("\"mode\":\"reload\""), "{done}");
+    }
+
+    #[tokio::test]
+    async fn events_push_runtime_errors_and_their_clear() {
+        let live = LiveReload::new();
+        let app = live.clone().wrap(Router::new());
+        let response = app
+            .oneshot(Request::get(EVENTS_PATH).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let mut body = response.into_body();
+        let initial = next_event_frame(&mut body).await;
+        assert!(initial.contains("\"runtime_error\":null"), "{initial}");
+
+        live.runtime_error("Panic at src/controllers/home.rs:34:9".to_string());
+        let error = next_event_frame(&mut body).await;
+        assert!(
+            error.contains("Panic at src/controllers/home.rs:34:9"),
+            "{error}"
+        );
+
+        // The same message again is not pushed a second time; the next event
+        // is the build starting and it still carries the runtime error.
+        live.runtime_error("Panic at src/controllers/home.rs:34:9".to_string());
+        live.begin();
+        let building = next_event_frame(&mut body).await;
+        assert!(building.contains("\"building\":true"), "{building}");
+        assert!(
+            building.contains("Panic at src/controllers/home.rs:34:9"),
+            "{building}"
+        );
+
+        live.success(Duration::from_millis(5));
+        let done = next_event_frame(&mut body).await;
+        assert!(done.contains("\"runtime_error\":null"), "{done}");
+        assert!(done.contains("\"generation\":1"), "{done}");
     }
 }

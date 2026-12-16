@@ -366,11 +366,14 @@ function sourceWithEdition(edition) {
 }
 
 async function prebuild() {
-  log("prebuild: cargo build --locked -p iron-cli -p reference");
+  // `iron dev` selects its fast linker for the app binary only (cargo rustc
+  // extra args), so dependency artifacts stay shared with this plain build.
+  const cargoArgs = ["build", "--locked", "-p", "iron-cli", "-p", "reference"];
+  log(`prebuild: cargo ${cargoArgs.join(" ")}`);
   const started = performance.now();
   const build = spawnSync(
     "cargo",
-    ["build", "--locked", "-p", "iron-cli", "-p", "reference"],
+    cargoArgs,
     {
       cwd: repoRoot,
       env: { ...process.env, CARGO_TARGET_DIR: workspaceTarget },

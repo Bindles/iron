@@ -12,6 +12,7 @@
 //! iron db:seed
 //! iron console
 //! iron dev
+//! iron doctor
 //! iron trace
 //! ```
 
@@ -20,6 +21,7 @@ mod auth_generator;
 mod cli;
 mod destroy;
 mod dev;
+mod doctor;
 mod generators;
 mod project;
 mod seed;
@@ -144,6 +146,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         cli::Command::Console => project::console(),
+        cli::Command::Doctor => doctor::run(),
         cli::Command::Dev { refresh } => dev::run(refresh),
         cli::Command::Trace {
             json,

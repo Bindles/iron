@@ -25,6 +25,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::Response;
+use axum::serve::ListenerExt;
 use axum::Router;
 use hotreload_axum::LiveReload;
 use hyper_util::client::legacy::connect::HttpConnector;
@@ -161,6 +162,13 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
                     }
                 };
                 let app = proxy_router(server_upstream, server_status);
+                // Axum does not set TCP_NODELAY on accepted sockets. Without
+                // it, a small SSE event can wait on Nagle's algorithm behind
+                // the previous write, adding a delayed-ACK stall before the
+                // page reloads. The listener is our loopback dev server only.
+                let listener = listener.tap_io(|stream| {
+                    let _ = stream.set_nodelay(true);
+                });
                 if let Err(error) = axum::serve(listener, app).await {
                     eprintln!("browser refresh stopped: {error}");
                 }
@@ -189,12 +197,18 @@ fn free_loopback_port() -> Result<u16, String> {
 /// refresh client. The upstream port is read per request, so a ready new child
 /// takes new requests without rebinding the public listener.
 fn proxy_router(upstream: Arc<AtomicU16>, status: LiveReload) -> Router {
-    let client = Client::builder(TokioExecutor::new()).build(HttpConnector::new());
+    // `HttpConnector` leaves `TCP_NODELAY` off by default; enable it so
+    // proxied requests are not held back by Nagle on the loopback hop either.
+    let mut connector = HttpConnector::new();
+    connector.set_nodelay(true);
+    let client = Client::builder(TokioExecutor::new()).build(connector);
+    let forward_status = status.clone();
     let app = Router::new().fallback(move |request: Request| {
         let client = client.clone();
         let port = upstream.load(Ordering::Acquire);
         let upstream = format!("127.0.0.1:{port}");
-        async move { forward(client, upstream, request).await }
+        let status = forward_status.clone();
+        async move { forward(client, upstream, request, status).await }
     });
     status.wrap(app)
 }
@@ -204,12 +218,15 @@ async fn forward(
     client: Client<HttpConnector, Body>,
     upstream: String,
     request: Request,
+    status: LiveReload,
 ) -> Response {
+    let method = request.method().clone();
     let path = request
         .uri()
         .path_and_query()
         .map(|path| path.as_str())
-        .unwrap_or("/");
+        .unwrap_or("/")
+        .to_string();
     let uri = match format!("http://{upstream}{path}").parse::<Uri>() {
         Ok(uri) => uri,
         Err(error) => return bad_gateway(format!("invalid proxy URI: {error}")),
@@ -229,6 +246,16 @@ async fn forward(
     match client.request(upstream_request).await {
         Ok(response) => {
             let (parts, body) = response.into_parts();
+            // A 5xx from the child is a runtime failure of the serving
+            // generation; the response itself is copied back untouched.
+            if parts.status.is_server_error() {
+                status.runtime_error(format!(
+                    "HTTP {} from {} {}",
+                    parts.status.as_u16(),
+                    method,
+                    path
+                ));
+            }
             let mut response = Response::new(Body::new(body));
             *response.status_mut() = parts.status;
             *response.headers_mut() = filtered_headers(&parts.headers);
@@ -511,6 +538,32 @@ mod tests {
             !response.contains("unsafe-inline; script-src"),
             "{response}"
         );
+    }
+
+    #[test]
+    fn an_upstream_5xx_is_reported_as_a_runtime_error() {
+        use std::io::{Read, Write};
+
+        let proxy = start_proxy("127.0.0.1:0").unwrap();
+        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port())).unwrap();
+        std::thread::spawn(move || {
+            let (mut socket, _) = upstream.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            let _ = socket.read(&mut buffer);
+            let body = "boom";
+            let _ = write!(
+                socket,
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        });
+
+        let response = get(&proxy, "/broken");
+        assert!(response.starts_with("HTTP/1.1 500"), "{response}");
+        assert!(response.ends_with("boom"), "{response}");
+        let status = get(&proxy, "/__hotreload/status");
+        assert!(status.contains("HTTP 500 from GET /broken"), "{status}");
     }
 
     /// A login form: the POST body reaches the app, the app's `Set-Cookie` and

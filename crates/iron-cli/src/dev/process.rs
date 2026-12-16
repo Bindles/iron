@@ -58,6 +58,16 @@ pub(super) fn stage_binary(_binary: &Path, _package: &str) -> Result<Option<Path
     Ok(None)
 }
 
+/// How long one readiness connect attempt may wait.
+///
+/// A closed loopback port can take the full timeout to refuse on Windows, and
+/// the system timer rounds short waits up to about 15 ms. A short timeout
+/// keeps that lag small while a bound listener still connects at once.
+const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(5);
+
+/// Pause between readiness attempts so a starting child is not spun on.
+const PROBE_RETRY: Duration = Duration::from_millis(1);
+
 /// Send one HTTP request to a new child on loopback and accept any HTTP status.
 ///
 /// Any valid response proves the listener is bound and the request path runs;
@@ -66,7 +76,7 @@ pub(super) fn wait_until_ready(port: u16, timeout: Duration) -> bool {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let deadline = Instant::now() + timeout;
     loop {
-        if let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(100)) {
+        if let Ok(mut stream) = TcpStream::connect_timeout(&address, PROBE_CONNECT_TIMEOUT) {
             let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
             let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
             if stream
@@ -84,7 +94,7 @@ pub(super) fn wait_until_ready(port: u16, timeout: Duration) -> bool {
         if Instant::now() >= deadline {
             return false;
         }
-        std::thread::sleep(Duration::from_millis(2));
+        std::thread::sleep(PROBE_RETRY);
     }
 }
 
@@ -152,5 +162,32 @@ mod tests {
         let closed_port = closed.local_addr().unwrap().port();
         drop(closed);
         assert!(!wait_until_ready(closed_port, Duration::from_millis(40)));
+    }
+
+    #[test]
+    fn a_listener_that_starts_after_probing_begins_is_detected_quickly() {
+        let holder = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = holder.local_addr().unwrap().port();
+        drop(holder);
+        let server = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 512];
+            let _ = socket.read(&mut buffer);
+            let _ = socket.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        });
+        let started = Instant::now();
+        assert!(wait_until_ready(port, Duration::from_secs(2)));
+        let elapsed = started.elapsed();
+        server.join().unwrap();
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "a late listener was detected after {elapsed:?}"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(20),
+            "the probe must not report ready before the listener starts: {elapsed:?}"
+        );
     }
 }

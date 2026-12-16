@@ -59,6 +59,7 @@
 //! directory configured only in `.cargo/config.toml` is not read; generated
 //! applications do not use one.
 
+mod build;
 mod process;
 mod refresh;
 
@@ -163,20 +164,32 @@ fn build_and_start(
         proxy.status.begin();
     }
     let started = Instant::now();
-    match build(root) {
+    match build::build(root) {
         Ok(()) => {
             let build_elapsed = started.elapsed();
             // Harness contract: benchmarks/reload/measure.mjs reads the
             // `Built in <n> ms` and `Ready in <n> ms` lines as stage boundaries.
             println!("Built in {:.1} ms", millis(build_elapsed));
             match activate(root, package, proxy, child) {
-                Ok((running, ready)) => {
+                Ok((running, ready, previous)) => {
                     println!("Running {}", running.child.id());
                     if let Some(ready) = ready {
                         println!("Ready in {:.1} ms", millis(ready));
                     }
                     if let Some(proxy) = proxy {
                         proxy.status.success(build_elapsed);
+                    }
+                    // The proxy already points at the new child, so the old
+                    // child can stop after the new generation is published.
+                    if let Some(mut previous) = previous {
+                        let stop_started = Instant::now();
+                        previous.stop();
+                        if timing_enabled() {
+                            eprintln!(
+                                "[iron dev timing] stop old {:.1} ms",
+                                millis(stop_started.elapsed())
+                            );
+                        }
                     }
                     *child = Some(running);
                 }
@@ -199,19 +212,23 @@ fn build_and_start(
 
 /// Start the freshly built binary and make it the active child.
 ///
-/// `old` is taken and stopped only after the new child answers, so a spawn or
-/// readiness failure leaves the old child in place. Without the proxy both
-/// children would bind the same application port, so the old one stops first.
+/// `old` is taken only after the new child answers, so a spawn or readiness
+/// failure leaves the old child in place. With the proxy the taken old child
+/// is returned so the caller can stop it after the new generation is published.
+/// Without the proxy both children would bind the same application port, so
+/// the old one stops first.
 fn activate(
     root: &Path,
     package: &str,
     proxy: Option<&refresh::Proxy>,
     old: &mut Option<Running>,
-) -> Result<(Running, Option<Duration>), String> {
+) -> Result<(Running, Option<Duration>, Option<Running>), String> {
     if let Some(proxy) = proxy {
         let ready_started = Instant::now();
         let port = proxy.reserve_child_port()?;
-        let mut new_child = spawn(root, package, Some(port))?;
+        let reserved = ready_started.elapsed();
+        let mut new_child = spawn(root, package, Some(port), Some(proxy.status.clone()))?;
+        let spawned = ready_started.elapsed();
         if !process::wait_until_ready(port, READY_TIMEOUT) {
             new_child.stop();
             return Err(format!(
@@ -221,21 +238,33 @@ fn activate(
         }
         let ready = ready_started.elapsed();
         proxy.set_child_port(port);
-        if let Some(mut running) = old.take() {
-            running.stop();
+        let previous = old.take();
+        if timing_enabled() {
+            eprintln!(
+                "[iron dev timing] reserve {:.1} ms, spawn {:.1} ms, probe {:.1} ms, ready {:.1} ms",
+                millis(reserved),
+                millis(spawned - reserved),
+                millis(ready - spawned),
+                millis(ready)
+            );
         }
-        Ok((new_child, Some(ready)))
+        Ok((new_child, Some(ready), previous))
     } else {
         if let Some(mut running) = old.take() {
             running.stop();
         }
-        let child = spawn(root, package, None)?;
-        Ok((child, None))
+        let child = spawn(root, package, None, None)?;
+        Ok((child, None, None))
     }
 }
 
 fn millis(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
+}
+
+/// Whether the opt-in `IRON_DEV_TIMING=1` stage diagnostics are enabled.
+fn timing_enabled() -> bool {
+    std::env::var_os("IRON_DEV_TIMING").is_some_and(|value| !value.is_empty() && value != "0")
 }
 
 /// The `[package] name` from a manifest, without a TOML dependency.
@@ -273,100 +302,114 @@ fn package_name(manifest: &str) -> Option<String> {
     None
 }
 
-/// How many trailing compiler lines a failed build keeps for the overlay.
-const BUILD_TAIL_LINES: usize = 60;
-
-/// Build the application, returning the compiler's failure as a message.
-///
-/// Cargo writes progress and errors to stderr. The lines are echoed as they
-/// arrive, so the terminal still shows a live build, and the last
-/// [`BUILD_TAIL_LINES`] are kept for the browser overlay. Without the captured
-/// text the overlay could only say that the build failed, which is the part a
-/// person already knows.
-fn build(root: &Path) -> Result<(), String> {
-    use std::io::{BufRead as _, BufReader};
-
-    println!("Building…");
-    let mut command = Command::new("cargo");
-    command
-        .arg("build")
-        .current_dir(root)
-        .stderr(Stdio::piped());
-    // stdout stays inherited: a manifest warning still reaches the terminal.
-    apply_environment(&mut command, root);
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("could not run cargo: {error}"))?;
-    let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
-    if let Some(stderr) = child.stderr.take() {
-        for line in BufReader::new(stderr).lines() {
-            let Ok(line) = line else { break };
-            eprintln!("{line}");
-            if tail.len() == BUILD_TAIL_LINES {
-                tail.pop_front();
-            }
-            tail.push_back(line);
-        }
-    }
-    let status = child
-        .wait()
-        .map_err(|error| format!("could not wait for cargo: {error}"))?;
-    if status.success() {
-        return Ok(());
-    }
-    let mut message = format!("cargo build failed ({status}); waiting for a change");
-    if !tail.is_empty() {
-        message.push('\n');
-        message.push_str(&tail.into_iter().collect::<Vec<_>>().join("\n"));
-    }
-    Err(message)
+/// A panic header read from the child's stderr.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PanicHeader {
+    thread: String,
+    location: String,
+    message: Option<String>,
 }
 
-#[cfg(test)]
-mod build_tests {
-    use super::*;
+/// Read panic blocks from the child's stderr and turn them into overlay text.
+///
+/// The default Rust panic hook writes `thread '<name>' (<tid>) panicked at
+/// <file>:<line>:<col>:` with the message on the next line (Rust 1.73+), or
+/// `thread '<name>' panicked at '<message>', <file>:<line>:<col>` in older
+/// toolchains. Only the header carries the source location, so it is reported
+/// at once; the message is appended when the following line arrives.
+struct PanicWatcher {
+    pending: Option<(String, String)>,
+}
 
-    /// A wrong type is a stable way to make rustc print a diagnostic. The test
-    /// runs a real cargo build, because the property under test is that the
-    /// captured stderr reaches the caller, not that a formatter joins strings.
-    #[test]
-    fn a_failed_build_reports_the_compiler_error() {
-        let root = std::env::temp_dir().join(format!(
-            "iron-cli-build-error-{}-{:x}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|duration| duration.as_nanos() as u64)
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("Cargo.toml"),
-            "[package]\nname = \"broken-build\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("src/main.rs"),
-            "fn main() { let _: u8 = \"text\"; }\n",
-        )
-        .unwrap();
-
-        let error = build(&root).expect_err("a type error must fail the build");
-
-        assert!(
-            error.contains("cargo build failed"),
-            "the message keeps the summary: {error}"
-        );
-        assert!(
-            error.contains("mismatched types") || error.contains("error[E0308]"),
-            "the overlay gets the compiler diagnostic, not only a status: {error}"
-        );
-        std::fs::remove_dir_all(&root).ok();
+impl PanicWatcher {
+    fn new() -> PanicWatcher {
+        PanicWatcher { pending: None }
     }
+
+    /// Consume one stderr line and return the runtime error to show, if any.
+    fn line(&mut self, line: &str) -> Option<String> {
+        if let Some(header) = parse_panic_header(line) {
+            return Some(match &header.message {
+                Some(message) => format!(
+                    "Panic in thread '{}' at {}: {}",
+                    header.thread, header.location, message
+                ),
+                None => {
+                    self.pending = Some((header.thread.clone(), header.location.clone()));
+                    format!("Panic in thread '{}' at {}", header.thread, header.location)
+                }
+            });
+        }
+        let (thread, location) = self.pending.take()?;
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("stack backtrace:")
+            || trimmed.starts_with("note:")
+            || trimmed.starts_with("thread caused non-unwinding panic")
+        {
+            return None;
+        }
+        Some(format!(
+            "Panic in thread '{thread}' at {location}: {trimmed}"
+        ))
+    }
+}
+
+/// Parse one line of the default Rust panic hook format.
+///
+/// Returns `None` for backtraces, notes and ordinary log lines, so the watcher
+/// ignores everything that is not a panic header.
+fn parse_panic_header(line: &str) -> Option<PanicHeader> {
+    let start = line.find("thread '")?;
+    let rest = &line[start + "thread '".len()..];
+    let (thread, rest) = rest.split_once('\'')?;
+    let rest = rest.split_once("panicked at ")?.1.trim_end();
+    if let Some(rest) = rest.strip_prefix('\'') {
+        // Legacy hook: 'message', file:line:col
+        let (message, location) = rest.rsplit_once("', ")?;
+        let (_, location) = split_location(location)?;
+        return Some(PanicHeader {
+            thread: thread.to_string(),
+            location: location.to_string(),
+            message: Some(message.to_string()),
+        });
+    }
+    let (_, location) = split_location(rest)?;
+    Some(PanicHeader {
+        thread: thread.to_string(),
+        location: location.to_string(),
+        message: None,
+    })
+}
+
+/// Split `<file>:<line>:<col>` with an optional trailing colon.
+///
+/// The file may contain colons (`C:\\src\\main.rs`), so the two numeric fields
+/// are read from the right.
+fn split_location(text: &str) -> Option<(&str, &str)> {
+    let trimmed = text.trim().trim_end_matches(':').trim_end();
+    let (before_col, col) = trimmed.rsplit_once(':')?;
+    let (file, line) = before_col.rsplit_once(':')?;
+    if file.is_empty() || !is_number(line) || !is_number(col) {
+        return None;
+    }
+    Some((file, trimmed))
+}
+
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Start the built binary for `package`.
-fn spawn(root: &Path, package: &str, child_port: Option<u16>) -> Result<Running, String> {
+///
+/// With a refresh status handle the child's stderr is piped through a reader
+/// thread that echoes each line and reports panic headers to the overlay.
+fn spawn(
+    root: &Path,
+    package: &str,
+    child_port: Option<u16>,
+    status: Option<hotreload_axum::LiveReload>,
+) -> Result<Running, String> {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("target"));
@@ -387,6 +430,11 @@ fn spawn(root: &Path, package: &str, child_port: Option<u16>) -> Result<Running,
     let staged = process::stage_binary(&binary, package)?;
     let executable = staged.as_deref().unwrap_or(&binary);
     let mut command = Command::new(executable);
+    if status.is_some() {
+        // The overlay needs panic output; the reader thread forwards every
+        // line to this terminal unchanged.
+        command.stderr(Stdio::piped());
+    }
     command.current_dir(root);
     apply_environment(&mut command, root);
     if let Some(port) = child_port {
@@ -400,12 +448,30 @@ fn spawn(root: &Path, package: &str, child_port: Option<u16>) -> Result<Running,
             // host application set IRON_ENV=production.
             .env("IRON_DEV", "1");
     }
-    let child = command.spawn().map_err(|error| {
+    let mut child = command.spawn().map_err(|error| {
         if let Some(staged) = &staged {
             let _ = std::fs::remove_file(staged);
         }
         format!("could not start {}: {error}", binary.display())
     })?;
+    if let Some(status) = status {
+        if let Some(stderr) = child.stderr.take() {
+            let reader_name = format!("iron-dev-stderr-{package}");
+            let _ = std::thread::Builder::new()
+                .name(reader_name)
+                .spawn(move || {
+                    use std::io::{BufRead as _, BufReader};
+                    let mut watcher = PanicWatcher::new();
+                    for line in BufReader::new(stderr).lines() {
+                        let Ok(line) = line else { break };
+                        eprintln!("{line}");
+                        if let Some(message) = watcher.line(&line) {
+                            status.runtime_error(message);
+                        }
+                    }
+                });
+        }
+    }
     Ok(Running { child, staged })
 }
 
@@ -1059,6 +1125,68 @@ mod tests {
             p50 <= Duration::from_millis(120),
             "save-to-detect p50 is {:.1} ms",
             p50.as_secs_f64() * 1000.0
+        );
+    }
+
+    #[test]
+    fn panic_headers_are_parsed_with_their_source_location() {
+        let header = parse_panic_header(
+            "thread 'tokio-runtime-worker' (48213) panicked at src/controllers/home.rs:34:9:",
+        )
+        .unwrap();
+        assert_eq!(header.thread, "tokio-runtime-worker");
+        assert_eq!(header.location, "src/controllers/home.rs:34:9");
+        assert_eq!(header.message, None);
+
+        let older = parse_panic_header("thread 'main' panicked at C:\\src\\home.rs:12:5:").unwrap();
+        assert_eq!(older.thread, "main");
+        assert_eq!(older.location, "C:\\src\\home.rs:12:5");
+        assert_eq!(older.message, None);
+
+        let legacy =
+            parse_panic_header("thread 'main' panicked at 'boom', src/lib.rs:7:1").unwrap();
+        assert_eq!(legacy.location, "src/lib.rs:7:1");
+        assert_eq!(legacy.message.as_deref(), Some("boom"));
+
+        assert!(parse_panic_header("   1: std::panicking::begin_panic").is_none());
+        assert!(parse_panic_header("not a panic").is_none());
+        assert!(parse_panic_header("thread 'main' panicked at somewhere").is_none());
+    }
+
+    #[test]
+    fn the_panic_watcher_reports_the_header_and_then_the_message() {
+        let mut watcher = PanicWatcher::new();
+        assert_eq!(
+            watcher
+                .line("thread 'main' (7) panicked at src/controllers/home.rs:34:9:")
+                .as_deref(),
+            Some("Panic in thread 'main' at src/controllers/home.rs:34:9")
+        );
+        assert_eq!(
+            watcher
+                .line("called `Option::unwrap()` on a `None` value")
+                .as_deref(),
+            Some(
+                "Panic in thread 'main' at src/controllers/home.rs:34:9: called `Option::unwrap()` on a `None` value"
+            )
+        );
+        assert_eq!(watcher.line("stack backtrace:"), None);
+        assert_eq!(watcher.line("   0: std::panicking::begin_panic"), None);
+
+        // A backtrace right after the header must not become the message.
+        assert!(watcher
+            .line("thread 'worker' panicked at src/jobs.rs:3:1:")
+            .is_some());
+        assert_eq!(watcher.line("stack backtrace:"), None);
+        assert_eq!(watcher.line("   0: start_thread"), None);
+        assert_eq!(watcher.line("   at src/jobs.rs:9:4"), None);
+
+        // Legacy format carries the message on the header line.
+        assert_eq!(
+            watcher
+                .line("thread 'main' panicked at 'boom', src/lib.rs:7:1")
+                .as_deref(),
+            Some("Panic in thread 'main' at src/lib.rs:7:1: boom")
         );
     }
 }
