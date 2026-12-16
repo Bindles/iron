@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 8.0 ms at `53309e0` (seven trials, clean tree; native watcher). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 187.0 ms at `53309e0`; guarded controller hot slice maps objects directly in the host (no `rust-lld`), within budget. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 3.4 ms; manual PE load from pipe bytes + skip-prepare, within budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 30.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 8.0 ms at `0ed78dc` (seven trials, clean tree; native watcher). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 173.7 ms at `0ed78dc`; guarded controller hot slice maps objects directly in the host (no `rust-lld`), within budget. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 3.5 ms; manual PE load from pipe bytes + skip-prepare, within budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 27.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -118,7 +118,7 @@ fall back to the supervised process-restart path (cargo rebuild, new child
 process, proxy port switch). Both are separate from the in-process `cdylib`
 generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `53309e0` (clean tree, branch
+Measured on **2026-12-16** at commit `0ed78dc` (clean tree, branch
 `hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
@@ -126,25 +126,27 @@ Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
 | Detect the save | 40 ms | **8.0 ms** | yes |
-| Rebuild | 200 ms | **187.0 ms** | yes |
-| Swap, warm, first request | 10 ms | **3.4 ms** | yes |
-| Paint the change | 20 ms | **30.0 ms** | no |
-| **Total** | **270 ms** | **228.6 ms** | yes |
+| Rebuild | 200 ms | **173.7 ms** | yes |
+| Swap, warm, first request | 10 ms | **3.5 ms** | yes |
+| Paint the change | 20 ms | **27.0 ms** | no |
+| **Total** | **270 ms** | **211.3 ms** | yes |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
 `MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
 has no budget and is not added to the total.
 
-Safety checks in the same run: 33 old-generation HTTP 200 responses through a
-build (44 requests during the check) with 0 failures and 6 new-generation 200
+Safety checks in the same run: 31 old-generation HTTP 200 responses through a
+build (41 requests during the check) with 0 failures and 6 new-generation 200
 responses after ready; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter
 (generation 2). Raw trials, machine data and the method are in
-[`benchmarks/reload/results/53309e0.json`](benchmarks/reload/results/53309e0.json),
+[`benchmarks/reload/results/0ed78dc.json`](benchmarks/reload/results/0ed78dc.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The previous clean run at `77b751f` measured 2.0 / 220.4 / 1.0 / 24.0 ms (total
+The previous clean run at `53309e0` measured 8.0 / 187.0 / 3.4 / 30.0 ms (total
+228.6 ms) in [`benchmarks/reload/results/53309e0.json`](benchmarks/reload/results/53309e0.json);
+the clean run at `77b751f` measured 2.0 / 220.4 / 1.0 / 24.0 ms (total
 245.0 ms) in [`benchmarks/reload/results/77b751f.json`](benchmarks/reload/results/77b751f.json);
 the clean run at `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms (total
 260.7 ms) in [`benchmarks/reload/results/895e6b2.json`](benchmarks/reload/results/895e6b2.json);
@@ -197,7 +199,7 @@ This pass adds:
   real TLS data use `LoadLibraryW`; later generations still reuse
   `from_services`, `routes::draw` and `migrations::all`, so setup done directly
   in `build()` beyond those services is not re-run. Official result at
-  `53309e0`: 8.0 / 187.0 / 3.4 / 30.0 ms, total 228.6 ms (inside the 270 ms
+  `0ed78dc`: 8.0 / 173.7 / 3.5 / 27.0 ms, total 211.3 ms (inside the 270 ms
   total budget and inside the 200 ms rebuild budget; paint remains over 20 ms).
 
 The previous pass (`77b751f`) added:
@@ -281,8 +283,8 @@ The previous pass (`cf6cbc4`) added:
   in-place body swap for script-free pages with `dom_update_ms`, and the fixed
   readiness early-exit check.
 
-Detect (8.0 ms), rebuild (187.0 ms) and swap/warm (3.4 ms) meet their budgets,
-and total (228.6 ms) meets the 270 ms bar; paint (30.0 ms) is over 20 ms. The
+Detect (8.0 ms), rebuild (173.7 ms) and swap/warm (3.5 ms) meet their budgets,
+and total (211.3 ms) meets the 270 ms bar; paint (27.0 ms) is over 20 ms. The
 thin host, manual PE loader and guarded controller slice removed the executable
 restart scan and fresh DLL disk load scan, and the hot slice now maps objects
 directly in the host instead of spawning `rust-lld`. Rustc compiling the hot

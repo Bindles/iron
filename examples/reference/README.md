@@ -117,7 +117,11 @@ budget), with the text reaching the DOM in 4.0 ms; raw trials are in
 8.0 / 187.0 / 3.4 / 30.0 ms medians (total 228.6 ms, inside the 270 ms total
 budget; rebuild now inside the 200 ms budget, paint still over 20 ms), with the
 text reaching the DOM in 4.0 ms; raw trials are in
-`benchmarks/reload/results/53309e0.json`. This app remains the fixed workload.
+`benchmarks/reload/results/53309e0.json`. The final clean run at `0ed78dc`
+measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms
+total budget; rebuild inside 200 ms, paint still over 20 ms), with the text
+reaching the DOM in 4.0 ms; raw trials are in
+`benchmarks/reload/results/0ed78dc.json`. This app remains the fixed workload.
 
 ## Run the app
 

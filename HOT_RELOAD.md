@@ -207,9 +207,9 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `53309e0` (clean seven-trial run) the median stages
-were detect 8.0 ms, rebuild 187.0 ms, swap/warm 3.4 ms and paint 30.0 ms
-(total 228.6 ms, inside the 270 ms total budget; rebuild is inside its 200 ms
+On the reference app at `0ed78dc` (clean seven-trial run) the median stages
+were detect 8.0 ms, rebuild 173.7 ms, swap/warm 3.5 ms and paint 27.0 ms
+(total 211.3 ms, inside the 270 ms total budget; rebuild is inside its 200 ms
 budget and paint remains over 20 ms); the text reached the DOM in a median
 4.0 ms. Source-only edits on Windows GNU use the persistent thin-plugin host.
 A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
@@ -237,7 +237,8 @@ hot/full plugin builds. Hot-slice activation sends `skip-prepare|` and skips
 `prepare` (services stay alive); full/initial activations run `prepare` on a
 fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
 link or setup failures fall back to the full plugin or replay/restart. Previous
-clean runs: `77b751f` 245.0 ms, `895e6b2` 260.7 ms, `0a9f515` 462.7 ms,
+clean runs: `53309e0` 228.6 ms, `77b751f` 245.0 ms, `895e6b2` 260.7 ms,
+`0a9f515` 462.7 ms,
 `6d73d5a` 479.9 ms, `cf6cbc4` 1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a`
 1,841.5 ms and `a9e9a51` 2,327.1 ms. `PERFORMANCE_BUDGET.md` and
 `benchmarks/reload/README.md` record the method, trials and limits. The refresh client swaps the body of a
@@ -280,9 +281,10 @@ rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
   routing, with the final clean run: detect 2.0, rebuild 220.4, swap/warm 1.0,
   paint 24.0 ms (total 245.0 ms, inside the 270 ms total budget; rebuild and
   paint still over individual budgets). The next pass at `53309e0` mapped
-  hot-slice objects directly in the host and measured detect 8.0, rebuild
-  187.0, swap/warm 3.4, paint 30.0 ms (total 228.6 ms; rebuild now inside
-  200 ms, paint still over 20 ms). The hot guard rejects non-controller
+  hot-slice objects directly in the host (rebuild 187.0 ms); after the
+  host-rejection fallback fix at `0ed78dc` the final clean run measured detect
+  8.0, rebuild 173.7, swap/warm 3.5, paint 27.0 ms (total 211.3 ms; rebuild now
+  inside 200 ms, paint still over 20 ms). The hot guard rejects non-controller
   edits, struct-layout changes, signature changes and unsupported controller
   shapes; those use the full plugin path. A hot compile failure retries the
   full plugin (only real compiler errors fail the build); a hot link failure

@@ -23,30 +23,32 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 ## Published result
 
 Measured on **2026-12-16** at commit
-[`53309e0da718828fa0af76d00c424ee97a831bf7`](https://github.com/Bindles/iron/commit/53309e0da718828fa0af76d00c424ee97a831bf7)
-(`53309e0`, clean tree, branch `hot-reload/behold`):
+[`0ed78dc37a1d38708abad03efb4cae176d052deb`](https://github.com/Bindles/iron/commit/0ed78dc37a1d38708abad03efb4cae176d052deb)
+(`0ed78dc`, clean tree, branch `hot-reload/behold`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** | yes | 7, 8, 8, 9, 8, 8, 8 |
-| Rebuild | 200 ms | **187.0 ms** | yes | 169.1, 192.3, 171, 187, 200.7, 198.9, 183.1 |
-| Swap, warm, first request | 10 ms | **3.4 ms** | yes | 3.4, 3.5, 3.8, 3.6, 3.3, 3.1, 3.2 |
-| DOM update (diagnostic) | — | **4.0 ms** | — | 3, 4, 4, 3, 4, 3, 4 |
-| Paint the change | 20 ms | **30.0 ms** | no | 30, 24, 30, 29, 35, 33, 35 |
-| **Total** | **270 ms** | **228.6 ms** | yes | 209.5, 227.8, 212.8, 228.6, 247, 243, 229.3 |
+| Detect the save | 40 ms | **8.0 ms** | yes | 9, 9, 8, 7, 8, 7, 59 |
+| Rebuild | 200 ms | **173.7 ms** | yes | 172.3, 173.2, 174, 173.7, 187.7, 172.3, 190.3 |
+| Swap, warm, first request | 10 ms | **3.5 ms** | yes | 3.4, 3.4, 4.2, 3.6, 3.5, 4.9, 3.2 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 4, 2, 4, 4, 3, 4 |
+| Paint the change | 20 ms | **27.0 ms** | no | 27, 25, 24, 27, 27, 25, 27 |
+| **Total** | **270 ms** | **211.3 ms** | yes | 211.7, 210.6, 210.2, 211.3, 226.2, 209.2, 279.5 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/53309e0.json`](results/53309e0.json).
+[`results/0ed78dc.json`](results/0ed78dc.json).
 
-The safety checks passed in the same run: 33 old-generation HTTP 200 responses
-during the build (44 requests during the check), 0 failures, and 6 new-generation
+The safety checks passed in the same run: 31 old-generation HTTP 200 responses
+during the build (41 requests during the check), 0 failures, and 6 new-generation
 200 responses after ready; the failed build kept the old generation at HTTP 200
 with the compiler error in `/__hotreload/status` and an unchanged generation
 counter (generation 2).
 
-The previous clean run at `77b751f` measured 2.0 / 220.4 / 1.0 / 24.0 ms
+The previous clean run at `53309e0` measured 8.0 / 187.0 / 3.4 / 30.0 ms
+(total 228.6 ms) in [`results/53309e0.json`](results/53309e0.json); the clean
+run at `77b751f` measured 2.0 / 220.4 / 1.0 / 24.0 ms
 (total 245.0 ms) in [`results/77b751f.json`](results/77b751f.json); the clean
 run at `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms
 (total 260.7 ms) in [`results/895e6b2.json`](results/895e6b2.json); the previous
@@ -85,7 +87,7 @@ What changed in this pass:
   `RtlAddFunctionTable`, section protections), patches the slots, and calls the
   scaffold build. Hot edits no longer spawn `rust-lld`; the measured rebuild
   breakdown is guard ~1 ms, rustc compile ~165-190 ms, object read ~0.1 ms,
-  preflight ~0.3 ms, and host activation ~2.6-3.8 ms.
+  preflight ~0.3 ms, and host activation ~2.6-4.9 ms.
 - **Fallback and safety unchanged.** Guard failures, compile failures, COFF
   parse/preflight failures and unsupported sections/relocations fall back to
   the full plugin path; a compile failure keeps the old generation and retries
@@ -109,18 +111,18 @@ What changed in this pass:
   still reuse `from_services`, `routes::draw` and `migrations::all`, so setup
   done directly in `build()` beyond those services is not re-run.
 
-The official clean run is **228.6 ms total** (6.7% below `77b751f`'s 245.0 ms,
-50.6% below `0a9f515`'s 462.7 ms) and is inside the 270 ms total budget. Detect
-(8.0 ms), rebuild (187.0 ms) and swap/warm (3.4 ms) are inside their budgets;
-paint (30.0 ms) remains over its 20 ms budget. Rebuild fell from 220.4 ms to
-187.0 ms because hot-slice linking no longer starts `rust-lld`; rustc codegen
+The official clean run is **211.3 ms total** (13.8% below `77b751f`'s 245.0 ms,
+54.3% below `0a9f515`'s 462.7 ms) and is inside the 270 ms total budget. Detect
+(8.0 ms), rebuild (173.7 ms) and swap/warm (3.5 ms) are inside their budgets;
+paint (27.0 ms) remains over its 20 ms budget. Rebuild fell from 220.4 ms to
+173.7 ms because hot-slice linking no longer starts `rust-lld`; rustc codegen
 is now the main rebuild cost. The hot slice is scoped to one simple controller
 and falls back to the full plugin for other edits (and on any hot compile,
-preflight or mapping failure). Images with real TLS data route to
-`LoadLibraryW`; the standard zero CRT TLS template stays on the manual loader.
-The host still reuses services from the previous generation, so setup done only
-in `build()` beyond `from_services`, `routes::draw` and `migrations::all` is not
-re-run.
+preflight or mapping failure; a host rejection retries the full plugin once).
+Images with real TLS data route to `LoadLibraryW`; the standard zero CRT TLS
+template stays on the manual loader. The host still reuses services from the
+previous generation, so setup done only in `build()` beyond `from_services`,
+`routes::draw` and `migrations::all` is not re-run.
 
 What changed in the previous pass (`77b751f`):
 
@@ -227,7 +229,7 @@ What changed in the previous pass (`cf6cbc4`):
 At `77b751f`, detect (2.0 ms) and swap/warm (1.0 ms) met their budgets, and
 total (245.0 ms) met the 270 ms bar, while rebuild (220.4 ms) and paint
 (24.0 ms) were over their individual budgets. This pass cuts rebuild to
-187.0 ms (inside 200 ms); paint remains over 20 ms. The thin host, manual PE
+173.7 ms (inside 200 ms); paint remains over 20 ms. The thin host, manual PE
 loader and guarded controller slice removed the old ~230 ms executable restart
 scan and the fresh DLL disk scan; hot-slice rustc codegen still costs ~170 ms
 and is now the main rebuild cost, while `rust-lld` no longer runs on hot edits.
