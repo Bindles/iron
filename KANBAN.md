@@ -200,6 +200,18 @@ switch `journal_mode`); `cargo test -p iron-cli dev::` (35 passed),
 `doctor::` (11 passed), `cargo test -p hotreload-axum` (46 + 2 passed),
 `cargo fmt --check`.
 
+### Reload speed pass (verified 2026-12-16)
+
+The second 2026-12-16 pass at commit `6e28a03` cut the total reload median
+from 2,327.1 ms to 1,892.3 ms and tested the experimental routes below.
+
+| Card | Result | Evidence |
+|---|---|---|
+| S-01 | Dev build strips the final binary (`-C strip=symbols -C debuginfo=0` on the final-unit `cargo rustc --bin` invocation) while keeping dependency fingerprints shared | Clean seven-trial run at `6e28a03`: rebuild median 1,615.5 ms (was 2,031.9 ms), exe 137 MB → 10 MB; `cargo test -p iron-cli dev::` (35 passed); raw trials in `benchmarks/reload/results/6e28a03.json` |
+| S-02 | Refresh client swaps a script-free page's body in place instead of navigating (EventSource stays open, scroll kept; script pages and fetch failures fall back to reload); harness probe re-arms for in-page updates and records diagnostic `dom_update_ms` | Clean run at `6e28a03`: paint median 26.0 ms (was 36.0 ms), `dom_update_ms` 5.0 ms; `cargo test -p hotreload-axum` (46 + 2 ignored); safety checks passed: 301 old-generation HTTP 200 responses during build, 0 failures, failed build kept old generation; `cargo fmt --check` |
+| S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()`, re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (35 passed) |
+| S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
+
 ### Next wave after this pass
 
 B-04, PR-01, I-02, I-21, I-22, P-01 and P-02 landed (see the results table). PR-01 publishes the reference app's clean build (152.31 s), cold start

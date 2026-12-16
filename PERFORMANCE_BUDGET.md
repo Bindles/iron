@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 14.0 ms at `a9e9a51` (seven trials, clean tree). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 2,031.9 ms; the debug cargo rebuild is over budget. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 240.3 ms; supervised child restart, over budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 36.0 ms; over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 11.0 ms at `6e28a03` (seven trials, clean tree). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 1,615.5 ms; the stripped cargo rebuild is over budget. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 230.6 ms; supervised child restart, over budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 26.0 ms (double-rAF floor; DOM update 5.0 ms); over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -115,50 +115,72 @@ H-01/H-02 measure the four stages of the 270 ms split through the real
 process-restart path (cargo rebuild, new child process, proxy port switch), not
 the in-process `cdylib` generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `a9e9a51` (clean tree, branch
+Measured on **2026-12-16** at commit `6e28a03` (clean tree, branch
 `hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **14.0 ms** | yes |
-| Rebuild | 200 ms | 2,031.9 ms | no |
-| Swap, warm, first request | 10 ms | 240.3 ms | no |
-| Paint the change | 20 ms | 36.0 ms | no |
-| **Total** | **270 ms** | **2,327.1 ms** | no |
+| Detect the save | 40 ms | **11.0 ms** | yes |
+| Rebuild | 200 ms | 1,615.5 ms | no |
+| Swap, warm, first request | 10 ms | 230.6 ms | no |
+| Paint the change | 20 ms | 26.0 ms | no |
+| **Total** | **270 ms** | **1,892.3 ms** | no |
 
-Safety checks in the same run: 493 old-generation HTTP 200 responses through a
+The harness also records a diagnostic `dom_update_ms`: the first time a
+`MutationObserver` sees `#edition` with the new text. Its median is 5.0 ms; it
+has no budget and is not added to the total.
+
+Safety checks in the same run: 301 old-generation HTTP 200 responses through a
 build with 0 failures; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter.
 Raw trials, machine data and the method are in
-[`benchmarks/reload/results/a9e9a51.json`](benchmarks/reload/results/a9e9a51.json),
+[`benchmarks/reload/results/6e28a03.json`](benchmarks/reload/results/6e28a03.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The previous baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms
-(total 2,927.3 ms). A same-session control at the branch point `d6871ab`
-before these changes measured 14.0 / 3,495.0 / 383.3 / 30.0 ms (total
-3,957.4 ms), in
+The previous published run at `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms
+(total 2,327.1 ms); the baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 /
+51.0 ms (total 2,927.3 ms), and a same-session control at `d6871ab` was
+14.0 / 3,495.0 / 383.3 / 30.0 ms (total 3,957.4 ms) in
 [`benchmarks/reload/results/d6871ab.json`](benchmarks/reload/results/d6871ab.json).
-This pass adds three changes to `iron dev`:
+This pass adds:
 
-- **Rebuild** uses `cargo rustc --bin <package> -- -C linker=<rust-lld path>`
-  for the app binary only, so Cargo dependency fingerprints stay shared with
-  plain `cargo build` and `cargo test`. `IRON_DEV_NO_FAST_LINKER=1` keeps the
-  system linker.
-- **Swap** probes the new child with a 5 ms connect timeout instead of 100 ms
-  (Windows makes a failed connect wait for the full timeout); this removes up
-  to ~100 ms of detection lag. About 230-250 ms remains as the Windows
-  first-execution scan of each freshly linked exe: measured independent of path
-  and exe size, while the child itself answers in 25-55 ms once cached.
-  `IRON_DEV_TIMING=1` prints the reserve/spawn/probe/ready/stop-old breakdown.
-- **Paint** sets `TCP_NODELAY` on proxy and upstream connections and reloads
-  before overlay cleanup. The probe still waits two animation frames, a
-  17-33 ms floor at 60 Hz.
+- **Rebuild** keeps the final-unit `cargo rustc --bin <package> -- -C
+  linker=<rust-lld path>` and now also passes `-C strip=symbols -C debuginfo=0`
+  to the same final unit. The reference exe drops from 137 MB to 10 MB and the
+  rebuild median drops from 2,031.9 ms to 1,615.5 ms. Dependency fingerprints
+  stay shared with plain builds. `IRON_DEV_NO_FAST_LINKER=1` keeps the system
+  linker.
+- **Paint** swaps the body of a script-free page in place instead of
+  navigating: the EventSource stays open and the new HTML shows without a
+  document load. Pages with application scripts, failed fetches or missing
+  `DOMParser`/`fetch` fall back to a full reload. The harness probe re-arms for
+  each expected edition and records `dom_update_ms` alongside paint.
+- **Swap** still uses the 5 ms probe and supervised child restart; about
+  230-250 ms is the Windows first-execution scan of each freshly linked exe
+  (measured independent of path and exe size; the child itself answers in
+  25-55 ms once cached). A bug in the previous audit fix made the early-exit
+  check report "exited" while the child was alive; this pass fixes it so swaps
+  work again.
 
-Only detect meets its budget on this supervised process-restart path. The
-in-process `cdylib` swap is a different path measured in `HOT_RELOAD.md`.
+Only detect meets its budget on this supervised process-restart path. Paint is
+26.0 ms against a 20 ms budget, close to the 17-33 ms double-rAF floor at
+60 Hz even though the text reaches the DOM in 5.0 ms. The in-process `cdylib`
+swap is a different path measured in `HOT_RELOAD.md`.
+
+### Reload speed experiments (2026-12-16)
+
+These were tested on this host during the speed pass and were not adopted:
+
+| Experiment | Result | Why not adopted |
+|---|---|---|
+| Nightly 1.102.0 + `rustc-codegen-cranelift` | Steady reference rebuild ~1.40-1.41 s vs stable stripped ~1.62 s (`cargo check` ~0.62 s, so codegen is a small share); `-Zthreads=8` and `-C prefer-dynamic` gave no incremental gain | 5-10% gain did not justify a nightly toolchain requirement; Cranelift also lacks Windows unwind/dylib support |
+| In-process `cdylib` worker prototype | cdylib build 1.8 s median; 10.1 MB DLL; fresh-content first `dlopen` 249.5 ms median vs 1.0 ms cached; `start` → first HTTP 200 11.9 ms; `stop` 0.9 ms | Fresh DLL content pays the same ~250 ms Windows first-load scan as a fresh exe, so swap is no faster and build is slower |
+| Tiny fresh-image probes | 5 MB fresh exe ~89 ms vs 15 ms cached; stripped 10 MB app exe copy still ~250-300 ms; 5 MB fresh DLL ~55 ms vs ~1 ms cached | The scan follows content/complexity, not debug size or path; no supported programmatic bypass without admin (Dev Drive or exclusion) |
+| Paint prototypes | Synthetic page: full reload double-rAF ~38 ms, fetch + DOM swap ~22 ms, SSE-pushed HTML ~23 ms; FCP ~9 ms; Chromium uncapping flags changed the probe but not the real frame cadence | Used the in-place DOM swap; kept default headless pacing for an honest double-rAF number |
+| Published cutting-edge hot patchers (Dioxus `subsecond`, `rustd`, `blaze`, `Relax`) | Reported sub-500 ms function-level patches on Linux/macOS; Windows support is MSVC-only or untested, and workspace-crate patching is limited/experimental | Not verified on Windows GNU; too risky to ship in `iron dev` |
 
 Run it from the repository root on a clean tree:
 

@@ -158,8 +158,11 @@ Cargo. Its development build asks for a fast linker on the app binary only:
 toolchain's `rust-lld.exe` found through `rustc --print sysroot`, with PATH
 fallbacks), `-C link-arg=-fuse-ld=<mold|lld>` on Unix when the developer did
 not set `RUSTFLAGS`, and `--config target.<triple>.linker=…` on Windows MSVC.
-The `cargo rustc` arguments reach only the final compiler invocation, so on
-Windows GNU and Unix dependency fingerprints stay shared with plain `cargo
+On Windows GNU and Unix the same final invocation also gets
+`-C strip=symbols -C debuginfo=0`: the reference binary shrinks from 137 MB
+to 10 MB and its incremental rebuild drops by about a quarter. The `cargo
+rustc` arguments reach only the final compiler invocation, so on Windows GNU
+and Unix dependency fingerprints stay shared with plain `cargo
 build` and `cargo test`; on Windows MSVC Cargo fingerprints the linker config
 as usual, so switching between `iron dev` and plain builds can rebuild
 dependencies once. A missing linker, a custom `[[bin]]` target, or
@@ -177,13 +180,55 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `a9e9a51` (clean seven-trial run) the median stages
-were detect 14.0 ms, rebuild 2,031.9 ms, swap/warm 240.3 ms and paint 36.0 ms
-(total 2,327.1 ms); `PERFORMANCE_BUDGET.md` and
-`benchmarks/reload/README.md` record the method, trials and limits. On this
-Windows host about 230-250 ms of the swap stage is the system's
+On the reference app at `6e28a03` (clean seven-trial run) the median stages
+were detect 11.0 ms, rebuild 1,615.5 ms, swap/warm 230.6 ms and paint 26.0 ms
+(total 1,892.3 ms); the text reached the DOM in a median 5.0 ms. The previous
+published run at `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms (total
+2,327.1 ms). `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` record
+the method, trials and limits. The refresh client swaps the body of a
+script-free page in place (so the EventSource stays open and the page keeps
+its scroll) and falls back to a full reload for pages with application
+scripts or a failed fetch. Paint is measured two animation frames after
+`#edition` changes, a 17-33 ms floor at 60 Hz even when the DOM update takes
+5 ms. On this Windows host about 230-250 ms of the swap stage is the system's
 first-execution scan of each freshly linked executable; the probe itself adds
 about 23 ms.
+
+#### Reload speed experiments (2026-12-16)
+
+Several faster-sounding paths were measured on this Windows host and left out
+of `iron dev`:
+
+- **Nightly Cranelift and parallel frontend.** Nightly 1.102.0 with
+  `-Zcodegen-backend=cranelift` measured a steady reference rebuild of about
+  1.40-1.41 s against about 1.62 s for the stable stripped binary; `cargo
+  check` alone is about 0.62 s, so codegen is only part of the rebuild.
+  `-Zthreads=8` and `-C prefer-dynamic` gave no incremental gain, and
+  Cranelift's Windows unwinding/dylib support is incomplete. Not worth a
+  nightly toolchain requirement.
+- **In-process `cdylib` swap.** A prototype worker built the reference app as
+  a 10.1 MB cdylib (`cargo rustc --lib -- -C linker=rust-lld -C
+  strip=symbols`): incremental build 1.8 s median, fresh-content first
+  `dlopen` 249.5 ms median (1.0 ms cached), start to first HTTP 200 11.9 ms,
+  stop 0.9 ms. A freshly built DLL pays the same ~250 ms Windows first-load
+  scan as a fresh exe, so the swap is no faster and the build is slower.
+- **Fresh image scan probes.** A fresh 5 MB hello exe took ~89 ms to start
+  (15 ms cached); a stripped 10 MB copy of the reference app still took
+  ~250-300 ms on first run; a fresh 5 MB DLL took ~55 ms (1 ms cached). The
+  scan follows code content/complexity, not debug info or path. Without an
+  administrator-created Dev Drive or a Defender exclusion, the ~230 ms swap
+  floor stays.
+- **Paint prototypes.** On a synthetic page, headless Chromium measured a
+  double-rAF of ~38 ms for a full reload, ~22 ms for fetch + DOM swap and
+  ~23 ms for SSE-pushed HTML; FCP was ~9 ms. Chromium flags that uncap rAF
+  shrink the probe to single-digit ms but do not change the real frame
+  cadence, so the harness keeps default headless pacing. The real harness
+  picked fetch + in-place body swap (paint 36.0 → 26.0 ms, DOM update 5.0 ms).
+- **Published function-level hot patchers.** Dioxus `subsecond`
+  (jump-table patch libraries), `rustd`, `blaze` and `Relax` report much
+  faster edits on Linux/macOS, but their Windows support is MSVC-only or
+  untested, and workspace-crate patching is limited or experimental. None is
+  verified on Windows GNU, so `iron dev` stays on the supervised restart path.
 
 A template or asset change should not rebuild Rust. Give the host a separate
 refresh path:
