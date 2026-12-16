@@ -6,7 +6,8 @@
 //
 //   1. detect the save       — atomic save of the EDITION marker to the
 //                              `Restarting:` line from the watcher (budget 40 ms)
-//   2. rebuild               — cargo build time reported as `Built in` (budget 200 ms)
+//   2. rebuild               — app rebuild time reported as `Built in` (budget 200 ms;
+//                              captured rustc replay for src-only edits, cargo otherwise)
 //   3. swap, warm, first req — old child stays up; the new child starts on a
 //                              fresh loopback port and must answer its first
 //                              HTTP probe (`Ready in`) (budget 10 ms)
@@ -578,7 +579,7 @@ async function checkFailedBuildKeepsOld(port, logs, timeoutMs, oldEdition) {
   await waitForLog(
     logs,
     cursor,
-    (line) => line.includes("cargo build failed"),
+    (line) => line.includes("build failed"),
     timeoutMs,
     "the broken build to fail",
   );
@@ -963,13 +964,14 @@ async function main() {
         watcher_poll_ms: 40,
         database: "fresh temporary SQLite file per run",
         reload_model:
-          "supervised child restart: cargo builds while the old child serves; the new child starts on a fresh loopback port and the proxy switches only after its first HTTP response",
+          "supervised child restart: the old child serves while the app rebuilds (cargo capture build, then captured rustc replay for source-only edits); the new child starts on a fresh loopback port and the proxy switches only after its first HTTP response",
       },
       budgets_ms: BUDGETS,
       methodology: {
         start_event: "start of the atomic save of the EDITION marker",
         detect_end: "watcher prints `Restarting: Rust source changed`",
-        rebuild_end: "`Built in <n> ms` printed after cargo exits successfully",
+        rebuild_end:
+          "`Built in <n> ms` printed after the rebuild succeeds (captured rustc replay for source-only edits, otherwise cargo exits successfully)",
         swap_warm_first_request_end:
           "`Ready in <n> ms` printed after the new child answers its first GET / on loopback",
         dom_update_end:

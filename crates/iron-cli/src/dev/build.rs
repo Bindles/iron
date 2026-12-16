@@ -16,17 +16,25 @@
 //! plain build would recompile the whole dependency graph.) The same final
 //! unit is stripped of debug information: a fresh 136 MB debug binary costs
 //! more to link and write than a 10 MB one, and the development loop only
-//! needs the panic location, not DWARF. The MSVC toolchain keeps the
-//! per-invocation `--config target.<triple>.linker` key.
+//! needs the panic location, not DWARF. A `--config
+//! profile.dev.package.<package>.debug=0` override also drops debug info for
+//! the application's own library, without touching dependencies. The MSVC
+//! toolchain keeps the per-invocation `--config target.<triple>.linker` key.
+//!
+//! On the Windows GNU and Unix fast path, `build_capturing` also sets this
+//! executable as cargo's `RUSTC_WRAPPER` for the build. The wrapper forwards
+//! every call and records the application's own `rustc` invocations; the dev
+//! loop replays them for later source-only edits (see `dev::replay`).
 
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use super::apply_environment;
+use super::replay;
 
 /// How many trailing compiler lines a failed build keeps for the overlay.
-const BUILD_TAIL_LINES: usize = 60;
+pub(super) const BUILD_TAIL_LINES: usize = 60;
 
 /// Set this variable to any value other than `0` or `false` to keep the
 /// system linker. It is an escape hatch for a toolchain that rejects the
@@ -40,14 +48,43 @@ const NO_FAST_LINKER_ENV: &str = "IRON_DEV_NO_FAST_LINKER";
 /// [`BUILD_TAIL_LINES`] are kept for the browser overlay. Without the captured
 /// text the overlay could only say that the build failed, which is the part a
 /// person already knows.
+#[cfg(test)]
 pub(super) fn build(root: &Path) -> Result<(), String> {
+    run_build(root, None)
+}
+
+/// Build with cargo and, when the fast path applies, record the application's
+/// `rustc` calls so later source-only edits can replay them without cargo.
+///
+/// An old snapshot is always cleared first, even when this build falls back
+/// to plain cargo, so a stale invocation can never be replayed.
+pub(super) fn build_capturing(root: &Path, package: &str) -> Result<(), String> {
+    run_build(root, Some(package))
+}
+
+fn run_build(root: &Path, capture_package: Option<&str>) -> Result<(), String> {
     use std::io::{BufRead as _, BufReader};
 
-    println!("Building…");
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
+    let arguments = build_arguments(&manifest);
     let mut command = Command::new("cargo");
-    for argument in build_arguments(&manifest) {
+    for argument in &arguments {
         command.arg(argument);
+    }
+    if let Some(package) = capture_package {
+        let state_dir = replay::state_path(package);
+        let cleared = replay::reset_capture(&state_dir);
+        let wrappers_free = std::env::var_os("RUSTC_WRAPPER").is_none()
+            && std::env::var_os("RUSTC_WORKSPACE_WRAPPER").is_none();
+        if cleared && wrappers_free && capture_enabled(&arguments, package) {
+            if let Ok(executable) = std::env::current_exe() {
+                command
+                    .env(replay::WRAPPER_ENV, "1")
+                    .env(replay::STATE_ENV, &state_dir)
+                    .env(replay::PACKAGE_ENV, package)
+                    .env("RUSTC_WRAPPER", executable);
+            }
+        }
     }
     command.current_dir(root).stderr(Stdio::piped());
     // stdout stays inherited: a manifest warning still reaches the terminal.
@@ -78,6 +115,15 @@ pub(super) fn build(root: &Path) -> Result<(), String> {
         message.push_str(&tail.into_iter().collect::<Vec<_>>().join("\n"));
     }
     Err(message)
+}
+
+/// Whether these cargo arguments compile the app's own binary unit through a
+/// `cargo rustc --bin <package>` invocation that the wrapper can record.
+fn capture_enabled(arguments: &[String], package: &str) -> bool {
+    arguments.first().map(String::as_str) == Some("rustc")
+        && arguments
+            .windows(2)
+            .any(|pair| pair[0] == "--bin" && pair[1] == package)
 }
 
 /// Which linker configuration shape the host toolchain uses.
@@ -157,7 +203,9 @@ fn target_flavor(host: Option<&str>) -> TargetFlavor {
 
 /// The cargo arguments for one linker choice. Nothing is written to a file.
 ///
-/// `manifest` is the application's `Cargo.toml`. `cargo rustc --bin <name>`
+/// `manifest` is the application's `Cargo.toml`. On the fast path the config
+/// override drops debug info for the application's own library as well as the
+/// final binary; dependency profiles are unchanged. `cargo rustc --bin <name>`
 /// needs a binary target with the package's own name; a missing package name
 /// or a custom `[[bin]]` section falls back to a plain `cargo build` (the dev
 /// loop's binary lookup already assumes the default target name).
@@ -181,8 +229,11 @@ fn cargo_arguments(
             let Some(package) = final_binary_package(manifest) else {
                 return plain_build();
             };
+            let profile = format!("profile.dev.package.{package}.debug=0");
             vec![
                 "rustc".to_string(),
+                "--config".to_string(),
+                profile,
                 "--bin".to_string(),
                 package,
                 "--".to_string(),
@@ -212,8 +263,11 @@ fn cargo_arguments(
             let Some(package) = final_binary_package(manifest) else {
                 return plain_build();
             };
+            let profile = format!("profile.dev.package.{package}.debug=0");
             vec![
                 "rustc".to_string(),
+                "--config".to_string(),
+                profile,
                 "--bin".to_string(),
                 package,
                 "--".to_string(),
@@ -391,6 +445,8 @@ mod build_tests {
             arguments,
             vec![
                 "rustc".to_string(),
+                "--config".to_string(),
+                "profile.dev.package.blog.debug=0".to_string(),
                 "--bin".to_string(),
                 "blog".to_string(),
                 "--".to_string(),
@@ -417,6 +473,8 @@ mod build_tests {
             arguments,
             vec![
                 "rustc".to_string(),
+                "--config".to_string(),
+                "profile.dev.package.blog.debug=0".to_string(),
                 "--bin".to_string(),
                 "blog".to_string(),
                 "--".to_string(),
@@ -478,6 +536,8 @@ mod build_tests {
                 arguments,
                 vec![
                     "rustc".to_string(),
+                    "--config".to_string(),
+                    "profile.dev.package.blog.debug=0".to_string(),
                     "--bin".to_string(),
                     "blog".to_string(),
                     "--".to_string(),

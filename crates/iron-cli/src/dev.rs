@@ -62,6 +62,7 @@
 mod build;
 mod process;
 mod refresh;
+mod replay;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -74,6 +75,16 @@ const POLL: Duration = Duration::from_millis(40);
 
 /// How long a freshly spawned child may take to answer its first HTTP probe.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Whether cargo started this executable as the `iron dev` rustc wrapper.
+pub fn is_rustc_wrapper_requested() -> bool {
+    std::env::var_os(replay::WRAPPER_ENV).is_some()
+}
+
+/// Forward one cargo compiler call and record the application's units.
+pub fn run_rustc_wrapper() -> ! {
+    replay::run_wrapper()
+}
 
 /// Run `iron dev` in the current application.
 ///
@@ -109,7 +120,7 @@ pub fn run(refresh: bool) -> Result<u8, String> {
     let mut stamp = ChangeStamp::scan(root);
     println!("Watching {} Rust file(s)", stamp.rust.files());
     let mut child: Option<Running> = None;
-    build_and_start(root, &package, proxy.as_ref(), &mut child);
+    build_and_start(root, &package, proxy.as_ref(), &mut child, false);
 
     loop {
         if let Some(running) = child.as_mut() {
@@ -125,8 +136,9 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         if restart_needed(&stamp, &next) {
             let reason = restart_reason(&stamp, &next).unwrap_or("watched files changed");
             println!("Restarting: {reason}");
+            let rust_only = stamp.rust_only_changed(&next);
             stamp = next;
-            build_and_start(root, &package, proxy.as_ref(), &mut child);
+            build_and_start(root, &package, proxy.as_ref(), &mut child, rust_only);
             continue;
         }
         if views_changed(&stamp, &next) || assets_changed(&stamp, &next) {
@@ -154,17 +166,32 @@ pub fn run(refresh: bool) -> Result<u8, String> {
 /// new child starts on a fresh loopback port and the proxy switches to it only
 /// after it answers its first HTTP probe. A failed build or a child that never
 /// answers leaves the old child running.
+///
+/// Source-only edits replay the rustc invocations captured on the last cargo
+/// build. Manifest, config and `.env` changes, and any missing or unusable
+/// snapshot, run cargo and capture a fresh snapshot for later edits.
 fn build_and_start(
     root: &Path,
     package: &str,
     proxy: Option<&refresh::Proxy>,
     child: &mut Option<Running>,
+    rust_only: bool,
 ) {
     if let Some(proxy) = proxy {
         proxy.status.begin();
     }
     let started = Instant::now();
-    match build::build(root) {
+    println!("Building…");
+    let outcome = if rust_only {
+        match replay::try_replay(package) {
+            replay::Outcome::Built => Ok(()),
+            replay::Outcome::Failed(error) => Err(error),
+            replay::Outcome::Unavailable => build::build_capturing(root, package),
+        }
+    } else {
+        build::build_capturing(root, package)
+    };
+    match outcome {
         Ok(()) => {
             let build_elapsed = started.elapsed();
             // Harness contract: benchmarks/reload/measure.mjs reads the
@@ -746,6 +773,17 @@ pub fn restart_needed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
     restart_reason(old, new).is_some()
 }
 
+/// Whether only `src/**/*.rs` changed, so the captured rustc calls can be
+/// replayed instead of starting cargo again.
+impl ChangeStamp {
+    pub fn rust_only_changed(&self, new: &ChangeStamp) -> bool {
+        self.rust != new.rust
+            && self.manifest == new.manifest
+            && self.config == new.config
+            && self.env == new.env
+    }
+}
+
 /// Whether a template changed under `views/`.
 pub fn views_changed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
     old.views != new.views
@@ -1079,6 +1117,32 @@ mod tests {
         let mixed = ChangeStamp::scan(&temp.0);
         assert!(styles_changed(&before, &mixed));
         assert!(assets_changed(&before, &mixed), "the caller must reload");
+    }
+
+    #[test]
+    fn only_rust_changes_use_the_replay_path() {
+        let temp = Temp::new("rust-only");
+        temp.write(
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        );
+        temp.write("src/main.rs", "fn main() {}");
+        let before = ChangeStamp::scan(&temp.0);
+        temp.write("src/main.rs", "fn main() { println!(\"hi\"); }");
+        let after_rust = ChangeStamp::scan(&temp.0);
+        assert!(before.rust_only_changed(&after_rust));
+        temp.write(
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.2.0\"\n",
+        );
+        let after_manifest = ChangeStamp::scan(&temp.0);
+        assert!(
+            !after_rust.rust_only_changed(&after_manifest),
+            "manifest edits must run cargo"
+        );
+        temp.write("config/app.toml", "x = 1");
+        let after_config = ChangeStamp::scan(&temp.0);
+        assert!(!after_manifest.rust_only_changed(&after_config));
     }
 
     #[test]
