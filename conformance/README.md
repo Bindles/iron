@@ -4,6 +4,23 @@
 holds the canonical copy; this repository keeps an identical vendored copy so a
 standalone Rust checkout runs. The Go drift test fails when the copies differ.
 
+## Shared conformance kit
+
+The shared case files live in `conformance/cases/` and follow fixture spec v3 in
+`conformance/fixture/spec.json`. Read [`../CONFORMANCE.md`](../CONFORMANCE.md)
+for the case format, runner contract and Go gate.
+
+- Rust runner and fixture: `crates/iron-conformance` and `examples/conformance`
+  (iron host: 34/34 core, 35/35 with `--level all`).
+- Go runner and fixture:
+  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 4/4 auth,
+  20/20 core ORM, 21/21 ORM with `--level all`; same `cases_hash`; audit and
+  flags cases skip because the Go fixture has no adapters).
+- The shared kit now covers all four auth cases. The legacy `vectors.json` and
+  `routes.json` stay for the drift test and route table until a cleanup card
+  removes them with the legacy runners; see the migration rule in
+  [`../CONFORMANCE.md`](../CONFORMANCE.md).
+
 ## Cases
 
 | Case | What it proves |

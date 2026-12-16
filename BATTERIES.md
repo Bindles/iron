@@ -496,6 +496,7 @@ enrollment.
 | `abi-fingerprint` | compiler and feature fingerprint |
 | `rust-anything` | the prover |
 | `iron-conformance` | runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and `then.audit` assertion (P-01), flags adapter cases and `then.flags` assertion (P-02) |
+| `go/conformance` | Go conformance runner and fixture over the shared cases (GO-00, GO-01); fixture spec v3 with `http`, `model` and `clock`, auth and ORM scope |
 | `iron-guard` | token bucket and idempotency; a neutral core |
 | `iron-i18n` | shared i18n engine (B-01) |
 | `iron-trace` | trace format, viewer and `iron trace` CLI |

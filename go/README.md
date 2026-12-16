@@ -19,9 +19,9 @@ import a web framework, an ORM or a template engine.
 
 - **Version:** v0.1.0
 - **Go:** 1.25 or newer
-- **Tests:** 53 top-level tests, all passing (`go test ./...`); `go vet ./...`
-  and `go test -race ./...` pass under Go 1.25.7. The live PostgreSQL tests are
-  opt-in; see [`auth/postgres`](auth/postgres/README.md).
+- **Tests:** all tests pass with `go test ./...` and `go vet ./...` (Go 1.27.5).
+  The live PostgreSQL tests are opt-in; see
+  [`auth/postgres`](auth/postgres/README.md).
 - **License:** MIT
 
 ## Install it
@@ -433,12 +433,15 @@ go test -race ./...
 go vet ./...
 ```
 
-The 38 tests cover registration, duplicate emails, sign-in tracking, credential
+The auth tests cover registration, duplicate emails, sign-in tracking, credential
 enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
 session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, the memory store, the HTTP surface, session regeneration, backend
 expiry and failures, a session shared by two stores, and the Google link rules.
-They use `httptest` and a cookie jar, not mocks of the HTTP layer.
+They use `httptest` and a cookie jar, not mocks of the HTTP layer. The
+conformance runner and fixture tests cover shared case parsing and hashing,
+matchers, cookie jars, state captures, the fixture routes, seed bearer
+authentication, API-token table sync and `given` constraints.
 
 ## Performance
 
@@ -467,20 +470,15 @@ not to suggest it should be reduced.
 
 ## Conformance runner and fixture
 
-The Go host has a runner (`go/cmd/conformance`) and fixture (`go/cmd/conformance-fixture`) over the shared `conformance/cases` files. The fixture implements fixture spec v3 capabilities `http`, `model` and `clock`: in-memory tables, models, seed, `given`, `/posts`, `/files` and `/webhooks/test` from `conformance/fixture/spec.json`, the test clock, and the `go/auth` router with `/auth/api-tokens` backed by the `api_tokens` table (bearer tokens authenticate `GET /auth/session`). It does not implement audit, flags, mail, jobs or trace.
+The Go host has a runner (`go/cmd/conformance`) and a fixture
+(`go/cmd/conformance-fixture`) over the shared `conformance/cases` files. The
+runner loads the same files as the iron runner and computes the same
+`cases_hash`; the fixture implements fixture spec v3 with the `http`, `model`
+and `clock` capabilities for the shared auth and ORM cases. It does not
+implement audit, flags, mail, jobs or trace.
 
-```bash
-cd go
-go test ./...
-go build -o ../target/debug/go-conformance.exe ./cmd/conformance
-go build -o ../target/debug/go-conformance-fixture.exe ./cmd/conformance-fixture
-cd ..
-target/debug/go-conformance.exe run --host go --cases conformance/cases --fixture "target/debug/go-conformance-fixture.exe --port 0" --report conformance/reports/go-local.json --filter auth.
-target/debug/go-conformance.exe run --host go --cases conformance/cases --fixture "target/debug/go-conformance-fixture.exe --port 0" --report conformance/reports/go-local.json --filter orm.
-target/debug/go-conformance.exe run --host go --cases conformance/cases --fixture "target/debug/go-conformance-fixture.exe --port 0" --report conformance/reports/go-local.json --filter orm. --level all
-```
-
-The runner passes 4/4 auth cases, 20/20 core ORM cases and 21/21 ORM cases with `--level all`; its `cases_hash` matches the iron runner's. Unfiltered `--level all` reports 25 passed, 0 failed and 10 skipped (audit/flags lack fixture capabilities; exit 3). GO-02 and GO-03 remain open.
+Build commands, runner flags, fixture routes, current results and limits are in
+[`conformance/README.md`](conformance/README.md).
 
 ## Documentation
 

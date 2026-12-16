@@ -173,6 +173,9 @@ The Go host cards (GO-00..GO-03), the public board gate GO-AUTH-01, and the Go
 hot-reload worker rule (`Bindles/gohotreload`; one `Worker` interface, process
 and shared-library backends, default by measurement, same 270 ms reload bar) are
 recorded in [`SUBDOCTRINE.md`](SUBDOCTRINE.md) and [`KANBAN.md`](KANBAN.md).
+GO-00 (Go runner) and GO-01 (Go fixture) landed on 2026-12-16 and pass the
+shared auth and core ORM cases; GO-02 and GO-03 remain open; see
+[`go/conformance/README.md`](go/conformance/README.md).
 GSC-00..GSC-30 cover auth parity only. GSC-29 covers cross-repo cleanup of the
 older `Bindles/iron/go/auth` v0.1 copy.
 
