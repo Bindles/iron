@@ -101,6 +101,20 @@ fn rd_u64(data: &[u8], offset: usize) -> Result<u64, String> {
     Ok(u64::from_le_bytes(bytes))
 }
 
+fn file_offset_for_rva(pe: &PeInfo, file: &[u8], rva: usize) -> Result<usize, String> {
+    for section in &pe.sections {
+        let start = section.vaddr as usize;
+        let raw = section.raw_size as usize;
+        if rva >= start && rva < start + raw {
+            let offset = section.raw_ptr as usize + (rva - start);
+            if offset <= file.len() {
+                return Ok(offset);
+            }
+        }
+    }
+    Err("RVA is not in a file-backed section".to_string())
+}
+
 fn parse_pe(file: &[u8]) -> Result<PeInfo, String> {
     if file.len() < 0x40 || &file[..2] != b"MZ" {
         return Err(format!(
@@ -317,6 +331,11 @@ impl LoadedLibrary {
             }
             return Err(format!("LoadLibraryW failed for {label}"));
         }
+        // Loaded modules may keep the file locked on Windows; try to remove
+        // the fallback copy once the loader has finished with it.
+        if let Some(temp) = temp_written {
+            let _ = std::fs::remove_file(temp);
+        }
         Ok(LoadedLibrary {
             module,
             manual: false,
@@ -329,6 +348,39 @@ impl LoadedLibrary {
             None => std::fs::read(path).map_err(|error| format!("read plugin: {error}"))?,
         };
         let pe = parse_pe(&file)?;
+        // The manual mapper does not allocate a TLS index. Standard Rust GNU
+        // plugins carry an 8-byte zero CRT TLS template that is never touched,
+        // so keep that boilerplate on the fast path. Images with real TLS raw
+        // data, extra zero-fill or extra template bytes use LoadLibraryW, which
+        // installs a proper TLS index and per-thread blocks.
+        if pe.dirs[9] != 0 && pe.dir_sizes[9] != 0 {
+            let tls_rva = pe.dirs[9] as usize;
+            if tls_rva + 40 > pe.size_of_image {
+                return Err("TLS directory outside image".to_string());
+            }
+            let tls_off = file_offset_for_rva(&pe, &file, tls_rva)?;
+            let start = rd_u64(&file, tls_off)?;
+            let end = rd_u64(&file, tls_off + 8)?;
+            let zero_fill = rd_u32(&file, tls_off + 32)?;
+            let raw_len = end.saturating_sub(start);
+            let boilerplate = raw_len <= 8 && zero_fill == 0 && if raw_len == 0 {
+                true
+            } else {
+                match start
+                    .checked_sub(pe.image_base)
+                    .and_then(|value| usize::try_from(value).ok())
+                    .and_then(|rva| file_offset_for_rva(&pe, &file, rva).ok())
+                {
+                    Some(offset) => file
+                        .get(offset..offset + raw_len as usize)
+                        .is_some_and(|bytes| bytes.iter().all(|byte| *byte == 0)),
+                    None => false,
+                }
+            };
+            if !boilerplate {
+                return Err("plugin has non-boilerplate TLS data".to_string());
+            }
+        }
         let base = unsafe {
             let preferred = VirtualAlloc(
                 pe.image_base as *mut c_void,

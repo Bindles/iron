@@ -148,7 +148,7 @@ pub(super) fn forward_path(path: &Path) -> String {
     path.display().to_string().replace('\\', "/")
 }
 
-pub(super) fn discover(app_root: &Path) -> Result<(HotPlan, Vec<Action>), String> {
+pub(super) fn discover(app_root: &Path) -> Result<HotPlan, String> {
     let src_root = app_root.join("src");
     let lib_source =
         std::fs::read_to_string(src_root.join("lib.rs")).map_err(|error| error.to_string())?;
@@ -215,7 +215,7 @@ pub(super) fn discover(app_root: &Path) -> Result<(HotPlan, Vec<Action>), String
             .map(|action| action.name.clone())
             .collect(),
     };
-    Ok((plan, parsed.actions))
+    Ok(plan)
 }
 
 fn aliases_source(modules: &[String], app_crate: &str) -> String {
@@ -879,11 +879,11 @@ impl HomeController {
             "pub fn all() -> Vec<iron::Migration> { Vec::new() }\n",
         )
         .unwrap();
-        let (mut plan, actions) = discover(&root).expect("discover");
+        let mut plan = discover(&root).expect("discover");
         assert_eq!(plan.controller_rel, "controllers/home.rs");
         assert_eq!(plan.mod_name, "home");
         assert_eq!(plan.type_name, "HomeController");
-        assert_eq!(actions[0].name, "index");
+        assert_eq!(plan.action_names[0], "index");
         let generated = root.join("generated.rs");
         let edited = CONTROLLER.replace("\"v1\"", "\"v2\"");
         std::fs::write(plan.controller_abs.clone(), &edited).unwrap();

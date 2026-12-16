@@ -3,13 +3,15 @@
 //! When the application is a library plus binary with the standard `build`,
 //! `routes::draw` and `migrations::all` shape, `iron dev` can keep one host
 //! process alive. The host is compiled once from the captured binary rustc
-//! invocation, with its symbols exported. A source edit compiles a fresh
-//! plugin rlib with the captured library invocation and links it against a
-//! reduced import library for the host. The plugin is loaded into the running
-//! host and its router replaces the old one without restarting the process.
-//! Old libraries stay mapped until the host exits, so requests still using a
-//! previous generation never point at unloaded code. Setup and link failures,
-//! and non-Windows hosts, fall back to the normal replay and process-swap path;
+//! invocation, with its symbols exported. Simple controller-only edits use a
+//! guarded hot slice: an expanded controller compiles to objects against a
+//! prebuilt scaffold rlib. Other source edits compile a fresh full plugin to
+//! objects. Both link against a reduced import library for the host; `rust-lld`
+//! writes the DLL to a named pipe and the host maps the PE image by hand (with
+//! a `LoadLibraryW` fallback) and swaps its router without restarting. Old
+//! images stay mapped until the host exits, so requests still using a previous
+//! generation never point at unloaded code. Setup and link failures, and
+//! non-Windows hosts, fall back to the normal replay and process-swap path;
 //! rustc diagnostics from the plugin compile keep the old generation serving.
 //! Later generations reuse the host's `AppServices` and run `routes::draw` plus
 //! `migrations::all`; setup done directly in the app's `build()` (beyond the
@@ -680,7 +682,7 @@ fn replace_emit(args: &mut Vec<OsString>, emit: &str) {
 }
 
 /// Compile flags chosen by the thin-plugin tournament: faster code generation
-/// with the same opt-level, and no dep-info file on the reload path.
+/// with the same opt-level; the full plugin emits object files directly.
 #[cfg(windows)]
 fn tune_plugin_args(args: &mut Vec<OsString>) {
     set_codegen_option(args, "debug-assertions", "off");
@@ -1353,9 +1355,20 @@ impl Host {
         match replay::run_invocation(&invocation) {
             Ok(replay::InvocationResult::Success { .. }) => {}
             Ok(replay::InvocationResult::Failed { message }) => {
+                // A controller may use a crate-root item the generated hot
+                // scaffold does not alias. Retry through the full plugin so
+                // only real compiler errors become build failures; keep the
+                // hot plan (with the current snapshot) so a later ordinary
+                // controller edit can use it again.
+                if super::timing_enabled() {
+                    eprintln!(
+                        "[iron dev timing] hot slice compile failed, retrying full plugin: {}",
+                        message.lines().next().unwrap_or("build failed")
+                    );
+                }
                 runtime.plan.baseline = snapshot;
                 self.hot = Some(runtime);
-                return HotAttempt::Done(BuildOutcome::Failed(message));
+                return HotAttempt::Done(self.rebuild_full());
             }
             Err(error) => {
                 if super::timing_enabled() {
@@ -1401,7 +1414,7 @@ impl Host {
     }
 
     fn prepare_hot_slice(&mut self) -> Result<(), String> {
-        let (plan, _actions) = hot_slice::discover(&self.app_root)?;
+        let plan = hot_slice::discover(&self.app_root)?;
         let parsed = LibArgs::parse(&self.lib_invocation.args);
         let app_crate = self.crate_name.clone();
         let app_rmeta = find_app_rmeta(&self.lib_invocation.args, &app_crate)?;
