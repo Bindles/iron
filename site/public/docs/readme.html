@@ -960,7 +960,7 @@ new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. On
 <code>0ed78dc</code> measured detect 8.0 ms, rebuild 173.7 ms, swap/warm 3.5 ms and paint
 27.0 ms (total 211.3 ms; inside the 270 ms total budget, with paint still over
 20 ms); raw trials are in <code>benchmarks/reload/results/0ed78dc.json</code> and the
-method is in <a href="benchmarks/reload/README.md"><code>benchmarks/reload/README.md</code></a>. A custom Axum host can use
+method is in <a href="https://github.com/Bindles/iron/blob/main/benchmarks/reload/README.md" target="_blank" rel="noreferrer"><code>benchmarks/reload/README.md</code></a>. A custom Axum host can use
 <code>hotreload_axum::LiveReload</code> for the same refresh routes, injection and
 build-error overlay without the CLI. The
 same byte protocol lets other frameworks implement the required C functions,

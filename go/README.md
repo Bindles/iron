@@ -479,7 +479,7 @@ keeps auth users in sync with its `users` table. It does not implement mail,
 jobs or trace.
 
 Build commands, runner flags, fixture routes, current results and limits are in
-[`conformance/README.md`](conformance/README.md).
+[`conformance/README.md`](../conformance/README.md).
 
 ## Documentation
 
