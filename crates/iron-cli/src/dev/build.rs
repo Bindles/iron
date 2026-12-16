@@ -13,8 +13,11 @@
 //! binary, so dependency artifacts are not re-fingerprinted and stay shared
 //! with plain `cargo build` and `cargo test`. (A `target.<triple>.linker`
 //! config key is fingerprinted for every crate, so switching between it and a
-//! plain build would recompile the whole dependency graph.) The MSVC toolchain
-//! keeps the per-invocation `--config target.<triple>.linker` key.
+//! plain build would recompile the whole dependency graph.) The same final
+//! unit is stripped of debug information: a fresh 136 MB debug binary costs
+//! more to link and write than a 10 MB one, and the development loop only
+//! needs the panic location, not DWARF. The MSVC toolchain keeps the
+//! per-invocation `--config target.<triple>.linker` key.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -185,6 +188,10 @@ fn cargo_arguments(
                 "--".to_string(),
                 "-C".to_string(),
                 format!("linker={}", toml_linker(linker)),
+                "-C".to_string(),
+                "strip=symbols".to_string(),
+                "-C".to_string(),
+                "debuginfo=0".to_string(),
             ]
         }
         TargetFlavor::WindowsMsvc => {
@@ -212,6 +219,10 @@ fn cargo_arguments(
                 "--".to_string(),
                 "-C".to_string(),
                 format!("link-arg=-fuse-ld={}", toml_linker(linker)),
+                "-C".to_string(),
+                "strip=symbols".to_string(),
+                "-C".to_string(),
+                "debuginfo=0".to_string(),
             ]
         }
     }
@@ -385,6 +396,10 @@ mod build_tests {
                 "--".to_string(),
                 "-C".to_string(),
                 "linker=C:/toolchain/rust-lld.exe".to_string(),
+                "-C".to_string(),
+                "strip=symbols".to_string(),
+                "-C".to_string(),
+                "debuginfo=0".to_string(),
             ]
         );
     }
@@ -407,6 +422,10 @@ mod build_tests {
                 "--".to_string(),
                 "-C".to_string(),
                 "linker=C:/Users/dev/.rustup/toolchains/stable/bin/rust-lld.exe".to_string(),
+                "-C".to_string(),
+                "strip=symbols".to_string(),
+                "-C".to_string(),
+                "debuginfo=0".to_string(),
             ]
         );
     }
@@ -464,6 +483,10 @@ mod build_tests {
                     "--".to_string(),
                     "-C".to_string(),
                     format!("link-arg=-fuse-ld={linker}"),
+                    "-C".to_string(),
+                    "strip=symbols".to_string(),
+                    "-C".to_string(),
+                    "debuginfo=0".to_string(),
                 ]
             );
         }

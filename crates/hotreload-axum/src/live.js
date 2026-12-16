@@ -150,6 +150,76 @@
     return true;
   }
 
+  function isLiveClientScript(script) {
+    const src = script.getAttribute("src");
+    if (src) {
+      try {
+        return new URL(src, location.href).pathname === "/__hotreload.js";
+      } catch (_) {
+        return false;
+      }
+    }
+    return (script.textContent || "").includes("/__hotreload/events");
+  }
+
+  function copyAttributes(target, source) {
+    for (const attribute of Array.from(target.attributes)) {
+      target.removeAttribute(attribute.name);
+    }
+    for (const attribute of Array.from(source.attributes)) {
+      target.setAttribute(attribute.name, attribute.value);
+    }
+  }
+
+  // Replace a script-free page's body in place, so the new HTML shows without
+  // a navigation and the EventSource stays open. Pages with application
+  // scripts and failed fetches fall back to a full reload, which re-runs every
+  // script exactly as before.
+  let swapToken = 0;
+
+  function reloadPage() {
+    // Save scroll before the navigation replaces the document.
+    rememberScroll();
+    window.location.reload();
+  }
+
+  function swapDocument(generation) {
+    const token = ++swapToken;
+    if (typeof fetch !== "function" || typeof DOMParser !== "function") {
+      reloadPage();
+      return;
+    }
+    fetch(location.href, { cache: "no-store", credentials: "same-origin" })
+      .then((response) => {
+        const type = (response.headers.get("content-type") || "").toLowerCase();
+        if (!response.ok || !type.includes("text/html")) throw new Error("not html");
+        return response.text();
+      })
+      .then((html) => {
+        if (token !== swapToken) return;
+        const parsed = new DOMParser().parseFromString(html, "text/html");
+        if (!parsed.body) throw new Error("no body");
+        if (parsed.head.querySelector("script")) throw new Error("head script needs reload");
+        const scripts = Array.from(parsed.body.querySelectorAll("script"));
+        if (scripts.some((script) => !isLiveClientScript(script))) {
+          throw new Error("application script needs reload");
+        }
+        for (const script of scripts) script.remove();
+        copyAttributes(document.documentElement, parsed.documentElement);
+        document.title = parsed.title;
+        const next = document.importNode(parsed.body, true);
+        copyAttributes(document.body, next);
+        document.body.replaceChildren(...Array.from(next.childNodes));
+        hideError();
+        dismissed = null;
+        hideBadge();
+      })
+      .catch(() => {
+        if (token !== swapToken) return;
+        reloadPage();
+      });
+  }
+
   function apply(status) {
     if (!status || typeof status !== "object") return;
     if (seen === null) seen = status.generation;
@@ -167,10 +237,10 @@
         hideBadge();
         return;
       }
-      // Reload before overlay or badge cleanup: the navigation replaces the
-      // document, so removing nodes here would only invalidate layout first.
-      rememberScroll();
-      window.location.reload();
+      hideError();
+      dismissed = null;
+      hideBadge();
+      swapDocument(generation);
       return;
     }
     if (status.runtime_error) {

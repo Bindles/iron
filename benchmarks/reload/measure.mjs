@@ -61,6 +61,7 @@ const BUDGETS = {
   total_ms: 270,
 };
 const PAINT_EXPECTED_KEY = "__reload_budget_expected";
+const PAINT_SEEN_KEY = "__reload_budget_seen";
 const PAINT_AT_KEY = "__reload_budget_paint";
 const READY_TITLE = "Write the release notes";
 
@@ -613,10 +614,10 @@ async function checkFailedBuildKeepsOld(port, logs, timeoutMs, oldEdition) {
 
 async function installPaintProbe(page) {
   await page.addInitScript(
-    ({ expectedKey, paintKey }) => {
+    ({ expectedKey, seenKey, paintKey }) => {
       let scheduled = false;
+      let armedFor = null;
       const check = () => {
-        if (scheduled) return;
         let expected = null;
         try {
           expected = sessionStorage.getItem(expectedKey);
@@ -624,9 +625,19 @@ async function installPaintProbe(page) {
           return;
         }
         if (!expected) return;
+        if (expected !== armedFor) {
+          armedFor = expected;
+          scheduled = false;
+        }
+        if (scheduled) return;
         const element = document.querySelector("#edition");
         if (!element || (element.textContent ?? "").trim() !== expected) return;
         scheduled = true;
+        try {
+          sessionStorage.setItem(seenKey, String(Date.now()));
+        } catch {
+          // A blocked storage write only loses the timestamp.
+        }
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             try {
@@ -656,17 +667,23 @@ async function installPaintProbe(page) {
         start();
       }
     },
-    { expectedKey: PAINT_EXPECTED_KEY, paintKey: PAINT_AT_KEY },
+    { expectedKey: PAINT_EXPECTED_KEY, seenKey: PAINT_SEEN_KEY, paintKey: PAINT_AT_KEY },
   );
 }
 
 async function preparePaint(page, expected) {
   await page.evaluate(
-    ({ expectedKey, paintKey, value }) => {
+    ({ expectedKey, seenKey, paintKey, value }) => {
       sessionStorage.setItem(expectedKey, value);
+      sessionStorage.removeItem(seenKey);
       sessionStorage.removeItem(paintKey);
     },
-    { expectedKey: PAINT_EXPECTED_KEY, paintKey: PAINT_AT_KEY, value: expected },
+    {
+      expectedKey: PAINT_EXPECTED_KEY,
+      seenKey: PAINT_SEEN_KEY,
+      paintKey: PAINT_AT_KEY,
+      value: expected,
+    },
   );
 }
 
@@ -676,15 +693,19 @@ async function waitForPaint(page, expected, logs, timeoutMs) {
   while (Date.now() < deadline) {
     try {
       const state = await page.evaluate(
-        ({ expectedKey, paintKey }) => ({
+        ({ expectedKey, seenKey, paintKey }) => ({
           expected: sessionStorage.getItem(expectedKey),
+          seen: sessionStorage.getItem(seenKey),
           paint: sessionStorage.getItem(paintKey),
           edition: (document.querySelector("#edition")?.textContent ?? "").trim(),
         }),
-        { expectedKey: PAINT_EXPECTED_KEY, paintKey: PAINT_AT_KEY },
+        { expectedKey: PAINT_EXPECTED_KEY, seenKey: PAINT_SEEN_KEY, paintKey: PAINT_AT_KEY },
       );
       if (state.paint) {
-        if (state.edition === expected) return Number(state.paint);
+        if (state.edition === expected) {
+          const paintAt = Number(state.paint);
+          return { paintAt, domAt: state.seen ? Number(state.seen) : paintAt };
+        }
         last = `paint recorded for edition=${JSON.stringify(state.edition)}`;
       } else if (state.edition) {
         last = `edition=${JSON.stringify(state.edition)}`;
@@ -734,9 +755,11 @@ async function runTrial(port, logs, options, trial, page) {
   const reload = await waitReload(logs, cursor, options.timeoutMs);
   const detectMs = reload.detected.at - saveAt;
   let paintMs = null;
+  let domUpdateMs = null;
   if (page) {
-    const paintAt = await waitForPaint(page, expected, logs, options.timeoutMs);
-    paintMs = paintAt - reload.ready.at;
+    const paint = await waitForPaint(page, expected, logs, options.timeoutMs);
+    paintMs = paint.paintAt - reload.ready.at;
+    domUpdateMs = paint.domAt - reload.ready.at;
   }
   await waitForPage(port, expected, logs, 30_000);
   const totalMs =
@@ -747,12 +770,14 @@ async function runTrial(port, logs, options, trial, page) {
     detect_ms: round(detectMs, 1),
     rebuild_ms: round(reload.rebuild_ms, 1),
     swap_warm_first_request_ms: round(reload.swap_warm_first_request_ms, 1),
+    dom_update_ms: domUpdateMs === null ? null : round(domUpdateMs, 1),
     paint_ms: paintMs === null ? null : round(paintMs, 1),
     total_ms: round(totalMs, 1),
   };
   log(
     `trial ${trial}: detect ${row.detect_ms} ms, rebuild ${row.rebuild_ms} ms, ` +
-      `swap/warm ${row.swap_warm_first_request_ms} ms, paint ` +
+      `swap/warm ${row.swap_warm_first_request_ms} ms, dom ` +
+      `${row.dom_update_ms === null ? "skipped" : `${row.dom_update_ms} ms`}, paint ` +
       `${row.paint_ms === null ? "skipped" : `${row.paint_ms} ms`}, total ${row.total_ms} ms`,
   );
   return row;
@@ -768,7 +793,7 @@ function summarize(key, trials, budgetMs) {
     median_ms: medianValue,
     min_ms: round(sorted[0], 1),
     max_ms: round(sorted[sorted.length - 1], 1),
-    within_budget: medianValue <= budgetMs,
+    within_budget: budgetMs === null ? null : medianValue <= budgetMs,
     trials_ms: values,
   };
 }
@@ -911,6 +936,9 @@ async function main() {
         trials,
         BUDGETS.swap_warm_first_request_ms,
       ),
+      dom_update_ms: options.skipPaint
+        ? null
+        : summarize("dom_update_ms", trials, null),
       paint_ms: options.skipPaint
         ? null
         : summarize("paint_ms", trials, BUDGETS.paint_ms),
@@ -944,9 +972,11 @@ async function main() {
         rebuild_end: "`Built in <n> ms` printed after cargo exits successfully",
         swap_warm_first_request_end:
           "`Ready in <n> ms` printed after the new child answers its first GET / on loopback",
+        dom_update_end:
+          "Date.now() when MutationObserver first sees #edition with the new text in headless Chromium",
         paint_end:
-          "Date.now() two animation frames after #edition shows the new text in headless Chromium",
-        medians: "median of the measured trials; within_budget compares the median",
+          "Date.now() two animation frames after #edition shows the new text in headless Chromium (in-page body swap for script-free pages, otherwise a full reload)",
+        medians: "median of the measured trials; within_budget compares the median", 
       },
       checks: {
         old_generation_serves: oldGenerationCheck,

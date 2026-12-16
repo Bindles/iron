@@ -6,10 +6,12 @@
 //! [`LiveReload::begin`], [`LiveReload::success`] and [`LiveReload::failure`]
 //! around a rebuild. The client opens an EventSource on
 //! `/__hotreload/events`, so the host pushes build state instead of waiting for
-//! a poll. A successful generation reloads the page, a stylesheet generation
-//! rewrites the same-origin stylesheet links in place, and a failed build shows
-//! the compiler error in an overlay while the old page keeps serving. A client
-//! without EventSource falls back to the status poll.
+//! a poll. A successful generation updates a script-free page's body in place
+//! without a navigation (and reloads any page with application scripts), a
+//! stylesheet generation rewrites the same-origin stylesheet links in place,
+//! and a failed build shows the compiler error in an overlay while the old
+//! page keeps serving. A client without EventSource falls back to the status
+//! poll.
 //!
 //! The layer is deliberately conservative. It does not touch non-HTML,
 //! compressed, empty, `HEAD`, `1xx`, `204`, `304` or unknown-length responses.
@@ -134,7 +136,7 @@ impl LiveReload {
     /// Mark a build as successful.
     ///
     /// The generation increments, the error clears and the elapsed build time
-    /// is recorded in milliseconds. An open page reloads.
+    /// is recorded in milliseconds. An open page refreshes.
     pub fn success(&self, duration: Duration) {
         let mut status = self.lock();
         status.building = false;
@@ -1326,11 +1328,14 @@ mod tests {
         );
         assert_eq!(client_script_hash(), expected);
         assert!(!client_script().to_ascii_lowercase().contains("</script"));
-        // The client contract: read the pushed status, swap styles or reload.
+        // The client contract: read the pushed status, swap styles, swap the
+        // body in place for script-free pages, or fall back to a reload.
         assert!(client_script().contains("EventSource"));
         assert!(client_script().contains("/__hotreload/events"));
         assert!(client_script().contains("status.generation !== seen"));
         assert!(client_script().contains("swapStyles"));
+        assert!(client_script().contains("swapDocument"));
+        assert!(client_script().contains("DOMParser"));
         assert!(client_script().contains("__hotreload_scroll"));
         assert!(client_script().contains("window.location.reload()"));
     }
@@ -1397,7 +1402,10 @@ mod tests {
         assert!(!csp.contains("script-src *"), "{csp}");
         let html = body(response).await;
         assert!(html.contains(&format!("<script>{}</script>", client_script())));
-        assert!(!html.contains("/__hotreload.js"));
+        assert!(
+            !html.contains("src=\"/__hotreload.js\""),
+            "a strict policy uses the inline client, not the external script tag"
+        );
     }
 
     #[tokio::test]
