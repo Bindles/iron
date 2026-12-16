@@ -24,6 +24,3 @@ webpki-roots = "0.26"
 tokio = { workspace = true, features = ["full"] }
 # A self-signed certificate for the local STARTTLS test server.
 rcgen = "0.13"
-# rcgen's `time` dependency resolves to a release newer than the workspace's
-# 1.75 MSRV; pin the last compatible one for the test build.
-time = "=0.3.36"

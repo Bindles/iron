@@ -98,8 +98,7 @@ pub(super) fn find_sync(
         .map_err(sqlite_error)?;
     let columns: Vec<String> = statement
         .column_names()
-        .iter()
-        .map(|name| (*name).to_string())
+        .map(str::to_string)
         .collect();
     let schema = schema_sync(conn, table)?;
     let mut rows = statement
@@ -257,8 +256,7 @@ pub(super) fn select_sync(
     let mut statement = conn.prepare(&sql).map_err(sqlite_error)?;
     let columns: Vec<String> = statement
         .column_names()
-        .iter()
-        .map(|name| (*name).to_string())
+        .map(str::to_string)
         .collect();
     let schema = schema_sync(conn, table)?;
     let rows = statement
