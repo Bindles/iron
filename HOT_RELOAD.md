@@ -188,7 +188,8 @@ published run at `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms (total
 the method, trials and limits. The refresh client swaps the body of a
 script-free page in place (so the EventSource stays open and the page keeps
 its scroll) and falls back to a full reload for pages with application
-scripts or a failed fetch. Paint is measured two animation frames after
+scripts, a changed `<head>`, a redirected or non-HTML response, or a failed
+fetch. Paint is measured two animation frames after
 `#edition` changes, a 17-33 ms floor at 60 Hz even when the DOM update takes
 5 ms. On this Windows host about 230-250 ms of the swap stage is the system's
 first-execution scan of each freshly linked executable; the probe itself adds

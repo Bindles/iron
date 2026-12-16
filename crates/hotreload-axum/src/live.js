@@ -171,6 +171,16 @@
     }
   }
 
+  // Everything in <head> except <title> (which is copied separately) must
+  // match; a changed meta tag, stylesheet link or style needs a real reload.
+  function headSignature(root) {
+    const parts = [];
+    for (const child of Array.from(root.children)) {
+      if (child.tagName !== "TITLE") parts.push(child.outerHTML);
+    }
+    return parts.join("");
+  }
+
   // Replace a script-free page's body in place, so the new HTML shows without
   // a navigation and the EventSource stays open. Pages with application
   // scripts and failed fetches fall back to a full reload, which re-runs every
@@ -193,6 +203,14 @@
       .then((response) => {
         const type = (response.headers.get("content-type") || "").toLowerCase();
         if (!response.ok || !type.includes("text/html")) throw new Error("not html");
+        const final = new URL(response.url || location.href, location.href);
+        if (
+          final.origin !== location.origin ||
+          final.pathname !== location.pathname ||
+          final.search !== location.search
+        ) {
+          throw new Error("redirected response needs reload");
+        }
         return response.text();
       })
       .then((html) => {
@@ -200,6 +218,9 @@
         const parsed = new DOMParser().parseFromString(html, "text/html");
         if (!parsed.body) throw new Error("no body");
         if (parsed.head.querySelector("script")) throw new Error("head script needs reload");
+        if (headSignature(document.head) !== headSignature(parsed.head)) {
+          throw new Error("head change needs reload");
+        }
         const scripts = Array.from(parsed.body.querySelectorAll("script"));
         if (scripts.some((script) => !isLiveClientScript(script))) {
           throw new Error("application script needs reload");
@@ -210,9 +231,6 @@
         const next = document.importNode(parsed.body, true);
         copyAttributes(document.body, next);
         document.body.replaceChildren(...Array.from(next.childNodes));
-        hideError();
-        dismissed = null;
-        hideBadge();
       })
       .catch(() => {
         if (token !== swapToken) return;

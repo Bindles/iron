@@ -62,8 +62,9 @@ What changed in this pass:
   `IRON_DEV_NO_FAST_LINKER=1` still keeps the system linker.
 - **Paint** swaps the body of a script-free page in place instead of
   reloading: the EventSource stays open, scroll is kept, and only the HTML
-  changes. A page with application scripts, a failed fetch or a page without
-  `DOMParser`/`fetch` falls back to the old full reload. The probe re-arms for
+  changes. A page with application scripts, a changed `<head>`, a redirected
+  or non-HTML response, a failed fetch or a page without `DOMParser`/`fetch`
+  falls back to the old full reload. The probe re-arms for
   the new expected edition on each in-page update and also records when the
   text reaches the DOM (`dom_update_ms`, 5.0 ms median).
 - **Swap** keeps the supervised child restart: a fresh child process still
@@ -138,8 +139,9 @@ exits non-zero if the restore fails.
 `budgets_ms` lists the four stage budgets and the 270 ms total. Each
 `measurements` entry has `median_ms`, `min_ms`, `max_ms`, `within_budget` and
 `trials_ms`, and `trials` holds the raw rows. `within_budget` compares the
-median with the stage budget. `checks` records the old-generation and failed
-build results.
+median with the stage budget. `dom_update_ms` is diagnostic: its `budget_ms`
+and `within_budget` are `null`, and it is not added to the total. `checks`
+records the old-generation and failed-build results.
 
 The harness measures the supervised `iron dev --refresh` path: a cargo rebuild
 and a fresh child process. It does not measure the in-process `cdylib`

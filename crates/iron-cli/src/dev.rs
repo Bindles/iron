@@ -229,12 +229,8 @@ fn activate(
         let reserved = ready_started.elapsed();
         let mut new_child = spawn(root, package, Some(port), Some(proxy.status.clone()))?;
         let spawned = ready_started.elapsed();
-        let readiness = process::wait_until_ready(port, READY_TIMEOUT, || {
-            new_child
-                .try_wait()
-                .map(|status| status.is_some())
-                .unwrap_or(false)
-        });
+        let readiness =
+            process::wait_until_ready(port, READY_TIMEOUT, || child_exited(new_child.try_wait()));
         match readiness {
             process::Readiness::Ready => {}
             process::Readiness::Exited => {
@@ -272,6 +268,14 @@ fn activate(
         let child = spawn(root, package, None, None)?;
         Ok((child, None, None))
     }
+}
+
+/// Whether `try_wait` reported that the child exited.
+///
+/// A status-check error is treated as "still running" so one transient error
+/// does not fail the swap; the readiness timeout still bounds the wait.
+fn child_exited(result: Result<Option<ExitStatus>, String>) -> bool {
+    result.map(|status| status.is_some()).unwrap_or(false)
 }
 
 fn millis(duration: Duration) -> f64 {
@@ -1214,5 +1218,22 @@ mod tests {
                 .as_deref(),
             Some("Panic in thread 'main' at src/lib.rs:7:1: boom")
         );
+    }
+
+    #[test]
+    fn only_an_exit_status_counts_as_the_child_exiting() {
+        assert!(!child_exited(Ok(None)));
+        assert!(!child_exited(Err("status check failed".to_string())));
+        #[cfg(windows)]
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "exit 0"])
+            .status()
+            .unwrap();
+        #[cfg(not(windows))]
+        let status = std::process::Command::new("sh")
+            .args(["-c", "exit 0"])
+            .status()
+            .unwrap();
+        assert!(child_exited(Ok(Some(status))));
     }
 }
