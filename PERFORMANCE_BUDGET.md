@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 8.0 ms at `895e6b2` (seven trials, clean tree; native watcher). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 223.5 ms; guarded controller hot slice + object link, still over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 2.0 ms at `77b751f` (seven trials, clean tree; native watcher). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 220.4 ms; guarded controller hot slice + object link, still over budget. |
 | Reload swap, warm, first request | same harness | 10 ms | Reference-app median 1.0 ms; manual PE load from pipe bytes + skip-prepare, within budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 29.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 24.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -117,34 +117,36 @@ other edits fall back to the supervised process-restart path (cargo rebuild, new
 child process, proxy port switch). Both are separate from the in-process
 `cdylib` generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `895e6b2` (clean tree, branch
+Measured on **2026-12-16** at commit `77b751f` (clean tree, branch
 `hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **8.0 ms** | yes |
-| Rebuild | 200 ms | **223.5 ms** | no |
+| Detect the save | 40 ms | **2.0 ms** | yes |
+| Rebuild | 200 ms | **220.4 ms** | no |
 | Swap, warm, first request | 10 ms | **1.0 ms** | yes |
-| Paint the change | 20 ms | **29.0 ms** | no |
-| **Total** | **270 ms** | **260.7 ms** | yes |
+| Paint the change | 20 ms | **24.0 ms** | no |
+| **Total** | **270 ms** | **245.0 ms** | yes |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
 `MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
 has no budget and is not added to the total.
 
-Safety checks in the same run: 192 old-generation HTTP 200 responses through a
-build (201 requests during the check) with 0 failures and 5 new-generation 200
+Safety checks in the same run: 240 old-generation HTTP 200 responses through a
+build (2,488 requests during the check) with 0 failures and 8 new-generation 200
 responses after ready; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter
 (generation 2). Raw trials, machine data and the method are in
-[`benchmarks/reload/results/895e6b2.json`](benchmarks/reload/results/895e6b2.json),
+[`benchmarks/reload/results/77b751f.json`](benchmarks/reload/results/77b751f.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The previous clean run at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms (total
-462.7 ms) in [`benchmarks/reload/results/0a9f515.json`](benchmarks/reload/results/0a9f515.json);
+The previous clean run at `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms (total
+260.7 ms) in [`benchmarks/reload/results/895e6b2.json`](benchmarks/reload/results/895e6b2.json);
+`0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms (total 462.7 ms) in
+[`benchmarks/reload/results/0a9f515.json`](benchmarks/reload/results/0a9f515.json);
 the first clean run at `6d73d5a` measured 8.0 / 422.4 / 24.6 / 29.0 ms (total
 479.9 ms) in [`benchmarks/reload/results/6d73d5a.json`](benchmarks/reload/results/6d73d5a.json),
 and `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0 ms (total 1,192.6 ms) in
@@ -189,14 +191,22 @@ This pass adds:
   `stability-matrix` passed 73/73 checks on HEAD `470e6d7`; `watcher-paint-2`
   found watcher near its ~4 ms floor and no paint gain from SSE-pushed HTML, so
   watcher and paint are unchanged.
+- **Audit hardening (`77b751f`).** A hot compile failure now retries the full
+  plugin, so valid controller edits that use crate-root items missing from the
+  hot scaffold compile and serve instead of showing false errors; only real
+  compiler errors fail the build. The manual PE loader routes images with
+  non-boilerplate TLS data to `LoadLibraryW`, while the standard zero Rust GNU
+  CRT TLS template stays on the manual fast path. The fallback temp file is
+  removed when possible. Debug assertions and overflow checks stay off in the
+  dev-only hot/full plugin builds.
 - **Limits.** The hot slice handles one simple controller and falls back to the
   full plugin otherwise. Full rebuilds still run rustc codegen and rust-lld;
-  paint remains at the double-rAF floor; the manual loader retains a TLS-index
-  caveat; later generations still reuse `from_services`, `routes::draw` and
-  `migrations::all`, so setup done directly in `build()` beyond those services
-  is not re-run. Official result: 8.0 / 223.5 / 1.0 / 29.0 ms, total 260.7 ms
-  (inside the 270 ms total budget; rebuild and paint remain over their individual
-  budgets).
+  paint remains at the double-rAF floor; images with real TLS data use
+  `LoadLibraryW`; later generations still reuse `from_services`,
+  `routes::draw` and `migrations::all`, so setup done directly in `build()`
+  beyond those services is not re-run. Official result at `77b751f`:
+  2.0 / 220.4 / 1.0 / 24.0 ms, total 245.0 ms (inside the 270 ms total budget;
+  rebuild and paint remain over their individual budgets).
 
 The previous pass (`cf6cbc4`) added:
 
@@ -234,8 +244,8 @@ The previous pass (`cf6cbc4`) added:
   in-place body swap for script-free pages with `dom_update_ms`, and the fixed
   readiness early-exit check.
 
-Detect (8.0 ms) and swap/warm (1.0 ms) meet their budgets, and total (260.7 ms)
-meets the 270 ms bar. Rebuild (223.5 ms) is over 200 ms and paint (29.0 ms) is
+Detect (2.0 ms) and swap/warm (1.0 ms) meet their budgets, and total (245.0 ms)
+meets the 270 ms bar. Rebuild (220.4 ms) is over 200 ms and paint (24.0 ms) is
 over 20 ms. The thin host, manual PE loader and guarded controller slice removed
 the executable restart scan and fresh DLL disk load scan, but rustc compiling
 the hot controller and rust-lld linking still cost ~220 ms; paint is close to the

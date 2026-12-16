@@ -23,30 +23,32 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 ## Published result
 
 Measured on **2026-12-16** at commit
-[`895e6b2a91ad54610af1fa48cdec208b4dc0f33d`](https://github.com/Bindles/iron/commit/895e6b2a91ad54610af1fa48cdec208b4dc0f33d)
-(`895e6b2`, clean tree, branch `hot-reload/behold`):
+[`77b751f210998d213d257808378a3782f5f67f29`](https://github.com/Bindles/iron/commit/77b751f210998d213d257808378a3782f5f67f29)
+(`77b751f`, clean tree, branch `hot-reload/behold`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** | yes | 2, 10, 8, 8, 8, 8, 8 |
-| Rebuild | 200 ms | **223.5 ms** | no | 216.2, 212, 235.6, 240.6, 217.2, 224.4, 223.5 |
-| Swap, warm, first request | 10 ms | **1.0 ms** | yes | 0.9, 1.2, 1.1, 1, 1, 1.3, 1 |
-| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 4, 3, 4, 4, 4, 4 |
-| Paint the change | 20 ms | **29.0 ms** | no | 25, 21, 33, 31, 29, 27, 30 |
-| **Total** | **270 ms** | **260.7 ms** | yes | 244.1, 244.2, 277.7, 280.6, 255.2, 260.7, 262.5 |
+| Detect the save | 40 ms | **2.0 ms** | yes | 3, 3, 2, 2, 2, 7, 2 |
+| Rebuild | 200 ms | **220.4 ms** | no | 220.4, 214.2, 208.1, 222.5, 219, 227.6, 224.1 |
+| Swap, warm, first request | 10 ms | **1.0 ms** | yes | 1, 1.1, 1, 1, 1, 1, 1.1 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 3, 3, 4, 4, 4, 4 |
+| Paint the change | 20 ms | **24.0 ms** | no | 20, 24, 33, 34, 23, 23, 34 |
+| **Total** | **270 ms** | **245.0 ms** | yes | 244.4, 242.3, 244.1, 259.5, 245, 258.6, 261.2 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/895e6b2.json`](results/895e6b2.json).
+[`results/77b751f.json`](results/77b751f.json).
 
-The safety checks passed in the same run: 192 old-generation HTTP 200 responses
-during the build (201 requests during the check), 0 failures, and 5 new-generation
+The safety checks passed in the same run: 240 old-generation HTTP 200 responses
+during the build (2,488 requests during the check), 0 failures, and 8 new-generation
 200 responses after ready; the failed build kept the old generation at HTTP 200
 with the compiler error in `/__hotreload/status` and an unchanged generation
 counter (generation 2).
 
-The previous clean run at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms
+The previous clean run at `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms
+(total 260.7 ms) in [`results/895e6b2.json`](results/895e6b2.json); the previous
+published run at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms
 (total 462.7 ms) in [`results/0a9f515.json`](results/0a9f515.json); the first
 thin-host run at `6d73d5a` measured 8.0 / 422.4 / 24.6 / 29.0 ms (total 479.9 ms)
 in [`results/6d73d5a.json`](results/6d73d5a.json), and `cf6cbc4` measured
@@ -101,6 +103,19 @@ What changed in this pass:
   concurrent GETs over 8 reloads, 20 saves, bursts, compile/link-failure fallback
   and a 60-generation soak (handles/threads stable, private bytes +1.45 MiB,
   working set +22.4 MiB, ~0.37 MiB/generation retained DLL working set).
+- **Audit hardening (`77b751f`).** A hot-slice rustc failure now retries the
+  full plugin, so a valid controller edit that uses a crate-root item the hot
+  scaffold does not alias compiles and serves instead of showing a false
+  compiler error; only a real compile error fails the build. The hot plan and
+  its updated snapshot stay available for the next ordinary controller edit.
+  The manual PE mapper routes images with non-boilerplate TLS raw data,
+  zero-fill or calls to `LoadLibraryW` (which installs a TLS index and thread
+  blocks), while the standard 8-byte zero Rust GNU CRT TLS template stays on
+  the fast manual path; the fallback temp file is removed when possible.
+  Debug assertions and overflow checks remain off in the dev-only hot/full
+  plugin builds. A probe edit using `crate::SEED_ROWS` passed through the
+  full-plugin fallback, then the next ordinary controller edit returned to the
+  hot path.
 
 **Second tournament (six parallel contenders).** Each contender worked in
 scratch; the merged result was measured by the official harness:
@@ -114,14 +129,15 @@ scratch; the merged result was measured by the official harness:
 | `stability-matrix` | 73/73 checks on HEAD `470e6d7`; soak and concurrency clean | Evidence only; limitations documented (chunked 501, services reuse, retained DLL growth). |
 | `watcher-paint-2` | watcher ~4 ms floor; no paint gain from HTML-in-SSE | No change; keep current watcher and in-place swap. |
 
-The official clean run is **260.7 ms total** (43.7% below `0a9f515`'s 462.7 ms,
-4.6× faster than `cf6cbc4`'s 1,192.6 ms) and is inside the 270 ms total budget.
-Detect (8.0 ms) and swap/warm (1.0 ms) are inside budget; rebuild (223.5 ms) and
-paint (29.0 ms) remain over their individual budgets. The hot slice is scoped to
-one simple controller and falls back to the full plugin for other edits; full
-rebuilds still need rustc codegen, and the manual loader retains a TLS-index
-caveat (fallback `LoadLibraryW`). The host still reuses services from the
-previous generation, so setup done only in `build()` beyond `from_services`,
+The official clean run is **245.0 ms total** (47.1% below `0a9f515`'s 462.7 ms,
+4.9× faster than `cf6cbc4`'s 1,192.6 ms) and is inside the 270 ms total budget.
+Detect (2.0 ms) and swap/warm (1.0 ms) are inside budget; rebuild (220.4 ms) and
+paint (24.0 ms) remain over their individual budgets. The hot slice is scoped to
+one simple controller and falls back to the full plugin for other edits (and on
+any hot compile failure); full rebuilds still need rustc codegen. Images with
+real TLS data route to `LoadLibraryW`; the standard zero CRT TLS template stays
+on the manual loader. The host still reuses services from the previous
+generation, so setup done only in `build()` beyond `from_services`,
 `routes::draw` and `migrations::all` is not re-run.
 
 What changed in the previous pass (`cf6cbc4`):
@@ -163,8 +179,8 @@ What changed in the previous pass (`cf6cbc4`):
   published hot patchers) are in `HOT_RELOAD.md` and
   `PERFORMANCE_BUDGET.md`.
 
-Detect (8.0 ms) and swap/warm (1.0 ms) meet their budgets, and total (260.7 ms)
-meets the 270 ms bar. Rebuild (223.5 ms) is still over 200 ms and paint (29.0 ms)
+Detect (2.0 ms) and swap/warm (1.0 ms) meet their budgets, and total (245.0 ms)
+meets the 270 ms bar. Rebuild (220.4 ms) is still over 200 ms and paint (24.0 ms)
 is over 20 ms. The thin host, manual PE loader and guarded controller slice
 removed the old ~230 ms executable restart scan and the fresh DLL disk scan, but
 hot-slice rustc codegen and rust-lld linking still cost ~220 ms; paint is near

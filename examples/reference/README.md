@@ -108,10 +108,12 @@ watcher measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms), with
 the text reaching the DOM in 4.0 ms; raw trials are in
 `benchmarks/reload/results/0a9f515.json` (the first clean run at `6d73d5a`
 measured total 479.9 ms in `benchmarks/reload/results/6d73d5a.json`). The
-fifth 2026-12-16 pass at commit `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms
-medians (total 260.7 ms, inside the 270 ms total budget), with the text
-reaching the DOM in 4.0 ms; raw trials are in
-`benchmarks/reload/results/895e6b2.json`. This app remains the fixed workload.
+pass at commit `895e6b2` measured 8.0 / 223.5 / 1.0 / 29.0 ms medians (total
+260.7 ms), and the audit-hardened pass at `77b751f` measured
+2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total
+budget), with the text reaching the DOM in 4.0 ms; raw trials are in
+`benchmarks/reload/results/895e6b2.json` and
+`benchmarks/reload/results/77b751f.json`. This app remains the fixed workload.
 
 ## Run the app
 
