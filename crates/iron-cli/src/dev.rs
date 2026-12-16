@@ -60,6 +60,7 @@
 //! applications do not use one.
 
 mod build;
+mod hot_object;
 mod hot_slice;
 mod process;
 mod refresh;

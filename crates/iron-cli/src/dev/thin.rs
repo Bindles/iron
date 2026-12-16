@@ -4,11 +4,13 @@
 //! `routes::draw` and `migrations::all` shape, `iron dev` can keep one host
 //! process alive. The host is compiled once from the captured binary rustc
 //! invocation, with its symbols exported. Simple controller-only edits use a
-//! guarded hot slice: an expanded controller compiles to objects against a
-//! prebuilt scaffold rlib. Other source edits compile a fresh full plugin to
-//! objects. Both link against a reduced import library for the host; `rust-lld`
-//! writes the DLL to a named pipe and the host maps the PE image by hand (with
-//! a `LoadLibraryW` fallback) and swaps its router without restarting. Old
+//! guarded hot slice: an expanded controller compiles to object files against
+//! a prebuilt scaffold DLL, a watcher thread reads those objects while rustc
+//! finishes, and the host maps them directly into executable memory and
+//! patches the scaffold's dispatch slots. Other source edits compile a fresh
+//! full plugin and link it against a reduced import library; `rust-lld` writes
+//! the DLL to a named pipe and the host maps the PE image by hand (with a
+//! `LoadLibraryW` fallback). Both swap the router without restarting. Old
 //! images stay mapped until the host exits, so requests still using a previous
 //! generation never point at unloaded code. Setup and link failures, and
 //! non-Windows hosts, fall back to the normal replay and process-swap path;
@@ -17,18 +19,22 @@
 //! `migrations::all`; setup done directly in the app's `build()` (beyond the
 //! services) is not re-run, so apps that rely on that need the fallback path.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
+use super::hot_object;
 use super::hot_slice::{self, HotPlan};
 use super::replay;
 
 const HOST_SOURCE: &str = include_str!("thin_host.rs");
+const HOT_OBJECT_SOURCE: &str = include_str!("hot_object.rs");
 const PLUGIN_PLUGIN_CRATE_SUFFIX: &str = "_thin_plugin";
 
 /// System libraries the MinGW GNU runtime needs for a plugin DLL. The list
@@ -89,6 +95,7 @@ pub(super) struct Host {
     next_generation: u32,
     hot: Option<HotRuntime>,
     pending_bytes: Option<Vec<u8>>,
+    pending_hot: Option<Vec<u8>>,
     hot_activation: bool,
 }
 
@@ -98,8 +105,7 @@ struct HotRuntime {
     hot_src: PathBuf,
     hot_out: PathBuf,
     hot_inc: PathBuf,
-    base_rlib: PathBuf,
-    export_def: PathBuf,
+    scaffold_bytes: Vec<u8>,
 }
 
 enum HotAttempt {
@@ -184,7 +190,19 @@ pub(super) fn activate(host: &mut Host, dll: &Path) -> Result<(), String> {
     host.hot_activation = false;
     let label = format!("plugin-{}.dll", host.next_generation);
     let (route, content_type, header_label, body): (&str, &str, String, Vec<u8>) =
-        if let Some(bytes) = host.pending_bytes.take() {
+        if let Some(bytes) = host.pending_hot.take() {
+            let label = if hot {
+                format!("skip-prepare|{label}")
+            } else {
+                label
+            };
+            (
+                "/__iron_dev/activate_hot",
+                "application/octet-stream",
+                label,
+                bytes,
+            )
+        } else if let Some(bytes) = host.pending_bytes.take() {
             let label = if hot {
                 format!("skip-prepare|{label}")
             } else {
@@ -353,7 +371,7 @@ fn setup_windows(root: &Path, package: &str) -> Result<Host, String> {
         )
     };
     let host_text = format!(
-        "#[tokio::main]\nasync fn main() {{\n{coverage}    iron_dev_host_main().await;\n}}\n{HOST_SOURCE}"
+        "#[tokio::main]\nasync fn main() {{\n{coverage}    iron_dev_host_main().await;\n}}\nmod hot_object {{\n{HOT_OBJECT_SOURCE}\n}}\n{HOST_SOURCE}"
     );
     std::fs::write(&host_source, host_text).map_err(|error| error.to_string())?;
     let host_exe = host_dir.join(format!("iron_dev_host{}", std::env::consts::EXE_SUFFIX));
@@ -420,6 +438,7 @@ fn setup_windows(root: &Path, package: &str) -> Result<Host, String> {
         next_generation: 1,
         hot: None,
         pending_bytes: None,
+        pending_hot: None,
         hot_activation: false,
     };
     let initial_def = host.export_def.clone();
@@ -1296,6 +1315,7 @@ impl Host {
         match self.link_with_retry(&objects, None, &export_def, &dll) {
             Ok(bytes) => {
                 self.pending_bytes = bytes;
+                self.pending_hot = None;
                 self.hot_activation = false;
                 BuildOutcome::Built(dll)
             }
@@ -1309,9 +1329,11 @@ impl Host {
     }
 
     fn try_hot_rebuild(&mut self) -> HotAttempt {
+        let rebuild_started = std::time::Instant::now();
         let Some(mut runtime) = self.hot.take() else {
             return HotAttempt::Fallback;
         };
+        let guard_started = std::time::Instant::now();
         let snapshot = match runtime
             .plan
             .guard_and_generate(&self.app_root, &runtime.generated_home)
@@ -1325,9 +1347,16 @@ impl Host {
                 return HotAttempt::Fallback;
             }
         };
+        let guard_ms = guard_started.elapsed().as_secs_f64() * 1000.0;
+        let compile_started = std::time::Instant::now();
         let out_dir = runtime.hot_out.clone();
-        let _ = std::fs::remove_dir_all(&out_dir);
-        if std::fs::create_dir_all(&out_dir).is_err() {
+        if std::fs::remove_dir_all(&out_dir).is_err() && out_dir.exists() {
+            self.hot = Some(runtime);
+            return HotAttempt::Fallback;
+        }
+        if std::fs::create_dir_all(&out_dir).is_err()
+            || std::fs::read_dir(&out_dir).map_or(true, |mut entries| entries.next().is_some())
+        {
             self.hot = Some(runtime);
             return HotAttempt::Fallback;
         }
@@ -1352,7 +1381,10 @@ impl Host {
             args,
             env: self.lib_invocation.env.clone(),
         };
-        match replay::run_invocation(&invocation) {
+        let reader = start_object_reader(&runtime.hot_out);
+        let compile_result = replay::run_invocation(&invocation);
+        let pre_read = reader.finish();
+        match compile_result {
             Ok(replay::InvocationResult::Success { .. }) => {}
             Ok(replay::InvocationResult::Failed { message }) => {
                 // A controller may use a crate-root item the generated hot
@@ -1378,39 +1410,95 @@ impl Host {
                 return HotAttempt::Fallback;
             }
         }
+        let compile_ms = compile_started.elapsed().as_secs_f64() * 1000.0;
         let objects = find_objects(&runtime.hot_out);
         if objects.is_empty() {
             self.hot = Some(runtime);
             return HotAttempt::Fallback;
         }
+        let read_started = std::time::Instant::now();
+        let object_bytes = match objects
+            .iter()
+            .map(|path| {
+                pre_read
+                    .get(path)
+                    .cloned()
+                    .map_or_else(|| read_file_mapped(path), Ok)
+            })
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(bytes) => bytes,
+            Err(reason) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
+                }
+                runtime.plan.baseline = snapshot;
+                self.hot = Some(runtime);
+                return HotAttempt::Done(self.rebuild_full());
+            }
+        };
+        let read_ms = read_started.elapsed().as_secs_f64() * 1000.0;
+        let preflight_started = std::time::Instant::now();
+        let parsed_objects = match object_bytes
+            .iter()
+            .map(|bytes| hot_object::parse(bytes))
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(parsed) => parsed,
+            Err(reason) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
+                }
+                runtime.plan.baseline = snapshot;
+                self.hot = Some(runtime);
+                return HotAttempt::Done(self.rebuild_full());
+            }
+        };
+        if let Err(reason) = hot_object::preflight(&parsed_objects, &self.host_exports) {
+            if super::timing_enabled() {
+                eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
+            }
+            runtime.plan.baseline = snapshot;
+            self.hot = Some(runtime);
+            return HotAttempt::Done(self.rebuild_full());
+        }
+        let preflight_ms = preflight_started.elapsed().as_secs_f64() * 1000.0;
+        let pack_started = std::time::Instant::now();
+        let payload = match pack_hot_payload(
+            &runtime.scaffold_bytes,
+            runtime.plan.action_count(),
+            &object_bytes,
+        ) {
+            Ok(payload) => payload,
+            Err(reason) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot payload failed: {reason}");
+                }
+                runtime.plan.baseline = snapshot;
+                self.hot = Some(runtime);
+                return HotAttempt::Done(self.rebuild_full());
+            }
+        };
+        let pack_ms = pack_started.elapsed().as_secs_f64() * 1000.0;
         self.next_generation = self.next_generation.wrapping_add(1);
         let dll = self
             .work_dir
             .join("plugins")
             .join(format!("plugin-{}.dll", self.next_generation));
-        if std::fs::create_dir_all(dll.parent().unwrap_or(&self.work_dir)).is_err() {
-            self.hot = Some(runtime);
-            return HotAttempt::Fallback;
+        runtime.plan.baseline = snapshot;
+        self.hot = Some(runtime);
+        self.pending_bytes = None;
+        self.pending_hot = Some(payload);
+        self.hot_activation = true;
+        if super::timing_enabled() {
+            let total_ms = rebuild_started.elapsed().as_secs_f64() * 1000.0;
+            let bytes_total: usize = object_bytes.iter().map(|bytes| bytes.len()).sum();
+            eprintln!(
+                "[iron dev timing] hot rebuild: guard {guard_ms:.1} ms, compile {compile_ms:.1} ms, read {read_ms:.1} ms ({} objects, {bytes_total} bytes), preflight {preflight_ms:.1} ms, pack {pack_ms:.1} ms, total {total_ms:.1} ms",
+                object_bytes.len()
+            );
         }
-        let _ = std::fs::remove_file(&dll);
-        let base_rlib = runtime.base_rlib.clone();
-        let export_def = runtime.export_def.clone();
-        match self.link_with_retry(&objects, Some(&base_rlib), &export_def, &dll) {
-            Ok(bytes) => {
-                runtime.plan.baseline = snapshot;
-                self.hot = Some(runtime);
-                self.pending_bytes = bytes;
-                self.hot_activation = true;
-                HotAttempt::Done(BuildOutcome::Built(dll))
-            }
-            Err(error) => {
-                if super::timing_enabled() {
-                    eprintln!("[iron dev timing] hot slice link fell back: {error}");
-                }
-                self.hot = None;
-                HotAttempt::Fallback
-            }
-        }
+        HotAttempt::Done(BuildOutcome::Built(dll))
     }
 
     fn prepare_hot_slice(&mut self) -> Result<(), String> {
@@ -1437,6 +1525,23 @@ impl Host {
         self.run_lib_command(&base_args)?;
         let base_rlib = find_rlib(&base_out)
             .ok_or_else(|| "hot scaffold rustc produced no rlib".to_string())?;
+        let export_def = hot_root.join("scaffold-export.def");
+        let mut definition = String::from("EXPORTS\n    iron_thin_build\n");
+        for index in 0..plan.action_count() {
+            definition.push_str(&format!("    __iron_hot_slot_{index} DATA\n"));
+        }
+        std::fs::write(&export_def, definition).map_err(|error| error.to_string())?;
+        let scaffold_dll = hot_root.join("scaffold.dll");
+        let _ = std::fs::remove_file(&scaffold_dll);
+        let scaffold_bytes =
+            match self.link_with_retry(&[], Some(&base_rlib), &export_def, &scaffold_dll) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => std::fs::read(&scaffold_dll).map_err(|error| error.to_string())?,
+                Err(error) => return Err(format!("hot scaffold link failed: {error}")),
+            };
+        if scaffold_bytes.is_empty() {
+            return Err("hot scaffold link produced no bytes".to_string());
+        }
         let generated_home = hot_root.join("generated_controller.rs");
         let source =
             std::fs::read_to_string(&plan.controller_abs).map_err(|error| error.to_string())?;
@@ -1451,17 +1556,13 @@ impl Host {
         if find_objects(&hot_out).is_empty() {
             return Err("hot warm compile produced no objects".to_string());
         }
-        let export_def = hot_root.join("hot-export.def");
-        std::fs::write(&export_def, "EXPORTS\n    iron_thin_build\n")
-            .map_err(|error| error.to_string())?;
         self.hot = Some(HotRuntime {
             plan,
             generated_home,
             hot_src,
             hot_out,
             hot_inc,
-            base_rlib,
-            export_def,
+            scaffold_bytes,
         });
         Ok(())
     }
@@ -1488,6 +1589,230 @@ impl Host {
         let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
         Err(format!("rustc failed ({}): {tail}", output.status))
     }
+}
+
+#[cfg(windows)]
+struct ObjectReader {
+    stop: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<HashMap<PathBuf, Vec<u8>>>>,
+}
+
+#[cfg(windows)]
+impl ObjectReader {
+    fn finish(mut self) -> HashMap<PathBuf, Vec<u8>> {
+        self.stop.store(true, Ordering::Relaxed);
+        self.handle
+            .take()
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(windows)]
+fn start_object_reader(out_dir: &Path) -> ObjectReader {
+    let directory = out_dir.to_path_buf();
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_stop = stop.clone();
+    let handle = std::thread::spawn(move || {
+        let mut collected: HashMap<PathBuf, Vec<u8>> = HashMap::new();
+        loop {
+            if let Ok(entries) = std::fs::read_dir(&directory) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().and_then(|value| value.to_str()) != Some("o")
+                        || collected.contains_key(&path)
+                    {
+                        continue;
+                    }
+                    if let Some(bytes) = read_file_closed(&path) {
+                        collected.insert(path, bytes);
+                    }
+                }
+            }
+            if thread_stop.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        collected
+    });
+    ObjectReader {
+        stop,
+        handle: Some(handle),
+    }
+}
+
+#[cfg(windows)]
+fn read_file_closed(path: &Path) -> Option<Vec<u8>> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateFileW(
+            name: *const u16,
+            access: u32,
+            share: u32,
+            security: *const std::ffi::c_void,
+            disposition: u32,
+            flags: u32,
+            template: *const std::ffi::c_void,
+        ) -> *mut std::ffi::c_void;
+        fn GetFileSizeEx(handle: *mut std::ffi::c_void, size: *mut i64) -> i32;
+        fn ReadFile(
+            handle: *mut std::ffi::c_void,
+            buffer: *mut u8,
+            to_read: u32,
+            read: *mut u32,
+            overlapped: *mut std::ffi::c_void,
+        ) -> i32;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        // Share mode 0 only succeeds after rustc closed the file, so a partial
+        // object can never be read while the compiler still writes it.
+        let handle = CreateFileW(
+            wide.as_ptr(),
+            0x8000_0000,
+            0,
+            std::ptr::null(),
+            3,
+            0x80,
+            std::ptr::null(),
+        );
+        if handle as isize == -1 {
+            return None;
+        }
+        let mut size = 0i64;
+        if GetFileSizeEx(handle, &mut size) == 0 || size <= 0 || size > 64 * 1024 * 1024 {
+            CloseHandle(handle);
+            return None;
+        }
+        let mut bytes = vec![0u8; size as usize];
+        let mut filled = 0usize;
+        while filled < bytes.len() {
+            let mut read = 0u32;
+            let want = (bytes.len() - filled).min(u32::MAX as usize) as u32;
+            if ReadFile(
+                handle,
+                bytes[filled..].as_mut_ptr(),
+                want,
+                &mut read,
+                std::ptr::null_mut(),
+            ) == 0
+                || read == 0
+            {
+                CloseHandle(handle);
+                return None;
+            }
+            filled += read as usize;
+        }
+        CloseHandle(handle);
+        Some(bytes)
+    }
+}
+
+#[cfg(windows)]
+fn read_file_mapped(path: &Path) -> Result<Vec<u8>, String> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateFileW(
+            name: *const u16,
+            access: u32,
+            share: u32,
+            security: *const std::ffi::c_void,
+            disposition: u32,
+            flags: u32,
+            template: *const std::ffi::c_void,
+        ) -> *mut std::ffi::c_void;
+        fn CreateFileMappingW(
+            file: *mut std::ffi::c_void,
+            security: *const std::ffi::c_void,
+            protect: u32,
+            high: u32,
+            low: u32,
+            name: *const u16,
+        ) -> *mut std::ffi::c_void;
+        fn MapViewOfFile(
+            mapping: *mut std::ffi::c_void,
+            access: u32,
+            high: u32,
+            low: u32,
+            bytes: usize,
+        ) -> *mut std::ffi::c_void;
+        fn UnmapViewOfFile(address: *const std::ffi::c_void) -> i32;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    let fallback = || std::fs::read(path).map_err(|error| format!("hot object read: {error}"));
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let handle = CreateFileW(
+            wide.as_ptr(),
+            0x8000_0000,
+            7,
+            std::ptr::null(),
+            3,
+            0x80,
+            std::ptr::null(),
+        );
+        if handle as isize == -1 {
+            return fallback();
+        }
+        let len = match std::fs::metadata(path) {
+            Ok(metadata) => metadata.len() as usize,
+            Err(error) => {
+                CloseHandle(handle);
+                return Err(format!("hot object read: {error}"));
+            }
+        };
+        if len == 0 {
+            CloseHandle(handle);
+            return Ok(Vec::new());
+        }
+        let mapping = CreateFileMappingW(handle, std::ptr::null(), 2, 0, 0, std::ptr::null());
+        if mapping.is_null() {
+            CloseHandle(handle);
+            return fallback();
+        }
+        let view = MapViewOfFile(mapping, 4, 0, 0, 0);
+        if view.is_null() {
+            CloseHandle(mapping);
+            CloseHandle(handle);
+            return fallback();
+        }
+        let bytes = std::slice::from_raw_parts(view as *const u8, len).to_vec();
+        UnmapViewOfFile(view);
+        CloseHandle(mapping);
+        CloseHandle(handle);
+        Ok(bytes)
+    }
+}
+
+#[cfg(windows)]
+fn pack_hot_payload(
+    scaffold_bytes: &[u8],
+    action_count: usize,
+    objects: &[Vec<u8>],
+) -> Result<Vec<u8>, String> {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(b"IRONHOT1");
+    payload.extend_from_slice(&(action_count as u32).to_le_bytes());
+    payload.extend_from_slice(&(scaffold_bytes.len() as u32).to_le_bytes());
+    payload.extend_from_slice(scaffold_bytes);
+    payload.extend_from_slice(&(objects.len() as u32).to_le_bytes());
+    for bytes in objects {
+        payload.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        payload.extend_from_slice(bytes);
+    }
+    Ok(payload)
 }
 
 #[cfg(windows)]

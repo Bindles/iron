@@ -46,6 +46,10 @@ impl HotPlan {
         generate_stub_home(&self.type_name, &self.action_names)
     }
 
+    pub(super) fn action_count(&self) -> usize {
+        self.action_names.len()
+    }
+
     pub(super) fn expanded_controller(&self, source: &str) -> Result<String, String> {
         let parsed = parse_controller(source)?;
         if parsed.type_name != self.type_name {
@@ -765,19 +769,20 @@ fn parse_controller(source: &str) -> Result<ParsedController, String> {
 
 fn generate_expanded_controller(source: &str, parsed: &ParsedController) -> String {
     let result_ty = "::std::result::Result<::iron::Response, ::iron::Error>";
-    let mut implementation = String::new();
-    implementation.push_str(&format!(
-        "impl ::iron::Controller for {} {{\n    fn new(__context: ::iron::Context) -> Self {{\n        Self {{ ctx: __context }}\n    }}\n    fn context(&self) -> &::iron::Context {{ &self.ctx }}\n    fn context_mut(&mut self) -> &mut ::iron::Context {{ &mut self.ctx }}\n",
-        parsed.type_name
-    ));
-    for method in &parsed.actions {
+    let type_name = &parsed.type_name;
+    let mut implementation = format!("impl {type_name} {{\n");
+    for (index, method) in parsed.actions.iter().enumerate() {
         implementation.push_str(&format!(
-            "    fn {}<'life0, 'async_trait>(&'life0 mut self)\n        -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'async_trait>>\n        where 'life0: 'async_trait, Self: 'async_trait {{\n        ::std::boxed::Box::pin(async move {{\n            if let ::core::option::Option::Some(__ret) = ::core::option::Option::None::<{result_ty}> {{\n                #[allow(unreachable_code)]\n                return __ret;\n            }}\n            let mut __self = self;\n            let __ret: {result_ty} = {{\n{}\n            }};\n            #[allow(unreachable_code)]\n            __ret\n        }})\n    }}\n",
-            method.name,
+            "    #[allow(dead_code)]\n    pub fn __iron_hot_impl_{index}<'life>(__this: &'life mut Self)\n        -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'life>> {{\n        ::std::boxed::Box::pin(async move {{\n            let mut __self = __this;\n            let __ret: {result_ty} = {{\n{}\n            }};\n            __ret\n        }})\n    }}\n",
             replace_self_tokens(&method.body)
         ));
     }
     implementation.push_str("}\n");
+    for (index, _) in parsed.actions.iter().enumerate() {
+        implementation.push_str(&format!(
+            "#[no_mangle]\npub extern \"Rust\" fn __iron_hot_action_{index}<'life>(__this: &'life mut {type_name})\n    -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'life>> {{\n    {type_name}::__iron_hot_impl_{index}(__this)\n}}\n"
+        ));
+    }
     let mut out = String::with_capacity(source.len() + implementation.len());
     out.push_str(&source[..parsed.attr_start]);
     out.push_str(&implementation);
@@ -787,12 +792,18 @@ fn generate_expanded_controller(source: &str, parsed: &ParsedController) -> Stri
 
 fn generate_stub_home(type_name: &str, action_names: &[String]) -> String {
     let result_ty = "::std::result::Result<::iron::Response, ::iron::Error>";
-    let mut text = format!(
-        "pub struct {type_name} {{ ctx: ::iron::Context }}\nimpl ::iron::Controller for {type_name} {{\n    fn new(__context: ::iron::Context) -> Self {{ Self {{ ctx: __context }} }}\n    fn context(&self) -> &::iron::Context {{ &self.ctx }}\n    fn context_mut(&mut self) -> &mut ::iron::Context {{ &mut self.ctx }}\n"
-    );
-    for name in action_names {
+    let mut text = format!("pub struct {type_name} {{ ctx: ::iron::Context }}\n");
+    for index in 0..action_names.len() {
         text.push_str(&format!(
-            "    #[inline(never)]\n    fn {name}<'life0, 'async_trait>(&'life0 mut self)\n        -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'async_trait>>\n        where 'life0: 'async_trait, Self: 'async_trait {{\n        ::std::boxed::Box::pin(async move {{\n            let _ = &mut *self;\n            self.ctx.render()\n        }})\n    }}\n"
+            "#[no_mangle]\npub static mut __iron_hot_slot_{index}: usize = 0;\n"
+        ));
+    }
+    text.push_str(&format!(
+        "impl ::iron::Controller for {type_name} {{\n    fn new(__context: ::iron::Context) -> Self {{ Self {{ ctx: __context }} }}\n    fn context(&self) -> &::iron::Context {{ &self.ctx }}\n    fn context_mut(&mut self) -> &mut ::iron::Context {{ &mut self.ctx }}\n"
+    ));
+    for (index, name) in action_names.iter().enumerate() {
+        text.push_str(&format!(
+            "    #[inline(never)]\n    fn {name}<'life0, 'async_trait>(&'life0 mut self)\n        -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'async_trait>>\n        where 'life0: 'async_trait, Self: 'async_trait {{\n        type __IronHotAction = for<'slot> fn(&'slot mut {type_name})\n            -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'slot>>;\n        let __slot = unsafe {{ ::core::ptr::read_volatile(::core::ptr::addr_of!(__iron_hot_slot_{index})) }};\n        if __slot != 0 {{\n            let __action: __IronHotAction = unsafe {{ ::core::mem::transmute(__slot) }};\n            return __action(self);\n        }}\n        ::std::boxed::Box::pin(async move {{\n            let _ = &mut *self;\n            self.ctx.render()\n        }})\n    }}\n"
         ));
     }
     text.push_str("}\n");
@@ -827,11 +838,15 @@ impl HomeController {
         assert_eq!(parsed.actions[0].name, "index");
         assert!(simple_ctx_struct(&parsed.struct_block));
         let expanded = generate_expanded_controller(CONTROLLER, &parsed);
-        assert!(expanded.contains("impl ::iron::Controller for HomeController"));
+        assert!(expanded.contains("impl HomeController"));
         assert!(expanded.contains("pub const EDITION: &str = \"v1\";"));
-        assert!(expanded.contains("let mut __self = self;"));
+        assert!(expanded.contains("let mut __self = __this;"));
         assert!(expanded.contains("__self.ctx.render()"));
+        assert!(expanded.contains("pub extern \"Rust\" fn __iron_hot_action_0"));
         assert!(!expanded.contains("#[iron::controller]"));
+        let stub = generate_stub_home("HomeController", &["index".to_string()]);
+        assert!(stub.contains("static mut __iron_hot_slot_0"));
+        assert!(stub.contains("let __action: __IronHotAction"));
     }
 
     #[test]
