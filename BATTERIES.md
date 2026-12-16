@@ -168,7 +168,7 @@ is the missing battery, not a feature of jobs.
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2 and P-02 flags host adapter/fixture spec v3 landed; shared core cases pass end to end on iron (34/34 core, 35/35 with `--level all`), including the four `vectors.json` auth cases ported to `conformance/cases/auth`, five shared audit cases with `then.audit` and five shared flags cases with `then.flags`; jobs/mail/storage/trace shared cases, `auth.scopes` vectors, P-03..P-06 battery hosts and the Go host are still open |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, GO-00 Go runner and GO-01 Go fixture landed; shared core cases pass end to end on iron (34/34 core, 35/35 with `--level all`), including the four `vectors.json` auth cases ported to `conformance/cases/auth`, five shared audit cases with `then.audit` and five shared flags cases with `then.flags`; the Go runner loads the same files (same `cases_hash`) and its fixture passes the 4 auth cases, 20 core ORM cases and 21 ORM `--level all` cases, while audit/flags skip as missing capabilities; jobs/mail/storage/trace shared cases, `auth.scopes` vectors, P-03..P-06 battery hosts and GO-02/GO-03 are still open |
 | Deploy | ○ | Out of 1.0 |
 
 ### 3.6 Proof apps

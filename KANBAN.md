@@ -174,6 +174,13 @@ hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
 `serde_json` for V-05; `iron-i18n` for B-01; `iron-trace` in `iron-framework`
 for V-02.
 
+### Go conformance pass (verified 2026-12-16)
+
+| Card | Result | Evidence |
+|---|---|---|
+| GO-00 | Go conformance runner in `go/conformance` and `go/cmd/conformance`: schema-1 loader/validator, canonical hash, matchers, captures, HTTP/model host, fixture spawn and report/exit codes. Shared `cases_hash` equals iron's | `go test ./...` (new runner/case tests plus legacy tests passed); `go vet ./...`; real CLI `--filter auth.` 4/4, `--filter orm.` 20/20 core and 21/21 `--level all`; unfiltered `--level all` 25 passed, 0 failed, 10 skipped (exit 3) because the Go fixture has no audit/flags adapters |
+| GO-01 | Go fixture in `go/conformance/fixture` and `go/cmd/conformance-fixture`: fixture spec v3 handshake, in-memory tables/models/seed/`given`/`/posts`, test clock, the `go/auth` router plus API-token routes; passes the four shared auth cases and 20 core ORM cases (+ extended SQL) | same run: `go test ./...` (fixture auth/ORM/HTTP tests passed), real CLI reports `cases_hash` `24b52e5cea3901b55ff844090fea95ca78339a85678b0b26bdda3e0c041d3c6a` matching the iron report |
+
 ### Next wave after this pass
 
 B-04, PR-01, I-02, I-21, I-22, P-01 and P-02 landed (see the results table). PR-01 publishes the reference app's clean build (152.31 s), cold start
@@ -194,7 +201,7 @@ auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
 under fixture spec v2 and P-02 added the flags host adapter under fixture spec
 v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
 with `--level all`. PR-02 (now unblocked by B-04) is the next proof-app card,
-and P-03..P-06 remain open for the battery hosts.
+and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for the shared auth and ORM cases (25 pass on Go; audit/flags skip as missing capabilities), while GO-02, GO-03 and GO-AUTH-01 remain open.
 
 ---
 
@@ -308,8 +315,8 @@ them. The open work is the host adapter and the full fixture.
 
 | ID | Card | Depends | Done when |
 |---|---|---|---|
-| GO-00 | Go conformance runner | I-12 | Loads the same case files; hash equals iron's |
-| GO-01 | Go core | GO-00 | Router, controller, ORM basics pass core cases |
+| GO-00 | Go conformance runner | I-12 | ● done 2026-12-16: loads the same case files; hash equals iron's (see Go conformance pass above) |
+| GO-01 | Go core | GO-00 | ● done 2026-12-16: Go fixture passes the 4 shared auth cases and 20 core ORM cases (+ extended SQL) through its HTTP/ORM surface over `go/auth` |
 | GO-02 | One battery in Go | GO-01 | One battery passes the same cases |
 | GO-03 | Trace events in Go | GO-01, V-01 | Event names and order match |
 | GO-AUTH-01 | Scoped auth in Go | GO-02, AUTH-01; GSC-02 vectors first | User and Admin scopes pass shared `auth.scopes` vectors; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |
