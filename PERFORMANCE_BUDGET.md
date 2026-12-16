@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 22.0 ms at `9f6ef8f` (seven trials, clean tree). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 2,528.7 ms; the debug cargo rebuild is over budget. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 333.9 ms; supervised child restart, over budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 51.0 ms; over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 14.0 ms at `a9e9a51` (seven trials, clean tree). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 2,031.9 ms; the debug cargo rebuild is over budget. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 240.3 ms; supervised child restart, over budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 36.0 ms; over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -115,27 +115,50 @@ H-01/H-02 measure the four stages of the 270 ms split through the real
 process-restart path (cargo rebuild, new child process, proxy port switch), not
 the in-process `cdylib` generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `9f6ef8f` (clean tree, branch
-`iron-auth/v1`) on the Windows reference host: Windows 11 Home 10.0.26300, Intel
-Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun
-1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
+Measured on **2026-12-16** at commit `a9e9a51` (clean tree, branch
+`hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
+Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
+1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **22.0 ms** | yes |
-| Rebuild | 200 ms | 2,528.7 ms | no |
-| Swap, warm, first request | 10 ms | 333.9 ms | no |
-| Paint the change | 20 ms | 51.0 ms | no |
-| **Total** | **270 ms** | **2,927.3 ms** | no |
+| Detect the save | 40 ms | **14.0 ms** | yes |
+| Rebuild | 200 ms | 2,031.9 ms | no |
+| Swap, warm, first request | 10 ms | 240.3 ms | no |
+| Paint the change | 20 ms | 36.0 ms | no |
+| **Total** | **270 ms** | **2,327.1 ms** | no |
 
-H-01's save-to-detect p50 is 22.0 ms (≤ 40 ms). The old child served 531 HTTP
-200 responses through a build with 0 failures; a failed build kept the old
-generation at HTTP 200 with the compiler error in `/__hotreload/status` and an
-unchanged generation counter. Rebuild, swap/warm and paint remain over budget
-on this path. Raw trials, machine data and the method are in
-[`benchmarks/reload/results/9f6ef8f.json`](benchmarks/reload/results/9f6ef8f.json),
+Safety checks in the same run: 493 old-generation HTTP 200 responses through a
+build with 0 failures; a failed build kept the old generation at HTTP 200 with
+the compiler error in `/__hotreload/status` and an unchanged generation counter.
+Raw trials, machine data and the method are in
+[`benchmarks/reload/results/a9e9a51.json`](benchmarks/reload/results/a9e9a51.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
+
+The previous baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms
+(total 2,927.3 ms). A same-session control at the branch point `d6871ab`
+before these changes measured 14.0 / 3,495.0 / 383.3 / 30.0 ms (total
+3,957.4 ms), in
+[`benchmarks/reload/results/d6871ab.json`](benchmarks/reload/results/d6871ab.json).
+This pass adds three changes to `iron dev`:
+
+- **Rebuild** uses `cargo rustc --bin <package> -- -C linker=<rust-lld path>`
+  for the app binary only, so Cargo dependency fingerprints stay shared with
+  plain `cargo build` and `cargo test`. `IRON_DEV_NO_FAST_LINKER=1` keeps the
+  system linker.
+- **Swap** probes the new child with a 5 ms connect timeout instead of 100 ms
+  (Windows makes a failed connect wait for the full timeout); this removes up
+  to ~100 ms of detection lag. About 230-250 ms remains as the Windows
+  first-execution scan of each freshly linked exe: measured independent of path
+  and exe size, while the child itself answers in 25-55 ms once cached.
+  `IRON_DEV_TIMING=1` prints the reserve/spawn/probe/ready/stop-old breakdown.
+- **Paint** sets `TCP_NODELAY` on proxy and upstream connections and reloads
+  before overlay cleanup. The probe still waits two animation frames, a
+  17-33 ms floor at 60 Hz.
+
+Only detect meets its budget on this supervised process-restart path. The
+in-process `cdylib` swap is a different path measured in `HOT_RELOAD.md`.
 
 Run it from the repository root on a clean tree:
 

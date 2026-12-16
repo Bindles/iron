@@ -89,7 +89,12 @@ measured that split on this app at commit `9f6ef8f`: save-to-detect median
 builds and failed builds under `iron dev --refresh`. The harness is
 `benchmarks/reload/measure.mjs`, raw trials are in
 `benchmarks/reload/results/9f6ef8f.json`, and `PERFORMANCE_BUDGET.md` records
-the baseline. This app and commit remain the fixed workload.
+the baseline. On 2026-12-16 at commit `a9e9a51` the same harness measured
+14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) after the
+fast-linker, short-probe and paint changes, with the runtime error overlay and
+`iron doctor` added in the same pass; raw trials are in
+`benchmarks/reload/results/a9e9a51.json`. This app and commit remain the fixed
+workload.
 
 ## Run the app
 

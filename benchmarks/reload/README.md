@@ -18,26 +18,49 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 ## Published result
 
 Measured on **2026-12-16** at commit
-[`9f6ef8f875cc526deb9752325201b67f902afff2`](https://github.com/Bindles/iron/commit/9f6ef8f875cc526deb9752325201b67f902afff2)
-(`9f6ef8f`, clean tree, branch `iron-auth/v1`):
+[`a9e9a519a0ae8e843d8372b07dc9e385314fcccc`](https://github.com/Bindles/iron/commit/a9e9a519a0ae8e843d8372b07dc9e385314fcccc)
+(`a9e9a51`, clean tree, branch `hot-reload/behold`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **22.0 ms** | yes | 10, 24, 43, 15, 8, 35, 22 |
-| Rebuild | 200 ms | **2,528.7 ms** | no | 2,528.7, 2,609.4, 3,021.4, 2,451.5, 2,463.4, 2,462.6, 2,601.6 |
-| Swap, warm, first request | 10 ms | **333.9 ms** | no | 337.6, 350.2, 333.9, 332.3, 331.5, 328.3, 334.3 |
-| Paint the change | 20 ms | **51.0 ms** | no | 51, 36, 61, 29, 43, 54, 68 |
-| **Total** | **270 ms** | **2,927.3 ms** | no | 2,927.3, 3,019.6, 3,459.3, 2,827.8, 2,845.9, 2,879.9, 3,025.9 |
+| Detect the save | 40 ms | **14.0 ms** | yes | 42, 8, 18, 14, 24, 14, 11 |
+| Rebuild | 200 ms | **2,031.9 ms** | no | 1,687.1, 1,701.8, 2,031.9, 2,399.2, 2,279.1, 1,726.2, 2,789.1 |
+| Swap, warm, first request | 10 ms | **240.3 ms** | no | 240.8, 255.7, 241.2, 238.9, 240.3, 234.3, 234.9 |
+| Paint the change | 20 ms | **36.0 ms** | no | 38, 28, 36, 24, 34, 39, 43 |
+| **Total** | **270 ms** | **2,327.1 ms** | no | 2,007.9, 1,993.5, 2,327.1, 2,676.1, 2,577.4, 2,013.5, 3,078.0 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/9f6ef8f.json`](results/9f6ef8f.json).
+[`results/a9e9a51.json`](results/a9e9a51.json).
 
-The safety checks passed in the same run: 531 old-generation HTTP 200 responses
+The safety checks passed in the same run: 493 old-generation HTTP 200 responses
 during the build, 0 failures, and the new generation served after the switch;
 the failed build kept the old generation at HTTP 200 with the compiler error in
 `/__hotreload/status` and an unchanged generation counter.
+
+The previous baseline at `9f6ef8f` measured 22.0 / 2,528.7 / 333.9 / 51.0 ms
+(total 2,927.3 ms). A same-session control at the branch point `d6871ab`
+before these changes measured 14.0 / 3,495.0 / 383.3 / 30.0 ms (total
+3,957.4 ms), clean tree, in [`results/d6871ab.json`](results/d6871ab.json).
+Shared-host run variation is visible in the raw trials; compare medians and
+the control together.
+
+What changed in this pass:
+
+- **Rebuild** calls `cargo rustc --bin <package> -- -C linker=<rust-lld path>`
+  for the app binary only. Dependency fingerprints stay shared with plain
+  `cargo build` and `cargo test`, so there is no full dependency rebuild when
+  switching between them. `IRON_DEV_NO_FAST_LINKER=1` keeps the system linker.
+- **Swap** probes the new child with a 5 ms connect timeout instead of 100 ms
+  (Windows makes a failed connect wait for the full timeout), removing up to
+  ~100 ms of detection lag. About 230-250 ms remains as the Windows
+  first-execution scan of each freshly linked exe (measured independent of
+  path and size); the child itself answers in 25-55 ms once its content is
+  cached. `IRON_DEV_TIMING=1` prints reserve/spawn/probe/ready/stop-old ms.
+- **Paint** sets `TCP_NODELAY` on the proxy's accepted and upstream
+  connections and reloads before overlay cleanup. The probe still waits two
+  animation frames, a 17-33 ms floor at 60 Hz.
 
 Only the detect stage meets its budget. Rebuild, swap/warm and paint are over
 budget on this supervised `iron dev --refresh` process-restart path; the
@@ -78,7 +101,9 @@ bun benchmarks/reload/measure.mjs \
 
 `--playwright-dir` is a directory whose `node_modules/playwright` has Chromium
 installed. The harness runs `cargo build --locked -p iron-cli -p reference`
-first unless `--skip-prebuild` is given.
+first unless `--skip-prebuild` is given. That plain build shares dependency
+artifacts with `iron dev`, which passes its fast linker only to the final app
+compilation.
 
 Useful flags: `--skip-checks` skips the two old-generation checks,
 `--skip-paint` skips Chromium and leaves `paint_ms` null, `--no-warmup` skips

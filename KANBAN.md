@@ -181,6 +181,25 @@ for V-02.
 | GO-00 | Go conformance runner in `go/conformance` and `go/cmd/conformance`: schema-1 loader/validator, canonical hash, matchers, captures, HTTP/model host, fixture spawn and report/exit codes. Shared `cases_hash` equals iron's | `go test ./...` (runner/case tests plus legacy tests passed); `go vet ./...`; real CLI `--filter auth.` 4/4, `--filter orm.` 20/20 core and 21/21 `--level all`, unfiltered `--level all` 35 passed, 0 failed, 0 skipped (exit 0), and `--level core` 34 passed; spawned fixture CLI tests cover refusal and listen failure exit 1 and bad-argument exit 2 |
 | GO-01 | Go fixture in `go/conformance/fixture` and `go/cmd/conformance-fixture`: fixture spec v3 handshake with `http`, `model`, `clock`, `audit` and `flags`, in-memory tables/models/seed/`given`/`/posts`, test clock, the `go/auth` router plus API-token routes, auth users synced with the `users` table, and in-memory audit and flags adapters; passes all 35 shared cases | same run: `go test ./...` (fixture auth/ORM/HTTP/auth-sync/audit/flags tests and spawned fixture CLI tests passed), real CLI reports 35 passed, 0 failed, 0 skipped (exit 0) with `cases_hash` `24b52e5cea3901b55ff844090fea95ca78339a85678b0b26bdda3e0c041d3c6a` matching the iron report |
 
+### Hot-reload pass (verified 2026-12-16)
+
+All checks below exited 0 on the combined tree at commit `a9e9a51`.
+
+| Card | Result | Evidence |
+|---|---|---|
+| H-01 | Reference-app reload watcher: 40 ms poll; old generation serves through builds and failed builds under `iron dev --refresh` via staged executable and loopback proxy port switch; save-to-detect median 14.0 ms ≤ 40 ms | `cargo test -p iron-cli dev::` (34 passed); clean seven-trial run at `a9e9a51`: detect 14.0 ms, 493 old-generation HTTP 200 responses during build with 0 failures, failed build keeps old generation; raw trials in `benchmarks/reload/results/a9e9a51.json` |
+| H-02 | Reload budget harness on `examples/reference`: measures detect / rebuild / swap+warm / paint under `iron dev --refresh` and publishes machine, commit and raw trials at `a9e9a51` (control at `d6871ab`) | Clean seven-trial run exit 0: 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms), down from 22.0 / 2,528.7 / 333.9 / 51.0 ms at `9f6ef8f`; only detect meets the 40/200/10/20 budget on this supervised process-restart path; method and limits in `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` |
+| H-03 | Runtime error overlay: child stderr panic parser reports thread, file:line:col and message; proxy 5xx responses record HTTP status and path; `runtime_error` in the live status and SSE; overlay keeps the page loaded and the generation serving; cleared on the next successful generation | `cargo test -p hotreload-axum` (46 + 2 passed); `cargo test -p iron-cli dev::` (34 passed); headless Chromium smoke test at `a9e9a51`: handler panic showed "Runtime error — the server is still serving." with `examples\reference\src\controllers\home.rs:22:13: overlay probe boom`, `/` still returned 200 and the overlay cleared after restoring the source |
+| H-04 | `iron doctor`: checklist for project, port, database, migrations, reload inputs and declared batteries with `[ok]`/`[warn]`/`[fail]` and a non-zero exit on hard failure | `cargo test -p iron-cli doctor::` (11 passed); `cargo test -p iron-cli cli::tests` (34 passed); `cargo build -p iron-cli`; sample run in `examples/reference` printed 6 checks (4 ok, 2 warn, 0 fail) |
+
+A follow-up commit after the audit makes a child that exits before answering
+fail the readiness wait at once (a startup panic no longer holds the loop for
+the 30 s timeout), forwards non-UTF-8 stderr bytes unchanged, and keeps
+`iron doctor` strictly read-only (it no longer opens SQLite, so it cannot
+switch `journal_mode`); `cargo test -p iron-cli dev::` (35 passed),
+`doctor::` (11 passed), `cargo test -p hotreload-axum` (46 + 2 passed),
+`cargo fmt --check`.
+
 ### Next wave after this pass
 
 B-04, PR-01, I-02, I-21, I-22, P-01 and P-02 landed (see the results table). PR-01 publishes the reference app's clean build (152.31 s), cold start
@@ -201,7 +220,7 @@ auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
 under fixture spec v2 and P-02 added the flags host adapter under fixture spec
 v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
 with `--level all`. PR-02 (now unblocked by B-04) is the next proof-app card,
-and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open.
+and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`.
 
 ---
 
@@ -247,8 +266,6 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 | ORM-01 | Typed row path | O-02 | ORM | Under 10 allocations per row; within 2× typed SQL |
 | ORM-03 | Connection pool | — | ORM | Exhaustion is explicit; one slow query does not block all |
 | ORM-05 | Changed-column updates | O-01 | ORM | `update` beats the current 0.70× Rails result |
-| H-03 | Error overlay beyond build errors | V-02 | dev overlay | Runtime error shows file and line; old generation serves |
-| H-04 | `iron doctor` | — | CLI | Reports database, port, migration, reload and battery state |
 
 **Not in 1.0:** deploy, GraphQL, CMS, MySQL, read replicas, provider-neutral
 OAuth beyond GitHub and Microsoft, passkey UI beyond sign-in and enrollment.

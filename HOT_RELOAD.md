@@ -121,7 +121,7 @@ The four host routes are reserved:
 The status object is stable:
 
 ```json
-{"generation":3,"building":false,"error":null,"last_build_ms":412,"mode":"reload"}
+{"generation":3,"building":false,"error":null,"runtime_error":null,"last_build_ms":412,"mode":"reload"}
 ```
 
 `generation` changes only after a successful swap, a refresh-path change or a
@@ -131,7 +131,12 @@ reloading. A full reload also restores the scroll position through
 `sessionStorage`. `building` is true while Cargo or the loader is working.
 `error` is the
 compiler or loader message, capped at 16 KiB, or `null`. `last_build_ms` is the
-last successful build time. The overlay writes the error with `textContent`, so
+last successful build time. `runtime_error` is a runtime failure captured by
+`iron dev --refresh`: a Rust panic from the child's stderr with its file, line
+and column plus message, or an HTTP 5xx status from the child through the
+proxy. It shows the overlay with the title "Runtime error — the server is
+still serving." without reloading the page, and it clears when the next
+successful build swaps in a new generation. The overlay writes the error with `textContent`, so
 a compiler message cannot inject HTML, and it has Copy, Dismiss and Escape
 controls. A page whose Content-Security-Policy forbids scripts or a same-origin
 context (a sandbox without `allow-scripts` and `allow-same-origin`) still gets
@@ -144,6 +149,41 @@ direction of the data, the browser reconnects by itself, and the worker still
 implements nothing. The fallback poll sends one small request every 500 ms only
 when EventSource is absent or failing. The generation swap itself is atomic;
 the refresh is a developer convenience and never runs in a production host.
+
+#### `iron dev` reload loop
+
+`iron dev` runs the application as a child process and rebuilds it through
+Cargo. Its development build asks for a fast linker on the app binary only:
+`cargo rustc --bin <package> -- -C linker=<rust-lld>` on Windows GNU (the
+toolchain's `rust-lld.exe` found through `rustc --print sysroot`, with PATH
+fallbacks), `-C link-arg=-fuse-ld=<mold|lld>` on Unix when the developer did
+not set `RUSTFLAGS`, and `--config target.<triple>.linker=…` on Windows MSVC.
+The `cargo rustc` arguments reach only the final compiler invocation, so on
+Windows GNU and Unix dependency fingerprints stay shared with plain `cargo
+build` and `cargo test`; on Windows MSVC Cargo fingerprints the linker config
+as usual, so switching between `iron dev` and plain builds can rebuild
+dependencies once. A missing linker, a custom `[[bin]]` target, or
+`IRON_DEV_NO_FAST_LINKER=1` falls back to plain `cargo build`. Nothing is
+written to the application manifest or `.cargo/config.toml`.
+
+With `--refresh`, the new child starts on a fresh loopback port and is probed
+with a short (5 ms) connect timeout until it answers one HTTP request; the
+proxy switches only after that, so the old child serves through builds and
+failed builds. The old child stops after the new generation is published.
+`IRON_DEV_TIMING=1` prints reserve, spawn, probe, ready and stop-old
+milliseconds to stderr. The proxy sets `TCP_NODELAY` on accepted and upstream
+connections and injects the refresh client; the client uses the status's
+`runtime_error` field for the runtime overlay described above. `iron doctor`
+prints a checklist of the project, port, database, migrations, reload inputs
+and declared batteries for the current directory.
+
+On the reference app at `a9e9a51` (clean seven-trial run) the median stages
+were detect 14.0 ms, rebuild 2,031.9 ms, swap/warm 240.3 ms and paint 36.0 ms
+(total 2,327.1 ms); `PERFORMANCE_BUDGET.md` and
+`benchmarks/reload/README.md` record the method, trials and limits. On this
+Windows host about 230-250 ms of the swap stage is the system's
+first-execution scan of each freshly linked executable; the probe itself adds
+about 23 ms.
 
 A template or asset change should not rebuild Rust. Give the host a separate
 refresh path:

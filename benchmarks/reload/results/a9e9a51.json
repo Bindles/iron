@@ -1,0 +1,224 @@
+{
+  "schema": 1,
+  "app": "examples/reference",
+  "measured_at": "2026-12-16T06:40:50.212Z",
+  "commit": "a9e9a519a0ae8e843d8372b07dc9e385314fcccc",
+  "branch": "hot-reload/behold",
+  "dirty": false,
+  "dirty_files": [],
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "version": "Windows 11 Home",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz",
+    "logical_cores": 12,
+    "memory_gib": 15.7
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "runtime": "bun 1.4.2",
+    "playwright": "1.55.0"
+  },
+  "workload": {
+    "app": "examples/reference",
+    "route": "GET /",
+    "save_target": "examples/reference/src/controllers/home.rs EDITION literal",
+    "reload_command": "iron dev --refresh",
+    "watcher_poll_ms": 40,
+    "database": "fresh temporary SQLite file per run",
+    "reload_model": "supervised child restart: cargo builds while the old child serves; the new child starts on a fresh loopback port and the proxy switches only after its first HTTP response"
+  },
+  "budgets_ms": {
+    "detect_ms": 40,
+    "rebuild_ms": 200,
+    "swap_warm_first_request_ms": 10,
+    "paint_ms": 20,
+    "total_ms": 270
+  },
+  "methodology": {
+    "start_event": "start of the atomic save of the EDITION marker",
+    "detect_end": "watcher prints `Restarting: Rust source changed`",
+    "rebuild_end": "`Built in <n> ms` printed after cargo exits successfully",
+    "swap_warm_first_request_end": "`Ready in <n> ms` printed after the new child answers its first GET / on loopback",
+    "paint_end": "Date.now() two animation frames after #edition shows the new text in headless Chromium",
+    "medians": "median of the measured trials; within_budget compares the median"
+  },
+  "checks": {
+    "old_generation_serves": {
+      "passed": true,
+      "old_edition": "reference-v1",
+      "new_edition": "reference-budget-check",
+      "requests_during_check": 555,
+      "requests_during_build": 493,
+      "old_generation_200_during_build": 493,
+      "new_generation_200_after_ready": 5,
+      "non_200_or_unclassified": 0,
+      "wrong_edition_before_build_finished": 0,
+      "premature_new_before_build_finished": 0
+    },
+    "failed_build_keeps_old": {
+      "passed": true,
+      "generation_before": 2,
+      "generation_after": 2,
+      "old_generation_status": 200,
+      "old_generation_edition_served": true,
+      "error_reported": true,
+      "building": false
+    }
+  },
+  "warmup": {
+    "edition": "reference-warmup",
+    "rebuild_ms": 1723.2,
+    "swap_warm_first_request_ms": 245.4,
+    "total_ms": 2040
+  },
+  "measurements": {
+    "detect_ms": {
+      "budget_ms": 40,
+      "median_ms": 14,
+      "min_ms": 8,
+      "max_ms": 42,
+      "within_budget": true,
+      "trials_ms": [
+        42,
+        8,
+        18,
+        14,
+        24,
+        14,
+        11
+      ]
+    },
+    "rebuild_ms": {
+      "budget_ms": 200,
+      "median_ms": 2031.9,
+      "min_ms": 1687.1,
+      "max_ms": 2789.1,
+      "within_budget": false,
+      "trials_ms": [
+        1687.1,
+        1701.8,
+        2031.9,
+        2399.2,
+        2279.1,
+        1726.2,
+        2789.1
+      ]
+    },
+    "swap_warm_first_request_ms": {
+      "budget_ms": 10,
+      "median_ms": 240.3,
+      "min_ms": 234.3,
+      "max_ms": 255.7,
+      "within_budget": false,
+      "trials_ms": [
+        240.8,
+        255.7,
+        241.2,
+        238.9,
+        240.3,
+        234.3,
+        234.9
+      ]
+    },
+    "paint_ms": {
+      "budget_ms": 20,
+      "median_ms": 36,
+      "min_ms": 24,
+      "max_ms": 43,
+      "within_budget": false,
+      "trials_ms": [
+        38,
+        28,
+        36,
+        24,
+        34,
+        39,
+        43
+      ]
+    },
+    "total_ms": {
+      "budget_ms": 270,
+      "median_ms": 2327.1,
+      "min_ms": 1993.5,
+      "max_ms": 3078,
+      "within_budget": false,
+      "trials_ms": [
+        2007.9,
+        1993.5,
+        2327.1,
+        2676.1,
+        2577.4,
+        2013.5,
+        3078
+      ]
+    }
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "edition": "reference-budget-1",
+      "detect_ms": 42,
+      "rebuild_ms": 1687.1,
+      "swap_warm_first_request_ms": 240.8,
+      "paint_ms": 38,
+      "total_ms": 2007.9
+    },
+    {
+      "trial": 2,
+      "edition": "reference-budget-2",
+      "detect_ms": 8,
+      "rebuild_ms": 1701.8,
+      "swap_warm_first_request_ms": 255.7,
+      "paint_ms": 28,
+      "total_ms": 1993.5
+    },
+    {
+      "trial": 3,
+      "edition": "reference-budget-3",
+      "detect_ms": 18,
+      "rebuild_ms": 2031.9,
+      "swap_warm_first_request_ms": 241.2,
+      "paint_ms": 36,
+      "total_ms": 2327.1
+    },
+    {
+      "trial": 4,
+      "edition": "reference-budget-4",
+      "detect_ms": 14,
+      "rebuild_ms": 2399.2,
+      "swap_warm_first_request_ms": 238.9,
+      "paint_ms": 24,
+      "total_ms": 2676.1
+    },
+    {
+      "trial": 5,
+      "edition": "reference-budget-5",
+      "detect_ms": 24,
+      "rebuild_ms": 2279.1,
+      "swap_warm_first_request_ms": 240.3,
+      "paint_ms": 34,
+      "total_ms": 2577.4
+    },
+    {
+      "trial": 6,
+      "edition": "reference-budget-6",
+      "detect_ms": 14,
+      "rebuild_ms": 1726.2,
+      "swap_warm_first_request_ms": 234.3,
+      "paint_ms": 39,
+      "total_ms": 2013.5
+    },
+    {
+      "trial": 7,
+      "edition": "reference-budget-7",
+      "detect_ms": 11,
+      "rebuild_ms": 2789.1,
+      "swap_warm_first_request_ms": 234.9,
+      "paint_ms": 43,
+      "total_ms": 3078
+    }
+  ]
+}
