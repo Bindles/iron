@@ -178,8 +178,8 @@ for V-02.
 
 | Card | Result | Evidence |
 |---|---|---|
-| GO-00 | Go conformance runner in `go/conformance` and `go/cmd/conformance`: schema-1 loader/validator, canonical hash, matchers, captures, HTTP/model host, fixture spawn and report/exit codes. Shared `cases_hash` equals iron's | `go test ./...` (new runner/case tests plus legacy tests passed); `go vet ./...`; real CLI `--filter auth.` 4/4, `--filter orm.` 20/20 core and 21/21 `--level all`; unfiltered `--level all` 25 passed, 0 failed, 10 skipped (exit 3) because the Go fixture has no audit/flags adapters |
-| GO-01 | Go fixture in `go/conformance/fixture` and `go/cmd/conformance-fixture`: fixture spec v3 handshake, in-memory tables/models/seed/`given`/`/posts`, test clock, the `go/auth` router plus API-token routes; passes the four shared auth cases and 20 core ORM cases (+ extended SQL) | same run: `go test ./...` (fixture auth/ORM/HTTP tests passed), real CLI reports `cases_hash` `24b52e5cea3901b55ff844090fea95ca78339a85678b0b26bdda3e0c041d3c6a` matching the iron report |
+| GO-00 | Go conformance runner in `go/conformance` and `go/cmd/conformance`: schema-1 loader/validator, canonical hash, matchers, captures, HTTP/model host, fixture spawn and report/exit codes. Shared `cases_hash` equals iron's | `go test ./...` (runner/case tests plus legacy tests passed); `go vet ./...`; real CLI `--filter auth.` 4/4, `--filter orm.` 20/20 core and 21/21 `--level all`, unfiltered `--level all` 35 passed, 0 failed, 0 skipped (exit 0), and `--level core` 34 passed; spawned fixture CLI tests cover refusal and listen failure exit 1 and bad-argument exit 2 |
+| GO-01 | Go fixture in `go/conformance/fixture` and `go/cmd/conformance-fixture`: fixture spec v3 handshake with `http`, `model`, `clock`, `audit` and `flags`, in-memory tables/models/seed/`given`/`/posts`, test clock, the `go/auth` router plus API-token routes, auth users synced with the `users` table, and in-memory audit and flags adapters; passes all 35 shared cases | same run: `go test ./...` (fixture auth/ORM/HTTP/auth-sync/audit/flags tests and spawned fixture CLI tests passed), real CLI reports 35 passed, 0 failed, 0 skipped (exit 0) with `cases_hash` `24b52e5cea3901b55ff844090fea95ca78339a85678b0b26bdda3e0c041d3c6a` matching the iron report |
 
 ### Next wave after this pass
 
@@ -201,7 +201,7 @@ auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
 under fixture spec v2 and P-02 added the flags host adapter under fixture spec
 v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
 with `--level all`. PR-02 (now unblocked by B-04) is the next proof-app card,
-and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for the shared auth and ORM cases (25 pass on Go; audit/flags skip as missing capabilities), while GO-02, GO-03 and GO-AUTH-01 remain open.
+and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open.
 
 ---
 
@@ -316,7 +316,7 @@ them. The open work is the host adapter and the full fixture.
 | ID | Card | Depends | Done when |
 |---|---|---|---|
 | GO-00 | Go conformance runner | I-12 | ● done 2026-12-16: loads the same case files; hash equals iron's (see Go conformance pass above) |
-| GO-01 | Go core | GO-00 | ● done 2026-12-16: Go fixture passes the 4 shared auth cases and 20 core ORM cases (+ extended SQL) through its HTTP/ORM surface over `go/auth` |
+| GO-01 | Go core | GO-00 | ● done 2026-12-16: Go fixture passes all 35 shared cases (4 auth, 20 core ORM plus extended SQL, 5 audit, 5 flags), keeps auth users synced with the `users` table, and its spawned CLI tests cover startup and exit codes 1 and 2 |
 | GO-02 | One battery in Go | GO-01 | One battery passes the same cases |
 | GO-03 | Trace events in Go | GO-01, V-01 | Event names and order match |
 | GO-AUTH-01 | Scoped auth in Go | GO-02, AUTH-01; GSC-02 vectors first | User and Admin scopes pass shared `auth.scopes` vectors; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |

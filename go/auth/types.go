@@ -238,6 +238,35 @@ func (s *MemoryStore) CreateUser(_ context.Context, u *User) error {
 	return nil
 }
 
+// SeedUser inserts a user with its preset positive ID and timestamps. Hosts
+// that import accounts from an existing store use it before serving requests.
+// It returns ErrConflict when the ID, email or OAuth subject already exists.
+func (s *MemoryStore) SeedUser(_ context.Context, u *User) error {
+	if u.ID <= 0 {
+		return fmt.Errorf("auth: seeded user ID must be positive")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[u.ID]; ok {
+		return ErrConflict
+	}
+	if _, ok := s.byMail[u.Email]; ok {
+		return ErrConflict
+	}
+	if s.oauthSubjectTaken(u.OAuthProvider, u.OAuthSubject, 0) {
+		return ErrConflict
+	}
+	if u.UpdatedAt.IsZero() {
+		u.UpdatedAt = u.CreatedAt
+	}
+	s.users[u.ID] = cloneUser(u)
+	s.byMail[u.Email] = u.ID
+	if u.ID > s.nextID {
+		s.nextID = u.ID
+	}
+	return nil
+}
+
 func (s *MemoryStore) UpdateUser(_ context.Context, u *User) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

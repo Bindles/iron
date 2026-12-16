@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -101,8 +102,9 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	if len(capabilities) != 3 || capabilities[0] != "http" || capabilities[1] != "model" || capabilities[2] != "clock" {
-		t.Fatalf("capabilities = %v", capabilities)
+	wantCapabilities := []any{"http", "model", "clock", "audit", "flags"}
+	if !reflect.DeepEqual(capabilities, wantCapabilities) {
+		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
 
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil, nil)
@@ -401,5 +403,423 @@ func TestPostsHTTPAndSQLRange(t *testing.T) {
 	rows, _ := decodeObject(t, raw)["rows"].([]any)
 	if len(rows) != 2 {
 		t.Fatalf("sql rows = %s", raw)
+	}
+}
+
+func assertJSONEqual(t *testing.T, got any, expectedJSON string) {
+	t.Helper()
+	expected, err := decodeJSON([]byte(expectedJSON))
+	if err != nil {
+		t.Fatalf("decode expected JSON: %v", err)
+	}
+	if !reflect.DeepEqual(got, expected) {
+		t.Fatalf("value = %#v, want %#v", got, expected)
+	}
+}
+
+func loginCSRF(t *testing.T, client *http.Client, server *httptest.Server) string {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodGet, server.URL+"/auth/login", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Accept", "text/html")
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatalf("GET /auth/login: %v", err)
+	}
+	page, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatalf("GET /auth/login = %d %s", response.StatusCode, page)
+	}
+	match := regexp.MustCompile(`name="authenticity_token" value="([^"]+)"`).FindSubmatch(page)
+	if len(match) != 2 {
+		t.Fatalf("login HTML has no authenticity_token: %s", page)
+	}
+	return string(match[1])
+}
+
+func loginWithCredentials(t *testing.T, server *httptest.Server, email, password string) (int, map[string]any) {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	csrf := loginCSRF(t, client, server)
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/auth/login", map[string]any{
+		"email": email, "password": password,
+	}, map[string]string{"X-CSRF-Token": csrf})
+	return status, decodeObject(t, raw)
+}
+
+func TestAuthSyncsWithFixtureUsersTable(t *testing.T) {
+	_, server, client := newTestServer(t)
+
+	status, body := loginWithCredentials(t, server, "ada@example.com", "correct horse battery staple")
+	if status != 200 {
+		t.Fatalf("seed login = %d %v", status, body)
+	}
+	seedUser, _ := body["user"].(map[string]any)
+	if seedUser["email"] != "ada@example.com" || seedUser["id"].(json.Number).String() != "1" {
+		t.Fatalf("seed login user = %v", seedUser)
+	}
+
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/given", map[string]any{
+		"records": map[string]any{
+			"users": []any{map[string]any{
+				"id": 20, "email": "new@example.com", "name": "New User",
+				"encrypted_password": seedPasswordPHC,
+				"created_at":         "2026-01-05T00:00:00Z",
+				"updated_at":         "2026-01-05T00:00:00Z",
+			}},
+			"posts": []any{map[string]any{"id": 30, "user_id": 20, "title": "Given with user"}},
+		},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("given user status = %d %s", status, raw)
+	}
+	status, body = loginWithCredentials(t, server, "new@example.com", "correct horse battery staple")
+	if status != 200 {
+		t.Fatalf("given user login = %d %v", status, body)
+	}
+	givenUser, _ := body["user"].(map[string]any)
+	if givenUser["id"].(json.Number).String() != "20" || givenUser["email"] != "new@example.com" {
+		t.Fatalf("given login user = %v", givenUser)
+	}
+	if createdAt, _ := givenUser["created_at"].(string); !strings.HasPrefix(createdAt, "2026-01-05T00:00:00") {
+		t.Fatalf("given login created_at = %v", givenUser["created_at"])
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "update", "model": "User", "id": 20,
+		"attributes": map[string]any{"email": "moved@example.com"},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("update user status = %d %s", status, raw)
+	}
+	updated := decodeObject(t, raw)
+	if row, _ := updated["row"].(map[string]any); row["email"] != "moved@example.com" {
+		t.Fatalf("updated user row = %s", raw)
+	}
+	if status, _ := loginWithCredentials(t, server, "new@example.com", "correct horse battery staple"); status != 401 {
+		t.Fatalf("old email login = %d, want 401", status)
+	}
+	status, body = loginWithCredentials(t, server, "moved@example.com", "correct horse battery staple")
+	if status != 200 {
+		t.Fatalf("updated email login = %d %v", status, body)
+	}
+	if movedUser, _ := body["user"].(map[string]any); movedUser["id"].(json.Number).String() != "20" {
+		t.Fatalf("updated email login user = %v", movedUser)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "destroy", "model": "User", "id": 20,
+	}, nil)
+	if status != 200 || decodeObject(t, raw)["count"].(json.Number).String() != "1" {
+		t.Fatalf("destroy user = %d %s", status, raw)
+	}
+	if status, _ := loginWithCredentials(t, server, "moved@example.com", "correct horse battery staple"); status != 401 {
+		t.Fatalf("destroyed user login = %d, want 401", status)
+	}
+
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d", status)
+	}
+	if status, _ := loginWithCredentials(t, server, "moved@example.com", "correct horse battery staple"); status != 401 {
+		t.Fatalf("login after reset = %d, want 401", status)
+	}
+	if status, _ := loginWithCredentials(t, server, "ada@example.com", "correct horse battery staple"); status != 200 {
+		t.Fatalf("seed login after reset = %d, want 200", status)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/given", map[string]any{
+		"replace": []any{"users"},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("given replace users = %d %s", status, raw)
+	}
+	if status, _ := loginWithCredentials(t, server, "ada@example.com", "correct horse battery staple"); status != 401 {
+		t.Fatalf("login after users replaced = %d, want 401", status)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("second reset = %d", status)
+	}
+
+	// A user row with an invalid email is skipped when auth seeds its store.
+	// Auth registration must not overwrite that fixture row.
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/given", map[string]any{
+		"records": map[string]any{
+			"users": []any{map[string]any{
+				"id": 4, "email": "not-an-email", "name": "Placeholder",
+				"encrypted_password": "keep",
+				"created_at":         "2026-01-02T00:00:00Z",
+				"updated_at":         "2026-01-02T00:00:00Z",
+			}},
+		},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("given placeholder user = %d %s", status, raw)
+	}
+	csrf := loginCSRF(t, client, server)
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/register", map[string]any{
+		"email": "registered@example.com", "password": "correct horse battery staple",
+		"password_confirmation": "correct horse battery staple",
+	}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 201 {
+		t.Fatalf("register = %d %s", status, raw)
+	}
+	if registered, _ := decodeObject(t, raw)["user"].(map[string]any); registered["email"] != "registered@example.com" {
+		t.Fatalf("registered auth user = %s", raw)
+	}
+	if status, body := loginWithCredentials(t, server, "registered@example.com", "correct horse battery staple"); status != 200 {
+		t.Fatalf("registered login = %d %v", status, body)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "find", "model": "User", "id": 4,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("find placeholder user = %d %s", status, raw)
+	}
+	row, _ := decodeObject(t, raw)["row"].(map[string]any)
+	if row == nil || row["email"] != "not-an-email" || row["name"] != "Placeholder" ||
+		row["encrypted_password"] != "keep" || row["created_at"] != "2026-01-02T00:00:00Z" ||
+		row["updated_at"] != "2026-01-02T00:00:00Z" {
+		t.Fatalf("placeholder users row changed = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "count", "model": "User",
+	}, nil)
+	if status != 200 || decodeObject(t, raw)["count"].(json.Number).String() != "4" {
+		t.Fatalf("user count after register = %d %s", status, raw)
+	}
+}
+
+func TestAuditAdapter(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/audit", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("initial audit = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit", map[string]any{
+		"actor": "user:7", "action": "update", "subject": "post:3",
+		"before": map[string]any{"title": "Old", "drop": 1, "gap": nil},
+		"after":  map[string]any{"title": "New", "add": true},
+	}, map[string]string{"X-Request-Id": "req-42"})
+	if status != 201 {
+		t.Fatalf("record audit = %d %s", status, raw)
+	}
+	event, _ := decodeObject(t, raw)["event"].(map[string]any)
+	if event["id"].(json.Number).String() != "1" || event["actor"] != "user:7" || event["action"] != "update" ||
+		event["subject"] != "post:3" || event["request_id"] != "req-42" || event["timestamp_ms"].(json.Number).String() != "1767225600000" {
+		t.Fatalf("recorded event = %v", event)
+	}
+	assertJSONEqual(t, event["changes"], `[
+		{"field":"add","before":null,"after":true},
+		{"field":"drop","before":1,"after":null},
+		{"field":"gap","before":null,"after":null},
+		{"field":"title","before":"Old","after":"New"}
+	]`)
+
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit", map[string]any{
+		"actor": "", "action": "update", "subject": "post:3",
+	}, nil)
+	if status != 400 {
+		t.Fatalf("empty actor status = %d, want 400", status)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/audit", nil, nil)
+	if events, _ := decodeJSON(raw); events == nil || len(events.([]any)) != 1 {
+		t.Fatalf("stored audit after invalid = %s", raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit", map[string]any{
+		"actor": "system", "action": "touch", "subject": "post:4",
+	}, nil)
+	if status != 201 || decodeObject(t, raw)["event"].(map[string]any)["id"].(json.Number).String() != "2" {
+		t.Fatalf("second audit = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/audit", nil, nil)
+	if status != 200 || len(decodeObject(t, raw)["events"].([]any)) != 2 {
+		t.Fatalf("list audit = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/audit?subject=post:3", nil, nil)
+	if status != 200 {
+		t.Fatalf("filter audit = %d %s", status, raw)
+	}
+	if filtered, _ := decodeObject(t, raw)["events"].([]any); len(filtered) != 1 || filtered[0].(map[string]any)["id"].(json.Number).String() != "1" {
+		t.Fatalf("filtered audit events = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/audit?subject=nobody", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"events":[]}` {
+		t.Fatalf("unknown subject audit = %d %s", status, raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodGet, server.URL+"/audit?bogus=1", nil, nil)
+	if status != 400 {
+		t.Fatalf("unknown audit query status = %d, want 400", status)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit/1/restore", map[string]any{
+		"target": map[string]any{"title": "New", "add": true},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("restore audit = %d %s", status, raw)
+	}
+	assertJSONEqual(t, decodeObject(t, raw)["target"], `{"title":"Old","drop":1,"gap":null}`)
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit/1/replay", map[string]any{
+		"target": map[string]any{"title": "Old", "drop": 1, "gap": nil},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("replay audit = %d %s", status, raw)
+	}
+	assertJSONEqual(t, decodeObject(t, raw)["target"], `{"title":"New","add":true}`)
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit/99/restore", map[string]any{"target": map[string]any{}}, nil)
+	if status != 404 || decodeObject(t, raw)["error"] != "not found" {
+		t.Fatalf("missing audit = %d %s", status, raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit/1/restore", map[string]any{"target": []any{}}, nil)
+	if status != 400 {
+		t.Fatalf("bad restore target status = %d, want 400", status)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit", map[string]any{
+		"actor": "system", "action": "touch", "subject": "post:4", "before": map[string]any{},
+	}, nil)
+	if status != 400 {
+		t.Fatalf("unpaired before status = %d, want 400", status)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit", map[string]any{
+		"actor": "system", "action": "touch", "subject": "post:4",
+		"before": map[string]any{"": 1}, "after": map[string]any{},
+	}, nil)
+	if status != 400 {
+		t.Fatalf("empty change field status = %d, want 400", status)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/audit/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "2" {
+		t.Fatalf("clear audit = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/audit", map[string]any{
+		"actor": "system", "action": "touch", "subject": "post:4",
+	}, nil)
+	if status != 201 || decodeObject(t, raw)["event"].(map[string]any)["id"].(json.Number).String() != "1" {
+		t.Fatalf("audit after clear = %d %s", status, raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d", status)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/audit", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("audit after reset = %d %s", status, raw)
+	}
+}
+
+func TestFlagsAdapter(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/flags", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("initial flags = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/checkout", map[string]any{
+		"enabled": true, "percentage": 40, "allow": []any{"user-1", "beta-user"}, "deny": []any{"user-2", "blocked"},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("upsert flag = %d %s", status, raw)
+	}
+	assertJSONEqual(t, decodeObject(t, raw)["flag"], `{
+		"name":"checkout","enabled":true,"percentage":40,
+		"allow":["beta-user","user-1"],"deny":["blocked","user-2"],"kill_switch":false
+	}`)
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/alpha", map[string]any{"enabled": true}, nil)
+	if status != 200 {
+		t.Fatalf("upsert alpha = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/flags", nil, nil)
+	if status != 200 {
+		t.Fatalf("list flags = %d %s", status, raw)
+	}
+	listed, _ := decodeObject(t, raw)["flags"].([]any)
+	if len(listed) != 2 || listed[0].(map[string]any)["name"] != "alpha" || listed[1].(map[string]any)["name"] != "checkout" {
+		t.Fatalf("listed flags = %s", raw)
+	}
+
+	evaluate := func(query string) any {
+		t.Helper()
+		status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+query, nil, nil)
+		if status != 200 {
+			t.Fatalf("GET %s = %d %s", query, status, raw)
+		}
+		return decodeObject(t, raw)["evaluation"]
+	}
+	assertJSONEqual(t, evaluate("/flags/checkout/evaluate?subject=user-1"), `{"enabled":true,"reason":"allow_list","bucket":null}`)
+	assertJSONEqual(t, evaluate("/flags/checkout/evaluate?subject=user-2"), `{"enabled":false,"reason":"deny_list","bucket":null}`)
+	assertJSONEqual(t, evaluate("/flags/checkout/evaluate?subject=blocked"), `{"enabled":false,"reason":"deny_list","bucket":null}`)
+	assertJSONEqual(t, evaluate("/flags/checkout/evaluate?subject=user-3"), `{"enabled":true,"reason":"percentage","bucket":25}`)
+	assertJSONEqual(t, evaluate("/flags/nope/evaluate?subject=user-3"), `{"enabled":false,"reason":"not_found","bucket":null}`)
+	assertJSONEqual(t, evaluate("/flags/alpha/evaluate?subject="), `{"enabled":false,"reason":"percentage","bucket":0}`)
+
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/checkout", map[string]any{
+		"enabled": true, "percentage": 40, "allow": []any{"user-1"}, "deny": []any{"user-2"}, "kill_switch": true,
+	}, nil)
+	if status != 200 || !strings.Contains(string(raw), `"kill_switch":true`) {
+		t.Fatalf("kill flag = %d %s", status, raw)
+	}
+	assertJSONEqual(t, evaluate("/flags/checkout/evaluate?subject=user-1"), `{"enabled":false,"reason":"kill_switch","bucket":null}`)
+
+	status, _, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/checkout", map[string]any{"percentage": 101}, nil)
+	if status != 400 {
+		t.Fatalf("bad percentage status = %d, want 400", status)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/checkout", map[string]any{"percentage": "50"}, nil)
+	if status != 400 {
+		t.Fatalf("string percentage status = %d, want 400", status)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/checkout", map[string]any{"unknown": true}, nil)
+	if status != 400 {
+		t.Fatalf("unknown field status = %d, want 400", status)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/has%20space", map[string]any{}, nil)
+	if status != 400 {
+		t.Fatalf("bad flag name status = %d, want 400", status)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/%C3%A9", map[string]any{}, nil)
+	if status != 400 || !strings.Contains(string(raw), "cannot contain `é`") {
+		t.Fatalf("non-ASCII flag name = %d %s", status, raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodGet, server.URL+"/flags/checkout/evaluate?subject=user-1&bogus=1", nil, nil)
+	if status != 400 {
+		t.Fatalf("bad query status = %d, want 400", status)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodGet, server.URL+"/flags/checkout/evaluate", nil, nil)
+	if status != 400 {
+		t.Fatalf("missing subject status = %d, want 400", status)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/flags/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "2" {
+		t.Fatalf("clear flags = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/flags", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"flags":[]}` {
+		t.Fatalf("flags after clear = %d %s", status, raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPut, server.URL+"/flags/again", map[string]any{"enabled": true}, nil)
+	if status != 200 {
+		t.Fatalf("upsert after clear = %d", status)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d", status)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/flags", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("flags after reset = %d %s", status, raw)
 	}
 }

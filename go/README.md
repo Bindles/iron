@@ -473,9 +473,10 @@ not to suggest it should be reduced.
 The Go host has a runner (`go/cmd/conformance`) and a fixture
 (`go/cmd/conformance-fixture`) over the shared `conformance/cases` files. The
 runner loads the same files as the iron runner and computes the same
-`cases_hash`; the fixture implements fixture spec v3 with the `http`, `model`
-and `clock` capabilities for the shared auth and ORM cases. It does not
-implement audit, flags, mail, jobs or trace.
+`cases_hash`; the fixture implements fixture spec v3 with the `http`, `model`,
+`clock`, `audit` and `flags` capabilities and passes all 35 shared cases. It
+keeps auth users in sync with its `users` table. It does not implement mail,
+jobs or trace.
 
 Build commands, runner flags, fixture routes, current results and limits are in
 [`conformance/README.md`](conformance/README.md).

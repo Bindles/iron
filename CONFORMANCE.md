@@ -14,10 +14,8 @@ passed, 0 failed, 0 skipped (20 ORM/HTTP plus 4 ported auth cases plus 5 audit
 cases plus 5 flags cases); `--level all` adds the extended SQL case (35 passed,
 0 failed, 0 skipped).
 The Go runner (`go/conformance`) and Go fixture (`go/conformance/fixture`) run
-the same case files under fixture spec v3 and pass the 4 shared auth cases and
-20 core ORM cases (21 with `--level all`; unfiltered `--level all` is 25
-passed, 0 failed, 10 skipped because the Go fixture has no audit or flags
-adapters); the shared `cases_hash` matches iron's.
+the same case files under fixture spec v3 and pass all 35 shared cases (34/34
+core and 35/35 with `--level all`); the shared `cases_hash` matches iron's.
 Grounded in `origin/main` `9327bee`; auth checks reconciled against
 `Bindles/iron` `579de68` and canonical `Bindles/ironauth` `00e0ee1`.
 
@@ -80,7 +78,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | `crates/iron-auth-core/tests/routes.rs` | The Rust runner for `routes.json` | exists |
 | `go/conformance/conformance_test.go` | The legacy Go v0.1 runner for the vendored `vectors.json`; the canonical runner is `Bindles/ironauth/conformance` | exists, legacy |
 | `go/auth/` | Legacy Go v0.1 auth copy; the canonical Go port is `Bindles/ironauth` (see GSC-29) | exists, legacy |
-| `go/conformance/` (except the legacy test), `go/conformance/fixture/`, `go/cmd/conformance/`, `go/cmd/conformance-fixture/` | Go runner and Go fixture over the shared cases (GO-00, GO-01); fixture spec v3, ORM/HTTP model, `/posts`, `/files`, `/webhooks/test`, test clock, `go/auth` router and `/auth/api-tokens` backed by `api_tokens` with bearer `/auth/session`; no audit, flags, mail, jobs or trace adapters | exists, scope limited |
+| `go/conformance/` (except the legacy test), `go/conformance/fixture/`, `go/cmd/conformance/`, `go/cmd/conformance-fixture/` | Go runner and Go fixture over the shared cases (GO-00, GO-01); fixture spec v3, ORM/HTTP model, `/posts`, `/files`, `/webhooks/test`, test clock, `go/auth` router and `/auth/api-tokens` backed by `api_tokens` with bearer `/auth/session`, in-memory audit and flags adapters, and auth users synced with the `users` table; no mail, jobs or trace adapters | exists, scope limited |
 
 The ORM files are a scorecard, not a test suite. They answer "how close is the
 ORM to ActiveRecord on this machine", with an ops/seconds measurement. They
@@ -105,7 +103,7 @@ spec v2; P-02 added the flags adapter and bumped the fixture to spec v3.
 | `crates/iron-conformance/` | The Rust runner and case loader | I-03, I-12, I-21 — exists (runner core and iron host adapter) |
 | `examples/conformance/` | The fixture app, package `conformance-fixture` | I-03, I-13, I-22, P-01, P-02 — exists (full fixture spec v3) |
 | `go/conformance/`, `go/cmd/conformance/` | The Go runner and Go host adapter | GO-00 — exists (shared cases; hash matches iron) |
-| `go/conformance/fixture/`, `go/cmd/conformance-fixture/` | The Go fixture app | GO-01 — exists (spec v3, capabilities `http`, `model`, `clock`; auth and ORM scope) |
+| `go/conformance/fixture/`, `go/cmd/conformance-fixture/` | The Go fixture app | GO-01 — exists (spec v3, capabilities `http`, `model`, `clock`, `audit`, `flags`; auth, ORM, audit and flags scope) |
 
 **Migration rule.** Port each feature into the new envelope one feature at a
 time. The shared kit now covers all four auth cases; `vectors.json` stays for
@@ -617,19 +615,19 @@ not the runner.
 The Go runner lives in `go/conformance` with CLI `go/cmd/conformance`; the Go
 fixture lives in `go/conformance/fixture` with CLI `go/cmd/conformance-fixture`.
 Build and run commands are in [`go/conformance/README.md`](go/conformance/README.md).
-The fixture implements fixture spec v3 with capabilities `http`, `model` and
-`clock`: in-memory tables, seed, `given` (with primary-key and unique-index
-checks), model operations, `/posts`, `/files`, `/webhooks/test`, the test clock,
-the `go/auth` router, and `/auth/api-tokens` backed by the `api_tokens` table
-with bearer authentication on `GET /auth/session`.
+The fixture implements fixture spec v3 with capabilities `http`, `model`,
+`clock`, `audit` and `flags`: in-memory tables, seed, `given` (with primary-key
+and unique-index checks), model operations, `/posts`, `/files`, `/webhooks/test`,
+the test clock, the `go/auth` router, `/auth/api-tokens` backed by the
+`api_tokens` table with bearer authentication on `GET /auth/session`, in-memory
+audit and flags adapters, and auth users rebuilt from the `users` table after
+reset, `given` and `User` model changes.
 
-On the shared cases the Go runner passes the 4 auth cases, 20 core ORM cases
-and 21 ORM/`--level all` cases (including the extended SQL case); the report
-`cases_hash` equals the iron runner's. Without a filter and with `--level all`,
-it reports 25 passed, 0 failed and 10 skipped (the audit and flags cases need
-capabilities the Go fixture does not list) and exits 3 because core cases were
-skipped. GO-02 (one battery in Go), GO-03 (trace events), `auth.scopes` and the
-other battery hosts remain open.
+On the shared cases the Go runner passes all 35 cases (34 core and the extended
+SQL case) with no filter and `--level all`, reports 35 passed, 0 failed and 0
+skipped, exits 0, and its `cases_hash` equals the iron runner's. GO-02 (one
+battery in Go), GO-03 (trace events), `auth.scopes` and the other battery hosts
+remain open.
 
 ## 8. The Go gate
 
@@ -754,12 +752,13 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 | 2026-12-15 | Fixture spec v2 adds the audit adapter routes, `then.audit` and the `audit` capability; five shared audit cases are core | P-01 audit host adapter needs an HTTP contract and a deterministic store assertion |
 | 2026-12-16 | Fixture spec v3 adds the flags adapter routes, `then.flags` and the `flags` capability; five shared flags cases are core | P-02 flags host adapter needs an HTTP contract and a deterministic store assertion |
 | 2026-12-16 | Go runner and fixture land for fixture spec v3 with `http`, `model`, `clock`; cases that need a missing capability are skipped, never passed | GO-00/GO-01 prove the shared auth and ORM cases on the second host; audit, flags and battery hosts stay open |
+| 2026-12-16 | Go fixture adds audit and flags adapters and syncs auth users with the `users` table; spawned fixture CLI tests cover startup and exit codes 1 and 2 | GO-00/GO-01 pass all 35 shared cases (34 core, 35 with `--level all`); only the mail, jobs and trace capability adapters stay open on the shared kit |
 
 **Next action:** I-02, I-03, I-12, I-13, I-21, I-22, P-01 (audit) and P-02
 (flags) landed. P-01 added the audit adapter under fixture spec v2 and P-02
 added the flags adapter under fixture spec v3; five shared audit cases and five
 shared flags cases pass on iron (34/34 core, 35/35 with `--level all`).
-P-03..P-06 battery hosts remain. GO-00 and GO-01 landed the Go runner and fixture over the same case files for the shared auth and ORM cases (see §7.1). The four
+P-03..P-06 battery hosts remain. GO-00 and GO-01 landed the Go runner and fixture over the same case files for all 35 shared cases (see §7.1). The four
 `vectors.json` auth cases are ported into `conformance/cases/auth`. In
 parallel, add `auth.scopes` to both copies of
 `conformance/vectors.json`, make it fail in both ports, then land Rust

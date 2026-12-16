@@ -14,12 +14,15 @@ import (
 // Fixture is one in-memory fixture instance with a test clock, tables and auth
 // state. HTTP handlers serialize access through its mutex.
 type Fixture struct {
-	mu     sync.Mutex
-	clock  int64
-	data   map[string][]map[string]any
-	files  map[string]storedFile
-	authMu sync.RWMutex
-	auth   *authState
+	mu              sync.Mutex
+	clock           int64
+	data            map[string][]map[string]any
+	files           map[string]storedFile
+	audit           []auditEvent
+	flags           map[string]flagDefinition
+	usersGeneration uint64
+	authMu          sync.RWMutex
+	auth            *authState
 }
 
 // storedFile is one in-memory upload from POST /files.
@@ -49,6 +52,10 @@ func internal(message string) *apiError {
 	return &apiError{status: 500, message: message}
 }
 
+func apiErrorResponse(apiErr *apiError) (int, any) {
+	return apiErr.status, map[string]any{"error": apiErr.message}
+}
+
 // New returns a fixture reset to the default seed and clock.
 func New() (*Fixture, error) {
 	f := &Fixture{data: map[string][]map[string]any{}}
@@ -64,6 +71,8 @@ func (f *Fixture) Reset() error {
 	f.clock = mustParseUTC(DefaultClockAt)
 	f.data = map[string][]map[string]any{}
 	f.files = map[string]storedFile{}
+	f.audit = nil
+	f.flags = map[string]flagDefinition{}
 	seedValue, err := decodeJSON([]byte(seedRowsJSON))
 	if err != nil {
 		f.mu.Unlock()
@@ -88,6 +97,7 @@ func (f *Fixture) Reset() error {
 			f.insertRowLocked(table, row)
 		}
 	}
+	f.usersGeneration++
 	f.mu.Unlock()
 
 	auth, err := newAuthState(f)
@@ -95,7 +105,9 @@ func (f *Fixture) Reset() error {
 		return err
 	}
 	f.authMu.Lock()
-	f.auth = auth
+	if f.auth == nil || f.auth.generation < auth.generation {
+		f.auth = auth
+	}
 	f.authMu.Unlock()
 	return nil
 }
@@ -902,6 +914,9 @@ func (f *Fixture) ApplyGiven(value any) (int, *apiError) {
 		f.insertRowLocked(item.table, item.row)
 		inserted++
 	}
+	if replacedSet["users"] || len(records["users"]) > 0 {
+		f.usersGeneration++
+	}
 	return inserted, nil
 }
 
@@ -1169,7 +1184,13 @@ func (f *Fixture) handleModelLocked(value any) (any, *apiError) {
 		if !ok {
 			return nil, bad("save requires an attributes object")
 		}
-		return f.modelSaveLocked(clockString, modelName, model, table, attrs)
+		outcome, apiErr := f.modelSaveLocked(clockString, modelName, model, table, attrs)
+		if apiErr == nil && modelName == "User" {
+			if result, ok := outcome.(map[string]any); ok && result["row"] != nil {
+				f.usersGeneration++
+			}
+		}
+		return outcome, apiErr
 	case "update":
 		idValue, ok := object["id"]
 		if !ok {
@@ -1187,7 +1208,13 @@ func (f *Fixture) handleModelLocked(value any) (any, *apiError) {
 		if !ok {
 			return nil, bad("update requires an attributes object")
 		}
-		return f.modelUpdateLocked(clockString, modelName, model, table, id, attrs)
+		outcome, apiErr := f.modelUpdateLocked(clockString, modelName, model, table, id, attrs)
+		if apiErr == nil && modelName == "User" {
+			if result, ok := outcome.(map[string]any); ok && result["row"] != nil {
+				f.usersGeneration++
+			}
+		}
+		return outcome, apiErr
 	case "destroy":
 		idValue, ok := object["id"]
 		if !ok {
@@ -1202,6 +1229,9 @@ func (f *Fixture) handleModelLocked(value any) (any, *apiError) {
 			return map[string]any{"count": int64(0)}, nil
 		}
 		f.deleteRowLocked(table, row)
+		if modelName == "User" {
+			f.usersGeneration++
+		}
 		return map[string]any{"count": int64(1)}, nil
 	default:
 		return nil, bad(fmt.Sprintf("unknown model op `%s`", op))

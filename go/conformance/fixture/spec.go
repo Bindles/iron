@@ -322,7 +322,7 @@ func tableForModel(model ModelDef) (*TableDef, error) {
 }
 
 func defaultCapabilities() []string {
-	return []string{"http", "model", "clock"}
+	return []string{"http", "model", "clock", "audit", "flags"}
 }
 
 var isoUTCRegexp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$`)

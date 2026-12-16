@@ -20,30 +20,100 @@ import (
 )
 
 type authState struct {
-	service *auth.Auth
-	handler http.Handler
+	service    *auth.Auth
+	handler    http.Handler
+	generation uint64
+}
+
+// fixtureStore stamps auth-created users with the fixture test clock. The
+// fixture users table stays the source of truth: auth state is rebuilt from it
+// when usersGeneration changes, and auth route writes do not change the table.
+type fixtureStore struct {
+	*auth.MemoryStore
+	fixture *Fixture
+}
+
+func (s *fixtureStore) CreateUser(ctx context.Context, u *auth.User) error {
+	clock := s.fixture.currentClock()
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = time.Unix(clock, 0).UTC()
+	}
+	return s.MemoryStore.CreateUser(ctx, u)
+}
+
+type authSeedUser struct {
+	id           int64
+	email        string
+	passwordHash string
+	createdAt    int64
+	updatedAt    int64
+}
+
+type authSeed struct {
+	generation uint64
+	clock      int64
+	users      []authSeedUser
+}
+
+func (f *Fixture) authSeedSnapshot() authSeed {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	snapshot := authSeed{generation: f.usersGeneration, clock: f.clock}
+	table, err := tableByName("users")
+	if err != nil {
+		return snapshot
+	}
+	for _, row := range f.data[table.Name] {
+		id, idOK := decodeNumber(row["id"])
+		email, emailOK := row["email"].(string)
+		hash, hashOK := row["encrypted_password"].(string)
+		if !idOK || id <= 0 || !emailOK || !hashOK {
+			continue
+		}
+		created, updated := f.clock, f.clock
+		if text, ok := row["created_at"].(string); ok {
+			if seconds, ok := ParseUTC(text); ok {
+				created = seconds
+			}
+		}
+		if text, ok := row["updated_at"].(string); ok {
+			if seconds, ok := ParseUTC(text); ok {
+				updated = seconds
+			}
+		}
+		snapshot.users = append(snapshot.users, authSeedUser{
+			id: id, email: email, passwordHash: hash, createdAt: created, updatedAt: updated,
+		})
+	}
+	sort.SliceStable(snapshot.users, func(left, right int) bool {
+		return snapshot.users[left].id < snapshot.users[right].id
+	})
+	return snapshot
 }
 
 func newAuthState(f *Fixture) (*authState, error) {
+	snapshot := f.authSeedSnapshot()
 	store := auth.NewMemoryStore()
-	seedTime := time.Unix(mustParseUTC(DefaultClockAt), 0).UTC()
-	seedUsers := []struct {
-		email string
-		name  string
-	}{
-		{"ada@example.com", "Ada Lovelace"},
-		{"grace@example.com", "Grace Hopper"},
-		{"alan@example.com", "Alan Turing"},
-	}
-	for _, seed := range seedUsers {
-		user := &auth.User{
-			Email:        seed.email,
-			PasswordHash: seedPasswordPHC,
-			ConfirmedAt:  seedTime,
-			CreatedAt:    seedTime,
+	for _, seed := range snapshot.users {
+		email := auth.NormalizeEmail(seed.email)
+		if !auth.ValidEmail(email) {
+			continue
 		}
-		if err := store.CreateUser(context.Background(), user); err != nil {
-			return nil, fmt.Errorf("seed auth user %s: %v", seed.email, err)
+		if _, err := store.UserByEmail(context.Background(), email); err == nil {
+			continue
+		}
+		createdAt := time.Unix(seed.createdAt, 0).UTC()
+		updatedAt := time.Unix(seed.updatedAt, 0).UTC()
+		user := &auth.User{
+			ID:           seed.id,
+			Email:        email,
+			PasswordHash: seed.passwordHash,
+			ConfirmedAt:  createdAt,
+			CreatedAt:    createdAt,
+			UpdatedAt:    updatedAt,
+		}
+		if err := store.SeedUser(context.Background(), user); err != nil {
+			return nil, fmt.Errorf("seed auth user %s: %v", email, err)
 		}
 	}
 	cfg := auth.DefaultConfig()
@@ -51,7 +121,7 @@ func newAuthState(f *Fixture) (*authState, error) {
 	cfg.BaseURL = "http://example.test"
 	cfg.ThrottleAttempts = 2
 	cfg.TrustProxyHeaders = true
-	cfg.Store = store
+	cfg.Store = &fixtureStore{MemoryStore: store, fixture: f}
 	cfg.Mailer = auth.NewMemoryMailer()
 	cfg.Sessions = auth.NewSessionStore("_iron_session", 30*time.Minute)
 	cfg.Now = func() time.Time {
@@ -62,9 +132,35 @@ func newAuthState(f *Fixture) (*authState, error) {
 		return nil, fmt.Errorf("auth.New: %v", err)
 	}
 	return &authState{
-		service: service,
-		handler: service.Handler(),
+		service:    service,
+		handler:    service.Handler(),
+		generation: snapshot.generation,
 	}, nil
+}
+
+// authState returns the auth service for the current fixture users table. The
+// service is rebuilt when reset, given or User model operations change users.
+func (f *Fixture) authState() (*authState, error) {
+	f.mu.Lock()
+	generation := f.usersGeneration
+	f.mu.Unlock()
+	f.authMu.RLock()
+	current := f.auth
+	f.authMu.RUnlock()
+	if current != nil && current.generation == generation {
+		return current, nil
+	}
+	fresh, err := newAuthState(f)
+	if err != nil {
+		return nil, err
+	}
+	f.authMu.Lock()
+	if f.auth == nil || f.auth.generation < fresh.generation {
+		f.auth = fresh
+	}
+	current = f.auth
+	f.authMu.Unlock()
+	return current, nil
 }
 
 func writeAuthJSON(w http.ResponseWriter, status int, value any) {

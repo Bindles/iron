@@ -13,9 +13,9 @@ for the case format, runner contract and Go gate.
 - Rust runner and fixture: `crates/iron-conformance` and `examples/conformance`
   (iron host: 34/34 core, 35/35 with `--level all`).
 - Go runner and fixture:
-  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 4/4 auth,
-  20/20 core ORM, 21/21 ORM with `--level all`; same `cases_hash`; audit and
-  flags cases skip because the Go fixture has no adapters).
+  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 34/34
+  core, 35/35 with `--level all`; same `cases_hash`; includes the audit and
+  flags adapters).
 - The shared kit now covers all four auth cases. The legacy `vectors.json` and
   `routes.json` stay for the drift test and route table until a cleanup card
   removes them with the legacy runners; see the migration rule in

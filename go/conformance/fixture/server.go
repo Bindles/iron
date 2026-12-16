@@ -62,14 +62,32 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "/auth" || strings.HasPrefix(path, "/auth/") {
-		s.fixture.authMu.RLock()
-		auth := s.fixture.auth
-		s.fixture.authMu.RUnlock()
-		if auth == nil {
-			writeError(w, http.StatusServiceUnavailable, "auth is unavailable")
+		auth, err := s.fixture.authState()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		auth.ServeHTTP(s.fixture, w, r)
+		return
+	}
+	if path == "/audit" || strings.HasPrefix(path, "/audit/") {
+		body, err := readRequestBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		status, payload := s.fixture.AuditHTTP(r, body)
+		writeJSON(w, status, payload)
+		return
+	}
+	if path == "/flags" || strings.HasPrefix(path, "/flags/") {
+		body, err := readRequestBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		status, payload := s.fixture.FlagsHTTP(r, body)
+		writeJSON(w, status, payload)
 		return
 	}
 	if path == "/posts" || strings.HasPrefix(path, "/posts/") {
@@ -234,6 +252,30 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, result)
+	case "/__conformance/audit":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.auditEventsList())
+	case "/__conformance/audit/clear":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.clearAudit()})
+	case "/__conformance/flags":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.flagDefinitions())
+	case "/__conformance/flags/clear":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.clearFlags()})
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}

@@ -113,10 +113,59 @@ func TestGoFixturePassesSharedAuthAndORMCases(t *testing.T) {
 	}
 }
 
-func TestGoFixtureSkipsCasesForMissingCapabilities(t *testing.T) {
+func TestGoFixturePassesAllSharedCases(t *testing.T) {
 	cases := loadShared(t)
 	host, closeFixture := startFixture(t)
 	defer closeFixture()
+	result, err := conformance.RunCases(host, cases, conformance.RunOptions{Level: "all"})
+	if err != nil {
+		t.Fatalf("full run: %v", err)
+	}
+	if result.ExitCode != conformance.ExitPass {
+		for _, item := range result.Report.Cases {
+			if item.Status != "pass" {
+				t.Logf("failed case %s: %s", item.ID, item.Message)
+			}
+		}
+		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitPass)
+	}
+	summary := result.Report.Summary
+	if summary.Total != 35 || summary.Pass != 35 || summary.Fail != 0 || summary.Skip != 0 {
+		t.Fatalf("summary = %+v, want 35 pass, 0 fail, 0 skip", summary)
+	}
+	if result.Report.Host != "go" || result.Report.FixtureSpec != 3 || result.Report.CasesHash != ironCasesHash {
+		t.Fatalf("report header = %+v", result.Report)
+	}
+	for _, item := range result.Report.Cases {
+		if strings.HasPrefix(item.ID, "audit.") || strings.HasPrefix(item.ID, "flags.") {
+			if item.Status != "pass" {
+				t.Fatalf("adapter case %s status = %s: %s", item.ID, item.Status, item.Message)
+			}
+		}
+	}
+}
+
+func TestGoFixtureSkipsCasesForMissingCapabilities(t *testing.T) {
+	cases := loadShared(t)
+	instance, err := fixture.New()
+	if err != nil {
+		t.Fatalf("fixture.New: %v", err)
+	}
+	realHandler := instance.Handler()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/__conformance/ready" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"fixture_spec":3,"host":"go","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock"],"seed":1}`))
+			return
+		}
+		realHandler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	host, err := conformance.ConnectFixture(server.URL, 10*time.Second)
+	if err != nil {
+		t.Fatalf("ConnectFixture: %v", err)
+	}
+	defer host.Close()
 	result, err := conformance.RunCases(host, cases, conformance.RunOptions{Level: "all"})
 	if err != nil {
 		t.Fatalf("full run: %v", err)
