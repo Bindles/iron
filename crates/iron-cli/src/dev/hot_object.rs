@@ -447,3 +447,7 @@ pub(super) fn preflight(objects: &[Object], host_exports: &BTreeSet<String>) -> 
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "hot_object_tests.rs"]
+mod tests;

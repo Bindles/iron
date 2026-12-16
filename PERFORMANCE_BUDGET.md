@@ -179,10 +179,13 @@ This pass adds:
   sorted `.pdata` with `RtlAddFunctionTable`, section protections), patches the
   slots, and calls the scaffold build. Hot edits no longer spawn `rust-lld`.
 - **Fallback and safety unchanged.** Guard failures, compile failures, COFF
-  parse/preflight failures, unsupported sections/relocations and host mapping
-  failures fall back to the full plugin path; a compile failure keeps the old
-  generation and retries the full plugin; non-controller edits disable the hot
-  path for the session; old hot images stay mapped.
+  parse/preflight failures and unsupported sections/relocations fall back to
+  the full plugin path; a compile failure keeps the old generation and retries
+  the full plugin. If the host rejects a hot activation after CLI preflight
+  (mapping, allocation or slot failure), the old generation stays serving while
+  the CLI rebuilds and activates the full plugin once and disables the hot path
+  for the session; non-controller edits also disable the hot path; old hot
+  images stay mapped.
 - **Not adopted.** Unstable `-Z` flags were rejected. Hot `cdylib`/`staticlib`/
   `bin` variants dropped controller code or changed the crate disambiguator.
   `--emit=obj=-` avoids object files but forces `codegen-units=1` and compiles

@@ -201,10 +201,38 @@ fn build_and_start(
             if let Some(host) = running.thin.as_mut() {
                 match host.rebuild() {
                     thin::BuildOutcome::Built(dll) => {
-                        let build_elapsed = started.elapsed();
+                        let mut build_elapsed = started.elapsed();
                         println!("Built in {:.1} ms", millis(build_elapsed));
                         let ready_started = Instant::now();
-                        match thin::activate(host, &dll) {
+                        let mut activation = thin::activate(host, &dll);
+                        // The host can reject a hot payload after the CLI
+                        // preflight (for example when the object cannot be
+                        // mapped near the host). Retry that edit through the
+                        // full plugin once and keep the hot path disabled for
+                        // this session; the old generation serves until then.
+                        let hot_rejected = matches!(
+                            &activation,
+                            Err(error) if error.contains("thin activation failed")
+                        ) && host.last_activation_was_hot();
+                        if hot_rejected {
+                            if let Err(error) = &activation {
+                                eprintln!("{error}");
+                            }
+                            eprintln!("hot activation failed; rebuilding the full plugin");
+                            match host.rebuild_full_after_hot_failure() {
+                                thin::BuildOutcome::Built(full_dll) => {
+                                    build_elapsed = started.elapsed();
+                                    activation = thin::activate(host, &full_dll);
+                                }
+                                thin::BuildOutcome::Failed(error) => {
+                                    proxy.status.failure(error.clone());
+                                    eprintln!("{error}");
+                                    return;
+                                }
+                                thin::BuildOutcome::Unavailable => {}
+                            }
+                        }
+                        match activation {
                             Ok(()) => {
                                 println!("Ready in {:.1} ms", millis(ready_started.elapsed()));
                                 proxy.status.success(build_elapsed);

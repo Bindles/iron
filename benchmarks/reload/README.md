@@ -87,12 +87,15 @@ What changed in this pass:
   breakdown is guard ~1 ms, rustc compile ~165-190 ms, object read ~0.1 ms,
   preflight ~0.3 ms, and host activation ~2.6-3.8 ms.
 - **Fallback and safety unchanged.** Guard failures, compile failures, COFF
-  parse/preflight failures, unsupported sections/relocations and host mapping
-  failures fall back to the full plugin path; a compile failure keeps the old
-  generation and retries the full plugin; non-controller edits disable the hot
-  path for the session. Old hot images stay mapped. The full plugin path still
-  uses `--emit=obj` with `codegen-units=11`, `rust-lld` pipe bytes, the manual PE
-  loader and `LoadLibraryW` fallback.
+  parse/preflight failures and unsupported sections/relocations fall back to
+  the full plugin path; a compile failure keeps the old generation and retries
+  the full plugin. If the host rejects a hot activation after CLI preflight
+  (mapping, allocation or slot failure), the old generation stays serving while
+  the CLI rebuilds and activates the full plugin once and disables the hot path
+  for the session; non-controller edits also disable the hot path. Old hot
+  images stay mapped. The full plugin path still uses `--emit=obj` with
+  `codegen-units=11`, `rust-lld` pipe bytes, the manual PE loader and
+  `LoadLibraryW` fallback.
 - **Not adopted.** Unstable `-Z` flags were rejected. Hot `cdylib`/`staticlib`/
   `bin` variants either dropped controller code or changed the crate
   disambiguator. `--emit=obj=-` with `-C codegen-units=1` avoids object files

@@ -19,13 +19,17 @@
 //! `migrations::all`; setup done directly in the app's `build()` (beyond the
 //! services) is not re-run, so apps that rely on that need the fallback path.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
+#[cfg(windows)]
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -97,6 +101,7 @@ pub(super) struct Host {
     pending_bytes: Option<Vec<u8>>,
     pending_hot: Option<Vec<u8>>,
     hot_activation: bool,
+    last_activation_hot: bool,
 }
 
 struct HotRuntime {
@@ -177,17 +182,39 @@ impl Host {
             self.rebuild_full()
         }
     }
+
+    /// Whether the previous activation POST used the hot-slice route.
+    pub(super) fn last_activation_was_hot(&self) -> bool {
+        self.last_activation_hot
+    }
+
+    /// Retry a failed hot activation through the full plugin path once and
+    /// disable the hot path for the rest of the session.
+    pub(super) fn rebuild_full_after_hot_failure(&mut self) -> BuildOutcome {
+        #[cfg(not(windows))]
+        {
+            BuildOutcome::Unavailable
+        }
+        #[cfg(windows)]
+        {
+            self.hot = None;
+            self.pending_hot = None;
+            self.pending_bytes = None;
+            self.rebuild_full()
+        }
+    }
 }
 
 #[cfg(windows)]
 pub(super) fn activate(host: &mut Host, dll: &Path) -> Result<(), String> {
+    let hot = host.hot_activation;
+    host.hot_activation = false;
+    host.last_activation_hot = hot;
     let address = SocketAddr::from(([127, 0, 0, 1], host.port));
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))
         .map_err(|error| format!("could not reach the thin host: {error}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let hot = host.hot_activation;
-    host.hot_activation = false;
     let label = format!("plugin-{}.dll", host.next_generation);
     let (route, content_type, header_label, body): (&str, &str, String, Vec<u8>) =
         if let Some(bytes) = host.pending_hot.take() {
@@ -440,6 +467,7 @@ fn setup_windows(root: &Path, package: &str) -> Result<Host, String> {
         pending_bytes: None,
         pending_hot: None,
         hot_activation: false,
+        last_activation_hot: false,
     };
     let initial_def = host.export_def.clone();
     host.link_initial(&objects, &initial_def, &initial_dll)?;
@@ -1464,21 +1492,11 @@ impl Host {
         }
         let preflight_ms = preflight_started.elapsed().as_secs_f64() * 1000.0;
         let pack_started = std::time::Instant::now();
-        let payload = match pack_hot_payload(
+        let payload = pack_hot_payload(
             &runtime.scaffold_bytes,
             runtime.plan.action_count(),
             &object_bytes,
-        ) {
-            Ok(payload) => payload,
-            Err(reason) => {
-                if super::timing_enabled() {
-                    eprintln!("[iron dev timing] hot payload failed: {reason}");
-                }
-                runtime.plan.baseline = snapshot;
-                self.hot = Some(runtime);
-                return HotAttempt::Done(self.rebuild_full());
-            }
-        };
+        );
         let pack_ms = pack_started.elapsed().as_secs_f64() * 1000.0;
         self.next_generation = self.next_generation.wrapping_add(1);
         let dll = self
@@ -1797,11 +1815,7 @@ fn read_file_mapped(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(windows)]
-fn pack_hot_payload(
-    scaffold_bytes: &[u8],
-    action_count: usize,
-    objects: &[Vec<u8>],
-) -> Result<Vec<u8>, String> {
+fn pack_hot_payload(scaffold_bytes: &[u8], action_count: usize, objects: &[Vec<u8>]) -> Vec<u8> {
     let mut payload = Vec::new();
     payload.extend_from_slice(b"IRONHOT1");
     payload.extend_from_slice(&(action_count as u32).to_le_bytes());
@@ -1812,7 +1826,7 @@ fn pack_hot_payload(
         payload.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
         payload.extend_from_slice(bytes);
     }
-    Ok(payload)
+    payload
 }
 
 #[cfg(windows)]

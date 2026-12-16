@@ -226,7 +226,10 @@ longer spawn `rust-lld`. Other edits use the full plugin path (`--emit=obj`,
 `codegen-units=11`, fast-isel, `opt-level=1`) with `rust-lld` writing bytes to
 a named pipe and the host manual PE loader (with a `LoadLibraryW` fallback). A
 hot compile failure retries the full plugin before reporting a build failure;
-parse, preflight or mapping failures fall back to the full plugin as well.
+parse or preflight failures fall back to the full plugin as well. If the host
+rejects a hot activation after preflight (mapping, allocation or slot failure),
+the old generation stays serving while the CLI rebuilds and activates the full
+plugin once and disables the hot path for the session.
 Images with non-boilerplate TLS data route to `LoadLibraryW` so they get a real
 TLS index; the standard 8-byte zero Rust GNU CRT TLS template stays on the
 manual fast path. Debug assertions and overflow checks are off in the dev-only
