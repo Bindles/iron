@@ -155,7 +155,7 @@ function runCargo(args) {
 }
 
 function runBench(name, smoke) {
-  const args = ["bench", "-p", "iron", "--bench", name];
+  const args = ["bench", "-p", "iron-framework", "--bench", name];
   if (smoke) {
     args.push("--", "--smoke");
   }
@@ -172,7 +172,7 @@ function runAuth(smoke) {
 
 function runLoad(smoke) {
   const path = join(os.tmpdir(), `iron-load-budget-${process.pid}-${Date.now()}.json`);
-  const args = ["bench", "-p", "iron", "--bench", "load", "--"];
+  const args = ["bench", "-p", "iron-framework", "--bench", "load", "--"];
   if (smoke) {
     args.push("--smoke", "--rate", "200");
   } else {
