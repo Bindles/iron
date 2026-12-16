@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
+use super::hot_slice::{self, HotPlan};
 use super::replay;
 
 const HOST_SOURCE: &str = include_str!("thin_host.rs");
@@ -84,6 +85,24 @@ pub(super) struct Host {
     lib_dirs: Vec<OsString>,
     crtend: OsString,
     next_generation: u32,
+    hot: Option<HotRuntime>,
+    pending_bytes: Option<Vec<u8>>,
+    hot_activation: bool,
+}
+
+struct HotRuntime {
+    plan: HotPlan,
+    generated_home: PathBuf,
+    hot_src: PathBuf,
+    hot_out: PathBuf,
+    hot_inc: PathBuf,
+    base_rlib: PathBuf,
+    export_def: PathBuf,
+}
+
+enum HotAttempt {
+    Done(BuildOutcome),
+    Fallback,
 }
 
 /// What a plugin rebuild did.
@@ -139,88 +158,64 @@ impl Host {
         }
         #[cfg(windows)]
         {
-            if write_plugin_source(&self.app_root, &self.work_dir, self.has_prepare).is_err() {
-                return BuildOutcome::Unavailable;
-            }
-            let out_dir = self.work_dir.join("plugin_out");
-            let _ = std::fs::remove_dir_all(&out_dir);
-            if std::fs::create_dir_all(&out_dir).is_err() {
-                return BuildOutcome::Unavailable;
-            }
-            let mut args = self.lib_invocation.args.clone();
-            let source = find_source_arg(&args);
-            let Some(source_index) = source else {
-                return BuildOutcome::Unavailable;
-            };
-            let copied_lib = self.work_dir.join("src").join("lib.rs");
-            args[source_index] = copied_lib.into_os_string();
-            replace_flag_value(
-                &mut args,
-                "--crate-name",
-                OsStr::new(&format!(
-                    "{}{}",
-                    self.crate_name, PLUGIN_PLUGIN_CRATE_SUFFIX
-                )),
-            );
-            replace_flag_value(&mut args, "--out-dir", out_dir.as_os_str());
-            set_incremental(&mut args, &self.work_dir.join("plugin_inc"));
-            tune_plugin_args(&mut args);
-            let invocation = replay::Invocation {
-                rustc: self.lib_invocation.rustc.clone(),
-                cwd: self.lib_invocation.cwd.clone(),
-                args,
-                env: self.lib_invocation.env.clone(),
-            };
-            match replay::run_invocation(&invocation) {
-                Ok(replay::InvocationResult::Success { .. }) => {}
-                Ok(replay::InvocationResult::Failed { message }) => {
-                    return BuildOutcome::Failed(message);
-                }
-                Err(_) => return BuildOutcome::Unavailable,
-            }
-            let Some(rlib) = find_rlib(&out_dir) else {
-                return BuildOutcome::Unavailable;
-            };
-            self.next_generation = self.next_generation.wrapping_add(1);
-            let dll = self
-                .work_dir
-                .join("plugins")
-                .join(format!("plugin-{}.dll", self.next_generation));
-            if let Err(error) = std::fs::create_dir_all(dll.parent().unwrap_or(&self.work_dir)) {
-                if super::timing_enabled() {
-                    eprintln!("[iron dev timing] thin link unavailable: {error}");
-                }
-                return BuildOutcome::Unavailable;
-            }
-            let _ = std::fs::remove_file(&dll);
-            match self.link_plugin(&rlib, &dll) {
-                Ok(()) => BuildOutcome::Built(dll),
-                Err(error) => {
-                    if super::timing_enabled() {
-                        eprintln!("[iron dev timing] thin link unavailable: {error}");
+            if self.hot.is_some() {
+                match self.try_hot_rebuild() {
+                    HotAttempt::Done(outcome) => return outcome,
+                    HotAttempt::Fallback => {
+                        self.hot = None;
                     }
-                    BuildOutcome::Unavailable
                 }
             }
+            self.rebuild_full()
         }
     }
 }
 
 #[cfg(windows)]
-pub(super) fn activate(host: &Host, dll: &Path) -> Result<(), String> {
+pub(super) fn activate(host: &mut Host, dll: &Path) -> Result<(), String> {
     let address = SocketAddr::from(([127, 0, 0, 1], host.port));
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))
         .map_err(|error| format!("could not reach the thin host: {error}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let body = dll.to_string_lossy().replace('\\', "/");
-    let request = format!(
-        "POST /__iron_dev/activate HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
+    let hot = host.hot_activation;
+    host.hot_activation = false;
+    let label = format!("plugin-{}.dll", host.next_generation);
+    let (route, content_type, header_label, body): (&str, &str, String, Vec<u8>) =
+        if let Some(bytes) = host.pending_bytes.take() {
+            let label = if hot {
+                format!("skip-prepare|{label}")
+            } else {
+                label
+            };
+            (
+                "/__iron_dev/activate_bytes",
+                "application/octet-stream",
+                label,
+                bytes,
+            )
+        } else {
+            let path = dll.to_string_lossy().replace('\\', "/");
+            let body = if hot {
+                format!("skip-prepare|{path}")
+            } else {
+                path
+            };
+            (
+                "/__iron_dev/activate",
+                "text/plain",
+                String::new(),
+                body.into_bytes(),
+            )
+        };
+    let mut request = format!(
+        "POST {route} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: {content_type}\r\nx-iron-plugin-name: {header_label}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    request.extend_from_slice(&body);
     stream
-        .write_all(request.as_bytes())
+        .write_all(&request)
         .map_err(|error| format!("could not send activation: {error}"))?;
     let mut response = Vec::new();
     stream
@@ -333,7 +328,10 @@ fn setup_windows(root: &Path, package: &str) -> Result<Host, String> {
         replay::InvocationResult::Success { .. } => {}
         replay::InvocationResult::Failed { message } => return Err(message),
     }
-    let rlib = find_rlib(&plugin_out).ok_or_else(|| "plugin rustc produced no rlib".to_string())?;
+    let objects = find_objects(&plugin_out);
+    if objects.is_empty() {
+        return Err("plugin rustc produced no object files".to_string());
+    }
 
     let host_dir = work_dir.join("host_out");
     std::fs::create_dir_all(&host_dir).map_err(|error| error.to_string())?;
@@ -368,7 +366,7 @@ fn setup_windows(root: &Path, package: &str) -> Result<Host, String> {
         &tool_cwd,
     )?;
     let mut host_exports = read_host_exports(&host_exe, &tool_env, &tool_cwd)?;
-    let unresolved = unresolved_symbols(&rlib, &tool_env, &tool_cwd)?;
+    let unresolved = unresolved_symbols(&objects, &tool_env, &tool_cwd)?;
     let extra = extra_exports(&unresolved, &host_exports);
     if !extra.is_empty() {
         write_extra_def(&extra_def, &extra)?;
@@ -418,8 +416,17 @@ fn setup_windows(root: &Path, package: &str) -> Result<Host, String> {
         lib_dirs,
         crtend,
         next_generation: 1,
+        hot: None,
+        pending_bytes: None,
+        hot_activation: false,
     };
-    host.link_plugin(&rlib, &initial_dll)?;
+    let initial_def = host.export_def.clone();
+    host.link_initial(&objects, &initial_def, &initial_dll)?;
+    if let Err(error) = host.prepare_hot_slice() {
+        if super::timing_enabled() {
+            eprintln!("[iron dev timing] hot slice unavailable: {error}");
+        }
+    }
     Ok(host)
 }
 
@@ -677,8 +684,8 @@ fn replace_emit(args: &mut Vec<OsString>, emit: &str) {
 #[cfg(windows)]
 fn tune_plugin_args(args: &mut Vec<OsString>) {
     set_codegen_option(args, "debug-assertions", "off");
-    set_codegen_option(args, "codegen-units", "16");
-    replace_emit(args, "metadata,link");
+    set_codegen_option(args, "codegen-units", "11");
+    replace_emit(args, "obj");
     args.push(OsString::from("-C"));
     args.push(OsString::from("llvm-args=-fast-isel"));
 }
@@ -817,12 +824,16 @@ fn nm_names(
 
 #[cfg(windows)]
 fn unresolved_symbols(
-    rlib: &Path,
+    files: &[PathBuf],
     env: &[(OsString, OsString)],
     cwd: &Path,
 ) -> Result<BTreeSet<String>, String> {
-    let undefined = nm_names(rlib, true, env, cwd)?;
-    let defined = nm_names(rlib, false, env, cwd)?;
+    let mut undefined = BTreeSet::new();
+    let mut defined = BTreeSet::new();
+    for file in files {
+        undefined.extend(nm_names(file, true, env, cwd)?);
+        defined.extend(nm_names(file, false, env, cwd)?);
+    }
     Ok(undefined.difference(&defined).cloned().collect())
 }
 
@@ -981,23 +992,95 @@ fn find_rlib(out_dir: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
+fn find_objects(out_dir: &Path) -> Vec<PathBuf> {
+    let mut objects: Vec<PathBuf> = std::fs::read_dir(out_dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("o"))
+                .collect()
+        })
+        .unwrap_or_default();
+    objects.sort();
+    objects
+}
+
+#[cfg(windows)]
 impl Host {
-    fn link_plugin(&mut self, rlib: &Path, dll: &Path) -> Result<(), String> {
-        match self.run_lld(rlib, dll) {
-            Ok(()) => Ok(()),
-            Err(first_error) => {
-                if self.refresh_import_lib(rlib).is_ok() {
-                    self.run_lld(rlib, dll)
-                        .map_err(|second| format!("{first_error}; retry: {second}"))
-                } else {
-                    Err(first_error)
+    fn link_initial(
+        &mut self,
+        inputs: &[PathBuf],
+        export_def: &Path,
+        dll: &Path,
+    ) -> Result<(), String> {
+        let mut refreshed = false;
+        loop {
+            match self.run_lld_file(inputs, None, export_def, dll) {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    let undefined = error.contains("undefined") || error.contains("unresolved");
+                    if !refreshed && undefined {
+                        refreshed = true;
+                        if self.refresh_import_lib(inputs, None).is_ok() {
+                            continue;
+                        }
+                    }
+                    return Err(error);
                 }
             }
         }
     }
 
-    fn refresh_import_lib(&mut self, rlib: &Path) -> Result<(), String> {
-        let unresolved = unresolved_symbols(rlib, &self.bin_env, &self.cwd)?;
+    fn link_with_retry(
+        &mut self,
+        inputs: &[PathBuf],
+        base_rlib: Option<&Path>,
+        export_def: &Path,
+        dll: &Path,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let mut refreshed = false;
+        let mut last_error = String::new();
+        for pipe_mode in [true, false] {
+            loop {
+                let result = if pipe_mode {
+                    self.run_lld_pipe(inputs, base_rlib, export_def)
+                } else {
+                    let _ = std::fs::remove_file(dll);
+                    self.run_lld_file(inputs, base_rlib, export_def, dll)
+                        .map(|()| Vec::new())
+                };
+                match result {
+                    Ok(bytes) => {
+                        return Ok(if pipe_mode { Some(bytes) } else { None });
+                    }
+                    Err(error) => {
+                        let undefined = error.contains("undefined") || error.contains("unresolved");
+                        last_error = error;
+                        if !refreshed && undefined {
+                            refreshed = true;
+                            if self.refresh_import_lib(inputs, base_rlib).is_ok() {
+                                continue;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last_error)
+    }
+
+    fn refresh_import_lib(
+        &mut self,
+        inputs: &[PathBuf],
+        base_rlib: Option<&Path>,
+    ) -> Result<(), String> {
+        let mut files = inputs.to_vec();
+        if let Some(base) = base_rlib {
+            files.push(base.to_path_buf());
+        }
+        let unresolved = unresolved_symbols(&files, &self.bin_env, &self.cwd)?;
         write_import_lib(
             &self.work_dir.join("host-import.def"),
             &self.import_lib,
@@ -1008,7 +1091,13 @@ impl Host {
         )
     }
 
-    fn run_lld(&self, rlib: &Path, dll: &Path) -> Result<(), String> {
+    fn lld_args(
+        &self,
+        inputs: &[PathBuf],
+        base_rlib: Option<&Path>,
+        output: &OsStr,
+        export_def: &Path,
+    ) -> Vec<OsString> {
         let mut args: Vec<OsString> = Vec::new();
         for value in [
             "-m",
@@ -1022,12 +1111,20 @@ impl Host {
             args.push(OsString::from(value));
         }
         args.push(OsString::from("-o"));
-        args.push(dll.as_os_str().to_os_string());
+        args.push(output.to_os_string());
         args.extend(self.crt_objects.iter().cloned());
         args.extend(self.lib_dirs.iter().cloned());
-        args.push(OsString::from("--whole-archive"));
-        args.push(rlib.as_os_str().to_os_string());
-        args.push(OsString::from("--no-whole-archive"));
+        if base_rlib.is_some() {
+            args.push(OsString::from("--allow-multiple-definition"));
+        }
+        for input in inputs {
+            args.push(input.as_os_str().to_os_string());
+        }
+        if let Some(base) = base_rlib {
+            args.push(OsString::from("--whole-archive"));
+            args.push(base.as_os_str().to_os_string());
+            args.push(OsString::from("--no-whole-archive"));
+        }
         args.push(self.import_lib.as_os_str().to_os_string());
         args.push(OsString::from("--enable-auto-import"));
         for value in [
@@ -1036,12 +1133,24 @@ impl Host {
             "--icf=all",
             "--file-alignment=512",
             "--section-alignment=4096",
+            "--no-insert-timestamp",
         ] {
             args.push(OsString::from(value));
         }
-        args.push(self.export_def.as_os_str().to_os_string());
+        args.push(export_def.as_os_str().to_os_string());
         args.extend(SYSTEM_LIBS.iter().map(OsString::from));
         args.push(self.crtend.clone());
+        args
+    }
+
+    fn run_lld_file(
+        &self,
+        inputs: &[PathBuf],
+        base_rlib: Option<&Path>,
+        export_def: &Path,
+        dll: &Path,
+    ) -> Result<(), String> {
+        let args = self.lld_args(inputs, base_rlib, dll.as_os_str(), export_def);
         let output = Command::new(&self.lld)
             .arg("-flavor")
             .arg("gnu")
@@ -1060,5 +1169,701 @@ impl Host {
             let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
             Err(format!("rust-lld failed ({}): {tail}", output.status))
         }
+    }
+
+    fn run_lld_pipe(
+        &self,
+        inputs: &[PathBuf],
+        base_rlib: Option<&Path>,
+        export_def: &Path,
+    ) -> Result<Vec<u8>, String> {
+        let path = pipe::next_path();
+        let mut server = pipe::PipeServer::create(&path)?;
+        let raw = server.raw();
+        let args = self.lld_args(inputs, base_rlib, OsStr::new(&path), export_def);
+        let child = Command::new(&self.lld)
+            .arg("-flavor")
+            .arg("gnu")
+            .args(&args)
+            .current_dir(&self.cwd)
+            .env_clear()
+            .envs(self.bin_env.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("could not run rust-lld: {error}"))?;
+        let (tid_tx, tid_rx) = std::sync::mpsc::channel::<u32>();
+        let (result_tx, result_rx) = std::sync::mpsc::channel::<Result<Vec<u8>, String>>();
+        let reader = std::thread::spawn(move || {
+            let _ = tid_tx.send(unsafe { pipe::current_thread_id() });
+            let result = pipe::read_all(raw);
+            let _ = result_tx.send(result);
+        });
+        let thread_id = tid_rx.recv_timeout(Duration::from_secs(2)).ok();
+        let output = child
+            .wait_with_output()
+            .map_err(|error| format!("could not wait for rust-lld: {error}"))?;
+        if !output.status.success() {
+            if let Some(tid) = thread_id {
+                pipe::cancel_thread(tid);
+            }
+            server.close();
+            let _ = reader.join();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let tail: Vec<&str> = stderr.lines().rev().take(8).collect();
+            let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+            return Err(format!("rust-lld failed ({}): {tail}", output.status));
+        }
+        let read_result = match result_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(result) => result,
+            Err(_) => {
+                if let Some(tid) = thread_id {
+                    pipe::cancel_thread(tid);
+                }
+                server.close();
+                return Err("plugin pipe read timed out".to_string());
+            }
+        };
+        server.close();
+        let _ = reader.join();
+        let bytes = read_result?;
+        if bytes.is_empty() {
+            Err("rust-lld produced no plugin bytes".to_string())
+        } else {
+            Ok(bytes)
+        }
+    }
+
+    fn rebuild_full(&mut self) -> BuildOutcome {
+        if write_plugin_source(&self.app_root, &self.work_dir, self.has_prepare).is_err() {
+            return BuildOutcome::Unavailable;
+        }
+        let out_dir = self.work_dir.join("plugin_out");
+        let _ = std::fs::remove_dir_all(&out_dir);
+        if std::fs::create_dir_all(&out_dir).is_err() {
+            return BuildOutcome::Unavailable;
+        }
+        let mut args = self.lib_invocation.args.clone();
+        let Some(source_index) = find_source_arg(&args) else {
+            return BuildOutcome::Unavailable;
+        };
+        let copied_lib = self.work_dir.join("src").join("lib.rs");
+        args[source_index] = copied_lib.into_os_string();
+        replace_flag_value(
+            &mut args,
+            "--crate-name",
+            OsStr::new(&format!(
+                "{}{}",
+                self.crate_name, PLUGIN_PLUGIN_CRATE_SUFFIX
+            )),
+        );
+        replace_flag_value(&mut args, "--out-dir", out_dir.as_os_str());
+        set_incremental(&mut args, &self.work_dir.join("plugin_inc"));
+        tune_plugin_args(&mut args);
+        let invocation = replay::Invocation {
+            rustc: self.lib_invocation.rustc.clone(),
+            cwd: self.lib_invocation.cwd.clone(),
+            args,
+            env: self.lib_invocation.env.clone(),
+        };
+        match replay::run_invocation(&invocation) {
+            Ok(replay::InvocationResult::Success { .. }) => {}
+            Ok(replay::InvocationResult::Failed { message }) => {
+                return BuildOutcome::Failed(message);
+            }
+            Err(_) => return BuildOutcome::Unavailable,
+        }
+        let objects = find_objects(&out_dir);
+        if objects.is_empty() {
+            return BuildOutcome::Unavailable;
+        }
+        self.next_generation = self.next_generation.wrapping_add(1);
+        let dll = self
+            .work_dir
+            .join("plugins")
+            .join(format!("plugin-{}.dll", self.next_generation));
+        if let Err(error) = std::fs::create_dir_all(dll.parent().unwrap_or(&self.work_dir)) {
+            if super::timing_enabled() {
+                eprintln!("[iron dev timing] thin link unavailable: {error}");
+            }
+            return BuildOutcome::Unavailable;
+        }
+        let _ = std::fs::remove_file(&dll);
+        let export_def = self.export_def.clone();
+        match self.link_with_retry(&objects, None, &export_def, &dll) {
+            Ok(bytes) => {
+                self.pending_bytes = bytes;
+                self.hot_activation = false;
+                BuildOutcome::Built(dll)
+            }
+            Err(error) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] thin link unavailable: {error}");
+                }
+                BuildOutcome::Unavailable
+            }
+        }
+    }
+
+    fn try_hot_rebuild(&mut self) -> HotAttempt {
+        let Some(mut runtime) = self.hot.take() else {
+            return HotAttempt::Fallback;
+        };
+        let snapshot = match runtime
+            .plan
+            .guard_and_generate(&self.app_root, &runtime.generated_home)
+        {
+            Ok(snapshot) => snapshot,
+            Err(reason) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot slice fallback: {reason}");
+                }
+                self.hot = None;
+                return HotAttempt::Fallback;
+            }
+        };
+        let out_dir = runtime.hot_out.clone();
+        let _ = std::fs::remove_dir_all(&out_dir);
+        if std::fs::create_dir_all(&out_dir).is_err() {
+            self.hot = Some(runtime);
+            return HotAttempt::Fallback;
+        }
+        let parsed = LibArgs::parse(&self.lib_invocation.args);
+        let rmeta = match find_app_rmeta(&self.lib_invocation.args, &self.crate_name) {
+            Ok(rmeta) => rmeta,
+            Err(_) => {
+                self.hot = Some(runtime);
+                return HotAttempt::Fallback;
+            }
+        };
+        let args = parsed.hot_args(
+            &self.crate_name,
+            &rmeta,
+            &runtime.hot_src,
+            &runtime.hot_out,
+            &runtime.hot_inc,
+        );
+        let invocation = replay::Invocation {
+            rustc: self.lib_invocation.rustc.clone(),
+            cwd: self.lib_invocation.cwd.clone(),
+            args,
+            env: self.lib_invocation.env.clone(),
+        };
+        match replay::run_invocation(&invocation) {
+            Ok(replay::InvocationResult::Success { .. }) => {}
+            Ok(replay::InvocationResult::Failed { message }) => {
+                runtime.plan.baseline = snapshot;
+                self.hot = Some(runtime);
+                return HotAttempt::Done(BuildOutcome::Failed(message));
+            }
+            Err(error) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot slice rustc unavailable: {error}");
+                }
+                self.hot = Some(runtime);
+                return HotAttempt::Fallback;
+            }
+        }
+        let objects = find_objects(&runtime.hot_out);
+        if objects.is_empty() {
+            self.hot = Some(runtime);
+            return HotAttempt::Fallback;
+        }
+        self.next_generation = self.next_generation.wrapping_add(1);
+        let dll = self
+            .work_dir
+            .join("plugins")
+            .join(format!("plugin-{}.dll", self.next_generation));
+        if std::fs::create_dir_all(dll.parent().unwrap_or(&self.work_dir)).is_err() {
+            self.hot = Some(runtime);
+            return HotAttempt::Fallback;
+        }
+        let _ = std::fs::remove_file(&dll);
+        let base_rlib = runtime.base_rlib.clone();
+        let export_def = runtime.export_def.clone();
+        match self.link_with_retry(&objects, Some(&base_rlib), &export_def, &dll) {
+            Ok(bytes) => {
+                runtime.plan.baseline = snapshot;
+                self.hot = Some(runtime);
+                self.pending_bytes = bytes;
+                self.hot_activation = true;
+                HotAttempt::Done(BuildOutcome::Built(dll))
+            }
+            Err(error) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot slice link fell back: {error}");
+                }
+                self.hot = None;
+                HotAttempt::Fallback
+            }
+        }
+    }
+
+    fn prepare_hot_slice(&mut self) -> Result<(), String> {
+        let (plan, _actions) = hot_slice::discover(&self.app_root)?;
+        let parsed = LibArgs::parse(&self.lib_invocation.args);
+        let app_crate = self.crate_name.clone();
+        let app_rmeta = find_app_rmeta(&self.lib_invocation.args, &app_crate)?;
+        let hot_root = self.work_dir.join("hot");
+        let _ = std::fs::remove_dir_all(&hot_root);
+        let base_out = hot_root.join("base_out");
+        let hot_out = hot_root.join("hot_out");
+        std::fs::create_dir_all(&base_out).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(&hot_out).map_err(|error| error.to_string())?;
+        let stub_home = hot_root.join("stub_home.rs");
+        std::fs::write(&stub_home, plan.stub_source()).map_err(|error| error.to_string())?;
+        let scaffold_src = hot_root.join("scaffold_lib.rs");
+        let routes_path = self.app_root.join("src").join("routes.rs");
+        std::fs::write(
+            &scaffold_src,
+            plan.scaffold_lib_source(&app_crate, &stub_home, &routes_path),
+        )
+        .map_err(|error| error.to_string())?;
+        let base_args = parsed.scaffold_args(&app_crate, &app_rmeta, &scaffold_src, &base_out);
+        self.run_lib_command(&base_args)?;
+        let base_rlib = find_rlib(&base_out)
+            .ok_or_else(|| "hot scaffold rustc produced no rlib".to_string())?;
+        let generated_home = hot_root.join("generated_controller.rs");
+        let source =
+            std::fs::read_to_string(&plan.controller_abs).map_err(|error| error.to_string())?;
+        let expanded = plan.expanded_controller(&source)?;
+        std::fs::write(&generated_home, expanded).map_err(|error| error.to_string())?;
+        let hot_src = hot_root.join("hot_lib.rs");
+        std::fs::write(&hot_src, plan.hot_lib_source(&app_crate, &generated_home))
+            .map_err(|error| error.to_string())?;
+        let hot_inc = hot_root.join("hot_inc");
+        let warm_args = parsed.hot_args(&app_crate, &app_rmeta, &hot_src, &hot_out, &hot_inc);
+        self.run_lib_command(&warm_args)?;
+        if find_objects(&hot_out).is_empty() {
+            return Err("hot warm compile produced no objects".to_string());
+        }
+        let export_def = hot_root.join("hot-export.def");
+        std::fs::write(&export_def, "EXPORTS\n    iron_thin_build\n")
+            .map_err(|error| error.to_string())?;
+        self.hot = Some(HotRuntime {
+            plan,
+            generated_home,
+            hot_src,
+            hot_out,
+            hot_inc,
+            base_rlib,
+            export_def,
+        });
+        Ok(())
+    }
+
+    fn run_lib_command(&self, args: &[OsString]) -> Result<(), String> {
+        let output = Command::new(&self.lib_invocation.rustc)
+            .args(args)
+            .current_dir(&self.lib_invocation.cwd)
+            .env_clear()
+            .envs(
+                self.lib_invocation
+                    .env
+                    .iter()
+                    .map(|(key, value)| (key, value)),
+            )
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| format!("could not run rustc: {error}"))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: Vec<&str> = stderr.lines().rev().take(12).collect();
+        let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+        Err(format!("rustc failed ({}): {tail}", output.status))
+    }
+}
+
+#[cfg(windows)]
+struct LibArgs {
+    externs: Vec<(String, String)>,
+    lib_dirs: Vec<OsString>,
+    edition: String,
+}
+
+#[cfg(windows)]
+impl LibArgs {
+    fn parse(args: &[OsString]) -> LibArgs {
+        let mut externs = Vec::new();
+        let mut lib_dirs = Vec::new();
+        let mut edition = "--edition=2021".to_string();
+        let mut index = 0usize;
+        while index < args.len() {
+            let arg = args[index].to_string_lossy();
+            if arg == "--extern" {
+                if let Some(value) = args.get(index + 1) {
+                    let value = value.to_string_lossy();
+                    if let Some((name, path)) = value.split_once('=') {
+                        externs.push((name.to_string(), path.to_string()));
+                    }
+                }
+                index += 2;
+                continue;
+            }
+            if arg == "-L" {
+                if let Some(value) = args.get(index + 1) {
+                    lib_dirs.push(value.clone());
+                }
+                index += 2;
+                continue;
+            }
+            if arg == "--edition" {
+                if let Some(value) = args.get(index + 1) {
+                    edition = format!("--edition={}", value.to_string_lossy());
+                }
+                index += 2;
+                continue;
+            }
+            if arg.starts_with("--edition=") {
+                edition = arg.to_string();
+            }
+            index += 1;
+        }
+        LibArgs {
+            externs,
+            lib_dirs,
+            edition,
+        }
+    }
+
+    fn push_externs(&self, args: &mut Vec<OsString>, app_crate: &str, app_rmeta: &Path) {
+        for (name, path) in &self.externs {
+            if name == app_crate {
+                continue;
+            }
+            args.push(OsString::from("--extern"));
+            args.push(OsString::from(format!("{name}={path}")));
+        }
+        args.push(OsString::from("--extern"));
+        args.push(OsString::from(format!(
+            "{app_crate}={}",
+            app_rmeta.to_string_lossy()
+        )));
+    }
+
+    fn scaffold_args(
+        &self,
+        app_crate: &str,
+        app_rmeta: &Path,
+        source: &Path,
+        out_dir: &Path,
+    ) -> Vec<OsString> {
+        let mut args: Vec<OsString> = Vec::new();
+        for value in [
+            "--crate-name".to_string(),
+            format!("{app_crate}_hot_slice"),
+            self.edition.clone(),
+        ] {
+            args.push(OsString::from(value));
+        }
+        args.push(source.as_os_str().to_os_string());
+        for value in [
+            "--crate-type",
+            "lib",
+            "--emit=link",
+            "-C",
+            "opt-level=z",
+            "-C",
+            "codegen-units=4",
+            "-C",
+            "lto=off",
+            "-C",
+            "embed-bitcode=no",
+            "-C",
+            "debuginfo=0",
+            "-C",
+            "debug-assertions=off",
+            "-C",
+            "overflow-checks=off",
+        ] {
+            args.push(OsString::from(value));
+        }
+        args.push(OsString::from("--out-dir"));
+        args.push(out_dir.as_os_str().to_os_string());
+        self.push_externs(&mut args, app_crate, app_rmeta);
+        for directory in &self.lib_dirs {
+            args.push(OsString::from("-L"));
+            args.push(directory.clone());
+        }
+        args
+    }
+
+    fn hot_args(
+        &self,
+        app_crate: &str,
+        app_rmeta: &Path,
+        source: &Path,
+        out_dir: &Path,
+        incremental: &Path,
+    ) -> Vec<OsString> {
+        let mut args: Vec<OsString> = Vec::new();
+        for value in [
+            "--crate-name".to_string(),
+            format!("{app_crate}_hot_slice"),
+            self.edition.clone(),
+        ] {
+            args.push(OsString::from(value));
+        }
+        args.push(source.as_os_str().to_os_string());
+        for value in [
+            "--crate-type",
+            "lib",
+            "--emit=obj",
+            "-C",
+            "opt-level=0",
+            "-C",
+            "codegen-units=5",
+            "-C",
+            "lto=off",
+            "-C",
+            "embed-bitcode=no",
+            "-C",
+            "debuginfo=0",
+            "-C",
+            "debug-assertions=off",
+            "-C",
+            "overflow-checks=off",
+        ] {
+            args.push(OsString::from(value));
+        }
+        args.push(OsString::from("--out-dir"));
+        args.push(out_dir.as_os_str().to_os_string());
+        args.push(OsString::from("-C"));
+        args.push(OsString::from(format!(
+            "incremental={}",
+            incremental.to_string_lossy()
+        )));
+        self.push_externs(&mut args, app_crate, app_rmeta);
+        for directory in &self.lib_dirs {
+            args.push(OsString::from("-L"));
+            args.push(directory.clone());
+        }
+        args
+    }
+}
+
+#[cfg(windows)]
+fn find_app_rmeta(args: &[OsString], crate_name: &str) -> Result<PathBuf, String> {
+    let mut out_dir: Option<PathBuf> = None;
+    let mut extra = String::new();
+    let mut index = 0usize;
+    while index < args.len() {
+        let arg = args[index].to_string_lossy();
+        if arg == "--out-dir" {
+            if let Some(value) = args.get(index + 1) {
+                out_dir = Some(PathBuf::from(value));
+            }
+            index += 2;
+            continue;
+        }
+        if arg == "-C" {
+            if let Some(value) = args.get(index + 1) {
+                let value = value.to_string_lossy();
+                if let Some(rest) = value.strip_prefix("extra-filename=") {
+                    extra = rest.to_string();
+                }
+            }
+            index += 2;
+            continue;
+        }
+        if let Some(rest) = arg.strip_prefix("-Cextra-filename=") {
+            extra = rest.to_string();
+        }
+        index += 1;
+    }
+    let out_dir = out_dir.ok_or_else(|| "captured library args have no --out-dir".to_string())?;
+    let direct = out_dir.join(format!("lib{crate_name}{extra}.rmeta"));
+    if direct.is_file() {
+        return Ok(direct);
+    }
+    let prefix = format!("lib{crate_name}");
+    let mut candidates: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&out_dir)
+        .map_err(|error| error.to_string())?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with(&prefix) || !name.ends_with(".rmeta") {
+                return None;
+            }
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, entry.path()))
+        })
+        .collect();
+    candidates.sort_by(|left, right| right.0.cmp(&left.0));
+    candidates
+        .into_iter()
+        .map(|(_, path)| path)
+        .next()
+        .ok_or_else(|| {
+            format!(
+                "no app rmeta found for {crate_name} in {}",
+                out_dir.display()
+            )
+        })
+}
+
+#[cfg(windows)]
+mod pipe {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    type Handle = *mut c_void;
+    const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+    const PIPE_ACCESS_INBOUND: u32 = 0x0000_0001;
+    const PIPE_TYPE_BYTE: u32 = 0x0000_0004;
+    const PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x0000_0008;
+    const ERROR_PIPE_CONNECTED: u32 = 535;
+    const ERROR_BROKEN_PIPE: u32 = 109;
+    const ERROR_PIPE_NOT_CONNECTED: u32 = 233;
+    static PIPE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateNamedPipeW(
+            name: *const u16,
+            open_mode: u32,
+            pipe_mode: u32,
+            max_instances: u32,
+            out_buffer_size: u32,
+            in_buffer_size: u32,
+            default_timeout: u32,
+            security: *mut c_void,
+        ) -> Handle;
+        fn ConnectNamedPipe(handle: Handle, overlapped: *mut c_void) -> i32;
+        fn ReadFile(
+            handle: Handle,
+            buffer: *mut u8,
+            to_read: u32,
+            read: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+        fn GetLastError() -> u32;
+        fn GetCurrentThreadId() -> u32;
+        fn OpenThread(access: u32, inherit: i32, thread_id: u32) -> Handle;
+        fn CancelSynchronousIo(thread: Handle) -> i32;
+    }
+
+    const THREAD_TERMINATE: u32 = 0x0001;
+
+    pub(super) unsafe fn current_thread_id() -> u32 {
+        GetCurrentThreadId()
+    }
+
+    pub(super) fn cancel_thread(thread_id: u32) {
+        let handle = unsafe { OpenThread(THREAD_TERMINATE, 0, thread_id) };
+        if !handle.is_null() {
+            unsafe {
+                CancelSynchronousIo(handle);
+                CloseHandle(handle);
+            }
+        }
+    }
+
+    pub(super) fn next_path() -> String {
+        format!(
+            r"\\.\pipe\iron_dev_{}_{}",
+            std::process::id(),
+            PIPE_SEQ.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    pub(super) struct PipeServer {
+        handle: Handle,
+        closed: bool,
+    }
+
+    impl PipeServer {
+        pub(super) fn create(path: &str) -> Result<PipeServer, String> {
+            let wide: Vec<u16> = OsStr::new(path)
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let handle = unsafe {
+                CreateNamedPipeW(
+                    wide.as_ptr(),
+                    PIPE_ACCESS_INBOUND,
+                    PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
+                    1,
+                    0,
+                    65_536,
+                    0,
+                    ptr::null_mut(),
+                )
+            };
+            if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+                return Err(format!(
+                    "CreateNamedPipeW failed: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            Ok(PipeServer {
+                handle,
+                closed: false,
+            })
+        }
+
+        pub(super) fn raw(&self) -> usize {
+            self.handle as usize
+        }
+
+        pub(super) fn close(&mut self) {
+            if !self.closed && !self.handle.is_null() {
+                unsafe {
+                    CloseHandle(self.handle);
+                }
+                self.closed = true;
+            }
+        }
+    }
+
+    impl Drop for PipeServer {
+        fn drop(&mut self) {
+            self.close();
+        }
+    }
+
+    pub(super) fn read_all(raw: usize) -> Result<Vec<u8>, String> {
+        let handle = raw as Handle;
+        let connected = unsafe { ConnectNamedPipe(handle, ptr::null_mut()) };
+        if connected == 0 {
+            let error = unsafe { GetLastError() };
+            if error != ERROR_PIPE_CONNECTED {
+                return Err(format!("ConnectNamedPipe failed ({error})"));
+            }
+        }
+        let mut bytes = Vec::new();
+        let mut buffer = [0u8; 65_536];
+        loop {
+            let mut read = 0u32;
+            let ok = unsafe {
+                ReadFile(
+                    handle,
+                    buffer.as_mut_ptr(),
+                    buffer.len() as u32,
+                    &mut read,
+                    ptr::null_mut(),
+                )
+            };
+            if ok != 0 {
+                if read > 0 {
+                    bytes.extend_from_slice(&buffer[..read as usize]);
+                } else {
+                    break;
+                }
+            } else {
+                let error = unsafe { GetLastError() };
+                if error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED {
+                    break;
+                }
+                return Err(format!("ReadFile from plugin pipe failed ({error})"));
+            }
+        }
+        Ok(bytes)
     }
 }
