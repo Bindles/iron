@@ -3,6 +3,7 @@ name = "blog"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license.workspace = true
 description = "Demo application for iron: a blog with posts, comments, flash and migrations."
 
 [dependencies]

@@ -3,6 +3,7 @@ name = "axum-view"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license.workspace = true
 description = "A plain Axum app that renders iron-view templates without the iron framework."
 
 [dependencies]
