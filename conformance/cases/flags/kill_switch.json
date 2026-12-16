@@ -1,0 +1,189 @@
+{
+  "schema": 1,
+  "id": "flags.kill_switch.overrides_all",
+  "feature": "flags.kill_switch",
+  "level": "core",
+  "notes": "A kill switch disables the flag for every subject, including an allowed subject and a 100 percent rollout. Clearing the kill switch restores the other rules. then.flags checks the stored definition before and after.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/kill-me",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "enabled": true,
+          "percentage": 100,
+          "allow": ["user:7"]
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "kill-me",
+              "enabled": true,
+              "percentage": 100,
+              "allow": ["user:7"],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/kill-me/evaluate?subject=user:7",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": true, "reason": "allow_list", "bucket": null }
+          }
+        },
+        "flags": [
+          {
+            "name": "kill-me",
+            "enabled": true,
+            "percentage": 100,
+            "allow": ["user:7"],
+            "deny": [],
+            "kill_switch": false
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/kill-me",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "enabled": true,
+          "percentage": 100,
+          "allow": ["user:7"],
+          "kill_switch": true
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "kill-me",
+              "enabled": true,
+              "percentage": 100,
+              "allow": ["user:7"],
+              "deny": [],
+              "kill_switch": true
+            }
+          }
+        },
+        "flags": [
+          {
+            "name": "kill-me",
+            "enabled": true,
+            "percentage": 100,
+            "allow": ["user:7"],
+            "deny": [],
+            "kill_switch": true
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/kill-me/evaluate?subject=user:7",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "kill_switch", "bucket": null }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/kill-me/evaluate?subject=another-user",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "kill_switch", "bucket": null }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/kill-me",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "enabled": true,
+          "percentage": 100,
+          "allow": ["user:7"],
+          "kill_switch": false
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "kill-me",
+              "enabled": true,
+              "percentage": 100,
+              "allow": ["user:7"],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/kill-me/evaluate?subject=user:7",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": true, "reason": "allow_list", "bucket": null }
+          }
+        },
+        "flags": [
+          {
+            "name": "kill-me",
+            "enabled": true,
+            "percentage": 100,
+            "allow": ["user:7"],
+            "deny": [],
+            "kill_switch": false
+          }
+        ]
+      }
+    }
+  ]
+}

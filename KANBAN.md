@@ -167,6 +167,7 @@ All checks below exited 0 on the combined tree.
 | P-01 | Audit host adapter under fixture spec v2: `/audit` record/list/restore/replay routes over the host audit store, `/__conformance/audit` test routes, `then.audit` assertion, `audit` capability and five shared audit cases | `cargo test -p iron-conformance` (21 unit + 14 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 7 fixture + 2 handshake passed); real CLI: 29/29 core and 30/30 `--level all`; clippy clean |
 | H-01 | Reference-app reload watcher: 40 ms poll; old generation serves through builds and failed builds under `iron dev --refresh` via staged executable and loopback proxy port switch; save-to-detect p50 22.0 ms ≤ 40 ms | `cargo test -p iron-cli dev::` (19 passed); clean seven-trial run at `9f6ef8f`: detect p50 22.0 ms, 531 old-generation HTTP 200 responses during build with 0 failures, failed build keeps old generation; raw trials in `benchmarks/reload/results/9f6ef8f.json` |
 | H-02 | Reload budget harness on `examples/reference`: measures detect / rebuild / swap+warm / paint under `iron dev --refresh` and publishes machine, commit and raw trials at `9f6ef8f` | Clean seven-trial run exit 0: 22.0 / 2,528.7 / 333.9 / 51.0 ms medians; only detect meets the 40/200/10/20 budget on this supervised process-restart path; method and numbers in `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` |
+| P-02 | Flags host adapter under fixture spec v3: `/flags` list/upsert/evaluate routes over the host flag store, `/__conformance/flags` test routes, `then.flags` assertion, `flags` capability and five shared flags cases (define/list, precedence and reasons, kill switch, stable buckets, validation) | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake passed); real CLI: 34/34 core, 35/35 `--level all`, 5/5 `--filter flags.`; clippy clean |
 
 Dependency reasons: `regex` (capture/match patterns) and `sha2` (canonical case
 hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
@@ -175,8 +176,7 @@ for V-02.
 
 ### Next wave after this pass
 
-B-04, PR-01, I-02, I-21, I-22 and P-01 landed in Waves 3–4 (see the results
-table). PR-01 publishes the reference app's clean build (152.31 s), cold start
+B-04, PR-01, I-02, I-21, I-22, P-01 and P-02 landed (see the results table). PR-01 publishes the reference app's clean build (152.31 s), cold start
 (61.3 ms median), requests per second (9,758.1 req/s median) and save-to-screen
 (4,083.3 ms median) at commit `45e01ba`, with machine and raw trials in
 `examples/reference/README.md` and `examples/reference/bench/results/45e01ba.json`.
@@ -191,9 +191,10 @@ in-process `cdylib` generation swap is measured in `HOT_RELOAD.md`. I-02 landed
 the shared schemas, fixture spec and core ORM/`/posts` HTTP cases; I-21 and I-22
 run them end to end on the iron host, including the four ported `vectors.json`
 auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
-under fixture spec v2 and five shared audit cases; the iron host now passes
-29/29 core and 30/30 with `--level all`. PR-02 (now unblocked by B-04) is the
-next proof-app card, and P-02..P-06 remain open for the battery hosts.
+under fixture spec v2 and P-02 added the flags host adapter under fixture spec
+v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
+with `--level all`. PR-02 (now unblocked by B-04) is the next proof-app card,
+and P-03..P-06 remain open for the battery hosts.
 
 ---
 
@@ -380,8 +381,9 @@ describe contracts, not status.
 
 The next six ports on the long-term plan are audit, flags, tenant, webhooks,
 media and job adapters. They were **gated** on the kit and fixture; P-01 (audit)
-has landed under fixture spec v2. P-02..P-06 remain open in the order first the
-kit, then the fixture, then the ports.
+landed under fixture spec v2 and P-02 (flags) landed under fixture spec v3.
+P-03..P-06 remain open in the order first the kit, then the fixture, then the
+ports.
 
 ---
 

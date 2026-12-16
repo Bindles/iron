@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "id": "flags.define.upsert_and_list",
+  "feature": "flags.define",
+  "level": "core",
+  "notes": "Flags live in the host-owned flag store and reset starts empty. PUT /flags/:name inserts or replaces one definition; omitted fields use the defaults enabled false, percentage 0, allow [], deny [] and kill_switch false. allow and deny serialize as sorted arrays. GET /flags lists definitions by flag name ascending and then.flags reads the same store.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "flags": [] } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/zeta",
+        "headers": { "Accept": "application/json" },
+        "json": { "enabled": true, "percentage": 25 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "zeta",
+              "enabled": true,
+              "percentage": 25,
+              "allow": [],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        },
+        "flags": [
+          {
+            "name": "zeta",
+            "enabled": true,
+            "percentage": 25,
+            "allow": [],
+            "deny": [],
+            "kill_switch": false
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/alpha",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "enabled": false,
+          "percentage": 0,
+          "allow": ["user:2", "user:1"],
+          "deny": ["user:3"],
+          "kill_switch": false
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "alpha",
+              "enabled": false,
+              "percentage": 0,
+              "allow": ["user:1", "user:2"],
+              "deny": ["user:3"],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flags": [
+              {
+                "name": "alpha",
+                "enabled": false,
+                "percentage": 0,
+                "allow": ["user:1", "user:2"],
+                "deny": ["user:3"],
+                "kill_switch": false
+              },
+              {
+                "name": "zeta",
+                "enabled": true,
+                "percentage": 25,
+                "allow": [],
+                "deny": [],
+                "kill_switch": false
+              }
+            ]
+          }
+        },
+        "flags": [
+          {
+            "name": "alpha",
+            "enabled": false,
+            "percentage": 0,
+            "allow": ["user:1", "user:2"],
+            "deny": ["user:3"],
+            "kill_switch": false
+          },
+          {
+            "name": "zeta",
+            "enabled": true,
+            "percentage": 25,
+            "allow": [],
+            "deny": [],
+            "kill_switch": false
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/alpha",
+        "headers": { "Accept": "application/json" },
+        "json": { "enabled": true, "percentage": 100 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "alpha",
+              "enabled": true,
+              "percentage": 100,
+              "allow": [],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flags": [
+              {
+                "name": "alpha",
+                "enabled": true,
+                "percentage": 100,
+                "allow": [],
+                "deny": [],
+                "kill_switch": false
+              },
+              {
+                "name": "zeta",
+                "enabled": true,
+                "percentage": 25,
+                "allow": [],
+                "deny": [],
+                "kill_switch": false
+              }
+            ]
+          }
+        },
+        "flags": [
+          {
+            "name": "alpha",
+            "enabled": true,
+            "percentage": 100,
+            "allow": [],
+            "deny": [],
+            "kill_switch": false
+          },
+          {
+            "name": "zeta",
+            "enabled": true,
+            "percentage": 25,
+            "allow": [],
+            "deny": [],
+            "kill_switch": false
+          }
+        ]
+      }
+    }
+  ]
+}

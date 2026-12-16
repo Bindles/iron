@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "id": "flags.rollout.stable_buckets",
+  "feature": "flags.rollout",
+  "level": "core",
+  "notes": "Percentage rollout uses the fixed FNV-1a bucket over the flag name, a 0xff separator and the subject, modulo 100. For flag rollout the buckets are user-1 50, user-2 39 and user-3 28. The flag is on when bucket < percentage, so percentage 40 turns user-1 off and user-2 on, percentage 39 turns user-2 off at the exact boundary, and percentage 100 turns user-1 on. Every percentage evaluation reports its bucket.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/rollout",
+        "headers": { "Accept": "application/json" },
+        "json": { "enabled": true, "percentage": 40 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "rollout",
+              "enabled": true,
+              "percentage": 40,
+              "allow": [],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/rollout/evaluate?subject=user-1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "percentage", "bucket": 50 }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/rollout/evaluate?subject=user-2",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": true, "reason": "percentage", "bucket": 39 }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/rollout",
+        "headers": { "Accept": "application/json" },
+        "json": { "enabled": true, "percentage": 39 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "rollout",
+              "enabled": true,
+              "percentage": 39,
+              "allow": [],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/rollout/evaluate?subject=user-2",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "percentage", "bucket": 39 }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/rollout",
+        "headers": { "Accept": "application/json" },
+        "json": { "enabled": true, "percentage": 100 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "rollout",
+              "enabled": true,
+              "percentage": 100,
+              "allow": [],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/rollout/evaluate?subject=user-1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": true, "reason": "percentage", "bucket": 50 }
+          }
+        }
+      }
+    }
+  ]
+}

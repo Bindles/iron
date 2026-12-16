@@ -1,5 +1,5 @@
 {
-  "fixture_spec": 2,
+  "fixture_spec": 3,
   "protocol_version": 1,
   "seed": 1,
   "name": "iron-conformance-fixture",
@@ -14,11 +14,11 @@
       "capabilities",
       "seed"
     ],
-    "fixture_spec": 2,
+    "fixture_spec": 3,
     "protocol_version": 1,
     "seed": 1,
-    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit"],
-    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v2 fixture implements all capabilities listed here."
+    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags"],
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v3 fixture implements all capabilities listed here."
   },
   "clock": {
     "starts_at": "2026-01-01T00:00:00Z",
@@ -45,6 +45,23 @@
       "changes": "Array of {field, before, after} entries in field-name order. before or after is null when the field was absent on that side; a JSON null value is a value."
     },
     "notes": "POST /audit computes changes with iron_audit::diff from optional before and after objects. restore and replay apply the stored event changes to the target object with iron_audit::restore and iron_audit::replay. Because timestamp_ms is an unsigned millisecond count, a test clock before 1970-01-01T00:00:00Z makes POST /audit return 500."
+  },
+  "flags": {
+    "store": "The host-owned in-memory flag store (iron: Application::flags, an iron_flags::MemoryFlags behind a read-write lock). POST /__conformance/reset clears every flag.",
+    "definition": {
+      "name": "Flag name from the PUT /flags/:name path: non-empty, at most 128 bytes, ASCII letters, digits, `_`, `-`, `.` or `:`.",
+      "enabled": "Global enabled state; defaults to false.",
+      "percentage": "Whole rollout percentage from 0 to 100; defaults to 0.",
+      "allow": "Sorted array of allowed subject strings; defaults to [].",
+      "deny": "Sorted array of denied subject strings; defaults to [].",
+      "kill_switch": "Emergency switch; defaults to false. A true value disables the flag for every subject."
+    },
+    "evaluation": {
+      "enabled": "Whether the subject receives the flag.",
+      "reason": "One of kill_switch, disabled, deny_list, allow_list, percentage, not_found in that precedence order.",
+      "bucket": "Stable rollout bucket from 0 to 99 when the percentage path runs; null otherwise. iron_flags::rollout_bucket is FNV-1a over the flag name, a 0xff separator and the subject, modulo 100."
+    },
+    "notes": "PUT replaces the whole definition and uses defaults for omitted fields. Evaluation order is kill switch, disabled flag, deny list, allow list, then percentage; deny wins over allow and both lists win over percentage. A missing flag evaluates as enabled false, reason not_found, bucket null. Evaluation returns the same values as iron_flags::Flag::evaluate."
   },
   "sql_types": {
     "integer": {
@@ -587,6 +604,26 @@
       "purpose": "Apply replay for one stored audit event to a JSON object.",
       "request": "application/json {\"target\": {...}}. Unknown attributes, invalid JSON, a missing target or a non-object target return 400 {\"error\": \"message\"}. Missing or non-integer event id returns 404 {\"error\": \"not found\"}.",
       "response": "200 application/json {\"target\": {...}} after iron_audit::replay: every recorded after value is written and fields with no after value are removed."
+    },
+    {
+      "method": "GET",
+      "path": "/flags",
+      "purpose": "List stored flag definitions.",
+      "response": "200 application/json {\"flags\": [Flag, ...]} in flag-name ascending order. Each Flag uses flags.definition fields. An empty store is {\"flags\": []}."
+    },
+    {
+      "method": "PUT",
+      "path": "/flags/:name",
+      "purpose": "Insert or replace one flag definition through the host adapter.",
+      "request": "application/json object with optional enabled (boolean), percentage (integer 0 to 100), allow (array of subject strings), deny (array of subject strings) and kill_switch (boolean); omitted fields use flags.definition defaults and the whole definition is replaced. Unknown fields, invalid names, invalid JSON, non-object bodies, wrong types or percentage outside 0 to 100 return 400 {\"error\": \"message\"} and change nothing.",
+      "response": "200 application/json {\"flag\": Flag} with the stored definition and sorted allow and deny arrays."
+    },
+    {
+      "method": "GET",
+      "path": "/flags/:name/evaluate",
+      "purpose": "Evaluate one flag for one subject through iron_flags::MemoryFlags::evaluate.",
+      "request": "Required query parameter subject (any string, including empty). Missing subject or unknown query parameters return 400 {\"error\": \"message\"}.",
+      "response": "200 application/json {\"evaluation\": {\"enabled\": bool, \"reason\": string, \"bucket\": integer-or-null}}. A missing flag returns enabled false, reason not_found, bucket null; it is not an HTTP error."
     }
   ],
   "test_routes": [
@@ -600,7 +637,7 @@
       "method": "POST",
       "path": "/__conformance/reset",
       "purpose": "Clear all state and reapply the default seed.",
-      "response": "Clears every table, mailbox, jobs, trace, audit store, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
+      "response": "Clears every table, mailbox, jobs, trace, audit store, flag store, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
     },
     {
       "method": "POST",
@@ -663,6 +700,18 @@
       "path": "/__conformance/audit/clear",
       "purpose": "Clear the audit store.",
       "response": "200 application/json {\"cleared\": count}; subsequent records restart with id 1."
+    },
+    {
+      "method": "GET",
+      "path": "/__conformance/flags",
+      "purpose": "Read the flag store.",
+      "response": "200 application/json array of Flag objects in flag-name ascending order; capture paths flags.0... and the then.flags assertion address it. Empty store is []."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/flags/clear",
+      "purpose": "Clear the flag store.",
+      "response": "200 application/json {\"cleared\": count}."
     }
   ],
   "determinism": [
@@ -675,12 +724,13 @@
     "save sets created_at and updated_at from the test clock. update keeps created_at and sets updated_at from the test clock.",
     "Mail goes to the mails table in memory and never to SMTP. Storage uses a temporary directory deleted by reset. Jobs run only through POST /jobs/run.",
     "Audit events live in the host-owned memory store, take timestamp_ms from the test clock in milliseconds, and are cleared by reset; ids restart at 1.",
+    "Flags live in the host-owned memory store, are listed by name ascending, use the fixed FNV-1a rollout bucket, and are cleared by reset.",
     "Every test-only route returns 404 when CONFORMANCE is not set; the fixture refuses to start unless CONFORMANCE=1 and binds 127.0.0.1 only."
   ],
   "safety": [
     "The fixture refuses to start unless CONFORMANCE=1.",
     "The fixture binds 127.0.0.1 only and never reads production credentials.",
     "Test-only routes under /__conformance return 404 when conformance mode is not active.",
-    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=2."
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=3."
   ]
 }

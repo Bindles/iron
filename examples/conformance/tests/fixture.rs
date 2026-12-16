@@ -1,7 +1,8 @@
 //! Full fixture behavior tests: model endpoint, `/posts` pipeline, seed,
-//! given, clock, files, jobs, mail, trace, audit and the auth router.
+//! given, clock, files, jobs, mail, trace, audit, flags and the auth router.
 
 use conformance_fixture::{build_app, build_app_with_base_url};
+use iron::flags::{Flag, FlagProvider};
 use iron::{Application, Request, Status};
 use iron_trace::Trace;
 use serde_json::{json, Value};
@@ -16,6 +17,7 @@ async fn json_call(app: &Application, request: Request) -> (Status, Value) {
 fn json_request(method: &str, path: &str, value: Value) -> Request {
     let request = match method {
         "POST" => Request::post(path),
+        "PUT" => Request::put(path),
         "PATCH" => Request::patch(path),
         "DELETE" => Request::delete(path),
         _ => Request::get(path),
@@ -545,6 +547,175 @@ async fn audit_adapter_records_lists_restores_replays_and_resets() {
     assert_eq!(status, Status::OK);
     assert_eq!(events, json!([]));
     assert!(app.audit().events().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn flags_adapter_upserts_lists_evaluates_kills_and_resets() {
+    let app = build_app(true).unwrap();
+
+    let (status, flags) = json_call(&app, Request::get("/__conformance/flags")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(flags, json!([]));
+
+    let (status, created) = json_call(
+        &app,
+        json_request(
+            "PUT",
+            "/flags/checkout",
+            json!({
+                "enabled": true,
+                "percentage": 40,
+                "allow": ["user-1"],
+                "deny": ["user-2"]
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK, "{created}");
+    assert_eq!(
+        created["flag"],
+        json!({
+            "name": "checkout",
+            "enabled": true,
+            "percentage": 40,
+            "allow": ["user-1"],
+            "deny": ["user-2"],
+            "kill_switch": false
+        })
+    );
+    let stored = app
+        .flags()
+        .read()
+        .unwrap()
+        .get("checkout")
+        .expect("flag is in the host store");
+    assert_eq!(stored.percentage(), 40);
+    assert!(app
+        .flags()
+        .read()
+        .unwrap()
+        .evaluate("checkout", "user-1")
+        .enabled());
+
+    let (status, listed) = json_call(&app, Request::get("/flags")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(listed["flags"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["flags"][0]["name"], "checkout");
+
+    let (status, allowed) = json_call(
+        &app,
+        Request::get("/flags/checkout/evaluate?subject=user-1"),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(
+        allowed["evaluation"],
+        json!({ "enabled": true, "reason": "allow_list", "bucket": null })
+    );
+    let (status, denied) = json_call(
+        &app,
+        Request::get("/flags/checkout/evaluate?subject=user-2"),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(
+        denied["evaluation"],
+        json!({ "enabled": false, "reason": "deny_list", "bucket": null })
+    );
+    let (status, bucketed) = json_call(
+        &app,
+        Request::get("/flags/checkout/evaluate?subject=user-3"),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(
+        bucketed["evaluation"],
+        json!({ "enabled": true, "reason": "percentage", "bucket": 25 })
+    );
+    let (status, missing) =
+        json_call(&app, Request::get("/flags/nope/evaluate?subject=user-3")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(
+        missing["evaluation"],
+        json!({ "enabled": false, "reason": "not_found", "bucket": null })
+    );
+
+    let (status, killed) = json_call(
+        &app,
+        json_request(
+            "PUT",
+            "/flags/checkout",
+            json!({
+                "enabled": true,
+                "percentage": 40,
+                "allow": ["user-1"],
+                "deny": ["user-2"],
+                "kill_switch": true
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK, "{killed}");
+    assert_eq!(killed["flag"]["kill_switch"], true);
+    let (status, killed_eval) = json_call(
+        &app,
+        Request::get("/flags/checkout/evaluate?subject=user-1"),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(
+        killed_eval["evaluation"],
+        json!({ "enabled": false, "reason": "kill_switch", "bucket": null })
+    );
+    assert_eq!(
+        app.flags()
+            .read()
+            .unwrap()
+            .evaluate("checkout", "user-1")
+            .reason(),
+        iron::flags::Reason::KillSwitch
+    );
+
+    let (status, bad_percentage) = json_call(
+        &app,
+        json_request("PUT", "/flags/checkout", json!({ "percentage": 101 })),
+    )
+    .await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(bad_percentage["error"].is_string());
+    let (status, bad_name) =
+        json_call(&app, json_request("PUT", "/flags/has%20space", json!({}))).await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(bad_name["error"].is_string());
+    let (status, bad_query) = json_call(
+        &app,
+        Request::get("/flags/checkout/evaluate?subject=user-1&bogus=1"),
+    )
+    .await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(bad_query["error"].is_string());
+
+    let (status, cleared) = json_call(&app, Request::post("/__conformance/flags/clear")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(cleared["cleared"], 1);
+    assert!(app.flags().read().unwrap().is_empty());
+
+    let (status, _) = json_call(
+        &app,
+        json_request("PUT", "/flags/again", json!({ "enabled": true })),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    app.flags()
+        .write()
+        .unwrap()
+        .insert(Flag::new("direct").unwrap().with_enabled(true));
+    let (status, _) = json_call(&app, Request::post("/__conformance/reset")).await;
+    assert_eq!(status, Status::OK);
+    let (status, flags) = json_call(&app, Request::get("/__conformance/flags")).await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(flags, json!([]));
+    assert!(app.flags().read().unwrap().is_empty());
 }
 
 #[tokio::test]

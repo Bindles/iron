@@ -18,9 +18,9 @@ use sha2::{Digest, Sha256};
 pub const CASE_SCHEMA_VERSION: u32 = 1;
 
 /// Fixture spec version the runner expects. Defined in
-/// `conformance/fixture/spec.json` (fixture spec v2). A host handshake with a
+/// `conformance/fixture/spec.json` (fixture spec v3). A host handshake with a
 /// different value is a setup error.
-pub const FIXTURE_SPEC_VERSION: u32 = 2;
+pub const FIXTURE_SPEC_VERSION: u32 = 3;
 
 /// Test clock start for cases that do not set `clock.at`.
 pub const DEFAULT_CLOCK: &str = "2026-01-01T00:00:00Z";
@@ -257,6 +257,8 @@ pub struct Then {
     pub trace: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flags: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cookies: Option<Value>,
 }
@@ -900,7 +902,7 @@ fn parse_then(value: &Value, context: &str) -> Result<Then, CaseError> {
         object,
         &[
             "status", "headers", "body", "rows", "row", "count", "errors", "mail", "jobs", "trace",
-            "audit", "cookies",
+            "audit", "flags", "cookies",
         ],
         context,
     )?;
@@ -916,6 +918,7 @@ fn parse_then(value: &Value, context: &str) -> Result<Then, CaseError> {
         jobs: None,
         trace: None,
         audit: None,
+        flags: None,
         cookies: None,
     };
     let mut assertions = 0usize;
@@ -962,15 +965,17 @@ fn parse_then(value: &Value, context: &str) -> Result<Then, CaseError> {
         then.count = Some(count);
         assertions += 1;
     }
-    for key in ["errors", "mail", "jobs", "trace", "audit", "cookies"] {
+    for key in [
+        "errors", "mail", "jobs", "trace", "audit", "flags", "cookies",
+    ] {
         if let Some(value) = object.get(key) {
             let expected = match key {
-                "mail" | "trace" | "audit" => "an array",
+                "mail" | "trace" | "audit" | "flags" => "an array",
                 "errors" | "jobs" | "cookies" => "an object",
                 _ => "a value",
             };
             let shape_ok = match key {
-                "mail" | "trace" | "audit" => value.is_array(),
+                "mail" | "trace" | "audit" | "flags" => value.is_array(),
                 "errors" | "jobs" | "cookies" => value.is_object(),
                 _ => true,
             };
@@ -985,6 +990,7 @@ fn parse_then(value: &Value, context: &str) -> Result<Then, CaseError> {
                 "jobs" => then.jobs = Some(value.clone()),
                 "trace" => then.trace = Some(value.clone()),
                 "audit" => then.audit = Some(value.clone()),
+                "flags" => then.flags = Some(value.clone()),
                 "cookies" => then.cookies = Some(value.clone()),
                 _ => {}
             }

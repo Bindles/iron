@@ -1,4 +1,4 @@
-//! Audit host adapter routes for fixture spec v2.
+//! Audit host adapter routes for fixture spec v2 and v3.
 //!
 //! The routes record into the host-owned audit store shared with
 //! `Application::audit` and expose the core `iron_audit` operations
@@ -16,7 +16,10 @@ use axum::Router;
 use iron::audit::{AuditEvent, Error as AuditError};
 use serde_json::{json, Map, Value};
 
-use crate::fixture::{json_error, json_response, lock_fixture, require_enabled, AppState};
+use crate::fixture::{
+    check_allowed_fields, json_error, json_response, lock_fixture, parse_json_object,
+    require_enabled, AppState,
+};
 
 type ApiResult<T> = Result<T, (StatusCode, String)>;
 
@@ -53,21 +56,6 @@ fn audit_event_value(event: &AuditEvent) -> Value {
     serde_json::to_value(event).unwrap_or(Value::Null)
 }
 
-fn parse_object_body(body: &Bytes) -> ApiResult<Map<String, Value>> {
-    let value: Value = serde_json::from_slice(body).map_err(|_| bad("invalid JSON"))?;
-    match value {
-        Value::Object(object) => Ok(object),
-        _ => Err(bad("body must be a JSON object")),
-    }
-}
-
-fn check_allowed(object: &Map<String, Value>, allowed: &[&str]) -> ApiResult<()> {
-    if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
-        return Err(bad(format!("unknown field `{key}`")));
-    }
-    Ok(())
-}
-
 fn label(object: &Map<String, Value>, name: &str) -> ApiResult<String> {
     match object.get(name) {
         Some(Value::String(text)) => Ok(text.clone()),
@@ -88,8 +76,8 @@ async fn audit_record(
 }
 
 fn record_event(state: &AppState, headers: &HeaderMap, body: &Bytes) -> ApiResult<Value> {
-    let object = parse_object_body(body)?;
-    check_allowed(&object, &["actor", "action", "subject", "before", "after"])?;
+    let object = parse_json_object(body)?;
+    check_allowed_fields(&object, &["actor", "action", "subject", "before", "after"])?;
     let actor = label(&object, "actor")?;
     let action = label(&object, "action")?;
     let subject = label(&object, "subject")?;
@@ -201,8 +189,8 @@ fn transform_event(
     let Some(event) = event else {
         return Err(not_found());
     };
-    let object = parse_object_body(body)?;
-    check_allowed(&object, &["target"])?;
+    let object = parse_json_object(body)?;
+    check_allowed_fields(&object, &["target"])?;
     let target = object
         .get("target")
         .ok_or_else(|| bad("`target` is required"))?;

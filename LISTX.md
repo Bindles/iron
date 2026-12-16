@@ -79,7 +79,7 @@ where useful and passing tests. Host adapters remain in ListX.
 | ID | Crate | Contract | Core evidence | Status |
 |---|---|---|---|---|
 | W2-AUD | `iron-audit` | Events, actor, request id, diff, restore and replay | 14 unit and 4 doc tests; clippy clean | core done; Iron host done (`Application::audit`, `Context::record_audit`, e2e test); fixture audit adapter and five shared cases pass (P-01, fixture spec v2); other hosts todo |
-| W2-FLAGS | `iron-flags` | Enabled state, kill switch, allow/deny, percentage rollout, provider | 12 unit and 11 doc tests; clippy clean | core done; Iron host done (`Application::flags`, `Context::flags`, e2e test); other hosts todo |
+| W2-FLAGS | `iron-flags` | Enabled state, kill switch, allow/deny, percentage rollout, provider | 12 unit and 11 doc tests; clippy clean | core done; Iron host done (`Application::flags`, `Context::flags`, e2e test); fixture flags adapter and five shared cases pass (P-02, fixture spec v3); other hosts todo |
 | W2-TEN | `iron-tenancy` | Tenant id, record, store, resolver, fail-closed context | 12 unit and 32 doc tests; clippy clean | core done; Iron host done (`Application::tenancy`, `Context::tenant`/`require_tenant`, tenant store, e2e tests); other hosts todo |
 | W2-WHOOK | `iron-webhooks` | HMAC-SHA256 signing, replay window, retry policy, delivery log | 15 unit and 23 doc tests; clippy clean | core done; Iron host done (`Application::webhooks`, `Context::webhooks`, e2e test); HTTP delivery and other hosts todo |
 | W2-MEDIA | `iron-media` | Metadata, upload policy, stable keys, content checksums, bounded variants, signed payload | 9 unit and 9 doc tests; clippy clean | core done; Iron host done (`Application::media`, `Context::media`, e2e test); object storage and other hosts todo |
@@ -237,7 +237,7 @@ before a database-backed host can replace one without changing
 | FriendlyId-shaped slugs, history and redirects | R, I, L, All | S | P0 | core done; Iron in-memory host done; DB adapter and other hosts todo |
 | PaperTrail/Audited-shaped audit events, actor, request id, diff, restore | R, I, L, All | M | P0 | core + Iron host done; audit adapter and five shared cases pass in fixture (P-01); other hosts todo |
 | Discard/Paranoia-shaped soft delete | R, I, L, All | S | P0 | core done; Iron scope helper done; ORM column scopes and other hosts todo |
-| OpenFeature-shaped flags with percentage and kill switch | R, A, I, L | M | P0 | core done; Iron host done; other hosts todo |
+| OpenFeature-shaped flags with percentage and kill switch | R, A, I, L | M | P0 | core done; Iron host done; flags adapter and five shared cases pass in fixture (P-02); other hosts todo |
 | Row or schema tenancy with job and mail propagation | R, A, I, L | M | P0 | core done; Iron resolver, store and fail-closed host done; job/mail propagation and other hosts todo |
 | Health, readiness and dependency checks | R, A, I, L | S | P1 | host done: `/health` and `/ready`; other targets todo |
 | Maintenance mode, allowlist and `Retry-After` | R, A, I | S | P1 | todo |

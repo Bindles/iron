@@ -24,7 +24,7 @@
 //!   `json` (parsed JSON). A raw string or `text` is parsed as JSON for
 //!   `body.json` assertions and for captures whose path starts with `body.json`.
 //! * `rows`: array, `row`: object or null, `count`: integer, `errors`: object.
-//! * `mail`, `jobs`, `trace`, `audit`, `cookies`: any JSON value.
+//! * `mail`, `jobs`, `trace`, `audit`, `flags`, `cookies`: any JSON value.
 //! * Any extra keys are allowed and are addressable by capture `from` paths
 //!   such as `mail.0.body`.
 //!

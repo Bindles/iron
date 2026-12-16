@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "id": "flags.validation.rejects_invalid_definitions",
+  "feature": "flags.validation",
+  "level": "core",
+  "notes": "PUT /flags/:name rejects an invalid flag name, percentage outside 0 to 100, wrong field types, unknown fields and invalid JSON with 400 and changes nothing. Evaluation rejects a missing subject and an unknown query parameter with 400. A valid definition after the rejected calls succeeds and is the only stored flag.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/has%20space",
+        "headers": { "Accept": "application/json" },
+        "json": {}
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/good",
+        "headers": { "Accept": "application/json" },
+        "json": { "percentage": 101 }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/good",
+        "headers": { "Accept": "application/json" },
+        "json": { "enabled": "yes" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/good",
+        "headers": { "Accept": "application/json" },
+        "json": { "allow": "user-1" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/good",
+        "headers": { "Accept": "application/json" },
+        "json": { "unknown": true }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/good",
+        "headers": {
+          "Accept": "application/json",
+          "Content-Type": "application/json"
+        },
+        "body": "not json"
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/good/evaluate?subject=user-1&bogus=1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/good/evaluate",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "$not_null" } },
+        "flags": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/good",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "enabled": true,
+          "percentage": 100,
+          "allow": [],
+          "deny": [],
+          "kill_switch": false
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "good",
+              "enabled": true,
+              "percentage": 100,
+              "allow": [],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        },
+        "flags": [
+          {
+            "name": "good",
+            "enabled": true,
+            "percentage": 100,
+            "allow": [],
+            "deny": [],
+            "kill_switch": false
+          }
+        ]
+      }
+    }
+  ]
+}

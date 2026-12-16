@@ -168,7 +168,7 @@ is the missing battery, not a feature of jobs.
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22) and P-01 audit host adapter/fixture spec v2 landed; shared core cases pass end to end on iron (29/29 core, 30/30 with `--level all`), including the four `vectors.json` auth cases ported to `conformance/cases/auth` and five shared audit cases with `then.audit`; jobs/mail/storage/trace shared cases, `auth.scopes` vectors, P-02..P-06 battery hosts and the Go host are still open |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2 and P-02 flags host adapter/fixture spec v3 landed; shared core cases pass end to end on iron (34/34 core, 35/35 with `--level all`), including the four `vectors.json` auth cases ported to `conformance/cases/auth`, five shared audit cases with `then.audit` and five shared flags cases with `then.flags`; jobs/mail/storage/trace shared cases, `auth.scopes` vectors, P-03..P-06 battery hosts and the Go host are still open |
 | Deploy | ○ | Out of 1.0 |
 
 ### 3.6 Proof apps
@@ -495,7 +495,7 @@ enrollment.
 | `hotreload`, `hotreload-axum`, `hotreload-cli` | generation swap |
 | `abi-fingerprint` | compiler and feature fingerprint |
 | `rust-anything` | the prover |
-| `iron-conformance` | runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and `then.audit` assertion (P-01) |
+| `iron-conformance` | runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and `then.audit` assertion (P-01), flags adapter cases and `then.flags` assertion (P-02) |
 | `iron-guard` | token bucket and idempotency; a neutral core |
 | `iron-i18n` | shared i18n engine (B-01) |
 | `iron-trace` | trace format, viewer and `iron trace` CLI |
@@ -537,8 +537,9 @@ cargo run -p rust-anything -- prove .
 | 2026-12-15 | Iron host adapter and full fixture landed (I-21, I-22); shared core cases pass end to end (24/24 core, 25/25 with `--level all`); the four `vectors.json` auth cases are ported to `conformance/cases/auth` | The reference host now runs the shared kit, including the ported auth vectors |
 | 2026-12-15 | P-01 audit host adapter landed under fixture spec v2: `/audit` record/list/restore/replay routes, `then.audit`, `audit` capability and five shared audit cases; iron passes 29/29 core and 30/30 with `--level all` | Audit cases pass in the fixture |
 | 2026-12-16 | H-01/H-02 landed the reload bar baseline at commit `9f6ef8f`: detect 22.0 ms (within 40 ms budget), rebuild 2,528.7 ms, swap/warm 333.9 ms, paint 51.0 ms; old generation serves through builds and failed builds under `iron dev --refresh`; raw trials in `benchmarks/reload/results/9f6ef8f.json` | Reference-app reload bar measured |
+| 2026-12-16 | P-02 flags host adapter landed under fixture spec v3: `/flags` list/upsert/evaluate routes, `/__conformance/flags` test routes, `then.flags`, `flags` capability and five shared flags cases; iron passes 34/34 core and 35/35 with `--level all` | Flags cases pass in the fixture; kill switch works |
 
-**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, H-01 and H-02 landed; start AUTH-11, PR-02 and the P-02..P-06 battery hosts.
+**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01 and H-02 landed; start AUTH-11, PR-02 and the P-03..P-06 battery hosts.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.

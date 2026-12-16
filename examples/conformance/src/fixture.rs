@@ -1,13 +1,13 @@
-//! Full fixture implementation for fixture spec v2.
+//! Full fixture implementation for fixture spec v3.
 //!
 //! The fixture keeps the eight spec tables in an in-memory SQLite database and
-//! exposes the `/posts` pipeline, the auth router, the audit adapter, storage,
-//! webhooks, jobs and the test-only routes under `/__conformance`.
+//! exposes the `/posts` pipeline, the auth router, the audit and flags adapters,
+//! storage, webhooks, jobs and the test-only routes under `/__conformance`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -20,6 +20,7 @@ use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use iron::audit::MemoryAuditStore;
 use iron::auth::{Auth, AuthConfig, Email, Mailer};
+use iron::flags::MemoryFlags;
 use iron::orm::Database;
 use iron::session::SessionStore;
 use iron_trace::{Event, Phase, Trace};
@@ -50,6 +51,21 @@ fn internal(message: impl Into<String>) -> ApiError {
     (StatusCode::INTERNAL_SERVER_ERROR, message.into())
 }
 
+pub(crate) fn parse_json_object(body: &Bytes) -> ApiResult<Map<String, Value>> {
+    let value: Value = serde_json::from_slice(body).map_err(|_| bad("invalid JSON"))?;
+    match value {
+        Value::Object(object) => Ok(object),
+        _ => Err(bad("body must be a JSON object")),
+    }
+}
+
+pub(crate) fn check_allowed_fields(object: &Map<String, Value>, allowed: &[&str]) -> ApiResult<()> {
+    if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
+        return Err(bad(format!("unknown field `{key}`")));
+    }
+    Ok(())
+}
+
 pub(crate) fn json_error(status: StatusCode, message: impl Into<String>) -> Response {
     (status, Json(json!({ "error": message.into() }))).into_response()
 }
@@ -72,6 +88,7 @@ pub struct AppState {
 pub struct Fixture {
     inner: Mutex<FixtureInner>,
     auth_router: tokio::sync::Mutex<Option<(u64, Router)>>,
+    pub(crate) flags: Arc<RwLock<MemoryFlags>>,
     base_url: String,
 }
 
@@ -98,19 +115,43 @@ impl Drop for FixtureInner {
 }
 
 impl Fixture {
-    pub fn new(base_url: &str, audit: MemoryAuditStore) -> Result<Self, String> {
+    pub fn new(
+        base_url: &str,
+        audit: MemoryAuditStore,
+        flags: Arc<RwLock<MemoryFlags>>,
+    ) -> Result<Self, String> {
         let inner = FixtureInner::new(audit)?;
-        Ok(Fixture {
+        let fixture = Fixture {
             inner: Mutex::new(inner),
             auth_router: tokio::sync::Mutex::new(None),
+            flags,
             base_url: base_url.trim_end_matches('/').to_string(),
-        })
+        };
+        fixture.clear_flags();
+        Ok(fixture)
     }
 
     /// Drop the current auth router so the next auth request gets a fresh
     /// database and seeded accounts. The router is rebuilt lazily.
     pub async fn clear_auth(&self) {
         *self.auth_router.lock().await = None;
+    }
+
+    /// Clear the host-owned flag store. Resets every flag definition.
+    fn clear_flags(&self) {
+        let mut guard = self
+            .flags
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = MemoryFlags::new();
+    }
+
+    /// Reset all fixture state: tables, seed, clock, mail, jobs, trace,
+    /// audit, storage, files and flags.
+    pub fn reset(&self) -> Result<(), String> {
+        self.clear_flags();
+        let mut guard = lock_fixture(self);
+        reset_inner(&mut guard)
     }
 
     pub async fn auth_router(self: &Arc<Self>) -> Result<Router, String> {
@@ -1650,6 +1691,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/__conformance/trace", get(conformance_trace))
         .route("/__conformance/trace/clear", post(conformance_trace_clear))
         .merge(crate::audit::routes())
+        .merge(crate::flags::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             trace_middleware,
@@ -1673,8 +1715,7 @@ async fn conformance_reset(State(state): State<Arc<AppState>>) -> Response {
         return response;
     }
     state.fixture.clear_auth().await;
-    let mut guard = lock_fixture(&state.fixture);
-    match reset_inner(&mut guard) {
+    match state.fixture.reset() {
         Ok(()) => json_response(
             StatusCode::OK,
             json!({
@@ -2195,6 +2236,12 @@ fn trace_route(_method: &str, path: &str) -> Option<String> {
         Some("/audit/:id/restore".to_string())
     } else if path.starts_with("/audit/") && path.ends_with("/replay") {
         Some("/audit/:id/replay".to_string())
+    } else if path == "/flags" {
+        Some("/flags".to_string())
+    } else if path.starts_with("/flags/") && path.ends_with("/evaluate") {
+        Some("/flags/:name/evaluate".to_string())
+    } else if path.starts_with("/flags/") {
+        Some("/flags/:name".to_string())
     } else if path == "/auth" || path.starts_with("/auth/") {
         Some("/auth/*".to_string())
     } else {
@@ -2221,6 +2268,13 @@ fn trace_controller(method: &str, path: &str) -> String {
         ("POST", path) if path.starts_with("/audit/") && path.ends_with("/replay") => {
             "AuditController#replay".to_string()
         }
+        ("GET", "/flags") => "FlagsController#index".to_string(),
+        ("PUT", path) if path.starts_with("/flags/") && !path.ends_with("/evaluate") => {
+            "FlagsController#upsert".to_string()
+        }
+        ("GET", path) if path.starts_with("/flags/") && path.ends_with("/evaluate") => {
+            "FlagsController#evaluate".to_string()
+        }
         (_, path) if path == "/auth" || path.starts_with("/auth/") => {
             "AuthController#dispatch".to_string()
         }
@@ -2241,6 +2295,9 @@ fn trace_query(method: &str, path: &str) -> String {
         ("GET", "/audit") => "select audit_events".to_string(),
         ("POST", "/audit") => "insert audit_events".to_string(),
         ("POST", path) if path.starts_with("/audit/") => "select audit_events".to_string(),
+        ("GET", "/flags") => "select flags".to_string(),
+        ("PUT", path) if path.starts_with("/flags/") => "upsert flags".to_string(),
+        ("GET", path) if path.starts_with("/flags/") => "select flags".to_string(),
         _ => "select".to_string(),
     }
 }

@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "id": "flags.evaluate.precedence_and_reasons",
+  "feature": "flags.evaluate",
+  "level": "core",
+  "notes": "GET /flags/:name/evaluate?subject=... returns the iron_flags evaluation. Evaluation order is kill switch, disabled flag, deny list, allow list, then percentage. Deny wins over allow; an allowed subject passes even when its percentage bucket is outside the rollout; a disabled flag and a missing flag are off with their own reasons and a null bucket. An empty subject is valid and has bucket 56 for flag preview.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/preview",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "enabled": true,
+          "percentage": 50,
+          "allow": ["friend", "beta-user"],
+          "deny": ["blocked", "friend"]
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "preview",
+              "enabled": true,
+              "percentage": 50,
+              "allow": ["beta-user", "friend"],
+              "deny": ["blocked", "friend"],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/preview/evaluate?subject=friend",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "deny_list", "bucket": null }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/preview/evaluate?subject=beta-user",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": true, "reason": "allow_list", "bucket": null }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/preview/evaluate?subject=blocked",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "deny_list", "bucket": null }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/preview/evaluate?subject=user-1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": true, "reason": "percentage", "bucket": 9 }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/preview/evaluate?subject=user-2",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "percentage", "bucket": 76 }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/flags/disabled",
+        "headers": { "Accept": "application/json" },
+        "json": { "allow": ["user-1"] }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "flag": {
+              "name": "disabled",
+              "enabled": false,
+              "percentage": 0,
+              "allow": ["user-1"],
+              "deny": [],
+              "kill_switch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/disabled/evaluate?subject=user-1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "disabled", "bucket": null }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/missing/evaluate?subject=user-1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "not_found", "bucket": null }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags/preview/evaluate?subject=",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "evaluation": { "enabled": false, "reason": "percentage", "bucket": 56 }
+          }
+        }
+      }
+    }
+  ]
+}

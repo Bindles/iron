@@ -6,11 +6,13 @@ Status: v1.0, 2026-12-14; auth conformance addendum and implementation note 2026
 Implementation status: I-02 shared schemas, fixture spec and ORM/HTTP cases,
 I-03 scaffold, I-12 runner core (`crates/iron-conformance`), I-13 fixture shell,
 I-21 iron host adapter (`IronHost` over `Host` and the `--host iron` CLI),
-I-22 full fixture (`examples/conformance`) and P-01 audit adapter/fixture spec v2
-(`/audit` routes, `then.audit` and five shared audit cases) are in the tree.
-The shared core cases pass end to end on iron: 29 passed, 0 failed, 0 skipped
-(20 ORM/HTTP plus 4 ported auth cases plus 5 audit cases); `--level all` adds
-the extended SQL case (30 passed, 0 failed, 0 skipped).
+I-22 full fixture (`examples/conformance`), P-01 audit adapter/fixture spec v2
+(`/audit` routes, `then.audit` and five shared audit cases) and P-02 flags
+adapter/fixture spec v3 (`/flags` routes, `then.flags` and five shared flags
+cases) are in the tree. The shared core cases pass end to end on iron: 34
+passed, 0 failed, 0 skipped (20 ORM/HTTP plus 4 ported auth cases plus 5 audit
+cases plus 5 flags cases); `--level all` adds the extended SQL case (35 passed,
+0 failed, 0 skipped).
 Grounded in `origin/main` `9327bee`; auth checks reconciled against
 `Bindles/iron` `579de68` and canonical `Bindles/ironauth` `00e0ee1`.
 
@@ -84,17 +86,18 @@ them under `cases/`.
 The schemas, fixture spec, cases and report directory below landed as I-02 on
 2026-12-15. The two crates marked "exists" below landed as I-03/I-12/I-13;
 I-21 added the iron host adapter and I-22 replaced the handshake shell with the
-full fixture spec v1 app; P-01 added the audit adapter and bumped the fixture to spec v2.
+full fixture spec v1 app; P-01 added the audit adapter and bumped the fixture to
+spec v2; P-02 added the flags adapter and bumped the fixture to spec v3.
 
 | Path | What it is | Card |
 |---|---|---|
 | `conformance/schema/case.schema.json` | JSON Schema for one case | I-02 — exists |
 | `conformance/schema/report.schema.json` | JSON Schema for one report | I-02 — exists |
-| `conformance/cases/` | The shared cases, by feature (20 ORM/`/posts` cases, four ported auth vectors and five audit cases now; jobs, mail, storage and trace later) | I-02, P-01 — exists |
-| `conformance/fixture/spec.json` | The fixture contract, fixture spec v2 | I-02, P-01 — exists |
+| `conformance/cases/` | The shared cases, by feature (20 ORM/`/posts` cases, four ported auth vectors, five audit cases and five flags cases now; jobs, mail, storage and trace later) | I-02, P-01, P-02 — exists |
+| `conformance/fixture/spec.json` | The fixture contract, fixture spec v3 | I-02, P-01, P-02 — exists |
 | `conformance/reports/` | The last report per host (CI writes reports later) | I-02 — exists (`.gitkeep`) |
 | `crates/iron-conformance/` | The Rust runner and case loader | I-03, I-12, I-21 — exists (runner core and iron host adapter) |
-| `examples/conformance/` | The fixture app, package `conformance-fixture` | I-03, I-13, I-22, P-01 — exists (full fixture spec v2) |
+| `examples/conformance/` | The fixture app, package `conformance-fixture` | I-03, I-13, I-22, P-01, P-02 — exists (full fixture spec v3) |
 
 **Migration rule.** `vectors.json` and `routes.json` stay until the new kit
 covers their cases. Port them into the new envelope one feature at a time. Do
@@ -156,12 +159,13 @@ conformance/
     orm/                    exists (I-02: 20 core cases + 1 extended SQL case)
     auth/                   exists (4 ported vectors.json auth cases)
     audit/                  exists (5 P-01 audit host adapter cases)
+    flags/                  exists (5 P-02 flags host adapter cases)
     jobs/                   planned
     mail/                   planned
     storage/                planned
     trace/                  planned
   fixture/
-    spec.json               exists (I-02, P-01, fixture spec v2)
+    spec.json               exists (I-02, P-01, P-02, fixture spec v3)
   reports/
     .gitkeep                exists (I-02)
     iron.json               planned (CI)
@@ -311,6 +315,7 @@ object keyed by table name whose rows are inserted after the table is cleared.
 | `jobs` | Expected enqueued and performed jobs. |
 | `trace` | Expected trace events. |
 | `audit` | Expected audit store events. |
+| `flags` | Expected flag store definitions. |
 | `cookies` | Expected cookie names and attributes. |
 
 `rows` compares in order when the step has `order`. Otherwise it compares as a
@@ -419,7 +424,7 @@ runner lives in the Go repo. Both produce the same report shape.
   "schema": 1,
   "host": "iron",
   "host_version": "0.1.0",
-  "fixture_spec": 2,
+  "fixture_spec": 3,
   "runner": "iron-conformance 0.1.0",
   "started": "2026-12-14T10:00:00Z",
   "cases_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -461,7 +466,7 @@ not a template.
 
 ### 6.1 The spec
 
-`conformance/fixture/spec.json` (exists, fixture spec v2) defines:
+`conformance/fixture/spec.json` (exists, fixture spec v3) defines:
 
 - the tables and columns, with types that work on SQLite and Postgres;
 - the keys and indexes;
@@ -512,6 +517,9 @@ Feature routes:
 - `/jobs/run` — run the queue once.
 - `/audit` — record and list audit events (`GET` and `POST`).
 - `/audit/:id/restore`, `/audit/:id/replay` — apply a stored audit event to a JSON object.
+- `/flags` — list flag definitions (`GET`).
+- `/flags/:name` — insert or replace one flag definition (`PUT`).
+- `/flags/:name/evaluate` — evaluate one flag for a subject (`GET ?subject=`).
 
 Test-only routes, all under `__conformance`:
 
@@ -529,16 +537,18 @@ Test-only routes, all under `__conformance`:
 | `POST /__conformance/trace/clear` | Clear the trace buffer. |
 | `GET /__conformance/audit` | Read the audit store. |
 | `POST /__conformance/audit/clear` | Clear the audit store. |
+| `GET /__conformance/flags` | Read the flag store. |
+| `POST /__conformance/flags/clear` | Clear the flag store. |
 
 `GET /__conformance/ready` returns the handshake as JSON. The fixture in
 `examples/conformance` returns:
 
 ```json
-{"fixture_spec":2,"host":"iron","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock","mail","jobs","trace","audit"],"seed":1}
+{"fixture_spec":3,"host":"iron","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock","mail","jobs","trace","audit","flags"],"seed":1}
 ```
 
-The v2 capabilities are the full set from `conformance/fixture/spec.json`:
-`http`, `model`, `clock`, `mail`, `jobs`, `trace` and `audit`. The runner reads
+The v3 capabilities are the full set from `conformance/fixture/spec.json`:
+`http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit` and `flags`. The runner reads
 `fixture_spec`, `host`, `host_version`,
 `protocol_version`, `capabilities` and `seed`; extra keys are allowed. The field
 name is `protocol_version`, matching the runner's `Handshake` type (I-12).
@@ -710,11 +720,13 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 | 2026-12-15 | Auth conformance cases are HTTP-only | Rust and Go may use different storage shapes |
 | 2026-12-15 | Go auth scope parity is tracked by GSC-00..GSC-30 under GO-AUTH-01 | One plan for envelope, scopes, defaults and TOTP replay |
 | 2026-12-15 | Fixture spec v2 adds the audit adapter routes, `then.audit` and the `audit` capability; five shared audit cases are core | P-01 audit host adapter needs an HTTP contract and a deterministic store assertion |
+| 2026-12-16 | Fixture spec v3 adds the flags adapter routes, `then.flags` and the `flags` capability; five shared flags cases are core | P-02 flags host adapter needs an HTTP contract and a deterministic store assertion |
 
-**Next action:** I-02, I-03, I-12, I-13, I-21, I-22 and P-01 (audit) landed.
-P-01 added the audit adapter under fixture spec v2 and five shared audit cases
-that pass on iron (29/29 core, 30/30 with `--level all`). P-02..P-06 battery
-hosts and a Go host runner over the same case files remain. The four
+**Next action:** I-02, I-03, I-12, I-13, I-21, I-22, P-01 (audit) and P-02
+(flags) landed. P-01 added the audit adapter under fixture spec v2 and P-02
+added the flags adapter under fixture spec v3; five shared audit cases and five
+shared flags cases pass on iron (34/34 core, 35/35 with `--level all`).
+P-03..P-06 battery hosts and a Go host runner over the same case files remain. The four
 `vectors.json` auth cases are ported into `conformance/cases/auth`. In
 parallel, add `auth.scopes` to both copies of
 `conformance/vectors.json`, make it fail in both ports, then land Rust

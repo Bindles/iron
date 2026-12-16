@@ -421,6 +421,20 @@ fn shared_cases_match_the_case_schema_and_load() {
             "expected audit case `{id}` at core level"
         );
     }
+    for id in [
+        "flags.define.upsert_and_list",
+        "flags.evaluate.precedence_and_reasons",
+        "flags.kill_switch.overrides_all",
+        "flags.rollout.stable_buckets",
+        "flags.validation.rejects_invalid_definitions",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected flags case `{id}` at core level"
+        );
+    }
     let sql = loaded
         .iter()
         .find(|case| case.id == "orm.sql.range_query")
@@ -563,6 +577,18 @@ fn case_schema_rejects_unknown_fields_and_unleveled_sql() {
     assert!(validator.validate(&case_schema, &bad_audit).is_err());
     assert!(parse_case(bad_audit).is_err());
 
+    let mut with_flags = base.clone();
+    with_flags["steps"][0]["then"] = json!({ "flags": [] });
+    validator
+        .validate(&case_schema, &with_flags)
+        .expect("then.flags is valid");
+    parse_case(with_flags).expect("then.flags parses");
+
+    let mut bad_flags = base.clone();
+    bad_flags["steps"][0]["then"] = json!({ "flags": {} });
+    assert!(validator.validate(&case_schema, &bad_flags).is_err());
+    assert!(parse_case(bad_flags).is_err());
+
     let mut bad_not_contains = base.clone();
     bad_not_contains["steps"][0]["then"] = json!({ "body": { "not_contains": [] } });
     assert!(validator.validate(&case_schema, &bad_not_contains).is_err());
@@ -623,7 +649,7 @@ fn report_schema_accepts_runner_reports_and_extension_fields() {
         schema: 1,
         host: "fixture".to_string(),
         host_version: "0.1.0".to_string(),
-        fixture_spec: 2,
+        fixture_spec: 3,
         runner: "iron-conformance 0.1.0".to_string(),
         started: "2026-12-15T12:00:00Z".to_string(),
         cases_hash: hash,
@@ -777,7 +803,7 @@ fn route_pattern(path: &str) -> Regex {
             pattern.push('/');
         }
         match segment {
-            ":id" => pattern.push_str("[^/]+"),
+            segment if segment.starts_with(':') => pattern.push_str("[^/]+"),
             "*" => pattern.push_str(".*"),
             literal => pattern.push_str(&regex::escape(literal)),
         }
@@ -865,11 +891,14 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    let expected_capabilities: BTreeSet<&str> =
-        ["http", "model", "clock", "mail", "jobs", "trace", "audit"]
-            .into_iter()
-            .collect();
+    let expected_capabilities: BTreeSet<&str> = [
+        "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags",
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(capabilities, expected_capabilities);
+    assert!(spec["flags"]["definition"].is_object());
+    assert!(spec["flags"]["evaluation"].is_object());
     assert_eq!(spec["clock"]["starts_at"], json!(DEFAULT_CLOCK));
 
     let tables = tables_by_name(&spec);
@@ -1209,6 +1238,9 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         ("POST", "/audit"),
         ("POST", "/audit/:id/restore"),
         ("POST", "/audit/:id/replay"),
+        ("GET", "/flags"),
+        ("PUT", "/flags/:name"),
+        ("GET", "/flags/:name/evaluate"),
     ] {
         assert!(
             has_route(routes, method, path),
@@ -1233,6 +1265,8 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         ("POST", "/__conformance/trace/clear"),
         ("GET", "/__conformance/audit"),
         ("POST", "/__conformance/audit/clear"),
+        ("GET", "/__conformance/flags"),
+        ("POST", "/__conformance/flags/clear"),
     ] {
         assert!(
             has_route(test_routes, method, path),

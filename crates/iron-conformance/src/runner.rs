@@ -707,6 +707,7 @@ fn evaluate_then(when: &When, then: &Then, actual: &Value) -> Result<(), Asserti
         ("jobs", then.jobs.as_ref()),
         ("trace", then.trace.as_ref()),
         ("audit", then.audit.as_ref()),
+        ("flags", then.flags.as_ref()),
         ("cookies", then.cookies.as_ref()),
     ];
     for (key, expected) in optional_assertions {

@@ -380,6 +380,7 @@
         "jobs": { "type": "object" },
         "trace": { "type": "array" },
         "audit": { "type": "array" },
+        "flags": { "type": "array" },
         "cookies": { "type": "object" }
       },
       "anyOf": [
@@ -394,6 +395,7 @@
         { "required": ["jobs"] },
         { "required": ["trace"] },
         { "required": ["audit"] },
+        { "required": ["flags"] },
         { "required": ["cookies"] }
       ],
       "patternProperties": { "^x-": {} },
