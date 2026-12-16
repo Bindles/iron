@@ -1,9 +1,10 @@
 # Reload budget harness
 
 `measure.mjs` measures the four stages of the 270 ms reload bar on
-`examples/reference` through the real `iron dev --refresh` loop. This is the
-supervised process-restart path; it is separate from the in-process `cdylib`
-generation swap in `crates/hotreload`.
+`examples/reference` through the real `iron dev --refresh` loop. Source-only
+edits on Windows GNU go through a persistent thin-plugin host; other edits
+fall back to the supervised process-restart path. It is separate from the
+in-process `cdylib` generation swap in `crates/hotreload`.
 
 | Stage | Budget | Start | End |
 |---|---:|---|---|
@@ -22,29 +23,31 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 ## Published result
 
 Measured on **2026-12-16** at commit
-[`cf6cbc443225d7f752e3bc54dc5a17df264735ea`](https://github.com/Bindles/iron/commit/cf6cbc443225d7f752e3bc54dc5a17df264735ea)
-(`cf6cbc4`, clean tree, branch `hot-reload/behold`):
+[`6d73d5a491bb72768046e658c331b97eb73e4c10`](https://github.com/Bindles/iron/commit/6d73d5a491bb72768046e658c331b97eb73e4c10)
+(`6d73d5a`, clean tree, branch `hot-reload/behold`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **12.0 ms** | yes | 11, 14, 12, 12, 12, 18, 23 |
-| Rebuild | 200 ms | **915.6 ms** | no | 919.8, 938.3, 920.7, 914.4, 906.9, 905.5, 915.6 |
-| Swap, warm, first request | 10 ms | **232.8 ms** | no | 232.8, 227.7, 232.8, 221.3, 234.3, 233.4, 265 |
-| DOM update (diagnostic) | — | **4.0 ms** | — | 5, 4, 4, 16, 5, 4, 4 |
-| Paint the change | 20 ms | **29.0 ms** | no | 29, 31, 30, 29, 25, 19, 24 |
-| **Total** | **270 ms** | **1,192.6 ms** | no | 1,192.6, 1,211, 1,195.5, 1,176.7, 1,178.2, 1,175.9, 1,227.6 |
+| Detect the save | 40 ms | **8.0 ms** | yes | 2, 3, 8, 8, 10, 8, 9 |
+| Rebuild | 200 ms | **422.4 ms** | no | 439.2, 422.4, 411.6, 448.8, 421.7, 435.9, 411.3 |
+| Swap, warm, first request | 10 ms | **24.6 ms** | no | 24.4, 25.7, 24.4, 24.6, 25.2, 25.3, 24.6 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 4, 4, 4, 4, 3, 4 |
+| Paint the change | 20 ms | **29.0 ms** | no | 29, 26, 35, 29, 20, 24, 35 |
+| **Total** | **270 ms** | **479.9 ms** | no | 494.6, 477.1, 479, 510.4, 476.9, 493.2, 479.9 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/cf6cbc4.json`](results/cf6cbc4.json).
+[`results/6d73d5a.json`](results/6d73d5a.json).
 
-The safety checks passed in the same run: 163 old-generation HTTP 200 responses
-during the build (221 requests during the check), 0 failures, and the new
-generation served after the switch; the failed build kept the old generation at
-HTTP 200 with the compiler error in `/__hotreload/status` and an unchanged
-generation counter (generation 2).
+The safety checks passed in the same run: 72 old-generation HTTP 200 responses
+during the build (86 requests during the check), 0 failures, and 6 new-generation
+200 responses after ready; the failed build kept the old generation at HTTP 200
+with the compiler error in `/__hotreload/status` and an unchanged generation
+counter (generation 2).
 
+The previous published pass at `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0
+ms (total 1,192.6 ms) in [`results/cf6cbc4.json`](results/cf6cbc4.json).
 The pre-hardening run at `57b302c` measured 16.0 / 937.1 / 229.3 / 23.0 ms
 (total 1,207.4 ms) in [`results/57b302c.json`](results/57b302c.json). The
 previous published pass at `ca6e32a` measured 12.0 / 1,568.3 / 232.2 / 26.0 ms
@@ -58,6 +61,49 @@ same-session control at the branch point `d6871ab` measured 14.0 / 3,495.0 /
 visible in the raw trials; compare medians and the control together.
 
 What changed in this pass:
+
+- **Persistent thin-plugin host.** On Windows GNU, the first build sets up a
+  host process from the captured binary invocation and exports its symbols.
+  A source-only edit compiles the app as a plugin from copied sources plus a
+  generated entrypoint, links it with the captured library arguments against a
+  reduced host import library (`nm` + `dlltool`), and activates it with one
+  loopback POST. The host loads the DLL, runs app `prepare` (migrations and
+  seed) on a fresh Tokio runtime and swaps the router; old DLLs stay mapped so
+  in-flight requests never run unloaded code. Any setup/link failure or
+  non-Windows host falls back to replay/process restart. Rebuild is 422.4 ms
+  and swap/warm 24.6 ms (fresh DLL Windows load scan ~19 ms + prepare ~2 ms).
+- **Tournament flags (contender A).** The plugin keeps `opt-level=1` with
+  `lto=off`, `embed-bitcode=no`, adds `debug-assertions=off`,
+  `codegen-units=16` and `llvm-args=-fast-isel`, emits `metadata,link` (no
+  dep-info), exports only `iron_thin_build`/`iron_thin_prepare` via a `.def`,
+  and links with `--gc-sections --strip-all --icf=all --file-alignment=512
+  --section-alignment=4096`. The live plugin disables debug assertions as a
+  documented dev-only tradeoff.
+- **Native watcher (contender D).** Windows change handles wake the loop for
+  the root (non-recursive, for `Cargo.toml`/`.env`) and `src`, `config`,
+  `views`, `public` (recursive); the 40 ms content scan remains as the
+  fallback. Detect median is 8.0 ms (was 12.0 ms; build writes under `target/`
+  do not wake it).
+- **Render and paint.** Keep the in-place body swap; paint is still the
+  double-rAF floor at 29.0 ms with 4.0 ms DOM update.
+
+**Tournament (four parallel contenders, serial judge round).** Each contender
+worked in scratch only and returned a reproducible benchmark; all four were
+re-measured serially on the idle host:
+
+| Contender | Serial median save→new HTTP 200 | Result |
+|---|---:|---|
+| C hot-slice controller plugin | 263.4 ms (compile 173.3 + link 61.5 + activate 24.6) | Fastest in its sandbox, not adopted: only controller/route edits with matching struct layout and stable app API; needs a generated base scaffold and new imports regenerate the import library (~0.6–1.1 s setup). Listed as a future scoped fast path. |
+| A thin-plugin runtime flags | 478.8 ms (compile 387.8 + link 64.2 + activate 21.7, plugin 168,448 B) | Adopted: merged into the persistent thin host. |
+| B direct cached-link exe | 756.3 ms (build 515.8 + swap 238.0; contender 5-trial report) | Not adopted: slower than the thin host and Windows-GNU-only link-plan caching. |
+| D native watcher + paint/control study | detect 9.2 ms vs 30.5 ms with 40 ms poll; paint already at two-rAF floor | Watcher adopted; HTTP transport and paint rewrites dropped (noise-level gain). |
+
+The combined result is 479.9 ms total, 59.8% below the 1,192.6 ms published at
+`cf6cbc4` (2.5× faster). The remaining rebuild floor is rustc compiling the
+whole app plugin (~385–400 ms); hot-slice shows a controller-only edit can
+reach ~263 ms, but it is not general enough to ship without more guards.
+
+What changed in the previous pass (`cf6cbc4`):
 
 - **Rebuild** now bypasses cargo for source-only edits. On the fast
   `cargo rustc --bin` path, `iron dev` sets itself as `RUSTC_WRAPPER` and
@@ -88,23 +134,20 @@ What changed in this pass:
 - **Swap** keeps the supervised child restart: about 230 ms is the Windows
   first-execution scan of each freshly linked executable, so the swap median
   is flat at 232.8 ms.
-- **Tested and not adopted:** a thin-plugin DLL spike showed synthetic tiny
-  DLLs fresh-load in 0.6-2.4 ms, and host-exe exports/imports or a framework
-  `dylib` work on Windows GNU, but a full reference `cdylib` is still 10.1 MB
-  and 249.5 ms fresh load. A real thin-plugin reference prototype (framework in
-  a stable host, shared `serde`/`serde_json`/`tokio` type identity) is the next
-  route to attack the swap floor; PE's 65,535 export cap and Rust ABI/state
-  sharing are open constraints. Earlier rejected routes (nightly Cranelift
-  ~5-10%, parallel frontend, in-process `cdylib`, paint uncapping, published
-  hot patchers) are in `HOT_RELOAD.md` and `PERFORMANCE_BUDGET.md`.
+- **Tested and not adopted:** direct cached-link exe (contender B: 756.3 ms
+  total, build 515.8 + swap 238.0) and hot-slice controller plugin (contender C:
+  263.4 ms total in its sandbox, scoped to controller/route edits with a
+  matching struct layout and stable API). Earlier rejected routes (full
+  `cdylib`, nightly Cranelift ~5-10%, parallel frontend, paint uncapping,
+  published hot patchers) are in `HOT_RELOAD.md` and
+  `PERFORMANCE_BUDGET.md`.
 
-Only the detect stage meets its budget. Rebuild, swap/warm and paint are still
-over budget on this supervised `iron dev --refresh` process-restart path. The
-remaining ~0.92 s rebuild is the warm incremental compile of the app's own
-library and binary (about 0.46 s each in the lab); the paint median is near the
-double-rAF floor (17-33 ms at 60 Hz) even though the text reaches the DOM in
-~4 ms. The in-process `cdylib` swap is a different path measured in
-`HOT_RELOAD.md`.
+Detect still meets its budget; rebuild (422.4 ms), swap/warm (24.6 ms) and
+paint (29.0 ms) are over budget. The thin host removed the ~230 ms executable
+restart scan, but rustc compiling the app plugin (~0.39 s) and the ~19 ms fresh
+DLL load scan remain; paint is near the double-rAF floor (17-33 ms at 60 Hz)
+even though the text reaches the DOM in 4 ms. The in-process `cdylib` swap is a
+different path measured in `HOT_RELOAD.md`.
 
 ## What it checks
 

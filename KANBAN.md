@@ -73,7 +73,7 @@ items are closed work; a card that re-adds them is a duplicate.
 | Area | What exists | Evidence |
 |---|---|---|
 | Core stack | Router, controllers, filters, ORM, migrations, ERB, sessions, CSRF, flash, assets, i18n in views | `crates/iron/src/`; README |
-| Hot reload | Generation swap, cdylib worker, SSE, style swap, scroll restore, 270 ms budget defined | `crates/hotreload*`; [`HOT_RELOAD.md`](HOT_RELOAD.md) |
+| Hot reload | Generation swap, cdylib worker, thin-plugin dev host, SSE, style swap, scroll restore, 270 ms budget defined | `crates/hotreload*`, `crates/iron-cli/src/dev`; [`HOT_RELOAD.md`](HOT_RELOAD.md) |
 | Generators | `new`, `generate model/controller/scaffold/admin/migration`, `dev`, `console`, `routes`, `db:*` | `crates/iron-cli/src/cli.rs` |
 | Associations | `has_many`, `has_one`, `belongs_to`; call-site `has_many_through`, HABTM, preload variants | `crates/iron/src/orm/associations.rs` |
 | Auth | Devise-shaped core: register, sign in, reset, confirm, lock, remember, TOTP, magic links, API tokens, passkey crate | `crates/iron-auth-*`; [`AUTH.md`](AUTH.md) |
@@ -212,6 +212,21 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 | S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()` and extracted into a tested `child_exited` helper; re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (36 passed) |
 | S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
 
+### Reload speed pass 4 (verified 2026-12-16)
+
+The fourth 2026-12-16 pass at `6d73d5a` cut the clean seven-trial total from
+1,192.6 ms to 479.9 ms (detect 8.0, rebuild 422.4, swap/warm 24.6, paint 29.0,
+DOM update 4.0 ms) with the persistent thin-plugin host, tournament-tuned
+plugin flags and native Windows watcher. Safety checks passed: 72
+old-generation HTTP 200 responses during build (86 requests, 0 failures) and a
+failed build kept generation 2 serving HTTP 200.
+
+| Card | Result | Evidence |
+|---|---|---|
+| S-08 | Persistent thin-plugin host on Windows GNU: host compiled from captured bin args; source edits compile a tuned plugin from copied app sources + generated entrypoint, link with rust-lld against a cached reduced host import lib, activate via POST `/__iron_dev/activate`; host runs prepare on a fresh Tokio runtime and swaps router, keeping old DLLs mapped; non-Windows/setup/link failures fall back to replay/restart; plugin uses fast-isel, cgu 16, debug-assertions off, metadata+link emit, entrypoint-only `.def`, gc/strip/icf and compact alignment | Clean run at `6d73d5a`: rebuild 422.4 ms, swap/warm 24.6 ms, total 479.9 ms; 51 `dev::` tests passed; raw trials in `benchmarks/reload/results/6d73d5a.json` |
+| S-09 | Native Windows watcher using `FindFirstChangeNotificationW` on root (non-recursive) + `src`/`config`/`views`/`public` (recursive) with `WaitForMultipleObjects`; 40 ms poll remains fallback | Detect median 8.0 ms (was 12.0 ms); contender D measured 9.2 ms vs 30.5 ms poll; no target/ wakeups |
+| S-10 | Four-contender speed tournament in scratch with serial judge round: A thin runtime flags 478.8 ms (adopted), B direct cached-link exe 756.3 ms (not adopted), C hot-slice controller plugin 263.4 ms (scoped prototype, not adopted), D native watcher/paint study (watcher adopted); combined official result 479.9 ms (2.5× faster than 1,192.6 ms) | `benchmarks/reload/README.md`, `PERFORMANCE_BUDGET.md`; scratch benchmarks under temp `iron-arena` |
+
 ### Reload speed pass 3 (verified 2026-12-16)
 
 The third 2026-12-16 pass, published after audit hardening at commit
@@ -245,7 +260,7 @@ auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
 under fixture spec v2 and P-02 added the flags host adapter under fixture spec
 v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
 with `--level all`. PR-02 (now unblocked by B-04) is the next proof-app card,
-and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`).
+and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 8.0 / 422.4 / 24.6 / 29.0 ms medians (total 479.9 ms) in `benchmarks/reload/results/6d73d5a.json`.
 
 ---
 

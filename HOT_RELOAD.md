@@ -207,22 +207,29 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `cf6cbc4` (clean seven-trial run) the median stages
-were detect 12.0 ms, rebuild 915.6 ms, swap/warm 232.8 ms and paint 29.0 ms
-(total 1,192.6 ms); the text reached the DOM in a median 4.0 ms. The
-pre-hardening run at `57b302c` was 16.0 / 937.1 / 229.3 / 23.0 ms (total
-1,207.4 ms); the previous published pass at `ca6e32a` was 12.0 / 1,568.3 /
-232.2 / 26.0 ms (total 1,841.5 ms), and at `a9e9a51` was 14.0 / 2,031.9 /
-240.3 / 36.0 ms (total 2,327.1 ms). `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` record
-the method, trials and limits. The refresh client swaps the body of a
-script-free page in place (so the EventSource stays open and the page keeps
-its scroll) and falls back to a full reload for pages with application
-scripts, a changed `<head>`, a redirected or non-HTML response, or a failed
-fetch. Paint is measured two animation frames after
+On the reference app at `6d73d5a` (clean seven-trial run) the median stages
+were detect 8.0 ms, rebuild 422.4 ms, swap/warm 24.6 ms and paint 29.0 ms
+(total 479.9 ms); the text reached the DOM in a median 4.0 ms. Source-only
+edits on Windows GNU use the persistent thin-plugin host: the first build
+compiles a host from the captured binary invocation; later edits compile the
+app as a tuned plugin against a reduced import library, link it with rust-lld,
+and activate it with one loopback POST. The host loads the DLL, runs `prepare`
+on a fresh Tokio runtime and swaps the router while keeping old DLLs mapped;
+setup/link failures and non-Windows hosts fall back to replay/restart. The
+previous clean run at `cf6cbc4` was 12.0 / 915.6 / 232.8 / 29.0 ms (total
+1,192.6 ms), 2.5× slower than `6d73d5a`; the pre-hardening run at `57b302c` was
+16.0 / 937.1 / 229.3 / 23.0 ms (total 1,207.4 ms), the pass at `ca6e32a` was
+12.0 / 1,568.3 / 232.2 / 26.0 ms (total 1,841.5 ms), and `a9e9a51` was
+14.0 / 2,031.9 / 240.3 / 36.0 ms (total 2,327.1 ms). `PERFORMANCE_BUDGET.md` and
+`benchmarks/reload/README.md` record the method, trials and limits. The refresh
+client swaps the body of a script-free page in place (so the EventSource stays
+open and the page keeps its scroll) and falls back to a full reload for pages
+with application scripts, a changed `<head>`, a redirected or non-HTML
+response, or a failed fetch. Paint is measured two animation frames after
 `#edition` changes, a 17-33 ms floor at 60 Hz even when the DOM update takes
-5 ms. On this Windows host about 230-250 ms of the swap stage is the system's
-first-execution scan of each freshly linked executable; the probe itself adds
-about 23 ms.
+5 ms. On this Windows host the 24.6 ms swap stage is the fresh DLL load scan
+(~19 ms) plus `prepare` (~2 ms) and the HTTP probe; supervising a child restart
+previously paid a ~230-250 ms first-execution scan of each linked executable.
 
 #### Reload speed experiments (2026-12-16)
 
@@ -238,16 +245,27 @@ rustc replay was adopted, the rest stayed out of `iron dev`:
   dropping `CARGO_MAKEFLAGS` was safe. Shipped in `iron dev` with cargo
   fallback; harness rebuild fell from 1,568.3 ms at `ca6e32a` to 915.6 ms at
   `cf6cbc4` (937.1 ms pre-hardening at `57b302c`).
-- **Thin-plugin DLL spike.** Synthetic tiny DLLs fresh-load in 0.6-2.4 ms
-  (28 KB 0.7 ms; 873 KB std 1.2 ms; 1.92 MB 0.9 ms in a long-lived host).
-  Host-exe exports plus a plugin `cdylib` importing them work on Windows GNU
-  (`--export-all-symbols` → dlltool import lib; a plugin call to the host
-  export returned 105), and a framework Rust `dylib` plus import lib also
-  works. A full reference `cdylib` is still 10.1 MB with 249.5 ms fresh load,
-  so a swap win needs a real thin-plugin reference prototype with the
-  framework in a stable host and shared `serde`/`serde_json`/`tokio` type
-  identity. PE's 65,535 export cap and Rust ABI/state sharing are open
-  caveats; not adopted yet.
+- **Thin-plugin host (adopted in pass 4).** A persistent host is compiled once
+  from the captured binary invocation and exports the statically linked
+  framework and app symbols. Each source edit copies app sources plus a
+  generated entrypoint, compiles with the captured library arguments (contender
+  A: fast-isel at `opt-level=1`, cgu 16, debug-assertions off in the live
+  plugin, metadata+link emit), links with `rust-lld` against a cached reduced
+  import library (`nm` + `dlltool`), and activates with a loopback POST. The
+  plugin exports only its entrypoints (`.def`) with gc/strip/icf and 512/4096
+  alignment. A first spike of tiny DLLs loaded in 0.6-2.4 ms, while a full
+  `cdylib` was 10.1 MB/249.5 ms; contender A's plugin measured 168,448 B and the
+  integrated plugin (with `prepare`) is 283,648 B; activation
+  is 24.6 ms (fresh DLL load scan ~19 ms + prepare ~2 ms), with rebuild 422.4 ms.
+  Old DLLs stay mapped; any failure falls back to replay/restart.
+- **Tournament (four scratch contenders, serial judge).** A thin runtime flags
+  478.8 ms total (adopted); B direct cached-link exe 756.3 ms (build 515.8 +
+  swap 238.0, not adopted); C hot-slice controller plugin 263.4 ms (compile
+  173.3 + link 61.5 + activate 24.6, not adopted: requires a base scaffold,
+  only controller/route edits with matching struct layout and stable app API,
+  and new imports regenerate the import library ~0.6–1.1 s); D native watcher
+  9.2 ms vs 30.5 ms poll and paint/control study (watcher adopted: 8.0 ms harness
+  detect; HTTP transport and paint rewrites dropped as noise-level).
 - **Nightly Cranelift and parallel frontend.** Nightly 1.102.0 with
   `-Zcodegen-backend=cranelift` measured a steady reference rebuild of about
   1.40-1.41 s against about 1.62 s for the stable stripped binary; `cargo

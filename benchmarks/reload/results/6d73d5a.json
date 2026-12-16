@@ -1,0 +1,248 @@
+{
+  "schema": 1,
+  "app": "examples/reference",
+  "measured_at": "2026-12-16T11:28:38.841Z",
+  "commit": "6d73d5a491bb72768046e658c331b97eb73e4c10",
+  "branch": "hot-reload/behold",
+  "dirty": false,
+  "dirty_files": [],
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "version": "Windows 11 Home",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz",
+    "logical_cores": 12,
+    "memory_gib": 15.7
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "runtime": "bun 1.4.2",
+    "playwright": "1.55.0"
+  },
+  "workload": {
+    "app": "examples/reference",
+    "route": "GET /",
+    "save_target": "examples/reference/src/controllers/home.rs EDITION literal",
+    "reload_command": "iron dev --refresh",
+    "watcher_poll_ms": 40,
+    "database": "fresh temporary SQLite file per run",
+    "reload_model": "supervised child restart: the old child serves while the app rebuilds (cargo capture build, then captured rustc replay for source-only edits); the new child starts on a fresh loopback port and the proxy switches only after its first HTTP response"
+  },
+  "budgets_ms": {
+    "detect_ms": 40,
+    "rebuild_ms": 200,
+    "swap_warm_first_request_ms": 10,
+    "paint_ms": 20,
+    "total_ms": 270
+  },
+  "methodology": {
+    "start_event": "start of the atomic save of the EDITION marker",
+    "detect_end": "watcher prints `Restarting: Rust source changed`",
+    "rebuild_end": "`Built in <n> ms` printed after the rebuild succeeds (captured rustc replay for source-only edits, otherwise cargo exits successfully)",
+    "swap_warm_first_request_end": "`Ready in <n> ms` printed after the new child answers its first GET / on loopback",
+    "dom_update_end": "Date.now() when MutationObserver first sees #edition with the new text in headless Chromium",
+    "paint_end": "Date.now() two animation frames after #edition shows the new text in headless Chromium (in-page body swap for script-free pages, otherwise a full reload)",
+    "medians": "median of the measured trials; within_budget compares the median"
+  },
+  "checks": {
+    "old_generation_serves": {
+      "passed": true,
+      "old_edition": "reference-v1",
+      "new_edition": "reference-budget-check",
+      "requests_during_check": 86,
+      "requests_during_build": 72,
+      "old_generation_200_during_build": 72,
+      "new_generation_200_after_ready": 6,
+      "non_200_or_unclassified": 0,
+      "wrong_edition_before_build_finished": 0,
+      "premature_new_before_build_finished": 0
+    },
+    "failed_build_keeps_old": {
+      "passed": true,
+      "generation_before": 2,
+      "generation_after": 2,
+      "old_generation_status": 200,
+      "old_generation_edition_served": true,
+      "error_reported": true,
+      "building": false
+    }
+  },
+  "warmup": {
+    "edition": "reference-warmup",
+    "rebuild_ms": 442.3,
+    "swap_warm_first_request_ms": 25.7,
+    "total_ms": 563
+  },
+  "measurements": {
+    "detect_ms": {
+      "budget_ms": 40,
+      "median_ms": 8,
+      "min_ms": 2,
+      "max_ms": 10,
+      "within_budget": true,
+      "trials_ms": [
+        2,
+        3,
+        8,
+        8,
+        10,
+        8,
+        9
+      ]
+    },
+    "rebuild_ms": {
+      "budget_ms": 200,
+      "median_ms": 422.4,
+      "min_ms": 411.3,
+      "max_ms": 448.8,
+      "within_budget": false,
+      "trials_ms": [
+        439.2,
+        422.4,
+        411.6,
+        448.8,
+        421.7,
+        435.9,
+        411.3
+      ]
+    },
+    "swap_warm_first_request_ms": {
+      "budget_ms": 10,
+      "median_ms": 24.6,
+      "min_ms": 24.4,
+      "max_ms": 25.7,
+      "within_budget": false,
+      "trials_ms": [
+        24.4,
+        25.7,
+        24.4,
+        24.6,
+        25.2,
+        25.3,
+        24.6
+      ]
+    },
+    "dom_update_ms": {
+      "budget_ms": null,
+      "median_ms": 4,
+      "min_ms": 3,
+      "max_ms": 4,
+      "within_budget": null,
+      "trials_ms": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        3,
+        4
+      ]
+    },
+    "paint_ms": {
+      "budget_ms": 20,
+      "median_ms": 29,
+      "min_ms": 20,
+      "max_ms": 35,
+      "within_budget": false,
+      "trials_ms": [
+        29,
+        26,
+        35,
+        29,
+        20,
+        24,
+        35
+      ]
+    },
+    "total_ms": {
+      "budget_ms": 270,
+      "median_ms": 479.9,
+      "min_ms": 476.9,
+      "max_ms": 510.4,
+      "within_budget": false,
+      "trials_ms": [
+        494.6,
+        477.1,
+        479,
+        510.4,
+        476.9,
+        493.2,
+        479.9
+      ]
+    }
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "edition": "reference-budget-1",
+      "detect_ms": 2,
+      "rebuild_ms": 439.2,
+      "swap_warm_first_request_ms": 24.4,
+      "dom_update_ms": 4,
+      "paint_ms": 29,
+      "total_ms": 494.6
+    },
+    {
+      "trial": 2,
+      "edition": "reference-budget-2",
+      "detect_ms": 3,
+      "rebuild_ms": 422.4,
+      "swap_warm_first_request_ms": 25.7,
+      "dom_update_ms": 4,
+      "paint_ms": 26,
+      "total_ms": 477.1
+    },
+    {
+      "trial": 3,
+      "edition": "reference-budget-3",
+      "detect_ms": 8,
+      "rebuild_ms": 411.6,
+      "swap_warm_first_request_ms": 24.4,
+      "dom_update_ms": 4,
+      "paint_ms": 35,
+      "total_ms": 479
+    },
+    {
+      "trial": 4,
+      "edition": "reference-budget-4",
+      "detect_ms": 8,
+      "rebuild_ms": 448.8,
+      "swap_warm_first_request_ms": 24.6,
+      "dom_update_ms": 4,
+      "paint_ms": 29,
+      "total_ms": 510.4
+    },
+    {
+      "trial": 5,
+      "edition": "reference-budget-5",
+      "detect_ms": 10,
+      "rebuild_ms": 421.7,
+      "swap_warm_first_request_ms": 25.2,
+      "dom_update_ms": 4,
+      "paint_ms": 20,
+      "total_ms": 476.9
+    },
+    {
+      "trial": 6,
+      "edition": "reference-budget-6",
+      "detect_ms": 8,
+      "rebuild_ms": 435.9,
+      "swap_warm_first_request_ms": 25.3,
+      "dom_update_ms": 3,
+      "paint_ms": 24,
+      "total_ms": 493.2
+    },
+    {
+      "trial": 7,
+      "edition": "reference-budget-7",
+      "detect_ms": 9,
+      "rebuild_ms": 411.3,
+      "swap_warm_first_request_ms": 24.6,
+      "dom_update_ms": 4,
+      "paint_ms": 35,
+      "total_ms": 479.9
+    }
+  ]
+}

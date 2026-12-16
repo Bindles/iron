@@ -102,8 +102,11 @@ commit `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0 ms medians (total
 1,192.6 ms), with the text reaching the DOM in 4.0 ms, after direct rustc
 replay for source-only edits and `profile.dev.package.reference.debug=0`; raw
 trials are in `benchmarks/reload/results/cf6cbc4.json` (the pre-hardening run
-at `57b302c` measured 16.0 / 937.1 / 229.3 / 23.0 ms, total 1,207.4 ms). This
-app and commit remain the fixed workload.
+at `57b302c` measured 16.0 / 937.1 / 229.3 / 23.0 ms, total 1,207.4 ms). On
+2026-12-16 at commit `6d73d5a` the persistent thin-plugin host and native
+watcher measured 8.0 / 422.4 / 24.6 / 29.0 ms medians (total 479.9 ms), with
+the text reaching the DOM in 4.0 ms; raw trials are in
+`benchmarks/reload/results/6d73d5a.json`. This app remains the fixed workload.
 
 ## Run the app
 
