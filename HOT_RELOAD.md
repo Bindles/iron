@@ -574,7 +574,12 @@ iron has two models, and they answer different problems:
   process variable wins), and reloads templates in place. With `--refresh` it
   also puts a loopback proxy in front of the child, so a template edit or a
   successful restart reloads the page, and a stylesheet edit swaps styles
-  without reloading.
+  without reloading. Under `--refresh` the old child keeps serving while the new
+  child builds and starts on a fresh loopback port; the proxy switches only
+  after the new child answers, and a failed build keeps the old child with the
+  error in the overlay. Plain `iron dev` still builds before stopping the old
+  child and keeps it on a failed build, but a successful swap stops it before
+  the new one binds the same port.
 * `hotreload` is the in-process generation swap: the listener, Tokio runtime
   and infrastructure survive, in-flight requests finish on their generation,
   and a failed build keeps the old generation serving. It is stronger for

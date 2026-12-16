@@ -18,6 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 22.0 ms at `9f6ef8f` (seven trials, clean tree). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 2,528.7 ms; the debug cargo rebuild is over budget. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 333.9 ms; supervised child restart, over budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 51.0 ms; over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -104,6 +108,44 @@ It builds the system, jemalloc and mimalloc variants and compares them on the
 same fixed-rate workload. On Windows, `--allow-unavailable` records that
 jemalloc cannot link instead of stopping the other runs.
 
+## Reload bar (`examples/reference`)
+
+H-01/H-02 measure the four stages of the 270 ms split through the real
+`iron dev --refresh` loop on the reference app. This is the supervised
+process-restart path (cargo rebuild, new child process, proxy port switch), not
+the in-process `cdylib` generation swap in `crates/hotreload`.
+
+Measured on **2026-12-16** at commit `9f6ef8f` (clean tree, branch
+`iron-auth/v1`) on the Windows reference host: Windows 11 Home 10.0.26300, Intel
+Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun
+1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
+
+| Stage | Budget | Median | Within budget |
+|---|---:|---:|---|
+| Detect the save | 40 ms | **22.0 ms** | yes |
+| Rebuild | 200 ms | 2,528.7 ms | no |
+| Swap, warm, first request | 10 ms | 333.9 ms | no |
+| Paint the change | 20 ms | 51.0 ms | no |
+| **Total** | **270 ms** | **2,927.3 ms** | no |
+
+H-01's save-to-detect p50 is 22.0 ms (≤ 40 ms). The old child served 531 HTTP
+200 responses through a build with 0 failures; a failed build kept the old
+generation at HTTP 200 with the compiler error in `/__hotreload/status` and an
+unchanged generation counter. Rebuild, swap/warm and paint remain over budget
+on this path. Raw trials, machine data and the method are in
+[`benchmarks/reload/results/9f6ef8f.json`](benchmarks/reload/results/9f6ef8f.json),
+[`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
+[`SUBDOCTRINE.md`](SUBDOCTRINE.md).
+
+Run it from the repository root on a clean tree:
+
+```bash
+bun benchmarks/reload/measure.mjs --playwright-dir /path/to/gate-tools \
+  --out benchmarks/reload/results/$(git rev-parse --short HEAD).json
+```
+
+The harness is a baseline, not a CI gate yet.
+
 ## Override
 
 A reviewed regression can be accepted for one CI run with a reason:
@@ -119,9 +161,9 @@ reviewed commit if the new cost is deliberate.
 ## Not covered yet
 
 This pass covers the request, allocation, auth and fixed-rate load paths. It
-does not yet put a ceiling on binary size, cold start, a DB-backed fixture app,
-or hot-reload swap time. The `hot-paths` CI job still records swap timings, but
-no gate reads them.
+does not yet put a ceiling on binary size, cold start, or a DB-backed fixture
+app. The reload bar is recorded as a baseline in `benchmarks/reload/README.md`,
+but no gate enforces it yet; the `hot-paths` CI job still records swap timings.
 
 ## Limits
 

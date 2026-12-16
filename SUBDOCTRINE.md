@@ -192,22 +192,26 @@ choose well between two ways to do the same thing.
 The budget is **270 ms** from save to screen. It is split so each part can be
 measured and improved alone.
 
-| Stage | Budget | Last measured (2026-12-12, handoff) | Where it lives |
-|---|---|---|---|
-| Detect the save | 40 ms | 250 ms poll | `crates/hotreload/src/watch.rs`, `iron dev` poll setting |
-| Rebuild | 200 ms | 280 ms on the demo guest | `crates/hotreload/src/builder.rs` |
-| Swap, warm, first request | 10 ms | 3.7 ms | `crates/hotreload/src/reloader.rs` |
-| Paint the change | 20 ms | push stream; 500 ms fallback poll | SSE `/__hotreload/events` |
-| **Total** | **270 ms** | **about 540 ms** | The gap is the poll |
+| Stage | Budget | Measured on `examples/reference` (2026-12-16, `9f6ef8f`) | Where it lives |
+|---|---:|---|---|
+| Detect the save | 40 ms | **22.0 ms** median (within budget) | `crates/iron-cli/src/dev.rs` poll setting |
+| Rebuild | 200 ms | **2,528.7 ms** median (over budget) | `crates/hotreload/src/builder.rs`, `iron dev` cargo build |
+| Swap, warm, first request | 10 ms | **333.9 ms** median (over budget) | `crates/hotreload/src/reloader.rs`, `iron dev --refresh` child start |
+| Paint the change | 20 ms | **51.0 ms** median (over budget) | SSE `/__hotreload/events` |
+| **Total** | **270 ms** | **2,927.3 ms** median | |
 
-Measured on Windows 11, i5-11400, 19.4 MiB dev worker. The breakdown is the
-2026-12-12 handoff measurement; [`HOT_RELOAD.md`](HOT_RELOAD.md) records the
-generation-swap pieces. The recovered chat handoff records the same swap/warm
-window as 3.1 ms stage + load + warm plus 0.64 ms first request (about 3.7 ms
-total), with swap p50 8.66 ms and p95 9.53 ms; the public row keeps the rounded
-3.7 ms figure. H-02 re-measures the four stages on `examples/reference` and
-publishes the result. The watcher already has a content cache; a warm scan is
-1.2–5.0 ms. The 40 ms detect is a poll setting, not a rewrite.
+Measured on Windows 11, i5-11400, 15.7 GiB at commit `9f6ef8f` (clean tree):
+seven trials through `iron dev --refresh`. The old generation served 531 HTTP
+200 responses through a build with 0 failures; a failed build kept the old
+generation serving with the compiler error in `/__hotreload/status`. The harness
+is `benchmarks/reload/measure.mjs`; raw trials and machine data are in
+`benchmarks/reload/results/9f6ef8f.json` and the method is in
+`benchmarks/reload/README.md`. The budget numbers are unchanged; rebuild,
+swap/warm and paint remain over budget on this supervised process-restart path.
+The 2026-12-12 handoff measurement of the in-process `cdylib` swap (3.7 ms
+swap/warm, swap p50 8.66 ms and p95 9.53 ms) stays in `HOT_RELOAD.md`. The
+watcher already has a content cache; a warm scan is 1.2–5.0 ms. The 40 ms detect
+is a poll setting, not a rewrite.
 
 **The rule.** A reload feature is not done until it meets the bar on the
 reference app. A number without the machine, the commit and the app is not a
@@ -300,7 +304,9 @@ Four more that follow from the engineering doctrine:
 
 ## The first measurable win
 
-Lower the dev poll from 250 ms to 40 ms. It is a setting, not a rewrite, and it
-removes most of the 540 → 270 gap. Card H-01. Measure it on
-`examples/reference`, record the machine and the commit, and publish the
-before/after in `PERFORMANCE_BUDGET.md`.
+The dev poll dropped from 250 ms to 40 ms. It is a setting, not a rewrite, and it
+removed most of the 540 → 270 detect gap. H-01/H-02 measured it on
+`examples/reference` at commit `9f6ef8f`: detect p50 22.0 ms (within budget);
+rebuild, swap/warm and paint are over budget on the supervised process-restart
+path, as the reload bar above records. The machine, commit and raw trials are
+in `PERFORMANCE_BUDGET.md` and `benchmarks/reload/results/9f6ef8f.json`.

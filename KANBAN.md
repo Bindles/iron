@@ -165,6 +165,8 @@ All checks below exited 0 on the combined tree.
 | I-21 | Iron host adapter over `Host`: HTTP/1.1 client with cookie jars, form/JSON requests, model requests, capture/state merge (`mail`, `jobs`, `trace`, `cookies`), fixture spawn/startup/shutdown, and `--host iron` CLI wiring | `cargo test -p iron-conformance` (21 unit + 13 runner + 4 shared passed); real CLI: 20 core cases passed, 0 failed, 0 skipped; `--level all`: 21 passed; `cargo clippy -p iron-conformance --all-targets -- -D warnings` |
 | I-22 | Full fixture from `conformance/fixture/spec.json`: SQLite schema/seed/reset, model endpoint, `/posts` through real `iron::Application` routes, files, webhooks, jobs, mail, trace, test clock and auth router (all 17 shared auth routes, seed/given sign-in, seed bearer token, test-clock mail links) | `cargo test -p conformance-fixture` (10 unit + 6 fixture + 2 handshake passed); real CLI core 20/20 and `--level all` 21/21; `cargo clippy -p conformance-fixture --all-targets -- -D warnings` |
 | P-01 | Audit host adapter under fixture spec v2: `/audit` record/list/restore/replay routes over the host audit store, `/__conformance/audit` test routes, `then.audit` assertion, `audit` capability and five shared audit cases | `cargo test -p iron-conformance` (21 unit + 14 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 7 fixture + 2 handshake passed); real CLI: 29/29 core and 30/30 `--level all`; clippy clean |
+| H-01 | Reference-app reload watcher: 40 ms poll; old generation serves through builds and failed builds under `iron dev --refresh` via staged executable and loopback proxy port switch; save-to-detect p50 22.0 ms ≤ 40 ms | `cargo test -p iron-cli dev::` (19 passed); clean seven-trial run at `9f6ef8f`: detect p50 22.0 ms, 531 old-generation HTTP 200 responses during build with 0 failures, failed build keeps old generation; raw trials in `benchmarks/reload/results/9f6ef8f.json` |
+| H-02 | Reload budget harness on `examples/reference`: measures detect / rebuild / swap+warm / paint under `iron dev --refresh` and publishes machine, commit and raw trials at `9f6ef8f` | Clean seven-trial run exit 0: 22.0 / 2,528.7 / 333.9 / 51.0 ms medians; only detect meets the 40/200/10/20 budget on this supervised process-restart path; method and numbers in `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` |
 
 Dependency reasons: `regex` (capture/match patterns) and `sha2` (canonical case
 hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
@@ -173,24 +175,25 @@ for V-02.
 
 ### Next wave after this pass
 
-B-04, PR-01, I-02, I-21 and I-22 landed in Waves 3–4 (see the results table). PR-01 publishes
-the reference app's clean build (152.31 s), cold start (61.3 ms median),
-requests per second (9,758.1 req/s median) and save-to-screen (4,083.3 ms
-median) at commit `45e01ba`, with machine and raw trials in
+B-04, PR-01, I-02, I-21, I-22 and P-01 landed in Waves 3–4 (see the results
+table). PR-01 publishes the reference app's clean build (152.31 s), cold start
+(61.3 ms median), requests per second (9,758.1 req/s median) and save-to-screen
+(4,083.3 ms median) at commit `45e01ba`, with machine and raw trials in
 `examples/reference/README.md` and `examples/reference/bench/results/45e01ba.json`.
-The save-to-screen number is the supervised `iron dev --refresh` rebuild/restart
-path, not the 270 ms budget; H-02 still builds the generation-swap stage harness
-(`benchmarks/reload/**`) and updates `PERFORMANCE_BUDGET.md`.
-H-01 is partial: the dev watcher polls every 40 ms and its budget test passes
-(`cargo test -p iron-cli dev::`, 16 passed), and the reference app now exists,
-but the reference-app p50 and the old-generation-serves check still need H-01
-and H-02. I-02 landed the shared schemas, fixture spec and core ORM/`/posts`
-HTTP cases; I-21 and I-22 run them end to end on the iron host, including the
-four ported `vectors.json` auth cases under `conformance/cases/auth`. P-01
-added the audit host adapter under fixture spec v2 and five shared audit cases;
-the iron host now passes 29/29 core and 30/30 with `--level all`. PR-02 (now
-unblocked by B-04) is the next proof-app card, and P-02..P-06 remain open for
-the battery hosts.
+H-01 and H-02 landed the reload-bar baseline at commit `9f6ef8f`: the watcher's
+reference-app save-to-detect median is 22.0 ms (budget 40 ms), the old generation
+serves through builds and failed builds under `iron dev --refresh`, and the
+seven-trial rebuild / swap+warm / paint medians are 2,528.7 / 333.9 / 51.0 ms
+(budget 200 / 10 / 20 ms), with machine and raw trials in
+`benchmarks/reload/results/9f6ef8f.json` and `PERFORMANCE_BUDGET.md`. Those
+three stages remain over budget on the supervised process-restart path; the
+in-process `cdylib` generation swap is measured in `HOT_RELOAD.md`. I-02 landed
+the shared schemas, fixture spec and core ORM/`/posts` HTTP cases; I-21 and I-22
+run them end to end on the iron host, including the four ported `vectors.json`
+auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
+under fixture spec v2 and five shared audit cases; the iron host now passes
+29/29 core and 30/30 with `--level all`. PR-02 (now unblocked by B-04) is the
+next proof-app card, and P-02..P-06 remain open for the battery hosts.
 
 ---
 
@@ -198,8 +201,6 @@ the battery hosts.
 
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
-| H-01 | Reload poll 250 → 40 ms (partial: 40 ms poll and reference app landed; reference-app p50 pending) | — | `crates/iron-cli/src/dev.rs` | Save-to-detect p50 ≤ 40 ms on the reference app; old generation serves |
-| H-02 | Reload budget measurement | H-01 | `benchmarks/reload/**`, `PERFORMANCE_BUDGET.md` | 40 / 200 / 10 / 20 measured on `examples/reference` |
 | PR-02 | Blog proof app | B-01, B-04 | `examples/blog/**` | ORM, auth, mail, storage, i18n in one app |
 | PR-03 | SaaS proof app | B-02, B-03 | `examples/saas/**` | Tenancy, policy, jobs, schedule and webhooks in one app |
 | PR-04 | API proof app | B-03, V-05 | `examples/api/**` | Tokens, throttle, search, notifications and trace |
@@ -208,7 +209,7 @@ the battery hosts.
 wave with it. V-02 needs V-01's format. B-01 is the first battery because auth
 mail (AUTH-11) needs it. Seeds come before the blog proof app because a new app
 must have data on day one. The 2026-12-15 pass landed A11R, V-02..V-05, V-04T,
-B-01, I-03, I-12, I-13, B-04 and PR-01; H-01 is partial until the reference-app p50 and H-02.
+B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 
 ---
 
@@ -268,8 +269,8 @@ implementation. Auth cases are HTTP-only.
 
 **Next move from the chats:** land B-01 and AUTH-11, add `auth.scopes` vectors
 to both copies and make them fail, then implement Rust AUTH-01 (envelope core
-`AUTH-01/C-02` before adapters) and Go GSC cards, alongside H-01/H-02 reload
-measurements.
+`AUTH-01/C-02` before adapters) and Go GSC cards; H-01/H-02 reload
+measurements landed at `9f6ef8f`.
 
 ---
 

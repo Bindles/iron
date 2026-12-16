@@ -15,6 +15,34 @@ generation swap in `crates/hotreload`.
 The published run uses the median of seven measured reloads, records the
 machine, toolchain, commit and raw trials, and is saved under `results/`.
 
+## Published result
+
+Measured on **2026-12-16** at commit
+[`9f6ef8f875cc526deb9752325201b67f902afff2`](https://github.com/Bindles/iron/commit/9f6ef8f875cc526deb9752325201b67f902afff2)
+(`9f6ef8f`, clean tree, branch `iron-auth/v1`):
+
+| Stage | Budget | Median | Within budget | Raw trials (ms) |
+|---|---:|---:|---|---|
+| Detect the save | 40 ms | **22.0 ms** | yes | 10, 24, 43, 15, 8, 35, 22 |
+| Rebuild | 200 ms | **2,528.7 ms** | no | 2,528.7, 2,609.4, 3,021.4, 2,451.5, 2,463.4, 2,462.6, 2,601.6 |
+| Swap, warm, first request | 10 ms | **333.9 ms** | no | 337.6, 350.2, 333.9, 332.3, 331.5, 328.3, 334.3 |
+| Paint the change | 20 ms | **51.0 ms** | no | 51, 36, 61, 29, 43, 54, 68 |
+| **Total** | **270 ms** | **2,927.3 ms** | no | 2,927.3, 3,019.6, 3,459.3, 2,827.8, 2,845.9, 2,879.9, 3,025.9 |
+
+Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
+logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
+(headless Chromium). Raw JSON with all trials and toolchain fields:
+[`results/9f6ef8f.json`](results/9f6ef8f.json).
+
+The safety checks passed in the same run: 531 old-generation HTTP 200 responses
+during the build, 0 failures, and the new generation served after the switch;
+the failed build kept the old generation at HTTP 200 with the compiler error in
+`/__hotreload/status` and an unchanged generation counter.
+
+Only the detect stage meets its budget. Rebuild, swap/warm and paint are over
+budget on this supervised `iron dev --refresh` process-restart path; the
+in-process `cdylib` swap is a different path measured in `HOT_RELOAD.md`.
+
 ## What it checks
 
 Before the measured trials, the harness proves the H-01 safety properties on

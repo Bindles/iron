@@ -69,7 +69,7 @@ The raw JSON with every trial and phase is
   above. The script restores the source file in `finally` and exits non-zero if
   the restore fails.
 
-### Noise and the H-01/H-02 baseline
+### Noise and the reload baseline
 
 These are single-machine measurements on a shared Windows PC. In this run the
 five throughput phases spanned 9,575–9,939 req/s (about 4%); an earlier run on
@@ -82,11 +82,14 @@ PR-01 provides the fixed app, the committed baseline and the raw trials.
 **Save-to-screen here is the current supervised `iron dev --refresh` path:**
 save → incremental debug rebuild → restart the app → browser reload → paint. It
 is **not** the 270 ms split in `SUBDOCTRINE.md` (40 detect + 200 build + 10
-swap/warm + 20 paint) and does not claim that budget is met. H-01 still owns the
-reference-app save-to-detect p50 (≤ 40 ms) and old-generation-serves check in
-`crates/iron-cli/src/dev.rs`. H-02 still owns the generation-swap stage harness
-(`benchmarks/reload/**`) and the budget measurement in `PERFORMANCE_BUDGET.md`;
-this app and commit are the workload and baseline those cards measure against.
+swap/warm + 20 paint) and does not claim that budget is met. H-01 and H-02 later
+measured that split on this app at commit `9f6ef8f`: save-to-detect median
+22.0 ms (within the 40 ms budget), rebuild 2,528.7 ms, swap/warm/first request
+333.9 ms and paint 51.0 ms (all over budget); the old generation served through
+builds and failed builds under `iron dev --refresh`. The harness is
+`benchmarks/reload/measure.mjs`, raw trials are in
+`benchmarks/reload/results/9f6ef8f.json`, and `PERFORMANCE_BUDGET.md` records
+the baseline. This app and commit remain the fixed workload.
 
 ## Run the app
 

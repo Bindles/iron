@@ -162,7 +162,7 @@ is the missing battery, not a feature of jobs.
 | Tool | State | Notes |
 |---|---|---|
 | `iron dev` | ● | Build and run, watch, template reload |
-| Hot reload | ● | Generation swap; measured; 270 ms budget defined |
+| Hot reload | ● | Generation swap; reload bar measured on `examples/reference` at `9f6ef8f` (detect 22.0 ms meets budget; rebuild, swap/warm and paint over budget); 270 ms budget defined |
 | Trace and viewer | ● | V-01 to V-05 and V-04T: `iron-trace`, dev endpoint, viewer and `iron trace` |
 | Error overlay | ◐ | Build errors shown; runtime error file/line is H-03 |
 | Generators | ● | G1/G2 gaps; see the board |
@@ -184,7 +184,12 @@ is the missing battery, not a feature of jobs.
 exists and publishes the four speed numbers with machine and commit in
 [`examples/reference/README.md`](examples/reference/README.md) (PR-01). Its
 save-to-screen number is the supervised `iron dev --refresh` rebuild/restart
-path; H-02 still owns the generation-swap stage harness and the budget update.
+path. H-01 and H-02 measured the reload bar on this app at commit `9f6ef8f`:
+detect 22.0 ms (within the 40 ms budget), rebuild 2,528.7 ms, swap/warm
+333.9 ms and paint 51.0 ms (all over budget); the old generation serves through
+builds and failed builds under `iron dev --refresh`. Raw trials are in
+`benchmarks/reload/results/9f6ef8f.json`; `benchmarks/reload/README.md` and
+`PERFORMANCE_BUDGET.md` record the method and baseline.
 The SaaS and API apps are the remaining 1.0 proof set. A proof app is not a
 demo: it is the workload the numbers come from.
 
@@ -531,8 +536,9 @@ cargo run -p rust-anything -- prove .
 | 2026-12-15 | Shared conformance schemas, fixture spec v1 and core ORM/`/posts` HTTP cases landed (I-02) | I-21 and I-22 need a fixed contract |
 | 2026-12-15 | Iron host adapter and full fixture landed (I-21, I-22); shared core cases pass end to end (24/24 core, 25/25 with `--level all`); the four `vectors.json` auth cases are ported to `conformance/cases/auth` | The reference host now runs the shared kit, including the ported auth vectors |
 | 2026-12-15 | P-01 audit host adapter landed under fixture spec v2: `/audit` record/list/restore/replay routes, `then.audit`, `audit` capability and five shared audit cases; iron passes 29/29 core and 30/30 with `--level all` | Audit cases pass in the fixture |
+| 2026-12-16 | H-01/H-02 landed the reload bar baseline at commit `9f6ef8f`: detect 22.0 ms (within 40 ms budget), rebuild 2,528.7 ms, swap/warm 333.9 ms, paint 51.0 ms; old generation serves through builds and failed builds under `iron dev --refresh`; raw trials in `benchmarks/reload/results/9f6ef8f.json` | Reference-app reload bar measured |
 
-**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22 and P-01 landed; start AUTH-11, H-01's reference-app p50 + old-generation check, H-02's reload stage harness, PR-02 and the P-02..P-06 battery hosts.
+**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, H-01 and H-02 landed; start AUTH-11, PR-02 and the P-02..P-06 battery hosts.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.

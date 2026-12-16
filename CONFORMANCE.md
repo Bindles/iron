@@ -606,8 +606,10 @@ Go may claim a feature only when all ten rules hold.
 6. **No skips.** A skipped core case blocks the claim.
 7. **No retries.** A flake is a failure. Fix the flake.
 8. **Reload budget.** For the reload feature, Go meets the 270 ms split: 40
-   detect, 200 build, 10 swap, 20 paint, on `examples/reference` (the app
-   exists; PR-01 landed, H-02 measures the reload budget).
+   detect, 200 build, 10 swap, 20 paint, on `examples/reference`. H-01/H-02
+   measured the Rust supervised path at commit `9f6ef8f`: detect 22.0 ms meets
+   the budget; rebuild 2,528.7 ms, swap/warm 333.9 ms and paint 51.0 ms are over
+   budget. See `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md`.
 9. **Feature table.** The row says `go: pass`, the report link and the date.
 10. **Two green runs.** Two consecutive CI runs pass before the claim is
     published.
