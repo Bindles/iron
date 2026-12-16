@@ -183,7 +183,7 @@ fn build_and_start(
     let started = Instant::now();
     println!("Building…");
     let outcome = if rust_only {
-        match replay::try_replay(package) {
+        match replay::try_replay(root, package) {
             replay::Outcome::Built => Ok(()),
             replay::Outcome::Failed(error) => Err(error),
             replay::Outcome::Unavailable => build::build_capturing(root, package),

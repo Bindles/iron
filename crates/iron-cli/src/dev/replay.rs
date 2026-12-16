@@ -44,13 +44,19 @@ pub(super) enum Outcome {
     Unavailable,
 }
 
-/// Where this process keeps the captured invocations for `package`.
-pub(super) fn state_path(package: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "iron-dev-rustc-replay-{}-{}",
-        std::process::id(),
-        sanitize(package)
-    ))
+/// Where this project keeps the captured invocations for `package`.
+///
+/// The directory sits under the same `target/debug` directory `iron dev`
+/// spawns from, so it is ignored by git and cleared by the next capturing
+/// cargo build instead of accumulating in the system temp directory.
+pub(super) fn state_path(root: &Path, package: &str) -> PathBuf {
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("target"));
+    target
+        .join("debug")
+        .join(format!(".iron-dev-replay-{}", sanitize(package)))
 }
 
 fn sanitize(package: &str) -> String {
@@ -248,9 +254,37 @@ fn write_invocation(
     invocation: &Invocation,
     kind: CrateKind,
 ) -> std::io::Result<()> {
-    std::fs::create_dir_all(state_dir)?;
+    create_private_dir(state_dir)?;
     let path = state_dir.join(format!("{}.invocation", kind.file_stem()));
-    std::fs::write(path, encode_invocation(invocation))
+    write_private_file(&path, &encode_invocation(invocation))
+}
+
+#[cfg(unix)]
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+}
+
+#[cfg(not(unix))]
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)
+}
+
+#[cfg(unix)]
+fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true).mode(0o600);
+    let mut file = options.open(path)?;
+    file.write_all(bytes)
+}
+
+#[cfg(not(unix))]
+fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, bytes)
 }
 
 fn load_invocation(path: &Path) -> Result<Invocation, String> {
@@ -262,7 +296,8 @@ fn load_invocation(path: &Path) -> Result<Invocation, String> {
 fn load_snapshot(state_dir: &Path, package: &str) -> Result<Vec<Invocation>, String> {
     let mut invocations = Vec::new();
     let lib_path = state_dir.join("lib.invocation");
-    if lib_path.is_file() {
+    let lib_present = lib_path.is_file();
+    if lib_present {
         let invocation = load_invocation(&lib_path)?;
         validate(&invocation, package, CrateKind::Lib)?;
         invocations.push(invocation);
@@ -272,9 +307,57 @@ fn load_snapshot(state_dir: &Path, package: &str) -> Result<Vec<Invocation>, Str
         return Err("no binary invocation captured".to_string());
     }
     let invocation = load_invocation(&bin_path)?;
-    validate(&invocation, package, CrateKind::Bin)?;
+    let summary = validate(&invocation, package, CrateKind::Bin)?;
+    if !lib_present && binary_links_own_library(&invocation, &summary) {
+        return Err(
+            "the binary links the package library, but no library invocation was captured"
+                .to_string(),
+        );
+    }
     invocations.push(invocation);
     Ok(invocations)
+}
+
+/// Whether a binary's `--extern` list points at an artifact built from the
+/// same package (its own library). Replaying only the binary would link the
+/// old library, so such a snapshot needs the captured library call too.
+fn binary_links_own_library(invocation: &Invocation, summary: &Summary) -> bool {
+    let Some(package_build_dir) = summary.out_dir.ancestors().nth(2) else {
+        return false;
+    };
+    let mut index = 0;
+    while index < invocation.args.len() {
+        let mut value = None;
+        if let Some(argument) = invocation.args[index].to_str() {
+            if argument == "--extern" {
+                if let Some(next) = invocation.args.get(index + 1) {
+                    index += 1;
+                    value = Some(next.as_os_str());
+                }
+            } else if let Some(rest) = argument.strip_prefix("--extern=") {
+                value = Some(OsStr::new(rest));
+            }
+        }
+        if let Some(value) = value {
+            if let Some(path) = extern_path(value) {
+                if path.starts_with(package_build_dir) {
+                    return true;
+                }
+            }
+        }
+        index += 1;
+    }
+    false
+}
+
+fn extern_path(value: &OsStr) -> Option<PathBuf> {
+    let text = value.to_str()?;
+    let (_, path) = text.split_once('=')?;
+    if path.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(path))
+    }
 }
 
 fn validate(
@@ -291,8 +374,8 @@ fn validate(
 }
 
 /// Rebuild `package` by replaying the captured rustc calls.
-pub(super) fn try_replay(package: &str) -> Outcome {
-    let state_dir = state_path(package);
+pub(super) fn try_replay(root: &Path, package: &str) -> Outcome {
+    let state_dir = state_path(root, package);
     let invocations = match load_snapshot(&state_dir, package) {
         Ok(invocations) => invocations,
         Err(_) => return Outcome::Unavailable,
@@ -672,6 +755,17 @@ mod tests {
         }
     }
 
+    fn invocation_with_extern(kind: &str, out_dir: &Path, library: Option<&Path>) -> Invocation {
+        let mut invocation = invocation(kind, out_dir);
+        if let Some(library) = library {
+            invocation.args.push(OsString::from("--extern"));
+            invocation
+                .args
+                .push(OsString::from(format!("demo={}", library.display())));
+        }
+        invocation
+    }
+
     #[test]
     fn a_snapshot_round_trips_library_and_binary_in_order() {
         let state = temp_state("roundtrip");
@@ -756,6 +850,59 @@ mod tests {
         let control = r#"{"$message_type":"unused_extern","unused_extern_names":["tokio"]}"#;
         assert!(matches!(parse_message(control), ParsedLine::OtherJson));
         assert!(matches!(parse_message("plain output"), ParsedLine::Raw));
+    }
+
+    #[test]
+    fn a_binary_that_links_the_package_library_requires_a_library_snapshot() {
+        let state = temp_state("own-lib");
+        let out_dir = state.join("target/debug/build/demo/hash/out");
+        let lib_out = state.join("target/debug/build/demo/libhash/out/libdemo-abc.rlib");
+        let bin = invocation_with_extern("bin", &out_dir, Some(&lib_out));
+        write_invocation(&state, &bin, CrateKind::Bin).unwrap();
+        assert!(
+            load_snapshot(&state, "demo").is_err(),
+            "replaying only the binary would link the old library"
+        );
+        write_invocation(&state, &invocation("lib", &out_dir), CrateKind::Lib).unwrap();
+        assert_eq!(load_snapshot(&state, "demo").unwrap().len(), 2);
+        std::fs::remove_dir_all(&state).ok();
+    }
+
+    #[test]
+    fn a_bin_only_package_replays_without_a_library_snapshot() {
+        let state = temp_state("bin-only");
+        let out_dir = state.join("target/debug/build/demo/hash/out");
+        write_invocation(&state, &invocation("bin", &out_dir), CrateKind::Bin).unwrap();
+        let loaded = load_snapshot(&state, "demo").unwrap();
+        assert_eq!(loaded.len(), 1);
+        std::fs::remove_dir_all(&state).ok();
+    }
+
+    #[test]
+    fn the_snapshot_path_is_under_the_target_directory() {
+        let root = temp_state("root");
+        let path = state_path(&root, "my-app");
+        if std::env::var_os("CARGO_TARGET_DIR").is_none() {
+            assert_eq!(path, root.join("target/debug/.iron-dev-replay-my-app"));
+        }
+        assert!(path.ends_with(".iron-dev-replay-my-app"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn snapshot_files_are_private_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+        let state = temp_state("private");
+        let out_dir = state.join("out");
+        write_invocation(&state, &invocation("bin", &out_dir), CrateKind::Bin).unwrap();
+        let file_mode = std::fs::metadata(state.join("bin.invocation"))
+            .unwrap()
+            .permissions()
+            .mode();
+        let dir_mode = std::fs::metadata(&state).unwrap().permissions().mode();
+        assert_eq!(file_mode & 0o077, 0);
+        assert_eq!(dir_mode & 0o077, 0);
+        std::fs::remove_dir_all(&state).ok();
     }
 
     #[test]

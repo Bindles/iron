@@ -26,7 +26,7 @@
 //! every call and records the application's own `rustc` invocations; the dev
 //! loop replays them for later source-only edits (see `dev::replay`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
@@ -71,13 +71,16 @@ fn run_build(root: &Path, capture_package: Option<&str>) -> Result<(), String> {
     for argument in &arguments {
         command.arg(argument);
     }
+    command.current_dir(root).stderr(Stdio::piped());
+    // stdout stays inherited: a manifest warning still reaches the terminal.
+    apply_environment(&mut command, root);
     if let Some(package) = capture_package {
-        let state_dir = replay::state_path(package);
+        let state_dir = replay::state_path(root, package);
         let cleared = replay::reset_capture(&state_dir);
-        let wrappers_free = std::env::var_os("RUSTC_WRAPPER").is_none()
-            && std::env::var_os("RUSTC_WORKSPACE_WRAPPER").is_none();
+        let wrappers_free = !wrappers_configured(root);
         if cleared && wrappers_free && capture_enabled(&arguments, package) {
             if let Ok(executable) = std::env::current_exe() {
+                // Set after apply_environment so `.env` cannot replace these.
                 command
                     .env(replay::WRAPPER_ENV, "1")
                     .env(replay::STATE_ENV, &state_dir)
@@ -86,9 +89,6 @@ fn run_build(root: &Path, capture_package: Option<&str>) -> Result<(), String> {
             }
         }
     }
-    command.current_dir(root).stderr(Stdio::piped());
-    // stdout stays inherited: a manifest warning still reaches the terminal.
-    apply_environment(&mut command, root);
     let mut child = command
         .spawn()
         .map_err(|error| format!("could not run cargo: {error}"))?;
@@ -124,6 +124,92 @@ fn capture_enabled(arguments: &[String], package: &str) -> bool {
         && arguments
             .windows(2)
             .any(|pair| pair[0] == "--bin" && pair[1] == package)
+}
+
+/// Environment variables through which cargo selects a compiler wrapper.
+const WRAPPER_ENV_KEYS: [&str; 4] = [
+    "RUSTC_WRAPPER",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "CARGO_BUILD_RUSTC_WRAPPER",
+    "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+];
+
+/// Whether the developer or project configured a compiler wrapper.
+///
+/// `iron dev` replaces `RUSTC_WRAPPER` for capture, so a configured wrapper
+/// (sccache and friends) disables capture instead of being silently
+/// overridden. This covers environment variables, the app's `.env`, and
+/// cargo config files in the app tree or `CARGO_HOME`.
+fn wrappers_configured(root: &Path) -> bool {
+    if WRAPPER_ENV_KEYS
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+    {
+        return true;
+    }
+    if let Ok(contents) = std::fs::read_to_string(root.join(".env")) {
+        if env_file_sets_wrapper(&contents) {
+            return true;
+        }
+    }
+    let search_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    for directory in search_root.ancestors() {
+        for name in [".cargo/config.toml", ".cargo/config"] {
+            if config_declares_wrapper(&directory.join(name)) {
+                return true;
+            }
+        }
+    }
+    if let Some(home) = cargo_home() {
+        for name in ["config.toml", "config"] {
+            if config_declares_wrapper(&home.join(name)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn env_file_sets_wrapper(contents: &str) -> bool {
+    contents.lines().any(|line| {
+        let line = line.trim().trim_start_matches("export ").trim_start();
+        if line.starts_with('#') {
+            return false;
+        }
+        let Some((key, _)) = line.split_once('=') else {
+            return false;
+        };
+        WRAPPER_ENV_KEYS.contains(&key.trim())
+    })
+}
+
+fn config_declares_wrapper(path: &Path) -> bool {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    config_text_declares_wrapper(&contents)
+}
+
+fn config_text_declares_wrapper(contents: &str) -> bool {
+    contents.lines().any(|line| {
+        let line = line.split('#').next().unwrap_or("").trim();
+        line.split_once('=').is_some_and(|(key, _)| {
+            let key = key.trim().trim_matches('"');
+            key.ends_with("rustc-wrapper") || key.ends_with("rustc-workspace-wrapper")
+        })
+    })
+}
+
+fn cargo_home() -> Option<PathBuf> {
+    if let Some(home) = std::env::var_os("CARGO_HOME").filter(|value| !value.is_empty()) {
+        return Some(PathBuf::from(home));
+    }
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE");
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+    home.filter(|value| !value.is_empty())
+        .map(|home| PathBuf::from(home).join(".cargo"))
 }
 
 /// Which linker configuration shape the host toolchain uses.
@@ -626,6 +712,31 @@ mod build_tests {
         assert!(!opt_out(Some("false")));
         assert!(!opt_out(Some("")));
         assert!(!opt_out(None));
+    }
+
+    #[test]
+    fn a_configured_compiler_wrapper_disables_capture() {
+        assert!(env_file_sets_wrapper("RUSTC_WRAPPER=sccache\n"));
+        assert!(env_file_sets_wrapper(
+            "export RUSTC_WORKSPACE_WRAPPER=\"x\"\n"
+        ));
+        assert!(env_file_sets_wrapper("CARGO_BUILD_RUSTC_WRAPPER=1\n"));
+        assert!(!env_file_sets_wrapper("# RUSTC_WRAPPER=x\nPORT=3000\n"));
+        assert!(!env_file_sets_wrapper("RUSTC_WRAPPER_EXTRA=x\n"));
+    }
+
+    #[test]
+    fn cargo_config_can_declare_a_compiler_wrapper() {
+        assert!(config_text_declares_wrapper(
+            "[build]\nrustc-wrapper = \"sccache\"\n"
+        ));
+        assert!(config_text_declares_wrapper(
+            "build.rustc-workspace-wrapper = \"x\"\n"
+        ));
+        assert!(!config_text_declares_wrapper(
+            "[build]\njobs = 4\n# rustc-wrapper = \"x\"\n"
+        ));
+        assert!(!config_text_declares_wrapper("[profile.dev]\ndebug = 0\n"));
     }
 
     /// A wrong type is a stable way to make rustc print a diagnostic. The test
