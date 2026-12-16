@@ -172,21 +172,28 @@ dependencies once. A missing linker, a custom `[[bin]]` target, or
 written to the application manifest or `.cargo/config.toml`.
 
 On the Windows GNU and Unix fast path, `iron dev` also sets itself as
-`RUSTC_WRAPPER` for the cargo build (when the developer has set no
-`RUSTC_WRAPPER` or `RUSTC_WORKSPACE_WRAPPER`). A hidden early mode in the
+`RUSTC_WRAPPER` for the cargo build (when no compiler wrapper is configured
+through env, `.env`, or cargo config/`CARGO_HOME`). A hidden early mode in the
 `iron` executable forwards every compiler call and records the application
 package's own `lib` and `bin` `rustc` invocations (exact arguments, current
 directory and environment, excluding wrapper variables and
-`CARGO_MAKEFLAGS`). When only `src/**/*.rs` changed, the dev loop skips cargo
-and replays those invocations directly; rustc's JSON messages are parsed so
-warnings and errors still reach the terminal and the overlay (ANSI stripped
-for the overlay), and the linked binary named by the JSON artifact message is
-hard-linked to `target/debug/<package>`. A replay compile error leaves the old
-child serving and reports the compiler tail on the same `build failed` path as
-cargo. A missing or unusual snapshot (custom `[[bin]]`, non-lib/bin crate type,
-existing wrapper, opt-out) falls back to cargo, and manifest, config or `.env`
-changes always run cargo and recapture. Direct replay bypasses ~450-550 ms of
-cargo startup and keeps the incremental cache warm because the arguments and
+`CARGO_MAKEFLAGS`). The snapshot lives under
+`target/debug/.iron-dev-replay-<package>` (owner-only permissions on Unix,
+cleared by the next capturing cargo build). When only `src/**/*.rs` changed,
+the dev loop skips cargo and replays those invocations directly; rustc's JSON
+messages are parsed so warnings and errors still reach the terminal and the
+overlay (ANSI stripped for the overlay), and the linked binary named by the
+JSON artifact message is hard-linked to `target/debug/<package>` (copied if a
+link is refused). A snapshot whose binary links the package's own library
+must include the captured library call, so a partial snapshot cannot serve a
+stale rlib. Internal wrapper variables are set after `.env` application. A
+replay compile error leaves the old child serving and reports the compiler
+tail on the same `build failed` path as cargo. A missing or unusual snapshot
+(custom `[[bin]]`, non-lib/bin crate type, configured wrapper, opt-out) falls
+back to cargo; manifest, config or `.env` changes run cargo again (recapturing
+when cargo compiles the app units; otherwise the next Rust edit falls back to
+cargo until a capturing build). Direct replay bypasses ~450-550 ms of cargo
+startup and keeps the incremental cache warm because the arguments and
 environment match cargo's.
 
 With `--refresh`, the new child starts on a fresh loopback port and is probed
@@ -200,12 +207,13 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `57b302c` (clean seven-trial run) the median stages
-were detect 16.0 ms, rebuild 937.1 ms, swap/warm 229.3 ms and paint 23.0 ms
-(total 1,207.4 ms); the text reached the DOM in a median 4.0 ms. The previous
-published run at `ca6e32a` was 12.0 / 1,568.3 / 232.2 / 26.0 ms (total
-1,841.5 ms), and at `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms (total
-2,327.1 ms). `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` record
+On the reference app at `cf6cbc4` (clean seven-trial run) the median stages
+were detect 12.0 ms, rebuild 915.6 ms, swap/warm 232.8 ms and paint 29.0 ms
+(total 1,192.6 ms); the text reached the DOM in a median 4.0 ms. The
+pre-hardening run at `57b302c` was 16.0 / 937.1 / 229.3 / 23.0 ms (total
+1,207.4 ms); the previous published pass at `ca6e32a` was 12.0 / 1,568.3 /
+232.2 / 26.0 ms (total 1,841.5 ms), and at `a9e9a51` was 14.0 / 2,031.9 /
+240.3 / 36.0 ms (total 2,327.1 ms). `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` record
 the method, trials and limits. The refresh client swaps the body of a
 script-free page in place (so the EventSource stays open and the page keeps
 its scroll) and falls back to a full reload for pages with application
@@ -228,7 +236,8 @@ rustc replay was adopted, the rest stayed out of `iron dev`:
   reference lib ~599 ms, bin ~478 ms, cargo overhead ~450-550 ms. Exact
   `--json`/error-format arguments plus cwd and env kept the incremental cache;
   dropping `CARGO_MAKEFLAGS` was safe. Shipped in `iron dev` with cargo
-  fallback; harness rebuild fell from 1,568.3 ms to 937.1 ms.
+  fallback; harness rebuild fell from 1,568.3 ms at `ca6e32a` to 915.6 ms at
+  `cf6cbc4` (937.1 ms pre-hardening at `57b302c`).
 - **Thin-plugin DLL spike.** Synthetic tiny DLLs fresh-load in 0.6-2.4 ms
   (28 KB 0.7 ms; 873 KB std 1.2 ms; 1.92 MB 0.9 ms in a long-lived host).
   Host-exe exports plus a plugin `cdylib` importing them work on Windows GNU
@@ -263,7 +272,7 @@ rustc replay was adopted, the rest stayed out of `iron dev`:
   ~23 ms for SSE-pushed HTML; FCP was ~9 ms. Chromium flags that uncap rAF
   shrink the probe to single-digit ms but do not change the real frame
   cadence, so the harness keeps default headless pacing. The real harness
-  picked fetch + in-place body swap (paint 36.0 → 26.0 ms in that pass, 23.0 ms
+  picked fetch + in-place body swap (paint 36.0 → 26.0 ms in that pass, 29.0 ms
   now; DOM update 4.0 ms).
 - **Published function-level hot patchers.** Dioxus `subsecond`
   (jump-table patch libraries), `rustd`, `blaze` and `Relax` report much

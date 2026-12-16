@@ -98,11 +98,12 @@ fast-linker, short-probe and paint changes, with the runtime error overlay and
 1,841.5 ms), with the text reaching the DOM in 4.0 ms, after stripping the dev
 binary and switching script-free pages to an in-place body swap; raw trials
 are in `benchmarks/reload/results/ca6e32a.json`. The next 2026-12-16 pass at
-commit `57b302c` measured 16.0 / 937.1 / 229.3 / 23.0 ms medians (total
-1,207.4 ms), with the text reaching the DOM in 4.0 ms, after direct rustc
+commit `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0 ms medians (total
+1,192.6 ms), with the text reaching the DOM in 4.0 ms, after direct rustc
 replay for source-only edits and `profile.dev.package.reference.debug=0`; raw
-trials are in `benchmarks/reload/results/57b302c.json`. This app and commit
-remain the fixed workload.
+trials are in `benchmarks/reload/results/cf6cbc4.json` (the pre-hardening run
+at `57b302c` measured 16.0 / 937.1 / 229.3 / 23.0 ms, total 1,207.4 ms). This
+app and commit remain the fixed workload.
 
 ## Run the app
 

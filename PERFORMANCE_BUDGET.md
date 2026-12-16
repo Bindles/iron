@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 16.0 ms at `57b302c` (seven trials, clean tree). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 937.1 ms; captured rustc replay with app `debug=0`, still over budget. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 229.3 ms; supervised child restart, over budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 23.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 12.0 ms at `cf6cbc4` (seven trials, clean tree). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 915.6 ms; captured rustc replay with app `debug=0`, still over budget. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 232.8 ms; supervised child restart, over budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 29.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -115,33 +115,36 @@ H-01/H-02 measure the four stages of the 270 ms split through the real
 process-restart path (cargo rebuild, new child process, proxy port switch), not
 the in-process `cdylib` generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `57b302c` (clean tree, branch
+Measured on **2026-12-16** at commit `cf6cbc4` (clean tree, branch
 `hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **16.0 ms** | yes |
-| Rebuild | 200 ms | 937.1 ms | no |
-| Swap, warm, first request | 10 ms | 229.3 ms | no |
-| Paint the change | 20 ms | 23.0 ms | no |
-| **Total** | **270 ms** | **1,207.4 ms** | no |
+| Detect the save | 40 ms | **12.0 ms** | yes |
+| Rebuild | 200 ms | 915.6 ms | no |
+| Swap, warm, first request | 10 ms | 232.8 ms | no |
+| Paint the change | 20 ms | 29.0 ms | no |
+| **Total** | **270 ms** | **1,192.6 ms** | no |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
 `MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
 has no budget and is not added to the total.
 
-Safety checks in the same run: 171 old-generation HTTP 200 responses through a
-build (227 requests during the check) with 0 failures; a failed build kept the
+Safety checks in the same run: 163 old-generation HTTP 200 responses through a
+build (221 requests during the check) with 0 failures; a failed build kept the
 old generation at HTTP 200 with the compiler error in `/__hotreload/status` and
 an unchanged generation counter (generation 2). Raw trials, machine data and
 the method are in
-[`benchmarks/reload/results/57b302c.json`](benchmarks/reload/results/57b302c.json),
+[`benchmarks/reload/results/cf6cbc4.json`](benchmarks/reload/results/cf6cbc4.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The previous published run at `ca6e32a` was 12.0 / 1,568.3 / 232.2 / 26.0 ms
+The pre-hardening run at `57b302c` was 16.0 / 937.1 / 229.3 / 23.0 ms (total
+1,207.4 ms) in
+[`benchmarks/reload/results/57b302c.json`](benchmarks/reload/results/57b302c.json).
+The previous published pass at `ca6e32a` was 12.0 / 1,568.3 / 232.2 / 26.0 ms
 (total 1,841.5 ms) in
 [`benchmarks/reload/results/ca6e32a.json`](benchmarks/reload/results/ca6e32a.json).
 Earlier: `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms (total 2,327.1 ms); the
@@ -159,26 +162,38 @@ This pass adds:
   invocations directly instead of starting cargo, parses rustc's JSON
   diagnostics for the terminal and overlay (ANSI stripped for overlay text),
   and deploys the linked binary from the JSON artifact message to
-  `target/debug/<package>`. Manifest, config or `.env` edits, missing or
-  unusual snapshots, an existing `RUSTC_WRAPPER`, a custom `[[bin]]` or
-  `IRON_DEV_NO_FAST_LINKER=1` run cargo and recapture. A replay compile error
-  leaves the old child serving and reports the compiler tail in the overlay.
+  `target/debug/<package>` (hard link, copy fallback). Manifest, config or
+  `.env` edits, missing or unusual snapshots, a configured compiler wrapper
+  (env, `.env`, or cargo config), a custom `[[bin]]` or
+  `IRON_DEV_NO_FAST_LINKER=1` run cargo instead; cargo recaptures when it
+  compiles the app units, otherwise the next Rust edit falls back to cargo
+  until a capturing build. A replay compile error leaves the old child serving
+  and reports the compiler tail in the overlay.
+- **Audit hardening.** A snapshot whose binary references the package's own
+  library artifact via `--extern` is rejected unless the library invocation
+  was captured, so a lib-less snapshot cannot serve a stale rlib. Snapshots
+  live under `target/debug/.iron-dev-replay-<package>` with owner-only
+  permissions on Unix (0700 directory, 0600 files) instead of the system temp
+  directory, and clear on the next capturing cargo build. Capture is skipped
+  when a compiler wrapper is configured through env, `.env`, or cargo
+  config/`CARGO_HOME`, and internal wrapper variables are set after `.env`
+  application so `.env` cannot replace them.
 - **App `debug=0` profile override.** The fast build adds
   `--config profile.dev.package.<package>.debug=0`, dropping debug info for the
   app crate's library as well as the stripped final binary without changing
   dependency profiles. The reference app crate recompiles once when switching
   between `iron dev` and a plain cargo build. Rebuild falls from 1,568.3 ms to
-  937.1 ms (~40%) and total from 1,841.5 ms to 1,207.4 ms (~34%).
+  915.6 ms (~42%) and total from 1,841.5 ms to 1,192.6 ms (~35%).
 - **Previous pass retained:** final-unit `-C strip=symbols -C debuginfo=0`, the
   in-place body swap for script-free pages with `dom_update_ms`, and the fixed
   readiness early-exit check.
 
 Only detect meets its budget on this supervised process-restart path. Rebuild
-is still over budget at 937.1 ms; cargo startup is gone for source-only edits,
+is still over budget at 915.6 ms; cargo startup is gone for source-only edits,
 so the remaining time is the warm incremental compile of the app's own library
-and binary (about 0.46 s each in the lab). Swap is flat at 229.3 ms because
+and binary (about 0.46 s each in the lab). Swap is flat at 232.8 ms because
 about 230 ms is the Windows first-execution scan of a freshly linked exe; paint
-is 23.0 ms against a 20 ms budget, close to the 17-33 ms double-rAF floor at
+is 29.0 ms against a 20 ms budget, close to the 17-33 ms double-rAF floor at
 60 Hz even though the text reaches the DOM in 4.0 ms. The in-process `cdylib`
 swap is a different path measured in `HOT_RELOAD.md`.
 
@@ -189,7 +204,7 @@ adopted, the rest were not:
 
 | Experiment | Result | Why not adopted |
 |---|---|---|
-| Cargo bypass and app debug override | Real-edit cargo rebuild median 1,620 ms baseline vs 1,509 ms with `profile.dev.package.reference.debug=0` (1,580-1,600 ms for other profile tweaks); direct exact rustc replay 1,120 ms baseline and 1,022 ms with debug=0 (cargo overhead 450-550 ms; reference lib ~599 ms, bin ~478 ms). Exact args including `--json`/error-format, cwd and env kept the incremental cache; dropping `CARGO_MAKEFLAGS` was safe | Adopted in `iron dev`: package debug override on the fast path and hidden `RUSTC_WRAPPER` capture plus direct replay for source-only edits; harness rebuild fell 1,568.3 → 937.1 ms |
+| Cargo bypass and app debug override | Real-edit cargo rebuild median 1,620 ms baseline vs 1,509 ms with `profile.dev.package.reference.debug=0` (1,580-1,600 ms for other profile tweaks); direct exact rustc replay 1,120 ms baseline and 1,022 ms with debug=0 (cargo overhead 450-550 ms; reference lib ~599 ms, bin ~478 ms). Exact args including `--json`/error-format, cwd and env kept the incremental cache; dropping `CARGO_MAKEFLAGS` was safe | Adopted in `iron dev`: package debug override on the fast path and hidden `RUSTC_WRAPPER` capture plus direct replay for source-only edits; harness rebuild fell 1,568.3 → 915.6 ms |
 | Thin-plugin DLL spike | Synthetic tiny DLLs fresh-load in 0.6-2.4 ms (28 KB 0.7 ms; 873 KB std 1.2 ms; 1.92 MB 0.9 ms in a long-lived host). Host-exe exports + plugin `cdylib` imports work on Windows GNU (`--export-all-symbols` → dlltool import lib; plugin called a host export and returned 105); framework Rust `dylib` + import lib also works; full reference `cdylib` is 10.1 MB and 249.5 ms fresh load | Not adopted yet: needs a real thin-plugin reference prototype with the framework in a stable host and shared `serde`/`serde_json`/`tokio` type identity; PE's 65,535 export cap and Rust ABI/state sharing are caveats. Only measured route below a 20 ms swap |
 | Nightly 1.102.0 + `rustc-codegen-cranelift` | Steady reference rebuild ~1.40-1.41 s vs stable stripped ~1.62 s (`cargo check` ~0.62 s, so codegen is a small share); `-Zthreads=8` and `-C prefer-dynamic` gave no incremental gain | 5-10% gain did not justify a nightly toolchain requirement; Cranelift also lacks Windows unwind/dylib support |
 | In-process `cdylib` worker prototype | cdylib build 1.8 s median; 10.1 MB DLL; fresh-content first `dlopen` 249.5 ms median vs 1.0 ms cached; `start` → first HTTP 200 11.9 ms; `stop` 0.9 ms | Fresh DLL content pays the same ~250 ms Windows first-load scan as a fresh exe, so swap is no faster and build is slower |
