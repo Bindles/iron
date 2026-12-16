@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 12.0 ms at `ca6e32a` (seven trials, clean tree). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 1,568.3 ms; the stripped cargo rebuild is over budget. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 232.2 ms; supervised child restart, over budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 26.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 16.0 ms at `57b302c` (seven trials, clean tree). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 937.1 ms; captured rustc replay with app `debug=0`, still over budget. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 229.3 ms; supervised child restart, over budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 23.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -115,68 +115,82 @@ H-01/H-02 measure the four stages of the 270 ms split through the real
 process-restart path (cargo rebuild, new child process, proxy port switch), not
 the in-process `cdylib` generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `ca6e32a` (clean tree, branch
+Measured on **2026-12-16** at commit `57b302c` (clean tree, branch
 `hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **12.0 ms** | yes |
-| Rebuild | 200 ms | 1,568.3 ms | no |
-| Swap, warm, first request | 10 ms | 232.2 ms | no |
-| Paint the change | 20 ms | 26.0 ms | no |
-| **Total** | **270 ms** | **1,841.5 ms** | no |
+| Detect the save | 40 ms | **16.0 ms** | yes |
+| Rebuild | 200 ms | 937.1 ms | no |
+| Swap, warm, first request | 10 ms | 229.3 ms | no |
+| Paint the change | 20 ms | 23.0 ms | no |
+| **Total** | **270 ms** | **1,207.4 ms** | no |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
 `MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
 has no budget and is not added to the total.
 
-Safety checks in the same run: 310 old-generation HTTP 200 responses through a
-build with 0 failures; a failed build kept the old generation at HTTP 200 with
-the compiler error in `/__hotreload/status` and an unchanged generation counter.
-Raw trials, machine data and the method are in
-[`benchmarks/reload/results/ca6e32a.json`](benchmarks/reload/results/ca6e32a.json),
+Safety checks in the same run: 171 old-generation HTTP 200 responses through a
+build (227 requests during the check) with 0 failures; a failed build kept the
+old generation at HTTP 200 with the compiler error in `/__hotreload/status` and
+an unchanged generation counter (generation 2). Raw trials, machine data and
+the method are in
+[`benchmarks/reload/results/57b302c.json`](benchmarks/reload/results/57b302c.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The previous published run at `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms
-(total 2,327.1 ms); the baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 /
-51.0 ms (total 2,927.3 ms), and a same-session control at `d6871ab` was
-14.0 / 3,495.0 / 383.3 / 30.0 ms (total 3,957.4 ms) in
+The previous published run at `ca6e32a` was 12.0 / 1,568.3 / 232.2 / 26.0 ms
+(total 1,841.5 ms) in
+[`benchmarks/reload/results/ca6e32a.json`](benchmarks/reload/results/ca6e32a.json).
+Earlier: `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms (total 2,327.1 ms); the
+baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms),
+and a same-session control at `d6871ab` was 14.0 / 3,495.0 / 383.3 / 30.0 ms
+(total 3,957.4 ms) in
 [`benchmarks/reload/results/d6871ab.json`](benchmarks/reload/results/d6871ab.json).
 This pass adds:
 
-- **Rebuild** keeps the final-unit `cargo rustc --bin <package> -- -C
-  linker=<rust-lld path>` and now also passes `-C strip=symbols -C debuginfo=0`
-  to the same final unit. The reference exe drops from 137 MB to 10 MB and the
-  rebuild median drops from 2,031.9 ms to 1,568.3 ms. Dependency fingerprints
-  stay shared with plain builds. `IRON_DEV_NO_FAST_LINKER=1` keeps the system
-  linker.
-- **Paint** swaps the body of a script-free page in place instead of
-  navigating: the EventSource stays open and the new HTML shows without a
-  document load. Pages with application scripts, a changed `<head>`, a
-  redirected or non-HTML response, a failed fetch or missing
-  `DOMParser`/`fetch` fall back to a full reload. The harness probe re-arms for
-  each expected edition and records `dom_update_ms` alongside paint.
-- **Swap** still uses the 5 ms probe and supervised child restart; about
-  230-250 ms is the Windows first-execution scan of each freshly linked exe
-  (measured independent of path and exe size; the child itself answers in
-  25-55 ms once cached). A bug in the previous audit fix made the early-exit
-  check report "exited" while the child was alive; this pass fixes it so swaps
-  work again.
+- **Rebuild replay.** On the fast `cargo rustc --bin` path, `iron dev` sets
+  itself as `RUSTC_WRAPPER` (hidden early mode in the `iron` executable) and
+  records the app package's own `lib` and `bin` rustc invocations: exact
+  arguments, directory and environment, excluding wrapper variables and
+  `CARGO_MAKEFLAGS`. When only `src/**/*.rs` changed, the loop replays those
+  invocations directly instead of starting cargo, parses rustc's JSON
+  diagnostics for the terminal and overlay (ANSI stripped for overlay text),
+  and deploys the linked binary from the JSON artifact message to
+  `target/debug/<package>`. Manifest, config or `.env` edits, missing or
+  unusual snapshots, an existing `RUSTC_WRAPPER`, a custom `[[bin]]` or
+  `IRON_DEV_NO_FAST_LINKER=1` run cargo and recapture. A replay compile error
+  leaves the old child serving and reports the compiler tail in the overlay.
+- **App `debug=0` profile override.** The fast build adds
+  `--config profile.dev.package.<package>.debug=0`, dropping debug info for the
+  app crate's library as well as the stripped final binary without changing
+  dependency profiles. The reference app crate recompiles once when switching
+  between `iron dev` and a plain cargo build. Rebuild falls from 1,568.3 ms to
+  937.1 ms (~40%) and total from 1,841.5 ms to 1,207.4 ms (~34%).
+- **Previous pass retained:** final-unit `-C strip=symbols -C debuginfo=0`, the
+  in-place body swap for script-free pages with `dom_update_ms`, and the fixed
+  readiness early-exit check.
 
-Only detect meets its budget on this supervised process-restart path. Paint is
-26.0 ms against a 20 ms budget, close to the 17-33 ms double-rAF floor at
+Only detect meets its budget on this supervised process-restart path. Rebuild
+is still over budget at 937.1 ms; cargo startup is gone for source-only edits,
+so the remaining time is the warm incremental compile of the app's own library
+and binary (about 0.46 s each in the lab). Swap is flat at 229.3 ms because
+about 230 ms is the Windows first-execution scan of a freshly linked exe; paint
+is 23.0 ms against a 20 ms budget, close to the 17-33 ms double-rAF floor at
 60 Hz even though the text reaches the DOM in 4.0 ms. The in-process `cdylib`
 swap is a different path measured in `HOT_RELOAD.md`.
 
 ### Reload speed experiments (2026-12-16)
 
-These were tested on this host during the speed pass and were not adopted:
+These were tested on this host during the speed passes; the cargo bypass was
+adopted, the rest were not:
 
 | Experiment | Result | Why not adopted |
 |---|---|---|
+| Cargo bypass and app debug override | Real-edit cargo rebuild median 1,620 ms baseline vs 1,509 ms with `profile.dev.package.reference.debug=0` (1,580-1,600 ms for other profile tweaks); direct exact rustc replay 1,120 ms baseline and 1,022 ms with debug=0 (cargo overhead 450-550 ms; reference lib ~599 ms, bin ~478 ms). Exact args including `--json`/error-format, cwd and env kept the incremental cache; dropping `CARGO_MAKEFLAGS` was safe | Adopted in `iron dev`: package debug override on the fast path and hidden `RUSTC_WRAPPER` capture plus direct replay for source-only edits; harness rebuild fell 1,568.3 → 937.1 ms |
+| Thin-plugin DLL spike | Synthetic tiny DLLs fresh-load in 0.6-2.4 ms (28 KB 0.7 ms; 873 KB std 1.2 ms; 1.92 MB 0.9 ms in a long-lived host). Host-exe exports + plugin `cdylib` imports work on Windows GNU (`--export-all-symbols` → dlltool import lib; plugin called a host export and returned 105); framework Rust `dylib` + import lib also works; full reference `cdylib` is 10.1 MB and 249.5 ms fresh load | Not adopted yet: needs a real thin-plugin reference prototype with the framework in a stable host and shared `serde`/`serde_json`/`tokio` type identity; PE's 65,535 export cap and Rust ABI/state sharing are caveats. Only measured route below a 20 ms swap |
 | Nightly 1.102.0 + `rustc-codegen-cranelift` | Steady reference rebuild ~1.40-1.41 s vs stable stripped ~1.62 s (`cargo check` ~0.62 s, so codegen is a small share); `-Zthreads=8` and `-C prefer-dynamic` gave no incremental gain | 5-10% gain did not justify a nightly toolchain requirement; Cranelift also lacks Windows unwind/dylib support |
 | In-process `cdylib` worker prototype | cdylib build 1.8 s median; 10.1 MB DLL; fresh-content first `dlopen` 249.5 ms median vs 1.0 ms cached; `start` → first HTTP 200 11.9 ms; `stop` 0.9 ms | Fresh DLL content pays the same ~250 ms Windows first-load scan as a fresh exe, so swap is no faster and build is slower |
 | Tiny fresh-image probes | 5 MB fresh exe ~89 ms vs 15 ms cached; stripped 10 MB app exe copy still ~250-300 ms; 5 MB fresh DLL ~55 ms vs ~1 ms cached | The scan follows content/complexity, not debug size or path; no supported programmatic bypass without admin (Dev Drive or exclusion) |

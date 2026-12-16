@@ -158,16 +158,36 @@ Cargo. Its development build asks for a fast linker on the app binary only:
 toolchain's `rust-lld.exe` found through `rustc --print sysroot`, with PATH
 fallbacks), `-C link-arg=-fuse-ld=<mold|lld>` on Unix when the developer did
 not set `RUSTFLAGS`, and `--config target.<triple>.linker=…` on Windows MSVC.
-On Windows GNU and Unix the same final invocation also gets
-`-C strip=symbols -C debuginfo=0`: the reference binary shrinks from 137 MB
-to 10 MB and its incremental rebuild drops by about a quarter. The `cargo
-rustc` arguments reach only the final compiler invocation, so on Windows GNU
-and Unix dependency fingerprints stay shared with plain `cargo
-build` and `cargo test`; on Windows MSVC Cargo fingerprints the linker config
-as usual, so switching between `iron dev` and plain builds can rebuild
+On Windows GNU and Unix the same invocation also gets `-C strip=symbols
+-C debuginfo=0` plus `--config profile.dev.package.<package>.debug=0`: the
+reference binary shrinks from 137 MB to 10 MB and the app crate's library is
+built without debug info too, cutting the incremental rebuild by about a
+quarter before replay. Those arguments change only the application package's
+fingerprint; dependency fingerprints stay shared with plain `cargo build` and
+`cargo test`, and switching between `iron dev` and a plain cargo build can
+recompile the app crate once. On Windows MSVC Cargo fingerprints the linker
+config as usual, so switching between `iron dev` and plain builds can rebuild
 dependencies once. A missing linker, a custom `[[bin]]` target, or
 `IRON_DEV_NO_FAST_LINKER=1` falls back to plain `cargo build`. Nothing is
 written to the application manifest or `.cargo/config.toml`.
+
+On the Windows GNU and Unix fast path, `iron dev` also sets itself as
+`RUSTC_WRAPPER` for the cargo build (when the developer has set no
+`RUSTC_WRAPPER` or `RUSTC_WORKSPACE_WRAPPER`). A hidden early mode in the
+`iron` executable forwards every compiler call and records the application
+package's own `lib` and `bin` `rustc` invocations (exact arguments, current
+directory and environment, excluding wrapper variables and
+`CARGO_MAKEFLAGS`). When only `src/**/*.rs` changed, the dev loop skips cargo
+and replays those invocations directly; rustc's JSON messages are parsed so
+warnings and errors still reach the terminal and the overlay (ANSI stripped
+for the overlay), and the linked binary named by the JSON artifact message is
+hard-linked to `target/debug/<package>`. A replay compile error leaves the old
+child serving and reports the compiler tail on the same `build failed` path as
+cargo. A missing or unusual snapshot (custom `[[bin]]`, non-lib/bin crate type,
+existing wrapper, opt-out) falls back to cargo, and manifest, config or `.env`
+changes always run cargo and recapture. Direct replay bypasses ~450-550 ms of
+cargo startup and keeps the incremental cache warm because the arguments and
+environment match cargo's.
 
 With `--refresh`, the new child starts on a fresh loopback port and is probed
 with a short (5 ms) connect timeout until it answers one HTTP request; the
@@ -180,10 +200,11 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `ca6e32a` (clean seven-trial run) the median stages
-were detect 12.0 ms, rebuild 1,568.3 ms, swap/warm 232.2 ms and paint 26.0 ms
-(total 1,841.5 ms); the text reached the DOM in a median 4.0 ms. The previous
-published run at `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms (total
+On the reference app at `57b302c` (clean seven-trial run) the median stages
+were detect 16.0 ms, rebuild 937.1 ms, swap/warm 229.3 ms and paint 23.0 ms
+(total 1,207.4 ms); the text reached the DOM in a median 4.0 ms. The previous
+published run at `ca6e32a` was 12.0 / 1,568.3 / 232.2 / 26.0 ms (total
+1,841.5 ms), and at `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms (total
 2,327.1 ms). `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` record
 the method, trials and limits. The refresh client swaps the body of a
 script-free page in place (so the EventSource stays open and the page keeps
@@ -197,9 +218,27 @@ about 23 ms.
 
 #### Reload speed experiments (2026-12-16)
 
-Several faster-sounding paths were measured on this Windows host and left out
-of `iron dev`:
+Several faster-sounding paths were measured on this Windows host; direct
+rustc replay was adopted, the rest stayed out of `iron dev`:
 
+- **Direct rustc replay and app debug override (adopted).** A real-edit cargo
+  rebuild had a 1,620 ms median; `profile.dev.package.reference.debug=0` alone
+  measured 1,509 ms, and replaying the captured exact lib+bin invocations
+  measured 1,120 ms baseline and 1,022 ms with debug=0. Per-unit baseline:
+  reference lib ~599 ms, bin ~478 ms, cargo overhead ~450-550 ms. Exact
+  `--json`/error-format arguments plus cwd and env kept the incremental cache;
+  dropping `CARGO_MAKEFLAGS` was safe. Shipped in `iron dev` with cargo
+  fallback; harness rebuild fell from 1,568.3 ms to 937.1 ms.
+- **Thin-plugin DLL spike.** Synthetic tiny DLLs fresh-load in 0.6-2.4 ms
+  (28 KB 0.7 ms; 873 KB std 1.2 ms; 1.92 MB 0.9 ms in a long-lived host).
+  Host-exe exports plus a plugin `cdylib` importing them work on Windows GNU
+  (`--export-all-symbols` → dlltool import lib; a plugin call to the host
+  export returned 105), and a framework Rust `dylib` plus import lib also
+  works. A full reference `cdylib` is still 10.1 MB with 249.5 ms fresh load,
+  so a swap win needs a real thin-plugin reference prototype with the
+  framework in a stable host and shared `serde`/`serde_json`/`tokio` type
+  identity. PE's 65,535 export cap and Rust ABI/state sharing are open
+  caveats; not adopted yet.
 - **Nightly Cranelift and parallel frontend.** Nightly 1.102.0 with
   `-Zcodegen-backend=cranelift` measured a steady reference rebuild of about
   1.40-1.41 s against about 1.62 s for the stable stripped binary; `cargo
@@ -224,7 +263,8 @@ of `iron dev`:
   ~23 ms for SSE-pushed HTML; FCP was ~9 ms. Chromium flags that uncap rAF
   shrink the probe to single-digit ms but do not change the real frame
   cadence, so the harness keeps default headless pacing. The real harness
-  picked fetch + in-place body swap (paint 36.0 → 26.0 ms, DOM update 4.0 ms).
+  picked fetch + in-place body swap (paint 36.0 → 26.0 ms in that pass, 23.0 ms
+  now; DOM update 4.0 ms).
 - **Published function-level hot patchers.** Dioxus `subsecond`
   (jump-table patch libraries), `rustd`, `blaze` and `Relax` report much
   faster edits on Linux/macOS, but their Windows support is MSVC-only or

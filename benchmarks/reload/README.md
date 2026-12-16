@@ -8,7 +8,7 @@ generation swap in `crates/hotreload`.
 | Stage | Budget | Start | End |
 |---|---:|---|---|
 | Detect the save | 40 ms | start of the atomic save of the `EDITION` marker | `Restarting: Rust source changed` |
-| Rebuild | 200 ms | watcher detects the save | `Built in <n> ms` after cargo exits |
+| Rebuild | 200 ms | watcher detects the save | `Built in <n> ms` after the rebuild succeeds (captured rustc replay for source-only edits, otherwise cargo exits) |
 | Swap, warm, first request | 10 ms | build finished | `Ready in <n> ms` after the new child answers its first `GET /` on loopback |
 | Paint the change | 20 ms | new generation is ready and the proxy pushes the swap | `Date.now()` two animation frames after `#edition` shows the new text in headless Chromium (in-page body swap for script-free pages, otherwise a full reload) |
 
@@ -22,32 +22,35 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 ## Published result
 
 Measured on **2026-12-16** at commit
-[`ca6e32a141ad92a07247e12841e10eeab71ef6ff`](https://github.com/Bindles/iron/commit/ca6e32a141ad92a07247e12841e10eeab71ef6ff)
-(`ca6e32a`, clean tree, branch `hot-reload/behold`):
+[`57b302c7a0119afffbbe47adfd22d772218456c0`](https://github.com/Bindles/iron/commit/57b302c7a0119afffbbe47adfd22d772218456c0)
+(`57b302c`, clean tree, branch `hot-reload/behold`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **12.0 ms** | yes | 10, 12, 15, 12, 21, 12, 7 |
-| Rebuild | 200 ms | **1,568.3 ms** | no | 1,568.3, 1,559.8, 1,551.5, 1,642.8, 1,586.7, 1,609.6, 1,557.5 |
-| Swap, warm, first request | 10 ms | **232.2 ms** | no | 232.2, 231.9, 228.8, 221.9, 242.9, 233.8, 238.7 |
-| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 15, 4, 4, 21, 14, 4 |
-| Paint the change | 20 ms | **26.0 ms** | no | 31, 25, 31, 19, 26, 35, 25 |
-| **Total** | **270 ms** | **1,841.5 ms** | no | 1,841.5, 1,828.7, 1,826.3, 1,895.7, 1,876.6, 1,890.4, 1,828.2 |
+| Detect the save | 40 ms | **16.0 ms** | yes | 12, 12, 20, 20, 14, 19, 16 |
+| Rebuild | 200 ms | **937.1 ms** | no | 974.7, 868.7, 940, 874.1, 900.4, 937.1, 957.2 |
+| Swap, warm, first request | 10 ms | **229.3 ms** | no | 229.3, 242.1, 226.4, 239.9, 224.1, 229.3, 235.2 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 4, 4, 4, 4, 15, 5 |
+| Paint the change | 20 ms | **23.0 ms** | no | 28, 19, 21, 27, 21, 23, 35 |
+| **Total** | **270 ms** | **1,207.4 ms** | no | 1,244, 1,141.8, 1,207.4, 1,161, 1,159.5, 1,208.4, 1,243.4 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/ca6e32a.json`](results/ca6e32a.json).
+[`results/57b302c.json`](results/57b302c.json).
 
-The safety checks passed in the same run: 310 old-generation HTTP 200 responses
-during the build, 0 failures, and the new generation served after the switch;
-the failed build kept the old generation at HTTP 200 with the compiler error in
-`/__hotreload/status` and an unchanged generation counter.
+The safety checks passed in the same run: 171 old-generation HTTP 200 responses
+during the build (227 requests during the check), 0 failures, and the new
+generation served after the switch; the failed build kept the old generation at
+HTTP 200 with the compiler error in `/__hotreload/status` and an unchanged
+generation counter (generation 2).
 
-The previous published run at `a9e9a51` measured 14.0 / 2,031.9 / 240.3 /
-36.0 ms (total 2,327.1 ms), clean tree, in
-[`results/a9e9a51.json`](results/a9e9a51.json). The baseline at `9f6ef8f`
-measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), and a
+The previous published run at `ca6e32a` measured 12.0 / 1,568.3 / 232.2 /
+26.0 ms (total 1,841.5 ms), clean tree, in
+[`results/ca6e32a.json`](results/ca6e32a.json). Earlier runs: `a9e9a51`
+14.0 / 2,031.9 / 240.3 / 36.0 ms (total 2,327.1 ms) in
+[`results/a9e9a51.json`](results/a9e9a51.json); the baseline at `9f6ef8f`
+measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms); and a
 same-session control at the branch point `d6871ab` measured 14.0 / 3,495.0 /
 383.3 / 30.0 ms (total 3,957.4 ms) in
 [`results/d6871ab.json`](results/d6871ab.json). Shared-host run variation is
@@ -55,32 +58,45 @@ visible in the raw trials; compare medians and the control together.
 
 What changed in this pass:
 
-- **Rebuild** now strips the final app binary (`-C strip=symbols` and
-  `-C debuginfo=0` on the `cargo rustc --bin` invocation). The reference exe
-  drops from 137 MB to 10 MB and the rebuild median falls from 2,031.9 ms to
-  1,568.3 ms; dependency fingerprints stay shared with plain builds and
-  `IRON_DEV_NO_FAST_LINKER=1` still keeps the system linker.
-- **Paint** swaps the body of a script-free page in place instead of
-  reloading: the EventSource stays open, scroll is kept, and only the HTML
-  changes. A page with application scripts, a changed `<head>`, a redirected
-  or non-HTML response, a failed fetch or a page without `DOMParser`/`fetch`
-  falls back to the old full reload. The probe re-arms for
-  the new expected edition on each in-page update and also records when the
-  text reaches the DOM (`dom_update_ms`, 4.0 ms median).
-- **Swap** keeps the supervised child restart: a fresh child process still
-  pays the Windows first-execution scan of each freshly linked image. The
-  early-exit check for a new child that dies at startup was inverted in the
-  previous audit-fix commit; this pass fixes it so swaps work again.
-- **Tested and not adopted:** nightly Cranelift (~5-10% rebuild gain, not worth
-  the toolchain switch), nightly parallel frontend (no incremental gain), and
-  an in-process `cdylib` prototype (fresh DLL load still paid ~250 ms Windows
-  scan; build was slower). Details are in `HOT_RELOAD.md`.
+- **Rebuild** now bypasses cargo for source-only edits. On the fast
+  `cargo rustc --bin` path, `iron dev` sets itself as `RUSTC_WRAPPER` and
+  records the exact `rustc` invocations for the app's library and binary
+  (arguments, directory and environment) on the last successful cargo build.
+  When only `src/**/*.rs` changed, it replays those invocations directly and
+  deploys the linked binary to `target/debug/<package>`. The same build adds
+  `--config profile.dev.package.<package>.debug=0`, which drops debug info for
+  the app crate's library as well as the stripped final binary; dependency
+  fingerprints stay shared with plain builds. Rebuild falls from 1,568.3 ms to
+  937.1 ms (~40%), saving the ~450-550 ms cargo startup plus ~110 ms of app
+  debug info. Manifest, config or `.env` changes, a missing snapshot, a custom
+  `[[bin]]`, an existing `RUSTC_WRAPPER`, or
+  `IRON_DEV_NO_FAST_LINKER=1` run cargo again and recapture. Replay compile
+  errors keep the old generation serving and render the JSON diagnostics for
+  the terminal and overlay; the failed-build check matches `build failed` for
+  both cargo and replay. A failed replay never deploys a binary.
+- **Paint** keeps the in-place body swap for script-free pages and the
+  diagnostic `dom_update_ms` probe; this run measured 23.0 ms paint and 4.0 ms
+  DOM update.
+- **Swap** keeps the supervised child restart: about 230 ms is the Windows
+  first-execution scan of each freshly linked executable, so the swap median
+  is flat at 229.3 ms.
+- **Tested and not adopted:** a thin-plugin DLL spike showed synthetic tiny
+  DLLs fresh-load in 0.6-2.4 ms, and host-exe exports/imports or a framework
+  `dylib` work on Windows GNU, but a full reference `cdylib` is still 10.1 MB
+  and 249.5 ms fresh load. A real thin-plugin reference prototype (framework in
+  a stable host, shared `serde`/`serde_json`/`tokio` type identity) is the next
+  route to attack the swap floor; PE's 65,535 export cap and Rust ABI/state
+  sharing are open constraints. Earlier rejected routes (nightly Cranelift
+  ~5-10%, parallel frontend, in-process `cdylib`, paint uncapping, published
+  hot patchers) are in `HOT_RELOAD.md` and `PERFORMANCE_BUDGET.md`.
 
 Only the detect stage meets its budget. Rebuild, swap/warm and paint are still
 over budget on this supervised `iron dev --refresh` process-restart path. The
-paint median is near the double-rAF floor (17-33 ms at 60 Hz) even though the
-text reaches the DOM in ~5 ms; the in-process `cdylib` swap is a different
-path measured in `HOT_RELOAD.md`.
+remaining ~0.94 s rebuild is the warm incremental compile of the app's own
+library and binary (about 0.46 s each in the lab); the paint median is near the
+double-rAF floor (17-33 ms at 60 Hz) even though the text reaches the DOM in
+~4 ms. The in-process `cdylib` swap is a different path measured in
+`HOT_RELOAD.md`.
 
 ## What it checks
 

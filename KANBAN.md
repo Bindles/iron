@@ -212,6 +212,17 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 | S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()` and extracted into a tested `child_exited` helper; re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (36 passed) |
 | S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
 
+### Reload speed pass 3 (verified 2026-12-16)
+
+The third 2026-12-16 pass at commit `57b302c` cut the total reload median
+from 1,841.5 ms to 1,207.4 ms and the rebuild median from 1,568.3 ms to
+937.1 ms.
+
+| Card | Result | Evidence |
+|---|---|---|
+| S-05 | `iron dev` sets itself as `RUSTC_WRAPPER` (hidden early mode) on fast `cargo rustc --bin` builds, records the app package's exact lib+bin rustc invocations (args, cwd, env minus wrapper vars and `CARGO_MAKEFLAGS`), and replays them directly for `src/**/*.rs`-only edits; adds `--config profile.dev.package.<package>.debug=0`; parses JSON diagnostics for terminal/overlay (ANSI stripped for overlay); manifest/config/`.env` edits or unusable snapshots run cargo and recapture; failed replay keeps the old generation and test harness matches `build failed` for cargo and replay | Clean seven-trial run at `57b302c`: rebuild 937.1 ms (was 1,568.3 ms), total 1,207.4 ms (was 1,841.5 ms), detect 16.0 ms, swap/warm 229.3 ms, paint 23.0 ms, DOM update 4.0 ms; safety checks passed: 171 old-generation HTTP 200 responses during build (227 requests checked), 0 failures, failed build kept old generation at HTTP 200/generation 2 with compiler error in status; `cargo test -p iron-cli dev::` (45 passed); `cargo fmt -p iron-cli -- --check`; raw trials in `benchmarks/reload/results/57b302c.json` |
+| S-06 | Thin-plugin DLL spike (not adopted): synthetic tiny DLLs fresh-load in 0.6-2.4 ms; host-exe exports + plugin cdylib imports and framework Rust dylib + import lib work on Windows GNU; full reference cdylib still 10.1 MB / 249.5 ms fresh load; PE 65,535 export cap and Rust ABI/state caveats | Numbers in `PERFORMANCE_BUDGET.md` and `HOT_RELOAD.md`; next route to attack the ~230 ms swap floor needs a real thin-plugin reference prototype with the framework in a stable host |
+
 ### Next wave after this pass
 
 B-04, PR-01, I-02, I-21, I-22, P-01 and P-02 landed (see the results table). PR-01 publishes the reference app's clean build (152.31 s), cold start
@@ -232,7 +243,7 @@ auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
 under fixture spec v2 and P-02 added the flags host adapter under fixture spec
 v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
 with `--level all`. PR-02 (now unblocked by B-04) is the next proof-app card,
-and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`.
+and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05 and S-06 at `57b302c`: rebuild 937.1 ms, swap/warm 229.3 ms, paint 23.0 ms, total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`, with the cargo-bypass replay adopted and the thin-plugin DLL spike recorded as the next swap route.
 
 ---
 
