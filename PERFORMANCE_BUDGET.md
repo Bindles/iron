@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 8.0 ms at `6d73d5a` (seven trials, clean tree; native watcher). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 422.4 ms; thin-plugin compile+link, still over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 3.0 ms at `0a9f515` (seven trials, clean tree; native watcher). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 409.8 ms; thin-plugin compile+link, still over budget. |
 | Reload swap, warm, first request | same harness | 10 ms | Reference-app median 24.6 ms; thin-host DLL activation, over budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 29.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 27.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -117,34 +117,36 @@ other edits fall back to the supervised process-restart path (cargo rebuild, new
 child process, proxy port switch). Both are separate from the in-process
 `cdylib` generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `6d73d5a` (clean tree, branch
+Measured on **2026-12-16** at commit `0a9f515` (clean tree, branch
 `hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **8.0 ms** | yes |
-| Rebuild | 200 ms | **422.4 ms** | no |
+| Detect the save | 40 ms | **3.0 ms** | yes |
+| Rebuild | 200 ms | **409.8 ms** | no |
 | Swap, warm, first request | 10 ms | **24.6 ms** | no |
-| Paint the change | 20 ms | **29.0 ms** | no |
-| **Total** | **270 ms** | **479.9 ms** | no |
+| Paint the change | 20 ms | **27.0 ms** | no |
+| **Total** | **270 ms** | **462.7 ms** | no |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
 `MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
 has no budget and is not added to the total.
 
-Safety checks in the same run: 72 old-generation HTTP 200 responses through a
-build (86 requests during the check) with 0 failures and 6 new-generation 200
+Safety checks in the same run: 73 old-generation HTTP 200 responses through a
+build (87 requests during the check) with 0 failures and 6 new-generation 200
 responses after ready; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter
 (generation 2). Raw trials, machine data and the method are in
-[`benchmarks/reload/results/6d73d5a.json`](benchmarks/reload/results/6d73d5a.json),
+[`benchmarks/reload/results/0a9f515.json`](benchmarks/reload/results/0a9f515.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The previous pass at `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0 ms (total
-1,192.6 ms) in
+The previous clean run at `6d73d5a` measured 8.0 / 422.4 / 24.6 / 29.0 ms (total
+479.9 ms) in [`benchmarks/reload/results/6d73d5a.json`](benchmarks/reload/results/6d73d5a.json).
+The earlier published pass at `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0 ms
+(total 1,192.6 ms) in
 [`benchmarks/reload/results/cf6cbc4.json`](benchmarks/reload/results/cf6cbc4.json).
 
 The pre-hardening run at `57b302c` was 16.0 / 937.1 / 229.3 / 23.0 ms (total
@@ -166,14 +168,14 @@ This pass adds:
   link failures fall back to replay/restart and plugin compile errors keep the
   old generation. Later generations reuse the host's `AppServices` and run
   `routes::draw` plus `migrations::all`; setup done directly in `build()` beyond
-  those services is not re-run (documented limitation). Rebuild 422.4 ms,
-  swap/warm 24.6 ms, total 479.9 ms (59.8% below `cf6cbc4`, 2.5× faster).
+  those services is not re-run (documented limitation). Rebuild 409.8 ms,
+  swap/warm 24.6 ms, total 462.7 ms (61.2% below `cf6cbc4`, 2.6× faster).
 - **Tournament flags (contender A).** Fast-isel at `opt-level=1`, cgu 16,
   debug-assertions off, metadata+link emit, entrypoint `.def`, gc/strip/icf and
   compact file/section alignment; the live plugin disables debug assertions as a
   documented dev-only tradeoff.
 - **Native watcher (contender D).** Native change handles on the watched folders
-  with the 40 ms scan fallback; detect 8.0 ms (was 12.0 ms). Paint stays at its
+  with the 40 ms scan fallback; detect 3.0 ms (was 12.0 ms). Paint stays at its
   double-rAF floor (29.0 ms, DOM update 4.0 ms).
 - **Tournament (four scratch contenders, serial judge).** A thin runtime 478.8 ms
   (adopted); B direct cached-link exe 756.3 ms (not adopted: slower than thin,
@@ -218,8 +220,8 @@ The previous pass (`cf6cbc4`) added:
   in-place body swap for script-free pages with `dom_update_ms`, and the fixed
   readiness early-exit check.
 
-Only detect meets its budget. Rebuild (422.4 ms), swap/warm (24.6 ms) and
-paint (29.0 ms) are over budget. The thin host removes the ~230 ms executable
+Only detect meets its budget. Rebuild (409.8 ms), swap/warm (24.6 ms) and
+paint (27.0 ms) are over budget. The thin host removes the ~230 ms executable
 restart scan, but rustc compiling the app plugin (~0.39 s) and the ~19 ms fresh
 DLL load scan remain; paint is close to the 17-33 ms double-rAF floor at 60 Hz
 even though the text reaches the DOM in 4.0 ms. The in-process `cdylib` swap is
@@ -233,7 +235,7 @@ adopted, the rest were not:
 | Experiment | Result | Why not adopted |
 |---|---|---|
 | Cargo bypass and app debug override | Real-edit cargo rebuild median 1,620 ms baseline vs 1,509 ms with `profile.dev.package.reference.debug=0` (1,580-1,600 ms for other profile tweaks); direct exact rustc replay 1,120 ms baseline and 1,022 ms with debug=0 (cargo overhead 450-550 ms; reference lib ~599 ms, bin ~478 ms). Exact args including `--json`/error-format, cwd and env kept the incremental cache; dropping `CARGO_MAKEFLAGS` was safe | Adopted in `iron dev`: package debug override on the fast path and hidden `RUSTC_WRAPPER` capture plus direct replay for source-only edits; harness rebuild fell 1,568.3 → 915.6 ms |
-| Thin-plugin host (adopted) | Host exports the statically linked framework/app symbols; plugin is compiled from app sources + generated entrypoint and linked with rust-lld against a reduced import lib. Contender A cut plugin to 168,448 B and activation to 21.7 ms; integrated thin host rebuild 422.4 ms + activation 24.6 ms | Adopted for source-only edits on Windows GNU with replay/restart fallback. Host compiled once from captured binary invocation; old DLLs stay mapped; PE export cap avoided by exporting only host symbols the plugin needs and plugin entrypoints only |
+| Thin-plugin host (adopted) | Host exports the statically linked framework/app symbols; plugin is compiled from app sources + generated entrypoint and linked with rust-lld against a reduced import lib. Contender A cut plugin to 168,448 B and activation to 21.7 ms; integrated thin host rebuild 409.8 ms + activation 24.6 ms | Adopted for source-only edits on Windows GNU with replay/restart fallback. Host compiled once from captured binary invocation; old DLLs stay mapped; PE export cap avoided by exporting only host symbols the plugin needs and plugin entrypoints only |
 | Direct cached-link exe (contender B) | Cache binary objects + lld response file, relink only the changed library directly: build 515.8 ms vs 729.5 ms baseline; swap 238.0 ms; total 756.3 ms (5-trial median) | Not adopted: slower than the thin host, Windows-GNU-only link-plan cache with invalidation/fallback needs |
 | Hot-slice controller plugin (contender C) | Prebuilt scaffold + recompile only `controllers/home.rs` + models alias: compile 173.3 ms + link 61.5 ms + activate 24.6 ms = 263.4 ms total; setup base compile 149.6 ms, import lib 620.3 ms | Not adopted yet: only controller/route logic edits where struct layout and app API match the scaffold; other edits need full plugin fallback; new imports regenerate import lib (~0.6–1.1 s) |
 | Thin-plugin DLL spike | Synthetic tiny DLLs fresh-load in 0.6-2.4 ms (28 KB 0.7 ms; 873 KB std 1.2 ms; 1.92 MB 0.9 ms in a long-lived host). Host-exe exports + plugin `cdylib` imports work on Windows GNU (`--export-all-symbols` → dlltool import lib; plugin called a host export and returned 105); framework Rust `dylib` + import lib also works; full reference `cdylib` is 10.1 MB and 249.5 ms fresh load | Superseded by the thin-plugin host above; full `cdylib` is not used |

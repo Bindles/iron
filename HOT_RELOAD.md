@@ -207,17 +207,17 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `6d73d5a` (clean seven-trial run) the median stages
-were detect 8.0 ms, rebuild 422.4 ms, swap/warm 24.6 ms and paint 29.0 ms
-(total 479.9 ms); the text reached the DOM in a median 4.0 ms. Source-only
+On the reference app at `0a9f515` (clean seven-trial run) the median stages
+were detect 3.0 ms, rebuild 409.8 ms, swap/warm 24.6 ms and paint 27.0 ms
+(total 462.7 ms); the text reached the DOM in a median 4.0 ms. Source-only
 edits on Windows GNU use the persistent thin-plugin host: the first build
 compiles a host from the captured binary invocation; later edits compile the
 app as a tuned plugin against a reduced import library, link it with rust-lld,
 and activate it with one loopback POST. The host loads the DLL, runs `prepare`
 on a fresh Tokio runtime and swaps the router while keeping old DLLs mapped;
 setup/link failures and non-Windows hosts fall back to replay/restart. The
-previous clean run at `cf6cbc4` was 12.0 / 915.6 / 232.8 / 29.0 ms (total
-1,192.6 ms), 2.5× slower than `6d73d5a`; the pre-hardening run at `57b302c` was
+previous clean runs at `6d73d5a` and `cf6cbc4` were 479.9 ms and 1,192.6 ms
+(the `cf6cbc4` total is 2.6× slower than `0a9f515`); the pre-hardening run at `57b302c` was
 16.0 / 937.1 / 229.3 / 23.0 ms (total 1,207.4 ms), the pass at `ca6e32a` was
 12.0 / 1,568.3 / 232.2 / 26.0 ms (total 1,841.5 ms), and `a9e9a51` was
 14.0 / 2,031.9 / 240.3 / 36.0 ms (total 2,327.1 ms). `PERFORMANCE_BUDGET.md` and
@@ -256,7 +256,7 @@ rustc replay was adopted, the rest stayed out of `iron dev`:
   alignment. A first spike of tiny DLLs loaded in 0.6-2.4 ms, while a full
   `cdylib` was 10.1 MB/249.5 ms; contender A's plugin measured 168,448 B and the
   integrated plugin (with `prepare`) is 283,648 B; activation
-  is 24.6 ms (fresh DLL load scan ~19 ms + prepare ~2 ms), with rebuild 422.4 ms.
+  is 24.6 ms (fresh DLL load scan ~19 ms + prepare ~2 ms), with rebuild 409.8 ms.
   Old DLLs stay mapped; setup/link failures and non-Windows hosts fall back to
   replay/restart, while compile errors keep the old generation. Later
   generations reuse the host's `AppServices` and run `routes::draw` plus
@@ -268,7 +268,7 @@ rustc replay was adopted, the rest stayed out of `iron dev`:
   173.3 + link 61.5 + activate 24.6, not adopted: requires a base scaffold,
   only controller/route edits with matching struct layout and stable app API,
   and new imports regenerate the import library ~0.6–1.1 s); D native watcher
-  9.2 ms vs 30.5 ms poll and paint/control study (watcher adopted: 8.0 ms harness
+  9.2 ms vs 30.5 ms poll and paint/control study (watcher adopted: 3.0 ms harness
   detect; HTTP transport and paint rewrites dropped as noise-level).
 - **Nightly Cranelift and parallel frontend.** Nightly 1.102.0 with
   `-Zcodegen-backend=cranelift` measured a steady reference rebuild of about

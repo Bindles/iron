@@ -23,30 +23,32 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 ## Published result
 
 Measured on **2026-12-16** at commit
-[`6d73d5a491bb72768046e658c331b97eb73e4c10`](https://github.com/Bindles/iron/commit/6d73d5a491bb72768046e658c331b97eb73e4c10)
-(`6d73d5a`, clean tree, branch `hot-reload/behold`):
+[`0a9f515758c08eeebebfdf1d52e84dcf839a05dc`](https://github.com/Bindles/iron/commit/0a9f515758c08eeebebfdf1d52e84dcf839a05dc)
+(`0a9f515`, clean tree, branch `hot-reload/behold`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** | yes | 2, 3, 8, 8, 10, 8, 9 |
-| Rebuild | 200 ms | **422.4 ms** | no | 439.2, 422.4, 411.6, 448.8, 421.7, 435.9, 411.3 |
-| Swap, warm, first request | 10 ms | **24.6 ms** | no | 24.4, 25.7, 24.4, 24.6, 25.2, 25.3, 24.6 |
-| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 4, 4, 4, 4, 3, 4 |
-| Paint the change | 20 ms | **29.0 ms** | no | 29, 26, 35, 29, 20, 24, 35 |
-| **Total** | **270 ms** | **479.9 ms** | no | 494.6, 477.1, 479, 510.4, 476.9, 493.2, 479.9 |
+| Detect the save | 40 ms | **3.0 ms** | yes | 3, 2, 3, 3, 2, 8, 3 |
+| Rebuild | 200 ms | **409.8 ms** | no | 420, 408.9, 408.1, 409.8, 406.6, 412.8, 421.3 |
+| Swap, warm, first request | 10 ms | **24.6 ms** | no | 24, 25.7, 24.6, 24.4, 24.7, 24.9, 24.1 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 3, 3, 4, 4, 4, 3, 4 |
+| Paint the change | 20 ms | **27.0 ms** | no | 28, 25, 27, 22, 27, 29, 29 |
+| **Total** | **270 ms** | **462.7 ms** | no | 475, 461.6, 462.7, 459.2, 460.3, 474.7, 477.4 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/6d73d5a.json`](results/6d73d5a.json).
+[`results/0a9f515.json`](results/0a9f515.json).
 
-The safety checks passed in the same run: 72 old-generation HTTP 200 responses
-during the build (86 requests during the check), 0 failures, and 6 new-generation
+The safety checks passed in the same run: 73 old-generation HTTP 200 responses
+during the build (87 requests during the check), 0 failures, and 6 new-generation
 200 responses after ready; the failed build kept the old generation at HTTP 200
 with the compiler error in `/__hotreload/status` and an unchanged generation
 counter (generation 2).
 
-The previous published pass at `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0
+The previous clean run at `6d73d5a` measured 8.0 / 422.4 / 24.6 / 29.0 ms
+(total 479.9 ms) in [`results/6d73d5a.json`](results/6d73d5a.json). The earlier
+published pass at `cf6cbc4` measured 12.0 / 915.6 / 232.8 / 29.0
 ms (total 1,192.6 ms) in [`results/cf6cbc4.json`](results/cf6cbc4.json).
 The pre-hardening run at `57b302c` measured 16.0 / 937.1 / 229.3 / 23.0 ms
 (total 1,207.4 ms) in [`results/57b302c.json`](results/57b302c.json). The
@@ -74,7 +76,7 @@ What changed in this pass:
   keep the old generation. Later generations reuse the host's `AppServices` and
   run `routes::draw` plus `migrations::all`, so setup done directly in the app's
   `build()` beyond those services is not re-run (documented limitation).
-  Rebuild is 422.4 ms
+  Rebuild is 409.8 ms
   and swap/warm 24.6 ms (fresh DLL Windows load scan ~19 ms + prepare ~2 ms).
 - **Tournament flags (contender A).** The plugin keeps `opt-level=1` with
   `lto=off`, `embed-bitcode=no`, adds `debug-assertions=off`,
@@ -86,7 +88,7 @@ What changed in this pass:
 - **Native watcher (contender D).** Windows change handles wake the loop for
   the root (non-recursive, for `Cargo.toml`/`.env`) and `src`, `config`,
   `views`, `public` (recursive); the 40 ms content scan remains as the
-  fallback. Detect median is 8.0 ms (was 12.0 ms; build writes under `target/`
+  fallback. Detect median is 3.0 ms (was 12.0 ms; build writes under `target/`
   do not wake it).
 - **Render and paint.** Keep the in-place body swap; paint is still the
   double-rAF floor at 29.0 ms with 4.0 ms DOM update.
@@ -103,8 +105,8 @@ round, and B's median is its 5-trial contender report:
 | B direct cached-link exe | 756.3 ms (build 515.8 + swap 238.0; contender 5-trial report) | Not adopted: slower than the thin host and Windows-GNU-only link-plan caching. |
 | D native watcher + paint/control study | detect 9.2 ms vs 30.5 ms with 40 ms poll; paint already at two-rAF floor | Watcher adopted; HTTP transport and paint rewrites dropped (noise-level gain). |
 
-The combined result is 479.9 ms total, 59.8% below the 1,192.6 ms published at
-`cf6cbc4` (2.5× faster). The remaining rebuild floor is rustc compiling the
+The combined result is 462.7 ms total, 61.2% below the 1,192.6 ms published at
+`cf6cbc4` (2.6× faster). The remaining rebuild floor is rustc compiling the
 whole app plugin (~385–400 ms); hot-slice shows a controller-only edit can
 reach ~263 ms, but it is not general enough to ship without more guards.
 
@@ -147,8 +149,8 @@ What changed in the previous pass (`cf6cbc4`):
   published hot patchers) are in `HOT_RELOAD.md` and
   `PERFORMANCE_BUDGET.md`.
 
-Detect still meets its budget; rebuild (422.4 ms), swap/warm (24.6 ms) and
-paint (29.0 ms) are over budget. The thin host removed the ~230 ms executable
+Detect still meets its budget; rebuild (409.8 ms), swap/warm (24.6 ms) and
+paint (27.0 ms) are over budget. The thin host removed the ~230 ms executable
 restart scan, but rustc compiling the app plugin (~0.39 s) and the ~19 ms fresh
 DLL load scan remain; paint is near the double-rAF floor (17-33 ms at 60 Hz)
 even though the text reaches the DOM in 4 ms. The in-process `cdylib` swap is a
