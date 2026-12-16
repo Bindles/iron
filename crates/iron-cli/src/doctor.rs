@@ -280,36 +280,34 @@ fn resolved_path(root: &Path, configured: &str) -> PathBuf {
     }
 }
 
-/// Count the rows in `_iron_migrations` for an existing file database.
+/// Count the rows in `_iron_migrations` for an existing JSON file database.
 ///
-/// JSON file databases are only read. SQLite is opened through the framework's
-/// adapter because `iron-cli` already links it; the adapter applies the same
-/// `journal_mode=WAL` setting the application itself applies on boot, and
-/// only `SELECT`s the migrations table.
-fn applied_migrations(kind: DbKind, resolved: &Path) -> Result<usize, String> {
+/// SQLite is never opened: the framework adapter sets `journal_mode=WAL` when
+/// it opens a database, and a diagnostic command must not change the
+/// application's database file. JSON files are only read.
+fn applied_migrations(kind: DbKind, resolved: &Path) -> Result<Option<usize>, String> {
+    if matches!(kind, DbKind::Sqlite) {
+        return Ok(None);
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| format!("could not start runtime: {error}"))?;
     runtime.block_on(async {
-        let database = match kind {
-            DbKind::Sqlite => Database::sqlite(resolved),
-            DbKind::Json => Database::file(resolved),
-        }
-        .map_err(|error| format!("{error}"))?;
+        let database = Database::file(resolved).map_err(|error| format!("{error}"))?;
         let tables = database
             .tables()
             .await
             .map_err(|error| format!("{error}"))?;
         if !tables.iter().any(|table| table == MIGRATIONS_TABLE) {
-            return Ok(0);
+            return Ok(Some(0));
         }
         let rows = database
             .adapter()
             .select(MIGRATIONS_TABLE, &Query::new())
             .await
             .map_err(|error| format!("{error}"))?;
-        Ok(rows.len())
+        Ok(Some(rows.len()))
     })
 }
 
@@ -793,7 +791,7 @@ pub fn inspect(root: &Path, env: impl Fn(&str) -> Option<String>) -> Report {
     }
     if let Some((kind, resolved)) = &database_file {
         match applied_migrations(*kind, resolved) {
-            Ok(applied) => {
+            Ok(Some(applied)) => {
                 if applied < source_count {
                     migration_tag = Tag::Warn;
                     migration_detail.push_str(&format!(
@@ -808,6 +806,11 @@ pub fn inspect(root: &Path, env: impl Fn(&str) -> Option<String>) -> Report {
                 } else {
                     migration_detail.push_str(&format!("; {applied} applied, 0 pending"));
                 }
+            }
+            Ok(None) => {
+                migration_detail.push_str(
+                    "; applied state not inspected (read-only doctor; run `iron db:status`)",
+                );
             }
             Err(error) => {
                 migration_tag = Tag::Warn;
@@ -1195,7 +1198,7 @@ mod tests {
     }
 
     #[test]
-    fn applied_migrations_are_read_from_sqlite() {
+    fn doctor_never_opens_sqlite_databases() {
         use iron::orm::{Migration, Schema};
         let temp = Temp::new("sqlite");
         temp.write("Cargo.toml", MANIFEST);
@@ -1234,7 +1237,7 @@ mod tests {
             "{output}"
         );
         assert!(
-            output.contains("[ok] migrations: 1 migration file in src/migrations (mod.rs present); 1 applied, 0 pending"),
+            output.contains("[ok] migrations: 1 migration file in src/migrations (mod.rs present); applied state not inspected (read-only doctor; run `iron db:status`)"),
             "{output}"
         );
     }

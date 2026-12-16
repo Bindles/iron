@@ -229,12 +229,28 @@ fn activate(
         let reserved = ready_started.elapsed();
         let mut new_child = spawn(root, package, Some(port), Some(proxy.status.clone()))?;
         let spawned = ready_started.elapsed();
-        if !process::wait_until_ready(port, READY_TIMEOUT) {
-            new_child.stop();
-            return Err(format!(
-                "the new application did not answer on port {port} within {} ms; keeping the old generation",
-                READY_TIMEOUT.as_millis()
-            ));
+        let readiness = process::wait_until_ready(port, READY_TIMEOUT, || {
+            new_child
+                .try_wait()
+                .map(|status| status.is_none())
+                .unwrap_or(true)
+        });
+        match readiness {
+            process::Readiness::Ready => {}
+            process::Readiness::Exited => {
+                new_child.stop();
+                return Err(
+                    "the new application exited before it was ready; keeping the old generation"
+                        .to_string(),
+                );
+            }
+            process::Readiness::TimedOut => {
+                new_child.stop();
+                return Err(format!(
+                    "the new application did not answer on port {port} within {} ms; keeping the old generation",
+                    READY_TIMEOUT.as_millis()
+                ));
+            }
         }
         let ready = ready_started.elapsed();
         proxy.set_child_port(port);
@@ -460,12 +476,22 @@ fn spawn(
             let _ = std::thread::Builder::new()
                 .name(reader_name)
                 .spawn(move || {
-                    use std::io::{BufRead as _, BufReader};
+                    use std::io::{BufRead as _, BufReader, Write as _};
+                    let mut reader = BufReader::new(stderr);
                     let mut watcher = PanicWatcher::new();
-                    for line in BufReader::new(stderr).lines() {
-                        let Ok(line) = line else { break };
-                        eprintln!("{line}");
-                        if let Some(message) = watcher.line(&line) {
+                    let mut buffer = Vec::new();
+                    loop {
+                        buffer.clear();
+                        match reader.read_until(b'\n', &mut buffer) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {}
+                        }
+                        // Forward the raw bytes, so non-UTF-8 output still
+                        // reaches the terminal unchanged.
+                        let _ = std::io::stderr().write_all(&buffer);
+                        let text = String::from_utf8_lossy(&buffer);
+                        let line = text.trim_end_matches(['\r', '\n']);
+                        if let Some(message) = watcher.line(line) {
                             status.runtime_error(message);
                         }
                     }

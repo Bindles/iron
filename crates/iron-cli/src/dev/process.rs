@@ -68,14 +68,35 @@ const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(5);
 /// Pause between readiness attempts so a starting child is not spun on.
 const PROBE_RETRY: Duration = Duration::from_millis(1);
 
-/// Send one HTTP request to a new child on loopback and accept any HTTP status.
+/// The result of waiting for a freshly spawned child to answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Readiness {
+    /// The child answered one HTTP request.
+    Ready,
+    /// The child exited before it answered.
+    Exited,
+    /// The timeout passed without an answer.
+    TimedOut,
+}
+
+/// Wait until a new child answers one HTTP request on loopback, exits, or
+/// times out.
 ///
-/// Any valid response proves the listener is bound and the request path runs;
-/// the route does not need to be 200 for an application to be ready.
-pub(super) fn wait_until_ready(port: u16, timeout: Duration) -> bool {
+/// Any valid HTTP response proves the listener is bound and the request path
+/// runs; the route does not need to be 200 for an application to be ready.
+/// `exited` is polled between probes, so a child that panics at startup fails
+/// the swap at once instead of holding the dev loop for the whole timeout.
+pub(super) fn wait_until_ready(
+    port: u16,
+    timeout: Duration,
+    mut exited: impl FnMut() -> bool,
+) -> Readiness {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let deadline = Instant::now() + timeout;
     loop {
+        if exited() {
+            return Readiness::Exited;
+        }
         if let Ok(mut stream) = TcpStream::connect_timeout(&address, PROBE_CONNECT_TIMEOUT) {
             let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
             let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
@@ -86,13 +107,16 @@ pub(super) fn wait_until_ready(port: u16, timeout: Duration) -> bool {
                 let mut buffer = [0u8; 64];
                 if let Ok(read) = stream.read(&mut buffer) {
                     if read > 0 && buffer[..read].starts_with(b"HTTP/") {
-                        return true;
+                        return Readiness::Ready;
                     }
                 }
             }
         }
+        if exited() {
+            return Readiness::Exited;
+        }
         if Instant::now() >= deadline {
-            return false;
+            return Readiness::TimedOut;
         }
         std::thread::sleep(PROBE_RETRY);
     }
@@ -155,13 +179,36 @@ mod tests {
             let _ = socket.read(&mut buffer);
             let _ = socket.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
         });
-        assert!(wait_until_ready(port, Duration::from_secs(2)));
+        assert_eq!(
+            wait_until_ready(port, Duration::from_secs(2), || false),
+            Readiness::Ready
+        );
         server.join().unwrap();
 
         let closed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let closed_port = closed.local_addr().unwrap().port();
         drop(closed);
-        assert!(!wait_until_ready(closed_port, Duration::from_millis(40)));
+        assert_eq!(
+            wait_until_ready(closed_port, Duration::from_millis(40), || false),
+            Readiness::TimedOut
+        );
+    }
+
+    #[test]
+    fn a_child_that_exits_before_answering_stops_the_wait_at_once() {
+        let holder = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = holder.local_addr().unwrap().port();
+        drop(holder);
+        let started = Instant::now();
+        let readiness = wait_until_ready(port, Duration::from_secs(5), || {
+            started.elapsed() > Duration::from_millis(20)
+        });
+        assert_eq!(readiness, Readiness::Exited);
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "an exited child must fail the wait quickly: {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
@@ -178,7 +225,10 @@ mod tests {
             let _ = socket.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
         });
         let started = Instant::now();
-        assert!(wait_until_ready(port, Duration::from_secs(2)));
+        assert_eq!(
+            wait_until_ready(port, Duration::from_secs(2), || false),
+            Readiness::Ready
+        );
         let elapsed = started.elapsed();
         server.join().unwrap();
         assert!(
