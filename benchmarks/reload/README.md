@@ -22,24 +22,24 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 ## Published result
 
 Measured on **2026-12-16** at commit
-[`6e28a032ff1d6f952572e784773ca67877cea886`](https://github.com/Bindles/iron/commit/6e28a032ff1d6f952572e784773ca67877cea886)
-(`6e28a03`, clean tree, branch `hot-reload/behold`):
+[`ca6e32a141ad92a07247e12841e10eeab71ef6ff`](https://github.com/Bindles/iron/commit/ca6e32a141ad92a07247e12841e10eeab71ef6ff)
+(`ca6e32a`, clean tree, branch `hot-reload/behold`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **11.0 ms** | yes | 10, 11, 8, 15, 11, 17, 14 |
-| Rebuild | 200 ms | **1,615.5 ms** | no | 1,629.4, 1,615.5, 1,634.4, 1,585.1, 1,566.5, 1,590.8, 1,781.7 |
-| Swap, warm, first request | 10 ms | **230.6 ms** | no | 226.4, 230.8, 227.5, 230.6, 238.6, 228.0, 291.1 |
-| DOM update (diagnostic) | — | **5.0 ms** | — | 5, 5, 3, 4, 4, 5, 5 |
-| Paint the change | 20 ms | **26.0 ms** | no | 29, 35, 25, 28, 25, 26, 23 |
-| **Total** | **270 ms** | **1,892.3 ms** | no | 1,894.8, 1,892.3, 1,894.9, 1,858.7, 1,841.1, 1,861.8, 2,109.8 |
+| Detect the save | 40 ms | **12.0 ms** | yes | 10, 12, 15, 12, 21, 12, 7 |
+| Rebuild | 200 ms | **1,568.3 ms** | no | 1,568.3, 1,559.8, 1,551.5, 1,642.8, 1,586.7, 1,609.6, 1,557.5 |
+| Swap, warm, first request | 10 ms | **232.2 ms** | no | 232.2, 231.9, 228.8, 221.9, 242.9, 233.8, 238.7 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 15, 4, 4, 21, 14, 4 |
+| Paint the change | 20 ms | **26.0 ms** | no | 31, 25, 31, 19, 26, 35, 25 |
+| **Total** | **270 ms** | **1,841.5 ms** | no | 1,841.5, 1,828.7, 1,826.3, 1,895.7, 1,876.6, 1,890.4, 1,828.2 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/6e28a03.json`](results/6e28a03.json).
+[`results/ca6e32a.json`](results/ca6e32a.json).
 
-The safety checks passed in the same run: 301 old-generation HTTP 200 responses
+The safety checks passed in the same run: 310 old-generation HTTP 200 responses
 during the build, 0 failures, and the new generation served after the switch;
 the failed build kept the old generation at HTTP 200 with the compiler error in
 `/__hotreload/status` and an unchanged generation counter.
@@ -58,7 +58,7 @@ What changed in this pass:
 - **Rebuild** now strips the final app binary (`-C strip=symbols` and
   `-C debuginfo=0` on the `cargo rustc --bin` invocation). The reference exe
   drops from 137 MB to 10 MB and the rebuild median falls from 2,031.9 ms to
-  1,615.5 ms; dependency fingerprints stay shared with plain builds and
+  1,568.3 ms; dependency fingerprints stay shared with plain builds and
   `IRON_DEV_NO_FAST_LINKER=1` still keeps the system linker.
 - **Paint** swaps the body of a script-free page in place instead of
   reloading: the EventSource stays open, scroll is kept, and only the HTML
@@ -66,7 +66,7 @@ What changed in this pass:
   or non-HTML response, a failed fetch or a page without `DOMParser`/`fetch`
   falls back to the old full reload. The probe re-arms for
   the new expected edition on each in-page update and also records when the
-  text reaches the DOM (`dom_update_ms`, 5.0 ms median).
+  text reaches the DOM (`dom_update_ms`, 4.0 ms median).
 - **Swap** keeps the supervised child restart: a fresh child process still
   pays the Windows first-execution scan of each freshly linked image. The
   early-exit check for a new child that dies at startup was inverted in the

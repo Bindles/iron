@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 11.0 ms at `6e28a03` (seven trials, clean tree). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 1,615.5 ms; the stripped cargo rebuild is over budget. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 230.6 ms; supervised child restart, over budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 26.0 ms (double-rAF floor; DOM update 5.0 ms); over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 12.0 ms at `ca6e32a` (seven trials, clean tree). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 1,568.3 ms; the stripped cargo rebuild is over budget. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 232.2 ms; supervised child restart, over budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 26.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -115,28 +115,28 @@ H-01/H-02 measure the four stages of the 270 ms split through the real
 process-restart path (cargo rebuild, new child process, proxy port switch), not
 the in-process `cdylib` generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `6e28a03` (clean tree, branch
+Measured on **2026-12-16** at commit `ca6e32a` (clean tree, branch
 `hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **11.0 ms** | yes |
-| Rebuild | 200 ms | 1,615.5 ms | no |
-| Swap, warm, first request | 10 ms | 230.6 ms | no |
+| Detect the save | 40 ms | **12.0 ms** | yes |
+| Rebuild | 200 ms | 1,568.3 ms | no |
+| Swap, warm, first request | 10 ms | 232.2 ms | no |
 | Paint the change | 20 ms | 26.0 ms | no |
-| **Total** | **270 ms** | **1,892.3 ms** | no |
+| **Total** | **270 ms** | **1,841.5 ms** | no |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
-`MutationObserver` sees `#edition` with the new text. Its median is 5.0 ms; it
+`MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
 has no budget and is not added to the total.
 
-Safety checks in the same run: 301 old-generation HTTP 200 responses through a
+Safety checks in the same run: 310 old-generation HTTP 200 responses through a
 build with 0 failures; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter.
 Raw trials, machine data and the method are in
-[`benchmarks/reload/results/6e28a03.json`](benchmarks/reload/results/6e28a03.json),
+[`benchmarks/reload/results/ca6e32a.json`](benchmarks/reload/results/ca6e32a.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
@@ -150,12 +150,13 @@ This pass adds:
 - **Rebuild** keeps the final-unit `cargo rustc --bin <package> -- -C
   linker=<rust-lld path>` and now also passes `-C strip=symbols -C debuginfo=0`
   to the same final unit. The reference exe drops from 137 MB to 10 MB and the
-  rebuild median drops from 2,031.9 ms to 1,615.5 ms. Dependency fingerprints
+  rebuild median drops from 2,031.9 ms to 1,568.3 ms. Dependency fingerprints
   stay shared with plain builds. `IRON_DEV_NO_FAST_LINKER=1` keeps the system
   linker.
 - **Paint** swaps the body of a script-free page in place instead of
   navigating: the EventSource stays open and the new HTML shows without a
-  document load. Pages with application scripts, failed fetches or missing
+  document load. Pages with application scripts, a changed `<head>`, a
+  redirected or non-HTML response, a failed fetch or missing
   `DOMParser`/`fetch` fall back to a full reload. The harness probe re-arms for
   each expected edition and records `dom_update_ms` alongside paint.
 - **Swap** still uses the 5 ms probe and supervised child restart; about
@@ -167,7 +168,7 @@ This pass adds:
 
 Only detect meets its budget on this supervised process-restart path. Paint is
 26.0 ms against a 20 ms budget, close to the 17-33 ms double-rAF floor at
-60 Hz even though the text reaches the DOM in 5.0 ms. The in-process `cdylib`
+60 Hz even though the text reaches the DOM in 4.0 ms. The in-process `cdylib`
 swap is a different path measured in `HOT_RELOAD.md`.
 
 ### Reload speed experiments (2026-12-16)

@@ -180,9 +180,9 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `6e28a03` (clean seven-trial run) the median stages
-were detect 11.0 ms, rebuild 1,615.5 ms, swap/warm 230.6 ms and paint 26.0 ms
-(total 1,892.3 ms); the text reached the DOM in a median 5.0 ms. The previous
+On the reference app at `ca6e32a` (clean seven-trial run) the median stages
+were detect 12.0 ms, rebuild 1,568.3 ms, swap/warm 232.2 ms and paint 26.0 ms
+(total 1,841.5 ms); the text reached the DOM in a median 4.0 ms. The previous
 published run at `a9e9a51` was 14.0 / 2,031.9 / 240.3 / 36.0 ms (total
 2,327.1 ms). `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` record
 the method, trials and limits. The refresh client swaps the body of a
@@ -224,7 +224,7 @@ of `iron dev`:
   ~23 ms for SSE-pushed HTML; FCP was ~9 ms. Chromium flags that uncap rAF
   shrink the probe to single-digit ms but do not change the real frame
   cadence, so the harness keeps default headless pacing. The real harness
-  picked fetch + in-place body swap (paint 36.0 → 26.0 ms, DOM update 5.0 ms).
+  picked fetch + in-place body swap (paint 36.0 → 26.0 ms, DOM update 4.0 ms).
 - **Published function-level hot patchers.** Dioxus `subsecond`
   (jump-table patch libraries), `rustd`, `blaze` and `Relax` report much
   faster edits on Linux/macOS, but their Windows support is MSVC-only or

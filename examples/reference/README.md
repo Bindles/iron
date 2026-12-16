@@ -94,10 +94,10 @@ the baseline. On 2026-12-16 at commit `a9e9a51` the same harness measured
 fast-linker, short-probe and paint changes, with the runtime error overlay and
 `iron doctor` added in the same pass; raw trials are in
 `benchmarks/reload/results/a9e9a51.json`. Later on 2026-12-16 at commit
-`6e28a03` it measured 11.0 / 1,615.5 / 230.6 / 26.0 ms medians (total
-1,892.3 ms), with the text reaching the DOM in 5.0 ms, after stripping the dev
+`ca6e32a` it measured 12.0 / 1,568.3 / 232.2 / 26.0 ms medians (total
+1,841.5 ms), with the text reaching the DOM in 4.0 ms, after stripping the dev
 binary and switching script-free pages to an in-place body swap; raw trials
-are in `benchmarks/reload/results/6e28a03.json`. This app and commit remain the
+are in `benchmarks/reload/results/ca6e32a.json`. This app and commit remain the
 fixed workload.
 
 ## Run the app
