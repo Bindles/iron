@@ -1,0 +1,469 @@
+// The one registry for the Iron documentation site.
+//
+// A page is one entry in `pages`. The renderer, the sidebar, the pager, the
+// Markdown link rewrites and the link crawler all read this list. To add a
+// page, add one entry here and run `bun run docs`.
+//
+//   cd site
+//   bun run docs        # write site/public/docs
+//   bun run check:docs  # fail when the committed HTML is stale
+//   bun run check:links # crawl the published site
+export const siteUrl = "https://iron.freebuff.site";
+export const repoUrl = "https://github.com/Bindles/iron";
+export const repoBranch = "main";
+
+const pages = [
+  {
+    source: "README.md",
+    url: "/docs/readme",
+    label: "README",
+    small: "The manual",
+    kicker: "Documentation · README · v0.1.0",
+    title: "The iron manual — iron",
+    description:
+      "The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.",
+  },
+  {
+    source: "AUTH.md",
+    url: "/docs/auth",
+    label: "Auth manual",
+    small: "The complete layer",
+    kicker: "Documentation · Auth · The complete layer",
+    title: "The auth manual — iron",
+    description:
+      "The complete iron auth surface: install it, the route table, configuration defaults, service API, TOTP and recovery codes, Google one-click, the security model and the Devise mapping.",
+  },
+  {
+    source: "AUTH_CRATES.md",
+    url: "/docs/auth-crates",
+    label: "Auth crates",
+    small: "The design",
+    kicker: "Documentation · Auth · Crates",
+    title: "Auth crates: core, Axum and iron — iron",
+    description:
+      "The core, Axum and iron crate design: the store and session contracts, the shared HTTP state machine, migration ownership and the parity test matrix.",
+  },
+  {
+    source: "AUTH_AXUM.md",
+    url: "/docs/auth-axum",
+    label: "Axum adapter",
+    small: "Phase 1 preview",
+    kicker: "Documentation · Frameworks · Axum",
+    title: "Axum auth: the Phase 1 preview — iron",
+    description:
+      "Run the first neutral auth host: the Axum router, tower-sessions bridge, current-user helper, memory stores, CSRF, remember-me and a five-minute demo, with the preview limits named.",
+  },
+  {
+    source: "AUTH_MULTI_FRAMEWORK.md",
+    url: "/docs/auth-multi-framework",
+    label: "Multi-framework",
+    small: "The map",
+    kicker: "Documentation · Auth · Multi-framework",
+    title: "One auth layer, every Rust host — iron",
+    description:
+      "The multi-framework auth product: Axum, Actix-web, Poem, Rocket and iron adapters, SQLx, SeaORM and Diesel stores, docs, demos, blogs and the 26-week build map.",
+  },
+  {
+    source: "AUTH_MULTI_FRAMEWORK_BLOG.md",
+    url: "/docs/auth-multi-framework-blog",
+    label: "Kickoff blog",
+    small: "The story",
+    kicker: "Documentation · Blog · Five hosts",
+    title: "One auth layer, five hosts — iron",
+    description:
+      "Why iron auth is moving to one framework-neutral core, what stays the same, how the five hosts differ, and what the 4-6 month build will and will not claim.",
+  },
+  {
+    source: "AUTH_BUILD_LOG.md",
+    url: "/docs/auth-build-log",
+    label: "Build log",
+    small: "Daily record",
+    kicker: "Documentation · Auth · Build log",
+    title: "Auth build log — iron",
+    description:
+      "The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.",
+  },
+  {
+    source: "AUTH_DEMO.md",
+    url: "/docs/auth-demo",
+    label: "Try auth",
+    small: "Five-minute demo",
+    kicker: "Documentation · Auth · Five-minute demo",
+    title: "Try the auth layer — iron",
+    description:
+      "Run a real iron auth application: register, open the account page, enroll TOTP, sign in through the challenge, spend a recovery code and call the JSON session endpoint.",
+  },
+  {
+    source: "AUTH_PORTS.md",
+    url: "/docs/auth-ports",
+    label: "Rust vs Go",
+    small: "Two ports",
+    kicker: "Documentation · Auth · Rust vs Go",
+    title: "Rust and Go: one auth contract — iron",
+    description:
+      "A detailed comparison of the Rust and Go auth implementations: shared behavior, install paths, data models, recovery-code atomicity, sessions, mail, OAuth, tests and how to choose.",
+  },
+  {
+    source: "AUTH_BLOG.md",
+    url: "/docs/auth-blog",
+    label: "Auth blog",
+    small: "The story",
+    kicker: "Documentation · Blog · One contract",
+    title: "One auth contract, two runtimes — iron",
+    description:
+      "Why iron auth exists in both Rust and Go, what the port kept, the recovery-code race that made the stores diverge, and why two local libraries beat a shared network core.",
+  },
+  {
+    source: "HOT_RELOAD.md",
+    url: "/docs/hot-reload",
+    label: "Hot reload",
+    small: "The extraction",
+    kicker: "Documentation · Hot reload",
+    title: "Hot reload for the Rust ecosystem — iron",
+    description:
+      "The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.",
+  },
+  {
+    source: "DOCTRINE.md",
+    url: "/docs/doctrine",
+    label: "Doctrine",
+    small: "The argument",
+    kicker: "Documentation · Doctrine · v0.1.0",
+    title: "The iron doctrine — iron",
+    description:
+      "The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.",
+  },
+  {
+    source: "BATTERIES.md",
+    url: "/docs/batteries",
+    label: "Batteries",
+    small: "The map",
+    kicker: "Documentation · Batteries · v1.0",
+    title: "The batteries doctrine — iron",
+    description:
+      "What a battery is, the eight rules, the current map of batteries and the done test: one crate, one path, one generator, one doc page and shared conformance cases.",
+  },
+  {
+    source: "PORTING.md",
+    url: "/docs/porting",
+    label: "Porting",
+    small: "The backlog",
+    kicker: "Documentation · Porting backlog",
+    title: "Porting the rest of Rails — iron",
+    description:
+      "The task system for the rest of the Rails port: rules, layers, landed cards, the backlog and what done means for a wave.",
+  },
+  {
+    source: "CACHE.md",
+    url: "/docs/cache",
+    label: "Caching",
+    small: "Post-1.0 battery",
+    kicker: "Documentation · Caching",
+    title: "Caching — iron",
+    description:
+      "The framework-neutral iron cache: memory and file stores, TTL, async fetch, JSON and counters, with the invalidation and cross-host limits named.",
+  },
+  {
+    source: "HOSTS.md",
+    url: "/docs/hosts",
+    label: "Host adapters",
+    small: "Twelve surfaces",
+    kicker: "Documentation · Host adapters",
+    title: "Host adapters — iron",
+    description:
+      "The twelve Iron host surfaces: health, audit, flags, tenancy, webhooks, media, search, slug, money, state, soft delete and guard, with their stores, tests and limits.",
+  },
+  {
+    source: "HOSTS_BLOG.md",
+    url: "/docs/hosts-blog",
+    label: "Hosts blog",
+    small: "The story",
+    kicker: "Documentation · Blog · Twelve surfaces",
+    title: "One request, twelve adapters — iron",
+    description:
+      "Why the twelve Iron host surfaces share the request-path stores, how audit and health stay separate, the three bugs the end-to-end tests found, and the limits that stay in ListX.",
+  },
+  {
+    source: "FALSIFIERS.md",
+    url: "/docs/falsifiers",
+    label: "Falsifiers",
+    small: "The tests",
+    kicker: "Documentation · Falsifiers",
+    title: "What would prove iron wrong — iron",
+    description:
+      "One falsifier for each promise in the ledger, with the code that keeps it and the observation that would prove it false.",
+  },
+  {
+    source: "AUDIT.md",
+    url: "/docs/audit",
+    label: "Audit",
+    small: "The review",
+    kicker: "Documentation · Audit record",
+    title: "The external review record — iron",
+    description:
+      "The external review rounds, their findings and the answers in the tree, including the gaps the review did not close.",
+  },
+  {
+    source: "UPGRADING.md",
+    url: "/docs/upgrading",
+    label: "Upgrading",
+    small: "API breaks",
+    kicker: "Documentation · Upgrading",
+    title: "Upgrading iron — iron",
+    description:
+      "Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.",
+  },
+  {
+    source: "examples/blog/README.md",
+    url: "/docs/blog",
+    label: "Demo",
+    small: "The blog",
+    kicker: "Documentation · Demo application",
+    title: "The demo blog — iron",
+    description:
+      "The complete demo application: routes, controllers, models, migrations, views and the end-to-end tests that drive the real pipeline.",
+  },
+  {
+    source: "go/README.md",
+    url: "/docs/go",
+    label: "Go port",
+    small: "The port",
+    kicker: "Documentation · Go port · v0.1.0",
+    title: "Go port (legacy) — iron",
+    description:
+      "The legacy go/ copy of the Devise-shaped Go auth port. The current package lives at github.com/Bindles/ironauth.",
+  },
+  {
+    source: "go/TUTORIAL.md",
+    url: "/docs/go-tutorial",
+    label: "Go tutorial",
+    small: "First 15 minutes",
+    kicker: "Documentation · Go tutorial",
+    title: "Add authentication to a Go app — iron",
+    description:
+      "A hands-on tutorial: create a Go module, mount the iron auth handler, protect a page, reset a password and call the JSON API.",
+  },
+  {
+    source: "go/GUIDES.md",
+    url: "/docs/go-guides",
+    label: "Go guides",
+    small: "Production",
+    kicker: "Documentation · Go guides",
+    title: "Go auth guides — iron",
+    description:
+      "Production guides for the Go port: a PostgreSQL user store, transaction-safe token consumption, shared sessions, mail delivery, proxies, JSON clients, testing and the Devise mapping.",
+  },
+  {
+    source: "go/auth/postgres/README.md",
+    url: "/docs/go-postgres",
+    label: "Go sessions",
+    small: "PostgreSQL",
+    kicker: "Documentation · Go sessions",
+    title: "Shared PostgreSQL sessions — iron",
+    description:
+      "A pluggable Go session backend over database/sql: the auth_sessions schema, transactional rotation, cleanup, fail-closed errors and the opt-in two-handle integration test.",
+  },
+  {
+    source: "go/PORTING.md",
+    url: "/docs/go-porting",
+    label: "Go creation",
+    small: "How it was made",
+    kicker: "Documentation · Go creation record",
+    title: "How the Go port was made — iron",
+    description:
+      "The creation record for the Go auth port: the Rust modules it came from, the mapping, the invariants kept, the deliberate differences and the test strategy.",
+  },
+  {
+    source: "go/BLOG.md",
+    url: "/docs/go-blog",
+    label: "Go blog",
+    small: "The story",
+    kicker: "Documentation · Blog",
+    title: "Devise without Ruby — iron",
+    description:
+      "Why the Devise-shaped auth surface was ported to Go, the decisions worth keeping, and what the port refuses to do.",
+  },
+  {
+    source: "LICENSE",
+    url: "/docs/license",
+    label: "License",
+    small: "MIT",
+    kicker: "Documentation · License",
+    title: "MIT license — iron",
+    description: "The MIT license that covers iron and its documentation.",
+    plainText: true,
+  },
+];
+
+// Two pages that share a URL or a source would silently replace each other, so
+// refuse to load instead of writing one page twice.
+function validate(list) {
+  const urls = new Set();
+  const sources = new Set();
+  for (const page of list) {
+    for (const field of [
+      "source",
+      "url",
+      "label",
+      "small",
+      "kicker",
+      "title",
+      "description",
+    ]) {
+      if (!page[field]) {
+        throw new Error(`page is missing ${field}: ${JSON.stringify(page)}`);
+      }
+    }
+    if (!/^\/docs\/[a-z0-9-]+$/.test(page.url)) {
+      throw new Error(`page url must look like /docs/name: ${page.url}`);
+    }
+    if (urls.has(page.url)) throw new Error(`duplicate page url: ${page.url}`);
+    if (sources.has(page.source)) {
+      throw new Error(`duplicate page source: ${page.source}`);
+    }
+    urls.add(page.url);
+    sources.add(page.source);
+  }
+}
+
+validate(pages);
+
+// The key drives the sidebar and the pager; `out` is the file to write. Both
+// follow from the URL, so a page cannot drift from its own address.
+export const docs = pages.map((page) => {
+  const key = page.url.slice(page.url.lastIndexOf("/") + 1);
+  return { ...page, key, out: `${key}.html` };
+});
+
+// Every page is crawled, so a page that renders but is unreachable still
+// fails the link check.
+export const crawlStarts = docs.map((doc) => doc.url);
+
+// Public pages that are not built from a Markdown source.
+const staticPaths = [
+  "/tasks",
+  "/iron-core/",
+  "/design/card-board/",
+  "/design/card-board/palette",
+];
+
+// Every public page, in reading order, for search engines. The home page and
+// the manual come first, then the static pages.
+export const sitemapPaths = [
+  "/",
+  ...docs.map((doc) => doc.url),
+  ...staticPaths,
+];
+
+export const sitemap = () =>
+  [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...sitemapPaths.map((path) => `  <url><loc>${siteUrl}${path}</loc></url>`),
+    "</urlset>",
+    "",
+  ].join("\n");
+
+export const robots = () =>
+  [
+    "User-agent: *",
+    "Allow: /",
+    "",
+    `Sitemap: ${siteUrl}/sitemap.xml`,
+    "",
+  ].join("\n");
+
+const bySource = new Map(docs.map((doc) => [doc.source, doc]));
+
+// Documents that stay in the repository. A link to one goes to GitHub,
+// because the site has no page for it.
+const githubSources = new Set([
+  "AUTH_GOOGLE_SETUP.md",
+  "go/GOOGLE_SETUP.md",
+  "benchmarks/README.md",
+  "LIMITATIONS.md",
+  "DOCTRINE_TASKS.md",
+  "HOT_RELOAD_ADOPTION.md",
+  "SUBDOCTRINE.md",
+  "KANBAN.md",
+  "CONFORMANCE.md",
+  "TRACE.md",
+  "AUTH_SCOPES.md",
+  "conformance/routes.json",
+  "conformance/vectors.json",
+]);
+
+// Links that keep the target they shipped with. `AUTH.md` from a go page
+// pointed at the README section before the auth manual page existed.
+const linkOverrides = [
+  { from: "AUTH.md", under: "go", to: "/docs/readme#authentication" },
+];
+
+// A link whose label is the file path in code ticks names a file, not a page,
+// so it is shown as code.
+const unlinkedPaths = new Set(["HOT_RELOAD.md", "MARKETING.md"]);
+
+// Resolve `target` as if the link sat in the folder of the page source, and
+// stop at the repository root.
+const resolveSource = (from, target) => {
+  const dir = from.includes("/") ? from.slice(0, from.lastIndexOf("/") + 1) : "";
+  const parts = `${dir}${target}`.split("/");
+  const out = [];
+  for (const part of parts) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      out.pop();
+      continue;
+    }
+    out.push(part);
+  }
+  return out.join("/");
+};
+
+const asCode = (text) =>
+  text.startsWith("`") && text.endsWith("`") ? text : "`" + text + "`";
+
+const isInSourceTree = (source) =>
+  source.startsWith("crates/") || source.startsWith("examples/");
+
+const isAbsolute = (href) => /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\/)/i.test(href);
+
+// `under` names a page key family: "go" matches "go" and "go-tutorial".
+const isUnder = (page, under) =>
+  !under || page.key === under || page.key.startsWith(`${under}-`);
+
+// Point every repository-relative Markdown link at its site page. A link to a
+// page becomes that page's URL, a link to a repository-only file becomes a
+// GitHub URL, and a link into the source tree becomes a code span.
+export const rewriteLinks = (markdown, page) =>
+  markdown.replace(/\[([^\]]+)\]\(([^()\s]+)\)/g, (match, text, href, offset, whole) => {
+    // An image is not a link; leave its source alone.
+    if (whole[offset - 1] === "!") return match;
+
+    if (isAbsolute(href)) return match;
+
+    const hashAt = href.indexOf("#");
+    const target = hashAt === -1 ? href : href.slice(0, hashAt);
+    const anchor = hashAt === -1 ? "" : href.slice(hashAt);
+    const path = target.replace(/^\.\//, "");
+
+    if (unlinkedPaths.has(path) && text === "`" + path + "`") return text;
+
+    const source = resolveSource(page.source, path);
+
+    const override = linkOverrides.find(
+      (rule) => rule.from === source && isUnder(page, rule.under),
+    );
+    if (override) return `[${text}](${override.to})`;
+
+    const doc = bySource.get(source);
+    if (doc) return `[${text}](${doc.url}${anchor})`;
+
+    if (githubSources.has(source)) {
+      return `[${text}](${repoUrl}/blob/${repoBranch}/${source}${anchor})`;
+    }
+
+    if (isInSourceTree(source)) return asCode(text);
+
+    return match;
+  });
