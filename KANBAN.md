@@ -1,17 +1,21 @@
 # The iron board
 
-**Snapshot:** 2026-12-14. `origin/main` is `9327bee` ("Check the full UP archive
+**Snapshot:** 2026-12-14. `origin/main` was `9327bee` ("Check the full UP archive
 against its source", 2026-12-13). The clone used for this board is
-`work/batteries-doctrine`, cut from that commit. GitHub reports no newer commit
-on `main`.
+`work/batteries-doctrine`, cut from that commit. Reconciled 2026-12-15 with the
+chat-recovered docs and checked against `Bindles/iron` main `579de68` and
+canonical `Bindles/ironauth` main `00e0ee1`; re-check `origin/main` before
+starting a card. Lanes below still record the 2026-12-14 status snapshot.
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md), the shared proof contract in
 [`CONFORMANCE.md`](CONFORMANCE.md), the generator design in
 [`GENERATORS_AND_ASSOCIATIONS.md`](GENERATORS_AND_ASSOCIATIONS.md), the trace
-contract in [`TRACE.md`](TRACE.md), and the scoped-auth design in
-[`AUTH_SCOPES.md`](AUTH_SCOPES.md). It replaces the scattered card lists
+contract in [`TRACE.md`](TRACE.md), the scoped-auth design in
+[`AUTH_SCOPES.md`](AUTH_SCOPES.md) with its session envelope spec in
+[`auth-v2-session-envelope.md`](auth-v2-session-envelope.md), and the Go auth
+parity plan in [`GO-PARITY.md`](GO-PARITY.md). It replaces the scattered card lists
 in the handoff. Existing boards keep their own detail:
 [`PORTING.md`](PORTING.md) for the Rails shape, [`SUPREMACY.md`](SUPREMACY.md)
 for proof and production, [`LONGTERM_GOALS.md`](LONGTERM_GOALS.md) for the port
@@ -173,12 +177,13 @@ must have data on day one.
 
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
+| CONFORMANCE-AUTH | Shared `auth.scopes` vectors | — | `conformance/vectors.json` in both `Bindles/ironauth` and `Bindles/iron` | Vectors added to both copies first; drift test passes; both runners load them and fail before implementation; HTTP-only; same edit as GSC-02 |
 | AUTH-10 | Auth view templates and `auth:views` | B-01 | `iron-auth-core/src/page.rs`, `iron-cli/src/auth_views.rs` | A generated view overrides the built-in page |
 | AUTH-11 | Auth mail templates and i18n | B-01 | `iron-auth-core/src/mailer.rs`, `templates/auth/*`, locales | HTML and text parts, translated strings |
 | AUTH-12 | Provider-neutral OAuth | AUTH-10 | `iron-auth-core/src/oauth.rs`, new `provider.rs` | Google, GitHub, Microsoft behind one seam |
 | AUTH-13 | Passkey flows | AUTH-10 | passkey crate, new route module | Enroll, sign in, step up |
 | AUTH-17 | Queued auth mail | AUTH-11, I-24 | `iron-auth-core` mail bridge, new job | Mail runs through `iron::jobs`, inline fallback |
-| AUTH-01 | Multiple auth models and mounts | AUTH-10 | auth core, adapters, schema, CLI | User and Admin sign in and out independently |
+| AUTH-01 | Multiple auth models and mounts | AUTH-10; `AUTH-01/C-01..C-06` (envelope core `C-02` before adapters) | auth core, adapters, schema, CLI | User and Admin sign in and out independently; `U1–U17`, `T1–T10` and shared `auth.scopes` vectors pass on iron |
 | AUTH-02 | Per-model modules | AUTH-01 | auth config | Each scope selects its modules |
 | AUTH-15 | Email rules | AUTH-01 | auth config | Format and presence rules are configurable |
 | AUTH-18 | Account deletion | AUTH-01 | auth routes and pages | Password check and full revocation |
@@ -201,6 +206,33 @@ must have data on day one.
 **Not in 1.0:** deploy, GraphQL, CMS, MySQL, read replicas, provider-neutral
 OAuth beyond GitHub and Microsoft, passkey UI beyond sign-in and enrollment.
 
+### AUTH-01 split — session envelope and scopes (chat recovery)
+
+The chat plan splits `AUTH-01` into six subcards. Their IDs are
+**`AUTH-01/C-01`..`AUTH-01/C-06`**; they are not the standalone document cards
+`C-00..C-07` in Now. Keep the two numbering schemes separate. The envelope
+contract is [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md) and the
+Go plan is [`GO-PARITY.md`](GO-PARITY.md).
+
+| ID | Card | Depends | Owns | Done when |
+|---|---|---|---|---|
+| `AUTH-01/C-01` | Scope config and registry | — | auth config, `AuthRegistry` | `scope`, `table_prefix`, per-scope cookie names and `AuthRegistry` exist; default `user` keeps current behavior; duplicate names/prefixes fail at startup. |
+| `AUTH-01/C-02` | `auth.v2` envelope core | `AUTH-01/C-01` | auth core session envelope helper | One-key versioned JSON envelope with `scopes`; parse/write helpers; legacy flat keys read as `user`; malformed/unsupported fails closed; tests U1–U17 pass. Must land before any adapter work. |
+| `AUTH-01/C-03` | Adapter bridge | `AUTH-01/C-02` | Axum/Actix bridge | Sign-in, rotation, sign-out and CSRF touch one scope only; other scopes survive; cookies are per scope; tests T1–T10 pass. |
+| `AUTH-01/C-04` | Schema, migration and generator | `AUTH-01/C-01` | auth schema/store, CLI | Per-scope four-table schema with prefixed indexes on SQLite and Postgres; one idempotent migration per scope; `iron g auth <Scope>` wires mount, mailer and view path. |
+| `AUTH-01/C-05` | Isolation tests and shared vectors | `AUTH-01/C-02`, `AUTH-01/C-03`, `AUTH-01/C-04` | tests, both `conformance/vectors.json` copies | Isolation cases pass, including T4; `auth.scopes` vectors added to both copies first and pass in Rust; Go stays tracked by GSC cards until it passes. |
+| `AUTH-01/C-06` | Docs and reference app | `AUTH-01/C-03`, `AUTH-01/C-04`, `AUTH-01/C-05` | auth docs, `examples/reference` | Auth manual and examples updated; `examples/reference` has a second scope; feature table says `iron: pass, go: absent` until Go parity lands. |
+
+`CONFORMANCE-AUTH` is the shared-vector card for both copies of
+`conformance/vectors.json`; it is the same edit as `GSC-02`. Write the
+`auth.scopes` vectors first and make them fail in both ports before
+implementation. Auth cases are HTTP-only.
+
+**Next move from the chats:** land B-01 and AUTH-11, add `auth.scopes` vectors
+to both copies and make them fail, then implement Rust AUTH-01 (envelope core
+`AUTH-01/C-02` before adapters) and Go GSC cards, alongside H-01/H-02 reload
+measurements.
+
 ---
 
 ## Gated — the port program
@@ -209,6 +241,14 @@ These cards wait on the conformance kit (I-12), the fixture (I-13), the iron
 host (I-21) and one real end-to-end fixture (I-22). The plan says so in
 [`LONGTERM_GOALS.md`](LONGTERM_GOALS.md); without the kit a port is only a crate
 that compiles.
+
+**Auth exception (chat recovery, 2026-12-15).** AUTH-01 and Go auth parity do
+not wait for the new conformance kit. They extend the existing
+`conformance/vectors.json` auth kit now: add `auth.scopes` vectors to both
+copies first and make them fail in both ports (see
+[`CONFORMANCE.md`](CONFORMANCE.md) §2.3 and `GSC-02` in
+[`GO-PARITY.md`](GO-PARITY.md)). `GO-AUTH-01` remains the board gate once
+`GO-02`/`AUTH-01` are ready; GSC-00..GSC-30 execute in `Bindles/ironauth`.
 
 ### Ports
 
@@ -232,11 +272,17 @@ them. The open work is the host adapter and the shared cases.
 | GO-01 | Go core | GO-00 | Router, controller, ORM basics pass core cases |
 | GO-02 | One battery in Go | GO-01 | One battery passes the same cases |
 | GO-03 | Trace events in Go | GO-01, V-01 | Event names and order match |
-| GO-AUTH-01 | Scoped auth in Go | GO-02, AUTH-01 | User and Admin scopes pass |
+| GO-AUTH-01 | Scoped auth in Go | GO-02, AUTH-01; GSC-02 vectors first | User and Admin scopes pass shared `auth.scopes` vectors; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |
 
 **The Go rule.** One `Worker` interface, two backends: process and shared
 library. The process backend wins a tie because unload is real. Home:
 `Bindles/gohotreload`. A feature is doctrine only when iron and Go both pass.
+
+**Go auth parity plan.** `GO-AUTH-01` is planned as GSC-00..GSC-30 in
+[`GO-PARITY.md`](GO-PARITY.md): scope config, versioned `auth.v2` envelope,
+scope isolation, shared vectors, defaults alignment, TOTP replay and legacy-copy
+cleanup. The parity target is canonical `Bindles/ironauth`; the in-repo `go/`
+v0.1 copy is legacy and reconciled under GSC-25/GSC-29.
 
 ### Rails compatibility count
 
@@ -299,6 +345,35 @@ first the kit, then the fixture, then the ports.
 
 ---
 
+## Known gaps
+
+Every open gap has a card or a named row. Do not call a feature supported while
+its gap is open.
+
+| ID | Gap | Card / owner |
+|---|---|---|
+| G1 | ORM has no `destroy`, no `--pretend`, no generated-file marker. | I-10 |
+| G2 | ORM has no `belongs_to` derive/select wiring in generated scaffolds. | I-20 |
+| A11 | ORM has no derived `has_many_through`. | I-11 |
+| JOBS | `iron-jobs` has no scheduler. | B-02 |
+| STORAGE | `iron-storage` has no S3 backend. | ST-01 |
+| SEEDS | No `seeds` command. | B-04 |
+| I18N | No standalone `iron::i18n` crate or catalogs. | B-01 |
+| NOTIFY | `iron::notifications` is not implemented. | B-03 |
+| AUTH-SCOPE | Go auth has no scopes; `auth.scopes` stays reference until Go passes. | GSC-00..GSC-30 / GO-AUTH-01 |
+| SIGN-OUT | Go `SignOut` destroys the whole session and revokes account remember tokens; scope-wipe risk under `auth.v2`. | GSC-08 |
+| PASS-LEN | Canonical Go `MinPasswordLength` default is 12; Rust is 15 (max 128 matches). Legacy in-repo v0.1 defaults 15; GSC-29. | GSC-03 |
+| TOTP-REPLAY | Go accepts a TOTP code more than once within its window; open gap in `Bindles/ironauth/PARITY.md`. | GSC-26 |
+| SESSION-STORE | Canonical Go ships only an in-memory `SessionStore`; shared seam not shipped. Legacy in-repo `go/` v0.1 has an unpublished `SessionBackend` + Postgres adapter to reconcile. | GSC-25, GSC-29 |
+
+Defaults checked on 2026-12-15: all auth defaults align except canonical Go
+`MinPasswordLength` 12 vs Rust 15. Full defaults and gap table:
+[`GO-PARITY.md`](GO-PARITY.md). `TOTP-REPLAY`, `SESSION-STORE` and the legacy
+`go/auth/postgres` seam come from the repo check on 2026-12-15, not the chat
+summary.
+
+---
+
 ## The wave plan
 
 | Wave | Cards | Rule |
@@ -311,12 +386,19 @@ first the kit, then the fixture, then the ports.
 | W4 | I-21, I-22, B-04, PR-01, PR-02 | Six at most. Integrate |
 | W5 | AUTH-10..17, B-02, B-03 | Only after B-01 and I-24 |
 | W6 | P-01..P-06 | Only after I-21 and I-22 both pass |
-| GO | GO-00..03, GO-AUTH-01 | After the iron host passes |
+| GO | GO-00..03, GO-AUTH-01 (GSC-00..GSC-30) | Host cards after the iron host passes; GSC auth work starts with shared `auth.scopes` vectors using the existing auth kit |
 | AX | AX-01..05 | Separate repo and working tree |
 | LV | LV-01..11 | Only after LV-00 proves a gap |
 
 **One tree per repo.** Do not mix iron, Axum and Laravel in one wave. Two repos
 means two sessions with two checkouts.
+
+**AUTH-01 order.** `AUTH-01/C-01` config/registry and `AUTH-01/C-02` envelope
+core can start after the scope contract review and B-01; `AUTH-01/C-03`
+adapters wait for `AUTH-01/C-02`. `CONFORMANCE-AUTH`/`GSC-02` vectors land
+first and stay red in both ports until Rust and Go pass. The Go auth work runs
+in `Bindles/ironauth`; the legacy in-repo `go/` copy is not the parity target
+(GSC-29).
 
 ---
 
@@ -434,6 +516,10 @@ These are the five cards for W1. They follow the
 | Doctrine size | 11 principles, 4 non-goals | 2026-12-14 |
 | Rails targets | RC-01 Lobsters, RC-02 Discourse | 2026-12-14 |
 | Auth scopes | Per-scope tables, scoped session envelope, `/auth` stays | 2026-12-14 |
+| Auth envelope (AUTH-01) | Versioned `auth.v2` JSON envelope (16 KiB, fail closed, per-scope entries); legacy flat keys map to `user` and migrate on next write | 2026-12-15 |
+| Auth-01 cards | Split into `AUTH-01/C-01..C-06`; separate from document cards `C-00..C-07`; envelope core `C-02` before adapters | 2026-12-15 |
+| Auth conformance | Extend existing `conformance/vectors.json` auth kit now; add `auth.scopes` to both copies first; HTTP-only; fail in both ports before implementation | 2026-12-15 |
+| Go auth parity | GSC-00..GSC-30 under GO-AUTH-01; canonical target `Bindles/ironauth`; legacy in-repo `go/` v0.1 reconciled in GSC-29 | 2026-12-15 |
 | Axum repo | `Bindles/axum-kit` unless named otherwise | 2026-12-14 |
 
 ## Non-goals

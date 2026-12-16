@@ -389,6 +389,8 @@ const githubSources = new Set([
   "CONFORMANCE.md",
   "TRACE.md",
   "AUTH_SCOPES.md",
+  "GO-PARITY.md",
+  "auth-v2-session-envelope.md",
   "conformance/routes.json",
   "conformance/vectors.json",
 ]);

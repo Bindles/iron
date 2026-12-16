@@ -2,8 +2,12 @@
 
 **AUTH-01 · multiple auth models and separate mounts**
 
-Status: design for review, 2026-12-14. No code. This is the contract AUTH-01
-implements; the card is on [`KANBAN.md`](KANBAN.md). The auth baseline is in
+Status: design for review, 2026-12-14; reconciled with the 2026-12-15 chat
+recovery. No code. This is the contract AUTH-01 implements; the card is on
+[`KANBAN.md`](KANBAN.md). The session value format (versioned envelope, field
+rules, migration and U1–U17/T1–T10 test IDs) is normative in
+[`auth-v2-session-envelope.md`](auth-v2-session-envelope.md); the Go plan is
+[`GO-PARITY.md`](GO-PARITY.md). The auth baseline is in
 [`BATTERIES.md`](BATTERIES.md) §4.
 
 The handoff design assumed the default tables were `auth_users`. They are not.
@@ -173,31 +177,62 @@ async fn regenerate(&mut self) -> Result<(), SessionError> {
 session. With two scopes, signing into admin would sign the user out. That is
 the top risk.
 
-**Design: a scoped session envelope.**
+**Design: the versioned `auth.v2` scoped session envelope.** The full field
+contract, fail-closed checklist, legacy migration and test IDs are in
+[`auth-v2-session-envelope.md`](auth-v2-session-envelope.md). The rules
+AUTH-01 must meet are:
 
-One key holds all scopes:
+One session key `auth.v2` holds **one JSON string** keyed by scope:
 
 ```json
 {
-  "user":  { "session_version": 4, "csrf": "..." },
-  "admin": { "session_version": 1, "csrf": "..." }
+  "v": 2,
+  "scopes": {
+    "user": {
+      "user_id": "42",
+      "session_version": 4,
+      "csrf": "...",
+      "started_at": 1765800000
+    },
+    "admin": {
+      "user_id": "7",
+      "session_version": 1,
+      "csrf": "...",
+      "started_at": 1765800300
+    }
+  }
 }
 ```
 
-Rules:
-
-- The key is `auth.v2`.
-- Read order: `auth.v2` first. If absent, read the legacy flat keys as scope
-  `user`. Write `auth.v2` on the next mutation.
-- Sign-in rotates the session id but keeps the envelope. It replaces only that
-  scope's entry.
-- Sign-out removes only that scope's entry and its remember cookie.
-- The CSRF token is per scope inside the envelope. A form uses the token for
-  its mount.
+- `v` must be exactly `2`. `scopes` is an object keyed by scope name; an empty
+  `scopes` object is valid and means signed out.
+- Each scope entry has canonical non-negative decimal string `user_id`,
+  non-negative integer `session_version`, non-empty per-scope `csrf`, and
+  integer `started_at` in Unix seconds. The envelope is capped at 16 KiB UTF-8;
+  unknown extra fields are not trusted.
+- Read `auth.v2` once per request. If it is present and malformed, wrong type,
+  missing a required field, has an invalid or reserved scope name, exceeds the
+  size limit, or has an unsupported version, **fail closed for every scope**.
+  Never keep a partial parse and never fall back to legacy flat keys.
+- If `auth.v2` is absent, read the legacy flat keys (`auth.user_id`,
+  `auth.session_version`, `auth.signed_in_at` and the legacy CSRF key) as scope
+  `user` only. Writes emit `auth.v2` only and remove only the legacy signed-in
+  keys; pending `auth.totp_*` and non-auth app keys stay untouched.
+- A stale `session_version`, an expired timeout, or a missing/locked/unconfirmed
+  account clears only that scope's entry; other scopes stay authenticated.
+- Sign-in snapshots the full envelope, regenerates the session id, replaces only
+  the acting scope's entry and writes the full envelope back. Other scope
+  entries stay byte-for-byte intact. If `cycle_id()` or a custom backend drops
+  data during rotation, re-insert the complete envelope before commit.
+- Sign-out removes only that scope's entry and its remember cookie/token. If no
+  scope entries remain, write `{ "v": 2, "scopes": {} }`; never resurrect legacy
+  keys.
+- CSRF is per scope inside the envelope. A form on one mount uses that scope's
+  token; a token from another scope is rejected.
+- Non-auth session data stays outside `auth.v2` and is not wiped on scope
+  sign-out.
 - The existing `Session` trait does not change. The bridge gains one shared
   helper in `iron-auth-core`; all adapters use it.
-- `cycle_id()` with tower-sessions must be tested, not assumed. If it drops
-  data, re-insert the envelope after rotation.
 
 Cookies:
 
@@ -207,7 +242,7 @@ Cookies:
 | `admin` | `_iron_auth_admin_session` | `_iron_auth_admin_session_remember` |
 
 Both are `HttpOnly`, `SameSite=Lax`, and `Secure` when configured. A browser can
-hold both. Test: sign in as user, then admin, then reload both.
+hold both. Test: sign in as user, then admin, then reload both (T1).
 
 ## 7. Migration path from one User model
 
@@ -289,34 +324,52 @@ in the claim.
 | Migration drift between SQLite and Postgres | medium | One migration per scope, tested on both |
 | Index name collision | medium | Prefix index names with the scope |
 | Duplicate throttle budget per scope | low | Document it; a shared limiter is a production concern |
-| Go port lacks scopes | high for doctrine | `auth.scopes` stays reference until Go passes; open GO-AUTH-01 |
+| Go port lacks scopes | high for doctrine | `auth.scopes` stays reference until Go passes; open GO-AUTH-01; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |
 | Devise test port ignores scopes | medium | AUTH-14 includes `devise_for :admins` cases |
 
 ## 11. Go parity
 
 The Go auth port must implement the same scope model, or `auth.scopes` cannot
 be a doctrine feature. The Go gate already says: same cases, 100% core, trace
-parity. Add `GO-AUTH-01` for scoped tables, cookies and mounts in Go. Until it
-passes, the feature table says `iron: pass, go: absent`.
+parity. Add `GO-AUTH-01` for scoped tables, cookies and mounts in Go; its card
+plan is GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md). Until it passes, the
+feature table says `iron: pass, go: absent`.
+
+Checked 2026-12-15 against canonical `Bindles/ironauth` main `00e0ee1`: Go has
+no scopes, `SignOut` destroys the whole session and revokes remember tokens,
+`MinPasswordLength` defaults to 12 vs Rust 15, the shared session store seam is
+not shipped, and the TOTP one-use replay gap in
+[`Bindles/ironauth/PARITY.md`](https://github.com/Bindles/ironauth/blob/main/PARITY.md)
+remains open. The legacy in-repo `go/` v0.1 copy has an unpublished
+`SessionBackend` seam and Postgres adapter and already defaults to 15, but
+predates TOTP and API-token parity; GSC-25 and GSC-29 reconcile it. Auth cases
+are HTTP-only; `auth.scopes` vectors go into both copies of
+`conformance/vectors.json` first (see [`CONFORMANCE.md`](CONFORMANCE.md) §2.3).
 
 ## 12. Test plan
 
-New cases, all at `core`:
+The canonical session-envelope unit tests are **U1–U17** and the shared HTTP
+integration tests are **T1–T10**; the full definitions are in
+[`auth-v2-session-envelope.md`](auth-v2-session-envelope.md) §10. T1, T3 and
+T7 are the cross-scope sign-in/sign-out proofs; T4 proves a server-side version
+bump or timeout clears only one scope. These tests are `core`.
 
-1. User signs in. Admin signs in. Both sessions valid.
-2. User signs out. Admin session still valid.
-3. Admin signs out. User session still valid.
-4. A user session cookie cannot open an admin page.
-5. A user API token cannot open an admin route.
-6. Admin reset mail links to `/admin/auth`, not `/auth`.
-7. CSRF token from the user mount fails on the admin mount.
-8. Same email registers in both scopes. Two separate accounts.
-9. Route prefixes are distinct; a duplicate fails startup.
-10. Upgrade: an old flat session is read as `user` and rewritten as `auth.v2`.
-11. Migration on SQLite and Postgres creates four tables and prefixed indexes.
-12. Rollback drops only the new scope's tables.
-13. Hot reload: both scopes stay signed in across a generation swap.
-14. The conformance fixture exposes both scopes.
+In addition to those shared cases, AUTH-01 needs these schema, mount, fixture
+and migration checks at `core`:
+
+1. Route prefixes and cookie names are distinct; a duplicate fails at startup.
+2. Migration on SQLite and Postgres creates four tables and prefixed indexes.
+3. Rollback drops only the new scope's tables.
+4. Hot reload: both scopes stay signed in across a generation swap.
+5. The conformance fixture exposes both scopes.
+6. Admin reset mail links to `/admin/auth`, not `/auth` (also T10).
+7. Same email registers in both scopes as two separate accounts (also T8).
+8. A user session cookie cannot open an admin page (also T2).
+9. A user API token on an admin route returns 401, not 403 (also T5).
+10. CSRF token from the user mount fails on the admin mount (also T6).
+
+`U1–U17` and `T1–T10` are restated from the recovered chat plan; the additional
+checks preserve the earlier public test plan.
 
 ## 13. Open decisions, with the recommendation
 
@@ -334,9 +387,15 @@ New cases, all at `core`:
 
 A fresh app can add an admin scope with one command. Both scopes sign in, sign
 out and reload independently. No existing route, cookie, table or session
-changes for the default scope. Every new isolation case passes on iron. The
-feature table says `iron: pass, go: absent` until GO-AUTH-01 lands.
+changes for the default scope. Every `U1–U17` and `T1–T10` case and the
+additional scope checks pass on iron. Shared `auth.scopes` vectors are added to
+both copies of `conformance/vectors.json` first and fail in both ports until
+Rust AUTH-01 and Go GSC-20 pass. The feature table says `iron: pass, go: absent`
+until `GO-AUTH-01` lands.
 
-**Next:** if this design is accepted, split it into cards: C-01 config and
-registry, C-02 session envelope, C-03 adapters, C-04 schema and generator,
-C-05 tests, C-06 docs. C-02 must land before any adapter work.
+**Next:** the split is `AUTH-01/C-01` scope config and registry,
+`AUTH-01/C-02` session envelope core, `AUTH-01/C-03` adapter bridge,
+`AUTH-01/C-04` schema and generator, `AUTH-01/C-05` tests and shared vectors,
+`AUTH-01/C-06` docs and reference app. These are AUTH-01 subcards, distinct from
+the standalone board document cards C-00..C-07. `AUTH-01/C-02` must land before
+any adapter work; see [`KANBAN.md`](KANBAN.md) and [`GO-PARITY.md`](GO-PARITY.md).
