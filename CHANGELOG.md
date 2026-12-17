@@ -72,6 +72,12 @@ or release number is claimed until an owner cuts the tag.
   over `iron_media`, and five shared cases under `conformance/cases/media/` for
   both the iron and Go fixtures. The shared kit now has 50 cases (49 core, 50
   with `--level all`).
+- Conformance jobs host adapter (P-06, commit `093a93d`): fixture spec v7 adds
+  the `jobs` capability with queue (`iron_jobs::FileAdapter`) and scheduler
+  (`iron_schedule::Scheduler`) routes for enqueue, run, reopen, cron/DST next
+  occurrences, missed-run tick, hooks and leader lease fencing, plus five
+  shared cases under `conformance/cases/jobs/` for both the iron and Go
+  fixtures. The shared kit now has 55 cases (54 core, 55 with `--level all`).
 - Blog proof app mail (PR-02): `examples/blog` exposes `build_with_mailer` and
   `build_in_memory_with_mailer`, and `tests/mail.rs` drives the forgot and reset
   pages through `iron_mail::AuthMailer`. It checks the reset link in text and
