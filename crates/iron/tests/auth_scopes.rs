@@ -4,8 +4,12 @@ use std::sync::Arc;
 
 use iron::auth::{AuthConfig, MemoryMailer};
 use iron::config::{Config, Environment};
+use iron::http::{Request, Status};
 use iron::orm::Migrator;
 use iron::Application;
+
+const PASSWORD: &str = "correct horse battery staple";
+const ADMIN_PASSWORD: &str = "another correct horse battery staple";
 
 fn sqlite_app() -> Application {
     let config = Config::new("scope-test")
@@ -283,4 +287,150 @@ async fn both_scope_http_mounts_serve_their_own_login_pages() {
         .headers
         .get("set-cookie")
         .is_some_and(|cookie| cookie.contains("_iron_test_session")));
+}
+
+fn csrf_field(html: &str) -> String {
+    html.rsplit_once("name=\"authenticity_token\" value=\"")
+        .expect("a CSRF field")
+        .1
+        .split('"')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+async fn sign_in_through_mount(
+    app: &Application,
+    prefix: &str,
+    cookie_name: &str,
+    email: &str,
+    password: &str,
+) -> String {
+    let login = format!("{prefix}/login");
+    let page = app.call(Request::get(login.clone())).await;
+    assert_eq!(page.status, Status::OK, "{}", page.body_string());
+    let anonymous = page.cookie(cookie_name).expect("anonymous session cookie");
+    let token = csrf_field(&page.body_string());
+    let response = app
+        .call(
+            Request::post(login)
+                .header("cookie", format!("{cookie_name}={anonymous}"))
+                .form(format!(
+                    "authenticity_token={token}&email={}&password={}",
+                    email.replace('@', "%40"),
+                    password.replace(' ', "+"),
+                )),
+        )
+        .await;
+    assert_eq!(
+        response.status,
+        Status::SEE_OTHER,
+        "{}",
+        response.body_string()
+    );
+    response
+        .cookie(cookie_name)
+        .expect("signed-in session cookie")
+}
+
+async fn session_body(app: &Application, path: &str, cookie_name: &str, cookie: &str) -> String {
+    let response = app
+        .call(
+            Request::get(path)
+                .header("cookie", format!("{cookie_name}={cookie}"))
+                .header("accept", "application/json"),
+        )
+        .await;
+    assert_eq!(response.status, Status::OK, "{}", response.body_string());
+    response.body_string()
+}
+
+#[tokio::test]
+async fn both_scopes_stay_signed_in_across_a_generation_swap() {
+    let mut app = sqlite_app();
+    let mailer = install_both(&mut app);
+    app.migrate().await.unwrap();
+    app.auth()
+        .unwrap()
+        .register("user@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    app.auth_in("admin")
+        .unwrap()
+        .register("admin@example.com", ADMIN_PASSWORD, ADMIN_PASSWORD)
+        .await
+        .unwrap();
+
+    let user_cookie_name = app.sessions().cookie_name().to_string();
+    let admin_cookie_name = app
+        .auth_in("admin")
+        .unwrap()
+        .sessions()
+        .cookie_name()
+        .to_string();
+    assert_eq!(admin_cookie_name, "_iron_auth_admin_session");
+
+    let user_cookie = sign_in_through_mount(
+        &app,
+        "/auth",
+        &user_cookie_name,
+        "user@example.com",
+        PASSWORD,
+    )
+    .await;
+    let admin_cookie = sign_in_through_mount(
+        &app,
+        "/admin/auth",
+        &admin_cookie_name,
+        "admin@example.com",
+        ADMIN_PASSWORD,
+    )
+    .await;
+    assert!(
+        session_body(&app, "/auth/session", &user_cookie_name, &user_cookie)
+            .await
+            .contains("user@example.com")
+    );
+    assert!(session_body(
+        &app,
+        "/admin/auth/session",
+        &admin_cookie_name,
+        &admin_cookie
+    )
+    .await
+    .contains("admin@example.com"));
+
+    // A new generation over the same host services: the generation keeps the
+    // database, the default session store and every named scope's store.
+    let services = app.services();
+    drop(app);
+    let mut next = Application::from_services(services);
+    next.install_auth(AuthConfig::default()).unwrap();
+    let mut admin = AuthConfig::for_scope("admin").unwrap();
+    admin.base_url = "http://example.test".to_string();
+    next.install_auth_in("admin", admin, mailer).unwrap();
+    next.migrate().await.unwrap();
+
+    assert_eq!(next.sessions().cookie_name(), user_cookie_name);
+    assert_eq!(
+        next.auth_in("admin").unwrap().sessions().cookie_name(),
+        admin_cookie_name
+    );
+    assert!(
+        session_body(&next, "/auth/session", &user_cookie_name, &user_cookie)
+            .await
+            .contains("user@example.com"),
+        "the user scope must stay signed in across the generation swap"
+    );
+    assert!(
+        session_body(
+            &next,
+            "/admin/auth/session",
+            &admin_cookie_name,
+            &admin_cookie
+        )
+        .await
+        .contains("admin@example.com"),
+        "the admin scope must stay signed in across the generation swap"
+    );
 }

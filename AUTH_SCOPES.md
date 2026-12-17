@@ -410,9 +410,17 @@ only those four tables. `iron generate auth <Scope>` writes `src/auth_<scope>.rs
 `views/auth/<scope>/.keep` and `AUTH_SETUP_<scope>.md`. T1–T10 pass in
 `crates/iron-auth-core/tests/scopes.rs`; facade schema, rollback, duplicate and
 isolation tests pass in `crates/iron/tests/auth_scopes.rs` (SQLite); the fixture and
-reference app expose `admin` at `/admin/auth`. Postgres and generation-swap hot
-reload were not run in this environment. `auth.scopes` is the fifth case
-in both copies of `conformance/vectors.json` and passes in the Rust runner.
+reference app expose `admin` at `/admin/auth`. Both open AUTH-01 checks are now
+closed. `both_scopes_stay_signed_in_across_a_generation_swap` in
+`crates/iron/tests/auth_scopes.rs` signs in to both mounts, swaps the app
+generation with `Application::from_services`, reinstalls both scopes and
+checks that both sessions survive; named-scope session stores now live in
+`HostServices` so a generation swap keeps them. `scoped_auth_migrations_work_on_postgres`
+in `crates/iron/tests/auth_scopes_postgres.rs` is ignored by default and ran
+against PostgreSQL 19 on 2026-12-17: nine prefixed tables and their indexes,
+idempotent re-run, both scopes' register/sign-in and admin rollback all pass.
+`auth.scopes` is the fifth case in both copies of `conformance/vectors.json`
+and passes in the Rust runner.
 
 | Feature | Iron | Go |
 |---|---|---|

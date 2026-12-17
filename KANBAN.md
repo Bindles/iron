@@ -419,7 +419,10 @@ facade isolation/schema tests; the fifth shared `auth.scopes` vector passes in
 Rust; `examples/reference` and the fixture mount `admin` at `/admin/auth`. The
 feature table says `auth.scopes: iron: pass, go: absent`; Go scope parity stays
 open under `GO-AUTH-01` / GSC cards. AUTH-01 as doctrine is not done until Go
-passes the same vectors.
+passes the same vectors. Both follow-up checks are closed: the generation-swap
+sign-in test passes in `crates/iron/tests/auth_scopes.rs` (named-scope stores
+are host-owned) and the ignored Postgres migration test
+`crates/iron/tests/auth_scopes_postgres.rs` passed against PostgreSQL 19.
 
 `CONFORMANCE-AUTH` is the shared-vector card for both copies of
 `conformance/vectors.json`; it is the same edit as `GSC-02`. Write the

@@ -165,6 +165,12 @@ generic OpenID Connect provider must add in 2.x.
 
 ### Fixed
 
+- AUTH-01 follow-up checks: named-scope auth session stores now live in
+  `HostServices`, so a generation swap keeps every named scope signed in;
+  `both_scopes_stay_signed_in_across_a_generation_swap` in
+  `crates/iron/tests/auth_scopes.rs` passes. The ignored Postgres test
+  `scoped_auth_migrations_work_on_postgres` in
+  `crates/iron/tests/auth_scopes_postgres.rs` passed against PostgreSQL 19.
 - Audit hardening (commit `05c5c0c`): `Schedule::next_n` continues past the
   400-year cycle when more occurrences are requested; leader leases renew and
   validate before every hook and before saving state, with

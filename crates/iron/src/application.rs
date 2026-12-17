@@ -543,10 +543,11 @@ impl Application {
             )));
         }
         let cookie_name = format!("_iron_auth_{scope}_session");
-        let session_store = Arc::new(
-            crate::session::SessionStore::new(cookie_name, 30 * 24 * 60 * 60)
-                .secure(config.secure_cookies),
-        );
+        // Keep the named scope's session store in the host services so a
+        // generation swap does not sign that scope out.
+        let session_store =
+            self.host
+                .auth_session_store(scope, &cookie_name, config.secure_cookies);
         let auth =
             crate::auth::Auth::new_with_mailer(self.db.clone(), session_store, config, mailer)?;
         self.install_auth_service(auth)
