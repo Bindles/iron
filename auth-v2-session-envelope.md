@@ -8,7 +8,12 @@ for AUTH-01. It is reconciled with the longer scope/mount design in
 [`CONFORMANCE.md`](CONFORMANCE.md), and the Go parity plan in
 [`GO-PARITY.md`](GO-PARITY.md). Checked against `Bindles/iron` main `579de68`
 and canonical `Bindles/ironauth` main `00e0ee1`. No AUTH-01 code existed when
-the chats recorded this spec.
+the chats recorded this spec. On 2026-12-17 `AUTH-01/C-01` and
+`AUTH-01/C-02` landed in `iron-auth-core` at commit `6a541d2`: the envelope
+core lives in `crates/iron-auth-core/src/session_envelope.rs` and its helpers
+are exported from `iron_auth_core`, with U1–U17 tests (core library 99 passed,
+1 ignored); adapter/runtime integration and the shared `auth.scopes` vectors
+remain open.
 
 ## 1. Goal
 
@@ -351,7 +356,7 @@ scope.
 
 | Card range | Work |
 |---|---|
-| **AUTH-01/C-01..C-06** | Rust AUTH-01 session envelope and scope support; see [`KANBAN.md`](KANBAN.md). These are AUTH-01 subcards, distinct from the standalone board document cards C-00..C-07. |
+| **AUTH-01/C-01..C-06** | Rust AUTH-01 session envelope and scope support; see [`KANBAN.md`](KANBAN.md). These are AUTH-01 subcards, distinct from the standalone board document cards C-00..C-07. C-01 and C-02 landed 2026-12-17 in `iron-auth-core`; C-03..C-06 remain open. |
 | **GSC-00..GSC-30** | Go parity work, including the Go envelope and scoped auth; see [`GO-PARITY.md`](GO-PARITY.md). |
 | **AUTH-11** | Mail templates and i18n; links must be scope-aware. |
 | **B-01** | i18n contract that AUTH-11 depends on. |

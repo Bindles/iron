@@ -3,7 +3,13 @@
 **AUTH-01 · multiple auth models and separate mounts**
 
 Status: design for review, 2026-12-14; reconciled with the 2026-12-15 chat
-recovery. No code. This is the contract AUTH-01 implements; the card is on
+recovery. `AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` on
+2026-12-17 (commit `6a541d2`): the scope config, registry and envelope helpers
+are exported from `iron_auth_core`. The `iron` facade `AuthConfig` exposes
+`scope` and `table_prefix` with defaults (`user`, empty), derived path/table
+prefix and validation, mapped in `crates/iron/src/auth/`. Adapters, per-scope
+schema/generator, isolation vectors and the reference app (`C-03..C-06`) remain
+open. This is the contract AUTH-01 implements; the card is on
 [`KANBAN.md`](KANBAN.md). The session value format (versioned envelope, field
 rules, migration and U1–U17/T1–T10 test IDs) is normative in
 [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md); the Go plan is
@@ -393,9 +399,17 @@ both copies of `conformance/vectors.json` first and fail in both ports until
 Rust AUTH-01 and Go GSC-20 pass. The feature table says `iron: pass, go: absent`
 until `GO-AUTH-01` lands.
 
-**Next:** the split is `AUTH-01/C-01` scope config and registry,
-`AUTH-01/C-02` session envelope core, `AUTH-01/C-03` adapter bridge,
+**Progress (2026-12-17):** `AUTH-01/C-01` scope config/registry and
+`AUTH-01/C-02` session envelope core landed in `iron-auth-core` at commit
+`6a541d2`. `AuthConfig` now has `scope` and `table_prefix`, `AuthRegistry`
+validates duplicate names and prefixes, and `session_envelope` implements the
+versioned `auth.v2` envelope with fail-closed parsing and legacy migration.
+The `iron` facade exposes and maps `scope` and `table_prefix`. Adapters,
+per-scope schema/generator, isolation vectors and the reference app
+(`AUTH-01/C-03..C-06`) are not done; AUTH-01 as a whole remains open.
+
+**Next:** the remaining split is `AUTH-01/C-03` adapter bridge,
 `AUTH-01/C-04` schema and generator, `AUTH-01/C-05` tests and shared vectors,
 `AUTH-01/C-06` docs and reference app. These are AUTH-01 subcards, distinct from
-the standalone board document cards C-00..C-07. `AUTH-01/C-02` must land before
-any adapter work; see [`KANBAN.md`](KANBAN.md) and [`GO-PARITY.md`](GO-PARITY.md).
+the standalone board document cards C-00..C-07. `AUTH-01/C-02` has landed, so
+adapter work can start; see [`KANBAN.md`](KANBAN.md) and [`GO-PARITY.md`](GO-PARITY.md).

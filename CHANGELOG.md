@@ -9,6 +9,23 @@ or release number is claimed until an owner cuts the tag.
 
 ### Added
 
+- Conformance tenancy host adapter (P-03, commit `ccf705b`): fixture spec v4
+  adds the `tenancy` capability with `/tenants` CRUD, `/tenancy/items` and
+  `/t/:tenant/tenancy/items` routes over `iron_tenancy`, host-over-path
+  resolution, and five shared cases under `conformance/cases/tenancy/` for
+  both the iron and Go fixtures.
+- Scoped auth core (AUTH-01/C-01, C-02, commit `6a541d2`): `iron-auth-core`
+  gains `AuthConfig::scope` and `table_prefix`, `AuthConfig::for_scope`,
+  per-scope cookie helpers, and `AuthRegistry` duplicate validation. New
+  `session_envelope` helpers implement the versioned `auth.v2` envelope with a
+  16 KiB limit, strict fail-closed parsing, legacy flat-key migration, scoped
+  CSRF and rotation that keeps other scopes. The `iron` facade exposes `scope`
+  and `table_prefix` and maps them to the core config. Adapter/runtime wiring
+  remains `AUTH-01/C-03..C-06`.
+- Conformance webhooks host adapter (P-04, commit `7cdb23e`): fixture spec v5
+  adds the `webhooks` capability with endpoint, event, signing, verification,
+  replay-guard, retry and delivery routes over `iron_webhooks`, and five shared
+  cases under `conformance/cases/webhooks/` for both the iron and Go fixtures.
 - Blog proof app mail (PR-02): `examples/blog` exposes `build_with_mailer` and
   `build_in_memory_with_mailer`, and `tests/mail.rs` drives the forgot and reset
   pages through `iron_mail::AuthMailer`. It checks the reset link in text and
@@ -54,6 +71,12 @@ generic OpenID Connect provider must add in 2.x.
 
 ### Changed
 
+- `AuthConfig` has new `scope` (default `user`) and `table_prefix` (default
+  empty for `user`) fields. Named scopes derive `/<scope>/auth` and `<scope>_`
+  when unset; constructors using `..AuthConfig::default()` need no change.
+- The conformance fixture spec is now v5. The iron and Go fixtures each pass
+  45/45 shared cases with `--level all`, including five audit, flags, tenancy
+  and webhooks cases.
 - `AuthConfig` has a new `locale` field (default `en`), and `Email` has a new
   `html` field (default `None` when built by hand). Constructors that use
   `..AuthConfig::default()` and mailers that read `Email` need no change.
@@ -96,6 +119,8 @@ generic OpenID Connect provider must add in 2.x.
 
 ### Fixed
 
+- Removed redundant `.into_iter()` calls flagged by clippy in `iron` SQLite
+  `select_raw` and the conformance fixture SQL query path.
 - `crates/iron-auth-api-fixture/tests/api.rs` expected four migrations; it now
   expects five.
 - The site documentation pages were regenerated after the doc changes.

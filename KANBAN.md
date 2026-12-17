@@ -168,6 +168,10 @@ All checks below exited 0 on the combined tree.
 | H-01 | Reference-app reload watcher: 40 ms poll; old generation serves through builds and failed builds under `iron dev --refresh` via staged executable and loopback proxy port switch; save-to-detect p50 22.0 ms ≤ 40 ms | `cargo test -p iron-cli dev::` (19 passed); clean seven-trial run at `9f6ef8f`: detect p50 22.0 ms, 531 old-generation HTTP 200 responses during build with 0 failures, failed build keeps old generation; raw trials in `benchmarks/reload/results/9f6ef8f.json` |
 | H-02 | Reload budget harness on `examples/reference`: measures detect / rebuild / swap+warm / paint under `iron dev --refresh` and publishes machine, commit and raw trials at `9f6ef8f` | Clean seven-trial run exit 0: 22.0 / 2,528.7 / 333.9 / 51.0 ms medians; only detect meets the 40/200/10/20 budget on this supervised process-restart path; method and numbers in `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` |
 | P-02 | Flags host adapter under fixture spec v3: `/flags` list/upsert/evaluate routes over the host flag store, `/__conformance/flags` test routes, `then.flags` assertion, `flags` capability and five shared flags cases (define/list, precedence and reasons, kill switch, stable buckets, validation) | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake passed); real CLI: 34/34 core, 35/35 `--level all`, 5/5 `--filter flags.`; clippy clean |
+| P-03 | Tenancy host adapter under fixture spec v4: `/tenants` CRUD, `/tenancy/items` and `/t/:tenant/tenancy/items` routes over `iron_tenancy`, host-over-path resolution, `tenancy` capability and five shared tenancy cases (registry CRUD/validation, resolution and errors, host/path precedence, item isolation, payload validation) — commit `ccf705b` | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake + 1 tenancy passed); real CLI: 5/5 `--filter tenancy.`, 40/40 `--level all` at landing (45/45 after P-04); Go `go test -count=1 ./...` and `go vet ./...` passed; clippy targeted clean |
+| P-04 | Webhooks host adapter under fixture spec v5: `/webhooks` endpoint/event/sign/verify/guard/log/delivery routes over `iron_webhooks`, `webhooks` capability and five shared webhook cases (signing, verification and replay guard, retry schedule, terminal state and replay, validation/capacity/reset) — commit `7cdb23e` | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake + 1 tenancy + 1 webhooks passed); real CLI: 5/5 `--filter webhooks.`, 45/45 `--level all` (0 failed, 0 skipped); Go `go test -count=1 ./...` and `go vet ./...` passed, shared hash `3c0d0252508a4af2cf04397330b09537d84a333c42ee576b82797b621e8c8422` equals iron's; clippy targeted clean |
+| `AUTH-01/C-01` | Scope config and registry landed in `iron-auth-core` (commit `6a541d2`): `scope`/`table_prefix` on `AuthConfig`, default `user` and empty prefix keep existing names, named scope derives `/<scope>/auth` and `<scope>_`, per-scope cookie helpers, `AuthRegistry` duplicate checks; facade `AuthConfig` exposes both fields and maps them to core | `cargo test -p iron-auth-core --lib --tests` (99 unit passed, 1 ignored; all integration tests passed); `cargo test -p iron-framework --lib auth::` (36 passed); `cargo check --workspace --all-targets` passed; clippy targeted `-D warnings` passed |
+| `AUTH-01/C-02` | `auth.v2` envelope core landed in `iron-auth-core` (commit `6a541d2`): one-key versioned JSON envelope with strict parse/serialize, 16 KiB limit, fail-closed reads, legacy flat-key mapping and next-write migration cleanup, per-scope set/remove and CSRF, rotation preserving other scopes; U1–U17 tests in `session_envelope.rs` | `cargo test -p iron-auth-core --lib --tests` (99 unit passed, 1 ignored; all integration tests passed); `cargo check --workspace --all-targets` passed; clippy targeted `-D warnings` passed |
 
 Dependency reasons: `regex` (capture/match patterns) and `sha2` (canonical case
 hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
@@ -303,12 +307,18 @@ in-process `cdylib` generation swap is measured in `HOT_RELOAD.md`. I-02 landed
 the shared schemas, fixture spec and core ORM/`/posts` HTTP cases; I-21 and I-22
 run them end to end on the iron host, including the four ported `vectors.json`
 auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
-under fixture spec v2 and P-02 added the flags host adapter under fixture spec
-v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
-with `--level all`. PR-02 landed: the blog proof app now sends auth mail
-through `iron_mail::AuthMailer` (see the blog proof app pass below). PR-03 and
-PR-04 are the remaining proof apps, and P-03..P-06 remain open for the battery
-hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 479.9 ms total; audit fixes at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms) in `benchmarks/reload/results/0a9f515.json`. The fifth 2026-12-16 hot-reload pass landed S-11, S-12 and S-13 at `895e6b2` (260.7 ms total) and was hardened at `77b751f`: guarded controller hot slice, object-only full plugin, named-pipe bytes, manual PE loader and full-plugin retry/TLS routing measured 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total budget) in `benchmarks/reload/results/77b751f.json`, with both safety checks passing. The sixth 2026-12-16 hot-reload pass landed S-14 and S-15 at `0ed78dc`: direct in-memory hot-slice mapping measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total budget and inside the 200 ms rebuild budget) in `benchmarks/reload/results/0ed78dc.json`, with both safety checks passing.
+under fixture spec v2, P-02 added the flags host adapter under fixture spec
+v3, P-03 added the tenancy host adapter under fixture spec v4 and P-04 added
+the webhooks host adapter under fixture spec v5, with five shared cases each;
+the iron host now passes 45/45 with `--level all`. PR-02 landed: the blog proof
+app now sends auth mail through `iron_mail::AuthMailer` (see the blog proof
+app pass below). PR-03 and PR-04 are the remaining proof apps, and P-05..P-06
+remain open for the battery hosts. GO-00, GO-01 and GO-02 landed the Go runner
+and fixture for all 45 shared cases (all pass on Go, including the audit,
+flags, tenancy and webhooks adapters), while GO-03 and GO-AUTH-01 remain open.
+`AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` (commit
+`6a541d2`); adapters, per-scope schema/generator, isolation vectors and
+examples (`C-03..C-06`) remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 479.9 ms total; audit fixes at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms) in `benchmarks/reload/results/0a9f515.json`. The fifth 2026-12-16 hot-reload pass landed S-11, S-12 and S-13 at `895e6b2` (260.7 ms total) and was hardened at `77b751f`: guarded controller hot slice, object-only full plugin, named-pipe bytes, manual PE loader and full-plugin retry/TLS routing measured 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total budget) in `benchmarks/reload/results/77b751f.json`, with both safety checks passing. The sixth 2026-12-16 hot-reload pass landed S-14 and S-15 at `0ed78dc`: direct in-memory hot-slice mapping measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total budget and inside the 200 ms rebuild budget) in `benchmarks/reload/results/0ed78dc.json`, with both safety checks passing.
 
 ---
 
@@ -373,16 +383,21 @@ Go plan is [`GO-PARITY.md`](GO-PARITY.md).
 | `AUTH-01/C-05` | Isolation tests and shared vectors | `AUTH-01/C-02`, `AUTH-01/C-03`, `AUTH-01/C-04` | tests, both `conformance/vectors.json` copies | Isolation cases pass, including T4; `auth.scopes` vectors added to both copies first and pass in Rust; Go stays tracked by GSC cards until it passes. |
 | `AUTH-01/C-06` | Docs and reference app | `AUTH-01/C-03`, `AUTH-01/C-04`, `AUTH-01/C-05` | auth docs, `examples/reference` | Auth manual and examples updated; `examples/reference` has a second scope; feature table says `iron: pass, go: absent` until Go parity lands. |
 
+**Landed 2026-12-17:** `AUTH-01/C-01` (scope config and `AuthRegistry`) and
+`AUTH-01/C-02` (`auth.v2` envelope core) are in `iron-auth-core` at commit
+`6a541d2`, with the facade fields mapped in `crates/iron/src/auth/`. C-03..C-06
+remain open; AUTH-01 as a whole is not done.
+
 `CONFORMANCE-AUTH` is the shared-vector card for both copies of
 `conformance/vectors.json`; it is the same edit as `GSC-02`. Write the
 `auth.scopes` vectors first and make them fail in both ports before
 implementation. Auth cases are HTTP-only.
 
-**Next move from the chats:** B-01, AUTH-11 and PR-02 landed; add
-`auth.scopes` vectors to both copies of `conformance/vectors.json` and make them
-fail, then implement Rust AUTH-01 (envelope core `AUTH-01/C-02` before adapters)
-and Go GSC cards. P-03..P-06 host adapters and PR-03/PR-04 remain open; H-01/H-02
-reload measurements landed at `9f6ef8f`.
+**Next move from the chats:** B-01, AUTH-11, PR-02, P-01..P-04 and AUTH-01
+C-01/C-02 landed; P-05..P-06 host adapters, PR-03/PR-04, AUTH-01 C-03..C-06 and
+the `auth.scopes` vectors in both copies of `conformance/vectors.json` remain
+open. Add the vectors and make them fail in both ports before the Go GSC cards.
+H-01/H-02 reload measurements landed at `9f6ef8f`.
 
 ---
 
@@ -410,8 +425,8 @@ them. The open work is the host adapter and the full fixture.
 |---|---|---|---|---|
 | P-01 | Audit host adapter | `iron-audit` ● | I-21, I-22 | Audit cases pass in the fixture |
 | P-02 | Flags host adapter | `iron-flags` ● | I-21, I-22 | Flags cases pass; kill switch works |
-| P-03 | Tenancy host adapter | `iron-tenancy` ● | I-21, I-22 | Tenant isolation cases pass |
-| P-04 | Webhooks host adapter | `iron-webhooks` ● | I-21, I-22 | Signed delivery, retry and replay pass |
+| P-03 | Tenancy host adapter | `iron-tenancy` ● | I-21, I-22 | ● done 2026-12-17 (`ccf705b`): tenant isolation cases pass |
+| P-04 | Webhooks host adapter | `iron-webhooks` ● | I-21, I-22 | ● done 2026-12-17 (`7cdb23e`): signed delivery, retry and replay pass |
 | P-05 | Media host adapter | `iron-media` ● | I-21, I-22 | Upload, variant and signed URL pass |
 | P-06 | Jobs conformance | `iron-jobs` ● | I-21, I-22 | Job and scheduler cases pass |
 
@@ -420,8 +435,8 @@ them. The open work is the host adapter and the full fixture.
 | ID | Card | Depends | Done when |
 |---|---|---|---|
 | GO-00 | Go conformance runner | I-12 | ● done 2026-12-16: loads the same case files; hash equals iron's (see Go conformance pass above) |
-| GO-01 | Go core | GO-00 | ● done 2026-12-16: Go fixture passes all 35 shared cases (4 auth, 20 core ORM plus extended SQL, 5 audit, 5 flags), keeps auth users synced with the `users` table, and its spawned CLI tests cover startup and exit codes 1 and 2 |
-| GO-02 | One battery in Go | GO-01 | One battery passes the same cases |
+| GO-01 | Go core | GO-00 | ● done 2026-12-17: Go fixture passes all 45 shared cases (4 auth, 20 core ORM plus extended SQL, 5 audit, 5 flags, 5 tenancy, 5 webhooks), keeps auth users synced with the `users` table, its spawned CLI tests cover startup and exit codes 1 and 2, and its `cases_hash` `3c0d0252508a4af2cf04397330b09537d84a333c42ee576b82797b621e8c8422` equals iron's |
+| GO-02 | One battery in Go | GO-01 | ● done 2026-12-17: Go runner and fixture pass the shared audit, flags, tenancy and webhooks cases (45/45 with `--level all`, 0 failed, 0 skipped; hash equals iron's) |
 | GO-03 | Trace events in Go | GO-01, V-01 | Event names and order match |
 | GO-AUTH-01 | Scoped auth in Go | GO-02, AUTH-01; GSC-02 vectors first | User and Admin scopes pass shared `auth.scopes` vectors; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |
 
@@ -492,8 +507,9 @@ describe contracts, not status.
 
 The next six ports on the long-term plan are audit, flags, tenant, webhooks,
 media and job adapters. They were **gated** on the kit and fixture; P-01 (audit)
-landed under fixture spec v2 and P-02 (flags) landed under fixture spec v3.
-P-03..P-06 remain open in the order first the kit, then the fixture, then the
+landed under fixture spec v2, P-02 (flags) under fixture spec v3, P-03
+(tenancy) under fixture spec v4 and P-04 (webhooks) under fixture spec v5.
+P-05..P-06 remain open in the order first the kit, then the fixture, then the
 ports.
 
 ---
