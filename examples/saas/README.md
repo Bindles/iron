@@ -43,8 +43,9 @@ own cards. Like a service behind a gateway, tenant routes expect:
 The tenant id is never accepted from a body or a header other than the
 resolved host. Missing or unknown tenants return 404, the disabled `closed`
 tenant returns 403, and missing actor headers return 401. Internal worker
-routes require `x-internal-token`; set `SAAS_INTERNAL_TOKEN` to override the
-development default `saas-proof-internal`.
+routes require `x-internal-token`. Set `SAAS_INTERNAL_TOKEN` to choose the
+token; when it is unset, the server generates a random per-process token and
+prints it at startup. Tests read the token from `SaasState::internal_token()`.
 
 Seeded tenants:
 
@@ -92,9 +93,9 @@ curl -s -X PUT http://127.0.0.1:3000/webhooks/endpoint \
   -H 'content-type: application/json' \
   -d '{"url":"https://acme.example.test/hook","secret":"whsec_acme_1234567890"}'
 
-# Worker routes (development token; override with SAAS_INTERNAL_TOKEN).
+# Worker routes (use the token from SAAS_INTERNAL_TOKEN or the startup line).
 curl -s -X POST http://127.0.0.1:3000/internal/jobs/drain \
-  -H 'x-internal-token: saas-proof-internal' -H 'content-type: application/json' -d '{}'
+  -H "x-internal-token: $SAAS_INTERNAL_TOKEN" -H 'content-type: application/json' -d '{}'
 ```
 
 ## Proof matrix

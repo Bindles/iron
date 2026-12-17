@@ -19,6 +19,7 @@
 //!     "nightly-report": {
 //!       "schedule": "0 2 * * *",
 //!       "timezone": "Europe/Warsaw",
+//!       "timezone_fingerprint": "dst:3600:7200:3:5:0:2:0:10:5:0:3:0",
 //!       "next_run": 1769744400,
 //!       "last_run": 1769744400,
 //!       "runs": 1,
@@ -69,6 +70,10 @@ pub struct JobState {
     pub schedule: String,
     /// The time-zone label the cursor was written for.
     pub timezone: String,
+    /// A fingerprint of the zone's offsets and DST rules when the cursor was
+    /// written. An empty value marks a legacy state file and forces a reseed.
+    #[serde(default)]
+    pub timezone_fingerprint: String,
     /// The next occurrence to handle, or `None` when the schedule is exhausted.
     pub next_run: Option<i64>,
     /// The scheduled occurrence of the last hook invocation.
@@ -84,10 +89,15 @@ pub struct JobState {
 }
 
 impl JobState {
-    pub(crate) fn empty(schedule: impl Into<String>, timezone: impl Into<String>) -> JobState {
+    pub(crate) fn empty(
+        schedule: impl Into<String>,
+        timezone: impl Into<String>,
+        timezone_fingerprint: impl Into<String>,
+    ) -> JobState {
         JobState {
             schedule: schedule.into(),
             timezone: timezone.into(),
+            timezone_fingerprint: timezone_fingerprint.into(),
             next_run: None,
             last_run: None,
             runs: 0,
@@ -237,7 +247,11 @@ mod tests {
         let dir = TempDir::new("roundtrip");
         let path = dir.0.join("nested").join("state.json");
         let mut state = StateFile::empty();
-        let mut job = JobState::empty("0 2 * * *", "Europe/Warsaw");
+        let mut job = JobState::empty(
+            "0 2 * * *",
+            "Europe/Warsaw",
+            "dst:3600:7200:3:5:0:2:0:10:5:0:3:0",
+        );
         job.next_run = Some(1_000);
         job.last_run = Some(500);
         job.runs = 4;
@@ -254,6 +268,7 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"version\": 1"));
         assert!(text.contains("\"schedule\": \"0 2 * * *\""));
+        assert!(text.contains("\"timezone_fingerprint\": \"dst:3600:7200:3:5:0:2:0:10:5:0:3:0\""));
         assert!(text.ends_with('\n'));
     }
 

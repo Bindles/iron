@@ -1,15 +1,15 @@
 //! Shared runtime services and helpers: token auth, throttle, search and
 //! notification fan-out.
 //!
-//! The auth service and database are owned by each `Application`. The inbox,
-//! mail transport, rate limiter and cable server are process-wide because one
-//! application runs per process; in tests, unique account emails and tokens
-//! keep parallel apps isolated. This is a documented proof-app choice, not a
-//! multi-tenant service.
+//! The auth service, database and runtime services (inbox, mail transport,
+//! rate limiter and cable server) are owned by each `Application`. The runtime
+//! is keyed by the application's session store, so two apps in one process do
+//! not share inboxes, mail, broadcasts or throttle budgets.
 
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use iron::prelude::*;
 use iron_cable::{Bus, BusMessage, Server};
@@ -113,7 +113,7 @@ impl RateLimit {
     }
 }
 
-/// Process-wide proof services.
+/// Proof services owned by one application.
 pub struct Runtime {
     throttle: Throttle,
     inbox: InboxStore,
@@ -170,10 +170,50 @@ impl Runtime {
     }
 }
 
-/// The process-wide runtime services.
-pub fn runtime() -> &'static Runtime {
-    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
-    RUNTIME.get_or_init(Runtime::new)
+struct RuntimeEntry {
+    sessions: Weak<iron::session::SessionStore>,
+    runtime: Arc<Runtime>,
+}
+
+type RuntimeRegistry = Mutex<HashMap<usize, RuntimeEntry>>;
+
+fn registry() -> &'static RuntimeRegistry {
+    static RUNTIMES: OnceLock<RuntimeRegistry> = OnceLock::new();
+    RUNTIMES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn runtime_for_sessions(sessions: &Arc<iron::session::SessionStore>) -> Arc<Runtime> {
+    let key = Arc::as_ptr(sessions) as usize;
+    let mut map = registry()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.retain(|_, entry| entry.sessions.strong_count() > 0);
+    if let Some(entry) = map.get(&key) {
+        return Arc::clone(&entry.runtime);
+    }
+    let runtime = Arc::new(Runtime::new());
+    map.insert(
+        key,
+        RuntimeEntry {
+            sessions: Arc::downgrade(sessions),
+            runtime: Arc::clone(&runtime),
+        },
+    );
+    runtime
+}
+
+/// Register and return the runtime owned by `app`.
+pub fn register_runtime(app: &Application) -> Arc<Runtime> {
+    runtime_for_sessions(app.sessions())
+}
+
+/// The runtime owned by `app`.
+pub fn runtime_for(app: &Application) -> Arc<Runtime> {
+    register_runtime(app)
+}
+
+pub(crate) fn runtime_for_context(ctx: &Context) -> Arc<Runtime> {
+    runtime_for_sessions(&ctx.state().sessions)
 }
 
 /// A bus that records every broadcast, so the cable path is observable in tests
@@ -280,12 +320,16 @@ pub fn token_fingerprint(raw: &str) -> String {
 }
 
 /// Check the per-token, per-route write limit.
-pub async fn check_write_limit(identity: &Identity, route: &str) -> Result<RateLimit> {
+pub async fn check_write_limit(
+    ctx: &Context,
+    identity: &Identity,
+    route: &str,
+) -> Result<RateLimit> {
     let key = format!(
         "api:{route}:{}:{}",
         identity.user_id, identity.token_fingerprint
     );
-    let verdict = runtime()
+    let verdict = runtime_for_context(ctx)
         .throttle()
         .attempt(&key, Limit::per_minute(WRITE_LIMIT_PER_MINUTE))
         .await
@@ -341,6 +385,7 @@ pub fn remove_search_document(search: &MemorySearch, id: i64) {
 
 /// Deliver a `document.created` notification to all three channels.
 pub async fn deliver_document_created(
+    ctx: &Context,
     identity: &Identity,
     doc: &ApiDocument,
 ) -> Result<NotificationSummary> {
@@ -362,7 +407,10 @@ pub async fn deliver_document_created(
     .in_app()
     .via_mail()
     .via_realtime();
-    let report = runtime().notifier().notify(notification).await?;
+    let report = runtime_for_context(ctx)
+        .notifier()
+        .notify(notification)
+        .await?;
     let failures = report
         .failures()
         .map(|(channel, message)| format!("{channel}: {message}"))

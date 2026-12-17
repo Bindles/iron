@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use iron_schedule::{
@@ -318,14 +318,18 @@ fn scheduler_skip_run_all_and_failures_end_to_end() {
             },
         )
         .unwrap();
+    let failed_once = Arc::new(AtomicBool::new(false));
+    let hook_failed_once = failed_once.clone();
     scheduler
         .add_job(
             "all",
             "* * * * *",
             TimeZone::utc(),
             MissedRun::RunAll,
-            |run| {
-                if run.scheduled_for == epoch(2026, 1, 1, 0, 2) {
+            move |run| {
+                if run.scheduled_for == epoch(2026, 1, 1, 0, 2)
+                    && !hook_failed_once.swap(true, Ordering::SeqCst)
+                {
                     Err("trigger failed".into())
                 } else {
                     Ok(())
@@ -346,7 +350,8 @@ fn scheduler_skip_run_all_and_failures_end_to_end() {
     assert_eq!(runs.load(Ordering::SeqCst), 2);
 
     let all_report = report.jobs.iter().find(|job| job.job == "all").unwrap();
-    assert_eq!(all_report.runs.len(), 3);
+    assert_eq!(all_report.due, vec![zero + 60, zero + 120]);
+    assert_eq!(all_report.runs.len(), 2, "the batch stops at the failure");
     assert!(all_report.runs[0].is_success());
     assert_eq!(
         all_report.runs[1].outcome,
@@ -354,12 +359,24 @@ fn scheduler_skip_run_all_and_failures_end_to_end() {
             message: "trigger failed".to_string()
         }
     );
-    assert!(all_report.runs[2].is_success());
     assert_eq!(all_report.runs[1].outcome.message(), Some("trigger failed"));
-    assert_eq!(all_report.next_run, Some(zero + 240));
+    assert_eq!(all_report.next_run, Some(zero + 120));
 
     let all_state = scheduler.job_state("all").unwrap();
-    assert_eq!(all_state.runs, 4, "initial seed + three batch calls");
+    assert_eq!(all_state.runs, 3, "initial seed + two attempted calls");
+    assert_eq!(all_state.failures, 1);
+    assert_eq!(all_state.last_run, Some(zero + 120));
+    assert_eq!(all_state.next_run, Some(zero + 120));
+
+    // The next tick retries the failed 00:02 occurrence and then runs the
+    // 00:03 occurrence that the failed batch left due.
+    let report = scheduler.tick(zero + 180).unwrap();
+    let all_report = report.jobs.iter().find(|job| job.job == "all").unwrap();
+    assert_eq!(all_report.due, vec![zero + 120, zero + 180]);
+    assert!(all_report.runs.iter().all(|run| run.is_success()));
+    assert_eq!(all_report.next_run, Some(zero + 240));
+    let all_state = scheduler.job_state("all").unwrap();
+    assert_eq!(all_state.runs, 5);
     assert_eq!(all_state.failures, 1);
     assert_eq!(all_state.last_run, Some(zero + 180));
     let skip_state = scheduler.job_state("skip").unwrap();

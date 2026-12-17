@@ -444,6 +444,10 @@ async fn a_queued_job_survives_a_restart_and_failures_are_observable() {
         "the queued job survived the reopen"
     );
     let token = saas.state().internal_token().to_string();
+    assert!(!token.trim().is_empty());
+    if std::env::var("SAAS_INTERNAL_TOKEN").map_or(true, |value| value.trim().is_empty()) {
+        assert_ne!(token, "saas-proof-internal");
+    }
 
     // Internal worker routes reject missing or wrong tokens.
     let (status, _) = call_json(

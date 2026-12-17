@@ -22,13 +22,15 @@
 //! A hook is a synchronous trigger. It should enqueue a durable job (for
 //! example on an `iron-jobs` queue) when the work must survive a crash. A hook
 //! returns `Ok(())` or an error. A returned error is recorded as
-//! [`RunOutcome::Failed`] in the tick report, increments the job's `failures`
-//! and `runs` counters, and does **not** stop later occurrences in a `RunAll`
-//! batch. Each due occurrence is attempted once per tick and the cursor moves
-//! past the batch even when a hook fails, so a broken trigger cannot spin
-//! forever on the same occurrence. Durable retries belong to the job queue or
-//! to the hook itself. A hook should not panic: a panic unwinds through the
-//! tick before state is saved, so that occurrence may run again later.
+//! [`RunOutcome::Failed`] in the tick report and increments the job's
+//! `failures` and `runs` counters. The failed occurrence stays at the cursor
+//! and is retried on the next tick; a `RunAll` batch stops at the first
+//! failure, so later due occurrences remain due for the next tick. Other jobs
+//! in the same tick still run. A hook that keeps failing therefore keeps its
+//! occurrence due until it succeeds or an operator changes the state; durable
+//! retry limits belong to the job queue or to the hook itself. A hook should
+//! not panic: a panic unwinds through the tick before state is saved, so that
+//! occurrence may run again later.
 //!
 //! The scheduler triggers work; it is not itself a durable job queue. If the
 //! process crashes after a hook ran but before the state file was replaced, the
@@ -48,11 +50,17 @@
 //! * A non-leader returns a report with [`Leadership::NotLeader`] and an empty
 //!   job list. It does not call hooks or write state.
 //! * A renewal error propagates; no hooks run on that tick.
+//! * The scheduler renews and checks the lease before every hook call and
+//!   again before saving state. If the lease expired or was taken over during
+//!   a hook, the tick returns [`ScheduleError::Lease`] and does not save.
 //!
 //! The scheduler's `with_leader` TTL must be longer than the interval between
 //! ticks, or the lease expires between ticks and another scheduler can take
-//! over. A non-leader's in-memory cursor can be stale until it acquires
-//! leadership, at which point it reloads the file before planning.
+//! over. By default the lease uses the `now` passed to [`Scheduler::tick`].
+//! Configure [`Scheduler::with_lease_clock`] when hooks can run longer than
+//! the TTL or when `tick` receives a simulated time. A non-leader's in-memory
+//! cursor can be stale until it acquires leadership, at which point it reloads
+//! the file before planning.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -159,8 +167,9 @@ pub struct ScheduledRun {
 pub trait JobHook: Send + Sync {
     /// Trigger the job for one occurrence or coalesced batch.
     ///
-    /// An error is reported in the tick report and counted as a failure; it
-    /// does not abort other occurrences or other jobs.
+    /// An error is reported in the tick report and counted as a failure. The
+    /// failed occurrence stays at the cursor and is retried on the next tick;
+    /// a `RunAll` batch stops at the first failure, but other jobs still run.
     fn run(&self, run: ScheduledRun) -> HookResult;
 }
 
@@ -195,8 +204,9 @@ pub enum MissedRun {
     /// `coalesced` and counted, never silently dropped.
     #[default]
     RunOnce,
-    /// Call the hook once per due occurrence, oldest first. A failed call does
-    /// not stop the remaining occurrences.
+    /// Call the hook once per due occurrence, oldest first. A failed call
+    /// stops the batch; the failed occurrence stays at the cursor and later
+    /// due occurrences remain due for the next tick.
     RunAll,
 }
 
@@ -302,9 +312,11 @@ impl JobRun {
 
 /// What happened to one job during a tick.
 ///
-/// `due` lists every occurrence that was due and not handled before this tick,
-/// oldest first. Every entry in `due` appears in exactly one of: `runs` (its
-/// `scheduled_for` or a coalesced batch), `skipped`, or `coalesced`.
+/// `due` lists every occurrence considered in this tick, oldest first. Every
+/// entry in `due` appears in exactly one of: `runs` (its `scheduled_for` or a
+/// coalesced batch), `skipped`, or `coalesced`. Under `RunAll`, a failed hook
+/// stops the batch: `due` ends at the failed occurrence and later due
+/// occurrences are left for the next tick.
 ///
 /// ```
 /// use iron_schedule::{JobTickReport, MissedRun};
@@ -326,7 +338,7 @@ pub struct JobTickReport {
     pub job: String,
     /// The policy that was applied to this batch.
     pub policy: MissedRun,
-    /// All due occurrences found for this job, oldest first.
+    /// Due occurrences considered for this job, oldest first.
     pub due: Vec<i64>,
     /// Hook invocations, in call order.
     pub runs: Vec<JobRun>,
@@ -392,6 +404,7 @@ struct PlannedJob {
     name: String,
     schedule_source: String,
     timezone_name: String,
+    timezone_fingerprint: String,
     policy: MissedRun,
     due: Vec<i64>,
     next_run: Option<i64>,
@@ -470,6 +483,7 @@ pub struct Scheduler {
     jobs: BTreeMap<String, RegisteredJob>,
     state: StateFile,
     leader: Option<LeaderConfig>,
+    lease_clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
 }
 
 impl fmt::Debug for Scheduler {
@@ -479,6 +493,7 @@ impl fmt::Debug for Scheduler {
             .field("state_path", &self.state_path)
             .field("jobs", &self.jobs.keys().collect::<Vec<_>>())
             .field("has_leader", &self.leader.is_some())
+            .field("has_lease_clock", &self.lease_clock.is_some())
             .field(
                 "holding_leadership",
                 &self.leader.as_ref().is_some_and(|c| c.held.is_some()),
@@ -536,7 +551,51 @@ impl Scheduler {
             jobs: BTreeMap::new(),
             state,
             leader: None,
+            lease_clock: None,
         })
+    }
+
+    /// Use `clock` as the time source for leader lease renewal and checks.
+    ///
+    /// By default the lease uses the `now` passed to [`Scheduler::tick`]. Set a
+    /// clock that reads the current epoch second when hooks can run longer
+    /// than the leader TTL, so the scheduler renews before each hook and
+    /// detects a lost lease before saving state. The clock is also useful in
+    /// tests that simulate a slow hook.
+    ///
+    /// ```
+    /// use std::sync::atomic::{AtomicI64, Ordering};
+    /// use std::sync::Arc;
+    ///
+    /// use iron_schedule::{LeaderLease, Scheduler};
+    ///
+    /// # fn main() -> Result<(), iron_schedule::ScheduleError> {
+    /// let dir = std::env::temp_dir().join(format!(
+    ///     "iron-schedule-scheduler-doc-{}-lease-clock",
+    ///     std::process::id()
+    /// ));
+    /// let _ = std::fs::remove_dir_all(&dir);
+    /// let lease = LeaderLease::open(dir.join("leader.json"), "scheduler")?;
+    /// let clock = Arc::new(AtomicI64::new(1_000));
+    /// let clock_handle = clock.clone();
+    /// let scheduler = Scheduler::open(dir.join("schedule.json"))?
+    ///     .with_leader(lease, "worker-a", 30)?
+    ///     .with_lease_clock(move || clock_handle.load(Ordering::SeqCst));
+    /// drop(scheduler);
+    /// let _ = std::fs::remove_dir_all(dir);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_lease_clock<F>(mut self, clock: F) -> Scheduler
+    where
+        F: Fn() -> i64 + Send + Sync + 'static,
+    {
+        self.lease_clock = Some(Arc::new(clock));
+        self
+    }
+
+    fn lease_now(&self, fallback: i64) -> i64 {
+        self.lease_clock.as_ref().map_or(fallback, |clock| clock())
     }
 
     /// Configure one-leader gating for this scheduler.
@@ -789,7 +848,8 @@ impl Scheduler {
     /// # }
     /// ```
     pub fn tick(&mut self, now: i64) -> Result<TickReport, ScheduleError> {
-        let check = self.check_leadership(now)?;
+        let lease_now = self.lease_now(now);
+        let check = self.check_leadership(lease_now)?;
         if check.newly_acquired {
             if let Err(error) = self.reload_state() {
                 if let Some(config) = &mut self.leader {
@@ -825,10 +885,11 @@ impl Scheduler {
             );
             let job_name = plan.name;
             let policy = plan.policy;
-            let due = plan.due;
-            let next_run = plan.next_run;
+            let mut due = plan.due;
             let schedule_source = plan.schedule_source;
             let timezone_name = plan.timezone_name;
+            let timezone_fingerprint = plan.timezone_fingerprint;
+            let mut effective_next_run = plan.next_run;
 
             let mut runs = Vec::new();
             let mut skipped = Vec::new();
@@ -855,6 +916,7 @@ impl Scheduler {
                         skipped.extend_from_slice(&due[..skip_until]);
                         skipped_count = skipped.len() as u64;
                         if let Some(scheduled_for) = on_time {
+                            self.ensure_leadership(self.lease_now(now))?;
                             let outcome = invoke_hook(
                                 &hook,
                                 &job_name,
@@ -866,6 +928,7 @@ impl Scheduler {
                             );
                             if !outcome.is_success() {
                                 failure_count += 1;
+                                effective_next_run = Some(scheduled_for);
                             }
                             run_count += 1;
                             last_run = Some(scheduled_for);
@@ -881,6 +944,7 @@ impl Scheduler {
                         coalesced.extend_from_slice(older);
                         coalesced_count = coalesced.len() as u64;
                         let scheduled_for = *last;
+                        self.ensure_leadership(self.lease_now(now))?;
                         let outcome = invoke_hook(
                             &hook,
                             &job_name,
@@ -892,6 +956,7 @@ impl Scheduler {
                         );
                         if !outcome.is_success() {
                             failure_count += 1;
+                            effective_next_run = due.first().copied();
                         }
                         run_count += 1;
                         last_run = Some(scheduled_for);
@@ -902,7 +967,9 @@ impl Scheduler {
                         });
                     }
                     MissedRun::RunAll => {
+                        let mut processed = Vec::with_capacity(due.len());
                         for scheduled_for in due.iter().copied() {
+                            self.ensure_leadership(self.lease_now(now))?;
                             let outcome = invoke_hook(
                                 &hook,
                                 &job_name,
@@ -912,7 +979,8 @@ impl Scheduler {
                                 now,
                                 Vec::new(),
                             );
-                            if !outcome.is_success() {
+                            let success = outcome.is_success();
+                            if !success {
                                 failure_count += 1;
                             }
                             run_count += 1;
@@ -922,16 +990,25 @@ impl Scheduler {
                                 ran_at: now,
                                 outcome,
                             });
+                            processed.push(scheduled_for);
+                            if !success {
+                                effective_next_run = Some(scheduled_for);
+                                break;
+                            }
                         }
+                        due = processed;
                     }
                 }
             }
 
             let is_new = !self.state.jobs.contains_key(&job_name);
-            let entry =
-                self.state.jobs.entry(job_name.clone()).or_insert_with(|| {
-                    JobState::empty(schedule_source.clone(), timezone_name.clone())
-                });
+            let entry = self.state.jobs.entry(job_name.clone()).or_insert_with(|| {
+                JobState::empty(
+                    schedule_source.clone(),
+                    timezone_name.clone(),
+                    timezone_fingerprint.clone(),
+                )
+            });
             let mut state_changed = is_new;
             if plan.seeded || !due.is_empty() {
                 if entry.schedule != schedule_source {
@@ -942,8 +1019,12 @@ impl Scheduler {
                     entry.timezone = timezone_name.clone();
                     state_changed = true;
                 }
-                if entry.next_run != next_run {
-                    entry.next_run = next_run;
+                if entry.timezone_fingerprint != timezone_fingerprint {
+                    entry.timezone_fingerprint = timezone_fingerprint.clone();
+                    state_changed = true;
+                }
+                if entry.next_run != effective_next_run {
+                    entry.next_run = effective_next_run;
                     state_changed = true;
                 }
             }
@@ -973,12 +1054,13 @@ impl Scheduler {
                     runs,
                     skipped,
                     coalesced,
-                    next_run,
+                    next_run: effective_next_run,
                 });
             }
         }
 
         if changed {
+            self.ensure_leadership(self.lease_now(now))?;
             state::save(&self.state_path, &self.state)?;
         }
         Ok(TickReport {
@@ -986,6 +1068,26 @@ impl Scheduler {
             leadership,
             jobs: reports,
         })
+    }
+
+    /// Renew and validate held leadership before a hook or a state save.
+    fn ensure_leadership(&mut self, lease_now: i64) -> Result<(), ScheduleError> {
+        let Some(config) = self.leader.as_mut() else {
+            return Ok(());
+        };
+        let Some(mut guard) = config.held.take() else {
+            return Err(ScheduleError::Lease(
+                "leadership is not held for this tick".to_string(),
+            ));
+        };
+        if !guard.is_valid_at(lease_now) {
+            return Err(ScheduleError::Lease(format!(
+                "leadership lease expired at {lease_now} before the tick completed"
+            )));
+        }
+        guard.renew(config.ttl_secs, lease_now)?;
+        config.held = Some(guard);
+        Ok(())
     }
 
     /// Acquire or renew leadership and report the state for this tick.
@@ -1056,10 +1158,15 @@ impl Scheduler {
         for (name, job) in &self.jobs {
             let schedule_source = job.schedule.expression().to_string();
             let timezone_name = job.timezone.name().to_string();
+            let timezone_fingerprint = job.timezone.fingerprint();
             let existing = self.state.jobs.get(name);
             let needs_seed = match existing {
                 None => true,
-                Some(state) => state.schedule != schedule_source || state.timezone != timezone_name,
+                Some(state) => {
+                    state.schedule != schedule_source
+                        || state.timezone != timezone_name
+                        || state.timezone_fingerprint != timezone_fingerprint
+                }
             };
 
             let (due, next_run, seeded) = if needs_seed {
@@ -1114,6 +1221,7 @@ impl Scheduler {
                     name: name.clone(),
                     schedule_source,
                     timezone_name,
+                    timezone_fingerprint,
                     policy: job.missed,
                     due,
                     next_run,
@@ -1156,6 +1264,7 @@ mod tests {
     use crate::civil::CivilDateTime;
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
     use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1400,10 +1509,12 @@ mod tests {
     }
 
     #[test]
-    fn run_all_runs_each_occurrence_and_continues_after_failures() {
+    fn run_all_stops_at_first_failure_and_retries_from_the_failed_occurrence() {
         let dir = TempDir::new("run-all");
         let calls: Calls = Arc::new(Mutex::new(Vec::new()));
         let hook_calls = calls.clone();
+        let failed_once = Arc::new(AtomicBool::new(false));
+        let hook_failed_once = failed_once.clone();
         let mut scheduler = Scheduler::open(dir.state_path()).unwrap();
         scheduler
             .add_job(
@@ -1412,7 +1523,8 @@ mod tests {
                 TimeZone::utc(),
                 MissedRun::RunAll,
                 move |run| {
-                    let fail = run.scheduled_for == epoch(2026, 1, 1, 2, 0);
+                    let fail = run.scheduled_for == epoch(2026, 1, 1, 2, 0)
+                        && !hook_failed_once.swap(true, Ordering::SeqCst);
                     hook_calls.lock().unwrap().push(run);
                     if fail {
                         Err("queue unavailable".into())
@@ -1429,10 +1541,10 @@ mod tests {
         let now = zero + 3 * 3600 + 600;
         let report = scheduler.tick(now).unwrap();
         let job = &report.jobs[0];
-        assert_eq!(job.due.len(), 3);
+        assert_eq!(job.due, vec![zero + 3600, zero + 7200]);
         assert!(job.coalesced.is_empty());
         assert!(job.skipped.is_empty());
-        assert_eq!(job.runs.len(), 3);
+        assert_eq!(job.runs.len(), 2);
         assert!(job.runs[0].is_success());
         assert!(
             job.runs[1].outcome
@@ -1440,18 +1552,34 @@ mod tests {
                     message: "queue unavailable".to_string(),
                 }
         );
-        assert!(job.runs[2].is_success());
-        assert_eq!(calls.lock().unwrap().len(), 3);
-        assert_eq!(job.next_run, Some(zero + 4 * 3600));
+        assert_eq!(calls.lock().unwrap().len(), 2);
+        assert_eq!(job.next_run, Some(zero + 7200));
         let state = scheduler.job_state("hourly").unwrap();
-        assert_eq!(state.runs, 4, "seed + three batch runs");
+        assert_eq!(state.runs, 3, "seed + two attempted runs");
+        assert_eq!(state.failures, 1);
+        assert_eq!(state.last_run, Some(zero + 7200));
+        assert_eq!(state.next_run, Some(zero + 7200));
+
+        // The next tick retries the failed occurrence and then runs the one
+        // that was left due after it.
+        let report = scheduler.tick(now).unwrap();
+        let job = &report.jobs[0];
+        assert_eq!(job.due, vec![zero + 7200, zero + 3 * 3600]);
+        assert_eq!(job.runs.len(), 2);
+        assert!(job.runs.iter().all(JobRun::is_success));
+        assert_eq!(job.next_run, Some(zero + 4 * 3600));
+        assert_eq!(calls.lock().unwrap().len(), 4);
+        let state = scheduler.job_state("hourly").unwrap();
+        assert_eq!(state.runs, 5);
         assert_eq!(state.failures, 1);
         assert_eq!(state.last_run, Some(zero + 3 * 3600));
     }
 
     #[test]
-    fn hook_failure_is_recorded_and_cursor_advances() {
+    fn hook_failure_is_recorded_and_retried() {
         let dir = TempDir::new("failure");
+        let failed_once = Arc::new(AtomicBool::new(false));
+        let hook_failed_once = failed_once.clone();
         let mut scheduler = Scheduler::open(dir.state_path()).unwrap();
         scheduler
             .add_job(
@@ -1459,7 +1587,13 @@ mod tests {
                 "0 * * * *",
                 TimeZone::utc(),
                 MissedRun::RunOnce,
-                |_run| Err("boom".into()),
+                move |_run| {
+                    if hook_failed_once.swap(true, Ordering::SeqCst) {
+                        Ok(())
+                    } else {
+                        Err("boom".into())
+                    }
+                },
             )
             .unwrap();
         let zero = epoch(2026, 1, 1, 0, 0);
@@ -1476,13 +1610,23 @@ mod tests {
         let state = scheduler.job_state("failing").unwrap();
         assert_eq!(state.runs, 1);
         assert_eq!(state.failures, 1);
-        assert_eq!(state.next_run, Some(zero + 2 * 3600));
+        assert_eq!(state.next_run, Some(zero + 3600));
         assert_eq!(state.last_run, Some(zero + 3600));
 
-        // The next tick does not retry the failed occurrence; it moves on.
+        // The next tick retries the failed occurrence; RunOnce coalesces the
+        // older 01:00 into the latest 02:00 call, which now succeeds.
         let report = scheduler.tick(zero + 2 * 3600).unwrap();
-        assert_eq!(report.jobs[0].due, vec![zero + 2 * 3600]);
-        assert_eq!(scheduler.job_state("failing").unwrap().runs, 2);
+        let job = &report.jobs[0];
+        assert_eq!(job.due, vec![zero + 3600, zero + 7200]);
+        assert_eq!(job.coalesced, vec![zero + 3600]);
+        assert_eq!(job.runs.len(), 1);
+        assert_eq!(job.runs[0].scheduled_for, zero + 7200);
+        assert!(job.runs[0].is_success());
+        let state = scheduler.job_state("failing").unwrap();
+        assert_eq!(state.runs, 2);
+        assert_eq!(state.failures, 1);
+        assert_eq!(state.next_run, Some(zero + 3 * 3600));
+        assert_eq!(state.last_run, Some(zero + 2 * 3600));
     }
 
     #[test]
@@ -1606,6 +1750,52 @@ mod tests {
         let recorded = calls.lock().unwrap();
         assert_eq!(recorded[0].timezone, "Europe/Warsaw");
         assert_eq!(recorded[0].schedule, "30 2 * * *");
+    }
+
+    #[test]
+    fn timezone_rule_change_reseeds_cursor_even_with_the_same_label() {
+        let dir = TempDir::new("zone-rules");
+        let calls: Calls = Arc::new(Mutex::new(Vec::new()));
+        let zero = epoch(2026, 1, 1, 0, 0);
+        let zone_a = TimeZone::fixed("Test/Zone", 3600).unwrap();
+        let zone_b = TimeZone::fixed("Test/Zone", 7200).unwrap();
+        let fingerprint_b = zone_b.fingerprint();
+        {
+            let mut scheduler = Scheduler::open(dir.state_path()).unwrap();
+            scheduler
+                .add_job(
+                    "daily",
+                    "0 9 * * *",
+                    zone_a,
+                    MissedRun::RunAll,
+                    recording_hook(&calls),
+                )
+                .unwrap();
+            scheduler.tick(zero).unwrap();
+            let state = scheduler.job_state("daily").unwrap();
+            assert_eq!(state.next_run, Some(epoch(2026, 1, 1, 8, 0)));
+            assert_eq!(state.timezone_fingerprint, "fixed:3600");
+        }
+        calls.lock().unwrap().clear();
+
+        let mut scheduler = Scheduler::open(dir.state_path()).unwrap();
+        scheduler
+            .add_job(
+                "daily",
+                "0 9 * * *",
+                zone_b,
+                MissedRun::RunAll,
+                recording_hook(&calls),
+            )
+            .unwrap();
+        let report = scheduler.tick(zero + 1).unwrap();
+        assert!(report.is_empty());
+        let state = scheduler.job_state("daily").unwrap();
+        assert_eq!(state.timezone, "Test/Zone");
+        assert_eq!(state.timezone_fingerprint, fingerprint_b);
+        assert_eq!(state.next_run, Some(epoch(2026, 1, 1, 7, 0)));
+        assert_eq!(state.runs, 0, "reseeding does not run old history");
+        assert!(calls.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -1971,6 +2161,85 @@ mod tests {
         );
         assert!(report_a.is_empty());
         assert_eq!(calls_a.lock().unwrap().len(), runs_a_before);
+    }
+
+    #[test]
+    fn slow_hook_loses_lease_between_hooks_and_does_not_save_state() {
+        let dir = TempDir::new("slow-hook-lease");
+        let lease = LeaderLease::open(dir.0.join("leader.json"), "scheduler").unwrap();
+        let zero = epoch(2026, 1, 1, 0, 0);
+        let clock = Arc::new(AtomicI64::new(zero + 7200));
+        let calls_a: Calls = Arc::new(Mutex::new(Vec::new()));
+        let calls_b: Calls = Arc::new(Mutex::new(Vec::new()));
+
+        let clock_a_lease = clock.clone();
+        let clock_a_hook = clock.clone();
+        let hook_calls_a = calls_a.clone();
+        let mut a = Scheduler::open(dir.state_path())
+            .unwrap()
+            .with_leader(lease.clone(), "worker-a", 10)
+            .unwrap()
+            .with_lease_clock(move || clock_a_lease.load(Ordering::SeqCst));
+        a.add_job(
+            "hourly",
+            "0 * * * *",
+            TimeZone::utc(),
+            MissedRun::RunAll,
+            move |run| {
+                hook_calls_a.lock().unwrap().push(run);
+                // The first hook outlives the 10-second lease.
+                clock_a_hook.store(zero + 7200 + 11, Ordering::SeqCst);
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        // Seed at 00:00:01 with the simulated lease clock at 02:00:00. The
+        // cursor is saved at 01:00 and the lease is valid until 02:00:10.
+        a.tick(zero + 1).unwrap();
+        assert_eq!(a.job_state("hourly").unwrap().next_run, Some(zero + 3600));
+
+        // At 02:00:00 seven occurrences are due. The first hook advances the
+        // clock past the lease; the scheduler must stop before the second.
+        let error = a.tick(zero + 7200).unwrap_err();
+        assert!(matches!(error, ScheduleError::Lease(_)), "{error:?}");
+        assert_eq!(calls_a.lock().unwrap().len(), 1);
+        assert_eq!(
+            a.job_state("hourly").unwrap().next_run,
+            Some(zero + 3600),
+            "the failed tick did not advance the cursor"
+        );
+
+        // worker-b takes over the expired lease, reloads the saved cursor and
+        // runs the whole due batch without replaying the seed.
+        let clock_b = clock.clone();
+        let mut b = Scheduler::open(dir.state_path())
+            .unwrap()
+            .with_leader(lease.clone(), "worker-b", 30)
+            .unwrap()
+            .with_lease_clock(move || clock_b.load(Ordering::SeqCst));
+        b.add_job(
+            "hourly",
+            "0 * * * *",
+            TimeZone::utc(),
+            MissedRun::RunAll,
+            recording_hook(&calls_b),
+        )
+        .unwrap();
+        let report = b.tick(zero + 7200).unwrap();
+        assert_eq!(
+            report.leadership,
+            Some(Leadership::Leader {
+                owner: "worker-b".to_string(),
+                fencing_token: 2,
+                expires_at: zero + 7200 + 41,
+            })
+        );
+        assert_eq!(report.jobs[0].due, vec![zero + 3600, zero + 7200]);
+        assert_eq!(calls_b.lock().unwrap().len(), 2);
+        let state = b.job_state("hourly").unwrap();
+        assert_eq!(state.runs, 2);
+        assert_eq!(state.next_run, Some(zero + 3 * 3600));
     }
 
     #[test]

@@ -607,6 +607,14 @@ impl Notification {
                 "a notification must request at least one delivery channel",
             ));
         }
+        let mut seen = std::collections::BTreeSet::new();
+        for channel in &self.channels {
+            if !seen.insert(*channel) {
+                return Err(Error::bad_request(format!(
+                    "delivery channel `{channel}` is requested more than once"
+                )));
+            }
+        }
         Ok(())
     }
 }

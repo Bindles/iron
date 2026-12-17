@@ -24,5 +24,14 @@ async fn main() -> iron::Result<()> {
     );
     println!("tenants: acme.saas.test, globex.saas.test (closed.saas.test is disabled)");
     println!("routes: /projects, /webhooks/*, /internal/*, /tenant/probe");
+    let token_from_env = std::env::var("SAAS_INTERNAL_TOKEN")
+        .ok()
+        .is_some_and(|value| !value.trim().is_empty());
+    if !token_from_env {
+        println!(
+            "internal token (generated for this process): {}",
+            saas.state().internal_token()
+        );
+    }
     saas.run().await
 }

@@ -196,6 +196,16 @@ impl TransitionRule {
     }
 }
 
+fn week_code(week: WeekOfMonth) -> u8 {
+    match week {
+        WeekOfMonth::First => 1,
+        WeekOfMonth::Second => 2,
+        WeekOfMonth::Third => 3,
+        WeekOfMonth::Fourth => 4,
+        WeekOfMonth::Last => 5,
+    }
+}
+
 /// The day of month (`1..=days_in_month`) for the `week`th `weekday`.
 fn occurrence_day(year: i64, month: u32, week: WeekOfMonth, weekday: u32) -> u32 {
     let first_day = days_from_civil(year, month, 1);
@@ -442,6 +452,41 @@ impl TimeZone {
     /// daylight saving.
     pub fn daylight_offset(&self) -> Option<i32> {
         self.dst.map(|rule| rule.daylight_offset)
+    }
+
+    /// A stable fingerprint of the zone's offsets and transition rules.
+    ///
+    /// The name is deliberately not part of the fingerprint: two zones with
+    /// the same label but different rules must reseed a persisted cursor.
+    ///
+    /// ```
+    /// use iron_schedule::TimeZone;
+    ///
+    /// assert_eq!(TimeZone::utc().fingerprint(), "fixed:0");
+    /// assert_ne!(
+    ///     TimeZone::fixed("Zone", 3600).unwrap().fingerprint(),
+    ///     TimeZone::fixed("Zone", 7200).unwrap().fingerprint()
+    /// );
+    /// ```
+    pub fn fingerprint(&self) -> String {
+        match self.dst {
+            None => format!("fixed:{}", self.standard_offset),
+            Some(rule) => format!(
+                "dst:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+                self.standard_offset,
+                rule.daylight_offset,
+                rule.start.month,
+                week_code(rule.start.week),
+                rule.start.weekday,
+                rule.start.hour,
+                rule.start.minute,
+                rule.end.month,
+                week_code(rule.end.week),
+                rule.end.weekday,
+                rule.end.hour,
+                rule.end.minute,
+            ),
+        }
     }
 
     /// The annual transition into daylight time, if any.

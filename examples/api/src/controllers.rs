@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 use crate::models::ApiDocument;
 use crate::services::{
     authenticate, check_write_limit, deliver_document_created, index_document, reindex_document,
-    remove_search_document, runtime, search_document_id, Identity, MAX_BODY_CHARS, MAX_TITLE_CHARS,
+    remove_search_document, runtime_for_context, search_document_id, Identity, MAX_BODY_CHARS,
+    MAX_TITLE_CHARS,
 };
 use crate::{APP_NAME, SCOPE_READ, SCOPE_WRITE};
 
@@ -79,7 +80,7 @@ impl DocumentsController {
     /// `POST /documents`: throttled per token, stored, indexed and announced.
     async fn create(&mut self) -> Result<Response> {
         let identity = authenticate(&self.ctx, SCOPE_WRITE).await?;
-        let rate = check_write_limit(&identity, "POST /documents").await?;
+        let rate = check_write_limit(&self.ctx, &identity, "POST /documents").await?;
         if let Some(response) = rate.denial_response()? {
             return Ok(response);
         }
@@ -112,7 +113,7 @@ impl DocumentsController {
             return Err(error);
         }
 
-        let notification = match deliver_document_created(&identity, &document).await {
+        let notification = match deliver_document_created(&self.ctx, &identity, &document).await {
             Ok(summary) => summary,
             Err(error) => {
                 remove_search_document(self.ctx.search(), id);
@@ -279,10 +280,9 @@ impl InboxController {
     /// `GET /inbox`: newest first with the unread count.
     async fn index(&mut self) -> Result<Response> {
         let identity = authenticate(&self.ctx, SCOPE_READ).await?;
-        let notifications = runtime()
-            .inbox()
-            .list(&identity.email, ListOptions::all())?;
-        let unread = runtime().inbox().unread_count(&identity.email)?;
+        let runtime = runtime_for_context(&self.ctx);
+        let notifications = runtime.inbox().list(&identity.email, ListOptions::all())?;
+        let unread = runtime.inbox().unread_count(&identity.email)?;
         let notifications: Vec<Value> = notifications.iter().map(stored_json).collect();
         Response::json(&json!({
             "unread": unread,
@@ -300,7 +300,7 @@ impl InboxController {
             return Err(Error::bad_request("a notification id is required"));
         }
         let now = iron::time::now_unix();
-        let notification = runtime()
+        let notification = runtime_for_context(&self.ctx)
             .inbox()
             .mark_read(&identity.email, &id, now)?
             .ok_or_else(|| Error::not_found("notification not found"))?;

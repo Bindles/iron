@@ -34,8 +34,6 @@ use crate::policy::{Actor, Project};
 pub const BASE_DOMAIN: &str = "saas.test";
 /// Replay/signature acceptance window for inbound webhooks, in milliseconds.
 pub const WEBHOOK_WINDOW_MS: u64 = 300_000;
-/// Default token for the `/internal/*` worker routes.
-pub const DEFAULT_INTERNAL_TOKEN: &str = "saas-proof-internal";
 /// Default leader owner for the scheduler lease.
 pub const DEFAULT_LEADER_OWNER: &str = "saas-worker-1";
 
@@ -320,10 +318,13 @@ impl SaasState {
         let retry_policy = RetryPolicy::new(3, 1_000, 60_000).map_err(webhook_internal)?;
         let replay_guard = ReplayGuard::new(WEBHOOK_WINDOW_MS, 10_000).map_err(webhook_internal)?;
         let deliveries = InMemoryDeliveryLog::new(1_000).map_err(webhook_internal)?;
+        // Never ship a fixed default token: an unset variable gets a random
+        // per-process token that the server prints at startup.
         let internal_token = std::env::var("SAAS_INTERNAL_TOKEN")
             .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_INTERNAL_TOKEN.to_string());
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| format!("saas-{}", uuid::Uuid::new_v4().simple()));
 
         Ok(Arc::new(SaasState {
             data_dir,

@@ -262,78 +262,85 @@ impl Schedule {
 
         let mut found: Vec<i64> = Vec::with_capacity(count.min(64));
 
-        'search: for day_offset in 0..=MAX_SEARCH_DAYS {
+        // The 400-year cycle is only a proof that an empty result means the
+        // schedule can never match. Once an occurrence is found, keep going
+        // until `count` is reached or the supported civil range ends.
+        let mut day_offset = 0_i64;
+        'search: loop {
+            if found.is_empty() && day_offset > MAX_SEARCH_DAYS {
+                break;
+            }
             let days = start_day + day_offset;
             let (year, month, day) = civil_from_days(days);
             if year > MAX_YEAR {
                 break;
             }
-            if year < MIN_YEAR {
-                continue;
-            }
-            let day_start = days * SECONDS_PER_DAY;
-            if found.len() == count {
-                if let Some(&horizon) = found.last() {
-                    // Any later wall time maps to an instant at least the
-                    // zone's largest offset earlier than its scalar wall time,
-                    // so it cannot beat the horizon once that bound passes it.
-                    if day_start - max_offset > horizon {
-                        break;
-                    }
-                }
-            }
-            if !self.month_matches(month) || !self.day_matches(year, month, day) {
-                continue;
-            }
-
-            let first_day = day_offset == 0;
-            let hour_start = if first_day { start_hour } else { 0 };
-            for hour in hour_start..24_u32 {
-                if !self.hour_matches(hour) {
-                    continue;
-                }
-                let minute_start = if first_day && hour == start_hour {
-                    start_minute
-                } else {
-                    0
-                };
-                for minute in minute_start..60_u32 {
-                    if !self.minute_matches(minute) {
-                        continue;
-                    }
-                    let local_scalar = day_start + i64::from(hour) * 3600 + i64::from(minute) * 60;
-                    if local_scalar < scan_start {
-                        continue;
-                    }
-                    if found.len() == count {
-                        if let Some(&horizon) = found.last() {
-                            if local_scalar - max_offset > horizon {
-                                break 'search;
-                            }
+            if year >= MIN_YEAR {
+                let day_start = days * SECONDS_PER_DAY;
+                if found.len() == count {
+                    if let Some(&horizon) = found.last() {
+                        // Any later wall time maps to an instant at least the
+                        // zone's largest offset earlier than its scalar wall time,
+                        // so it cannot beat the horizon once that bound passes it.
+                        if day_start - max_offset > horizon {
+                            break;
                         }
                     }
-                    let civil = CivilDateTime::new(year as i32, month, day, hour, minute, 0)?;
-                    let resolution = zone.resolve_local(civil)?;
-                    let candidates = match resolution {
-                        LocalResolution::Unique(instant) => [Some(instant), None],
-                        LocalResolution::Ambiguous { earlier, later } => {
-                            [Some(earlier), Some(later)]
-                        }
-                        LocalResolution::Gap { shifted } => [Some(shifted), None],
-                    };
-                    for candidate in candidates.into_iter().flatten() {
-                        if candidate <= after_epoch {
+                }
+                if self.month_matches(month) && self.day_matches(year, month, day) {
+                    let first_day = day_offset == 0;
+                    let hour_start = if first_day { start_hour } else { 0 };
+                    for hour in hour_start..24_u32 {
+                        if !self.hour_matches(hour) {
                             continue;
                         }
-                        if let Err(index) = found.binary_search(&candidate) {
-                            found.insert(index, candidate);
-                            if found.len() > count {
-                                found.truncate(count);
+                        let minute_start = if first_day && hour == start_hour {
+                            start_minute
+                        } else {
+                            0
+                        };
+                        for minute in minute_start..60_u32 {
+                            if !self.minute_matches(minute) {
+                                continue;
+                            }
+                            let local_scalar =
+                                day_start + i64::from(hour) * 3600 + i64::from(minute) * 60;
+                            if local_scalar < scan_start {
+                                continue;
+                            }
+                            if found.len() == count {
+                                if let Some(&horizon) = found.last() {
+                                    if local_scalar - max_offset > horizon {
+                                        break 'search;
+                                    }
+                                }
+                            }
+                            let civil =
+                                CivilDateTime::new(year as i32, month, day, hour, minute, 0)?;
+                            let resolution = zone.resolve_local(civil)?;
+                            let candidates = match resolution {
+                                LocalResolution::Unique(instant) => [Some(instant), None],
+                                LocalResolution::Ambiguous { earlier, later } => {
+                                    [Some(earlier), Some(later)]
+                                }
+                                LocalResolution::Gap { shifted } => [Some(shifted), None],
+                            };
+                            for candidate in candidates.into_iter().flatten() {
+                                if candidate <= after_epoch {
+                                    continue;
+                                }
+                                if let Err(index) = found.binary_search(&candidate) {
+                                    found.insert(index, candidate);
+                                    if found.len() > count {
+                                        found.truncate(count);
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+            day_offset += 1;
         }
 
         Ok(found)
@@ -700,6 +707,22 @@ mod tests {
             .next_n(after, 0, &TimeZone::utc())
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn next_n_continues_past_the_400_year_cycle_when_more_occurrences_are_requested() {
+        let yearly = Schedule::parse("@yearly").unwrap();
+        let after = utc_epoch(2026, 1, 1, 0, 0);
+        let next = yearly.next_n(after, 500, &TimeZone::utc()).unwrap();
+        assert_eq!(next.len(), 500);
+        assert_eq!(next[0], utc_epoch(2027, 1, 1, 0, 0));
+        assert_eq!(next[499], utc_epoch(2526, 1, 1, 0, 0));
+
+        let leap = Schedule::parse("0 0 29 2 *").unwrap();
+        let next = leap.next_n(after, 100, &TimeZone::utc()).unwrap();
+        assert_eq!(next.len(), 100);
+        assert_eq!(next[0], utc_epoch(2028, 2, 29, 0, 0));
+        assert_eq!(next[99], utc_epoch(2436, 2, 29, 0, 0));
     }
 
     #[test]

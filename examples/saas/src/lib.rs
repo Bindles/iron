@@ -45,7 +45,7 @@ pub use policy::{Actor, Project, ProjectPolicy, Role};
 pub use routes::TenantProbe;
 pub use state::{
     delivery_json, seed_tenants, AcceptedWebhook, AttemptError, DrainReport, JobOutcome,
-    ReceiveError, SaasState, SignedEvent, BASE_DOMAIN, DEFAULT_INTERNAL_TOKEN,
+    ReceiveError, SaasState, SignedEvent, BASE_DOMAIN,
 };
 
 /// Test-safe configuration: test environment, ephemeral port, memory database.

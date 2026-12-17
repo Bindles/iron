@@ -308,6 +308,14 @@ async fn invalid_notifications_and_missing_translations_fail_before_any_delivery
     let error = notifier.notify(no_catalog).await.unwrap_err();
     assert!(error.message().contains("alerts.missing"), "got: {error}");
 
+    // Deserialized JSON can bypass the builder's deduplication; validation
+    // must reject duplicate channels before any delivery runs.
+    let mut raw = serde_json::to_value(sample_notification().with_id("dup")).unwrap();
+    raw["channels"] = serde_json::json!(["mail", "mail"]);
+    let duplicate: Notification = serde_json::from_value(raw).unwrap();
+    let error = notifier.notify(duplicate).await.unwrap_err();
+    assert!(error.message().contains("more than once"), "got: {error}");
+
     assert!(store.is_empty());
     assert!(transport.deliveries().is_empty());
     assert!(sink.published().is_empty());

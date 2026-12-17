@@ -230,10 +230,21 @@ fn require_internal(state: &SaasState, headers: &HeaderMap) -> ApiResult<()> {
         .get("x-internal-token")
         .and_then(|value| value.to_str().ok())
         .ok_or_else(|| ApiError::unauthorized("missing x-internal-token header"))?;
-    if token != state.internal_token() {
+    if !constant_time_eq(token.as_bytes(), state.internal_token().as_bytes()) {
         return Err(ApiError::unauthorized("invalid internal token"));
     }
     Ok(())
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    let max = left.len().max(right.len());
+    let mut difference = left.len() ^ right.len();
+    for index in 0..max {
+        let a = left.get(index).copied().unwrap_or(0);
+        let b = right.get(index).copied().unwrap_or(0);
+        difference |= usize::from(a ^ b);
+    }
+    difference == 0
 }
 
 fn index_project_draft(tenant: &str, actor: &Actor) -> Project {

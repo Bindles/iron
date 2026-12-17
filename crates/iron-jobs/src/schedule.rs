@@ -118,8 +118,9 @@ pub trait ScheduledJob: JobCodec {
 /// handle. The hook only works with an adapter that persists serialised jobs,
 /// such as [`FileAdapter`](crate::FileAdapter). An in-memory adapter refuses
 /// `enqueue_serialized`, and the hook returns that error to the scheduler,
-/// which records it in the tick report as a failed run. This is deliberate: a
-/// missing queue record must be visible rather than silently dropped.
+/// which records it in the tick report as a failed run and keeps the
+/// occurrence due for retry on the next tick. This is deliberate: a missing
+/// queue record must be visible rather than silently dropped.
 ///
 /// ```no_run
 /// use std::sync::Arc;

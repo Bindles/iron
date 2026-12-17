@@ -87,10 +87,11 @@ cargo test -p api --all-targets
 
 Tests run against real iron controllers in `Environment::Development`, so the
 request trace middleware is active. They create unique accounts per test.
-Auth, database documents, the search index and trace buffers are per
-`Application`; the inbox, memory mail transport, recording cable bus and rate
-limiter are process-wide proof services, keyed by unique account email and
-token fingerprint so parallel tests stay isolated.
+Auth, database documents, the search index, trace buffers and the runtime
+services (inbox, memory mail transport, recording cable bus and rate limiter)
+are per `Application`; `services::runtime_for(&app)` returns the app's runtime
+for inspection. Two apps in one process do not share inboxes, mail, broadcasts
+or throttle budgets.
 
 ## Limits (honest boundaries)
 

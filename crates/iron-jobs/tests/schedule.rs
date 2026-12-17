@@ -390,7 +390,7 @@ fn a_non_persistent_adapter_is_reported_as_a_hook_failure() {
 }
 
 #[test]
-fn scheduler_reports_hook_failure_instead_of_dropping_the_job() {
+fn scheduler_reports_hook_failure_and_keeps_the_occurrence_due_for_retry() {
     let dir = TempDir::new("failure");
     let state_path = dir.file("schedule.json");
     let queue = Queue::new(MemoryAdapter::new());
@@ -416,7 +416,22 @@ fn scheduler_reports_hook_failure_instead_of_dropping_the_job() {
         .message()
         .unwrap()
         .contains("does not persist"));
-    assert_eq!(job.next_run, Some(at(2026, 1, 3, 0, 0, 0)));
+    assert_eq!(job.next_run, Some(t1));
+    let state = scheduler.job_state("digest").unwrap();
+    assert_eq!(state.next_run, Some(t1));
+    assert_eq!(state.runs, 1);
+    assert_eq!(state.failures, 1);
+
+    // The next tick retries the same occurrence instead of dropping it.
+    let report = scheduler.tick(t1).unwrap();
+    let job = &report.jobs[0];
+    assert_eq!(job.due, vec![t1]);
+    assert_eq!(job.runs.len(), 1);
+    assert!(!job.runs[0].is_success());
+    assert_eq!(job.next_run, Some(t1));
+    let state = scheduler.job_state("digest").unwrap();
+    assert_eq!(state.runs, 2);
+    assert_eq!(state.failures, 2);
 }
 
 #[test]

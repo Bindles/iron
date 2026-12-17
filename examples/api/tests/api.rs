@@ -3,9 +3,10 @@
 //! notification fan-out, mail/cable adapters and trace middleware.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
-use api::services::{runtime, FROM_ADDRESS};
+use api::services::{runtime_for, FROM_ADDRESS};
 use api::{build_app_with_config, prepare, APP_NAME, SCOPE_READ, SCOPE_WRITE};
 use iron::prelude::*;
 use iron_trace::{Phase, Trace, SCHEMA_VERSION};
@@ -275,6 +276,7 @@ async fn throttle_is_per_token_and_per_route() {
 #[tokio::test]
 async fn documents_search_inbox_mail_and_realtime_flow() {
     let app = test_app().await;
+    let runtime = runtime_for(&app);
     let owner = account(&app, "flow-owner", &[SCOPE_READ, SCOPE_WRITE]).await;
     let other = account(&app, "flow-other", &[SCOPE_READ, SCOPE_WRITE]).await;
 
@@ -306,7 +308,7 @@ async fn documents_search_inbox_mail_and_realtime_flow() {
         .to_string();
 
     // Mail went through iron-mail's MemoryTransport to the owner.
-    let mail = runtime()
+    let mail = runtime
         .mail_deliveries()
         .into_iter()
         .find(|mail| mail.to().iter().any(|to| to == &owner.email))
@@ -320,7 +322,7 @@ async fn documents_search_inbox_mail_and_realtime_flow() {
 
     // Realtime went through CableRealtime -> iron_cable::Server -> Bus.
     let stream = format!("notifications:{}", owner.email);
-    let broadcast = runtime()
+    let broadcast = runtime
         .cable_messages()
         .into_iter()
         .find(|record| record.stream == stream)
@@ -610,6 +612,7 @@ async fn trace_middleware_captures_requests_without_secrets() {
 #[tokio::test]
 async fn validation_errors_leave_no_side_effects() {
     let app = test_app().await;
+    let runtime = runtime_for(&app);
     let first = account(&app, "validation", &[SCOPE_READ, SCOPE_WRITE]).await;
 
     // Framework JSON parsing rejects malformed JSON before the controller.
@@ -678,7 +681,7 @@ async fn validation_errors_leave_no_side_effects() {
     assert!(inbox["notifications"].as_array().unwrap().is_empty());
 
     assert!(
-        !runtime()
+        !runtime
             .mail_deliveries()
             .iter()
             .any(|mail| mail.to().iter().any(|to| to == &first.email)),
@@ -686,7 +689,7 @@ async fn validation_errors_leave_no_side_effects() {
     );
     let stream = format!("notifications:{}", first.email);
     assert!(
-        !runtime()
+        !runtime
             .cable_messages()
             .iter()
             .any(|record| record.stream == stream),
@@ -705,4 +708,31 @@ async fn validation_errors_leave_no_side_effects() {
     )
     .await;
     assert_eq!(status, Status::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn each_app_owns_its_runtime_services() {
+    let app_a = test_app().await;
+    let app_b = test_app().await;
+    let runtime_a = runtime_for(&app_a);
+    let runtime_b = runtime_for(&app_b);
+    assert!(!Arc::ptr_eq(&runtime_a, &runtime_b));
+
+    let owner = account(&app_a, "isolated", &[SCOPE_READ, SCOPE_WRITE]).await;
+    let (status, _) = create_document(
+        &app_a,
+        &owner,
+        "Only in app A",
+        "This notification must not reach app B.",
+        None,
+    )
+    .await;
+    assert_eq!(status, Status::CREATED);
+    assert!(runtime_a
+        .mail_deliveries()
+        .iter()
+        .any(|mail| mail.to().iter().any(|to| to == &owner.email)));
+    assert!(runtime_b.mail_deliveries().is_empty());
+    assert!(runtime_b.inbox().is_empty());
+    assert!(runtime_b.cable_messages().is_empty());
 }

@@ -110,11 +110,12 @@
 //! |---|---|---|
 //! | [`MissedRun::Skip`] | None for past occurrences; one call only for an occurrence exactly at `now` | Past occurrences are listed in `skipped` |
 //! | [`MissedRun::RunOnce`] | One call, with `scheduled_for` set to the latest due occurrence | Older occurrences are listed in `coalesced` and passed to the hook |
-//! | [`MissedRun::RunAll`] | One call per due occurrence, oldest first | Every call is listed in `runs`; failures do not stop later calls |
+//! | [`MissedRun::RunAll`] | One call per due occurrence, oldest first | Every call is listed in `runs`; a failure stops the batch and leaves later occurrences due |
 //!
 //! Nothing is silently dropped: [`JobTickReport::due`] lists every occurrence
-//! found, and each one appears in `runs`, `skipped` or `coalesced`. A batch
-//! larger than [`MAX_DUE_PER_TICK`] returns an error before any hook runs.
+//! considered in the tick, and each one appears in `runs`, `skipped` or
+//! `coalesced`. A batch larger than [`MAX_DUE_PER_TICK`] returns an error
+//! before any hook runs.
 //!
 //! ## One leader and durability
 //!
@@ -129,24 +130,29 @@
 //! [`Scheduler::with_leader`] uses that lease on every tick. A non-leader tick
 //! calls no hook and writes no state. A new leader reloads the state file
 //! before planning, so it continues from the previous leader's cursor instead
-//! of replaying already handled occurrences. The scheduler's lease TTL must be
-//! longer than the interval between ticks.
+//! of replaying already handled occurrences. The scheduler renews and checks
+//! the lease before every hook call and before saving state; a lost lease
+//! returns an error and the tick does not save. The scheduler's lease TTL must
+//! be longer than the interval between ticks. By default lease time is the
+//! `now` passed to `tick`; use [`Scheduler::with_lease_clock`] when hooks can
+//! run longer than the TTL or when `tick` receives a simulated time.
 //!
 //! State is stored as JSON ([`STATE_VERSION`]) in one file per scheduler and
 //! replaced atomically. It records the next occurrence, last hook invocation,
 //! and counters per job. A missing file starts empty; corrupt JSON, unknown
 //! fields, invalid counters or a wrong version is an error. The first tick of
 //! a job seeds its cursor from the next occurrence at or after `now`; earlier
-//! history is not backfilled. If a job's schedule or time-zone label changes,
-//! its cursor is seeded again from the next tick.
+//! history is not backfilled. If a job's schedule, time-zone label or
+//! time-zone rules change, its cursor is seeded again from the next tick.
 //!
-//! Hooks are triggers, not a durable queue: each due occurrence is attempted
-//! once, failures are reported and counted, and the cursor still moves past
-//! that batch so a failing hook cannot spin on one occurrence forever. If the
-//! process crashes after a hook ran but before the state file was replaced,
-//! that occurrence can run again; triggers are at-least-once across a crash.
-//! Use an `iron-jobs` durable queue inside the hook when retries and
-//! exactly-once bookkeeping are needed.
+//! Hooks are triggers, not a durable queue. A failed hook is reported and
+//! counted, and its occurrence stays at the cursor for the next tick; a
+//! `RunAll` batch stops at the first failure and leaves later due occurrences
+//! due. A hook that keeps failing keeps its occurrence due until it succeeds
+//! or an operator changes the state. If the process crashes after a hook ran
+//! but before the state file was replaced, that occurrence can run again;
+//! triggers are at-least-once across a crash. Use an `iron-jobs` durable queue
+//! inside the hook when retry limits and exactly-once bookkeeping are needed.
 //!
 //! ```no_run
 //! use std::time::{SystemTime, UNIX_EPOCH};

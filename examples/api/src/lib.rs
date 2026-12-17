@@ -81,6 +81,7 @@ pub fn build_app_with_config(config: Config) -> Result<Application> {
     app.add_migrations(migrations::all());
     app.install_auth(AuthConfig::default())?;
     routes::draw(&mut app);
+    services::register_runtime(&app);
     Ok(app)
 }
 
