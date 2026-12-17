@@ -175,9 +175,11 @@ and shared-library backends, default by measurement, same 270 ms reload bar) are
 recorded in [`SUBDOCTRINE.md`](SUBDOCTRINE.md) and [`KANBAN.md`](KANBAN.md).
 GO-00 (Go runner) and GO-01 (Go fixture) landed on 2026-12-16 and pass all 35
 shared cases; P-03 added five shared tenancy cases under fixture spec v4 and
-GO-02 landed on 2026-12-17, so all 40 shared cases (auth, ORM, audit, flags and
-tenancy) pass on Go. The Go fixture also implements the `mail`, `jobs` and
-`trace` capabilities of fixture spec v4; GO-03 remains open; see
+GO-02 landed on 2026-12-17; two shared mail, two shared jobs and three shared
+trace cases then landed under the same fixture spec v4, so all 47 shared cases
+(auth, ORM, audit, flags, tenancy, mail, jobs and trace) pass on Go. The Go
+fixture implements the `mail`, `jobs` and `trace` capabilities of fixture spec
+v4; GO-03 remains open; see
 [`go/conformance/README.md`](go/conformance/README.md).
 GSC-00..GSC-30 cover auth parity only. GSC-29 covers cross-repo cleanup of the
 older `Bindles/iron/go/auth` v0.1 copy.

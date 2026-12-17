@@ -16,7 +16,7 @@ import (
 	"github.com/Bindles/iron/go/conformance/fixture"
 )
 
-const ironCasesHash = "9f638fe475bf879b1fa9c74aec9bca394816fafd1041d6745b58cc4313af20c4"
+const ironCasesHash = "6967f6ab3893eb72dc211b1c8bb9bfb073c1e977592db63aefc959ff6c29acae"
 
 func sharedCasesDir(t *testing.T) string {
 	t.Helper()
@@ -36,10 +36,19 @@ func loadShared(t *testing.T) []*conformance.Case {
 	return cases
 }
 
+func isAdapterCase(id string) bool {
+	for _, prefix := range []string{"audit.", "flags.", "tenancy.", "mail.", "jobs.", "trace."} {
+		if strings.HasPrefix(id, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestSharedCaseHashMatchesIron(t *testing.T) {
 	cases := loadShared(t)
-	if len(cases) != 40 {
-		t.Fatalf("loaded %d cases, want 40", len(cases))
+	if len(cases) != 47 {
+		t.Fatalf("loaded %d cases, want 47", len(cases))
 	}
 	if got := conformance.HashCases(cases); got != ironCasesHash {
 		t.Fatalf("cases_hash = %s, want iron hash %s", got, ironCasesHash)
@@ -134,14 +143,14 @@ func TestGoFixturePassesAllSharedCases(t *testing.T) {
 		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitPass)
 	}
 	summary := result.Report.Summary
-	if summary.Total != 40 || summary.Pass != 40 || summary.Fail != 0 || summary.Skip != 0 {
-		t.Fatalf("summary = %+v, want 40 pass, 0 fail, 0 skip", summary)
+	if summary.Total != 47 || summary.Pass != 47 || summary.Fail != 0 || summary.Skip != 0 {
+		t.Fatalf("summary = %+v, want 47 pass, 0 fail, 0 skip", summary)
 	}
 	if result.Report.Host != "go" || result.Report.FixtureSpec != 4 || result.Report.CasesHash != ironCasesHash {
 		t.Fatalf("report header = %+v", result.Report)
 	}
 	for _, item := range result.Report.Cases {
-		if strings.HasPrefix(item.ID, "audit.") || strings.HasPrefix(item.ID, "flags.") || strings.HasPrefix(item.ID, "tenancy.") {
+		if isAdapterCase(item.ID) {
 			if item.Status != "pass" {
 				t.Fatalf("adapter case %s status = %s: %s", item.ID, item.Status, item.Message)
 			}
@@ -178,12 +187,12 @@ func TestGoFixtureSkipsCasesForMissingCapabilities(t *testing.T) {
 		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitSkip)
 	}
 	summary := result.Report.Summary
-	if summary.Total != 40 || summary.Pass != 25 || summary.Fail != 0 || summary.Skip != 15 {
-		t.Fatalf("summary = %+v, want 25 pass, 0 fail, 15 skip", summary)
+	if summary.Total != 47 || summary.Pass != 25 || summary.Fail != 0 || summary.Skip != 22 {
+		t.Fatalf("summary = %+v, want 25 pass, 0 fail, 22 skip", summary)
 	}
 	for _, item := range result.Report.Cases {
 		if item.Status == "skip" {
-			if (!strings.HasPrefix(item.ID, "audit.") && !strings.HasPrefix(item.ID, "flags.") && !strings.HasPrefix(item.ID, "tenancy.")) || item.Message == "" {
+			if !isAdapterCase(item.ID) || item.Message == "" {
 				t.Fatalf("unexpected skip entry = %+v", item)
 			}
 		}

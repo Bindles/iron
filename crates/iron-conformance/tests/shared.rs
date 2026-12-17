@@ -449,6 +449,22 @@ fn shared_cases_match_the_case_schema_and_load() {
             "expected tenancy case `{id}` at core level"
         );
     }
+    for id in [
+        "mail.delivery.password_reset_delivery",
+        "mail.delivery.magic_link_uses_test_clock",
+        "jobs.run.queued_once",
+        "jobs.run.queued_only_and_order",
+        "trace.request.events",
+        "trace.request.matched_route_not_found",
+        "trace.request.auth_route_dispatch",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected mail, jobs or trace case `{id}` at core level"
+        );
+    }
     let sql = loaded
         .iter()
         .find(|case| case.id == "orm.sql.range_query")

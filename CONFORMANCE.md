@@ -11,13 +11,15 @@ I-22 full fixture (`examples/conformance`), P-01 audit adapter/fixture spec v2
 adapter/fixture spec v3 (`/flags` routes, `then.flags` and five shared flags
 cases) and P-03 tenancy adapter/fixture spec v4 (`/tenants` and
 `/tenancy/items` routes, the `tenancy` capability and five shared tenancy
-cases) are in the tree. The shared core cases pass end to end on iron: 39
-passed, 0 failed, 0 skipped (20 ORM/HTTP plus 4 ported auth cases plus 5 audit
-cases plus 5 flags cases plus 5 tenancy cases); `--level all` adds the extended
-SQL case (40 passed, 0 failed, 0 skipped).
+cases), plus shared mail, jobs and trace cases under the same fixture spec v4,
+are in the tree. The shared core cases pass end to end on iron: 46 passed, 0
+failed, 0 skipped (20 ORM/HTTP plus 4 ported auth cases plus 5 audit cases plus
+5 flags cases plus 5 tenancy cases plus 2 mail cases plus 2 jobs cases plus 3
+trace cases); `--level all` adds the extended SQL case (47 passed, 0 failed, 0
+skipped).
 The Go runner (`go/conformance`) and Go fixture (`go/conformance/fixture`) run
-the same case files under fixture spec v4 and pass all 40 shared cases (39/39
-core and 40/40 with `--level all`); the shared `cases_hash` matches iron's.
+the same case files under fixture spec v4 and pass all 47 shared cases (46/46
+core and 47/47 with `--level all`); the shared `cases_hash` matches iron's.
 Grounded in `origin/main` `9327bee`; auth checks reconciled against
 `Bindles/iron` `579de68` and canonical `Bindles/ironauth` `00e0ee1`.
 
@@ -100,7 +102,7 @@ added the tenancy adapter and bumped the fixture to spec v4.
 |---|---|---|
 | `conformance/schema/case.schema.json` | JSON Schema for one case | I-02 — exists |
 | `conformance/schema/report.schema.json` | JSON Schema for one report | I-02 — exists |
-| `conformance/cases/` | The shared cases, by feature (20 ORM/`/posts` cases, four ported auth vectors, five audit cases, five flags cases and five tenancy cases now; jobs, mail, storage and trace later) | I-02, P-01, P-02, P-03 — exists |
+| `conformance/cases/` | The shared cases, by feature (20 ORM/`/posts` cases, four ported auth vectors, five audit cases, five flags cases, five tenancy cases, two mail cases, two jobs cases and three trace cases now; storage later) | I-02, P-01, P-02, P-03 and shared mail/jobs/trace cases — exists |
 | `conformance/fixture/spec.json` | The fixture contract, fixture spec v4 | I-02, P-01, P-02, P-03 — exists |
 | `conformance/reports/` | The last report per host (CI writes reports later) | I-02 — exists (`.gitkeep`) |
 | `crates/iron-conformance/` | The Rust runner and case loader | I-03, I-12, I-21 — exists (runner core and iron host adapter) |
@@ -172,10 +174,10 @@ conformance/
     audit/                  exists (5 P-01 audit host adapter cases)
     flags/                  exists (5 P-02 flags host adapter cases)
     tenancy/                exists (5 P-03 tenancy host adapter cases)
-    jobs/                   planned
-    mail/                   planned
+    jobs/                   exists (2 shared jobs cases)
+    mail/                   exists (2 shared mail cases)
     storage/                planned
-    trace/                  planned
+    trace/                  exists (3 shared trace cases)
   fixture/
     spec.json               exists (I-02, P-01, P-02, P-03, fixture spec v4)
   reports/
@@ -635,12 +637,14 @@ table after reset, `given` and `User` model changes, and auth-created or
 updated users mirrored into that table so ORM reads and bearer sessions see
 them.
 
-On the shared cases the Go runner passes all 40 cases (39 core and the extended
-SQL case) with no filter and `--level all`, reports 40 passed, 0 failed and 0
+On the shared cases the Go runner passes all 47 cases (46 core and the extended
+SQL case) with no filter and `--level all`, reports 47 passed, 0 failed and 0
 skipped, exits 0, and its `cases_hash` equals the iron runner's. Runner tests
-also pass synthetic mail, jobs and trace cases against the Go fixture. GO-02
-(one battery in Go) passes the tenancy battery on both hosts; GO-03 (trace
-events), `auth.scopes` and the other battery hosts remain open.
+also pass synthetic mail, jobs and trace cases against the Go fixture, and the
+seven shared mail, jobs and trace cases pass on both hosts under fixture spec
+v4 without a spec version change. GO-02 (one battery in Go) passes the tenancy
+battery on both hosts; GO-03 (trace events), `auth.scopes` and the other battery
+hosts remain open.
 
 ## 8. The Go gate
 
@@ -768,15 +772,18 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 | 2026-12-16 | Go fixture adds audit and flags adapters and syncs auth users with the `users` table; spawned fixture CLI tests cover startup and exit codes 1 and 2 | GO-00/GO-01 pass all 35 shared cases (34 core, 35 with `--level all`); only the mail, jobs and trace capability adapters stay open on the shared kit |
 | 2026-12-17 | Go fixture adds mail, jobs and trace adapters with full capabilities; runner skips cases that need missing mail, jobs or trace capabilities | GO-01 implements fixture spec v3 end to end; the next shared mail, jobs and trace capability cases can run on both hosts |
 | 2026-12-17 | Fixture spec v4 adds the tenancy adapter routes (`/tenants`, `/tenancy/items`, `/t/:tenant/tenancy/items`), the `tenancy` capability and five shared tenancy cases; iron and Go fixtures both implement the registry, resolver and private item store | P-03 tenancy host adapter and GO-02 pass tenant isolation cases on both hosts; shared kit now has 40 cases (39 core, 40 with `--level all`) |
+| 2026-12-17 | Shared mail, jobs and trace cases land under fixture spec v4 without changing the spec version; two mail, two jobs and three trace core cases cover mailbox delivery, test clock, queue runs and ordering, and trace documents; a Rust fixture test runs the full suite through the iron host adapter | Both hosts pass all 47 shared cases (46 core, 47 with `--level all`); storage cases remain open |
 
 **Next action:** I-02, I-03, I-12, I-13, I-21, I-22, P-01 (audit), P-02
 (flags) and P-03 (tenancy) landed; the Go fixture also has the mail, jobs and
-trace adapters. P-01 added the audit adapter under fixture spec v2, P-02 added
+trace adapters, and shared mail, jobs and trace cases pass on both hosts under
+fixture spec v4. P-01 added the audit adapter under fixture spec v2, P-02 added
 the flags adapter under fixture spec v3 and P-03 added the tenancy adapter
-under fixture spec v4; five shared audit, flags and tenancy cases pass on iron
-and Go (39/39 core, 40/40 with `--level all`). P-04..P-06 battery hosts remain.
-GO-00, GO-01 and GO-02 landed the Go runner and fixture over the same case
-files for all 40 shared cases (see §7.1). The four `vectors.json` auth cases are
-ported into `conformance/cases/auth`. In parallel, add `auth.scopes` to both
-copies of `conformance/vectors.json`, make it fail in both ports, then land Rust
+under fixture spec v4; five shared audit, flags and tenancy cases plus seven
+mail, jobs and trace cases pass on iron and Go (46/46 core, 47/47 with `--level
+all`). P-04..P-06 battery hosts remain. GO-00, GO-01 and GO-02 landed the Go
+runner and fixture over the same case files for all 47 shared cases (see §7.1).
+The four `vectors.json` auth cases are ported into `conformance/cases/auth`.
+In parallel, add `auth.scopes` to both copies of
+`conformance/vectors.json`, make it fail in both ports, then land Rust
 `AUTH-01/C-01..C-06` and Go GSC-00..GSC-30 (see [`GO-PARITY.md`](GO-PARITY.md)).

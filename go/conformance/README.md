@@ -152,17 +152,20 @@ Verified on 2026-12-17 with Go 1.25.0 against fixture spec v4:
 | `--filter orm.` | 20 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter orm. --level all` | 21 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter tenancy.` | 5 passed, 0 failed, 0 skipped; exit 0 |
-| `--level all` (no filter) | 40 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter mail.` | 2 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter jobs.` | 2 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter trace.` | 3 passed, 0 failed, 0 skipped; exit 0 |
+| `--level all` (no filter) | 47 passed, 0 failed, 0 skipped; exit 0 |
 
 The shared `cases_hash` is
-`9f638fe475bf879b1fa9c74aec9bca394816fafd1041d6745b58cc4313af20c4`, equal to
+`6967f6ab3893eb72dc211b1c8bb9bfb073c1e977592db63aefc959ff6c29acae`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
-covers all 40 shared cases, including the five audit, five flags and five
-tenancy cases.
+covers all 47 shared cases, including the five audit, five flags, five tenancy,
+two mail, two jobs and three trace cases.
 
 `go test ./...` runs the legacy auth vectors, the PostgreSQL-seam tests, the
 runner unit tests (case parsing, canonical hash, matchers, cookies, state
-captures, reports, full 40-case fixture pass, synthetic mail/jobs/trace cases and
+captures, reports, full 47-case fixture pass, synthetic mail/jobs/trace cases and
 missing-capability skips) and the fixture tests (handshake, seed login, bearer
 session, API-token table sync, auth sync with the `users` table for register,
 reset and bearer, validation, `given` constraints, `/posts`, SQL, `/files`,
@@ -175,9 +178,10 @@ handshake, refusal and listen failure exit 1 and bad-argument exit 2. `go vet
 ## Limits and next cards
 
 `GO-00` (Go runner), `GO-01` (Go fixture) and `GO-02` (one battery in Go) are
-complete for all 40 shared cases (auth, ORM, audit, flags and tenancy). The
-fixture implements every fixture spec v4 capability, including mail, jobs,
-trace and the tenancy battery. Shared mail, jobs and trace cases are not yet in
-`conformance/cases/`; `GO-03` (trace events in Go), `GO-AUTH-01` (scoped auth)
-and the other battery hosts remain open. See [`../../KANBAN.md`](../../KANBAN.md) and
+complete for all 47 shared cases (auth, ORM, audit, flags, tenancy, mail, jobs
+and trace). The fixture implements every fixture spec v4 capability, including
+mail, jobs, trace and the tenancy battery, and the shared mail, jobs and trace
+cases are in `conformance/cases/`. Storage shared cases are not yet present;
+`GO-03` (trace events in Go), `GO-AUTH-01` (scoped auth) and the other battery
+hosts remain open. See [`../../KANBAN.md`](../../KANBAN.md) and
 [`../../GO-PARITY.md`](../../GO-PARITY.md).

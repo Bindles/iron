@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "id": "trace.request.auth_route_dispatch",
+  "feature": "trace.request",
+  "level": "core",
+  "notes": "Requests under /auth record the /auth/* route pattern, the AuthController#dispatch controller and the select query.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "text/html",
+          "X-Request-Id": "trace-auth-1"
+        }
+      },
+      "then": {
+        "status": 200,
+        "trace": [
+          {
+            "schema": 1,
+            "request_id": "trace-auth-1",
+            "method": "GET",
+            "path": "/auth/login",
+            "route": "/auth/*",
+            "status": 200,
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "total_ms": "$not_null",
+            "events": [
+              {
+                "id": 1,
+                "parent": null,
+                "phase": "route",
+                "name": "match",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "route": "/auth/*" }
+              },
+              {
+                "id": 2,
+                "parent": null,
+                "phase": "controller",
+                "name": "AuthController#dispatch",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 3,
+                "parent": 2,
+                "phase": "query",
+                "name": "select",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 4,
+                "parent": 2,
+                "phase": "render",
+                "name": "json",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "format": "json" }
+              },
+              {
+                "id": 5,
+                "parent": null,
+                "phase": "response",
+                "name": "send",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "bytes": "$not_null" }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

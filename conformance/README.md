@@ -11,15 +11,18 @@ The shared case files live in `conformance/cases/` and follow fixture spec v4 in
 for the case format, runner contract and Go gate.
 
 - Rust runner and fixture: `crates/iron-conformance` and `examples/conformance`
-  (iron host: 39/39 core, 40/40 with `--level all`).
+  (iron host: 46/46 core, 47/47 with `--level all`; the fixture integration test
+  `iron_fixture_passes_all_shared_cases` runs the full shared suite through the
+  iron host adapter).
 - Go runner and fixture:
-  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 39/39
-  core, 40/40 with `--level all`; same `cases_hash`; includes the audit, flags
-  and tenancy adapters).
-- The shared kit now covers all four auth cases. The legacy `vectors.json` and
-  `routes.json` stay for the drift test and route table until a cleanup card
-  removes them with the legacy runners; see the migration rule in
-  [`../CONFORMANCE.md`](../CONFORMANCE.md).
+  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 46/46
+  core, 47/47 with `--level all`; same `cases_hash`; includes the audit, flags,
+  tenancy, mail, jobs and trace adapters).
+- The shared kit now covers all four auth cases plus shared mail, jobs and trace
+  cases (two mail, two jobs and three trace cases, all core) under fixture spec
+  v4. The legacy `vectors.json` and `routes.json` stay for the drift test and
+  route table until a cleanup card removes them with the legacy runners; see
+  the migration rule in [`../CONFORMANCE.md`](../CONFORMANCE.md).
 
 ## Cases
 
