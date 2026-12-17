@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -24,15 +25,21 @@ func (f *Fixture) Handler() http.Handler {
 // Handler returns the fixture HTTP handler. When enabled is false, the
 // test-only routes return 404.
 func Handler(f *Fixture, enabled bool) http.Handler {
-	return &server{fixture: f, enabled: enabled}
+	return traceMiddleware(&server{fixture: f, enabled: enabled}, f)
+}
+
+func encodeJSON(value any) []byte {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(value)
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	encoder := json.NewEncoder(w)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(value)
+	_, _ = w.Write(encodeJSON(value))
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
@@ -106,6 +113,14 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"received": true})
+		return
+	}
+	if path == "/jobs/run" {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"performed": s.fixture.JobsRun()})
 		return
 	}
 	if path == "/files" || strings.HasPrefix(path, "/files/") {
@@ -252,6 +267,36 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, result)
+	case "/__conformance/mail":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.Mailbox())
+	case "/__conformance/mail/clear":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.ClearMail()})
+	case "/__conformance/jobs":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.JobsState())
+	case "/__conformance/trace":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.TraceDocuments())
+	case "/__conformance/trace/clear":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.ClearTrace()})
 	case "/__conformance/audit":
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusNotFound, "not found")

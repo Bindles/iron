@@ -16,10 +16,14 @@ import (
 type Fixture struct {
 	mu              sync.Mutex
 	clock           int64
+	baseURL         string
 	data            map[string][]map[string]any
+	nextIDs         map[string]int64
 	files           map[string]storedFile
 	audit           []auditEvent
 	flags           map[string]flagDefinition
+	traces          []*traceDocument
+	traceSeq        uint64
 	usersGeneration uint64
 	authMu          sync.RWMutex
 	auth            *authState
@@ -56,9 +60,19 @@ func apiErrorResponse(apiErr *apiError) (int, any) {
 	return apiErr.status, map[string]any{"error": apiErr.message}
 }
 
-// New returns a fixture reset to the default seed and clock.
+// New returns a fixture reset to the default seed and clock with the default
+// loopback base URL used in auth mail links.
 func New() (*Fixture, error) {
-	f := &Fixture{data: map[string][]map[string]any{}}
+	return NewWithBaseURL("http://127.0.0.1")
+}
+
+// NewWithBaseURL returns a fixture that uses baseURL in auth mail links.
+func NewWithBaseURL(baseURL string) (*Fixture, error) {
+	baseURL = strings.TrimRight(baseURL, "/")
+	if baseURL == "" {
+		baseURL = "http://127.0.0.1"
+	}
+	f := &Fixture{data: map[string][]map[string]any{}, baseURL: baseURL}
 	if err := f.Reset(); err != nil {
 		return nil, err
 	}
@@ -70,9 +84,12 @@ func (f *Fixture) Reset() error {
 	f.mu.Lock()
 	f.clock = mustParseUTC(DefaultClockAt)
 	f.data = map[string][]map[string]any{}
+	f.nextIDs = map[string]int64{}
 	f.files = map[string]storedFile{}
 	f.audit = nil
 	f.flags = map[string]flagDefinition{}
+	f.traces = nil
+	f.traceSeq = 0
 	seedValue, err := decodeJSON([]byte(seedRowsJSON))
 	if err != nil {
 		f.mu.Unlock()
@@ -96,6 +113,9 @@ func (f *Fixture) Reset() error {
 			}
 			f.insertRowLocked(table, row)
 		}
+	}
+	for index := range tables {
+		f.setNextAutoIDFromRowsLocked(&tables[index])
 	}
 	f.usersGeneration++
 	f.mu.Unlock()
@@ -323,21 +343,45 @@ func (f *Fixture) rowsLocked(table *TableDef) []map[string]any {
 }
 
 func (f *Fixture) nextAutoIDLocked(table *TableDef) int64 {
+	if next := f.nextIDs[table.Name]; next > 0 {
+		return next
+	}
+	return 1
+}
+
+func (f *Fixture) setNextAutoIDFromRowsLocked(table *TableDef) {
+	if table.AutoIncrementColumn() == nil {
+		return
+	}
 	pk := table.PrimaryKey[0]
-	var max int64
+	next := int64(1)
 	for _, row := range f.data[table.Name] {
-		if number, ok := decodeNumber(row[pk]); ok && number > max {
-			max = number
+		if number, ok := decodeNumber(row[pk]); ok && number >= next {
+			next = number + 1
 		}
 	}
-	return max + 1
+	if f.nextIDs == nil {
+		f.nextIDs = map[string]int64{}
+	}
+	f.nextIDs[table.Name] = next
 }
 
 func (f *Fixture) insertRowLocked(table *TableDef, row map[string]any) map[string]any {
 	full := cloneRow(row)
 	if auto := table.AutoIncrementColumn(); auto != nil {
-		if _, exists := full[auto.Name]; !exists {
-			full[auto.Name] = f.nextAutoIDLocked(table)
+		id, exists := full[auto.Name]
+		if !exists {
+			id = f.nextAutoIDLocked(table)
+			full[auto.Name] = id
+		}
+		if number, ok := decodeNumber(id); ok {
+			next := number + 1
+			if f.nextIDs == nil {
+				f.nextIDs = map[string]int64{}
+			}
+			if next > f.nextIDs[table.Name] {
+				f.nextIDs[table.Name] = next
+			}
 		}
 	}
 	for _, column := range table.Columns {
@@ -913,6 +957,18 @@ func (f *Fixture) ApplyGiven(value any) (int, *apiError) {
 	for _, item := range prepared {
 		f.insertRowLocked(item.table, item.row)
 		inserted++
+	}
+	affected := map[string]bool{}
+	for _, tableName := range replaceTables {
+		affected[tableName] = true
+	}
+	for _, item := range prepared {
+		affected[item.table.Name] = true
+	}
+	for tableName := range affected {
+		if table, err := tableByName(tableName); err == nil {
+			f.setNextAutoIDFromRowsLocked(table)
+		}
 	}
 	if replacedSet["users"] || len(records["users"]) > 0 {
 		f.usersGeneration++

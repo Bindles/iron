@@ -48,11 +48,15 @@ func TestSharedCaseHashMatchesIron(t *testing.T) {
 
 func startFixture(t *testing.T) (*conformance.FixtureHost, func()) {
 	t.Helper()
-	instance, err := fixture.New()
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	baseURL := "http://" + server.Listener.Addr().String()
+	instance, err := fixture.NewWithBaseURL(baseURL)
 	if err != nil {
-		t.Fatalf("fixture.New: %v", err)
+		server.Close()
+		t.Fatalf("fixture.NewWithBaseURL: %v", err)
 	}
-	server := httptest.NewServer(instance.Handler())
+	server.Config.Handler = instance.Handler()
+	server.Start()
 	host, err := conformance.ConnectFixture(server.URL, 10*time.Second)
 	if err != nil {
 		server.Close()
@@ -246,6 +250,174 @@ func TestCookieJarsAndStateAttachment(t *testing.T) {
 	if result.ExitCode != conformance.ExitPass {
 		entry := result.Report.Cases[0]
 		t.Fatalf("exit = %d, message = %s", result.ExitCode, entry.Message)
+	}
+}
+
+func parseInlineCase(t *testing.T, document string) *conformance.Case {
+	t.Helper()
+	value, err := conformance.DecodeJSON([]byte(document))
+	if err != nil {
+		t.Fatalf("decode case: %v", err)
+	}
+	item, err := conformance.ParseCase(value)
+	if err != nil {
+		t.Fatalf("parse case: %v", err)
+	}
+	return item
+}
+
+func TestGoFixturePassesSyntheticMailJobsTraceCases(t *testing.T) {
+	mailCase := parseInlineCase(t, `{
+		"schema": 1, "id": "mail.go.synthetic_delivery", "feature": "mail.go", "level": "core",
+		"steps": [
+			{"when": {"kind": "http", "method": "GET", "path": "/auth/login", "headers": {"Accept": "text/html"}},
+			 "then": {"status": 200},
+			 "capture": {"csrf": {"from": "body.text", "match": "name=\"authenticity_token\" value=\"([^\"]+)\""}}},
+			{"when": {"kind": "http", "method": "POST", "path": "/auth/password/forgot",
+			          "headers": {"Accept": "application/json", "X-CSRF-Token": "${csrf}"},
+			          "json": {"email": "ada@example.com"}},
+			 "then": {"status": 200, "mail": [{"id": 1, "from_address": "noreply@example.com", "to_address": "ada@example.com",
+			          "subject": "Reset your password", "body": "$contains:conformance-fixture: http://127.0.0.1:",
+			          "created_at": "2026-01-01T00:00:00Z"}]},
+			 "capture": {"token": {"from": "mail.0.body", "match": "token=([A-Za-z0-9_-]+)"}}},
+			{"when": {"kind": "http", "method": "POST", "path": "/auth/password/reset",
+			          "headers": {"Accept": "application/json", "X-CSRF-Token": "${csrf}"},
+			          "json": {"token": "${token}", "password": "a brand new password 123", "password_confirmation": "a brand new password 123"}},
+			 "then": {"status": 200, "body": {"json": {"reset": true}}}},
+			{"when": {"kind": "http", "method": "POST", "path": "/__conformance/mail/clear"},
+			 "then": {"status": 200, "body": {"json": {"cleared": 1}}, "mail": []}}
+		]
+	}`)
+	jobsCase := parseInlineCase(t, `{
+		"schema": 1, "id": "jobs.go.synthetic_run", "feature": "jobs.go", "level": "core",
+		"clock": {"at": "2026-02-01T09:30:00Z"},
+		"given": {"records": {"jobs": [{"id": 1, "kind": "SendDigest"}]}},
+		"steps": [
+			{"when": {"kind": "http", "method": "POST", "path": "/jobs/run"},
+			 "then": {"status": 200, "body": {"json": {"performed": 1}},
+			          "jobs": {"enqueued": [], "performed": [{"id": 1, "queue": "default", "kind": "SendDigest", "payload": "{}",
+			                   "status": "performed", "attempts": 1, "created_at": "2026-02-01T09:30:00Z", "updated_at": "2026-02-01T09:30:00Z"}]}},
+			 "capture": {"job_id": {"from": "jobs.performed.0.id", "match": "([0-9]+)"}}},
+			{"when": {"kind": "model", "op": "find", "model": "Job", "id": 1},
+			 "then": {"row": {"id": 1, "queue": "default", "kind": "SendDigest", "payload": "{}",
+			          "status": "performed", "attempts": 1, "created_at": "2026-02-01T09:30:00Z", "updated_at": "2026-02-01T09:30:00Z"}}},
+			{"when": {"kind": "http", "method": "POST", "path": "/jobs/run"},
+			 "then": {"status": 200, "body": {"json": {"performed": 0}}}}
+		]
+	}`)
+	traceCase := parseInlineCase(t, `{
+		"schema": 1, "id": "trace.go.synthetic_buffer", "feature": "trace.go", "level": "core",
+		"steps": [
+			{"when": {"kind": "http", "method": "GET", "path": "/posts", "headers": {"Accept": "application/json", "X-Request-Id": "trace-case-1"}},
+			 "then": {"status": 200, "trace": [{
+			   "schema": 1, "request_id": "trace-case-1", "method": "GET", "path": "/posts", "route": "/posts", "status": 200,
+			   "started_at": "2026-01-01T00:00:00.000Z", "total_ms": "$not_null",
+			   "events": [
+			     {"id": 1, "parent": null, "phase": "route", "name": "match", "start_ms": 0, "duration_ms": 0, "data": {"route": "/posts"}},
+			     {"id": 2, "parent": null, "phase": "controller", "name": "PostsController#index", "start_ms": 0, "duration_ms": 0, "data": {}},
+			     {"id": 3, "parent": 2, "phase": "query", "name": "select posts", "start_ms": 0, "duration_ms": 0, "data": {}},
+			     {"id": 4, "parent": 2, "phase": "render", "name": "json", "start_ms": 0, "duration_ms": 0, "data": {"format": "json"}},
+			     {"id": 5, "parent": null, "phase": "response", "name": "send", "start_ms": 0, "duration_ms": 0, "data": {"bytes": "$not_null"}}
+			   ]}]}},
+			{"when": {"kind": "http", "method": "POST", "path": "/posts",
+			          "headers": {"Accept": "application/json", "X-Request-Id": "trace-case-fail"},
+			          "json": {"title": "", "user_id": 999}},
+			 "then": {"status": 422, "trace": [{
+			   "schema": 1, "request_id": "trace-case-1", "method": "GET", "path": "/posts", "route": "/posts", "status": 200,
+			   "started_at": "2026-01-01T00:00:00.000Z", "total_ms": "$not_null",
+			   "events": [
+			     {"id": 1, "parent": null, "phase": "route", "name": "match", "start_ms": 0, "duration_ms": 0, "data": {"route": "/posts"}},
+			     {"id": 2, "parent": null, "phase": "controller", "name": "PostsController#index", "start_ms": 0, "duration_ms": 0, "data": {}},
+			     {"id": 3, "parent": 2, "phase": "query", "name": "select posts", "start_ms": 0, "duration_ms": 0, "data": {}},
+			     {"id": 4, "parent": 2, "phase": "render", "name": "json", "start_ms": 0, "duration_ms": 0, "data": {"format": "json"}},
+			     {"id": 5, "parent": null, "phase": "response", "name": "send", "start_ms": 0, "duration_ms": 0, "data": {"bytes": "$not_null"}}
+			   ]}, {
+			   "schema": 1, "request_id": "trace-case-fail", "method": "POST", "path": "/posts", "route": "/posts", "status": 422,
+			   "started_at": "2026-01-01T00:00:00.000Z", "total_ms": "$not_null",
+			   "events": [
+			     {"id": 1, "parent": null, "phase": "route", "name": "match", "start_ms": 0, "duration_ms": 0, "data": {"route": "/posts"}},
+			     {"id": 2, "parent": null, "phase": "controller", "name": "PostsController#create", "start_ms": 0, "duration_ms": 0, "data": {}},
+			     {"id": 3, "parent": 2, "phase": "query", "name": "insert posts", "start_ms": 0, "duration_ms": 0, "data": {}},
+			     {"id": 4, "parent": 2, "phase": "render", "name": "json", "start_ms": 0, "duration_ms": 0, "data": {"format": "json"}},
+			     {"id": 5, "parent": null, "phase": "response", "name": "send", "start_ms": 0, "duration_ms": 0, "data": {"bytes": "$not_null"}}
+			   ]}]}},
+			{"when": {"kind": "http", "method": "POST", "path": "/__conformance/trace/clear"},
+			 "then": {"status": 200, "body": {"json": {"cleared": 2}}, "trace": []}}
+		]
+	}`)
+	cases := []*conformance.Case{mailCase, jobsCase, traceCase}
+	host, closeFixture := startFixture(t)
+	defer closeFixture()
+	result, err := conformance.RunCases(host, cases, conformance.RunOptions{Level: "all"})
+	if err != nil {
+		t.Fatalf("run synthetic cases: %v", err)
+	}
+	if result.ExitCode != conformance.ExitPass {
+		for _, item := range result.Report.Cases {
+			t.Logf("case %s status %s: %s", item.ID, item.Status, item.Message)
+		}
+		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitPass)
+	}
+	if result.Report.Summary.Total != 3 || result.Report.Summary.Pass != 3 {
+		t.Fatalf("summary = %+v", result.Report.Summary)
+	}
+}
+
+func TestRunnerSkipsMailJobsTraceForMissingCapabilities(t *testing.T) {
+	instance, err := fixture.New()
+	if err != nil {
+		t.Fatalf("fixture.New: %v", err)
+	}
+	realHandler := instance.Handler()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/__conformance/ready" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"fixture_spec":3,"host":"go","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock"],"seed":1}`))
+			return
+		}
+		realHandler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	host, err := conformance.ConnectFixture(server.URL, 10*time.Second)
+	if err != nil {
+		t.Fatalf("ConnectFixture: %v", err)
+	}
+	defer host.Close()
+	skipCases := []struct {
+		id       string
+		caseJSON string
+		message  string
+	}{
+		{"mail.go.then", `{"schema":1,"id":"mail.go.then","feature":"mail.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/__conformance/ready"},"then":{"status":200,"mail":[]}}]}`, "fixture capability `mail` is missing"},
+		{"mail.go.capture", `{"schema":1,"id":"mail.go.capture","feature":"mail.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/__conformance/ready"},"then":{"status":200},"capture":{"body":{"from":"mail.0.body","match":"(.+)"}}}]}`, "fixture capability `mail` is missing"},
+		{"jobs.go.path", `{"schema":1,"id":"jobs.go.path","feature":"jobs.go","level":"core","steps":[{"when":{"kind":"http","method":"POST","path":"/jobs/run"},"then":{"status":200}}]}`, "fixture capability `jobs` is missing"},
+		{"jobs.go.then", `{"schema":1,"id":"jobs.go.then","feature":"jobs.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/__conformance/ready"},"then":{"status":200,"jobs":{"enqueued":[],"performed":[]}}}]}`, "fixture capability `jobs` is missing"},
+		{"jobs.go.capture", `{"schema":1,"id":"jobs.go.capture","feature":"jobs.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/__conformance/ready"},"then":{"status":200},"capture":{"body":{"from":"jobs.enqueued.0.id","match":"([0-9]+)"}}}]}`, "fixture capability `jobs` is missing"},
+		{"trace.go.path", `{"schema":1,"id":"trace.go.path","feature":"trace.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/__conformance/trace"},"then":{"status":200}}]}`, "fixture capability `trace` is missing"},
+		{"trace.go.then", `{"schema":1,"id":"trace.go.then","feature":"trace.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/posts"},"then":{"status":200,"trace":[]}}]}`, "fixture capability `trace` is missing"},
+		{"trace.go.capture", `{"schema":1,"id":"trace.go.capture","feature":"trace.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/posts"},"then":{"status":200},"capture":{"body":{"from":"trace.0.request_id","match":"(.+)"}}}]}`, "fixture capability `trace` is missing"},
+	}
+	cases := make([]*conformance.Case, 0, len(skipCases))
+	expected := map[string]string{}
+	for _, entry := range skipCases {
+		cases = append(cases, parseInlineCase(t, entry.caseJSON))
+		expected[entry.id] = entry.message
+	}
+	result, err := conformance.RunCases(host, cases, conformance.RunOptions{Level: "all"})
+	if err != nil {
+		t.Fatalf("skip run: %v", err)
+	}
+	if result.ExitCode != conformance.ExitSkip {
+		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitSkip)
+	}
+	summary := result.Report.Summary
+	if summary.Total != len(cases) || summary.Pass != 0 || summary.Fail != 0 || summary.Skip != len(cases) {
+		t.Fatalf("summary = %+v", summary)
+	}
+	for _, item := range result.Report.Cases {
+		if item.Status != "skip" || item.Message != expected[item.ID] {
+			t.Fatalf("skip entry = %+v, want message %q", item, expected[item.ID])
+		}
 	}
 }
 

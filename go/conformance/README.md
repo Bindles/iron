@@ -15,7 +15,7 @@ The Go runner loads the same files as the iron runner and computes the same
 | `case.go` | Strict schema-1 case loader and validator, canonical JSON hash (`HashCase`, `HashCases`), `LoadCasesDir`. |
 | `matcher.go` | Subset and exact value matchers, including `$any`, `$not_null` and `$contains:text`. |
 | `runner.go` | CLI, fixture spawning or URL connection, HTTP/model execution, cookie jars, state capture, assertions, captures, report writing. |
-| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, test clock, `go/auth` router with users rebuilt from the `users` table, `/auth/api-tokens`, and the in-memory audit and flags adapters. |
+| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/jobs/run`, test clock, `go/auth` router with users rebuilt from the `users` table and mail stored in the `mails` table, `/auth/api-tokens`, trace middleware with a ring buffer, and the in-memory audit and flags adapters. |
 | `../cmd/conformance/` | Runner CLI. |
 | `../cmd/conformance-fixture/` | Fixture CLI. |
 | `conformance_test.go` | Legacy runner for the vendored `conformance/vectors.json`; remove it with that file in one cleanup card (see `../../CONFORMANCE.md`). |
@@ -88,7 +88,7 @@ failure exit 1 and bad-argument exit 2.
 
 The handshake at `GET /__conformance/ready` reports `fixture_spec: 3`,
 `protocol_version: 1`, `host: "go"`, `host_version: "0.1.0"`, `seed: 1` and
-capabilities `["http", "model", "clock", "audit", "flags"]`.
+capabilities `["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags"]`.
 
 Implemented routes and behavior:
 
@@ -100,8 +100,17 @@ Implemented routes and behavior:
   test clock and checks primary keys and unique indexes before changing state.
 - `/posts` list, create, read, update and delete, with validation and dependent
   deletes.
-- `/files` upload, `/files/:id` download (in memory, cleared by reset) and
-  `/webhooks/test`.
+- `/files` upload, `/files/:id` download (in memory, cleared by reset),
+  `/webhooks/test` and `POST /jobs/run`. `/jobs/run` processes queued jobs in
+  id order and `/__conformance/jobs` returns the queued and performed lists.
+- Mail from the auth flows goes to the `mails` table with sender
+  `noreply@example.com`, the test-clock timestamp and links rooted at the
+  fixture listener URL. `GET /__conformance/mail` lists the mailbox by id and
+  `POST /__conformance/mail/clear` clears it.
+- Non-`/__conformance` requests record a schema-1 TRACE.md document in a
+  50-entry ring. `GET /__conformance/trace` lists the ring and
+  `POST /__conformance/trace/clear` clears it without resetting the request
+  sequence. Reset clears the ring and the sequence.
 - `/auth/*` through the in-repo `go/auth` package, including the four shared
   auth vectors, plus `/auth/api-tokens` list, create and revoke. Issued tokens
   are stored in the `api_tokens` table as SHA-256 digests; the seed bearer
@@ -121,13 +130,13 @@ Implemented routes and behavior:
   `/__conformance/flags` lists stored flags and `/__conformance/flags/clear`
   clears them.
 
-The fixture does not implement the `mail`, `jobs` or `trace` capabilities.
-Cases that need a missing capability are skipped with a reason and never count
-as passed.
+All fixture spec v3 capabilities are implemented. Cases that need a capability
+the fixture does not report are still skipped with a reason and never count as
+passed.
 
 ## Current results
 
-Verified on 2026-12-16 with Go 1.27.5 against fixture spec v3:
+Verified on 2026-12-17 with Go 1.27.5 against fixture spec v3:
 
 | Run | Result |
 |---|---|
@@ -144,10 +153,11 @@ cases.
 
 `go test ./...` runs the legacy auth vectors, the PostgreSQL-seam tests, the
 runner unit tests (case parsing, canonical hash, matchers, cookies, state
-captures, reports, full 35-case fixture pass and missing-capability skips) and
-the fixture tests (handshake, seed login, bearer session, API-token table sync,
-auth sync with the `users` table, validation, `given` constraints, `/posts`,
-SQL, `/files`, audit and flags). The spawned fixture CLI tests in
+captures, reports, full 35-case fixture pass, synthetic mail/jobs/trace cases and
+missing-capability skips) and the fixture tests (handshake, seed login, bearer
+session, API-token table sync, auth sync with the `users` table, validation,
+`given` constraints, `/posts`, SQL, `/files`, mail delivery, jobs, trace,
+audit and flags). The spawned fixture CLI tests in
 `go/cmd/conformance-fixture/main_test.go` cover the startup line, ready
 handshake, refusal and listen failure exit 1 and bad-argument exit 2. `go vet
 ./...` passes.
@@ -155,7 +165,9 @@ handshake, refusal and listen failure exit 1 and bad-argument exit 2. `go vet
 ## Limits and next cards
 
 `GO-00` (Go runner) and `GO-01` (Go fixture) are complete for all 35 shared
-cases (auth, ORM, audit and flags). `GO-02` (one battery in Go), `GO-03`
-(trace events in Go), `GO-AUTH-01` (scoped auth) and the mail, jobs and trace
-adapters remain open. See [`../../KANBAN.md`](../../KANBAN.md) and
+cases (auth, ORM, audit and flags) and the fixture implements every fixture
+spec v3 capability (mail, jobs and trace included). Shared mail, jobs and trace
+cases are not yet in `conformance/cases/`; `GO-02` (one battery in Go),
+`GO-03` (trace events in Go) and `GO-AUTH-01` (scoped auth) remain open. See
+[`../../KANBAN.md`](../../KANBAN.md) and
 [`../../GO-PARITY.md`](../../GO-PARITY.md).

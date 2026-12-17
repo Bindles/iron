@@ -947,7 +947,7 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 					add("flags")
 				case strings.HasPrefix(path, "/__conformance/mail"):
 					add("mail")
-				case strings.HasPrefix(path, "/__conformance/jobs"):
+				case path == "/jobs/run" || strings.HasPrefix(path, "/jobs/run?") || strings.HasPrefix(path, "/__conformance/jobs"):
 					add("jobs")
 				case strings.HasPrefix(path, "/__conformance/trace") || strings.HasPrefix(path, "/_iron/trace"):
 					add("trace")
@@ -974,6 +974,16 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 		}
 		if step.Then.HasFlags {
 			add("flags")
+		}
+		for _, capture := range step.Capture {
+			switch strings.SplitN(capture.From, ".", 2)[0] {
+			case "mail":
+				add("mail")
+			case "jobs":
+				add("jobs")
+			case "trace":
+				add("trace")
+			}
 		}
 	}
 	names := make([]string, 0, len(required))

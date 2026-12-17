@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -117,12 +116,12 @@ func newAuthState(f *Fixture) (*authState, error) {
 		}
 	}
 	cfg := auth.DefaultConfig()
-	cfg.AppName = "conformance"
-	cfg.BaseURL = "http://example.test"
+	cfg.AppName = "conformance-fixture"
+	cfg.BaseURL = f.baseURL
 	cfg.ThrottleAttempts = 2
 	cfg.TrustProxyHeaders = true
 	cfg.Store = &fixtureStore{MemoryStore: store, fixture: f}
-	cfg.Mailer = auth.NewMemoryMailer()
+	cfg.Mailer = &fixtureMailer{fixture: f}
 	cfg.Sessions = auth.NewSessionStore("_iron_session", 30*time.Minute)
 	cfg.Now = func() time.Time {
 		return time.Unix(f.currentClock(), 0).UTC()
@@ -168,9 +167,7 @@ func writeAuthJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	encoder := json.NewEncoder(w)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(value)
+	_, _ = w.Write(encodeJSON(value))
 }
 
 func writeAuthError(w http.ResponseWriter, status int, message string) {

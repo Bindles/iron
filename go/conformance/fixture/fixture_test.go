@@ -11,17 +11,22 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 func newTestServer(t *testing.T) (*Fixture, *httptest.Server, *http.Client) {
 	t.Helper()
-	instance, err := New()
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	baseURL := "http://" + server.Listener.Addr().String()
+	instance, err := NewWithBaseURL(baseURL)
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		server.Close()
+		t.Fatalf("NewWithBaseURL: %v", err)
 	}
-	server := httptest.NewServer(instance.Handler())
+	server.Config.Handler = instance.Handler()
+	server.Start()
 	t.Cleanup(server.Close)
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -102,7 +107,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	wantCapabilities := []any{"http", "model", "clock", "audit", "flags"}
+	wantCapabilities := []any{"http", "model", "clock", "mail", "jobs", "trace", "audit", "flags"}
 	if !reflect.DeepEqual(capabilities, wantCapabilities) {
 		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
@@ -821,5 +826,545 @@ func TestFlagsAdapter(t *testing.T) {
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/flags", nil, nil)
 	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
 		t.Fatalf("flags after reset = %d %s", status, raw)
+	}
+}
+
+func TestMailAdapterAndAuthDelivery(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("initial mail = %d %s", status, raw)
+	}
+
+	csrf := loginCSRF(t, client, server)
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/password/forgot",
+		map[string]any{"email": "ada@example.com"}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 200 {
+		t.Fatalf("forgot password = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 {
+		t.Fatalf("mail after forgot = %d %s", status, raw)
+	}
+	rowsValue, err := decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode mail: %v", err)
+	}
+	rows, ok := rowsValue.([]any)
+	if !ok || len(rows) != 1 {
+		t.Fatalf("mail after forgot = %s", raw)
+	}
+	row, ok := rows[0].(map[string]any)
+	if !ok {
+		t.Fatalf("mail row = %v", rows[0])
+	}
+	if row["id"].(json.Number).String() != "1" || row["from_address"] != "noreply@example.com" ||
+		row["to_address"] != "ada@example.com" || row["subject"] != "Reset your password" ||
+		row["created_at"] != "2026-01-01T00:00:00Z" {
+		t.Fatalf("reset mail row = %s", raw)
+	}
+	body, _ := row["body"].(string)
+	if expected := "Use this link to choose a new password for conformance-fixture: " + server.URL + "/auth/password/reset?token="; !strings.Contains(body, expected) {
+		t.Fatalf("reset mail body = %q, want prefix %q", body, expected)
+	}
+	match := regexp.MustCompile(`token=([A-Za-z0-9_-]+)`).FindStringSubmatch(body)
+	if len(match) != 2 {
+		t.Fatalf("reset mail body has no token: %q", body)
+	}
+	newPassword := "a brand new password 123"
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/password/reset", map[string]any{
+		"token": match[1], "password": newPassword, "password_confirmation": newPassword,
+	}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 200 || decodeObject(t, raw)["reset"] != true {
+		t.Fatalf("reset password = %d %s", status, raw)
+	}
+	if status, _ := loginWithCredentials(t, server, "ada@example.com", "correct horse battery staple"); status != 401 {
+		t.Fatalf("old password login = %d, want 401", status)
+	}
+	if status, body := loginWithCredentials(t, server, "ada@example.com", newPassword); status != 200 {
+		t.Fatalf("new password login = %d %v", status, body)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock",
+		map[string]any{"at": "2026-02-01T09:30:00Z"}, nil)
+	if status != 200 {
+		t.Fatalf("clock = %d %s", status, raw)
+	}
+	magicJar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	magicClient := &http.Client{Jar: magicJar, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	csrf = loginCSRF(t, magicClient, server)
+	status, raw, _ = sendRequest(t, magicClient, http.MethodPost, server.URL+"/auth/magic",
+		map[string]any{"email": "ada@example.com"}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 200 {
+		t.Fatalf("magic request = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 {
+		t.Fatalf("mail after magic = %d %s", status, raw)
+	}
+	rowsValue, err = decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode mail: %v", err)
+	}
+	rows, _ = rowsValue.([]any)
+	if len(rows) != 2 {
+		t.Fatalf("mail after magic = %s", raw)
+	}
+	second, _ := rows[1].(map[string]any)
+	if second["id"].(json.Number).String() != "2" || second["subject"] != "Sign in to your account" ||
+		second["created_at"] != "2026-02-01T09:30:00Z" {
+		t.Fatalf("magic mail row = %s", raw)
+	}
+	magicBody, _ := second["body"].(string)
+	if expected := "conformance-fixture: " + server.URL + "/auth/magic?token="; !strings.Contains(magicBody, expected) {
+		t.Fatalf("magic mail body = %q, want prefix %q", magicBody, expected)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/mail/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "2" {
+		t.Fatalf("clear mail = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("mail after clear = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, magicClient, http.MethodPost, server.URL+"/auth/magic",
+		map[string]any{"email": "ada@example.com"}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 200 {
+		t.Fatalf("magic request after clear = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	rowsValue, _ = decodeJSON(raw)
+	rows, _ = rowsValue.([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["id"].(json.Number).String() != "3" {
+		t.Fatalf("mail id after clear = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/mail/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "1" {
+		t.Fatalf("second clear mail = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/given", map[string]any{
+		"records": map[string]any{"mails": []any{map[string]any{
+			"id": 5, "from_address": "seed@example.com", "to_address": "user@example.com",
+			"subject": "Given", "body": "Given body",
+		}}},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("given mail = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "save", "model": "Mail",
+		"attributes": map[string]any{
+			"from_address": "model@example.com", "to_address": "user@example.com",
+			"subject": "Model", "body": "Model body",
+		},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("save mail = %d %s", status, raw)
+	}
+	modelRow, _ := decodeObject(t, raw)["row"].(map[string]any)
+	if modelRow == nil || modelRow["id"].(json.Number).String() != "6" || modelRow["created_at"] != "2026-02-01T09:30:00Z" {
+		t.Fatalf("saved mail row = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	rowsValue, _ = decodeJSON(raw)
+	rows, _ = rowsValue.([]any)
+	if len(rows) != 2 || rows[0].(map[string]any)["id"].(json.Number).String() != "5" || rows[1].(map[string]any)["id"].(json.Number).String() != "6" {
+		t.Fatalf("mail ordered rows = %s", raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d", status)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("mail after reset = %d %s", status, raw)
+	}
+}
+
+func TestJobsAdapter(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/jobs", nil, nil)
+	if status != 200 {
+		t.Fatalf("initial jobs = %d %s", status, raw)
+	}
+	assertJSONEqual(t, decodeObject(t, raw), `{"enqueued":[],"performed":[]}`)
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/run", nil, nil)
+	if status != 200 || decodeObject(t, raw)["performed"].(json.Number).String() != "0" {
+		t.Fatalf("empty jobs run = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock",
+		map[string]any{"at": "2026-02-01T09:30:00Z"}, nil)
+	if status != 200 {
+		t.Fatalf("clock = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/given", map[string]any{
+		"records": map[string]any{"jobs": []any{
+			map[string]any{"id": 1, "kind": "SendDigest"},
+			map[string]any{"id": 2, "queue": "mail", "kind": "SendMail", "payload": `{"n":2}`, "status": "performed", "attempts": 2},
+			map[string]any{"id": 3, "kind": "Failed", "status": "failed", "attempts": 1},
+		}},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("given jobs = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/jobs", nil, nil)
+	if status != 200 {
+		t.Fatalf("jobs after given = %d %s", status, raw)
+	}
+	assertJSONEqual(t, decodeObject(t, raw), `{
+		"enqueued": [
+			{"id":1,"queue":"default","kind":"SendDigest","payload":"{}","status":"queued","attempts":0,
+			 "created_at":"2026-02-01T09:30:00Z","updated_at":"2026-02-01T09:30:00Z"}
+		],
+		"performed": [
+			{"id":2,"queue":"mail","kind":"SendMail","payload":"{\"n\":2}","status":"performed","attempts":2,
+			 "created_at":"2026-02-01T09:30:00Z","updated_at":"2026-02-01T09:30:00Z"}
+		]
+	}`)
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock",
+		map[string]any{"at": "2026-02-02T00:00:00Z"}, nil)
+	if status != 200 {
+		t.Fatalf("clock = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/run", nil, nil)
+	if status != 200 || decodeObject(t, raw)["performed"].(json.Number).String() != "1" {
+		t.Fatalf("jobs run = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/jobs", nil, nil)
+	if status != 200 {
+		t.Fatalf("jobs after run = %d %s", status, raw)
+	}
+	assertJSONEqual(t, decodeObject(t, raw), `{
+		"enqueued": [],
+		"performed": [
+			{"id":1,"queue":"default","kind":"SendDigest","payload":"{}","status":"performed","attempts":1,
+			 "created_at":"2026-02-01T09:30:00Z","updated_at":"2026-02-02T00:00:00Z"},
+			{"id":2,"queue":"mail","kind":"SendMail","payload":"{\"n\":2}","status":"performed","attempts":2,
+			 "created_at":"2026-02-01T09:30:00Z","updated_at":"2026-02-01T09:30:00Z"}
+		]
+	}`)
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/run", nil, nil)
+	if status != 200 || decodeObject(t, raw)["performed"].(json.Number).String() != "0" {
+		t.Fatalf("second jobs run = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "find", "model": "Job", "id": 1,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("find job = %d %s", status, raw)
+	}
+	jobRow, _ := decodeObject(t, raw)["row"].(map[string]any)
+	if jobRow["status"] != "performed" || jobRow["attempts"].(json.Number).String() != "1" || jobRow["updated_at"] != "2026-02-02T00:00:00Z" {
+		t.Fatalf("job row = %s", raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d", status)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/jobs", nil, nil)
+	if status != 200 {
+		t.Fatalf("jobs after reset = %d %s", status, raw)
+	}
+	assertJSONEqual(t, decodeObject(t, raw), `{"enqueued":[],"performed":[]}`)
+}
+
+func numberOf(t *testing.T, value any) float64 {
+	t.Helper()
+	number, ok := value.(json.Number)
+	if !ok {
+		t.Fatalf("expected JSON number, got %T (%v)", value, value)
+	}
+	parsed, err := number.Float64()
+	if err != nil {
+		t.Fatalf("number %q: %v", number, err)
+	}
+	return parsed
+}
+
+func traceEntries(t *testing.T, client *http.Client, server *httptest.Server) []any {
+	t.Helper()
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/trace", nil, nil)
+	if status != 200 {
+		t.Fatalf("GET trace = %d %s", status, raw)
+	}
+	decoded, err := decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode trace: %v", err)
+	}
+	entries, ok := decoded.([]any)
+	if !ok {
+		t.Fatalf("trace response is not an array: %s", raw)
+	}
+	return entries
+}
+
+func assertTraceEvent(t *testing.T, value any, id int, parent *int, phase, name string, expectedData map[string]any) {
+	t.Helper()
+	event, ok := value.(map[string]any)
+	if !ok || len(event) != 7 {
+		t.Fatalf("trace event %d = %v", id, value)
+	}
+	for _, key := range []string{"id", "parent", "phase", "name", "start_ms", "duration_ms", "data"} {
+		if _, present := event[key]; !present {
+			t.Fatalf("trace event %d is missing %s: %v", id, key, event)
+		}
+	}
+	if got, ok := event["id"].(json.Number); !ok || got.String() != strconv.Itoa(id) {
+		t.Fatalf("trace event id = %v, want %d", event["id"], id)
+	}
+	if parent == nil {
+		if event["parent"] != nil {
+			t.Fatalf("trace event %d parent = %v, want null", id, event["parent"])
+		}
+	} else if numberOf(t, event["parent"]) != float64(*parent) {
+		t.Fatalf("trace event %d parent = %v, want %d", id, event["parent"], *parent)
+	}
+	if event["phase"] != phase || event["name"] != name {
+		t.Fatalf("trace event %d = %v %v, want %s %s", id, event["phase"], event["name"], phase, name)
+	}
+	if numberOf(t, event["start_ms"]) != 0 || numberOf(t, event["duration_ms"]) != 0 {
+		t.Fatalf("trace event %d timing = %v / %v", id, event["start_ms"], event["duration_ms"])
+	}
+	if expectedData != nil && !reflect.DeepEqual(event["data"], expectedData) {
+		t.Fatalf("trace event %d data = %v, want %v", id, event["data"], expectedData)
+	}
+}
+
+func assertTraceDocument(t *testing.T, value any, requestID, method, path string, route any, status int, controller, query string) {
+	t.Helper()
+	document, ok := value.(map[string]any)
+	if !ok || len(document) != 9 {
+		t.Fatalf("trace document = %v", value)
+	}
+	for _, key := range []string{"schema", "request_id", "method", "path", "route", "status", "started_at", "total_ms", "events"} {
+		if _, present := document[key]; !present {
+			t.Fatalf("trace document is missing %s: %v", key, document)
+		}
+	}
+	if numberOf(t, document["schema"]) != 1 || document["request_id"] != requestID || document["method"] != method || document["path"] != path {
+		t.Fatalf("trace document fields = %v", document)
+	}
+	if route == nil {
+		if document["route"] != nil {
+			t.Fatalf("trace route = %v, want null", document["route"])
+		}
+	} else if document["route"] != route {
+		t.Fatalf("trace route = %v, want %v", document["route"], route)
+	}
+	if numberOf(t, document["status"]) != float64(status) || document["started_at"] != "2026-01-01T00:00:00.000Z" {
+		t.Fatalf("trace status/started_at = %v / %v", document["status"], document["started_at"])
+	}
+	if numberOf(t, document["total_ms"]) <= 0 {
+		t.Fatalf("trace total_ms = %v, want positive", document["total_ms"])
+	}
+	events, ok := document["events"].([]any)
+	if !ok || len(events) != 5 {
+		t.Fatalf("trace events = %v, want 5", document["events"])
+	}
+	pattern := path
+	if route != nil {
+		pattern = route.(string)
+	}
+	assertTraceEvent(t, events[0], 1, nil, "route", "match", map[string]any{"route": pattern})
+	assertTraceEvent(t, events[1], 2, nil, "controller", controller, map[string]any{})
+	parentTwo := 2
+	assertTraceEvent(t, events[2], 3, &parentTwo, "query", query, map[string]any{})
+	assertTraceEvent(t, events[3], 4, &parentTwo, "render", "json", map[string]any{"format": "json"})
+	assertTraceEvent(t, events[4], 5, nil, "response", "send", nil)
+	responseEvent, _ := events[4].(map[string]any)
+	data, ok := responseEvent["data"].(map[string]any)
+	if !ok || len(data) != 1 || numberOf(t, data["bytes"]) <= 0 {
+		t.Fatalf("trace response data = %v", responseEvent["data"])
+	}
+}
+
+func TestTraceBufferAndMiddleware(t *testing.T) {
+	_, server, client := newTestServer(t)
+	if entries := traceEntries(t, client, server); len(entries) != 0 {
+		t.Fatalf("initial trace = %v", entries)
+	}
+
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil, map[string]string{"X-Request-Id": "trace-req-1"})
+	if status != 200 {
+		t.Fatalf("GET /posts = %d %s", status, raw)
+	}
+	entries := traceEntries(t, client, server)
+	if len(entries) != 1 {
+		t.Fatalf("trace after GET /posts = %v", entries)
+	}
+	assertTraceDocument(t, entries[0], "trace-req-1", "GET", "/posts", "/posts", 200, "PostsController#index", "select posts")
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/trace/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "1" {
+		t.Fatalf("clear trace = %d %s", status, raw)
+	}
+	if entries := traceEntries(t, client, server); len(entries) != 0 {
+		t.Fatalf("trace after clear = %v", entries)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/posts", map[string]any{"title": "", "user_id": 999},
+		map[string]string{"X-Request-Id": "trace-fail-1"})
+	if status != 422 {
+		t.Fatalf("invalid POST /posts = %d %s", status, raw)
+	}
+	entries = traceEntries(t, client, server)
+	if len(entries) != 1 {
+		t.Fatalf("trace after failed request = %v", entries)
+	}
+	assertTraceDocument(t, entries[0], "trace-fail-1", "POST", "/posts", "/posts", 422, "PostsController#create", "insert posts")
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/trace/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "1" {
+		t.Fatalf("clear failed trace = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/missing", nil, map[string]string{"X-Request-Id": "trace-missing-1"})
+	if status != 404 {
+		t.Fatalf("GET /missing = %d %s", status, raw)
+	}
+	entries = traceEntries(t, client, server)
+	if len(entries) != 1 {
+		t.Fatalf("trace after missing route = %v", entries)
+	}
+	assertTraceDocument(t, entries[0], "trace-missing-1", "GET", "/missing", nil, 404, "Router#dispatch", "select")
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/trace/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "1" {
+		t.Fatalf("clear missing trace = %d %s", status, raw)
+	}
+	for _, target := range []string{"/__conformance/ready", "/__conformance/mail", "/__conformance/jobs"} {
+		status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+target, nil, nil)
+		if status != 200 {
+			t.Fatalf("GET %s = %d %s", target, status, raw)
+		}
+	}
+	if entries := traceEntries(t, client, server); len(entries) != 0 {
+		t.Fatalf("conformance routes were traced: %v", entries)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d %s", status, raw)
+	}
+	for index := 1; index <= 51; index++ {
+		status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil,
+			map[string]string{"X-Request-Id": "ring-" + strconv.Itoa(index)})
+		if status != 200 {
+			t.Fatalf("ring GET /posts %d = %d %s", index, status, raw)
+		}
+	}
+	entries = traceEntries(t, client, server)
+	if len(entries) != 50 {
+		t.Fatalf("trace ring length = %d, want 50", len(entries))
+	}
+	if entries[0].(map[string]any)["request_id"] != "ring-2" || entries[49].(map[string]any)["request_id"] != "ring-51" {
+		t.Fatalf("trace ring bounds = %v .. %v", entries[0], entries[49])
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/trace/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "50" {
+		t.Fatalf("clear ring = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil, nil)
+	if status != 200 {
+		t.Fatalf("GET /posts after clear = %d %s", status, raw)
+	}
+	entries = traceEntries(t, client, server)
+	if len(entries) != 1 {
+		t.Fatalf("trace after clear sequence = %v", entries)
+	}
+	assertTraceDocument(t, entries[0], "req-52", "GET", "/posts", "/posts", 200, "PostsController#index", "select posts")
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("second reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil, nil)
+	if status != 200 {
+		t.Fatalf("GET /posts after reset = %d %s", status, raw)
+	}
+	entries = traceEntries(t, client, server)
+	if len(entries) != 1 {
+		t.Fatalf("trace after reset sequence = %v", entries)
+	}
+	assertTraceDocument(t, entries[0], "req-1", "GET", "/posts", "/posts", 200, "PostsController#index", "select posts")
+}
+
+func TestTraceMappingsMatchFixtureContract(t *testing.T) {
+	mappings := []struct {
+		method, path string
+		route        string
+		controller   string
+		query        string
+	}{
+		{"POST", "/posts", "/posts", "PostsController#create", "insert posts"},
+		{"GET", "/posts/10", "/posts/:id", "PostsController#show", "select posts"},
+		{"PATCH", "/posts/10", "/posts/:id", "PostsController#update", "update posts"},
+		{"DELETE", "/posts/10", "/posts/:id", "PostsController#destroy", "delete posts"},
+		{"POST", "/files", "/files", "FilesController#create", "insert files"},
+		{"GET", "/files/abc", "/files/:id", "FilesController#show", "select files"},
+		{"POST", "/webhooks/test", "/webhooks/test", "WebhooksController#create", "select"},
+		{"POST", "/jobs/run", "/jobs/run", "JobsController#run", "update jobs"},
+		{"GET", "/audit", "/audit", "AuditController#index", "select audit_events"},
+		{"POST", "/audit", "/audit", "AuditController#record", "insert audit_events"},
+		{"POST", "/audit/5/restore", "/audit/:id/restore", "AuditController#restore", "select audit_events"},
+		{"POST", "/audit/5/replay", "/audit/:id/replay", "AuditController#replay", "select audit_events"},
+		{"GET", "/flags", "/flags", "FlagsController#index", "select flags"},
+		{"PUT", "/flags/checkout", "/flags/:name", "FlagsController#upsert", "upsert flags"},
+		{"GET", "/flags/checkout/evaluate", "/flags/:name/evaluate", "FlagsController#evaluate", "select flags"},
+		{"GET", "/auth", "/auth/*", "AuthController#dispatch", "select"},
+		{"GET", "/auth/login", "/auth/*", "AuthController#dispatch", "select"},
+		{"GET", "/missing", "", "Router#dispatch", "select"},
+	}
+	for _, item := range mappings {
+		gotRoute := traceRoute(item.path)
+		if item.route == "" {
+			if gotRoute != nil {
+				t.Fatalf("traceRoute(%s) = %q, want nil", item.path, *gotRoute)
+			}
+		} else if gotRoute == nil || *gotRoute != item.route {
+			t.Fatalf("traceRoute(%s) = %v, want %q", item.path, gotRoute, item.route)
+		}
+		if got := traceController(item.method, item.path); got != item.controller {
+			t.Fatalf("traceController(%s %s) = %q, want %q", item.method, item.path, got, item.controller)
+		}
+		if got := traceQuery(item.method, item.path); got != item.query {
+			t.Fatalf("traceQuery(%s %s) = %q, want %q", item.method, item.path, got, item.query)
+		}
+	}
+}
+
+func TestTraceDocumentValidation(t *testing.T) {
+	valid := &traceDocument{Schema: 1, TotalMS: 1, Events: []traceEvent{
+		{ID: 1, Phase: "route", Name: "match", Data: map[string]any{}},
+		{ID: 2, Phase: "controller", Name: "PostsController#index", Data: map[string]any{}},
+	}}
+	if err := valid.validate(); err != nil {
+		t.Fatalf("valid trace rejected: %v", err)
+	}
+	badSchema := *valid
+	badSchema.Schema = 2
+	if badSchema.validate() == nil {
+		t.Fatal("trace with unknown schema accepted")
+	}
+	parent := 3
+	badParent := *valid
+	badParent.Events = []traceEvent{{ID: 1, Parent: &parent, Phase: "query", Name: "select", Data: map[string]any{}}}
+	if badParent.validate() == nil {
+		t.Fatal("trace with forward parent accepted")
+	}
+	duplicate := *valid
+	duplicate.Events = []traceEvent{
+		{ID: 1, Phase: "route", Name: "match", Data: map[string]any{}},
+		{ID: 1, Phase: "controller", Name: "PostsController#index", Data: map[string]any{}},
+	}
+	if duplicate.validate() == nil {
+		t.Fatal("trace with duplicate event ids accepted")
 	}
 }
