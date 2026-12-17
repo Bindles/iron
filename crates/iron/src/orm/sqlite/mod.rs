@@ -231,11 +231,7 @@ impl SqliteAdapter {
         let sql = sql.to_string();
         self.with(move |conn| {
             let mut statement = conn.prepare(&sql).map_err(sqlite_error)?;
-            let columns: Vec<String> = statement
-                .column_names()
-                .into_iter()
-                .map(str::to_string)
-                .collect();
+            let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
             if columns.is_empty() {
                 return Err(Error::database(
                     "select_raw needs a statement that returns columns",
