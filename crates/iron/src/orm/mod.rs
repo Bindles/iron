@@ -95,6 +95,8 @@ mod nested;
 /// ```
 #[cfg(feature = "postgres")]
 pub mod postgres;
+#[cfg(feature = "auth")]
+mod prefix;
 /// The model-scoped query builder.
 ///
 /// ```

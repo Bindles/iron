@@ -56,8 +56,12 @@ pub trait Mailer: Send + Sync {
     }
 }
 
+/// A mailer that accepts every message and discards it.
+///
+/// Use it only when the application does not offer password reset,
+/// confirmation, unlock or magic-link flows.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct NoopMailer;
+pub struct NoopMailer;
 
 #[async_trait]
 impl Mailer for NoopMailer {

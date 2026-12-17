@@ -334,9 +334,11 @@ services. P-06 remains open for the conformance battery hosts. GO-00, GO-01 and 
 the Go runner and fixture for all 50 shared cases (all pass on Go, including
 the audit, flags, tenancy, webhooks and media adapters), while GO-03 and
 GO-AUTH-01 remain open.
-`AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` (commit
-`6a541d2`); adapters, per-scope schema/generator, isolation vectors and
-examples (`C-03..C-06`) remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 479.9 ms total; audit fixes at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms) in `benchmarks/reload/results/0a9f515.json`. The fifth 2026-12-16 hot-reload pass landed S-11, S-12 and S-13 at `895e6b2` (260.7 ms total) and was hardened at `77b751f`: guarded controller hot slice, object-only full plugin, named-pipe bytes, manual PE loader and full-plugin retry/TLS routing measured 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total budget) in `benchmarks/reload/results/77b751f.json`, with both safety checks passing. The sixth 2026-12-16 hot-reload pass landed S-14 and S-15 at `0ed78dc`: direct in-memory hot-slice mapping measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total budget and inside the 200 ms rebuild budget) in `benchmarks/reload/results/0ed78dc.json`, with both safety checks passing.
+`AUTH-01/C-01..C-06` landed on iron: scoped core, Axum bridge, facade
+mounts/tables/migrations, generator, isolation tests, shared `auth.scopes`
+vector passing in Rust, and the reference app/fixture `admin` scope. Go scope
+parity stays open under `GO-AUTH-01` (`iron: pass, go: absent`). The
+2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 479.9 ms total; audit fixes at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms) in `benchmarks/reload/results/0a9f515.json`. The fifth 2026-12-16 hot-reload pass landed S-11, S-12 and S-13 at `895e6b2` (260.7 ms total) and was hardened at `77b751f`: guarded controller hot slice, object-only full plugin, named-pipe bytes, manual PE loader and full-plugin retry/TLS routing measured 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total budget) in `benchmarks/reload/results/77b751f.json`, with both safety checks passing. The sixth 2026-12-16 hot-reload pass landed S-14 and S-15 at `0ed78dc`: direct in-memory hot-slice mapping measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total budget and inside the 200 ms rebuild budget) in `benchmarks/reload/results/0ed78dc.json`, with both safety checks passing.
 
 ---
 
@@ -363,7 +365,7 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
-| CONFORMANCE-AUTH | Shared `auth.scopes` vectors | — | `conformance/vectors.json` in both `Bindles/ironauth` and `Bindles/iron` | Vectors added to both copies first; drift test passes; both runners load them and fail before implementation; HTTP-only; same edit as GSC-02 |
+| CONFORMANCE-AUTH | Shared `auth.scopes` vectors | — | `conformance/vectors.json` in both `Bindles/ironauth` and `Bindles/iron` | Vectors added to both copies (identical); Rust runner passes the fifth case; Go stays `go: absent` until GSC-20; HTTP-only; same edit as GSC-02 |
 | AUTH-10 | Auth view templates and `auth:views` | B-01 | `iron-auth-core/src/page.rs`, `iron-cli/src/auth_views.rs` | A generated view overrides the built-in page |
 | AUTH-12 | Provider-neutral OAuth | AUTH-10 | `iron-auth-core/src/oauth.rs`, new `provider.rs` | Google, GitHub, Microsoft behind one seam |
 | AUTH-13 | Passkey flows | AUTH-10 | passkey crate, new route module | Enroll, sign in, step up |
@@ -407,19 +409,28 @@ Go plan is [`GO-PARITY.md`](GO-PARITY.md).
 
 **Landed 2026-12-17:** `AUTH-01/C-01` (scope config and `AuthRegistry`) and
 `AUTH-01/C-02` (`auth.v2` envelope core) are in `iron-auth-core` at commit
-`6a541d2`, with the facade fields mapped in `crates/iron/src/auth/`. C-03..C-06
-remain open; AUTH-01 as a whole is not done.
+`6a541d2`, with the facade fields mapped in `crates/iron/src/auth/`.
+`AUTH-01/C-03..C-06` landed on 2026-12-17: core `ScopedSession` per-request
+envelope dispatch, scoped metadata/TOTP keys and `Principal.scope`; Axum bridge
+per-scope anonymous CSRF and rotation that keeps other scopes; iron facade
+`install_auth_in`/`auth_in`/`auth_scopes`, prefixed four-table schema and
+idempotent migration with rollback, `iron generate auth <Scope>`; T1–T10 and
+facade isolation/schema tests; the fifth shared `auth.scopes` vector passes in
+Rust; `examples/reference` and the fixture mount `admin` at `/admin/auth`. The
+feature table says `auth.scopes: iron: pass, go: absent`; Go scope parity stays
+open under `GO-AUTH-01` / GSC cards. AUTH-01 as doctrine is not done until Go
+passes the same vectors.
 
 `CONFORMANCE-AUTH` is the shared-vector card for both copies of
 `conformance/vectors.json`; it is the same edit as `GSC-02`. Write the
 `auth.scopes` vectors first and make them fail in both ports before
 implementation. Auth cases are HTTP-only.
 
-**Next move from the chats:** B-01, AUTH-11, P-01..P-05, AUTH-01 C-01/C-02,
+**Next move from the chats:** B-01, AUTH-11, P-01..P-05, AUTH-01 C-01..C-06,
 I-23, ORM-05, O-01, B-02, B-03, I-24, PR-02, PR-03 and PR-04 landed; P-06 jobs
-host adapter, AUTH-10, AUTH-01 C-03..C-06 and the `auth.scopes` vectors in both
-copies of `conformance/vectors.json` remain open. Add the vectors and make them
-fail in both ports before the Go GSC cards. H-01/H-02 reload measurements
+host adapter, AUTH-10 and the Go GSC cards remain open. The `auth.scopes`
+vector is in both copies of `conformance/vectors.json` and passes in Rust; make
+Go pass it under GSC-20. H-01/H-02 reload measurements
 landed at `9f6ef8f`.
 
 ---

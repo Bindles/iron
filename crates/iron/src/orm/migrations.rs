@@ -68,7 +68,7 @@ pub const MIGRATIONS_TABLE: &str = "_iron_migrations";
 /// assert_eq!(migration.name, "create_posts");
 /// assert!(migration.revert.is_none());
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Migration {
     /// Sortable identifier, `YYYYMMDDHHMMSS` by convention.
     pub version: String,
@@ -82,6 +82,19 @@ pub struct Migration {
     /// guess an inverse, because guessing one would lose data the forward
     /// operation created.
     pub revert: Option<fn(&mut Schema)>,
+    run_dynamic: Option<std::sync::Arc<dyn Fn(&mut Schema) + Send + Sync>>,
+    revert_dynamic: Option<std::sync::Arc<dyn Fn(&mut Schema) + Send + Sync>>,
+}
+
+impl std::fmt::Debug for Migration {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Migration")
+            .field("version", &self.version)
+            .field("name", &self.name)
+            .field("reversible", &self.has_revert())
+            .finish()
+    }
 }
 
 impl Migration {
@@ -112,6 +125,8 @@ impl Migration {
             name: name.into(),
             run,
             revert: None,
+            run_dynamic: None,
+            revert_dynamic: None,
         }
     }
 
@@ -142,6 +157,50 @@ impl Migration {
             name: name.into(),
             run,
             revert: Some(revert),
+            run_dynamic: None,
+            revert_dynamic: None,
+        }
+    }
+
+    /// Attach closure-driven forward and reverse operations.
+    ///
+    /// This is the seam for a migration whose table names are chosen at
+    /// runtime, such as one auth scope's prefixed tables. The closures
+    /// replace the `run`/`revert` function pointers when present.
+    pub fn with_dynamic_run(
+        mut self,
+        run: impl Fn(&mut Schema) + Send + Sync + 'static,
+    ) -> Migration {
+        self.run_dynamic = Some(std::sync::Arc::new(run));
+        self
+    }
+
+    /// Attach a closure-driven reverse operation.
+    pub fn with_dynamic_revert(
+        mut self,
+        revert: impl Fn(&mut Schema) + Send + Sync + 'static,
+    ) -> Migration {
+        self.revert_dynamic = Some(std::sync::Arc::new(revert));
+        self
+    }
+
+    fn has_revert(&self) -> bool {
+        self.revert.is_some() || self.revert_dynamic.is_some()
+    }
+
+    fn execute(&self, schema: &mut Schema) {
+        if let Some(run) = &self.run_dynamic {
+            run(schema);
+        } else {
+            (self.run)(schema);
+        }
+    }
+
+    fn execute_revert(&self, schema: &mut Schema) {
+        if let Some(revert) = &self.revert_dynamic {
+            revert(schema);
+        } else if let Some(revert) = self.revert {
+            revert(schema);
         }
     }
 
@@ -773,6 +832,12 @@ impl TableBuilder<'_> {
         self
     }
 
+    /// `t.big_integer "count"` — a 64-bit integer column.
+    pub fn big_integer(&mut self, name: &str) -> &mut Self {
+        self.add(name, ColumnType::BigInt, true);
+        self
+    }
+
     /// `t.references "post"` → a `post_id` integer column.
     ///
     /// # Examples
@@ -1062,7 +1127,7 @@ impl Migrator {
             }
 
             let mut schema = Schema::new();
-            (migration.run)(&mut schema);
+            migration.execute(&mut schema);
 
             for operation in schema.operations() {
                 apply(db, operation).await?;
@@ -1287,7 +1352,7 @@ impl Migrator {
                         "cannot roll back version {version}: it is not in this migrator's list"
                     ))
                 })?;
-            if migration.revert.is_none() {
+            if !migration.has_revert() {
                 return Err(Error::database(format!(
                     "cannot roll back `{}` (version {}): it declares no `down`; declare it with \
                      `Migration::reversible`",
@@ -1299,11 +1364,8 @@ impl Migrator {
 
         let mut undone = Vec::new();
         for migration in selected {
-            let revert = migration
-                .revert
-                .expect("every selected migration has a down");
             let mut schema = Schema::new();
-            revert(&mut schema);
+            migration.execute_revert(&mut schema);
             for operation in schema.operations() {
                 apply(db, operation).await?;
             }

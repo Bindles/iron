@@ -189,12 +189,28 @@ impl Fixture {
         let mailer: Arc<dyn Mailer> = Arc::new(FixtureMailer {
             fixture: Arc::downgrade(self),
         });
-        let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer)
+        let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer.clone())
             .map_err(|error| error.to_string())?;
-        for user in users {
-            seed_auth_user(&auth, &db, &user).await?;
+        for user in &users {
+            seed_auth_user(&auth, &db, user).await?;
         }
-        let router = auth.router();
+        // AUTH-01: the admin scope lives in the same database under prefixed
+        // tables and mounts at /admin/auth.
+        db.migrate(&iron::auth::scoped_migrations("admin", "admin_"))
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut admin_config = AuthConfig::for_scope("admin").map_err(|error| error.to_string())?;
+        admin_config.app_name = "conformance-fixture".to_string();
+        admin_config.base_url = self.base_url.clone();
+        admin_config.throttle_attempts = spec().auth.throttle_attempts;
+        admin_config.trust_proxy_headers = spec().auth.trust_proxy_headers;
+        let admin_sessions = Arc::new(SessionStore::new("_iron_auth_admin_session", 3600));
+        let admin = Auth::new_with_mailer(db.clone(), admin_sessions, admin_config, mailer)
+            .map_err(|error| error.to_string())?;
+        for user in &users {
+            seed_auth_user(&admin, &db, user).await?;
+        }
+        let router = auth.router().merge(admin.router());
         *guard = Some((generation, router.clone()));
         Ok(router)
     }
@@ -248,8 +264,9 @@ async fn seed_auth_user(auth: &Auth, db: &Database, user: &FixtureUserSeed) -> R
     );
     changes.insert("created_at".to_string(), json!(user.created_at));
     changes.insert("updated_at".to_string(), json!(user.updated_at));
+    let table = format!("{}users", auth.config().table_prefix);
     db.adapter()
-        .update("users", public.id, changes)
+        .update(&table, public.id, changes)
         .await
         .map_err(|error| format!("could not sync auth user {}: {error}", user.email))?;
     Ok(())
@@ -1686,6 +1703,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/auth", any(auth_dispatch))
         .route("/auth/", any(auth_dispatch))
         .route("/auth/{*path}", any(auth_dispatch))
+        .route("/admin/auth", any(auth_dispatch))
+        .route("/admin/auth/", any(auth_dispatch))
+        .route("/admin/auth/{*path}", any(auth_dispatch))
         .route("/__conformance/ready", get(ready))
         .route("/__conformance/reset", post(conformance_reset))
         .route("/__conformance/clock", post(conformance_clock))
@@ -2253,6 +2273,8 @@ fn trace_route(_method: &str, path: &str) -> Option<String> {
         Some("/flags/:name".to_string())
     } else if path == "/auth" || path.starts_with("/auth/") {
         Some("/auth/*".to_string())
+    } else if path == "/admin/auth" || path.starts_with("/admin/auth/") {
+        Some("/admin/auth/*".to_string())
     } else {
         None
     }
@@ -2309,6 +2331,9 @@ fn trace_controller(method: &str, path: &str) -> String {
         }
         (_, path) if path == "/auth" || path.starts_with("/auth/") => {
             "AuthController#dispatch".to_string()
+        }
+        (_, path) if path == "/admin/auth" || path.starts_with("/admin/auth/") => {
+            "AdminAuthController#dispatch".to_string()
         }
         _ => "Router#dispatch".to_string(),
     }

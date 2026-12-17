@@ -161,6 +161,7 @@ pub enum Command {
         pretend: bool,
     },
     GenerateAuth {
+        scope: Option<String>,
         force: bool,
     },
     GenerateMigration {
@@ -233,8 +234,9 @@ COMMANDS:
     generate scaffold NAME field:type ... Create model, controller, views and migration
     generate admin NAME                   Create src/admin.rs and the /admin/NAME routes;
                                          the model must exist first
-    generate auth                        Create src/auth.rs and call it from src/main.rs;
-                                         install_auth supplies the routes and migrations
+    generate auth [Scope]                Create src/auth.rs (or src/auth_<scope>.rs) and call
+                                         it from src/main.rs; install_auth[_in] supplies the
+                                         routes, migrations, cookie pair and mailer wiring
     generate migration NAME [field:type ...]
                                          Create an empty or typed migration; typed
                                          names are add_X_to_TABLE / remove_X_from_TABLE
@@ -552,16 +554,23 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
         }
         "auth" => {
             let mut force = false;
+            let mut scope = None;
             for arg in rest {
                 if arg == "--force" {
                     force = true;
-                } else {
+                } else if arg.starts_with('-') {
                     return Err(format!(
-                        "unexpected argument `{arg}`; `generate auth` takes only --force"
+                        "unexpected argument `{arg}`; usage: generate auth [Scope] [--force]"
                     ));
+                } else if scope.is_some() {
+                    return Err(format!(
+                        "unexpected argument `{arg}`; `generate auth` takes at most one scope"
+                    ));
+                } else {
+                    scope = Some(arg.clone());
                 }
             }
-            Ok(Command::GenerateAuth { force })
+            Ok(Command::GenerateAuth { scope, force })
         }
         "migration" => {
             let (name, fields, force, pretend) =

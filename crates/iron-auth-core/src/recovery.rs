@@ -101,7 +101,7 @@ impl Auth {
             .map_err(AuthError::from_store)?;
         user.failed_attempts = 0;
         user.locked_at.clear();
-        session.destroy().await.map_err(AuthError::from_session)?;
+        self.clear_scope_session(session).await?;
         self.audit(
             AuthAuditEvent::new("auth.password_reset", AuditResult::Success)
                 .with_user_id(user.id)

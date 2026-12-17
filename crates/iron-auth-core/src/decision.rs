@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use crate::error::AuthError;
 use crate::model::PublicUser;
 use crate::recovery::digest;
-use crate::service::{Auth, AuthResult, SESSION_METHODS, SESSION_SIGNED_IN_AT};
+use crate::service::{Auth, AuthResult, SESSION_METHODS};
 use crate::session::Session;
 
 /// How a principal proved its identity.
@@ -107,6 +107,8 @@ pub enum AssuranceLevel {
 /// The authenticated subject an adapter may trust for one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Principal {
+    /// The auth scope that issued this principal.
+    pub scope: String,
     /// The account id.
     pub subject: i64,
     /// The tenant or workspace, when the host has one.
@@ -134,6 +136,7 @@ impl Principal {
         assurance: AssuranceLevel,
     ) -> Self {
         Principal {
+            scope: crate::config::DEFAULT_SCOPE.to_string(),
             subject,
             tenant: None,
             methods,
@@ -425,17 +428,19 @@ impl Auth {
             }
             Err(error) => return Ok(Decision::Deny(challenge_from_error(&error))),
         };
-        let signed_in_at = session
-            .get(SESSION_SIGNED_IN_AT)
+        let envelope = crate::session_envelope::read(session)
             .await
-            .ok()
-            .flatten()
-            .and_then(|value| crate::time::parse(&value))
+            .unwrap_or_default();
+        let scope = self.config().scope.clone();
+        let signed_in_at = envelope
+            .get(&scope)
+            .map(|entry| entry.started_at)
             .unwrap_or_else(crate::time::now_unix);
         let timeout = self.config().timeout.as_secs() as i64;
         let expires_at = (timeout > 0).then_some(signed_in_at.saturating_add(timeout));
-        let methods = session_methods(session, &user).await;
-        let principal = principal_from_user(&user, signed_in_at, expires_at, methods);
+        let methods = session_methods(session, &user, &scope).await;
+        let mut principal = principal_from_user(&user, signed_in_at, expires_at, methods);
+        principal.scope = scope;
         Ok(self.authorize(&principal, context))
     }
 
@@ -481,12 +486,24 @@ impl Auth {
             principal_from_user(&user, now, expires_at, vec![AuthenticationMethod::ApiToken]);
         principal.scopes = token.scopes;
         principal.assurance = AssuranceLevel::Aal1;
+        principal.scope = self.config().scope.clone();
         Ok(self.authorize(&principal, context))
     }
 }
 
-async fn session_methods(session: &dyn Session, user: &PublicUser) -> Vec<AuthenticationMethod> {
-    let stored = session.get(SESSION_METHODS).await.ok().flatten();
+async fn session_methods(
+    session: &dyn Session,
+    user: &PublicUser,
+    scope: &str,
+) -> Vec<AuthenticationMethod> {
+    let key = format!("{SESSION_METHODS}.{scope}");
+    let stored = match session.get(&key).await.ok().flatten() {
+        Some(methods) => Some(methods),
+        None if scope == crate::config::DEFAULT_SCOPE => {
+            session.get(SESSION_METHODS).await.ok().flatten()
+        }
+        None => None,
+    };
     let mut methods: Vec<AuthenticationMethod> = stored
         .as_deref()
         .unwrap_or_default()

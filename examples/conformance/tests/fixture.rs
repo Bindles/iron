@@ -801,6 +801,43 @@ async fn auth_router_is_mounted_at_auth_and_seed_users_sign_in() {
         "Can't verify CSRF token authenticity."
     );
 
+    // AUTH-01: the admin scope is exposed on its own mount with its own
+    // session cookie and the same seeded account.
+    let admin_page = app
+        .call(Request::get("/admin/auth/login").header("accept", "text/html"))
+        .await;
+    assert_eq!(
+        admin_page.status,
+        Status::OK,
+        "admin login body: {}",
+        admin_page.body_string()
+    );
+    let admin_body = admin_page.body_string();
+    assert!(admin_body.contains("Welcome back"), "{admin_body}");
+    let admin_cookie = "_iron_auth_admin_session";
+    let admin_anon = admin_page
+        .cookie(admin_cookie)
+        .expect("admin anonymous cookie");
+    assert!(admin_page.cookie("conformance_session").is_none());
+    let admin_csrf = csrf_from_html(&admin_body);
+    let admin_login = app
+        .call(
+            Request::post("/admin/auth/login")
+                .header("cookie", format!("{admin_cookie}={admin_anon}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &admin_csrf)
+                .body(r#"{"email":"ada@example.com","password":"correct horse battery staple"}"#),
+        )
+        .await;
+    assert_eq!(
+        admin_login.status,
+        Status::OK,
+        "admin login body: {}",
+        admin_login.body_string()
+    );
+    assert!(admin_login.body_string().contains("ada@example.com"));
+
     let root = app.call(Request::get("/auth/")).await;
     assert_eq!(
         root.status,

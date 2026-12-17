@@ -278,7 +278,8 @@ the 17 routes both ports mount. A Rust test and a Go test read the same file and
 fail if a listed route stops answering. Routes outside the list are covered by
 each port&#39;s own tests. The
 request and response contract is <a href="https://github.com/Bindles/iron/blob/main/conformance/vectors.json" target="_blank" rel="noreferrer"><code>conformance/vectors.json</code></a>:
-four cases, run by Rust and the <code>ironauth</code> main branch; the in-repo v0.1 Go
+five cases, run by Rust (<code>iron: pass</code>) and the <code>ironauth</code> main branch (four
+core cases; <code>auth.scopes</code> is <code>go: absent</code> until GSC-20); the in-repo v0.1 Go
 copy skips the token case. The canonical Go README has the
 full Go route table. Measured numbers for this repository are in the
 performance and test sections below; the canonical Go v0.2.2 README publishes

@@ -469,10 +469,10 @@ scope.</p>
 </tr>
 <tr>
 <td><code>iron::notifications</code></td>
-<td>—</td>
+<td><code>crates/iron-notifications</code></td>
 <td>Noticed</td>
 <td>in-app, mail, realtime notifications</td>
-<td>○ B-03</td>
+<td>●</td>
 </tr>
 <tr>
 <td><code>iron::cable</code></td>
@@ -524,10 +524,18 @@ scope.</p>
 <td>●</td>
 </tr>
 </tbody></table></div>
+<p><strong>Notifications ship (B-03).</strong> <code>crates/iron-notifications</code> delivers one
+<code>Notification</code> to an in-app <code>MemoryStore</code>, <code>iron-mail</code> and <code>iron-cable</code> with
+per-channel outcomes, failure isolation, optional <code>iron-i18n</code> rendering and
+<code>Notifier::notify_later</code> through <code>iron-jobs</code>; 22 tests and 52 doctests pass
+(2026-12-17).</p>
 <p><strong>i18n ships (B-01).</strong> The shared engine is <code>crates/iron-i18n</code>, used through
 <code>iron::view::i18n</code> and <code>iron_view::i18n</code>. Catalogs, interpolation (including
 <code>%%</code>), nine plural rules and fallback are tested; the contract is
-<a href="https://github.com/Bindles/iron/blob/main/I18N.md" target="_blank" rel="noreferrer"><code>I18N.md</code></a>. Auth mail translation is AUTH-11.</p>
+<a href="https://github.com/Bindles/iron/blob/main/I18N.md" target="_blank" rel="noreferrer"><code>I18N.md</code></a>. Auth mail uses the same engine and ships English and
+Polish catalogs plus text and HTML templates (AUTH-11, 2026-12-17); an
+application can merge its own catalog over the built-ins with
+<code>Auth::with_mail_translations</code>.</p>
 <h3 id="34-work-and-scale">3.4 Work and scale</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -548,10 +556,10 @@ scope.</p>
 </tr>
 <tr>
 <td><code>iron::schedule</code></td>
-<td>—</td>
+<td><code>crates/iron-schedule</code></td>
 <td>cron</td>
 <td>recurring jobs, cron syntax, one leader</td>
-<td>○ B-02</td>
+<td>●</td>
 </tr>
 <tr>
 <td><code>iron::cache</code></td>
@@ -575,9 +583,14 @@ scope.</p>
 <td>●</td>
 </tr>
 </tbody></table></div>
-<p><code>iron-jobs</code> has jobs, queues, retries and adapters. It has no scheduler. A cron
-expression in a job is a schedule; a scheduler is the thing that runs it. B-02
-is the missing battery, not a feature of jobs.</p>
+<p><code>iron-jobs</code> has jobs, queues, retries, durable <code>FileAdapter</code> records and the
+<code>ScheduledJobHook</code> bridge. <code>iron-schedule</code> is its own battery (B-02, landed
+2026-12-17): 5-field cron syntax, fixed and caller-supplied DST zones, a file
+leader lease with fencing, atomic persisted cursors and explicit
+<code>Skip</code>/<code>RunOnce</code>/<code>RunAll</code> missed-run reports. It depends on jobs through the
+hook, not the other way around: 89 tests and 49 doctests pass. Audit hardening
+at <code>05c5c0c</code> adds long <code>next_n</code>, lease renewal before each hook and save,
+retry of failed occurrences and timezone-rule fingerprints.</p>
 <h3 id="35-the-dev-loop-tools-not-batteries">3.5 The dev loop (tools, not batteries)</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -625,7 +638,7 @@ is the missing battery, not a feature of jobs.</p>
 <tr>
 <td>Conformance kit</td>
 <td>◐</td>
-<td>Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, GO-00 Go runner and GO-01 Go fixture landed; shared core cases pass end to end on iron (34/34 core, 35/35 with <code>--level all</code>), including the four <code>vectors.json</code> auth cases ported to <code>conformance/cases/auth</code>, five shared audit cases with <code>then.audit</code> and five shared flags cases with <code>then.flags</code>; the Go runner loads the same files (same <code>cases_hash</code>) and its fixture passes all 35 shared cases (34/34 core, 35/35 with <code>--level all</code>), including the audit and flags adapters and auth users synced with the <code>users</code> table; jobs/mail/storage/trace shared cases, <code>auth.scopes</code> vectors, P-03..P-06 battery hosts and GO-02/GO-03 are still open</td>
+<td>Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, P-03 tenancy host adapter/fixture spec v4, P-04 webhooks host adapter/fixture spec v5, P-05 media host adapter/fixture spec v6, GO-00 Go runner, GO-01 Go fixture and GO-02 one battery in Go landed; the iron host passes 50/50 with <code>--level all</code> (49/49 core; including the four <code>vectors.json</code> auth cases ported to <code>conformance/cases/auth</code>, and five shared cases each for audit with <code>then.audit</code>, flags with <code>then.flags</code>, tenancy, webhooks and media); the Go runner loads the same files (same <code>cases_hash</code> <code>2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0</code>) and its fixture passes all 50 shared cases (0 failed, 0 skipped), including the audit, flags, tenancy, webhooks and media adapters and auth users synced with the <code>users</code> table; jobs/mail/storage/trace shared cases, Go <code>auth.scopes</code> parity (Rust passes the fifth vector; Go <code>go: absent</code> under GO-AUTH-01), P-06 battery host and GO-03 are still open</td>
 </tr>
 <tr>
 <td>Deploy</td>
@@ -655,15 +668,18 @@ is the missing battery, not a feature of jobs.</p>
 <tr>
 <td><code>examples/saas</code></td>
 <td>tenancy, policy, jobs, schedule, webhooks</td>
-<td>○</td>
+<td>●</td>
 </tr>
 <tr>
 <td><code>examples/api</code></td>
-<td>tokens, throttle, search, notifications</td>
-<td>○</td>
+<td>tokens, throttle, search, notifications, trace</td>
+<td>●</td>
 </tr>
 </tbody></table></div>
-<p><code>examples/blog</code> exists and is the current end-to-end proof. <code>examples/reference</code>
+<p><code>examples/blog</code> is the end-to-end proof of ORM, auth, mail, storage and i18n;
+its <code>tests/mail.rs</code> runs the forgot and reset pages through
+<code>iron_mail::AuthMailer</code> over <code>TestTransport</code> and checks the text and HTML mail
+(PR-02, 2026-12-17). <code>examples/reference</code>
 exists and publishes the four speed numbers with machine and commit in
 <code>examples/reference/README.md</code> (PR-01). Its
 save-to-screen number is the supervised <code>iron dev --refresh</code> path. The reload
@@ -674,8 +690,13 @@ serves through builds and failed builds under <code>iron dev --refresh</code>. R
 are in <code>benchmarks/reload/results/0ed78dc.json</code>; <code>benchmarks/reload/README.md</code>
 and <code>PERFORMANCE_BUDGET.md</code> record the method and history. The baseline at
 <code>9f6ef8f</code> was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).
-The SaaS and API apps are the remaining 1.0 proof set. A proof app is not a
-demo: it is the workload the numbers come from.</p>
+All four proof apps now ship: <code>examples/saas</code> proves tenancy, policy, jobs,
+schedule and webhooks together (PR-03, 6 integration tests), and <code>examples/api</code>
+proves tokens, throttle, search, notifications and trace together (PR-04, 6
+integration tests). Both landed at <code>902fc48</code> on 2026-12-17 with proof matrices
+in their READMEs; audit hardening at <code>05c5c0c</code> generates the SaaS internal
+token per process and gives each API app its own runtime services. A proof app
+is not a demo: it is the workload the numbers come from.</p>
 <h2 id="4-auth-current-state-and-gaps">4. Auth: current state and gaps</h2>
 <p>The facade exists. <code>iron::auth</code> is on by default (the <code>auth</code> feature) and
 mounts with <code>app.install_auth(...)</code>. The crates are <code>iron-auth-core</code>,
@@ -750,8 +771,6 @@ would expect; it is architecture, views, providers and mail.</p>
 module list.</li>
 <li><strong>Views are hard-coded.</strong> <code>page.rs</code> builds every page in Rust. No generated
 view, no <code>auth:views</code>.</li>
-<li><strong>Mail is plain text.</strong> No templates, no HTML part, no translations. Every
-string is English.</li>
 <li><strong>OAuth is Google-specific.</strong> No provider seam. GitHub, Microsoft and generic
 OIDC are missing.</li>
 <li><strong>Passkeys are a crate, not a flow.</strong> Not wired into routes or pages.</li>
@@ -783,8 +802,8 @@ reload because the store is host-owned. Only in-memory throttle counters reset.<
 </tr>
 <tr>
 <td>AUTH-11</td>
-<td>Mail templates, HTML and text, <code>iron::i18n</code> catalogs</td>
-<td><code>mailer.rs</code>, new <code>templates/auth/*</code>, locale files</td>
+<td>Mail templates, HTML and text, <code>iron::i18n</code> catalogs — landed 2026-12-17</td>
+<td><code>mailer.rs</code>, <code>mail_templates.rs</code>, new <code>templates/auth/*</code>, locale files</td>
 </tr>
 <tr>
 <td>AUTH-12</td>
@@ -812,7 +831,7 @@ reload because the store is host-owned. Only in-memory throttle counters reset.<
 </thead>
 <tbody><tr>
 <td>AUTH-01</td>
-<td>Scopes: more than one model, separate mounts and stores. Alone in its wave; split into <code>AUTH-01/C-01..C-06</code>, with envelope core <code>AUTH-01/C-02</code> before adapters.</td>
+<td>Scopes: more than one model, separate mounts and stores. Alone in its wave; split into <code>AUTH-01/C-01..C-06</code>. C-01..C-06 landed on iron on 2026-12-17; Go parity stays open under <code>GO-AUTH-01</code> (<code>iron: pass, go: absent</code>).</td>
 </tr>
 <tr>
 <td>AUTH-02</td>
@@ -831,7 +850,14 @@ reload because the store is host-owned. Only in-memory throttle counters reset.<
 <td>Port the Devise test files as the proof, after the rest.</td>
 </tr>
 </tbody></table></div>
-<p><code>iron::i18n</code> must land before AUTH-11. That is B-01, the first battery card.</p>
+<p><code>iron::i18n</code> landed first (B-01, the first battery card), and AUTH-11 followed
+on 2026-12-17 with built-in English and Polish auth mail catalogs and an
+application catalog that merges over them. <code>AUTH-01/C-01</code> and <code>AUTH-01/C-02</code>
+and <code>AUTH-01/C-01..C-06</code> landed on iron on 2026-12-17: scope config/registry,
+<code>auth.v2</code> envelope core, adapter bridge and facade scoping, per-scope
+schema/generator, T1–T10 and facade isolation tests, the fifth shared
+<code>auth.scopes</code> vector passing in Rust, and the reference app/fixture <code>admin</code>
+scope. Go parity stays open under <code>GO-AUTH-01</code> (<code>iron: pass, go: absent</code>).</p>
 <h3 id="45-auth-01-in-one-page">4.5 AUTH-01 in one page</h3>
 <p>The full scope/mount design is <a href="https://github.com/Bindles/iron/blob/main/AUTH_SCOPES.md" target="_blank" rel="noreferrer"><code>AUTH_SCOPES.md</code></a>; the normative
 session value format is
@@ -864,14 +890,14 @@ isolation tests, add the second scope to the reference app and fixture. No
 data movement, no forced logout. The default scope keeps its tables, routes
 and cookies.</li>
 <li><strong>Conformance:</strong> extend the existing <code>conformance/vectors.json</code> auth kit now.
-Add <code>auth.scopes</code> vectors to both copies first and make them fail in both
-ports before implementation. Auth cases are HTTP-only; the feature table
-stays <code>iron: pass, go: absent</code> until Go passes the same vectors.</li>
+Both copies now include the <code>auth.scopes</code> vector; it passes in Rust and fails
+in Go until GSC-20. Auth cases are HTTP-only; the feature table stays
+<code>iron: pass, go: absent</code> until Go passes the same vectors.</li>
 <li><strong>Cost:</strong> 11–14 engineer-days, risk-adjusted 13–16. The hard part is session
 rotation; the schema is mechanical.</li>
-<li><strong>Risk:</strong> the current bridge clears the whole session on sign-in. That is the
-top risk. The envelope is the fix, and <code>AUTH-01/C-02</code> must land before any
-adapter work. Go&#39;s <code>SignOut</code> has the same scope-wipe risk (GSC-08).</li>
+<li><strong>Risk:</strong> the envelope core and adapter bridge landed on 2026-12-17; sign-in
+rotation and sign-out touch one scope only. Go&#39;s <code>SignOut</code> still has the same
+scope-wipe risk (GSC-08).</li>
 </ul>
 <h2 id="5-orm-the-active-record-checklist">5. ORM: the Active Record checklist</h2>
 <p>A checked box means the file or API exists. An empty box is a target. An empty
@@ -1052,8 +1078,8 @@ test port.</li>
 </tr>
 <tr>
 <td><code>iron::auth</code></td>
-<td>AUTH-01 scopes and <code>auth.v2</code> envelope not implemented</td>
-<td>AUTH-01/C-01..C-06</td>
+<td>AUTH-01/C-01..C-06 landed 2026-12-17: scoped core, Axum bridge, facade mounts/tables/migrations, generator, isolation tests, <code>auth.scopes</code> vector passing in Rust, reference app and fixture second scope; Go scope parity <code>go: absent</code></td>
+<td>GO-AUTH-01, GSC-00..GSC-30</td>
 </tr>
 <tr>
 <td><code>iron::auth</code></td>
@@ -1076,11 +1102,6 @@ test port.</li>
 <td>GSC-25, GSC-29</td>
 </tr>
 <tr>
-<td><code>iron::notifications</code></td>
-<td>not implemented</td>
-<td>B-03</td>
-</tr>
-<tr>
 <td><code>iron::orm</code></td>
 <td>derived <code>has_many :through</code></td>
 <td>A11</td>
@@ -1096,14 +1117,9 @@ test port.</li>
 <td>ST-01</td>
 </tr>
 <tr>
-<td><code>iron::jobs</code></td>
-<td>scheduler becomes its own battery</td>
-<td>B-02</td>
-</tr>
-<tr>
 <td><code>iron::mail</code></td>
-<td>templates, i18n, queued delivery</td>
-<td>AUTH-11, AUTH-17</td>
+<td>queued delivery</td>
+<td>AUTH-17</td>
 </tr>
 <tr>
 <td>generators</td>
@@ -1114,11 +1130,6 @@ test port.</li>
 <td>generators</td>
 <td>references wiring: <code>belongs_to</code> and select</td>
 <td>G2</td>
-</tr>
-<tr>
-<td><code>iron::i18n</code></td>
-<td>auth mail catalogs and templates</td>
-<td>AUTH-11</td>
 </tr>
 <tr>
 <td>trace</td>
@@ -1160,11 +1171,11 @@ test port.</li>
 </tr>
 <tr>
 <td><code>iron-conformance</code></td>
-<td>runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and <code>then.audit</code> assertion (P-01), flags adapter cases and <code>then.flags</code> assertion (P-02)</td>
+<td>runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and <code>then.audit</code> assertion (P-01), flags adapter cases and <code>then.flags</code> assertion (P-02), tenancy adapter cases (P-03), webhooks adapter cases (P-04), media adapter cases (P-05)</td>
 </tr>
 <tr>
 <td><code>go/conformance</code></td>
-<td>Go conformance runner and fixture over the shared cases (GO-00, GO-01); fixture spec v3 with <code>http</code>, <code>model</code>, <code>clock</code>, <code>audit</code> and <code>flags</code>, auth users synced with the <code>users</code> table, all 35 shared cases</td>
+<td>Go conformance runner and fixture over the shared cases (GO-00, GO-01, GO-02); fixture spec v6 with <code>http</code>, <code>model</code>, <code>clock</code>, <code>audit</code>, <code>flags</code>, <code>tenancy</code>, <code>webhooks</code> and <code>media</code>, auth users synced with the <code>users</code> table, all 50 shared cases</td>
 </tr>
 <tr>
 <td><code>iron-guard</code></td>
@@ -1295,11 +1306,63 @@ cargo run -p rust-anything -- prove .
 <td>Direct in-memory hot-slice mapping at <code>0ed78dc</code> measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms; detect, rebuild, swap and total inside budget, paint over 20 ms); 60 <code>dev::</code> tests passed; raw trials in <code>benchmarks/reload/results/0ed78dc.json</code></td>
 <td>Reload rebuild is under its 200 ms budget; paint remains the open stage</td>
 </tr>
+<tr>
+<td>2026-12-17</td>
+<td>AUTH-11 auth mail ships text and HTML templates with built-in <code>iron-i18n</code> catalogs for English and Polish; <code>AuthConfig::locale</code> selects the language, and <code>Auth::with_mail_translations</code> merges an application catalog over the built-ins</td>
+<td>Auth mail is translated, accepts app languages, and has both parts without an app-side template dependency</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>PR-02 blog proof app adds <code>build_with_mailer</code>/<code>build_in_memory_with_mailer</code> and an end-to-end auth mail test through <code>iron_mail::AuthMailer</code> (forgot/reset pages, text + HTML, security notice, sign-in with the new password)</td>
+<td>The blog proof app now exercises ORM, auth, mail, storage and i18n together</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>P-03 tenancy host adapter landed under fixture spec v4 at commit <code>ccf705b</code>: <code>/tenants</code>, <code>/tenancy/items</code> and <code>/t/:tenant/tenancy/items</code> routes over <code>iron_tenancy</code>, host-over-path resolution, <code>tenancy</code> capability and five shared tenancy cases; iron and Go pass the 40 shared cases at landing</td>
+<td>Tenant isolation cases pass in both fixtures</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>AUTH-01/C-01 and C-02 landed in <code>iron-auth-core</code> at commit <code>6a541d2</code>: scoped <code>AuthConfig</code> with per-scope cookie defaults and <code>AuthRegistry</code>, plus the strict fail-closed <code>auth.v2</code> envelope with legacy migration and rotation preservation; 100 core library tests pass (1 ignored), facade maps scope/table_prefix</td>
+<td>Scoped auth contract has a tested core; adapters and mounts remain C-03..C-06</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>AUTH-01/C-03..C-06 landed: <code>ScopedSession</code> request wrapper, scoped metadata/TOTP keys and <code>Principal.scope</code>; Axum bridge scoped CSRF and rotation; facade <code>install_auth_in</code>/<code>auth_in</code>/<code>auth_scopes</code>, prefixed four-table adapter/migration with rollback, <code>iron generate auth &lt;Scope&gt;</code>; T1–T10 and facade isolation/schema tests; fifth <code>auth.scopes</code> vector passes in Rust; reference app and fixture mount <code>admin</code> at <code>/admin/auth</code></td>
+<td>Iron scope isolation is verified; Go parity stays <code>go: absent</code> under <code>GO-AUTH-01</code></td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>P-04 webhooks host adapter landed under fixture spec v5 at commit <code>7cdb23e</code>: <code>/webhooks</code> signing, verification, replay guard, retry and delivery routes over <code>iron_webhooks</code>, <code>webhooks</code> capability and five shared cases; iron and Go pass 45/45 <code>--level all</code> with matching <code>cases_hash</code>; GO-02 one battery in Go done</td>
+<td>Signed delivery, retry and replay pass in both fixtures</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>P-05 media host adapter landed under fixture spec v6 at commit <code>9090193</code>: <code>/media</code> policy, asset, variant and signed-URL routes over <code>iron_media</code>, <code>media</code> capability and five shared cases; iron and Go pass 50/50 <code>--level all</code> (49/49 core) with matching <code>cases_hash</code> <code>2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0</code></td>
+<td>Upload, variant and signed URL pass in both fixtures; P-06 jobs is the remaining battery host</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>Existing implementation and tests close I-23 (fixture seeds on reset) and ORM-05 (Changed-column updates; <code>Tracked</code> update benchmark 0.8477x Rails, above 0.70x); a combined ORM test (<code>orm::tests::slice</code>) plus <code>examples/blog</code> close O-01 (associations, validations and callbacks together)</td>
+<td>Board cards reflect proven behavior, with caveats recorded in KANBAN</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>B-02, B-03 and I-24 landed at <code>902fc48</code>: <code>iron-schedule</code> (cron, DST-capable zones, leader lease and fencing, explicit missed-run policies, atomic state), <code>iron-notifications</code> (in-app, mail, cable fan-out, jobs and i18n) and the <code>iron-jobs</code> <code>ScheduledJobHook</code>/<code>ScheduledJob</code> bridge; 86 + 22 + 27 crate tests and 47 + 52 + 52 doctests pass</td>
+<td>The missing 1.0 delivery batteries are real crates, not job features; scheduler runs feed durable jobs and missed runs stay visible</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>PR-03 and PR-04 landed at <code>902fc48</code>: <code>examples/saas</code> (tenancy, policy, jobs, schedule, webhooks; 6 integration tests) and <code>examples/api</code> (tokens, throttle, search, notifications, trace; 5 integration tests)</td>
+<td>All four proof apps ship; remaining 1.0 work is auth scope/mounts, P-06 conformance, S3, ORM port and Go parity</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>Audit hardening landed at <code>05c5c0c</code>: <code>next_n</code> past 400 years, lease renewal/validation before hooks and save, failed hooks keep occurrences due for retry, timezone-rule fingerprints, duplicate notification channels rejected, generated SaaS internal token, per-app API runtime; <code>iron-schedule</code> 89 tests + 49 doctests, <code>api</code> 6 integration tests</td>
+<td>All audit findings fixed; focused clippy, tests and serial doctests pass</td>
+</tr>
 </tbody></table></div>
-<p><strong>Next action:</strong> B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01 and H-02 landed; start AUTH-11, PR-02 and the P-03..P-06 battery hosts.
-Add <code>auth.scopes</code> vectors to both copies of <code>conformance/vectors.json</code> and make
-them fail in both ports before <code>AUTH-01/C-02</code> and the GSC cards. Do not start a
-battery without a contract card.</p>
+<p><strong>Next action:</strong> B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-05, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03 and I-24 landed; finish P-06 jobs battery host, make Go pass <code>auth.scopes</code> under the GSC cards, then continue AUTH-10.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/doctrine"><span>Previous</span>Doctrine</a>

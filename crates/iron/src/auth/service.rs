@@ -223,7 +223,10 @@ impl Auth {
         let google = match google {
             GoogleSource::Config => None,
         };
-        let store = Arc::new(IronStore::new(db.clone()));
+        let store = Arc::new(IronStore::with_table_prefix(
+            db.clone(),
+            &config.table_prefix,
+        ));
         let cookies = CoreCookies {
             session_name: sessions.cookie_name().to_string(),
         };
@@ -237,7 +240,7 @@ impl Auth {
         )
         .map_err(|error| crate::Error::internal(error.message().to_string()))?;
         let core = core.with_session_directory(Arc::new(
-            crate::session::StoreSessionDirectory::new(sessions.clone()),
+            crate::session::StoreSessionDirectory::for_scope(sessions.clone(), &config.scope),
         ));
         Ok(Auth {
             inner: Arc::new(Inner {
@@ -322,6 +325,16 @@ impl Auth {
     /// an existing table.
     pub fn migrations(&self) -> [crate::orm::Migration; 5] {
         super::migrations()
+    }
+
+    /// Every migration this service's scope needs. The default scope returns
+    /// the five default migrations; a named scope returns its one prefixed
+    /// four-table migration.
+    pub fn scoped_migrations(&self) -> Vec<crate::orm::Migration> {
+        super::migration::scoped_migrations(
+            &self.inner.config.scope,
+            &self.inner.config.table_prefix,
+        )
     }
 
     /// Register an account and return it.
@@ -841,8 +854,9 @@ impl CoreSession for IronSession {
     }
 
     async fn regenerate(&mut self) -> std::result::Result<(), CoreSessionError> {
+        // Keep other auth scopes and non-auth application data. The core
+        // rewrites the complete auth.v2 envelope after this rotation.
         self.inner.regenerate();
-        self.inner.clear();
         Ok(())
     }
 

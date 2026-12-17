@@ -25,19 +25,83 @@ use crate::mailer::{Mailer, NoopMailer};
 use crate::model::{ApiToken, AuthToken, AuthUser, PublicUser, TokenPurpose, Totp, UserPatch};
 use crate::oauth::GoogleApi;
 use crate::page;
-use crate::session::{Session, SessionDirectory, SessionSummary};
+use crate::session::{Session, SessionDirectory, SessionError, SessionSummary};
+use crate::session_envelope::{self, ScopeSession};
 use crate::store::AuthStore;
 use crate::store::StoreError;
 
 /// The result type shared by the service.
 pub type AuthResult<T> = Result<T, AuthError>;
 
-const SESSION_USER_ID: &str = "auth.user_id";
-const SESSION_VERSION: &str = "auth.session_version";
-pub(crate) const SESSION_SIGNED_IN_AT: &str = "auth.signed_in_at";
 pub(crate) const SESSION_METHODS: &str = "auth.methods";
 pub(crate) const SESSION_IP: &str = "auth.ip";
 const SESSION_USER_AGENT: &str = "auth.user_agent";
+
+/// Session envelope failures become regular auth errors for public flows.
+fn envelope_error(error: session_envelope::SessionEnvelopeError) -> AuthError {
+    AuthError::internal(format!("auth session envelope: {error}"))
+}
+
+fn parse_user_id(entry: &ScopeSession) -> Option<i64> {
+    entry.user_id.parse::<i64>().ok()
+}
+
+/// A per-request view of the host session that serves the acting scope's CSRF
+/// token while every value read and write still goes through the host.
+struct ScopedSession<'a> {
+    inner: &'a mut dyn Session,
+    csrf: String,
+}
+
+impl<'a> ScopedSession<'a> {
+    async fn new(inner: &'a mut dyn Session, scope: &str) -> ScopedSession<'a> {
+        let envelope = session_envelope::read(inner).await.unwrap_or_default();
+        let csrf = envelope
+            .csrf_for(scope)
+            .filter(|token| !token.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| inner.csrf_token().to_string());
+        ScopedSession { inner, csrf }
+    }
+}
+
+#[async_trait::async_trait]
+impl Session for ScopedSession<'_> {
+    async fn get(&self, key: &str) -> Result<Option<String>, SessionError> {
+        self.inner.get(key).await
+    }
+
+    async fn set(&mut self, key: &str, value: String) -> Result<(), SessionError> {
+        self.inner.set(key, value).await
+    }
+
+    async fn remove(&mut self, key: &str) -> Result<Option<String>, SessionError> {
+        self.inner.remove(key).await
+    }
+
+    async fn regenerate(&mut self) -> Result<(), SessionError> {
+        self.inner.regenerate().await?;
+        let token = self.inner.csrf_token();
+        if !token.is_empty() {
+            self.csrf = token.to_string();
+        }
+        Ok(())
+    }
+
+    async fn destroy(&mut self) -> Result<(), SessionError> {
+        self.inner.destroy().await?;
+        self.csrf.clear();
+        Ok(())
+    }
+
+    fn csrf_token(&self) -> &str {
+        &self.csrf
+    }
+
+    fn id(&self) -> Option<&str> {
+        self.inner.id()
+    }
+}
 
 /// How recently a session must have started before it may sign out the others.
 const RECENT_SIGN_IN_SECONDS: i64 = 300;
@@ -507,12 +571,13 @@ impl Auth {
     /// The current user for a session, enforcing version, lockout, confirmation
     /// and absolute timeout.
     pub async fn current_user(&self, session: &dyn Session) -> AuthResult<Option<PublicUser>> {
-        let Some(id) = session
-            .get(SESSION_USER_ID)
+        let envelope = session_envelope::read(session)
             .await
-            .map_err(AuthError::from_session)?
-            .and_then(|value| value.parse::<i64>().ok())
-        else {
+            .map_err(AuthError::from_session)?;
+        let Some(entry) = envelope.get(&self.inner.config.scope) else {
+            return Ok(None);
+        };
+        let Some(id) = parse_user_id(entry) else {
             return Ok(None);
         };
         let Some((user, totp)) = self
@@ -524,17 +589,7 @@ impl Auth {
         else {
             return Ok(None);
         };
-        // Compare as numbers: `to_string` allocated a `String` on every
-        // authenticated request just to reject a stale session version.
-        let stored_version = session
-            .get(SESSION_VERSION)
-            .await
-            .map_err(AuthError::from_session)?;
-        if stored_version
-            .as_deref()
-            .and_then(|value| value.parse::<i64>().ok())
-            != Some(user.session_version)
-        {
+        if entry.session_version != user.session_version as u64 {
             return Ok(None);
         }
         if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
@@ -543,7 +598,8 @@ impl Auth {
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Ok(None);
         }
-        if self.timed_out(session).await? {
+        let timeout = self.inner.config.timeout.as_secs() as i64;
+        if timeout > 0 && crate::time::now_unix() - entry.started_at >= timeout {
             return Ok(None);
         }
         Ok(Some(self.public_user_with_totp(&user, totp).await?))
@@ -649,13 +705,14 @@ impl Auth {
         user: Option<&PublicUser>,
         session: &mut dyn Session,
     ) -> AuthResult<()> {
+        let envelope = session_envelope::read(session)
+            .await
+            .map_err(AuthError::from_session)?;
         let user_id = match user {
             Some(user) => Some(user.id),
-            None => session
-                .get(SESSION_USER_ID)
-                .await
-                .map_err(AuthError::from_session)?
-                .and_then(|value| value.parse::<i64>().ok()),
+            None => envelope
+                .get(&self.inner.config.scope)
+                .and_then(parse_user_id),
         };
         if let Some(user_id) = user_id {
             self.inner
@@ -664,8 +721,7 @@ impl Auth {
                 .await
                 .map_err(AuthError::from_store)?;
         }
-        self.clear_totp_challenge(session).await?;
-        session.destroy().await.map_err(AuthError::from_session)?;
+        self.clear_scope_session(session).await?;
         if let Some(user_id) = user_id {
             self.audit(AuthAuditEvent::new("auth.logout", AuditResult::Success).with_user(user_id))
                 .await;
@@ -673,11 +729,44 @@ impl Auth {
         Ok(())
     }
 
+    /// Clear the acting scope's envelope entry and scope-local metadata.
+    pub(crate) async fn clear_scope_session(&self, session: &mut dyn Session) -> AuthResult<()> {
+        self.clear_totp_challenge(session).await?;
+        session
+            .remove(&self.scope_meta_key(SESSION_METHODS))
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .remove(&self.scope_meta_key(SESSION_IP))
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .remove(&self.scope_meta_key(SESSION_USER_AGENT))
+            .await
+            .map_err(AuthError::from_session)?;
+        // Preserve non-auth application data and every other scope.
+        session_envelope::remove_scope(session, &self.inner.config.scope)
+            .await
+            .map_err(envelope_error)?;
+        Ok(())
+    }
+
+    pub(crate) fn scope_meta_key(&self, base: &str) -> String {
+        format!("{base}.{}", self.inner.config.scope)
+    }
+
+    pub(crate) fn totp_key(&self, base: &str) -> String {
+        format!("{base}.{}", self.inner.config.scope)
+    }
+
     /// Dispatch one neutral auth request.
     ///
     /// A resume rotates the remember token. The reply carries the replacement
     /// cookie, unless the action already set or cleared that cookie itself.
     pub async fn handle(&self, request: RequestData, session: &mut dyn Session) -> Reply {
+        let scope = self.inner.config.scope.clone();
+        let mut scoped = ScopedSession::new(session, &scope).await;
+        let session = &mut scoped as &mut dyn Session;
         let mut renewed = None;
         let reply = self.dispatch(request, session, &mut renewed).await;
         match renewed {
@@ -713,6 +802,18 @@ impl Auth {
             Err(error) => return self.finish(self.error_body(error, &request, session)),
         };
         if user.is_none() {
+            // An existing entry that no longer authenticates (stale version,
+            // timeout, missing/locked/unconfirmed account) is cleared for this
+            // scope only. Other scopes in the envelope stay untouched.
+            let stale = session_envelope::read(session)
+                .await
+                .map(|envelope| envelope.get(&self.inner.config.scope).is_some())
+                .unwrap_or(false);
+            if stale {
+                if let Err(error) = self.clear_scope_session(session).await {
+                    return self.finish(self.error_body(error, &request, session));
+                }
+            }
             if let Some(raw) = request.remember_token.as_deref() {
                 match self.resume(raw, session).await {
                     Ok(Some(resumed)) => {
@@ -727,13 +828,14 @@ impl Auth {
         // Record the device once per signed-in session. It is best effort: a
         // host session without room for the key still signs the user in.
         if user.is_some() {
-            if let Ok(None) = session.get(SESSION_USER_AGENT).await {
+            let key = self.scope_meta_key(SESSION_USER_AGENT);
+            if let Ok(None) = session.get(&key).await {
                 if let Some(agent) = request
                     .user_agent
                     .as_deref()
                     .filter(|agent| !agent.is_empty())
                 {
-                    let _ = session.set(SESSION_USER_AGENT, agent.to_string()).await;
+                    let _ = session.set(&key, agent.to_string()).await;
                 }
             }
         }
@@ -1333,11 +1435,7 @@ impl Auth {
                 match self.change_email(user.id, &email, &password).await {
                     Ok(account) => {
                         if self.inner.config.confirmable {
-                            session
-                                .destroy()
-                                .await
-                                .map_err(AuthError::from_session)
-                                .ok();
+                            let _ = self.clear_scope_session(session).await;
                             return self.finish(Reply::html(
                                 StatusCode::OK,
                                 page::message(
@@ -1373,11 +1471,7 @@ impl Auth {
                     .await
                 {
                     Ok(()) => {
-                        session
-                            .destroy()
-                            .await
-                            .map_err(AuthError::from_session)
-                            .ok();
+                        let _ = self.clear_scope_session(session).await;
                         let reply = if request.wants_json {
                             Reply::json(
                                 StatusCode::OK,
@@ -1802,7 +1896,7 @@ impl Auth {
         self.start_session(&user, session, methods).await?;
         if let Some(ip) = ip.filter(|ip| !ip.is_empty()) {
             session
-                .set(SESSION_IP, ip.to_string())
+                .set(&self.scope_meta_key(SESSION_IP), ip.to_string())
                 .await
                 .map_err(AuthError::from_session)?;
         }
@@ -1831,29 +1925,41 @@ impl Auth {
         session: &mut dyn Session,
         methods: &[AuthenticationMethod],
     ) -> AuthResult<()> {
+        // Snapshot the full envelope before rotation. A backend that clears
+        // values on regenerate must get every other scope written back.
+        let snapshot = session_envelope::read(session)
+            .await
+            .map_err(AuthError::from_session)?;
         session
             .regenerate()
             .await
             .map_err(AuthError::from_session)?;
-        session
-            .set(SESSION_USER_ID, user.id.unwrap_or_default().to_string())
+        let mut envelope = snapshot.clone();
+        let csrf = session.csrf_token().to_string();
+        let entry = ScopeSession::new(
+            user.id.unwrap_or_default().to_string(),
+            user.session_version.max(0) as u64,
+            if csrf.is_empty() {
+                Uuid::new_v4().simple().to_string()
+            } else {
+                csrf
+            },
+            crate::time::now_unix(),
+        )
+        .map_err(|error| envelope_error(error.into()))?;
+        envelope
+            .insert(&self.inner.config.scope, entry)
+            .map_err(|error| envelope_error(error.into()))?;
+        session_envelope::write(session, &envelope)
             .await
-            .map_err(AuthError::from_session)?;
-        session
-            .set(SESSION_VERSION, user.session_version.to_string())
-            .await
-            .map_err(AuthError::from_session)?;
-        session
-            .set(SESSION_SIGNED_IN_AT, crate::time::now())
-            .await
-            .map_err(AuthError::from_session)?;
+            .map_err(envelope_error)?;
         let methods = methods
             .iter()
             .map(|method| method.as_str())
             .collect::<Vec<_>>()
             .join(",");
         session
-            .set(SESSION_METHODS, methods)
+            .set(&self.scope_meta_key(SESSION_METHODS), methods)
             .await
             .map_err(AuthError::from_session)?;
         Ok(())
@@ -1873,13 +1979,12 @@ impl Auth {
 
     /// Whether the current session started within the recent-sign-in window.
     async fn recently_signed_in(&self, session: &dyn Session) -> AuthResult<bool> {
-        let signed_in = session
-            .get(SESSION_SIGNED_IN_AT)
+        let envelope = session_envelope::read(session)
             .await
             .map_err(AuthError::from_session)?;
-        Ok(signed_in
-            .and_then(|value| crate::time::parse(&value))
-            .is_some_and(|at| crate::time::now_unix().saturating_sub(at) <= RECENT_SIGN_IN_SECONDS))
+        Ok(envelope.get(&self.inner.config.scope).is_some_and(|entry| {
+            crate::time::now_unix().saturating_sub(entry.started_at) <= RECENT_SIGN_IN_SECONDS
+        }))
     }
 
     async fn record_failure(&self, user: &AuthUser, ip: Option<&str>) -> AuthResult<()> {
@@ -1917,19 +2022,6 @@ impl Auth {
                 .map_err(AuthError::from_store)?;
         }
         Ok(())
-    }
-
-    async fn timed_out(&self, session: &dyn Session) -> AuthResult<bool> {
-        let timeout = self.inner.config.timeout.as_secs() as i64;
-        if timeout <= 0 {
-            return Ok(false);
-        }
-        let signed = session
-            .get(SESSION_SIGNED_IN_AT)
-            .await
-            .map_err(AuthError::from_session)?
-            .and_then(|value| crate::time::parse(&value));
-        Ok(signed.is_none_or(|signed| crate::time::now_unix() - signed >= timeout))
     }
 
     pub(crate) fn unconfirmed_access(&self, user: &AuthUser) -> bool {
@@ -2174,11 +2266,19 @@ impl Auth {
         // not change the second factor, even with the password: ask the user to
         // sign in again. This also closes the password-less path, where the
         // five-minute window would otherwise start at the resume.
-        let methods = session
-            .get(SESSION_METHODS)
+        let methods = match session
+            .get(&self.scope_meta_key(SESSION_METHODS))
             .await
             .map_err(AuthError::from_session)?
-            .unwrap_or_default();
+        {
+            Some(methods) => methods,
+            None if self.inner.config.scope == crate::config::DEFAULT_SCOPE => session
+                .get(SESSION_METHODS)
+                .await
+                .map_err(AuthError::from_session)?
+                .unwrap_or_default(),
+            None => String::new(),
+        };
         if methods
             .split(',')
             .all(|method| method.trim().is_empty() || method.trim() == "remember")
@@ -2200,11 +2300,11 @@ impl Auth {
                 "is not valid",
             ));
         }
-        let signed_in = session
-            .get(SESSION_SIGNED_IN_AT)
+        let signed_in = session_envelope::read(session)
             .await
             .map_err(AuthError::from_session)?
-            .and_then(|value| crate::time::parse(&value));
+            .get(&self.inner.config.scope)
+            .map(|entry| entry.started_at);
         if signed_in.is_some_and(|at| crate::time::now_unix() - at <= 300) {
             return Ok(());
         }

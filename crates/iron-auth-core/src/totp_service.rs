@@ -233,7 +233,7 @@ impl Auth {
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
         let Some(id) = session
-            .get(SESSION_TOTP_USER_ID)
+            .get(&self.totp_key(SESSION_TOTP_USER_ID))
             .await
             .map_err(AuthError::from_session)?
             .and_then(|value| value.parse::<i64>().ok())
@@ -241,12 +241,12 @@ impl Auth {
             return Err(totp_expired());
         };
         let started = session
-            .get(SESSION_TOTP_STARTED)
+            .get(&self.totp_key(SESSION_TOTP_STARTED))
             .await
             .map_err(AuthError::from_session)?
             .and_then(|value| value.parse::<i64>().ok());
         let version = session
-            .get(SESSION_TOTP_VERSION)
+            .get(&self.totp_key(SESSION_TOTP_VERSION))
             .await
             .map_err(AuthError::from_session)?
             .unwrap_or_default();
@@ -258,7 +258,7 @@ impl Auth {
             return Err(totp_expired());
         }
         if let Some(bound) = session
-            .get(SESSION_TOTP_IP)
+            .get(&self.totp_key(SESSION_TOTP_IP))
             .await
             .map_err(AuthError::from_session)?
             .filter(|ip| !ip.is_empty())
@@ -285,14 +285,14 @@ impl Auth {
             return Err(AuthError::locked());
         }
         let method = session
-            .get(SESSION_TOTP_METHOD)
+            .get(&self.totp_key(SESSION_TOTP_METHOD))
             .await
             .map_err(AuthError::from_session)?
             .as_deref()
             .and_then(crate::decision::AuthenticationMethod::parse)
             .unwrap_or(crate::decision::AuthenticationMethod::Password);
         let remember = session
-            .get(SESSION_TOTP_REMEMBER)
+            .get(&self.totp_key(SESSION_TOTP_REMEMBER))
             .await
             .map_err(AuthError::from_session)?
             .as_deref()
@@ -355,7 +355,7 @@ impl Auth {
             TotpCheck::Rejected => {}
         }
         let attempts = session
-            .get(SESSION_TOTP_ATTEMPTS)
+            .get(&self.totp_key(SESSION_TOTP_ATTEMPTS))
             .await
             .map_err(AuthError::from_session)?
             .and_then(|value| value.parse::<u32>().ok())
@@ -369,7 +369,7 @@ impl Auth {
             ));
         }
         session
-            .set(SESSION_TOTP_ATTEMPTS, attempts.to_string())
+            .set(&self.totp_key(SESSION_TOTP_ATTEMPTS), attempts.to_string())
             .await
             .map_err(AuthError::from_session)?;
         Err(AuthError::field(
@@ -389,37 +389,66 @@ impl Auth {
         session: &mut dyn Session,
     ) -> AuthResult<()> {
         self.clear_totp_challenge(session).await?;
+        // Rotate the session id but restore every signed-in scope's envelope.
+        let scope = self.config().scope.clone();
+        let mut envelope = crate::session_envelope::read(session)
+            .await
+            .map_err(AuthError::from_session)?;
         session
             .regenerate()
             .await
             .map_err(AuthError::from_session)?;
+        // Rotation gives the host session a fresh CSRF token. Keep any
+        // already-signed-in acting scope in sync with it; other scopes keep
+        // their own tokens and entries.
+        let fresh_csrf = session.csrf_token().to_string();
+        if !fresh_csrf.is_empty() {
+            if let Some(entry) = envelope.get_mut(&scope) {
+                entry.csrf = fresh_csrf;
+            }
+        }
+        crate::session_envelope::write(session, &envelope)
+            .await
+            .map_err(|error| AuthError::internal(format!("auth session envelope: {error}")))?;
         let id = user.id.unwrap_or_default();
         session
-            .set(SESSION_TOTP_USER_ID, id.to_string())
+            .set(&self.totp_key(SESSION_TOTP_USER_ID), id.to_string())
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_VERSION, user.session_version.to_string())
+            .set(
+                &self.totp_key(SESSION_TOTP_VERSION),
+                user.session_version.to_string(),
+            )
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_STARTED, crate::time::now_unix().to_string())
+            .set(
+                &self.totp_key(SESSION_TOTP_STARTED),
+                crate::time::now_unix().to_string(),
+            )
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_REMEMBER, remember.to_string())
+            .set(&self.totp_key(SESSION_TOTP_REMEMBER), remember.to_string())
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_METHOD, method.as_str().to_string())
+            .set(
+                &self.totp_key(SESSION_TOTP_METHOD),
+                method.as_str().to_string(),
+            )
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_IP, ip.unwrap_or_default().to_string())
+            .set(
+                &self.totp_key(SESSION_TOTP_IP),
+                ip.unwrap_or_default().to_string(),
+            )
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_ATTEMPTS, "0".to_string())
+            .set(&self.totp_key(SESSION_TOTP_ATTEMPTS), "0".to_string())
             .await
             .map_err(AuthError::from_session)?;
         Ok(())
@@ -435,14 +464,17 @@ impl Auth {
             SESSION_TOTP_IP,
             SESSION_TOTP_ATTEMPTS,
         ] {
-            session.remove(key).await.map_err(AuthError::from_session)?;
+            session
+                .remove(&self.totp_key(key))
+                .await
+                .map_err(AuthError::from_session)?;
         }
         Ok(())
     }
 
     pub(crate) async fn has_totp_challenge(&self, session: &dyn Session) -> AuthResult<bool> {
         Ok(session
-            .get(SESSION_TOTP_USER_ID)
+            .get(&self.totp_key(SESSION_TOTP_USER_ID))
             .await
             .map_err(AuthError::from_session)?
             .is_some())

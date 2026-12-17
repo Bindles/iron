@@ -71,7 +71,7 @@ Checked against canonical `Bindles/ironauth` main `00e0ee1` unless noted.
 | API tokens | hashed, scoped later by AUTH-01 | hashed, issue/list/revoke/guard exist, no scope binding | bind to scope; T5 |
 | Shared session store | host-supplied seam | canonical `ironauth`: in-memory only, seam not shipped; legacy in-repo v0.1: unpublished `SessionBackend` seam + `go/auth/postgres` example | add seam or record explicit gap (GSC-25); reconcile legacy seam/copy (GSC-29) |
 | TOTP one-use replay | atomic step consume in Rust; five replay tests | open gap: code reusable in ±1 window; legacy v0.1 predates TOTP | fix in GSC-26; close gap in `PARITY.md` |
-| Shared conformance | `conformance/vectors.json` auth cases | same copy; no `auth.scopes` | add `auth.scopes` vectors to both copies first (GSC-02 / `CONFORMANCE-AUTH`) |
+| Shared conformance | `conformance/vectors.json` auth cases: four core + `auth.scopes`, all five pass | same copy; four core pass; no `auth.scopes` support (`go: absent`) | implement Go scopes and pass `auth.scopes` (GSC-02, GSC-20 / `GO-AUTH-01`); Rust AUTH-01/C-01..C-06 landed 2026-12-17 |
 | Legacy in-repo `go/` v0.1 copy | Rust is host one | predates API tokens and TOTP; has unpublished `SessionBackend` + Postgres adapter and min password 15 | GSC-29 decides sync to canonical or replace with pointer |
 
 Known Go gaps recorded in the chat: `SignOut` destroys the whole session
@@ -138,8 +138,9 @@ do not close the canonical parity gaps.
 
 1. Do not start Go envelope/adapters before GSC-01 contract review agrees with
    Rust `AUTH-01/C-01..C-06` and GSC-02 vectors exist.
-2. GSC-02 vectors stay red in both ports until Rust AUTH-01 and Go GSC-20 pass;
-   red is honest evidence, not a failure to hide.
+2. The GSC-02 `auth.scopes` vectors are in both copies and pass in Rust
+   AUTH-01; they stay red in Go until GSC-20. Red is honest evidence, not a
+   failure to hide.
 3. Land envelope core (GSC-04..GSC-10) before scope operations; keep shared
    files serial within each wave.
 4. Auth parity uses the existing `conformance/vectors.json` auth kit now; it

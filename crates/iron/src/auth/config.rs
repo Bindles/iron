@@ -14,15 +14,14 @@ pub struct AuthConfig {
     /// The auth scope name. Defaults to `user`.
     ///
     /// This field is mapped into the core config: a named scope derives the
-    /// `/<scope>/auth` path prefix and `<scope>_` table prefix. The iron
-    /// facade still installs its fixed `users`/`auth_*` tables and the
-    /// session-store cookie from `Auth::new`; per-scope tables, cookies and
-    /// mounts are wired by AUTH-01/C-03 and C-04.
+    /// `/<scope>/auth` path prefix and `<scope>_` table prefix. Install it with
+    /// [`Application::install_auth_in`](crate::Application::install_auth_in) to
+    /// get the scoped tables, cookie store and mount; the default `user` scope
+    /// keeps the unprefixed tables, the supplied session store and `/auth`.
     pub scope: String,
     /// The table prefix for this scope. Empty for the default `user` scope;
-    /// a named scope derives `<scope>_` when this is empty. The value is
-    /// validated and carried into the core config; the iron facade does not
-    /// yet use it for its fixed store or migrations (AUTH-01/C-04).
+    /// a named scope derives `<scope>_` when this is empty. The iron facade
+    /// applies it to the four auth tables and their migrations.
     pub table_prefix: String,
     /// The name shown in pages and mail.
     pub app_name: String,
@@ -164,6 +163,18 @@ impl Default for TotpConfig {
 }
 
 impl AuthConfig {
+    /// The default configuration for one scope.
+    ///
+    /// The named scope derives `/<scope>/auth` and `<scope>_` tables; the
+    /// default `user` scope keeps `/auth` and the unprefixed tables.
+    pub fn for_scope(scope: &str) -> Result<AuthConfig> {
+        AuthConfig {
+            scope: scope.to_string(),
+            ..AuthConfig::default()
+        }
+        .normalized()
+    }
+
     /// Check the URL and path fields and remove a trailing slash from
     /// [`AuthConfig::base_url`].
     ///

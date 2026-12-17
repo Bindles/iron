@@ -76,6 +76,29 @@ impl Database {
         self.sqlite.as_ref()
     }
 
+    /// A handle whose auth models use `prefix` for their four tables.
+    ///
+    /// Shared tables such as `audit_events` and application tables keep their
+    /// names. The prefixed handle uses the JSON adapter path so it works on
+    /// every backend; auth tables are small and the SQL hot paths stay on the
+    /// application's raw handle.
+    #[cfg(feature = "auth")]
+    pub(crate) fn with_table_prefix(&self, prefix: &str) -> Database {
+        if prefix.is_empty() {
+            return self.clone();
+        }
+        Database {
+            adapter: Arc::new(super::prefix::PrefixedAdapter::new(
+                self.adapter.clone(),
+                prefix,
+            )),
+            transactions: self.transactions.clone(),
+            depth: self.depth,
+            #[cfg(feature = "sqlite")]
+            sqlite: None,
+        }
+    }
+
     /// This handle, marked as being one transaction deeper.
     ///
     /// The clone shares the adapter and the write lock, so its writes are the

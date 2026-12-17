@@ -4,15 +4,12 @@
 
 Status: design for review, 2026-12-14; reconciled with the 2026-12-15 chat
 recovery. `AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` on
-2026-12-17 (commit `6a541d2`): the scope config, registry and envelope helpers
-are exported from `iron_auth_core`. The `iron` facade `AuthConfig` exposes
-`scope` and `table_prefix` with defaults (`user`, empty), derived path/table
-prefix and validation, mapped in `crates/iron/src/auth/`. The iron facade still
-installs its fixed `users`/`auth_*` tables and the supplied session-store
-cookie; per-scope tables, cookies and mounts arrive with `C-03`/`C-04`. Adapters,
-per-scope schema/generator, isolation vectors and the reference app
-(`C-03..C-06`) remain open. This is the contract AUTH-01 implements; the card is on
-[`KANBAN.md`](KANBAN.md). The session value format (versioned envelope, field
+2026-12-17 (commit `6a541d2`). `AUTH-01/C-03..C-06` landed on 2026-12-17:
+scoped session handling in core, the Axum bridge and iron facade, per-scope
+prefixed tables and migrations, the `iron generate auth <Scope>` generator,
+isolation tests, shared `auth.scopes` vectors and the reference app's `admin`
+scope. Go parity remains open until `GO-AUTH-01` lands. This is the contract
+AUTH-01 implements; the card is on [`KANBAN.md`](KANBAN.md). The session value format (versioned envelope, field
 rules, migration and U1–U17/T1–T10 test IDs) is normative in
 [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md); the Go plan is
 [`GO-PARITY.md`](GO-PARITY.md). The auth baseline is in
@@ -401,17 +398,27 @@ both copies of `conformance/vectors.json` first and fail in both ports until
 Rust AUTH-01 and Go GSC-20 pass. The feature table says `iron: pass, go: absent`
 until `GO-AUTH-01` lands.
 
-**Progress (2026-12-17):** `AUTH-01/C-01` scope config/registry and
-`AUTH-01/C-02` session envelope core landed in `iron-auth-core` at commit
-`6a541d2`. `AuthConfig` now has `scope` and `table_prefix`, `AuthRegistry`
-validates duplicate names and prefixes, and `session_envelope` implements the
-versioned `auth.v2` envelope with fail-closed parsing and legacy migration.
-The `iron` facade exposes and maps `scope` and `table_prefix`. Adapters,
-per-scope schema/generator, isolation vectors and the reference app
-(`AUTH-01/C-03..C-06`) are not done; AUTH-01 as a whole remains open.
+**Progress (2026-12-17):** `AUTH-01/C-01..C-05` landed on 2026-12-17.
+`iron-auth-core` wraps every request session in `ScopedSession`, reads and
+writes the `auth.v2` envelope, scopes metadata and TOTP keys, keeps CSRF per
+mount, and carries `Principal.scope`. `iron-auth-axum` uses per-scope
+anonymous CSRF and rotation that preserves other scopes. The iron facade adds
+`install_auth_in(scope, config, mailer)`, `auth_in(scope)`, `auth_scopes()`,
+`AuthConfig::for_scope`, a prefixed ORM adapter and `scoped_migrations` that
+add four prefixed tables with prefixed indexes per named scope; rollback drops
+only those four tables. `iron generate auth <Scope>` writes `src/auth_<scope>.rs`,
+`views/auth/<scope>/.keep` and `AUTH_SETUP_<scope>.md`. T1–T10 pass in
+`crates/iron-auth-core/tests/scopes.rs`; facade schema, rollback, duplicate and
+isolation tests pass in `crates/iron/tests/auth_scopes.rs` (SQLite); the fixture and
+reference app expose `admin` at `/admin/auth`. Postgres and generation-swap hot
+reload were not run in this environment. `auth.scopes` is the fifth case
+in both copies of `conformance/vectors.json` and passes in the Rust runner.
 
-**Next:** the remaining split is `AUTH-01/C-03` adapter bridge,
-`AUTH-01/C-04` schema and generator, `AUTH-01/C-05` tests and shared vectors,
-`AUTH-01/C-06` docs and reference app. These are AUTH-01 subcards, distinct from
-the standalone board document cards C-00..C-07. `AUTH-01/C-02` has landed, so
-adapter work can start; see [`KANBAN.md`](KANBAN.md) and [`GO-PARITY.md`](GO-PARITY.md).
+| Feature | Iron | Go |
+|---|---|---|
+| `auth.scopes` | pass | absent |
+
+**Next:** Go scope parity stays under `GO-AUTH-01` and `GSC-00..GSC-30` in
+[`GO-PARITY.md`](GO-PARITY.md). AUTH-01 is not a doctrine feature until Go
+passes the same vectors. Scoped extractors and `iron-admin` integration remain
+follow-up work; service calls and `app.auth_in(scope)` cover scoped access now.

@@ -182,7 +182,7 @@ retry of failed occurrences and timezone-rule fingerprints.
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, P-03 tenancy host adapter/fixture spec v4, P-04 webhooks host adapter/fixture spec v5, P-05 media host adapter/fixture spec v6, GO-00 Go runner, GO-01 Go fixture and GO-02 one battery in Go landed; the iron host passes 50/50 with `--level all` (49/49 core; including the four `vectors.json` auth cases ported to `conformance/cases/auth`, and five shared cases each for audit with `then.audit`, flags with `then.flags`, tenancy, webhooks and media); the Go runner loads the same files (same `cases_hash` `2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0`) and its fixture passes all 50 shared cases (0 failed, 0 skipped), including the audit, flags, tenancy, webhooks and media adapters and auth users synced with the `users` table; jobs/mail/storage/trace shared cases, `auth.scopes` vectors, P-06 battery host and GO-03 are still open |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, P-03 tenancy host adapter/fixture spec v4, P-04 webhooks host adapter/fixture spec v5, P-05 media host adapter/fixture spec v6, GO-00 Go runner, GO-01 Go fixture and GO-02 one battery in Go landed; the iron host passes 50/50 with `--level all` (49/49 core; including the four `vectors.json` auth cases ported to `conformance/cases/auth`, and five shared cases each for audit with `then.audit`, flags with `then.flags`, tenancy, webhooks and media); the Go runner loads the same files (same `cases_hash` `2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0`) and its fixture passes all 50 shared cases (0 failed, 0 skipped), including the audit, flags, tenancy, webhooks and media adapters and auth users synced with the `users` table; jobs/mail/storage/trace shared cases, Go `auth.scopes` parity (Rust passes the fifth vector; Go `go: absent` under GO-AUTH-01), P-06 battery host and GO-03 are still open |
 | Deploy | ○ | Out of 1.0 |
 
 ### 3.6 Proof apps
@@ -280,7 +280,7 @@ reload because the store is host-owned. Only in-memory throttle counters reset.
 
 | Card | Scope |
 |---|---|
-| AUTH-01 | Scopes: more than one model, separate mounts and stores. Alone in its wave; split into `AUTH-01/C-01..C-06`, with envelope core `AUTH-01/C-02` before adapters. C-01 and C-02 landed 2026-12-17 in `iron-auth-core`; C-03..C-06 remain open. |
+| AUTH-01 | Scopes: more than one model, separate mounts and stores. Alone in its wave; split into `AUTH-01/C-01..C-06`. C-01..C-06 landed on iron on 2026-12-17; Go parity stays open under `GO-AUTH-01` (`iron: pass, go: absent`). |
 | AUTH-02 | Per-model module selection, built on AUTH-01. |
 | AUTH-18 | Account deletion with password check and full credential revocation. |
 | AUTH-15 | Configurable email format and presence rules. |
@@ -289,10 +289,11 @@ reload because the store is host-owned. Only in-memory throttle counters reset.
 `iron::i18n` landed first (B-01, the first battery card), and AUTH-11 followed
 on 2026-12-17 with built-in English and Polish auth mail catalogs and an
 application catalog that merges over them. `AUTH-01/C-01` and `AUTH-01/C-02`
-landed in `iron-auth-core` on 2026-12-17 (commit `6a541d2`); the scope config,
-registry and `auth.v2` envelope are implemented, while the adapter bridge,
-per-scope schema/generator, isolation vectors and reference app (C-03..C-06)
-remain open.
+and `AUTH-01/C-01..C-06` landed on iron on 2026-12-17: scope config/registry,
+`auth.v2` envelope core, adapter bridge and facade scoping, per-scope
+schema/generator, T1–T10 and facade isolation tests, the fifth shared
+`auth.scopes` vector passing in Rust, and the reference app/fixture `admin`
+scope. Go parity stays open under `GO-AUTH-01` (`iron: pass, go: absent`).
 
 ### 4.5 AUTH-01 in one page
 
@@ -327,15 +328,14 @@ prefix, one config and one mailer.
   data movement, no forced logout. The default scope keeps its tables, routes
   and cookies.
 - **Conformance:** extend the existing `conformance/vectors.json` auth kit now.
-  Add `auth.scopes` vectors to both copies first and make them fail in both
-  ports before implementation. Auth cases are HTTP-only; the feature table
-  stays `iron: pass, go: absent` until Go passes the same vectors.
+  Both copies now include the `auth.scopes` vector; it passes in Rust and fails
+  in Go until GSC-20. Auth cases are HTTP-only; the feature table stays
+  `iron: pass, go: absent` until Go passes the same vectors.
 - **Cost:** 11–14 engineer-days, risk-adjusted 13–16. The hard part is session
   rotation; the schema is mechanical.
-- **Risk:** the current bridge clears the whole session on sign-in. That is the
-  top risk. The envelope core `AUTH-01/C-02` landed on 2026-12-17 (commit
-  `6a541d2`); the adapter bridge `C-03` must move session writes onto it before
-  scoped mount work. Go's `SignOut` has the same scope-wipe risk (GSC-08).
+- **Risk:** the envelope core and adapter bridge landed on 2026-12-17; sign-in
+  rotation and sign-out touch one scope only. Go's `SignOut` still has the same
+  scope-wipe risk (GSC-08).
 
 ## 5. ORM: the Active Record checklist
 
@@ -497,7 +497,7 @@ enrollment.
 | Battery | Gap | Card |
 |---|---|---|
 | `iron::auth` | the eight items in 4.2 | AUTH-01 to AUTH-18 |
-| `iron::auth` | AUTH-01 scope config/registry and `auth.v2` envelope core landed 2026-12-17; adapter bridge, per-scope schema/generator, isolation vectors and reference app open | AUTH-01/C-03..C-06 |
+| `iron::auth` | AUTH-01/C-01..C-06 landed 2026-12-17: scoped core, Axum bridge, facade mounts/tables/migrations, generator, isolation tests, `auth.scopes` vector passing in Rust, reference app and fixture second scope; Go scope parity `go: absent` | GO-AUTH-01, GSC-00..GSC-30 |
 | `iron::auth` | Go auth lacks scopes; canonical `SignOut` wipes the whole session | GO-AUTH-01, GSC-00..GSC-30, GSC-08 |
 | `iron::auth` | canonical Go default `MinPasswordLength` 12 vs Rust 15 (legacy in-repo v0.1 defaults 15) | GSC-03, GSC-29 |
 | `iron::auth` | canonical Go TOTP code accepted twice within window (`ironauth/PARITY.md`) | GSC-26 |
@@ -570,6 +570,7 @@ cargo run -p rust-anything -- prove .
 | 2026-12-17 | PR-02 blog proof app adds `build_with_mailer`/`build_in_memory_with_mailer` and an end-to-end auth mail test through `iron_mail::AuthMailer` (forgot/reset pages, text + HTML, security notice, sign-in with the new password) | The blog proof app now exercises ORM, auth, mail, storage and i18n together |
 | 2026-12-17 | P-03 tenancy host adapter landed under fixture spec v4 at commit `ccf705b`: `/tenants`, `/tenancy/items` and `/t/:tenant/tenancy/items` routes over `iron_tenancy`, host-over-path resolution, `tenancy` capability and five shared tenancy cases; iron and Go pass the 40 shared cases at landing | Tenant isolation cases pass in both fixtures |
 | 2026-12-17 | AUTH-01/C-01 and C-02 landed in `iron-auth-core` at commit `6a541d2`: scoped `AuthConfig` with per-scope cookie defaults and `AuthRegistry`, plus the strict fail-closed `auth.v2` envelope with legacy migration and rotation preservation; 100 core library tests pass (1 ignored), facade maps scope/table_prefix | Scoped auth contract has a tested core; adapters and mounts remain C-03..C-06 |
+| 2026-12-17 | AUTH-01/C-03..C-06 landed: `ScopedSession` request wrapper, scoped metadata/TOTP keys and `Principal.scope`; Axum bridge scoped CSRF and rotation; facade `install_auth_in`/`auth_in`/`auth_scopes`, prefixed four-table adapter/migration with rollback, `iron generate auth <Scope>`; T1–T10 and facade isolation/schema tests; fifth `auth.scopes` vector passes in Rust; reference app and fixture mount `admin` at `/admin/auth` | Iron scope isolation is verified; Go parity stays `go: absent` under `GO-AUTH-01` |
 | 2026-12-17 | P-04 webhooks host adapter landed under fixture spec v5 at commit `7cdb23e`: `/webhooks` signing, verification, replay guard, retry and delivery routes over `iron_webhooks`, `webhooks` capability and five shared cases; iron and Go pass 45/45 `--level all` with matching `cases_hash`; GO-02 one battery in Go done | Signed delivery, retry and replay pass in both fixtures |
 | 2026-12-17 | P-05 media host adapter landed under fixture spec v6 at commit `9090193`: `/media` policy, asset, variant and signed-URL routes over `iron_media`, `media` capability and five shared cases; iron and Go pass 50/50 `--level all` (49/49 core) with matching `cases_hash` `2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0` | Upload, variant and signed URL pass in both fixtures; P-06 jobs is the remaining battery host |
 | 2026-12-17 | Existing implementation and tests close I-23 (fixture seeds on reset) and ORM-05 (Changed-column updates; `Tracked` update benchmark 0.8477x Rails, above 0.70x); a combined ORM test (`orm::tests::slice`) plus `examples/blog` close O-01 (associations, validations and callbacks together) | Board cards reflect proven behavior, with caveats recorded in KANBAN |
@@ -577,4 +578,4 @@ cargo run -p rust-anything -- prove .
 | 2026-12-17 | PR-03 and PR-04 landed at `902fc48`: `examples/saas` (tenancy, policy, jobs, schedule, webhooks; 6 integration tests) and `examples/api` (tokens, throttle, search, notifications, trace; 5 integration tests) | All four proof apps ship; remaining 1.0 work is auth scope/mounts, P-06 conformance, S3, ORM port and Go parity |
 | 2026-12-17 | Audit hardening landed at `05c5c0c`: `next_n` past 400 years, lease renewal/validation before hooks and save, failed hooks keep occurrences due for retry, timezone-rule fingerprints, duplicate notification channels rejected, generated SaaS internal token, per-app API runtime; `iron-schedule` 89 tests + 49 doctests, `api` 6 integration tests | All audit findings fixed; focused clippy, tests and serial doctests pass |
 
-**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-05, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01/C-02, B-02, B-03 and I-24 landed; finish P-06 jobs battery host, add `auth.scopes` vectors and make them fail in both ports, then continue AUTH-10, AUTH-01 C-03..C-06 and the Go GSC cards. Do not start a battery without a contract card.
+**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-05, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03 and I-24 landed; finish P-06 jobs battery host, make Go pass `auth.scopes` under the GSC cards, then continue AUTH-10.

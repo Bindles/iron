@@ -11,9 +11,12 @@ and canonical `Bindles/ironauth` main `00e0ee1`. No AUTH-01 code existed when
 the chats recorded this spec. On 2026-12-17 `AUTH-01/C-01` and
 `AUTH-01/C-02` landed in `iron-auth-core` at commit `6a541d2`: the envelope
 core lives in `crates/iron-auth-core/src/session_envelope.rs` and its helpers
-are exported from `iron_auth_core`, with U1–U17 tests (core library 100 passed,
-1 ignored); adapter/runtime integration and the shared `auth.scopes` vectors
-remain open.
+are exported from `iron_auth_core`, with U1–U17 tests. On 2026-12-17
+`AUTH-01/C-03..C-06` landed: the core service wraps each request in
+`ScopedSession`, the Axum bridge and iron facade handle per-scope cookies,
+mounts, tables and migrations, T1–T10 pass, the fixture and reference app
+expose `admin`, and the `auth.scopes` case passes in the Rust runner. Go scope
+parity remains open under `GO-AUTH-01`.
 
 ## 1. Goal
 
@@ -345,8 +348,8 @@ scope.
   copy. This is the same shared-vector edit as `GSC-02` and board card
   `CONFORMANCE-AUTH`; one owner updates both copies and the drift test
   (`Bindles/ironauth/conformance/sync_test.go`) compares them.
-- Make the vectors fail in both ports before implementation, then pass in Rust
-  (AUTH-01) and Go (GSC cards).
+- The fifth case, `scopes-sign-in-and-logout-isolation`, is in both copies and
+  passes in the Rust runner. Go cannot run it yet; Go passes it under GSC-20.
 - Do not mark `auth.scopes` as jointly supported until both ports pass the same
   vectors. Until then the feature table says `iron: pass, go: absent`.
 - See [`CONFORMANCE.md`](CONFORMANCE.md) §2.3 and [`GO-PARITY.md`](GO-PARITY.md)
@@ -356,7 +359,7 @@ scope.
 
 | Card range | Work |
 |---|---|
-| **AUTH-01/C-01..C-06** | Rust AUTH-01 session envelope and scope support; see [`KANBAN.md`](KANBAN.md). These are AUTH-01 subcards, distinct from the standalone board document cards C-00..C-07. C-01 and C-02 landed 2026-12-17 in `iron-auth-core`; C-03..C-06 remain open. |
+| **AUTH-01/C-01..C-06** | Rust AUTH-01 session envelope and scope support; see [`KANBAN.md`](KANBAN.md). These are AUTH-01 subcards, distinct from the standalone board document cards C-00..C-07. C-01..C-06 landed 2026-12-17 on iron; Go parity remains open. |
 | **GSC-00..GSC-30** | Go parity work, including the Go envelope and scoped auth; see [`GO-PARITY.md`](GO-PARITY.md). |
 | **AUTH-11** | Mail templates and i18n; links must be scope-aware. |
 | **B-01** | i18n contract that AUTH-11 depends on. |

@@ -99,8 +99,8 @@ fn run(args: &[String]) -> Result<u8, String> {
             generators::generate_admin_with(Path::new("."), &name, force, pretend)?;
             Ok(0)
         }
-        cli::Command::GenerateAuth { force } => {
-            auth_generator::generate_auth(Path::new("."), force)?;
+        cli::Command::GenerateAuth { scope, force } => {
+            auth_generator::generate_auth(Path::new("."), scope.as_deref(), force)?;
             Ok(0)
         }
         cli::Command::GenerateMigration {

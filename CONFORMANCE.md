@@ -73,7 +73,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | Path | What it is | Status |
 |---|---|---|
 | `conformance/README.md` | The current auth contract suite, its cases and how to run it | exists |
-| `conformance/vectors.json` | Four auth HTTP cases, shared by Rust and Go. The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; all four are ported to `conformance/cases/auth`. Add `auth.scopes` vectors to both copies first (§2.3) | exists |
+| `conformance/vectors.json` | Five auth HTTP cases, shared by Rust and Go: four core cases ported to `conformance/cases/auth`, plus `scopes-sign-in-and-logout-isolation` (`auth.scopes`). The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; both copies are identical. Rust passes all five; Go passes the four core cases and stays `go: absent` for `auth.scopes` (§2.3) | exists |
 | `conformance/routes.json` | 17 public auth routes both ports mount, with the statuses each may answer | exists |
 | `conformance/orm/iron.json` | Measured iron ORM benchmark result | exists, **not a case file** |
 | `conformance/orm/rails.json` | Measured ActiveRecord benchmark result | exists, **not a case file** |
@@ -134,7 +134,8 @@ auth kit now, alongside the migration above.
   updates both copies.
 - **Vectors first, red in both ports.** Write the vectors first and make them
   fail in both Rust and Go before implementation. Do not weaken a case to make
-  it pass. The vectors stay red until Rust AUTH-01 and Go GSC-20 pass.
+  it pass. The `auth.scopes` case was added to both copies; Rust AUTH-01 passes
+  it, and it stays red in Go until GSC-20.
 - **HTTP-only.** Auth cases are HTTP-only. Rust and Go may use different
   storage shapes and still pass the same case files.
 - **Two hosts or it is a parity gap.** A feature is supported only when both
@@ -654,8 +655,9 @@ flags, tenancy, webhooks and media adapters, and auth users rebuilt from the
 On the shared cases the Go runner passes all 50 cases (49 core and the extended
 SQL case) with no filter and `--level all`, reports 50 passed, 0 failed and 0
 skipped, exits 0, and its `cases_hash` equals the iron runner's. GO-02 (one
-battery in Go) is complete; GO-03 (trace events), `auth.scopes` and the other
-battery hosts remain open.
+battery in Go) is complete; GO-03 (trace events), Go `auth.scopes` parity
+(Rust passes the fifth vector; Go toolchain was absent, so Go was not run) and
+the other battery hosts remain open.
 
 ## 8. The Go gate
 
@@ -691,7 +693,9 @@ opened. The case stays. The doctrine claim waits.
 **Auth gate.** For auth, this gate uses the existing `conformance/vectors.json`
 now, not the wider kit. Both copies stay identical through the drift test; auth
 cases are HTTP-only; `auth.scopes` stays `iron: pass, go: absent` until both
-ports pass the shared scope vectors. The canonical Go auth repo is
+ports pass the shared scope vectors. Rust now passes the fifth `auth.scopes`
+case; Go toolchain conformance could not be run here and the Go runner has no
+scope support yet (`go: absent`). The canonical Go auth repo is
 `Bindles/ironauth`; the legacy in-repo `go/` v0.1 copy is reconciled under
 GSC-29.
 
@@ -797,7 +801,8 @@ adapter under fixture spec v6; five shared audit, flags, tenancy, webhook and
 media cases pass on iron and Go (49/49 core, 50/50 with `--level all`).
 P-06 jobs is the remaining battery host. GO-00, GO-01 and GO-02 landed the Go
 runner and fixture over the same case files for all 50 shared cases (see §7.1). The four
-`vectors.json` auth cases are ported into `conformance/cases/auth`. In
-parallel, add `auth.scopes` to both copies of
-`conformance/vectors.json`, make it fail in both ports, then land Rust
-`AUTH-01/C-01..C-06` and Go GSC-00..GSC-30 (see [`GO-PARITY.md`](GO-PARITY.md)).
+`vectors.json` auth cases are ported into `conformance/cases/auth`. Rust
+`AUTH-01/C-01..C-06` landed, and the fifth `auth.scopes` case is in both copies
+of `conformance/vectors.json` and passes in Rust. Go GSC-00..GSC-30 remain open
+(see [`GO-PARITY.md`](GO-PARITY.md)); Go toolchain was absent on 2026-12-17, so
+Go was not run.

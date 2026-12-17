@@ -361,6 +361,190 @@
           }
         }
       ]
+    },
+    {
+      "name": "scopes-sign-in-and-logout-isolation",
+      "scopes": [
+        "user",
+        "admin"
+      ],
+      "steps": [
+        {
+          "method": "GET",
+          "path": "/auth/login",
+          "accept": "html",
+          "expect": {
+            "status": 200,
+            "html_contains": [
+              "Welcome back"
+            ],
+            "capture_csrf": "csrf_user"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/auth/register",
+          "accept": "json",
+          "form": {
+            "email": "scope@example.com",
+            "password": "correct horse battery staple",
+            "password_confirmation": "correct horse battery staple"
+          },
+          "csrf": "{{csrf_user}}",
+          "expect": {
+            "status": 201,
+            "json_subset": {
+              "user": {
+                "email": "scope@example.com"
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/auth/session",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "user": {
+                "email": "scope@example.com"
+              }
+            }
+          },
+          "capture": {
+            "csrf_user": "/csrf_token"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/admin/auth/login",
+          "accept": "html",
+          "expect": {
+            "status": 200,
+            "html_contains": [
+              "Welcome back"
+            ],
+            "capture_csrf": "csrf_admin"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/admin/auth/register",
+          "accept": "json",
+          "form": {
+            "email": "scope@example.com",
+            "password": "another correct horse battery staple",
+            "password_confirmation": "another correct horse battery staple"
+          },
+          "csrf": "{{csrf_admin}}",
+          "expect": {
+            "status": 201,
+            "json_subset": {
+              "user": {
+                "email": "scope@example.com"
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/admin/auth/session",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "user": {
+                "email": "scope@example.com"
+              }
+            }
+          },
+          "capture": {
+            "csrf_admin": "/csrf_token"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/admin/auth/logout",
+          "accept": "json",
+          "csrf": "{{csrf_user}}",
+          "expect": {
+            "status": 403
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/admin/auth/session",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "user": {
+                "email": "scope@example.com"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/auth/logout",
+          "accept": "json",
+          "csrf": "{{csrf_user}}",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "signed_out": true
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/auth/session",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "user": null
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/admin/auth/session",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "user": {
+                "email": "scope@example.com"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/admin/auth/logout",
+          "accept": "json",
+          "csrf": "{{csrf_admin}}",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "signed_out": true
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/admin/auth/session",
+          "accept": "json",
+          "expect": {
+            "status": 200,
+            "json_subset": {
+              "user": null
+            }
+          }
+        }
+      ]
     }
   ]
 }

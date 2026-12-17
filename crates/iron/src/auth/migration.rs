@@ -16,6 +16,98 @@ pub fn migration() -> Migration {
     Migration::new("20261208000001", "create_auth", create_auth)
 }
 
+/// One idempotent migration for a named scope's four prefixed tables.
+///
+/// The default scope (empty prefix) reuses [`migrations`]. A named scope
+/// creates `<prefix>users`, `<prefix>auth_tokens`, `<prefix>auth_api_tokens`
+/// and `<prefix>auth_totp`, with index names prefixed through their table
+/// names. The shared `audit_events` table is ensured in the same migration.
+/// The migration is reversible and drops only that scope's four tables.
+pub fn scoped_migrations(scope: &str, table_prefix: &str) -> Vec<Migration> {
+    if table_prefix.is_empty() {
+        return migrations().to_vec();
+    }
+    let prefix = table_prefix.to_string();
+    let run_prefix = prefix.clone();
+    let revert_prefix = prefix.clone();
+    let mut version = String::from("20261217");
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in table_prefix.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    version.push_str(&format!("{:06}", hash % 1_000_000));
+    let migration = Migration::new(
+        version,
+        format!("create_auth_{scope}"),
+        |_schema: &mut Schema| {},
+    )
+    .with_dynamic_run(move |schema| create_scope_schema(schema, &run_prefix))
+    .with_dynamic_revert(move |schema| {
+        for base in ["users", "auth_tokens", "auth_api_tokens", "auth_totp"] {
+            schema.drop_table(&format!("{revert_prefix}{base}"));
+        }
+    });
+    vec![migration]
+}
+
+fn create_scope_schema(schema: &mut Schema, prefix: &str) {
+    let users = format!("{prefix}users");
+    let tokens = format!("{prefix}auth_tokens");
+    let api_tokens = format!("{prefix}auth_api_tokens");
+    let totp = format!("{prefix}auth_totp");
+    schema.create_table(&users, |table| {
+        table.string("email", 254);
+        table.string("encrypted_password", 255);
+        table.timestamp("confirmed_at");
+        table.integer("failed_attempts");
+        table.timestamp("locked_at");
+        table.integer("sign_in_count");
+        table.timestamp("current_sign_in_at");
+        table.timestamp("last_sign_in_at");
+        table.string("current_sign_in_ip", 64);
+        table.string("last_sign_in_ip", 64);
+        table.integer("session_version");
+        table.string("oauth_provider", 32);
+        table.string("oauth_subject", 255);
+        table.timestamps();
+    });
+    schema.add_unique_index(&users, &["email"]);
+    schema.add_unique_index(&users, &["oauth_subject"]);
+
+    schema.create_table(&tokens, |table| {
+        table.references("user");
+        table.string("purpose", 32);
+        table.string("digest", 64);
+        table.timestamp("expires_at");
+        table.timestamps();
+    });
+    schema.add_unique_index(&tokens, &["digest"]);
+    schema.add_index(&tokens, &["user_id", "purpose"]);
+
+    schema.create_table(&totp, |table| {
+        table.references("user");
+        table.string("secret", 64);
+        table.timestamp("enabled_at");
+        table.timestamps();
+        table.big_integer("last_used_step");
+    });
+    schema.add_unique_index(&totp, &["user_id"]);
+
+    schema.create_table(&api_tokens, |table| {
+        table.references("user");
+        table.string("name", 100);
+        table.string("digest", 64);
+        table.timestamp("expires_at");
+        table.timestamp("last_used_at");
+        table.timestamps();
+        table.text("scopes");
+    });
+    schema.add_unique_index(&api_tokens, &["digest"]);
+    schema.add_index(&api_tokens, &["user_id"]);
+    create_auth_audit_events(schema);
+}
+
 /// Every migration auth needs, in order: the users and token tables, the TOTP
 /// secret table, the API-token table, the audit table, then the TOTP replay
 /// column. The API-token migration adds the `scopes` column to an existing

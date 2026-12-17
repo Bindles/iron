@@ -28,7 +28,9 @@ use crate::flash::Flash;
 use crate::http::{Request, Response};
 use crate::time;
 #[cfg(feature = "auth")]
-use iron_auth_core::{SessionDirectory, SessionError, SessionSummary};
+use iron_auth_core::{
+    ScopeEnvelope, SessionDirectory, SessionError, SessionSummary, AUTH_ENVELOPE_KEY,
+};
 
 /// The session inventory over iron's in-process store.
 ///
@@ -38,13 +40,22 @@ use iron_auth_core::{SessionDirectory, SessionError, SessionSummary};
 #[derive(Debug, Clone)]
 pub struct StoreSessionDirectory {
     store: Arc<SessionStore>,
+    scope: String,
 }
 
 #[cfg(feature = "auth")]
 impl StoreSessionDirectory {
-    /// Wrap iron's session store.
+    /// Wrap iron's session store for the default `user` scope.
     pub fn new(store: Arc<SessionStore>) -> StoreSessionDirectory {
-        StoreSessionDirectory { store }
+        StoreSessionDirectory::for_scope(store, "user")
+    }
+
+    /// Wrap iron's session store for one auth scope.
+    pub fn for_scope(store: Arc<SessionStore>, scope: &str) -> StoreSessionDirectory {
+        StoreSessionDirectory {
+            store,
+            scope: scope.to_string(),
+        }
     }
 }
 
@@ -54,7 +65,7 @@ impl SessionDirectory for StoreSessionDirectory {
     async fn list(&self, user_id: i64) -> std::result::Result<Vec<SessionSummary>, SessionError> {
         Ok(self
             .store
-            .sessions_for_user(user_id)
+            .sessions_for_scope(user_id, &self.scope)
             .into_iter()
             .map(|record| SessionSummary {
                 id: record.id,
@@ -68,7 +79,7 @@ impl SessionDirectory for StoreSessionDirectory {
     }
 
     async fn revoke(&self, user_id: i64, id: &str) -> std::result::Result<bool, SessionError> {
-        Ok(self.store.revoke_for_user(user_id, id))
+        Ok(self.store.revoke_for_scope(user_id, id, &self.scope))
     }
 }
 
@@ -887,12 +898,25 @@ impl SessionStore {
         }
     }
 
-    /// Every stored session for one account, newest activity first.
+    /// Every stored session for one account in the default `user` scope,
+    /// newest activity first.
     ///
-    /// The auth keys are the ones the core writes: `auth.user_id`,
-    /// `auth.ip`, `auth.user_agent` and `auth.signed_in_at`. A session without
-    /// `auth.user_id` belongs to no account and is skipped.
+    /// Reads both the `auth.v2` envelope and legacy flat keys. A session
+    /// signed in to another scope, or without this account, is skipped.
     pub fn sessions_for_user(&self, user_id: i64) -> Vec<SessionRecord> {
+        #[cfg(feature = "auth")]
+        {
+            self.sessions_for_scope(user_id, "user")
+        }
+        #[cfg(not(feature = "auth"))]
+        {
+            self.sessions_legacy(user_id)
+        }
+    }
+
+    /// Every stored legacy flat session for one account, newest first.
+    #[cfg(not(feature = "auth"))]
+    fn sessions_legacy(&self, user_id: i64) -> Vec<SessionRecord> {
         let wanted = user_id.to_string();
         let mut records = Vec::new();
         for shard in &self.entries {
@@ -903,14 +927,13 @@ impl SessionStore {
                 if entry.data.get("auth.user_id") != Some(&wanted) {
                     continue;
                 }
-                let ip = entry
-                    .data
-                    .get("auth.ip")
-                    .filter(|ip| !ip.is_empty())
-                    .cloned();
                 records.push(SessionRecord {
                     id: format!("{key:032x}"),
-                    ip,
+                    ip: entry
+                        .data
+                        .get("auth.ip")
+                        .filter(|ip| !ip.is_empty())
+                        .cloned(),
                     user_agent: entry.data.get("auth.user_agent").cloned(),
                     signed_in_at: entry
                         .data
@@ -925,11 +948,89 @@ impl SessionStore {
         records
     }
 
-    /// Remove one session id, but only when it belongs to `user_id`.
+    /// Every stored session for one account in one auth scope, newest
+    /// activity first.
+    ///
+    /// An `auth.v2` session matches only when the scope entry belongs to
+    /// `user_id`; metadata comes from `auth.ip.<scope>` and
+    /// `auth.user_agent.<scope>`, and the sign-in time from the entry. A legacy
+    /// session without `auth.v2` is read only for the default `user` scope.
+    #[cfg(feature = "auth")]
+    pub fn sessions_for_scope(&self, user_id: i64, scope: &str) -> Vec<SessionRecord> {
+        let wanted = user_id.to_string();
+        let ip_key = format!("auth.ip.{scope}");
+        let agent_key = format!("auth.user_agent.{scope}");
+        let mut records = Vec::new();
+        for shard in &self.entries {
+            let Ok(guard) = shard.lock() else {
+                continue;
+            };
+            for (key, entry) in guard.iter() {
+                let (ip, user_agent, signed_in_at) =
+                    if let Some(raw) = entry.data.get(AUTH_ENVELOPE_KEY) {
+                        let Ok(envelope) = ScopeEnvelope::parse(raw) else {
+                            continue;
+                        };
+                        let Some(signed_in) = envelope.get(scope) else {
+                            continue;
+                        };
+                        if signed_in.user_id != wanted {
+                            continue;
+                        }
+                        (
+                            entry.data.get(&ip_key).filter(|ip| !ip.is_empty()).cloned(),
+                            entry.data.get(&agent_key).cloned(),
+                            time::UtcTime::from_unix(signed_in.started_at).to_db(),
+                        )
+                    } else {
+                        if scope != "user" || entry.data.get("auth.user_id") != Some(&wanted) {
+                            continue;
+                        }
+                        (
+                            entry
+                                .data
+                                .get("auth.ip")
+                                .filter(|ip| !ip.is_empty())
+                                .cloned(),
+                            entry.data.get("auth.user_agent").cloned(),
+                            entry
+                                .data
+                                .get("auth.signed_in_at")
+                                .cloned()
+                                .unwrap_or_default(),
+                        )
+                    };
+                records.push(SessionRecord {
+                    id: format!("{key:032x}"),
+                    ip,
+                    user_agent,
+                    signed_in_at,
+                    last_seen: time::UtcTime::from_unix(entry.last_seen).to_db(),
+                });
+            }
+        }
+        records.sort_by(|left, right| right.last_seen.cmp(&left.last_seen));
+        records
+    }
+
+    /// Remove one session id, but only when it belongs to `user_id` in the
+    /// default `user` scope.
     ///
     /// Returns `false` for an unknown id and for an id owned by another
-    /// account, so the caller cannot probe another account's sessions.
+    /// account or scope, so the caller cannot probe another scope's sessions.
     pub fn revoke_for_user(&self, user_id: i64, id: &str) -> bool {
+        #[cfg(feature = "auth")]
+        {
+            self.revoke_for_scope(user_id, id, "user")
+        }
+        #[cfg(not(feature = "auth"))]
+        {
+            self.revoke_legacy(user_id, id)
+        }
+    }
+
+    #[cfg(not(feature = "auth"))]
+    fn revoke_legacy(&self, user_id: i64, id: &str) -> bool {
         let Some(key) = key_for(id) else {
             return false;
         };
@@ -942,6 +1043,56 @@ impl SessionStore {
             guard.remove(&key);
         }
         owned
+    }
+
+    /// Remove one scope from a session id, but only when that scope entry
+    /// belongs to `user_id`.
+    ///
+    /// Other scopes in the same host session stay signed in. The host session
+    /// entry is removed only when no scope remains after the removal.
+    #[cfg(feature = "auth")]
+    pub fn revoke_for_scope(&self, user_id: i64, id: &str, scope: &str) -> bool {
+        let Some(key) = key_for(id) else {
+            return false;
+        };
+        let wanted = user_id.to_string();
+        let mut guard = self.lock_shard(key);
+        let Some(entry) = guard.get(&key) else {
+            return false;
+        };
+        if let Some(raw) = entry.data.get(AUTH_ENVELOPE_KEY) {
+            let Ok(mut envelope) = ScopeEnvelope::parse(raw) else {
+                return false;
+            };
+            let owned = envelope
+                .get(scope)
+                .is_some_and(|signed_in| signed_in.user_id == wanted);
+            if !owned {
+                return false;
+            }
+            envelope.remove(scope);
+            if envelope.is_empty() {
+                guard.remove(&key);
+                return true;
+            }
+            let Ok(json) = envelope.to_json() else {
+                return false;
+            };
+            let mut data = (*entry.data).clone();
+            data.insert(AUTH_ENVELOPE_KEY.to_string(), json);
+            data.remove(&format!("auth.ip.{scope}"));
+            data.remove(&format!("auth.user_agent.{scope}"));
+            data.remove(&format!("auth.methods.{scope}"));
+            if let Some(entry) = guard.get_mut(&key) {
+                entry.data = Arc::new(data);
+            }
+            return true;
+        }
+        if scope != "user" || entry.data.get("auth.user_id") != Some(&wanted) {
+            return false;
+        }
+        guard.remove(&key);
+        true
     }
 
     /// Stop tracking a session id (tests, and `reset_session`).

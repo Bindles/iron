@@ -750,7 +750,11 @@ async fn application_installs_the_router_and_round_trips_a_cookie_session() {
         .call(Request::get("/auth/login").header("cookie", &registered))
         .await;
     let token = csrf(&page.body_string());
-    let login_cookie = page.cookie(&cookie_name).expect("fresh anonymous cookie");
+    // Sign-out clears only the auth scope; the host session id stays valid
+    // with an empty envelope, so the page may keep it or mint a fresh one.
+    let login_cookie = page
+        .cookie(&cookie_name)
+        .unwrap_or_else(|| registered_cookie.clone());
     let signed_in = app
         .call(
             Request::post("/auth/login")

@@ -80,8 +80,8 @@ are ignored, and locales merge by language subtag (`fr-CA` under `fr`), so a
 view catalog can be passed unchanged. A locale with no auth mail messages adds
 no language, and a missing key falls back to the built-in catalog for that
 locale, then English. The locale belongs to one auth service, not to one
-request or user; links use the configured `path_prefix`, and scope-aware links
-wait for the AUTH-01 scopes work. Delivery failures are not
+request or user; links use the configured `path_prefix`, including
+`/admin/auth` for a named scope. Delivery failures are not
 account-existence signals, so the service answers the same way when a message
 cannot be sent.
 
@@ -113,6 +113,52 @@ iron generate auth
 ```
 
 A second run refuses to overwrite the files; pass `--force` to replace them.
+
+### Multiple scopes
+
+A named scope has its own users, tokens, TOTP secrets, cookies, CSRF token,
+route mount and mailer. The default `user` scope keeps the unprefixed tables
+(`users`, `auth_tokens`, `auth_api_tokens`, `auth_totp`) and `/auth`. A named
+scope such as `admin` derives `/admin/auth`, four prefixed tables
+(`admin_users`, `admin_auth_tokens`, `admin_auth_api_tokens`, `admin_auth_totp`)
+with prefixed indexes, and the `_iron_auth_<scope>_session` cookie store. Both
+scopes can sign in together on one host session; sign-in, sign-out, timeout
+and CSRF on one mount do not touch the other. The shared `audit_events` table
+stays shared.
+
+```rust
+use std::sync::Arc;
+use iron::auth::{AuthConfig, MemoryMailer};
+
+app.install_auth(AuthConfig::default())?;
+let mut admin = AuthConfig::for_scope("admin")?;
+admin.base_url = "https://example.com".to_string();
+admin.after_sign_in_path = "/admin".to_string();
+app.install_auth_in("admin", admin, Arc::new(MemoryMailer::new()))?;
+```
+
+Call `install_auth_in` before `app.migrate()`. Each scope's migration is
+idempotent; rollback drops only that scope's four tables. `app.auth_in("admin")`
+returns the scope service and `app.auth_scopes()` iterates the installed
+scopes. Duplicate scope names, table prefixes, path prefixes or cookie names
+fail at startup. The default `install_auth` path is unchanged.
+
+Or generate the module and setup notes:
+
+```bash
+iron generate auth admin
+```
+
+This writes `src/auth_admin.rs`, wires `install_auth_in` into `src/main.rs`,
+creates `views/auth/admin/.keep` and writes `AUTH_SETUP_admin.md`. Replace the
+generated discarding mailer with your real mailer before deployment. The
+conformance fixture and `examples/reference` both mount `user` at `/auth` and
+`admin` at `/admin/auth`.
+
+Scope isolation is `iron: pass, go: absent`: the shared `auth.scopes` vectors
+pass in Rust. The Actix adapter remains the bearer extractor/guard seam and
+carries `Principal.scope`; the full browser CSRF and session flow lives in
+`iron-auth-axum` and `iron::auth`.
 <a id="standalone-axum"></a>
 
 ### Axum without the application layer
@@ -251,7 +297,9 @@ Validation failures add a field map, for example
 |---|---|---|
 | `app_name` | `"iron"` | Name in pages and mail |
 | `base_url` | `http://localhost:3000` | Absolute origin for mail links; set this to the public origin in production |
-| `path_prefix` | `/auth` | Router mount point |
+| `scope` | `user` | Scope name; `admin` derives `/admin/auth` and `admin_` tables |
+| `table_prefix` | empty | Table prefix; empty derives `<scope>_` for a named scope |
+| `path_prefix` | `/auth` | Router mount point; a named scope derives `/<scope>/auth` |
 | `confirmable` | `false` | Require email confirmation before sign-in |
 | `allow_unconfirmed_access_for` | zero | Grace period for unconfirmed accounts |
 | `reset_within` | 15 minutes | Reset-link lifetime |

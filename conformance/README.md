@@ -16,7 +16,9 @@ for the case format, runner contract and Go gate.
   [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 49/49
   core, 50/50 with `--level all`; same `cases_hash`; includes the audit, flags,
   tenancy, webhooks and media adapters).
-- The shared kit now covers all four auth cases. The legacy `vectors.json` and
+- The shared kit covers the four core auth cases. The legacy `vectors.json` now
+  has five cases, including `auth.scopes` (passes in Rust; Go `absent` until
+  GSC-20). The legacy `vectors.json` and
   `routes.json` stay for the drift test and route table until a cleanup card
   removes them with the legacy runners; see the migration rule in
   [`../CONFORMANCE.md`](../CONFORMANCE.md).
@@ -30,7 +32,8 @@ for the case format, runner contract and Go gate.
 | `csrf-is-required-on-login` | A state-changing POST without a CSRF token is refused before the password is checked. |
 | `ip-spray-is-throttled` | Eight failed sign-ins from one address pass, the ninth is refused. |
 
-Rust and the `ironauth` main branch run all four cases. All four are also
+Rust runs all five cases; the `ironauth` main branch runs the four core cases
+and lacks `auth.scopes` support until GSC-20. All four core cases are also
 ported to the shared kit under `conformance/cases/auth`. Published `ironauth`
 v0.2.2 and the in-repo `go/` v0.1 copy predate API tokens; v0.1 runs the other
 three. The in-repo Go throttle

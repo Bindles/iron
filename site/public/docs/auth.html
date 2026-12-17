@@ -238,9 +238,24 @@ let mailer = Arc::new(MemoryMailer::new());
 app.install_auth_with_mailer(AuthConfig::default(), mailer.clone())?;
 </code></pre>
 <p>Any <code>Arc&lt;dyn Mailer&gt;</code> works. <code>Email</code> contains <code>to</code>, <code>subject</code>, a plain-text
-<code>body</code> with the action link, and a <code>purpose</code> (<code>reset_password</code>, <code>confirmation</code>,
-<code>unlock</code>, <code>magic_link</code>). Delivery failures are not account-existence signals,
-so the service answers the same way when a message cannot be sent.</p>
+<code>body</code> with the action link, an optional HTML <code>html</code> body, and a <code>purpose</code>
+(<code>reset_password</code>, <code>confirmation</code>, <code>unlock</code>, <code>magic_link</code> or <code>security</code>). Auth
+mail sets both <code>body</code> and <code>html</code> from the templates in
+<code>iron-auth-core/templates/auth/</code> and the built-in <code>iron-i18n</code> catalogs
+(<code>locales/auth/en.json</code> and <code>pl.json</code>). Set <code>AuthConfig::locale</code> to pick the
+language; an unsupported locale falls back to English. An application can load
+another locale or replace built-in keys with <code>Auth::with_mail_translations</code>
+(use <code>iron::view::i18n::Translations</code> in iron or
+<code>iron_auth_core::MailTranslations</code> in the core). The service reads only the
+<code>auth.mail.*</code> subtree and merges it over the built-in catalogs. Other messages
+are ignored, and locales merge by language subtag (<code>fr-CA</code> under <code>fr</code>), so a
+view catalog can be passed unchanged. A locale with no auth mail messages adds
+no language, and a missing key falls back to the built-in catalog for that
+locale, then English. The locale belongs to one auth service, not to one
+request or user; links use the configured <code>path_prefix</code>, including
+<code>/admin/auth</code> for a named scope. Delivery failures are not
+account-existence signals, so the service answers the same way when a message
+cannot be sent.</p>
 <p>The <code>iron-mail</code> crate provides the transport bridge, so one SMTP setup serves
 application mail and auth mail:</p>
 <pre><code class="language-rust">use std::sync::Arc;
@@ -260,7 +275,43 @@ writes <code>AUTH_SETUP.md</code>. The generated module calls <code>install_auth
 routes and the five migrations still come from iron, not from a copy:</p>
 <pre><code class="language-bash">iron generate auth
 </code></pre>
-<p>A second run refuses to overwrite the files; pass <code>--force</code> to replace them.
+<p>A second run refuses to overwrite the files; pass <code>--force</code> to replace them.</p>
+<h3 id="multiple-scopes">Multiple scopes</h3>
+<p>A named scope has its own users, tokens, TOTP secrets, cookies, CSRF token,
+route mount and mailer. The default <code>user</code> scope keeps the unprefixed tables
+(<code>users</code>, <code>auth_tokens</code>, <code>auth_api_tokens</code>, <code>auth_totp</code>) and <code>/auth</code>. A named
+scope such as <code>admin</code> derives <code>/admin/auth</code>, four prefixed tables
+(<code>admin_users</code>, <code>admin_auth_tokens</code>, <code>admin_auth_api_tokens</code>, <code>admin_auth_totp</code>)
+with prefixed indexes, and the <code>_iron_auth_&lt;scope&gt;_session</code> cookie store. Both
+scopes can sign in together on one host session; sign-in, sign-out, timeout
+and CSRF on one mount do not touch the other. The shared <code>audit_events</code> table
+stays shared.</p>
+<pre><code class="language-rust">use std::sync::Arc;
+use iron::auth::{AuthConfig, MemoryMailer};
+
+app.install_auth(AuthConfig::default())?;
+let mut admin = AuthConfig::for_scope(&quot;admin&quot;)?;
+admin.base_url = &quot;https://example.com&quot;.to_string();
+admin.after_sign_in_path = &quot;/admin&quot;.to_string();
+app.install_auth_in(&quot;admin&quot;, admin, Arc::new(MemoryMailer::new()))?;
+</code></pre>
+<p>Call <code>install_auth_in</code> before <code>app.migrate()</code>. Each scope&#39;s migration is
+idempotent; rollback drops only that scope&#39;s four tables. <code>app.auth_in(&quot;admin&quot;)</code>
+returns the scope service and <code>app.auth_scopes()</code> iterates the installed
+scopes. Duplicate scope names, table prefixes, path prefixes or cookie names
+fail at startup. The default <code>install_auth</code> path is unchanged.</p>
+<p>Or generate the module and setup notes:</p>
+<pre><code class="language-bash">iron generate auth admin
+</code></pre>
+<p>This writes <code>src/auth_admin.rs</code>, wires <code>install_auth_in</code> into <code>src/main.rs</code>,
+creates <code>views/auth/admin/.keep</code> and writes <code>AUTH_SETUP_admin.md</code>. Replace the
+generated discarding mailer with your real mailer before deployment. The
+conformance fixture and <code>examples/reference</code> both mount <code>user</code> at <code>/auth</code> and
+<code>admin</code> at <code>/admin/auth</code>.</p>
+<p>Scope isolation is <code>iron: pass, go: absent</code>: the shared <code>auth.scopes</code> vectors
+pass in Rust. The Actix adapter remains the bearer extractor/guard seam and
+carries <code>Principal.scope</code>; the full browser CSRF and session flow lives in
+<code>iron-auth-axum</code> and <code>iron::auth</code>.
 <a id="standalone-axum"></a></p>
 <h3 id="axum-without-the-application-layer">Axum without the application layer</h3>
 <p>The router is axum, so an axum service can mount it without <code>Application</code>:</p>
@@ -511,9 +562,19 @@ Errors use one shape:</p>
 <td>Absolute origin for mail links; set this to the public origin in production</td>
 </tr>
 <tr>
+<td><code>scope</code></td>
+<td><code>user</code></td>
+<td>Scope name; <code>admin</code> derives <code>/admin/auth</code> and <code>admin_</code> tables</td>
+</tr>
+<tr>
+<td><code>table_prefix</code></td>
+<td>empty</td>
+<td>Table prefix; empty derives <code>&lt;scope&gt;_</code> for a named scope</td>
+</tr>
+<tr>
 <td><code>path_prefix</code></td>
 <td><code>/auth</code></td>
-<td>Router mount point</td>
+<td>Router mount point; a named scope derives <code>/&lt;scope&gt;/auth</code></td>
 </tr>
 <tr>
 <td><code>confirmable</code></td>
@@ -814,6 +875,36 @@ times each, interleaved. Median p50:</p>
 records from earlier passes are kept in the dated sections below, but this table
 is the one to quote. The API-token path fell earlier because a successful
 request no longer writes <code>last_used_at</code> every time.</p>
+<h3 id="2026-12-17-auth-mail-composition">2026-12-17: auth mail composition</h3>
+<p>A release microbenchmark renders one reset link and one security notice
+300,000 times in each of three rounds:</p>
+<pre><code class="language-bash">cargo test --release -p iron-auth-core --lib benchmark_auth_mail_render -- --ignored --nocapture
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Mail</th>
+<th align="right">Before</th>
+<th align="right">After</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Reset link (text + HTML)</td>
+<td align="right">3.06 µs</td>
+<td align="right">2.00 µs</td>
+</tr>
+<tr>
+<td>Security notice (text + HTML)</td>
+<td align="right">2.35 µs</td>
+<td align="right">1.70 µs</td>
+</tr>
+</tbody></table></div>
+<p>The common path now borrows the normalized locale instead of building a
+<code>String</code> for every message, escapes HTML only when a value contains markup
+(the clean case borrows the input), and renders templates with borrowed values
+and a pre-sized output buffer. The remaining cost is catalog lookup and
+interpolation plus the owned <code>Email</code> fields. The benchmark is a manual test,
+so it does not slow the normal test suite.</p>
 <h3 id="2026-12-13-two-allocations-off-the-hot-paths">2026-12-13: two allocations off the hot paths</h3>
 <p>Reference run on Linux x86_64 in this workspace, release profile, 2,000
 samples per path:</p>

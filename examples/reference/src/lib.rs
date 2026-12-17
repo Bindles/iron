@@ -58,11 +58,19 @@ pub fn build() -> Result<Application> {
     build_with(config())
 }
 
-/// Wire the routes and migrations into any configuration.
+/// Wire the routes, auth scopes and migrations into any configuration.
+///
+/// Two auth scopes are installed: the default `user` scope on `/auth` and an
+/// `admin` scope on `/admin/auth`. Each has its own tables, cookie pair and
+/// sign-in state; signing out of one leaves the other signed in.
 pub fn build_with(config: Config) -> Result<Application> {
     let mut app = Application::with_config(config)?;
     routes::draw(&mut app);
     app.add_migrations(migrations::all());
+    app.install_auth(iron::auth::AuthConfig::default())?;
+    let mut admin = iron::auth::AuthConfig::for_scope("admin")?;
+    admin.after_sign_in_path = "/admin".to_string();
+    app.install_auth_in("admin", admin, std::sync::Arc::new(iron::auth::NoopMailer))?;
     Ok(app)
 }
 

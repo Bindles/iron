@@ -120,8 +120,8 @@ pub use config::{AuthConfig, TotpConfig};
 pub use error::AuthError;
 pub use guard::{bearer_token, RequestGuard};
 pub use http::router;
-pub use mailer::{Email, Mailer, MemoryMailer};
-pub use migration::{migration, migrations};
+pub use mailer::{Email, Mailer, MemoryMailer, NoopMailer};
+pub use migration::{migration, migrations, scoped_migrations};
 #[cfg(feature = "oauth")]
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
 pub use service::{Auth, AuthResult, Resumed, SignIn};

@@ -39,6 +39,13 @@ impl IronStore {
         IronStore { db }
     }
 
+    /// Wrap a database handle and map its four auth tables under `prefix`.
+    pub fn with_table_prefix(db: Database, prefix: &str) -> IronStore {
+        IronStore {
+            db: db.with_table_prefix(prefix),
+        }
+    }
+
     /// The database this store writes to.
     pub fn database(&self) -> &Database {
         &self.db

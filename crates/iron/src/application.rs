@@ -6,7 +6,7 @@
 //! turns them into an `axum::Router`. This is the piece that plays the role of
 //! `Rails.application`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -65,9 +65,11 @@ pub struct Application {
     audit: iron_audit::MemoryAuditStore,
     /// Host-adapter stores shared by every generation.
     host: crate::host_services::HostServices,
-    /// The installed authentication service, when one is present.
+    /// Installed authentication services by scope. The default `user` scope
+    /// keeps the application's session store; named scopes own their own
+    /// session cookies and prefixed tables.
     #[cfg(feature = "auth")]
-    auth: Option<Arc<crate::auth::Auth>>,
+    auths: BTreeMap<String, Arc<crate::auth::Auth>>,
     /// The development request-trace ring buffer.
     trace: TraceBuffer,
     /// The router built for the in-process test client. Every builder
@@ -158,7 +160,7 @@ impl Application {
             audit: services.audit,
             host: services.host,
             #[cfg(feature = "auth")]
-            auth: None,
+            auths: BTreeMap::new(),
             trace: TraceBuffer::default(),
             test_router: Mutex::new(None),
         }
@@ -482,6 +484,12 @@ impl Application {
     /// ```
     #[cfg(feature = "auth")]
     pub fn install_auth(&mut self, config: crate::auth::AuthConfig) -> Result<()> {
+        let config = config.normalized()?;
+        if config.scope != iron_auth_core::DEFAULT_SCOPE {
+            return Err(Error::internal(
+                "install_auth only installs the default user scope; use install_auth_in for a named scope",
+            ));
+        }
         let auth = crate::auth::Auth::new(self.db.clone(), self.sessions.clone(), config)?;
         self.install_auth_service(auth)
     }
@@ -497,6 +505,12 @@ impl Application {
         config: crate::auth::AuthConfig,
         mailer: Arc<dyn crate::auth::Mailer>,
     ) -> Result<()> {
+        let config = config.normalized()?;
+        if config.scope != iron_auth_core::DEFAULT_SCOPE {
+            return Err(Error::internal(
+                "install_auth_with_mailer only installs the default user scope; use install_auth_in for a named scope",
+            ));
+        }
         let auth = crate::auth::Auth::new_with_mailer(
             self.db.clone(),
             self.sessions.clone(),
@@ -506,21 +520,100 @@ impl Application {
         self.install_auth_service(auth)
     }
 
+    /// Add a named authentication scope with its own tables, cookie pair,
+    /// route prefix and mailer.
+    ///
+    /// The scope name must match the normalized config. A duplicate scope,
+    /// path prefix, table prefix or cookie name fails at startup.
+    #[cfg(feature = "auth")]
+    pub fn install_auth_in(
+        &mut self,
+        scope: &str,
+        config: crate::auth::AuthConfig,
+        mailer: Arc<dyn crate::auth::Mailer>,
+    ) -> Result<()> {
+        if scope == iron_auth_core::DEFAULT_SCOPE {
+            return self.install_auth_with_mailer(config, mailer);
+        }
+        let config = config.normalized()?;
+        if config.scope != scope {
+            return Err(Error::internal(format!(
+                "auth config scope `{}` does not match install scope `{scope}`",
+                config.scope
+            )));
+        }
+        let cookie_name = format!("_iron_auth_{scope}_session");
+        let session_store = Arc::new(
+            crate::session::SessionStore::new(cookie_name, 30 * 24 * 60 * 60)
+                .secure(config.secure_cookies),
+        );
+        let auth =
+            crate::auth::Auth::new_with_mailer(self.db.clone(), session_store, config, mailer)?;
+        self.install_auth_service(auth)
+    }
+
     #[cfg(feature = "auth")]
     fn install_auth_service(&mut self, auth: crate::auth::Auth) -> Result<()> {
-        if self.auth.is_some() {
-            return Err(Error::internal("authentication is already installed"));
+        let scope = auth.config().scope.clone();
+        if self.auths.contains_key(&scope) {
+            return Err(Error::internal(format!(
+                "authentication scope `{scope}` is already installed"
+            )));
         }
-        self.add_migrations(auth.migrations());
+        let path_prefix = auth.config().path_prefix.clone();
+        let table_prefix = auth.config().table_prefix.clone();
+        let cookie = auth.sessions().cookie_name().to_string();
+        let remember = auth.remember_cookie_name().to_string();
+        for (existing, other) in &self.auths {
+            let other_cookie = other.sessions().cookie_name();
+            let other_remember = other.remember_cookie_name();
+            if other.config().path_prefix == path_prefix {
+                return Err(Error::internal(format!(
+                    "auth path_prefix `{path_prefix}` is already used by scope `{existing}`"
+                )));
+            }
+            if other.config().table_prefix == table_prefix {
+                return Err(Error::internal(format!(
+                    "auth table_prefix `{table_prefix}` is already used by scope `{existing}`"
+                )));
+            }
+            if other_cookie == cookie
+                || other_cookie == remember
+                || other_remember == cookie
+                || other_remember == remember
+            {
+                return Err(Error::internal(format!(
+                    "auth cookie `{cookie}` or `{remember}` is already used by scope `{existing}`"
+                )));
+            }
+        }
+        self.add_migrations(auth.scoped_migrations());
         self.mount(auth.router());
-        self.auth = Some(Arc::new(auth));
+        self.auths.insert(scope, Arc::new(auth));
         Ok(())
     }
 
-    /// The installed auth service, if any.
+    /// The installed default (`user`) auth service, if any.
     #[cfg(feature = "auth")]
     pub fn auth(&self) -> Option<&crate::auth::Auth> {
-        self.auth.as_deref()
+        self.auths
+            .get(iron_auth_core::DEFAULT_SCOPE)
+            .map(Arc::as_ref)
+    }
+
+    /// Look up one installed auth scope. An unknown scope is an error.
+    #[cfg(feature = "auth")]
+    pub fn auth_in(&self, scope: &str) -> Result<&crate::auth::Auth> {
+        self.auths
+            .get(scope)
+            .map(Arc::as_ref)
+            .ok_or_else(|| Error::internal(format!("unknown auth scope `{scope}`")))
+    }
+
+    /// Installed auth scope names in stable order.
+    #[cfg(feature = "auth")]
+    pub fn auth_scopes(&self) -> impl Iterator<Item = &str> {
+        self.auths.keys().map(String::as_str)
     }
 
     /// Build from environment variables (`IRON_ENV`, `PORT`,
@@ -952,7 +1045,7 @@ impl Application {
             audit: self.audit.clone(),
             host: self.host.clone(),
             #[cfg(feature = "auth")]
-            auth: self.auth.clone(),
+            auth: self.auths.get(iron_auth_core::DEFAULT_SCOPE).cloned(),
         });
 
         let trace_buffer = self.trace.clone();

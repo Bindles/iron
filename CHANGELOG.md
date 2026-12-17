@@ -51,8 +51,18 @@ or release number is claimed until an owner cuts the tag.
   `session_envelope` helpers implement the versioned `auth.v2` envelope with a
   16 KiB limit, strict fail-closed parsing, legacy flat-key migration, scoped
   CSRF and rotation that keeps other scopes. The `iron` facade exposes `scope`
-  and `table_prefix` and maps them to the core config. Adapter/runtime wiring
-  remains `AUTH-01/C-03..C-06`.
+  and `table_prefix` and maps them to the core config.
+- Scoped auth runtime (AUTH-01/C-03..C-06): core requests use `ScopedSession`
+  over one `auth.v2` envelope, with scoped metadata/TOTP keys and
+  `Principal.scope`; the Axum bridge uses per-scope anonymous CSRF and rotation
+  that keeps other scopes. The iron facade adds `install_auth_in`,
+  `auth_in`, `auth_scopes`, `AuthConfig::for_scope`, a prefixed ORM adapter and
+  `scoped_migrations` for four prefixed tables with prefixed indexes per scope;
+  rollback drops only that scope's tables. `iron generate auth <Scope>` writes
+  `src/auth_<scope>.rs`, `views/auth/<scope>/.keep` and `AUTH_SETUP_<scope>.md`.
+  T1–T10, facade isolation/schema tests and the fifth shared `auth.scopes`
+  vector pass in Rust; the fixture and reference app mount `admin` at
+  `/admin/auth`. Go parity remains `go: absent` under `GO-AUTH-01`.
 - Conformance webhooks host adapter (P-04, commit `7cdb23e`): fixture spec v5
   adds the `webhooks` capability with endpoint, event, signing, verification,
   replay-guard, retry and delivery routes over `iron_webhooks`, and five shared
