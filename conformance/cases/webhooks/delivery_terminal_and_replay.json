@@ -1,0 +1,253 @@
+{
+  "schema": 1,
+  "id": "webhooks.delivery.terminal_and_replay",
+  "feature": "webhooks.delivery",
+  "level": "core",
+  "notes": "A failed delivery retries until the policy is exhausted and becomes dead-letter; a 2xx attempt marks it delivered. Only terminal deliveries can be replayed, replay keeps attempts and resets state/next time, and terminal deliveries reject further attempts.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_1", "url": "https://example.test/hook", "secret": "s3cret" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_1", "topic": "post.created", "payload": "{}" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/deliveries/missing",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "the webhook delivery does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "event_id": "evt_1",
+          "endpoint_id": "ep_1",
+          "policy": { "max_attempts": 2, "base_delay_ms": 1000, "max_delay_ms": 4000 }
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/missing/replay",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "the webhook delivery does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/replay",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 409,
+        "body": {
+          "json": { "error": "only a delivered or dead-letter webhook can be replayed" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/in-flight",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200, "body": { "json": { "delivery": { "state": "in_flight" } } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 1, "status": 500, "error": "server error" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delivery": {
+              "state": "failed",
+              "next_attempt_at_ms": 1767225601000,
+              "attempts": [
+                { "number": 1, "at_ms": 1767225600000, "status": 500, "error": "server error" }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 2, "status": 503 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delivery": {
+              "id": "5:evt_1:ep_1",
+              "event_id": "evt_1",
+              "endpoint_id": "ep_1",
+              "state": "dead_letter",
+              "attempts": [
+                { "number": 1, "at_ms": 1767225600000, "status": 500, "error": "server error" },
+                { "number": 2, "at_ms": 1767225600000, "status": 503, "error": null }
+              ],
+              "next_attempt_at_ms": null,
+              "created_at_ms": 1767225600000,
+              "replayed": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/replay",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delivery": {
+              "state": "queued",
+              "next_attempt_at_ms": 1767225600000,
+              "replayed": true,
+              "attempts": [
+                { "number": 1, "at_ms": 1767225600000, "status": 500, "error": "server error" },
+                { "number": 2, "at_ms": 1767225600000, "status": 503, "error": null }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/in-flight",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200, "body": { "json": { "delivery": { "state": "in_flight" } } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 3, "status": 200 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delivery": {
+              "id": "5:evt_1:ep_1",
+              "event_id": "evt_1",
+              "endpoint_id": "ep_1",
+              "state": "delivered",
+              "attempts": [
+                { "number": 1, "at_ms": 1767225600000, "status": 500, "error": "server error" },
+                { "number": 2, "at_ms": 1767225600000, "status": 503, "error": null },
+                { "number": 3, "at_ms": 1767225600000, "status": 200, "error": null }
+              ],
+              "next_attempt_at_ms": null,
+              "created_at_ms": 1767225600000,
+              "replayed": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 4, "status": 200 }
+      },
+      "then": {
+        "status": 409,
+        "body": {
+          "json": { "error": "only a delivered or dead-letter webhook can be replayed" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/replay",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delivery": {
+              "state": "queued",
+              "next_attempt_at_ms": 1767225600000,
+              "replayed": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 4, "status": 201 }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "delivery": { "state": "delivered", "next_attempt_at_ms": null } } }
+      }
+    }
+  ]
+}

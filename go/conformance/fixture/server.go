@@ -118,6 +118,16 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"received": true})
 		return
 	}
+	if path == "/webhooks" || strings.HasPrefix(path, "/webhooks/") {
+		body, err := readRequestBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		status, payload := s.fixture.WebhooksHTTP(r, body)
+		writeJSON(w, status, payload)
+		return
+	}
 	if path == "/files" || strings.HasPrefix(path, "/files/") {
 		s.handleFiles(w, r)
 		return

@@ -2,7 +2,7 @@
 //!
 //! The fixture compiles the spec into the binary and reads tables, seed rows,
 //! models, associations and validation rules from it. That keeps the host
-//! implementation tied to fixture spec v4 rather than a second hand-copied
+//! implementation tied to fixture spec v5 rather than a second hand-copied
 //! description.
 
 use std::collections::BTreeMap;

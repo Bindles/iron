@@ -1,8 +1,8 @@
-//! Full fixture implementation for fixture spec v4.
+//! Full fixture implementation for fixture spec v5.
 //!
 //! The fixture keeps the eight spec tables in an in-memory SQLite database and
-//! exposes the `/posts` pipeline, the auth router, the audit, flags and tenancy
-//! adapters, storage, webhooks, jobs and the test-only routes under
+//! exposes the `/posts` pipeline, the auth router, the audit, flags, tenancy
+//! and webhooks adapters, storage, jobs and the test-only routes under
 //! `/__conformance`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -91,6 +91,7 @@ pub struct Fixture {
     auth_router: tokio::sync::Mutex<Option<(u64, Router)>>,
     pub(crate) flags: Arc<RwLock<MemoryFlags>>,
     pub(crate) tenancy: crate::tenancy::TenancyState,
+    pub(crate) webhooks: crate::webhooks::WebhooksState,
     base_url: String,
 }
 
@@ -128,6 +129,7 @@ impl Fixture {
             auth_router: tokio::sync::Mutex::new(None),
             flags,
             tenancy: crate::tenancy::TenancyState::new(),
+            webhooks: crate::webhooks::WebhooksState::new(),
             base_url: base_url.trim_end_matches('/').to_string(),
         };
         fixture.clear_flags();
@@ -150,10 +152,11 @@ impl Fixture {
     }
 
     /// Reset all fixture state: tables, seed, clock, mail, jobs, trace,
-    /// audit, storage, files, flags and tenancy.
+    /// audit, storage, files, flags, tenancy and webhooks.
     pub fn reset(&self) -> Result<(), String> {
         self.clear_flags();
         self.tenancy.clear();
+        self.webhooks.clear();
         let mut guard = lock_fixture(self);
         reset_inner(&mut guard)
     }
@@ -1693,6 +1696,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .merge(crate::audit::routes())
         .merge(crate::flags::routes())
         .merge(crate::tenancy::routes())
+        .merge(crate::webhooks::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             trace_middleware,

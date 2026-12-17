@@ -6,16 +6,16 @@ standalone Rust checkout runs. The Go drift test fails when the copies differ.
 
 ## Shared conformance kit
 
-The shared case files live in `conformance/cases/` and follow fixture spec v4 in
+The shared case files live in `conformance/cases/` and follow fixture spec v5 in
 `conformance/fixture/spec.json`. Read [`../CONFORMANCE.md`](../CONFORMANCE.md)
 for the case format, runner contract and Go gate.
 
 - Rust runner and fixture: `crates/iron-conformance` and `examples/conformance`
-  (iron host: 39/39 core, 40/40 with `--level all`).
+  (iron host: 44/44 core, 45/45 with `--level all`).
 - Go runner and fixture:
-  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 39/39
-  core, 40/40 with `--level all`; same `cases_hash`; includes the audit, flags
-  and tenancy adapters).
+  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 44/44
+  core, 45/45 with `--level all`; same `cases_hash`; includes the audit, flags,
+  tenancy and webhooks adapters).
 - The shared kit now covers all four auth cases. The legacy `vectors.json` and
   `routes.json` stay for the drift test and route table until a cleanup card
   removes them with the legacy runners; see the migration rule in

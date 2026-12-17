@@ -449,6 +449,20 @@ fn shared_cases_match_the_case_schema_and_load() {
             "expected tenancy case `{id}` at core level"
         );
     }
+    for id in [
+        "webhooks.signing.endpoint_event_and_signature",
+        "webhooks.verify.signature_and_replay_guard",
+        "webhooks.delivery.retry_schedule_and_in_flight",
+        "webhooks.delivery.terminal_and_replay",
+        "webhooks.validation.capacity_order_and_reset",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected webhooks case `{id}` at core level"
+        );
+    }
     let sql = loaded
         .iter()
         .find(|case| case.id == "orm.sql.range_query")
@@ -906,13 +920,14 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         .filter_map(Value::as_str)
         .collect();
     let expected_capabilities: BTreeSet<&str> = [
-        "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy",
+        "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks",
     ]
     .into_iter()
     .collect();
     assert_eq!(capabilities, expected_capabilities);
     assert!(spec["flags"]["definition"].is_object());
     assert!(spec["flags"]["evaluation"].is_object());
+    assert!(spec["webhooks"].is_object());
     assert_eq!(spec["clock"]["starts_at"], json!(DEFAULT_CLOCK));
 
     let tables = tables_by_name(&spec);
@@ -1355,7 +1370,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                     );
                     let resolved = resolve_placeholders(&http.path);
                     let path_only = resolved.split('?').next().unwrap_or(&resolved);
-                    let matched = routes.iter().any(|route| {
+                    let matched = routes.iter().chain(test_routes.iter()).any(|route| {
                         let method = route["method"].as_str().unwrap_or("");
                         let method_ok = method == "*" || method.eq_ignore_ascii_case(&http.method);
                         method_ok

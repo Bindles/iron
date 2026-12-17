@@ -25,7 +25,7 @@ const (
 	// CaseSchemaVersion is the supported shared case schema version.
 	CaseSchemaVersion = 1
 	// FixtureSpecVersion is the fixture spec version this runner expects.
-	FixtureSpecVersion = 4
+	FixtureSpecVersion = 5
 	// DefaultClock is the clock start for cases without clock.at.
 	DefaultClock = "2026-01-01T00:00:00Z"
 )

@@ -1,5 +1,5 @@
 {
-  "fixture_spec": 4,
+  "fixture_spec": 5,
   "protocol_version": 1,
   "seed": 1,
   "name": "iron-conformance-fixture",
@@ -14,11 +14,11 @@
       "capabilities",
       "seed"
     ],
-    "fixture_spec": 4,
+    "fixture_spec": 5,
     "protocol_version": 1,
     "seed": 1,
-    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy"],
-    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v4 fixture implements all capabilities listed here."
+    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks"],
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v5 fixture implements all capabilities listed here."
   },
   "clock": {
     "starts_at": "2026-01-01T00:00:00Z",
@@ -87,6 +87,41 @@
       "409": "Duplicate tenant: `tenant `<id>` already exists`."
     },
     "notes": "GET /tenants lists tenants by id ascending. POST /tenants requires id and name and accepts optional active. GET /tenants/:id reads one tenant and DELETE /tenants/:id returns {removed: bool}. Tenant item routes resolve the tenant from Host or path before reading or writing that tenant's private item map, so another tenant's items are never visible. iron_tenancy defines tenant ids, names, the registry and resolver; the fixture owns item storage and the HTTP mapping."
+  },
+  "webhooks": {
+    "store": "The host-owned in-memory endpoint and event maps, replay guard, delivery log and per-delivery retry policies (iron: iron_webhooks::{Endpoint, Event, ReplayGuard, InMemoryDeliveryLog, RetryPolicy}). POST /__conformance/reset clears every endpoint, event, delivery and policy, restores the default delivery capacity 10000 and restores the default replay guard (window 300000 ms, capacity 10000).",
+    "time": "Every operation that needs a timestamp uses the test clock in Unix milliseconds (clock seconds * 1000). A clock before 1970-01-01T00:00:00Z or whose milliseconds overflow u64 returns 500 {\"error\": \"test clock is out of webhook timestamp range\"}. Event created_at_ms defaults to the current clock; attempts always record the current clock.",
+    "endpoint": {
+      "fields": "POST /webhooks/endpoints accepts exactly {id, url, secret}. id and url are strings and id must not contain `/`; url must be an absolute http or https URL with a non-empty host and no whitespace; secret is a non-empty string. Unknown fields, wrong types or missing fields return 400 with the fixture validation message (`<name>` is required, `<name>` must be a string or unknown field `<name>`), or the iron_webhooks error text: empty id `a webhook id or topic is empty`, empty secret `a webhook secret is empty`, bad url `a webhook endpoint must be an absolute http or https URL`.",
+      "public": "{id, url}. The secret is never returned. POST returns 201 {endpoint: ...}; GET /webhooks/endpoints returns {endpoints: [Endpoint, ...]} sorted by id; GET /webhooks/endpoints/:id returns {endpoint: ...} or 404 {error: `endpoint `<id>` does not exist`}. A duplicate id returns 409 {error: `endpoint `<id>` already exists`}."
+    },
+    "event": {
+      "fields": "POST /webhooks/events accepts exactly {id, topic, payload, created_at_ms?}. id, topic and payload are strings; id and topic must be non-empty and id must not contain `/`; payload is the UTF-8 payload bytes (may be empty); created_at_ms is an optional non-negative integer defaulting to the test clock in milliseconds.",
+      "public": "{id, topic, payload, created_at_ms}. POST returns 201 {event: ...}; GET /webhooks/events returns {events: [Event, ...]} sorted by id; GET /webhooks/events/:id returns {event: ...} or 404 {error: `event `<id>` does not exist`}. A duplicate id returns 409 {error: `event `<id>` already exists`}. Empty id or topic returns 400 `a webhook id or topic is empty`."
+    },
+    "signature": {
+      "header": "t=<created_at_ms>,v1=<lowercase hex HMAC-SHA256(secret, \"<created_at_ms>.<payload>\")>",
+      "sign": "POST /webhooks/sign accepts exactly {endpoint_id, event_id} and returns 200 {header, timestamp_ms: event.created_at_ms}. A missing endpoint or event returns 404 {error: `endpoint `<id>` does not exist`} or {error: `event `<id>` does not exist`}.",
+      "verify": "POST /webhooks/verify accepts exactly {endpoint_id, header, body, window_ms?}. header and body are strings; body is the UTF-8 message body bytes; window_ms is an optional non-negative integer defaulting to 300000. It verifies with iron_webhooks::verify_header against the current test clock: the timestamp must be within window_ms of now in either direction, then the signature must match the header timestamp and body.",
+      "verify_response": "200 {verified: true, timestamp_ms}. Malformed header returns 400 `the webhook signature header is malformed`; outside window returns 400 `the webhook timestamp <timestamp_ms> is outside the window around <now_ms> (allowed distance <window_ms> ms)`; wrong signature returns 400 `the webhook signature is invalid`; missing endpoint returns 404."
+    },
+    "guard": {
+      "state": "The fixture owns one ReplayGuard. GET /webhooks/guard returns {guard: {window_ms, capacity, len}}. PUT /webhooks/guard accepts exactly {window_ms, capacity} (both non-negative integers; capacity > 0), replaces the guard with a fresh empty guard and returns {guard: {window_ms, capacity, len: 0}}. Capacity 0 returns 400 `the webhook replay guard is full`.",
+      "check": "POST /webhooks/guard/check accepts exactly {key} with a non-empty string key. Before the check, keys whose age now_ms - first_seen_ms is greater than window_ms are removed. A seen key returns 409 `the webhook key was already seen`; a full guard returns 409 `the webhook replay guard is full`; an empty key returns 400 `the webhook replay key is empty`. On success the key is recorded at the current test clock and the route returns 200 {accepted: true, len}."
+    },
+    "retry_policy": {
+      "fields": "max_attempts is a positive integer from 1 to 4294967295; base_delay_ms is a positive integer; max_delay_ms is an integer at least base_delay_ms. Invalid values return 400 `the webhook retry policy is invalid`. delay_after(failed_attempt) is null for failed_attempt 0 or failed_attempt >= max_attempts, otherwise min(max_delay_ms, base_delay_ms * 2^(failed_attempt - 1)) with saturating arithmetic. next_attempt_at(failed_attempt, now_ms) is null when delay_after is null, otherwise now_ms + delay with saturating addition.",
+      "schedule": "POST /webhooks/retry accepts exactly {max_attempts, base_delay_ms, max_delay_ms, failed_attempts} where failed_attempts is an array of non-negative integers from 0 to 4294967295. It returns 200 {delays: [delay_or_null, ...], next_attempt_at_ms: [number_or_null, ...]} using the current test clock for now_ms."
+    },
+    "delivery": {
+      "create": "POST /webhooks/deliveries accepts exactly {event_id, endpoint_id, policy?}. policy, when present, is an object with exactly {max_attempts, base_delay_ms, max_delay_ms}; omitted policy uses {max_attempts: 5, base_delay_ms: 1000, max_delay_ms: 300000}. Missing event or endpoint returns 404. A delivery id is `<len(event_id)>:<event_id>:<endpoint_id>` (event_id length in bytes). The delivery starts queued with created_at_ms and next_attempt_at_ms at the current clock, attempts [], replayed false. Duplicate id returns 409 `the webhook delivery already exists`; a full log returns 409 `the webhook delivery log is full`. POST returns 201 {delivery}.",
+      "shape": "{id, event_id, endpoint_id, state, attempts: [{number, at_ms, status, error}], next_attempt_at_ms, created_at_ms, replayed}. state is queued, in_flight, delivered, failed or dead_letter; status is an integer 0..65535 or null; error is a string or null.",
+      "read": "GET /webhooks/deliveries returns {deliveries: [Delivery, ...]} sorted by id; GET /webhooks/deliveries/:id returns {delivery} or 404 `the webhook delivery does not exist`.",
+      "transitions": "POST /webhooks/deliveries/:id/in-flight marks a queued or failed delivery in_flight and sets next_attempt_at_ms to null; a terminal delivery returns 409 `only a delivered or dead-letter webhook can be replayed`. POST /webhooks/deliveries/:id/attempts accepts exactly {number, status?, error?}: number is a 1-based u32 integer; status is an optional integer 0..65535 or null; error is an optional string or null. It records the attempt at the current clock and requires number to be exactly recorded attempts + 1 (otherwise 409 `the webhook delivery attempt is out of order`). status 2xx (200..299) marks delivered with next null; any other result applies the delivery policy: a scheduled retry marks failed with next_attempt_at_ms, exhaustion marks dead_letter with next null. An attempt on a terminal delivery returns 409 `only a delivered or dead-letter webhook can be replayed`; unknown id returns 404. Replay: POST /webhooks/deliveries/:id/replay accepts no required body; a delivered or dead_letter delivery becomes queued with next_attempt_at_ms at the current clock and replayed true, keeping attempts; a non-terminal delivery returns 409 `only a delivered or dead-letter webhook can be replayed`; unknown id returns 404. Attempts and in-flight return 200 {delivery}; replay returns 200 {delivery}.",
+      "log": "GET /webhooks/log returns {log: {capacity, len}}. PUT /webhooks/log accepts exactly {capacity} with a positive integer; it replaces the log with an empty InMemoryDeliveryLog of that capacity, clears all deliveries and per-delivery policies, and returns 200 {log: {capacity, len: 0}}. Capacity 0 returns 400 `the webhook delivery log is full`."
+    },
+    "errors": "Malformed JSON returns 400 `invalid JSON`; a non-object body returns 400 `body must be a JSON object`; unknown fields return 400 `unknown field `<name>``; wrong types and missing required fields return 400. Iron error texts follow iron_webhooks::Error Display: a webhook id or topic is empty; a webhook secret is empty; a webhook endpoint must be an absolute http or https URL; the webhook signature is invalid; the webhook signature header is malformed; the webhook key was already seen; the webhook replay key is empty; the webhook replay guard is full; the webhook retry policy is invalid; the webhook delivery already exists; the webhook delivery does not exist; the webhook delivery attempt is out of order; only a delivered or dead-letter webhook can be replayed; the webhook delivery log is full.",
+    "notes": "No network delivery is performed: routes only expose signing, verification, guard, retry schedule and delivery log semantics. The existing POST /webhooks/test sink remains unchanged and returns {received: true}."
   },
   "sql_types": {
     "integer": {
@@ -597,6 +632,126 @@
       "response": "200 application/json {\"received\": true}. The body and headers are accepted and discarded; no network call is made."
     },
     {
+      "method": "GET",
+      "path": "/webhooks/endpoints",
+      "purpose": "List webhook endpoints.",
+      "response": "200 {endpoints: [Endpoint, ...]} sorted by id."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/endpoints",
+      "purpose": "Create a webhook endpoint.",
+      "response": "201 {endpoint: Endpoint}; see webhooks.endpoint."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/endpoints/:id",
+      "purpose": "Read one webhook endpoint.",
+      "response": "200 {endpoint: Endpoint} or 404."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/events",
+      "purpose": "List webhook events.",
+      "response": "200 {events: [Event, ...]} sorted by id."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/events",
+      "purpose": "Create a webhook event.",
+      "response": "201 {event: Event}; see webhooks.event."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/events/:id",
+      "purpose": "Read one webhook event.",
+      "response": "200 {event: Event} or 404."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/sign",
+      "purpose": "Build the signed header for an event and endpoint.",
+      "response": "200 {header, timestamp_ms}; see webhooks.signature."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/verify",
+      "purpose": "Verify a signature header at the test clock.",
+      "response": "200 {verified: true, timestamp_ms} or 400/404; see webhooks.signature."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/guard",
+      "purpose": "Read the replay guard.",
+      "response": "200 {guard: {window_ms, capacity, len}}."
+    },
+    {
+      "method": "PUT",
+      "path": "/webhooks/guard",
+      "purpose": "Replace the replay guard.",
+      "response": "200 {guard: {window_ms, capacity, len: 0}}; see webhooks.guard."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/guard/check",
+      "purpose": "Check and record a replay key.",
+      "response": "200 {accepted: true, len} or 400/409; see webhooks.guard."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/log",
+      "purpose": "Read the delivery log capacity and size.",
+      "response": "200 {log: {capacity, len}}."
+    },
+    {
+      "method": "PUT",
+      "path": "/webhooks/log",
+      "purpose": "Replace the delivery log capacity.",
+      "response": "200 {log: {capacity, len: 0}}; see webhooks.delivery.log."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/retry",
+      "purpose": "Compute retry delays and next attempt times.",
+      "response": "200 {delays, next_attempt_at_ms}; see webhooks.retry_policy."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/deliveries",
+      "purpose": "List deliveries.",
+      "response": "200 {deliveries: [Delivery, ...]} sorted by id."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/deliveries",
+      "purpose": "Enqueue a delivery.",
+      "response": "201 {delivery}; see webhooks.delivery."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/deliveries/:id",
+      "purpose": "Read one delivery.",
+      "response": "200 {delivery} or 404."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/deliveries/:id/in-flight",
+      "purpose": "Mark a delivery in flight.",
+      "response": "200 {delivery} or 404/409."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/deliveries/:id/attempts",
+      "purpose": "Record a delivery attempt and apply the retry policy.",
+      "response": "200 {delivery} or 400/404/409."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/deliveries/:id/replay",
+      "purpose": "Replay a terminal delivery.",
+      "response": "200 {delivery} or 404/409."
+    },
+    {
       "method": "POST",
       "path": "/jobs/run",
       "purpose": "Run the queue once.",
@@ -725,7 +880,7 @@
       "method": "POST",
       "path": "/__conformance/reset",
       "purpose": "Clear all state and reapply the default seed.",
-      "response": "Clears every table, mailbox, jobs, trace, audit store, flag store, tenancy registry, tenant items, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
+      "response": "Clears every table, mailbox, jobs, trace, audit store, flag store, tenancy registry, tenant items, webhook endpoints, events, deliveries, policies, replay guard, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
     },
     {
       "method": "POST",
@@ -814,12 +969,13 @@
     "Audit events live in the host-owned memory store, take timestamp_ms from the test clock in milliseconds, and are cleared by reset; ids restart at 1.",
     "Flags live in the host-owned memory store, are listed by name ascending, use the fixed FNV-1a rollout bucket, and are cleared by reset.",
     "Tenants and tenant items live in the host-owned memory store, are cleared by reset, and are isolated per tenant id; the resolver uses base domain example.test and path prefix t with the host header winning.",
+    "Webhook endpoints, events, the replay guard and delivery log live in the host-owned memory store, use the test clock in milliseconds, and are cleared by reset; no network delivery is made.",
     "Every test-only route returns 404 when CONFORMANCE is not set; the fixture refuses to start unless CONFORMANCE=1 and binds 127.0.0.1 only."
   ],
   "safety": [
     "The fixture refuses to start unless CONFORMANCE=1.",
     "The fixture binds 127.0.0.1 only and never reads production credentials.",
     "Test-only routes under /__conformance return 404 when conformance mode is not active.",
-    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=4."
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=5."
   ]
 }

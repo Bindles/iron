@@ -1,0 +1,286 @@
+{
+  "schema": 1,
+  "id": "webhooks.verify.signature_and_replay_guard",
+  "feature": "webhooks.verify",
+  "level": "core",
+  "notes": "Signature verification rejects malformed headers, wrong bodies, wrong secrets and timestamps outside the window at the fixed test clock. The replay guard prunes keys after its window, rejects duplicates, enforces capacity and accepts an expired key again.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_1", "url": "https://example.test/hook", "secret": "s3cret" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_2", "url": "https://example.test/other", "secret": "other" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_1", "topic": "post.created", "payload": "{\"id\":1}" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/sign",
+        "headers": { "Accept": "application/json" },
+        "json": { "endpoint_id": "ep_1", "event_id": "evt_1" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "header": "t=1767225600000,v1=aa89362190bb46ef87a57e73ff8428c73cef02f959215712333099fc1159a163",
+            "timestamp_ms": 1767225600000
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "endpoint_id": "ep_1",
+          "header": "t=1767225600000,v1=aa89362190bb46ef87a57e73ff8428c73cef02f959215712333099fc1159a163",
+          "body": "{\"id\":1}"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "verified": true, "timestamp_ms": 1767225600000 } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "endpoint_id": "ep_1",
+          "header": "t=1767225600000,v1=aa89362190bb46ef87a57e73ff8428c73cef02f959215712333099fc1159a163",
+          "body": "{\"id\":2}"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the webhook signature is invalid" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "endpoint_id": "ep_2",
+          "header": "t=1767225600000,v1=aa89362190bb46ef87a57e73ff8428c73cef02f959215712333099fc1159a163",
+          "body": "{\"id\":1}"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the webhook signature is invalid" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "endpoint_id": "ep_1",
+          "header": "t=1767225600000",
+          "body": "{\"id\":1}"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": { "error": "the webhook signature header is malformed" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "endpoint_id": "ghost",
+          "header": "t=1767225600000,v1=aa89362190bb46ef87a57e73ff8428c73cef02f959215712333099fc1159a163",
+          "body": "{\"id\":1}"
+        }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "endpoint `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/webhooks/guard",
+        "headers": { "Accept": "application/json" },
+        "json": { "window_ms": 5000, "capacity": 2 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "guard": { "window_ms": 5000, "capacity": 2, "len": 0 }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/guard/check",
+        "headers": { "Accept": "application/json" },
+        "json": { "key": "evt_1" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "accepted": true, "len": 1 } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/guard/check",
+        "headers": { "Accept": "application/json" },
+        "json": { "key": "evt_1" }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "the webhook key was already seen" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/guard/check",
+        "headers": { "Accept": "application/json" },
+        "json": { "key": "evt_2" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "accepted": true, "len": 2 } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/guard/check",
+        "headers": { "Accept": "application/json" },
+        "json": { "key": "evt_3" }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "the webhook replay guard is full" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/guard/check",
+        "headers": { "Accept": "application/json" },
+        "json": { "key": "" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the webhook replay key is empty" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/guard",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "guard": { "window_ms": 5000, "capacity": 2, "len": 2 }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": { "Accept": "application/json" },
+        "json": { "advance": 301 }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "endpoint_id": "ep_1",
+          "header": "t=1767225600000,v1=aa89362190bb46ef87a57e73ff8428c73cef02f959215712333099fc1159a163",
+          "body": "{\"id\":1}"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "the webhook timestamp 1767225600000 is outside the window around 1767225901000 (allowed distance 300000 ms)"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/guard/check",
+        "headers": { "Accept": "application/json" },
+        "json": { "key": "evt_1" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "accepted": true, "len": 1 } }
+      }
+    }
+  ]
+}

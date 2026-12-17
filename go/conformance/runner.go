@@ -951,6 +951,8 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 					add("flags")
 				case path == "/tenants" || strings.HasPrefix(path, "/tenants/") || path == "/tenancy" || strings.HasPrefix(path, "/tenancy/") || (strings.HasPrefix(path, "/t/") && strings.Contains(path, "/tenancy/items")):
 					add("tenancy")
+				case path == "/webhooks" || strings.HasPrefix(path, "/webhooks/"):
+					add("webhooks")
 				case strings.HasPrefix(path, "/__conformance/mail"):
 					add("mail")
 				case strings.HasPrefix(path, "/__conformance/jobs"):

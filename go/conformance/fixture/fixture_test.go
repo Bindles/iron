@@ -93,7 +93,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("ready status = %d: %s", status, raw)
 	}
 	ready := decodeObject(t, raw)
-	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 4 {
+	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 5 {
 		t.Fatalf("fixture_spec = %v", ready["fixture_spec"])
 	}
 	if ready["host"] != "go" || ready["host_version"] != "0.1.0" {
@@ -106,7 +106,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	wantCapabilities := []any{"http", "model", "clock", "audit", "flags", "tenancy"}
+	wantCapabilities := []any{"http", "model", "clock", "audit", "flags", "tenancy", "webhooks"}
 	if !reflect.DeepEqual(capabilities, wantCapabilities) {
 		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
@@ -909,5 +909,86 @@ func TestTenancyAdapter(t *testing.T) {
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenancy/items", nil, map[string]string{"Host": "acme.example.test"})
 	if status != 404 || !strings.Contains(string(raw), "tenant `acme` does not exist") {
 		t.Fatalf("items after reset = %d %s", status, raw)
+	}
+}
+
+func TestWebhooksAdapter(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/endpoints", map[string]any{"id": "ep_1", "url": "https://example.test/hook", "secret": "s3cret"}, nil)
+	if status != 201 || strings.TrimSpace(string(raw)) != `{"endpoint":{"id":"ep_1","url":"https://example.test/hook"}}` {
+		t.Fatalf("create endpoint = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/events", map[string]any{"id": "evt_1", "topic": "post.created", "payload": "{\"id\":1}"}, nil)
+	if status != 201 {
+		t.Fatalf("create event = %d %s", status, raw)
+	}
+	header := "t=1767225600000,v1=aa89362190bb46ef87a57e73ff8428c73cef02f959215712333099fc1159a163"
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/sign", map[string]any{"endpoint_id": "ep_1", "event_id": "evt_1"}, nil)
+	if status != 200 || decodeObject(t, raw)["header"] != header {
+		t.Fatalf("sign = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/verify", map[string]any{"endpoint_id": "ep_1", "header": header, "body": "{\"id\":1}"}, nil)
+	if status != 200 || decodeObject(t, raw)["verified"] != true {
+		t.Fatalf("verify = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/verify", map[string]any{"endpoint_id": "ep_1", "header": header, "body": "{\"id\":2}"}, nil)
+	if status != 400 || decodeObject(t, raw)["error"] != "the webhook signature is invalid" {
+		t.Fatalf("wrong verify = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/webhooks/guard", map[string]any{"window_ms": 1000, "capacity": 1}, nil)
+	if status != 200 || decodeObject(t, raw)["guard"].(map[string]any)["len"].(json.Number).String() != "0" {
+		t.Fatalf("guard put = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/guard/check", map[string]any{"key": "evt_1"}, nil)
+	if status != 200 || decodeObject(t, raw)["accepted"] != true {
+		t.Fatalf("guard check = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/guard/check", map[string]any{"key": "evt_2"}, nil)
+	if status != 409 || decodeObject(t, raw)["error"] != "the webhook replay guard is full" {
+		t.Fatalf("full guard = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/deliveries", map[string]any{
+		"event_id": "evt_1", "endpoint_id": "ep_1",
+		"policy": map[string]any{"max_attempts": 2, "base_delay_ms": 1000, "max_delay_ms": 4000},
+	}, nil)
+	if status != 201 {
+		t.Fatalf("create delivery = %d %s", status, raw)
+	}
+	delivery := decodeObject(t, raw)["delivery"].(map[string]any)
+	id := delivery["id"].(string)
+	if id != "5:evt_1:ep_1" || delivery["state"] != "queued" {
+		t.Fatalf("delivery = %v", delivery)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/deliveries/"+id+"/in-flight", nil, nil)
+	if status != 200 || decodeObject(t, raw)["delivery"].(map[string]any)["state"] != "in_flight" {
+		t.Fatalf("in-flight = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/deliveries/"+id+"/attempts", map[string]any{"number": 1, "status": 500}, nil)
+	if status != 200 || decodeObject(t, raw)["delivery"].(map[string]any)["state"] != "failed" {
+		t.Fatalf("attempt 1 = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/deliveries/"+id+"/attempts", map[string]any{"number": 2, "status": 503}, nil)
+	if status != 200 || decodeObject(t, raw)["delivery"].(map[string]any)["state"] != "dead_letter" {
+		t.Fatalf("attempt 2 = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/deliveries/"+id+"/replay", nil, nil)
+	if status != 200 || decodeObject(t, raw)["delivery"].(map[string]any)["state"] != "queued" || decodeObject(t, raw)["delivery"].(map[string]any)["replayed"] != true {
+		t.Fatalf("replay = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/webhooks/endpoints", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"endpoints":[]}` {
+		t.Fatalf("endpoints after reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/webhooks/deliveries", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"deliveries":[]}` {
+		t.Fatalf("deliveries after reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/webhooks/log", nil, nil)
+	if status != 200 || decodeObject(t, raw)["log"].(map[string]any)["capacity"].(json.Number).String() != "10000" {
+		t.Fatalf("log after reset = %d %s", status, raw)
 	}
 }

@@ -137,7 +137,7 @@ fn fixture_prints_its_url_and_answers_the_handshake() {
     let base_url = parse_base_url(&line);
     assert!(
         line.split_whitespace()
-            .any(|token| token == "fixture_spec=4"),
+            .any(|token| token == "fixture_spec=5"),
         "startup line must carry the spec version: {line:?}"
     );
     assert!(
@@ -161,14 +161,15 @@ fn fixture_prints_its_url_and_answers_the_handshake() {
     );
     let handshake: serde_json::Value =
         serde_json::from_str(&body).expect("ready body must be valid JSON");
-    assert_eq!(handshake["fixture_spec"], 4);
+    assert_eq!(handshake["fixture_spec"], 5);
     assert_eq!(handshake["host"], "iron");
     assert_eq!(handshake["host_version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(handshake["protocol_version"], 1);
     assert_eq!(
         handshake["capabilities"],
         serde_json::json!([
-            "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy"
+            "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy",
+            "webhooks"
         ])
     );
     assert_eq!(handshake["seed"], 1);
