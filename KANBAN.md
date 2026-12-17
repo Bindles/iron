@@ -274,6 +274,12 @@ rebuild median from 1,568.3 ms to 915.6 ms (the pre-hardening clean run at
 | S-06 | Thin-plugin DLL spike (not adopted): synthetic tiny DLLs fresh-load in 0.6-2.4 ms; host-exe exports + plugin cdylib imports and framework Rust dylib + import lib work on Windows GNU; full reference cdylib still 10.1 MB / 249.5 ms fresh load; PE 65,535 export cap and Rust ABI/state caveats | Numbers in `PERFORMANCE_BUDGET.md` and `HOT_RELOAD.md`; next route to attack the ~230 ms swap floor needs a real thin-plugin reference prototype with the framework in a stable host |
 | S-07 | Audit hardening: reject a lib-less snapshot when the binary links the package's own library via `--extern`; store snapshots under `target/debug/.iron-dev-replay-<package>` with owner-only Unix permissions (0700 dir, 0600 files) instead of system temp; skip capture when a compiler wrapper is configured via env, `.env`, or cargo config/`CARGO_HOME`; set internal wrapper env after `.env`; deploy with hard link and copy fallback | Added regression tests for own-library snapshots, bin-only snapshots, snapshot path, and wrapper config detection (50 `dev::` tests passed); clean harness at `cf6cbc4` passed both safety checks and produced `benchmarks/reload/results/cf6cbc4.json` |
 
+### Auth mail pass (verified 2026-12-17)
+
+| Card | Result | Evidence |
+|---|---|---|
+| AUTH-11 | Auth mail templates and i18n: `iron-auth-core` composes reset, confirmation, unlock, magic-link and security notices from `templates/auth/layout.html`, `action.{txt,html}` and `notice.{txt,html}` with `iron-i18n` catalogs `locales/auth/en.json` and `pl.json`. `AuthConfig::locale` selects English or Polish; an unsupported locale falls back to English. `Auth::with_mail_translations` overlays an application catalog (tested with French and missing-key fallback). Every auth `Email` carries a plain-text `body` and an HTML `html` body, and `iron_mail::AuthMailer` forwards both parts into a `multipart/alternative` message. Links use `path_prefix`; scope-aware links wait for AUTH-01 | `cargo test -p iron-auth-core --lib --test mail_templates` (63 unit + 3 integration passed); `cargo test -p iron-mail auth_mailer` (2 passed); `cargo test -p iron-framework --lib auth::` (36 passed); `cargo check --workspace --all-targets` (exit 0); `cargo clippy -p iron-auth-core --all-targets -- -D warnings` (exit 0); `cargo fmt --all -- --check` (exit 0) |
+
 ### Next wave after this pass
 
 B-04, PR-01, I-02, I-21, I-22, P-01 and P-02 landed (see the results table). PR-01 publishes the reference app's clean build (152.31 s), cold start
@@ -320,7 +326,6 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 |---|---|---|---|---|
 | CONFORMANCE-AUTH | Shared `auth.scopes` vectors | — | `conformance/vectors.json` in both `Bindles/ironauth` and `Bindles/iron` | Vectors added to both copies first; drift test passes; both runners load them and fail before implementation; HTTP-only; same edit as GSC-02 |
 | AUTH-10 | Auth view templates and `auth:views` | B-01 | `iron-auth-core/src/page.rs`, `iron-cli/src/auth_views.rs` | A generated view overrides the built-in page |
-| AUTH-11 | Auth mail templates and i18n | B-01 | `iron-auth-core/src/mailer.rs`, `templates/auth/*`, locales | HTML and text parts, translated strings |
 | AUTH-12 | Provider-neutral OAuth | AUTH-10 | `iron-auth-core/src/oauth.rs`, new `provider.rs` | Google, GitHub, Microsoft behind one seam |
 | AUTH-13 | Passkey flows | AUTH-10 | passkey crate, new route module | Enroll, sign in, step up |
 | AUTH-17 | Queued auth mail | AUTH-11, I-24 | `iron-auth-core` mail bridge, new job | Mail runs through `iron::jobs`, inline fallback |
@@ -366,10 +371,10 @@ Go plan is [`GO-PARITY.md`](GO-PARITY.md).
 `auth.scopes` vectors first and make them fail in both ports before
 implementation. Auth cases are HTTP-only.
 
-**Next move from the chats:** land B-01 and AUTH-11, add `auth.scopes` vectors
-to both copies and make them fail, then implement Rust AUTH-01 (envelope core
-`AUTH-01/C-02` before adapters) and Go GSC cards; H-01/H-02 reload
-measurements landed at `9f6ef8f`.
+**Next move from the chats:** B-01 and AUTH-11 landed; add `auth.scopes`
+vectors to both copies of `conformance/vectors.json` and make them fail, then
+implement Rust AUTH-01 (envelope core `AUTH-01/C-02` before adapters) and Go
+GSC cards; H-01/H-02 reload measurements landed at `9f6ef8f`.
 
 ---
 

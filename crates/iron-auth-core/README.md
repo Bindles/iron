@@ -10,6 +10,13 @@ through the `AuthStore` and `Session` traits. `current_user` reads the account
 and its TOTP row together through `AuthStore::find_user_with_totp`; a store that
 implements the default keeps the old two-call behavior.
 
+Auth mail uses the shared `iron-i18n` engine: the built-in catalogs live in
+`locales/auth/` (English and Polish), the text and HTML layouts live in
+`templates/auth/`, and `AuthConfig::locale` selects the language. Pass another
+locale with `Auth::with_mail_translations` (type alias `MailTranslations`); a
+missing key falls back to the built-in catalog, then English. Every auth
+message has a plain-text `body` and an HTML `html` body.
+
 `MemoryStore` and `MemorySession` are included for tests and demos. A production
 host implements the traits over its own database.
 

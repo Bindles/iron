@@ -329,15 +329,8 @@ impl Auth {
                         .with_metadata("reason", "recovery_code"),
                 )
                 .await;
-                self.notify_security(
-                    &user,
-                    "A recovery code was used",
-                    &format!(
-                        "A recovery code signed in to your {} account. Every other session, remember cookie, API token and one-time link was revoked. If you did not do this, reset your password and regenerate your recovery codes.",
-                        self.inner.config.app_name
-                    ),
-                )
-                .await;
+                self.notify_security(&user, crate::mail_templates::SecurityNotice::RecoveryCode)
+                    .await;
                 let sign_in = self
                     .complete_sign_in_as(
                         user,

@@ -66,9 +66,21 @@ app.install_auth_with_mailer(AuthConfig::default(), mailer.clone())?;
 ```
 
 Any `Arc<dyn Mailer>` works. `Email` contains `to`, `subject`, a plain-text
-`body` with the action link, and a `purpose` (`reset_password`, `confirmation`,
-`unlock`, `magic_link`). Delivery failures are not account-existence signals,
-so the service answers the same way when a message cannot be sent.
+`body` with the action link, an optional HTML `html` body, and a `purpose`
+(`reset_password`, `confirmation`, `unlock`, `magic_link` or `security`). Auth
+mail sets both `body` and `html` from the templates in
+`iron-auth-core/templates/auth/` and the built-in `iron-i18n` catalogs
+(`locales/auth/en.json` and `pl.json`). Set `AuthConfig::locale` to pick the
+language; an unsupported locale falls back to English. An application can load
+another locale (JSON keys under `auth.mail.*`) and pass it with
+`Auth::with_mail_translations`: in iron, `app.auth().expect("auth").with_mail_translations(catalogs)`
+using `iron::view::i18n::Translations`; in the core, using
+`iron_auth_core::MailTranslations`. A key the application catalog lacks falls
+back to the built-in catalog, then English. The locale belongs to one auth
+service, not to one request or user; links use the configured `path_prefix`,
+and scope-aware links wait for the AUTH-01 scopes work. Delivery failures are
+not account-existence signals, so the service answers the same way when a
+message cannot be sent.
 
 The `iron-mail` crate provides the transport bridge, so one SMTP setup serves
 application mail and auth mail:

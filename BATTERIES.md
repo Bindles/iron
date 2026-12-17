@@ -141,7 +141,9 @@ scope.
 **i18n ships (B-01).** The shared engine is `crates/iron-i18n`, used through
 `iron::view::i18n` and `iron_view::i18n`. Catalogs, interpolation (including
 `%%`), nine plural rules and fallback are tested; the contract is
-[`I18N.md`](I18N.md). Auth mail translation is AUTH-11.
+[`I18N.md`](I18N.md). Auth mail uses the same engine and ships English and
+Polish catalogs plus text and HTML templates (AUTH-11, 2026-12-17); an
+application can overlay its own catalog with `Auth::with_mail_translations`.
 
 ### 3.4 Work and scale
 
@@ -226,8 +228,6 @@ would expect; it is architecture, views, providers and mail.
   module list.
 - **Views are hard-coded.** `page.rs` builds every page in Rust. No generated
   view, no `auth:views`.
-- **Mail is plain text.** No templates, no HTML part, no translations. Every
-  string is English.
 - **OAuth is Google-specific.** No provider seam. GitHub, Microsoft and generic
   OIDC are missing.
 - **Passkeys are a crate, not a flow.** Not wired into routes or pages.
@@ -251,7 +251,7 @@ reload because the store is host-owned. Only in-memory throttle counters reset.
 | Card | Scope | Files |
 |---|---|---|
 | AUTH-10 | Template lookup before built-in pages; `iron g auth:views` | `page.rs`, new `iron-cli/src/auth_views.rs` |
-| AUTH-11 | Mail templates, HTML and text, `iron::i18n` catalogs | `mailer.rs`, new `templates/auth/*`, locale files |
+| AUTH-11 | Mail templates, HTML and text, `iron::i18n` catalogs — landed 2026-12-17 | `mailer.rs`, `mail_templates.rs`, new `templates/auth/*`, locale files |
 | AUTH-12 | Provider-neutral OAuth; Google, GitHub, Microsoft | `oauth.rs`, `google.rs`, new `provider.rs` |
 | AUTH-13 | Passkey sign-in, enrollment and step-up | passkey crate, new `routes_passkey.rs` |
 | AUTH-17 | Queued auth mail through `iron::jobs`, inline fallback | `iron-mail` bridge, new `auth_mail_job.rs` |
@@ -266,7 +266,9 @@ reload because the store is host-owned. Only in-memory throttle counters reset.
 | AUTH-15 | Configurable email format and presence rules. |
 | AUTH-14 | Port the Devise test files as the proof, after the rest. |
 
-`iron::i18n` must land before AUTH-11. That is B-01, the first battery card.
+`iron::i18n` landed first (B-01, the first battery card), and AUTH-11 followed
+on 2026-12-17 with built-in English and Polish auth mail catalogs and an
+application catalog overlay.
 
 ### 4.5 AUTH-01 in one page
 
@@ -480,10 +482,9 @@ enrollment.
 | `iron::orm` | the Rails test port | O-02 |
 | `iron::storage` | S3 adapter | ST-01 |
 | `iron::jobs` | scheduler becomes its own battery | B-02 |
-| `iron::mail` | templates, i18n, queued delivery | AUTH-11, AUTH-17 |
+| `iron::mail` | queued delivery | AUTH-17 |
 | generators | destroy, `--pretend`, file marker | G1 |
 | generators | references wiring: `belongs_to` and select | G2 |
-| `iron::i18n` | auth mail catalogs and templates | AUTH-11 |
 | trace | Go parity and production sampling config | GO-03; V-02 sampling |
 
 ## 9. Infrastructure, not batteries
@@ -542,8 +543,9 @@ cargo run -p rust-anything -- prove .
 | 2026-12-16 | P-02 flags host adapter landed under fixture spec v3: `/flags` list/upsert/evaluate routes, `/__conformance/flags` test routes, `then.flags`, `flags` capability and five shared flags cases; iron passes 34/34 core and 35/35 with `--level all` | Flags cases pass in the fixture; kill switch works |
 | 2026-12-16 | Go fixture adds audit and flags adapters, syncs auth users with the `users` table and adds spawned fixture CLI tests; Go passes 35/35 shared cases with `--level all` (exit 0) | The second host now passes the full shared kit |
 | 2026-12-16 | Direct in-memory hot-slice mapping at `0ed78dc` measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms; detect, rebuild, swap and total inside budget, paint over 20 ms); 60 `dev::` tests passed; raw trials in `benchmarks/reload/results/0ed78dc.json` | Reload rebuild is under its 200 ms budget; paint remains the open stage |
+| 2026-12-17 | AUTH-11 auth mail ships text and HTML templates with built-in `iron-i18n` catalogs for English and Polish; `AuthConfig::locale` selects the language, and `Auth::with_mail_translations` overlays an application catalog | Auth mail is translated, accepts app languages, and has both parts without an app-side template dependency |
 
-**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01 and H-02 landed; start AUTH-11, PR-02 and the P-03..P-06 battery hosts.
+**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01, H-02 and AUTH-11 landed; start PR-02 and the P-03..P-06 battery hosts.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.

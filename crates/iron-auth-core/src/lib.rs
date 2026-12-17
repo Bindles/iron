@@ -34,6 +34,7 @@ mod decision;
 mod error;
 mod google;
 mod http;
+mod mail_templates;
 mod mailer;
 mod memory;
 mod model;
@@ -59,13 +60,14 @@ pub use audit::{
 pub use audit_query::{
     AuditCounters, AuditFilter, AuditQuery, DEFAULT_AUDIT_LIMIT, MAX_AUDIT_LIMIT,
 };
-pub use config::{AuthConfig, CookieConfig, TotpConfig};
+pub use config::{normalize_locale, AuthConfig, CookieConfig, TotpConfig};
 pub use decision::{
     AssuranceLevel, AuthContext, AuthenticationMethod, Authenticator, Authorizer, Challenge,
     ChallengeKind, Credential, Decision, Principal,
 };
 pub use error::AuthError;
 pub use http::{Body, Cookie, Params, Reply, RequestData, SameSite, MAX_REQUEST_BODY};
+pub use iron_i18n::Translations as MailTranslations;
 pub use mailer::{Email, Mailer, MailerError, MemoryMailer, NoopMailer};
 pub use memory::MemoryStore;
 pub use model::{

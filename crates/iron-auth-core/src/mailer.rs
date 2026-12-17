@@ -1,8 +1,10 @@
 //! Mail delivery for recovery, confirmation, unlock and magic links.
 //!
-//! The core composes the message and the host delivers it. The default mailer
-//! discards every message, so a test that does not exercise mail needs no
-//! provider. [`MemoryMailer`] keeps them for tests and local development.
+//! The core composes the message and the host delivers it. Every auth message
+//! has a plain-text body and an HTML body; the composition lives in
+//! `mail_templates.rs`. The default mailer discards every message, so a test
+//! that does not exercise mail needs no provider. [`MemoryMailer`] keeps them
+//! for tests and local development.
 
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -18,6 +20,11 @@ pub struct Email {
     pub subject: String,
     /// The plain-text body, including the action link.
     pub body: String,
+    /// The HTML body, when the message has one.
+    ///
+    /// Auth mail sets both parts. A message built by hand may set only
+    /// `body`; a transport then sends text only.
+    pub html: Option<String>,
     /// The token flow that produced it: `reset_password`, `confirmation`,
     /// `unlock`, `magic_link` or `security` for an owner notification.
     pub purpose: String,
@@ -31,6 +38,7 @@ impl fmt::Debug for Email {
             .field("subject", &self.subject)
             .field("purpose", &self.purpose)
             .field("body", &"[redacted]")
+            .field("html", &self.html.as_ref().map(|_| "[redacted]"))
             .finish()
     }
 }

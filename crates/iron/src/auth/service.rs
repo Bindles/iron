@@ -264,6 +264,22 @@ impl Auth {
         &self.inner.sessions
     }
 
+    /// Use application translations for auth mail before the built-in catalogs.
+    ///
+    /// Load a catalog with [`Translations::load_file`](crate::view::i18n::Translations::load_file)
+    /// or [`Translations::load_str`](crate::view::i18n::Translations::load_str), put
+    /// auth mail keys under `auth.mail.*`, and set [`AuthConfig::locale`]. A key
+    /// the catalog lacks falls back to the built-in catalog for that locale,
+    /// then English. The service keeps this snapshot of the catalog.
+    pub fn with_mail_translations(&self, translations: crate::view::i18n::Translations) -> &Self {
+        let _ = self
+            .inner
+            .core
+            .clone()
+            .with_mail_translations(translations.shared());
+        self
+    }
+
     /// The cookie name a remembered browser sends.
     pub fn remember_cookie_name(&self) -> &str {
         self.inner.core.remember_cookie_name()
@@ -827,6 +843,7 @@ impl CoreMailer for IronMailer {
                 to: email.to,
                 subject: email.subject,
                 body: email.body,
+                html: email.html,
                 purpose: email.purpose,
             })
             .await
@@ -929,6 +946,7 @@ fn core_user(user: &AuthUser) -> CoreUser {
 fn core_config(config: &AuthConfig) -> CoreAuthConfig {
     CoreAuthConfig {
         app_name: config.app_name.clone(),
+        locale: config.locale.clone(),
         base_url: config.base_url.clone(),
         path_prefix: config.path_prefix.clone(),
         confirmable: config.confirmable,

@@ -13,6 +13,13 @@ use crate::error::{Error, Result};
 pub struct AuthConfig {
     /// The name shown in pages and mail.
     pub app_name: String,
+    /// The language for auth mail: a language subtag such as `en` or `pl`.
+    ///
+    /// The built-in catalogs cover English and Polish; another locale falls
+    /// back to English unless the application supplies a catalog for it with
+    /// [`Auth::with_mail_translations`](crate::auth::Auth::with_mail_translations).
+    /// Empty means `en`.
+    pub locale: String,
     /// The absolute URL used to build links in mail, without a trailing slash.
     pub base_url: String,
     /// Where the auth routes live, with a leading slash and no trailing slash.
@@ -77,6 +84,7 @@ impl Default for AuthConfig {
     fn default() -> Self {
         AuthConfig {
             app_name: "iron".to_string(),
+            locale: "en".to_string(),
             base_url: "http://localhost:3000".to_string(),
             path_prefix: "/auth".to_string(),
             confirmable: false,
@@ -153,6 +161,7 @@ impl AuthConfig {
     /// assert_eq!(config.base_url, "http://localhost:3000");
     /// ```
     pub fn normalized(mut self) -> Result<AuthConfig> {
+        self.locale = iron_auth_core::normalize_locale(&self.locale);
         while self.base_url.ends_with('/') {
             self.base_url.pop();
         }

@@ -15,6 +15,13 @@ use crate::oauth::GoogleOAuth;
 pub struct AuthConfig {
     /// The name shown in pages.
     pub app_name: String,
+    /// The language for auth mail: a language subtag such as `en` or `pl`.
+    ///
+    /// The built-in catalogs cover English and Polish; another locale falls
+    /// back to English unless the application supplies a catalog for it with
+    /// [`Auth::with_mail_translations`](crate::Auth::with_mail_translations).
+    /// Empty means `en`.
+    pub locale: String,
     /// The absolute origin used for links, without a trailing slash.
     pub base_url: String,
     /// Where the auth routes live, with a leading slash and no trailing slash.
@@ -103,6 +110,7 @@ impl Default for AuthConfig {
     fn default() -> Self {
         AuthConfig {
             app_name: "iron".to_string(),
+            locale: "en".to_string(),
             base_url: "http://localhost:3000".to_string(),
             path_prefix: "/auth".to_string(),
             confirmable: false,
@@ -130,9 +138,28 @@ impl Default for AuthConfig {
     }
 }
 
+/// Normalize a mail locale to its lowercase language subtag, or `en` when it
+/// is empty.
+///
+/// `pl-PL` and `pl_PL` both become `pl`.
+pub fn normalize_locale(locale: &str) -> String {
+    let language = locale
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if language.is_empty() {
+        "en".to_string()
+    } else {
+        language
+    }
+}
+
 impl AuthConfig {
     /// Validate the URL and path fields and fill the derived TOTP issuer.
     pub fn normalized(mut self) -> Result<AuthConfig, AuthError> {
+        self.locale = normalize_locale(&self.locale);
         while self.base_url.ends_with('/') {
             self.base_url.pop();
         }

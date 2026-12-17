@@ -977,6 +977,93 @@ async fn application_installs_a_mailer_for_recovery() {
 }
 
 #[tokio::test]
+async fn auth_mail_carries_html_and_the_configured_locale_through_iron() {
+    let mailer = Arc::new(MemoryMailer::new());
+    let mut app = Application::new("auth-mail-test");
+    app.install_auth_with_mailer(
+        AuthConfig {
+            app_name: "Notatki".to_string(),
+            locale: "pl".to_string(),
+            ..AuthConfig::default()
+        },
+        mailer.clone(),
+    )
+    .unwrap();
+    app.migrate().await.unwrap();
+    app.auth()
+        .unwrap()
+        .register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    app.auth()
+        .unwrap()
+        .request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+    let mail = mailer.last_for("reset_password").expect("reset mail");
+    assert_eq!(mail.subject, "Zresetuj hasło");
+    assert!(mail
+        .body
+        .contains("Użyj tego linku, aby ustawić nowe hasło"));
+    let html = mail.html.as_deref().expect("the reset mail has HTML");
+    assert!(html.contains("lang=\"pl\""));
+    assert!(html.contains("Ustaw nowe hasło"));
+}
+
+#[tokio::test]
+async fn application_catalog_translates_auth_mail_through_iron() {
+    let mailer = Arc::new(MemoryMailer::new());
+    let mut app = Application::new("auth-mail-fr-test");
+    app.install_auth_with_mailer(
+        AuthConfig {
+            app_name: "Notes".to_string(),
+            locale: "fr".to_string(),
+            ..AuthConfig::default()
+        },
+        mailer.clone(),
+    )
+    .unwrap();
+    app.migrate().await.unwrap();
+    let mut catalogs = crate::view::i18n::Translations::new("en");
+    catalogs
+        .load_str(
+            "fr",
+            r#"{
+              "auth": {
+                "mail": {
+                  "reset_password": {
+                    "subject": "Réinitialisez votre mot de passe",
+                    "lead": "Utilisez ce lien pour choisir un nouveau mot de passe pour %{app} :",
+                    "action": "Choisir un nouveau mot de passe"
+                  },
+                  "action_note": "Si vous n'avez pas demandé ce message, ignorez-le."
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+    app.auth().unwrap().with_mail_translations(catalogs);
+    app.auth()
+        .unwrap()
+        .register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    app.auth()
+        .unwrap()
+        .request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+    let mail = mailer.last_for("reset_password").expect("reset mail");
+    assert_eq!(mail.subject, "Réinitialisez votre mot de passe");
+    assert!(mail
+        .body
+        .contains("Utilisez ce lien pour choisir un nouveau mot de passe pour Notes :"));
+    let html = mail.html.as_deref().expect("the reset mail has HTML");
+    assert!(html.contains("lang=\"fr\""));
+    assert!(html.contains("Choisir un nouveau mot de passe"));
+}
+
+#[tokio::test]
 async fn totp_stops_password_and_magic_sign_in() {
     let (auth, _) = setup().await;
     register(&auth).await;

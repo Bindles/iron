@@ -13,8 +13,13 @@ pub struct Email {
     pub subject: String,
     /// The plain-text body, including the action link.
     pub body: String,
+    /// The HTML body, when the message has one.
+    ///
+    /// Auth mail sets both parts. A message built by hand may set only
+    /// `body`; a transport then sends text only.
+    pub html: Option<String>,
     /// The token flow that produced it: `reset_password`, `confirmation`,
-    /// `unlock` or `magic_link`.
+    /// `unlock`, `magic_link` or `security` for an owner notification.
     pub purpose: String,
 }
 
@@ -26,6 +31,7 @@ impl std::fmt::Debug for Email {
             .field("subject", &self.subject)
             .field("purpose", &self.purpose)
             .field("body", &"[redacted]")
+            .field("html", &self.html.as_ref().map(|_| "[redacted]"))
             .finish()
     }
 }
@@ -74,6 +80,7 @@ impl Mailer for NoopMailer {
 ///     to: "ada@example.com".to_string(),
 ///     subject: "Hello".to_string(),
 ///     body: "There".to_string(),
+///     html: None,
 ///     purpose: "confirmation".to_string(),
 /// }).await?;
 /// assert_eq!(mailer.messages().len(), 1);

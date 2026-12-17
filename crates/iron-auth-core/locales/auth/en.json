@@ -1,0 +1,42 @@
+{
+  "auth": {
+    "mail": {
+      "action_note": "If you did not ask for this message, you can ignore it.",
+      "reset_password": {
+        "subject": "Reset your password",
+        "lead": "Use this link to choose a new password for %{app}:",
+        "admin_lead": "An administrator started a password reset for %{app}:",
+        "action": "Choose a new password"
+      },
+      "confirmation": {
+        "subject": "Confirm your email",
+        "lead": "Confirm your email with this link for %{app}:",
+        "action": "Confirm your email"
+      },
+      "unlock": {
+        "subject": "Unlock your account",
+        "lead": "Use this link to unlock your %{app} account:",
+        "action": "Unlock your account"
+      },
+      "magic_link": {
+        "subject": "Sign in to your account",
+        "lead": "Use this link to sign in to %{app}:",
+        "action": "Sign in"
+      },
+      "security": {
+        "admin_reset": {
+          "subject": "An administrator started a password reset",
+          "body": "An administrator started a password reset for your %{app} account. The old password no longer works. If you did not expect this, contact the application owner."
+        },
+        "password_reset": {
+          "subject": "Your password was reset",
+          "body": "The password for your %{app} account was reset. Every other session, API token and one-time link was revoked. If you did not do this, contact the application owner."
+        },
+        "recovery_code": {
+          "subject": "A recovery code was used",
+          "body": "A recovery code signed in to your %{app} account. Every other session, remember cookie, API token and one-time link was revoked. If you did not do this, reset your password and regenerate your recovery codes."
+        }
+      }
+    }
+  }
+}

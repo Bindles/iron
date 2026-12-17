@@ -115,6 +115,8 @@ pub(crate) struct Inner {
     pub(crate) audit: Arc<dyn AuditSink>,
     /// The host's session inventory, when it can enumerate its sessions.
     pub(crate) directory: RwLock<Option<Arc<dyn SessionDirectory>>>,
+    /// Application auth mail catalogs, laid over the built-in catalogs.
+    pub(crate) mail_translations: RwLock<Option<Arc<iron_i18n::Translations>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -239,6 +241,7 @@ impl Auth {
                 google,
                 audit,
                 directory: RwLock::new(None),
+                mail_translations: RwLock::new(None),
             }),
         })
     }
@@ -276,6 +279,32 @@ impl Auth {
     fn session_directory(&self) -> Option<Arc<dyn SessionDirectory>> {
         self.inner
             .directory
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    /// Use application translations for auth mail before the built-in catalogs.
+    ///
+    /// Put auth mail keys under `auth.mail.*`; a key the supplied catalog lacks
+    /// falls back to the built-in catalog for that locale, then English. The
+    /// locale comes from [`AuthConfig::locale`]. Pass a
+    /// [`MailTranslations`](crate::MailTranslations) or an `Arc` of one.
+    pub fn with_mail_translations(
+        self,
+        translations: impl Into<Arc<iron_i18n::Translations>>,
+    ) -> Auth {
+        *self
+            .inner
+            .mail_translations
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = Some(translations.into());
+        self
+    }
+
+    pub(crate) fn mail_translations(&self) -> Option<Arc<iron_i18n::Translations>> {
+        self.inner
+            .mail_translations
             .read()
             .unwrap_or_else(|error| error.into_inner())
             .clone()
