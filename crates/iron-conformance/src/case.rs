@@ -18,9 +18,9 @@ use sha2::{Digest, Sha256};
 pub const CASE_SCHEMA_VERSION: u32 = 1;
 
 /// Fixture spec version the runner expects. Defined in
-/// `conformance/fixture/spec.json` (fixture spec v6). A host handshake with a
+/// `conformance/fixture/spec.json` (fixture spec v7). A host handshake with a
 /// different value is a setup error.
-pub const FIXTURE_SPEC_VERSION: u32 = 6;
+pub const FIXTURE_SPEC_VERSION: u32 = 7;
 
 /// Test clock start for cases that do not set `clock.at`.
 pub const DEFAULT_CLOCK: &str = "2026-01-01T00:00:00Z";

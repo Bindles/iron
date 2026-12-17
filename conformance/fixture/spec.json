@@ -1,5 +1,5 @@
 {
-  "fixture_spec": 6,
+  "fixture_spec": 7,
   "protocol_version": 1,
   "seed": 1,
   "name": "iron-conformance-fixture",
@@ -14,11 +14,11 @@
       "capabilities",
       "seed"
     ],
-    "fixture_spec": 6,
+    "fixture_spec": 7,
     "protocol_version": 1,
     "seed": 1,
     "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"],
-    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v6 fixture implements all capabilities listed here."
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v7 fixture implements all capabilities listed here, including the jobs queue and scheduler adapter routes."
   },
   "clock": {
     "starts_at": "2026-01-01T00:00:00Z",
@@ -144,6 +144,25 @@
     },
     "errors": "Malformed JSON returns 400 invalid JSON; a non-object body returns 400 body must be a JSON object; unknown fields return 400 unknown field `<name>`; wrong types and missing required fields return 400. Missing assets return 404 only after a valid key is parsed; invalid keys return 400. iron_media error Display texts are listed above.",
     "notes": "No image processing or network access is performed: routes expose iron_media metadata, key derivation, the memory media store, named variants and signed-URL payload/signature semantics. The existing /files routes remain unchanged."
+  },
+  "jobs": {
+    "store": "The host-owned job queue uses iron_jobs::FileAdapter in a temporary directory beside scheduler state and leader lease files; POST /__conformance/reset deletes queue.json, schedule.json, leader.json, all job definitions and all cursors. No real background worker, network call or clock read is used. The existing table jobs routes POST /jobs/run and GET /__conformance/jobs are unchanged.",
+    "queue": {
+      "record": "{id, queue, kind, payload, attempts}. ids start at 1 and increase on every enqueue; queue is always default; attempts starts at 0. Pending jobs are listed in id order from the iron_jobs::FileAdapter version 1 file.",
+      "fields": "POST /jobs/queue/enqueue accepts exactly {kind, payload?}. kind is 1 to 64 lowercase ASCII letters, digits, `.`, `_` or `-`; payload defaults to {} and must be a JSON object. Unknown kinds are accepted and fail when run. kind work accepts payload fields fail_times (integer 0..1000, default 0), max_attempts (integer 1..1000, default 1), discard (boolean, default false) and message (non-empty string of at most 200 bytes, default job failed); the stored work payload is normalized to all four fields. Other kinds store payload unchanged. Errors return 400 with the fixture validation texts: missing or wrong-type fields, unknown field `<name>`, unknown payload field `<name>`, invalid identifier message, `payload` must be a JSON object, `discard` must be a boolean, `message` must be a non-empty string of at most 200 bytes, integer range messages.",
+      "run": "A work job fails the first fail_times perform calls of one perform_one run with message, then succeeds; max_attempts limits total calls; discard true reports discarded after the first failed attempt. echo and scheduled jobs succeed in one attempt. An unknown kind is removed and fails with attempts 0 and error no decoder is registered for job kind `<kind>`; register it before the worker starts. POST /jobs/queue/run accepts exactly {limit?} with optional limit 1..1000 and runs pending jobs in id order until the limit or the empty queue; it returns 200 {outcomes: [{status, queue, attempts, error}], remaining}. status is succeeded, failed or discarded; queue is default; error is null for succeeded and the iron error text otherwise; remaining is the number of pending jobs left.",
+      "reopen": "POST /jobs/queue/reopen reopens queue.json and schedule.json from disk, re-registers the echo, work and scheduled decoders and rebuilds the scheduler with its stored definitions, leader configuration and hooks; queued records, attempt counts, cursors and definitions survive. It returns 200 {reopened: true}.",
+      "read": "GET /jobs/queue returns 200 {jobs: [record, ...]} in id order; an absent file is an empty list."
+    },
+    "scheduler": {
+      "timezone": "timezone is an optional object, default {name: UTC, standard_offset_seconds: 0}. Allowed fields are name (non-empty string up to 100 bytes, default UTC), standard_offset_seconds (integer -64800..64800, default 0), daylight_offset_seconds (integer -64800..64800), dst_start and dst_end. A fixed zone has no daylight_offset_seconds and no rules; a DST zone has all three. Each rule is exactly {month 1..12, week first|second|third|fourth|last, weekday 0..6 where 0 is Sunday, hour 0..23, minute 0..59}. Rules follow iron_schedule::TimeZone: the start rule is read in standard offset, the end rule in daylight offset, a spring-forward gap shifts forward once and a fall-back fold fires at both instants. Any invalid zone returns 400 {error: the time zone is invalid}.",
+      "definitions": "POST /scheduler/jobs accepts exactly {name, cron, missed_run?, timezone?, hook?}. name is 1 to 64 lowercase ASCII letters, digits, `.`, `_` or `-`; cron is an iron_schedule::Schedule five-field expression or supported macro; missed_run is skip, run_once or run_all (default run_once); timezone follows scheduler.timezone; hook is queue (default) or fail_once. A queue hook enqueues a scheduled record through iron_jobs::ScheduledJobHook; a fail_once hook fails its first call with scheduler hook failed and queues later calls. A duplicate name returns 409 {error: job `<name>` is already registered}; invalid cron returns 400 {error: the cron expression is invalid}; invalid missed_run returns 400 {error: `missed_run` must be skip, run_once or run_all}; invalid hook returns 400 {error: `hook` must be queue or fail_once}. Success returns 201 {job: JobDef} where JobDef is {name, cron, missed_run, timezone, hook, state}. GET /scheduler/jobs returns 200 {jobs: [JobDef, ...]} sorted by name; state is null before the first tick and otherwise {next_run, last_run, runs, failures, skipped, coalesced} from iron_schedule::JobState.",
+      "next": "POST /scheduler/next accepts exactly {cron, after, count, timezone?}. after is a non-negative integer epoch second; count is an integer 1..20. It returns 200 {occurrences: [epoch, ...]} from Schedule::next_n strictly after after, unique and ascending; gap times fire once at the shifted instant and fold wall times fire twice. Invalid cron returns 400 {error: the cron expression is invalid}; invalid count returns 400 {error: `count` must be an integer from 1 to 20}; invalid after returns 400 {error: `after` must be a non-negative integer}.",
+      "tick": "POST /scheduler/tick accepts exactly {now} with a non-negative integer epoch second. It calls Scheduler::tick(now) and returns 200 {now, leadership, jobs}. leadership is null without leader gating, {leader: {owner, fencing_token, expires_at}} when this scheduler is leader, or {not_leader: {holder, expires_at}} when another owner holds the lease (holder and expires_at may be null). jobs has one entry in sorted job-name order for every job with due work or a first seed: {job, policy, due, runs: [{scheduled_for, ran_at, outcome, error}], skipped, coalesced, next_run}. policy is skip, run_once or run_all; outcome is succeeded or failed and error is null or the hook message. The first tick seeds a cursor at the next occurrence at or after now without backfilling history; a failed hook occurrence stays due for the next tick; RunAll stops at the first failure; a non-leader tick runs no hook and saves no state; persisted state reloads after a new leader is acquired and after reopen.",
+      "leader": "PUT /scheduler/leader accepts exactly {owner, ttl_seconds} with non-empty owner up to 64 bytes and ttl_seconds 1..86400, configures leader gating on the scheduler and rebuilds it from stored definitions while preserving state, and returns 200 {leader: {owner, ttl_seconds}}. DELETE /scheduler/leader removes leader gating, rebuilds the scheduler and returns 200 {leader: null}. POST /scheduler/lease/acquire accepts exactly {owner, ttl_seconds} and tries to acquire the same leader.json lease named scheduler at the current test clock in seconds using LeaderLease::try_acquire; 200 {acquired: true, owner, fencing_token, expires_at} on success, 409 {error: the lease is already held} when an unexpired lease exists or the fixture already holds a competing lease. DELETE /scheduler/lease releases the fixture-held competing lease and returns 200 {released: true}, or 409 {error: no fixture lease is held}. Fencing tokens start at 1 and increase on every acquisition; renewal keeps the token; expired and released leases can be acquired.",
+      "errors": "Malformed JSON returns 400 invalid JSON; a non-object body returns 400 body must be a JSON object; unknown fields return 400 unknown field `<name>`; missing or wrong-type fields return 400. Tick errors return 400 with the iron_schedule display text."
+    },
+    "notes": "Routes expose iron_jobs queue records, retries, discard, unknown-kind failures and file reopen, plus iron_schedule cron, fixed and DST zones, missed-run policies, persisted cursors, hook failure retry, leader lease fencing and the ScheduledJobHook queue bridge. Scheduled records have kind scheduled and payload {job, schedule, timezone, scheduled_for, ran_at, coalesced}; running them through POST /jobs/queue/run succeeds."
   },
   "sql_types": {
     "integer": {
@@ -835,6 +854,78 @@
     },
     {
       "method": "GET",
+      "path": "/jobs/queue",
+      "purpose": "List pending jobs in the FileAdapter queue.",
+      "response": "200 {jobs: [record, ...]} in id order; see jobs.queue."
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/queue/enqueue",
+      "purpose": "Enqueue a serialised job on the default queue.",
+      "response": "201 {job: record} or 400; see jobs.queue.fields."
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/queue/run",
+      "purpose": "Perform pending jobs in order with retries and discard.",
+      "response": "200 {outcomes: [{status, queue, attempts, error}], remaining} or 400; see jobs.queue.run."
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/queue/reopen",
+      "purpose": "Reopen the queue and scheduler files as after a restart.",
+      "response": "200 {reopened: true}; see jobs.queue.reopen."
+    },
+    {
+      "method": "POST",
+      "path": "/scheduler/next",
+      "purpose": "Compute the next cron occurrences in a fixed or DST zone.",
+      "response": "200 {occurrences: [epoch, ...]} or 400; see jobs.scheduler.next."
+    },
+    {
+      "method": "GET",
+      "path": "/scheduler/jobs",
+      "purpose": "List scheduler definitions and persisted cursors.",
+      "response": "200 {jobs: [JobDef, ...]} sorted by name; see jobs.scheduler.definitions."
+    },
+    {
+      "method": "POST",
+      "path": "/scheduler/jobs",
+      "purpose": "Register one scheduled job and hook.",
+      "response": "201 {job: JobDef} or 400/409; see jobs.scheduler.definitions."
+    },
+    {
+      "method": "POST",
+      "path": "/scheduler/tick",
+      "purpose": "Run one scheduler tick at an epoch second.",
+      "response": "200 {now, leadership, jobs} or 400; see jobs.scheduler.tick."
+    },
+    {
+      "method": "PUT",
+      "path": "/scheduler/leader",
+      "purpose": "Enable leader gating for the scheduler.",
+      "response": "200 {leader: {owner, ttl_seconds}} or 400; see jobs.scheduler.leader."
+    },
+    {
+      "method": "DELETE",
+      "path": "/scheduler/leader",
+      "purpose": "Disable leader gating for the scheduler.",
+      "response": "200 {leader: null}; see jobs.scheduler.leader."
+    },
+    {
+      "method": "POST",
+      "path": "/scheduler/lease/acquire",
+      "purpose": "Acquire the shared leader lease as a competing fixture owner.",
+      "response": "200 {acquired: true, owner, fencing_token, expires_at} or 409; see jobs.scheduler.leader."
+    },
+    {
+      "method": "DELETE",
+      "path": "/scheduler/lease",
+      "purpose": "Release the fixture-held competing leader lease.",
+      "response": "200 {released: true} or 409; see jobs.scheduler.leader."
+    },
+    {
+      "method": "GET",
       "path": "/audit",
       "purpose": "List recorded audit events.",
       "request": "Optional query parameter subject filters to one subject. Unknown query parameters return 400 {\"error\": \"message\"}.",
@@ -956,7 +1047,7 @@
       "method": "POST",
       "path": "/__conformance/reset",
       "purpose": "Clear all state and reapply the default seed.",
-      "response": "Clears every table, mailbox, jobs, trace, audit store, flag store, tenancy registry, tenant items, webhook endpoints, events, deliveries, policies, replay guard, media assets, variants and policy, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
+      "response": "Clears every table, mailbox, table jobs, trace, audit store, flag store, tenancy registry, tenant items, webhook endpoints, events, deliveries, policies, replay guard, media assets, variants and policy, the job queue file, scheduler definitions and scheduler state and lease files, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
     },
     {
       "method": "POST",
@@ -1041,18 +1132,19 @@
     "Without order, all and association return rows by primary key ascending. With order, requested fields apply with primary key ascending as the final tie-breaker.",
     "where is equality only, with and/or/not; no SQL is accepted in shared core cases. sql steps are extended only and use ? positional binds.",
     "save sets created_at and updated_at from the test clock. update keeps created_at and sets updated_at from the test clock.",
-    "Mail goes to the mails table in memory and never to SMTP. Storage uses a temporary directory deleted by reset. Jobs run only through POST /jobs/run.",
+    "Mail goes to the mails table in memory and never to SMTP. Storage uses a temporary directory deleted by reset. Table jobs rows run only through POST /jobs/run; queue and scheduler work runs only through the /jobs/queue/* and /scheduler/* adapter routes.",
     "Audit events live in the host-owned memory store, take timestamp_ms from the test clock in milliseconds, and are cleared by reset; ids restart at 1.",
     "Flags live in the host-owned memory store, are listed by name ascending, use the fixed FNV-1a rollout bucket, and are cleared by reset.",
     "Tenants and tenant items live in the host-owned memory store, are cleared by reset, and are isolated per tenant id; the resolver uses base domain example.test and path prefix t with the host header winning.",
     "Webhook endpoints, events, the replay guard and delivery log live in the host-owned memory store, use the test clock in milliseconds, and are cleared by reset; no network delivery is made.",
     "Media assets, variant sets and the upload policy live in the host-owned memory store, use the test clock in seconds for signed-URL expiry, and are cleared by reset; signed URLs use the fixed conformance HMAC secret and no image processing or network access is performed.",
+    "Queue and scheduler job files live in a temporary directory deleted by reset; scheduler ticks use the explicit now argument, leader leases and lease acquires use the test clock in seconds, and scheduled runs enqueue durable scheduled records on the same FileAdapter queue.",
     "Every test-only route returns 404 when CONFORMANCE is not set; the fixture refuses to start unless CONFORMANCE=1 and binds 127.0.0.1 only."
   ],
   "safety": [
     "The fixture refuses to start unless CONFORMANCE=1.",
     "The fixture binds 127.0.0.1 only and never reads production credentials.",
     "Test-only routes under /__conformance return 404 when conformance mode is not active.",
-    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=6."
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=7."
   ]
 }

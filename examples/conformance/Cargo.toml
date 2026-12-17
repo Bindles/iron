@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 iron = { package = "iron-framework", path = "../../crates/iron" }
+iron-jobs = { path = "../../crates/iron-jobs" }
+iron-schedule = { path = "../../crates/iron-schedule" }
 iron-trace = { path = "../../crates/iron-trace" }
 axum = { version = "0.8", features = ["http1", "tokio"] }
 async-trait = "0.1"

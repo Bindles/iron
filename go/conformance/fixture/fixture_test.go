@@ -93,7 +93,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("ready status = %d: %s", status, raw)
 	}
 	ready := decodeObject(t, raw)
-	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 6 {
+	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 7 {
 		t.Fatalf("fixture_spec = %v", ready["fixture_spec"])
 	}
 	if ready["host"] != "go" || ready["host_version"] != "0.1.0" {
@@ -106,7 +106,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	wantCapabilities := []any{"http", "model", "clock", "audit", "flags", "tenancy", "webhooks", "media"}
+	wantCapabilities := []any{"http", "model", "clock", "jobs", "audit", "flags", "tenancy", "webhooks", "media"}
 	if !reflect.DeepEqual(capabilities, wantCapabilities) {
 		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
@@ -1085,5 +1085,146 @@ func TestMediaAdapter(t *testing.T) {
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/media/policy", nil, nil)
 	if status != 200 || decodeObject(t, raw)["policy"].(map[string]any)["max_bytes"].(json.Number).String() != "20971520" {
 		t.Fatalf("policy after reset = %d %s", status, raw)
+	}
+}
+
+func TestJobsAdapter(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/jobs/queue", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"jobs":[]}` {
+		t.Fatalf("empty queue = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/queue/enqueue", map[string]any{"kind": "work"}, nil)
+	if status != 201 {
+		t.Fatalf("enqueue work = %d %s", status, raw)
+	}
+	job := decodeObject(t, raw)["job"].(map[string]any)
+	if job["id"].(json.Number).String() != "1" || job["queue"] != "default" || job["kind"] != "work" {
+		t.Fatalf("work job = %v", job)
+	}
+	payload := job["payload"].(map[string]any)
+	if payload["fail_times"].(json.Number).String() != "0" || payload["max_attempts"].(json.Number).String() != "1" || payload["discard"] != false || payload["message"] != "job failed" {
+		t.Fatalf("work payload = %v", payload)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/queue/enqueue", map[string]any{"kind": "echo", "payload": map[string]any{"hello": "world"}}, nil)
+	if status != 201 || decodeObject(t, raw)["job"].(map[string]any)["id"].(json.Number).String() != "2" {
+		t.Fatalf("enqueue echo = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/queue/enqueue", map[string]any{"kind": "work", "payload": map[string]any{"discard": "yes"}}, nil)
+	if status != 400 || decodeObject(t, raw)["error"] != "`discard` must be a boolean" {
+		t.Fatalf("invalid work = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/queue/run", map[string]any{"limit": 1}, nil)
+	if status != 200 {
+		t.Fatalf("run limit = %d %s", status, raw)
+	}
+	run := decodeObject(t, raw)
+	if run["remaining"].(json.Number).String() != "1" {
+		t.Fatalf("run remaining = %v", run)
+	}
+	outcomes := run["outcomes"].([]any)
+	if len(outcomes) != 1 {
+		t.Fatalf("run outcomes = %v", outcomes)
+	}
+	first := outcomes[0].(map[string]any)
+	if first["status"] != "succeeded" || first["queue"] != "default" || first["attempts"].(json.Number).String() != "1" || first["error"] != nil {
+		t.Fatalf("first outcome = %v", first)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/queue/reopen", map[string]any{}, nil)
+	if status != 200 || decodeObject(t, raw)["reopened"] != true {
+		t.Fatalf("reopen = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/jobs/queue", nil, nil)
+	if status != 200 {
+		t.Fatalf("pending queue = %d %s", status, raw)
+	}
+	pending := decodeObject(t, raw)["jobs"].([]any)
+	if len(pending) != 1 || pending[0].(map[string]any)["id"].(json.Number).String() != "2" || pending[0].(map[string]any)["kind"] != "echo" {
+		t.Fatalf("pending jobs = %v", pending)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/queue/run", map[string]any{}, nil)
+	if status != 200 || decodeObject(t, raw)["remaining"].(json.Number).String() != "0" {
+		t.Fatalf("run rest = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/scheduler/next", map[string]any{"cron": "0 * * * *", "after": 1767225600, "count": 3}, nil)
+	if status != 200 {
+		t.Fatalf("next = %d %s", status, raw)
+	}
+	next := decodeObject(t, raw)["occurrences"].([]any)
+	if len(next) != 3 || next[0].(json.Number).String() != "1767229200" || next[1].(json.Number).String() != "1767232800" || next[2].(json.Number).String() != "1767236400" {
+		t.Fatalf("occurrences = %v", next)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/scheduler/jobs", map[string]any{"name": "hourly", "cron": "0 * * * *", "missed_run": "skip", "hook": "queue"}, nil)
+	if status != 201 {
+		t.Fatalf("add job = %d %s", status, raw)
+	}
+	added := decodeObject(t, raw)["job"].(map[string]any)
+	if added["name"] != "hourly" || added["state"] != nil {
+		t.Fatalf("added job = %v", added)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/scheduler/leader", map[string]any{"owner": "scheduler", "ttl_seconds": 3600}, nil)
+	if status != 200 {
+		t.Fatalf("leader put = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/scheduler/tick", map[string]any{"now": 1767229200}, nil)
+	if status != 200 {
+		t.Fatalf("tick = %d %s", status, raw)
+	}
+	tick := decodeObject(t, raw)
+	leader := tick["leadership"].(map[string]any)["leader"].(map[string]any)
+	if leader["owner"] != "scheduler" || leader["fencing_token"].(json.Number).String() != "1" || leader["expires_at"].(json.Number).String() != "1767232800" {
+		t.Fatalf("leadership = %v", leader)
+	}
+	tickJobs := tick["jobs"].([]any)
+	if len(tickJobs) != 1 {
+		t.Fatalf("tick jobs = %v", tickJobs)
+	}
+	report := tickJobs[0].(map[string]any)
+	if report["job"] != "hourly" || report["policy"] != "skip" || report["next_run"].(json.Number).String() != "1767232800" {
+		t.Fatalf("tick report = %v", report)
+	}
+	due := report["due"].([]any)
+	runs := report["runs"].([]any)
+	if len(due) != 1 || due[0].(json.Number).String() != "1767229200" || len(runs) != 1 {
+		t.Fatalf("tick due/runs = %v", report)
+	}
+	runEntry := runs[0].(map[string]any)
+	if runEntry["outcome"] != "succeeded" || runEntry["error"] != nil || runEntry["scheduled_for"].(json.Number).String() != "1767229200" {
+		t.Fatalf("tick run = %v", runEntry)
+	}
+	if len(report["skipped"].([]any)) != 0 || len(report["coalesced"].([]any)) != 0 {
+		t.Fatalf("tick skipped/coalesced = %v", report)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/jobs/queue", nil, nil)
+	if status != 200 {
+		t.Fatalf("queued scheduled = %d %s", status, raw)
+	}
+	queued := decodeObject(t, raw)["jobs"].([]any)
+	if len(queued) != 1 {
+		t.Fatalf("queued jobs = %v", queued)
+	}
+	scheduled := queued[0].(map[string]any)
+	scheduledPayload := scheduled["payload"].(map[string]any)
+	if scheduled["kind"] != "scheduled" || scheduledPayload["job"] != "hourly" || scheduledPayload["timezone"] != "UTC" || scheduledPayload["scheduled_for"].(json.Number).String() != "1767229200" {
+		t.Fatalf("scheduled job = %v", scheduled)
+	}
+	if len(scheduledPayload["coalesced"].([]any)) != 0 {
+		t.Fatalf("scheduled coalesced = %v", scheduledPayload)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodDelete, server.URL+"/scheduler/leader", nil, nil)
+	if status != 200 || decodeObject(t, raw)["leader"] != nil {
+		t.Fatalf("leader delete = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/jobs/queue", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"jobs":[]}` {
+		t.Fatalf("queue after reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/scheduler/jobs", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"jobs":[]}` {
+		t.Fatalf("scheduler jobs after reset = %d %s", status, raw)
 	}
 }

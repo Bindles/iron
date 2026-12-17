@@ -128,6 +128,16 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, payload)
 		return
 	}
+	if path == "/jobs/queue" || strings.HasPrefix(path, "/jobs/queue/") || path == "/scheduler" || strings.HasPrefix(path, "/scheduler/") {
+		body, err := readRequestBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		status, payload := s.fixture.JobsHTTP(r, body)
+		writeJSON(w, status, payload)
+		return
+	}
 	if path == "/media" || strings.HasPrefix(path, "/media/") {
 		body, err := readRequestBody(r)
 		if err != nil {

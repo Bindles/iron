@@ -1,0 +1,433 @@
+{
+  "schema": 1,
+  "id": "jobs.scheduler.next_occurrences_and_zones",
+  "feature": "jobs.scheduler",
+  "level": "core",
+  "notes": "iron_schedule cron occurrences cover macros, weekday names and ranges, Vixie day-of-month OR day-of-week union, fixed offsets, and caller-supplied DST rules: a spring-forward gap fires once at the shifted instant and a fall-back fold fires at both instants. Invalid cron, zones, count, after and unknown fields return 400.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "@hourly",
+          "after": 1767226200,
+          "count": 2
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "occurrences": [
+              1767229200,
+              1767232800
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "15 9 * * MON-FRI",
+          "after": 1767261600,
+          "count": 2
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "occurrences": [
+              1767345300,
+              1767604500
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 0 13 * FRI",
+          "after": 1767225600,
+          "count": 3
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "occurrences": [
+              1767312000,
+              1767916800,
+              1768262400
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 9 * * *",
+          "after": 1767225600,
+          "count": 2,
+          "timezone": {
+            "name": "UTC+02:00",
+            "standard_offset_seconds": 7200
+          }
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "occurrences": [
+              1767250800,
+              1767337200
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "30 2 * * *",
+          "after": 1774656000,
+          "count": 3,
+          "timezone": {
+            "name": "Europe/Warsaw",
+            "standard_offset_seconds": 3600,
+            "daylight_offset_seconds": 7200,
+            "dst_start": {
+              "month": 3,
+              "week": "last",
+              "weekday": 0,
+              "hour": 2,
+              "minute": 0
+            },
+            "dst_end": {
+              "month": 10,
+              "week": "last",
+              "weekday": 0,
+              "hour": 3,
+              "minute": 0
+            }
+          }
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "occurrences": [
+              1774661400,
+              1774747800,
+              1774830600
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "30 2 * * *",
+          "after": 1792800000,
+          "count": 4,
+          "timezone": {
+            "name": "Europe/Warsaw",
+            "standard_offset_seconds": 3600,
+            "daylight_offset_seconds": 7200,
+            "dst_start": {
+              "month": 3,
+              "week": "last",
+              "weekday": 0,
+              "hour": 2,
+              "minute": 0
+            },
+            "dst_end": {
+              "month": 10,
+              "week": "last",
+              "weekday": 0,
+              "hour": 3,
+              "minute": 0
+            }
+          }
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "occurrences": [
+              1792801800,
+              1792888200,
+              1792891800,
+              1792978200
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "61 * * * *",
+          "after": 1767225600,
+          "count": 1
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "the cron expression is invalid"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "@sometimes",
+          "after": 1767225600,
+          "count": 1
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "the cron expression is invalid"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 0 * * *",
+          "after": 1767225600,
+          "count": 1,
+          "timezone": {
+            "name": "X",
+            "standard_offset_seconds": 70000
+          }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "the time zone is invalid"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 0 * * *",
+          "after": 1767225600,
+          "count": 1,
+          "timezone": {
+            "name": "X",
+            "standard_offset_seconds": 0,
+            "dst_start": {
+              "month": 3,
+              "week": "last",
+              "weekday": 0,
+              "hour": 2,
+              "minute": 0
+            }
+          }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "the time zone is invalid"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 0 * * *",
+          "after": 1767225600,
+          "count": 0
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`count` must be an integer from 1 to 20"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 0 * * *",
+          "after": 1767225600,
+          "count": 21
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`count` must be an integer from 1 to 20"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 0 * * *",
+          "after": -1,
+          "count": 1
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`after` must be a non-negative integer"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 0 * * *",
+          "after": 1767225600
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`count` is required"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/next",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "cron": "0 0 * * *",
+          "after": 1767225600,
+          "count": 1,
+          "extra": true
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "unknown field `extra`"
+          }
+        }
+      }
+    }
+  ]
+}

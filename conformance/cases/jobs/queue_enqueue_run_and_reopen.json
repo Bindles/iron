@@ -1,0 +1,562 @@
+{
+  "schema": 1,
+  "id": "jobs.queue.enqueue_run_and_reopen",
+  "feature": "jobs.queue",
+  "level": "core",
+  "notes": "The FileAdapter queue lists pending records in id order, normalizes work payloads, persists queued records across POST /jobs/queue/reopen, runs one or all pending jobs in order and validates enqueue and run inputs without changing the queue. Reset clears the queue and restarts ids at 1.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "echo",
+          "payload": {
+            "hello": "world"
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "id": 1,
+              "queue": "default",
+              "kind": "echo",
+              "payload": {
+                "hello": "world"
+              },
+              "attempts": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "id": 2,
+              "queue": "default",
+              "kind": "work",
+              "payload": {
+                "fail_times": 0,
+                "max_attempts": 1,
+                "discard": false,
+                "message": "job failed"
+              },
+              "attempts": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "id": 1,
+                "queue": "default",
+                "kind": "echo",
+                "payload": {
+                  "hello": "world"
+                },
+                "attempts": 0
+              },
+              {
+                "id": 2,
+                "queue": "default",
+                "kind": "work",
+                "payload": {
+                  "fail_times": 0,
+                  "max_attempts": 1,
+                  "discard": false,
+                  "message": "job failed"
+                },
+                "attempts": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/reopen",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "reopened": true
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "id": 1,
+                "queue": "default",
+                "kind": "echo",
+                "payload": {
+                  "hello": "world"
+                },
+                "attempts": 0
+              },
+              {
+                "id": 2,
+                "queue": "default",
+                "kind": "work",
+                "payload": {
+                  "fail_times": 0,
+                  "max_attempts": 1,
+                  "discard": false,
+                  "message": "job failed"
+                },
+                "attempts": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/run",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "limit": 1
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcomes": [
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 1,
+                "error": null
+              }
+            ],
+            "remaining": 1
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/run",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {}
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcomes": [
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 1,
+                "error": null
+              }
+            ],
+            "remaining": 0
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "echo",
+          "extra": true
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "unknown field `extra`"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "Echo"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`kind` must be 1 to 64 lowercase letters, digits, `.`, `_` or `-`"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "echo",
+          "payload": []
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`payload` must be a JSON object"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "bogus": 1
+          }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "unknown field `bogus`"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "discard": "yes"
+          }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`discard` must be a boolean"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "max_attempts": 0
+          }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`max_attempts` must be an integer from 1 to 1000"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": "text"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`payload` must be a JSON object"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/run",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "limit": 0
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`limit` must be an integer from 1 to 1000"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "body": "not json"
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "invalid JSON"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": []
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "body must be a JSON object"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/reset",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "echo",
+          "payload": {
+            "after": "reset"
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "id": 1,
+              "queue": "default",
+              "kind": "echo",
+              "payload": {
+                "after": "reset"
+              },
+              "attempts": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

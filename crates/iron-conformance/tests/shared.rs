@@ -477,6 +477,20 @@ fn shared_cases_match_the_case_schema_and_load() {
             "expected media case `{id}` at core level"
         );
     }
+    for id in [
+        "jobs.queue.enqueue_run_and_reopen",
+        "jobs.retry.attempts_discard_and_unknown",
+        "jobs.scheduler.next_occurrences_and_zones",
+        "jobs.scheduler.tick_missed_policies_and_restart",
+        "jobs.scheduler.hook_failure_and_leader",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected jobs case `{id}` at core level"
+        );
+    }
     let sql = loaded
         .iter()
         .find(|case| case.id == "orm.sql.range_query")
@@ -944,6 +958,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
     assert!(spec["flags"]["evaluation"].is_object());
     assert!(spec["webhooks"].is_object());
     assert!(spec["media"].is_object());
+    assert!(spec["jobs"].is_object());
     assert_eq!(spec["clock"]["starts_at"], json!(DEFAULT_CLOCK));
 
     let tables = tables_by_name(&spec);
