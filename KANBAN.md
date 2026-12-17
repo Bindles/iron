@@ -170,6 +170,10 @@ All checks below exited 0 on the combined tree.
 | P-02 | Flags host adapter under fixture spec v3: `/flags` list/upsert/evaluate routes over the host flag store, `/__conformance/flags` test routes, `then.flags` assertion, `flags` capability and five shared flags cases (define/list, precedence and reasons, kill switch, stable buckets, validation) | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake passed); real CLI: 34/34 core, 35/35 `--level all`, 5/5 `--filter flags.`; clippy clean |
 | P-03 | Tenancy host adapter under fixture spec v4: `/tenants` CRUD, `/tenancy/items` and `/t/:tenant/tenancy/items` routes over `iron_tenancy`, host-over-path resolution, `tenancy` capability and five shared tenancy cases (registry CRUD/validation, resolution and errors, host/path precedence, item isolation, payload validation) — commit `ccf705b` | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake + 1 tenancy passed); real CLI: 5/5 `--filter tenancy.`, 40/40 `--level all` at landing (45/45 after P-04); Go `go test -count=1 ./...` and `go vet ./...` passed; clippy targeted clean |
 | P-04 | Webhooks host adapter under fixture spec v5: `/webhooks` endpoint/event/sign/verify/guard/log/delivery routes over `iron_webhooks`, `webhooks` capability and five shared webhook cases (signing, verification and replay guard, retry schedule, terminal state and replay, validation/capacity/reset) — commit `7cdb23e` | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake + 1 tenancy + 1 webhooks passed); real CLI: 5/5 `--filter webhooks.`, 45/45 `--level all` (0 failed, 0 skipped); Go `go test -count=1 ./...` and `go vet ./...` passed, shared hash `3c0d0252508a4af2cf04397330b09537d84a333c42ee576b82797b621e8c8422` equals iron's; clippy targeted clean |
+| P-05 | Media host adapter under fixture spec v6: `/media/policy`, `/media/assets`, `/media/assets/*`, `/media/variants`, `/media/signed-urls` and `/media/signed-urls/verify` routes over `iron_media`, `media` capability and five shared media cases (upload metadata, variant generate/dedupe, signed URL create/verify/expiry, asset delete/validation/errors, policy/capacity/reset) — commit `9090193` | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake + 1 tenancy + 1 webhooks + 1 media passed); real CLI: 5/5 `--filter media.`, 49/49 core, 50/50 `--level all` (0 failed, 0 skipped); Go `go test -count=1 ./...` and `go vet ./...` passed, `--filter media.` 5/5, `--level all` 50/50, shared hash `2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0` equals iron's; clippy targeted clean |
+| I-23 | Seeds in the fixture: `default_seed.rows` (3 users, 3 posts, 2 comments, 2 tags, 2 post_tags, 1 api_token) load on every reset in Rust `reset_inner` and Go `Reset`, with next-id restoration; fixture tests assert seeded rows and reset behavior | `cargo test -p conformance-fixture` (`seed_http_posts_files_trace_and_reset_work_end_to_end`, auth seed tests passed); Go fixture tests (`go/conformance/fixture`) assert seed rows and seed login restored after reset; Go keeps a hardcoded copy of seed rows |
+| ORM-05 | Changed-column updates implemented in `Tracked`/`save_changes` (`crates/iron/src/orm/dirty.rs`, `callbacks.rs`); `update` benchmark on `Tracked` writes only changed columns | `cargo test -p iron-framework --lib orm::tests::dirty` tests `a_tracked_save_sends_only_changed_columns`; checked-in benchmark raw 1,000 updates 0.4853 s (2,060.5 ops/s) vs Rails 0.4114 s (2,430.6 ops/s), ratio 0.8477x (display 0.80x), above the 0.70x target; caveat: plain `Model::save` still writes the whole row |
+| O-01 | ORM first slice: associations (`has_many`, `has_one`, join table), validations and callbacks are implemented and exercised together in `examples/blog` (`Post` has `before_save = ensure_preview_token`, `Validate`, nested `Comment` validation and `has_many` comments) | `cargo test -p blog` tests `create_edit_and_destroy_change_the_database_and_redirect` (before_save preview token), `an_invalid_nested_comment_rolls_the_post_back` (nested validation rollback), `comments_are_created_through_the_nested_route` (has_many comments); per-module tests in `iron` ORM callbacks/selection/validation cover each seam; no single combined unit test inside `iron/src/orm` |
 | `AUTH-01/C-01` | Scope config and registry landed in `iron-auth-core` (commit `6a541d2`): `scope`/`table_prefix` on `AuthConfig`, default `user` and empty prefix keep existing names, named scope derives `/<scope>/auth` and `<scope>_`, per-scope cookie helpers, `AuthRegistry` duplicate checks; facade `AuthConfig` exposes both fields and maps them to core | `cargo test -p iron-auth-core --lib --tests` (99 unit passed, 1 ignored; all integration tests passed); `cargo test -p iron-framework --lib auth::` (36 passed); `cargo check --workspace --all-targets` passed; clippy targeted `-D warnings` passed |
 | `AUTH-01/C-02` | `auth.v2` envelope core landed in `iron-auth-core` (commit `6a541d2`): one-key versioned JSON envelope with strict parse/serialize, 16 KiB limit, fail-closed reads, legacy flat-key mapping and next-write migration cleanup, per-scope set/remove and CSRF, rotation preserving other scopes; U1–U17 tests in `session_envelope.rs` | `cargo test -p iron-auth-core --lib --tests` (99 unit passed, 1 ignored; all integration tests passed); `cargo check --workspace --all-targets` passed; clippy targeted `-D warnings` passed |
 
@@ -178,12 +182,12 @@ hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
 `serde_json` for V-05; `iron-i18n` for B-01; `iron-trace` in `iron-framework`
 for V-02.
 
-### Go conformance pass (verified 2026-12-16)
+### Go conformance pass (verified 2026-12-17)
 
 | Card | Result | Evidence |
 |---|---|---|
-| GO-00 | Go conformance runner in `go/conformance` and `go/cmd/conformance`: schema-1 loader/validator, canonical hash, matchers, captures, HTTP/model host, fixture spawn and report/exit codes. Shared `cases_hash` equals iron's | `go test ./...` (runner/case tests plus legacy tests passed); `go vet ./...`; real CLI `--filter auth.` 4/4, `--filter orm.` 20/20 core and 21/21 `--level all`, unfiltered `--level all` 35 passed, 0 failed, 0 skipped (exit 0), and `--level core` 34 passed; spawned fixture CLI tests cover refusal and listen failure exit 1 and bad-argument exit 2 |
-| GO-01 | Go fixture in `go/conformance/fixture` and `go/cmd/conformance-fixture`: fixture spec v3 handshake with `http`, `model`, `clock`, `audit` and `flags`, in-memory tables/models/seed/`given`/`/posts`, test clock, the `go/auth` router plus API-token routes, auth users synced with the `users` table, and in-memory audit and flags adapters; passes all 35 shared cases | same run: `go test ./...` (fixture auth/ORM/HTTP/auth-sync/audit/flags tests and spawned fixture CLI tests passed), real CLI reports 35 passed, 0 failed, 0 skipped (exit 0) with `cases_hash` `24b52e5cea3901b55ff844090fea95ca78339a85678b0b26bdda3e0c041d3c6a` matching the iron report |
+| GO-00 | Go conformance runner in `go/conformance` and `go/cmd/conformance`: schema-1 loader/validator, canonical hash, matchers, captures, HTTP/model host, fixture spawn and report/exit codes. Shared `cases_hash` equals iron's | `go test ./...` (runner/case tests plus legacy tests passed); `go vet ./...`; real CLI `--filter auth.` 4/4, `--filter orm.` 20/20 core and 21/21 `--level all`, unfiltered `--level all` 50 passed, 0 failed, 0 skipped (exit 0), and `--level core` 49 passed; spawned fixture CLI tests cover refusal and listen failure exit 1 and bad-argument exit 2 |
+| GO-01 | Go fixture in `go/conformance/fixture` and `go/cmd/conformance-fixture`: fixture spec v6 handshake with `http`, `model`, `clock`, `audit`, `flags`, `tenancy`, `webhooks` and `media`, in-memory tables/models/seed/`given`/`/posts`, test clock, the `go/auth` router plus API-token routes, auth users synced with the `users` table, and adapters for all five battery hosts; passes all 50 shared cases | `go test ./...` (fixture auth/ORM/HTTP/auth-sync/audit/flags/tenancy/webhooks/media tests and spawned fixture CLI tests passed), real CLI reports 50 passed, 0 failed, 0 skipped (exit 0) with `cases_hash` `2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0` matching the iron report |
 
 ### Hot-reload pass (verified 2026-12-16)
 
@@ -308,14 +312,15 @@ the shared schemas, fixture spec and core ORM/`/posts` HTTP cases; I-21 and I-22
 run them end to end on the iron host, including the four ported `vectors.json`
 auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
 under fixture spec v2, P-02 added the flags host adapter under fixture spec
-v3, P-03 added the tenancy host adapter under fixture spec v4 and P-04 added
-the webhooks host adapter under fixture spec v5, with five shared cases each;
-the iron host now passes 45/45 with `--level all`. PR-02 landed: the blog proof
-app now sends auth mail through `iron_mail::AuthMailer` (see the blog proof
-app pass below). PR-03 and PR-04 are the remaining proof apps, and P-05..P-06
-remain open for the battery hosts. GO-00, GO-01 and GO-02 landed the Go runner
-and fixture for all 45 shared cases (all pass on Go, including the audit,
-flags, tenancy and webhooks adapters), while GO-03 and GO-AUTH-01 remain open.
+v3, P-03 added the tenancy host adapter under fixture spec v4, P-04 added
+the webhooks host adapter under fixture spec v5 and P-05 added the media host
+adapter under fixture spec v6, with five shared cases each; the iron host now
+passes 50/50 with `--level all`. PR-02 landed: the blog proof app now sends
+auth mail through `iron_mail::AuthMailer` (see the blog proof app pass below).
+PR-03 and PR-04 are the remaining proof apps, and P-06 remains open for the
+battery hosts. GO-00, GO-01 and GO-02 landed the Go runner and fixture for all
+50 shared cases (all pass on Go, including the audit, flags, tenancy, webhooks
+and media adapters), while GO-03 and GO-AUTH-01 remain open.
 `AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` (commit
 `6a541d2`); adapters, per-scope schema/generator, isolation vectors and
 examples (`C-03..C-06`) remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 479.9 ms total; audit fixes at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms) in `benchmarks/reload/results/0a9f515.json`. The fifth 2026-12-16 hot-reload pass landed S-11, S-12 and S-13 at `895e6b2` (260.7 ms total) and was hardened at `77b751f`: guarded controller hot slice, object-only full plugin, named-pipe bytes, manual PE loader and full-plugin retry/TLS routing measured 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total budget) in `benchmarks/reload/results/77b751f.json`, with both safety checks passing. The sixth 2026-12-16 hot-reload pass landed S-14 and S-15 at `0ed78dc`: direct in-memory hot-slice mapping measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total budget and inside the 200 ms rebuild budget) in `benchmarks/reload/results/0ed78dc.json`, with both safety checks passing.
@@ -354,14 +359,14 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 | B-02 | Scheduler | I-24 | `crates/iron-schedule/**` | Cron syntax, time zones, one leader, missed-run policy |
 | B-03 | Notifications | B-01, I-24 | `crates/iron-notifications/**` | In-app, mail and realtime delivery |
 | ST-01 | S3 storage adapter | I-13 | `iron-storage` S3 module | Upload, read, delete against one bucket |
-| I-23 | Seeds in the fixture | B-04 | `examples/conformance/**` | The fixture seeds on reset |
+| I-23 | Seeds in the fixture | B-04 | `examples/conformance/**` | ● done 2026-12-17: fixture seeds default rows on reset (Rust and Go tests) |
 | I-24 | Job adapters and scheduler hook | — | `iron-jobs` adapters | A job survives restart; a missed cron run is explicit |
 | I-25 | S3 object storage | ST-01 | `iron-storage` | One real upload, read and delete |
-| O-01 | ORM first slice | — | `iron/src/orm/**` | Associations, validations and callbacks are proven together |
+| O-01 | ORM first slice | — | `iron/src/orm/**` | ● done 2026-12-17: associations, validations and callbacks proven together in `examples/blog`; per-module tests pass |
 | O-02 | Rails ORM test port | I-12 | `conformance/orm/**` | The ported cases pass on memory and SQLite |
 | ORM-01 | Typed row path | O-02 | ORM | Under 10 allocations per row; within 2× typed SQL |
 | ORM-03 | Connection pool | — | ORM | Exhaustion is explicit; one slow query does not block all |
-| ORM-05 | Changed-column updates | O-01 | ORM | `update` beats the current 0.70× Rails result |
+| ORM-05 | Changed-column updates | O-01 | ORM | ● done 2026-12-17: `Tracked` writes changed columns only; `update` 0.80x Rails (0.8477 raw) beats 0.70x target; plain `Model::save` unchanged |
 
 **Not in 1.0:** deploy, GraphQL, CMS, MySQL, read replicas, provider-neutral
 OAuth beyond GitHub and Microsoft, passkey UI beyond sign-in and enrollment.
@@ -393,11 +398,12 @@ remain open; AUTH-01 as a whole is not done.
 `auth.scopes` vectors first and make them fail in both ports before
 implementation. Auth cases are HTTP-only.
 
-**Next move from the chats:** B-01, AUTH-11, PR-02, P-01..P-04 and AUTH-01
-C-01/C-02 landed; P-05..P-06 host adapters, PR-03/PR-04, AUTH-01 C-03..C-06 and
-the `auth.scopes` vectors in both copies of `conformance/vectors.json` remain
-open. Add the vectors and make them fail in both ports before the Go GSC cards.
-H-01/H-02 reload measurements landed at `9f6ef8f`.
+**Next move from the chats:** B-01, AUTH-11, PR-02, P-01..P-05, AUTH-01
+C-01/C-02, I-23, ORM-05 and O-01 landed; P-06 host adapter, PR-03/PR-04,
+AUTH-01 C-03..C-06 and the `auth.scopes` vectors in both copies of
+`conformance/vectors.json` remain open. Add the vectors and make them fail in
+both ports before the Go GSC cards. H-01/H-02 reload measurements landed at
+`9f6ef8f`.
 
 ---
 
@@ -427,7 +433,7 @@ them. The open work is the host adapter and the full fixture.
 | P-02 | Flags host adapter | `iron-flags` ● | I-21, I-22 | Flags cases pass; kill switch works |
 | P-03 | Tenancy host adapter | `iron-tenancy` ● | I-21, I-22 | ● done 2026-12-17 (`ccf705b`): tenant isolation cases pass |
 | P-04 | Webhooks host adapter | `iron-webhooks` ● | I-21, I-22 | ● done 2026-12-17 (`7cdb23e`): signed delivery, retry and replay pass |
-| P-05 | Media host adapter | `iron-media` ● | I-21, I-22 | Upload, variant and signed URL pass |
+| P-05 | Media host adapter | `iron-media` ● | I-21, I-22 | ● done 2026-12-17 (`9090193`): upload, variant and signed URL pass |
 | P-06 | Jobs conformance | `iron-jobs` ● | I-21, I-22 | Job and scheduler cases pass |
 
 ### Go host
@@ -435,8 +441,8 @@ them. The open work is the host adapter and the full fixture.
 | ID | Card | Depends | Done when |
 |---|---|---|---|
 | GO-00 | Go conformance runner | I-12 | ● done 2026-12-16: loads the same case files; hash equals iron's (see Go conformance pass above) |
-| GO-01 | Go core | GO-00 | ● done 2026-12-17: Go fixture passes all 45 shared cases (4 auth, 20 core ORM plus extended SQL, 5 audit, 5 flags, 5 tenancy, 5 webhooks), keeps auth users synced with the `users` table, its spawned CLI tests cover startup and exit codes 1 and 2, and its `cases_hash` `3c0d0252508a4af2cf04397330b09537d84a333c42ee576b82797b621e8c8422` equals iron's |
-| GO-02 | One battery in Go | GO-01 | ● done 2026-12-17: Go runner and fixture pass the shared audit, flags, tenancy and webhooks cases (45/45 with `--level all`, 0 failed, 0 skipped; hash equals iron's) |
+| GO-01 | Go core | GO-00 | ● done 2026-12-17: Go fixture passes all 50 shared cases (4 auth, 21 ORM including extended SQL, 5 each audit/flags/tenancy/webhooks/media), keeps auth users synced with the `users` table, its spawned CLI tests cover startup and exit codes 1 and 2, and its `cases_hash` `2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0` equals iron's |
+| GO-02 | One battery in Go | GO-01 | ● done 2026-12-17: Go runner and fixture pass the shared audit, flags, tenancy, webhooks and media cases (50/50 with `--level all`, 49/49 core, 0 failed, 0 skipped; hash equals iron's) |
 | GO-03 | Trace events in Go | GO-01, V-01 | Event names and order match |
 | GO-AUTH-01 | Scoped auth in Go | GO-02, AUTH-01; GSC-02 vectors first | User and Admin scopes pass shared `auth.scopes` vectors; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |
 
@@ -508,9 +514,9 @@ describe contracts, not status.
 The next six ports on the long-term plan are audit, flags, tenant, webhooks,
 media and job adapters. They were **gated** on the kit and fixture; P-01 (audit)
 landed under fixture spec v2, P-02 (flags) under fixture spec v3, P-03
-(tenancy) under fixture spec v4 and P-04 (webhooks) under fixture spec v5.
-P-05..P-06 remain open in the order first the kit, then the fixture, then the
-ports.
+(tenancy) under fixture spec v4, P-04 (webhooks) under fixture spec v5 and
+P-05 (media) under fixture spec v6. P-06 jobs remains open, and the order stays
+first the kit, then the fixture, then the ports.
 
 ---
 

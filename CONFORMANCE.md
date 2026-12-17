@@ -795,7 +795,7 @@ fixture spec v3, P-03 added the tenancy adapter under fixture spec v4, P-04
 added the webhooks adapter under fixture spec v5 and P-05 added the media
 adapter under fixture spec v6; five shared audit, flags, tenancy, webhook and
 media cases pass on iron and Go (49/49 core, 50/50 with `--level all`).
-P-06 jobs is the remaining battery host. GO-00 and GO-01 landed the Go
+P-06 jobs is the remaining battery host. GO-00, GO-01 and GO-02 landed the Go
 runner and fixture over the same case files for all 50 shared cases (see §7.1). The four
 `vectors.json` auth cases are ported into `conformance/cases/auth`. In
 parallel, add `auth.scopes` to both copies of

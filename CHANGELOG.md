@@ -26,6 +26,11 @@ or release number is claimed until an owner cuts the tag.
   adds the `webhooks` capability with endpoint, event, signing, verification,
   replay-guard, retry and delivery routes over `iron_webhooks`, and five shared
   cases under `conformance/cases/webhooks/` for both the iron and Go fixtures.
+- Conformance media host adapter (P-05, commit `9090193`): fixture spec v6
+  adds the `media` capability with policy, asset, variant and signed-URL routes
+  over `iron_media`, and five shared cases under `conformance/cases/media/` for
+  both the iron and Go fixtures. The shared kit now has 50 cases (49 core, 50
+  with `--level all`).
 - Blog proof app mail (PR-02): `examples/blog` exposes `build_with_mailer` and
   `build_in_memory_with_mailer`, and `tests/mail.rs` drives the forgot and reset
   pages through `iron_mail::AuthMailer`. It checks the reset link in text and
@@ -74,9 +79,9 @@ generic OpenID Connect provider must add in 2.x.
 - `AuthConfig` has new `scope` (default `user`) and `table_prefix` (default
   empty for `user`) fields. Named scopes derive `/<scope>/auth` and `<scope>_`
   when unset; constructors using `..AuthConfig::default()` need no change.
-- The conformance fixture spec is now v5. The iron and Go fixtures each pass
-  45/45 shared cases with `--level all`, including five audit, flags, tenancy
-  and webhooks cases.
+- The conformance fixture spec is now v6. The iron and Go fixtures each pass
+  50/50 shared cases with `--level all` (49/49 core), including five audit,
+  flags, tenancy, webhooks and media cases.
 - `AuthConfig` has a new `locale` field (default `en`), and `Email` has a new
   `html` field (default `None` when built by hand). Constructors that use
   `..AuthConfig::default()` and mailers that read `Email` need no change.
