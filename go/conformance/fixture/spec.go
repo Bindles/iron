@@ -2,8 +2,8 @@
 // the shared auth and ORM cases.
 //
 // The fixture follows CONFORMANCE.md section 6 and conformance/fixture/spec.json
-// fixture spec v7 for the http, model, clock, audit, flags, tenancy, webhooks,
-// media and jobs capabilities. The Go auth port
+// fixture spec v7 for the http, model, clock, trace, audit, flags, tenancy,
+// webhooks, media and jobs capabilities. The Go auth port
 // is mounted at /auth and the /posts pipeline uses the same model rules.
 package fixture
 
@@ -323,7 +323,7 @@ func tableForModel(model ModelDef) (*TableDef, error) {
 }
 
 func defaultCapabilities() []string {
-	return []string{"http", "model", "clock", "jobs", "audit", "flags", "tenancy", "webhooks", "media"}
+	return []string{"http", "model", "clock", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"}
 }
 
 var isoUTCRegexp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$`)

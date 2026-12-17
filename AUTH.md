@@ -27,11 +27,14 @@ core contract; this manual is the Rust side, and the
 **What ships today.** Registration and password sign-in/out; server-side
 sessions with remember-me, an absolute timeout and sign-in tracking;
 confirmation, password reset, unlock and lockout; magic links; TOTP with
-one-use codes and one-use recovery codes; optional Google one-click; account email and password
-changes, Google linking and the account page; CSRF-protected forms and a JSON
-session endpoint; scoped API tokens with rotation; and durable auth audit
-events. Passkey ceremonies live in `iron-auth-passkey`, but no auth route
-mounts them. The layer has no multi-provider OAuth, tenant isolation or role
+one-use codes and one-use recovery codes; optional Google, GitHub and Microsoft
+OAuth sign-in behind one provider seam; account email and password changes,
+OAuth linking, account deletion and the account page; CSRF-protected forms and
+a JSON session endpoint; scoped API tokens with rotation; and durable auth
+audit events. Per-scope module selection, configurable email rules and built-in
+HTML page overrides are available too. Passkey ceremonies live in
+`iron-auth-passkey`, but no auth route mounts them. The layer has no generic
+OpenID Connect provider beyond the built-in seam, tenant isolation or role
 model, and its throttles are in memory. Session inventory and audit queries
 are in the tree.
 
@@ -113,6 +116,26 @@ iron generate auth
 ```
 
 A second run refuses to overwrite the files; pass `--force` to replace them.
+
+### Override the auth pages
+
+`iron generate auth:views [Scope]` writes starter HTML templates under
+`views/auth` (or `views/auth/<scope>`). The application passes its configured
+`Config::views_path` to auth, so these files override the built-in pages
+without extra configuration; a direct `Auth` core caller can set
+`AuthConfig::views_dir`. A missing file falls back to the built-in page. A
+file is named after the page: `login.html`, `register.html`, `forgot.html`,
+`reset.html`, `magic.html`, `confirmation.html`, `unlock.html`,
+`request_email.html`, `message.html`, `account.html`, `api_tokens.html`,
+`sessions.html`, `totp_challenge.html`, `totp_setup.html` and
+`recovery_codes.html`.
+
+Templates use `{{ name }}` placeholders. `{{content}}` inserts the built-in
+escaped inner markup; `{{title}}`, `{{app_name}}`, `{{page}}` and
+`{{scope}}` are always available, and pages add values such as
+`{{csrf_token}}`, `{{email}}`, `{{error}}`, `{{action}}` and action URLs. All
+placeholders except `{{content}}` are HTML-escaped. Unknown placeholders stay
+unchanged.
 
 ### Multiple scopes
 
@@ -244,11 +267,12 @@ the matching binary rather than by rolling a migration back.
 | `GET`, `POST` | `/auth/login` | Sign-in page and action |
 | `GET`, `POST` | `/auth/register` | Registration page and action |
 | `POST` | `/auth/logout` | Destroy the session and revoke remember-me |
-| `GET`, `POST` | `/auth/totp` | Second-factor challenge after a password, magic or Google sign-in |
-| `GET` | `/auth/account` | Account page: email, password, Google link and TOTP |
+| `GET`, `POST` | `/auth/totp` | Second-factor challenge after a password, magic or OAuth sign-in |
+| `GET` | `/auth/account` | Account page: email, password, OAuth link, TOTP and deletion |
 | `POST` | `/auth/account/email` | Change the address, with the current password |
 | `POST` | `/auth/account/password` | Change the password, with the current one |
-| `POST` | `/auth/account/google/disconnect` | Remove the linked Google subject |
+| `POST`, `DELETE` | `/auth/account/delete` (or `DELETE /auth/account`) | Delete the account, with the current password |
+| `POST` | `/auth/account/{provider}/disconnect` | Remove the linked Google, GitHub or Microsoft subject |
 | `POST` | `/auth/account/totp/start` | Begin TOTP enrollment and show the secret, with the current password |
 | `POST` | `/auth/account/totp/confirm` | Confirm a code and turn TOTP on, with the current password |
 | `POST` | `/auth/account/totp/disable` | Turn TOTP off with a current code and the current password |
@@ -265,14 +289,14 @@ the matching binary rather than by rolling a migration back.
 | `GET` | `/auth/api-tokens` | Signed-in token page, or the account's token list as JSON |
 | `POST` | `/auth/api-tokens` | Issue a token; the raw value is shown once |
 | `POST` | `/auth/api-tokens/{id}/revoke` | Revoke one token owned by the signed-in account |
-| `GET` | `/auth/oauth/google/start` | Optional Google consent redirect (`oauth` feature) |
-| `GET` | `/auth/oauth/google/callback` | Optional Google callback (`oauth` feature) |
+| `GET` | `/auth/oauth/{provider}/start` | Optional Google, GitHub or Microsoft consent redirect (`oauth` feature) |
+| `GET` | `/auth/oauth/{provider}/callback` | Optional provider callback (`oauth` feature) |
 
 Every page is self-contained HTML with no JavaScript or asset pipeline. The
 page GET routes always render HTML. The state-changing actions, `/auth/session`,
 `/auth/account`, the TOTP actions, the session routes and the token routes also
 accept `Accept: application/json` (or a JSON request body) and return JSON.
-A password-less account (Google only) has no password to enter; its TOTP
+A password-less account (OAuth only) has no password to enter; its TOTP
 management requires a sign-in in the last five minutes instead. A resumed
 remember-only session must sign in again before any two-factor change, even if
 it sends the password. A host that calls `begin_totp`, `confirm_totp`,
@@ -326,6 +350,11 @@ Validation failures add a field map, for example
 | `totp.recovery_codes` | 10 | One-time recovery codes, 0 to 32 |
 | `totp.challenge_ttl` | 5 minutes | How long a pending second-factor challenge listens |
 | `google` | `None` | Optional Google OAuth client; only with the `oauth` feature |
+| `github` | `None` | Optional GitHub OAuth client; only with the `oauth` feature |
+| `microsoft` | `None` | Optional Microsoft OAuth client; only with the `oauth` feature |
+| `views_dir` | derived | Directory of HTML page overrides; the facade fills it from `Config::views_path` |
+| `modules` | all on | Per-scope `AuthModules` module selection |
+| `email_rules` | standard | `EmailRules` presence and format policy |
 
 Set `base_url` to the public origin before deploying. The default is the local
 development origin, so reset, confirmation, unlock and magic links would
@@ -333,6 +362,50 @@ otherwise point at `localhost`. The session cookie's flags belong to the shared
 `SessionStore`; set `SessionStore::secure(true)` there so auth and controllers
 agree. The auth `secure_cookies` field controls only the separate remember
 cookie.
+
+### Modules per scope
+
+Each scope has its own `AuthModules`. Every field defaults to `true`, so the
+default behavior is unchanged. Disable a module with `AuthModules::all().set(
+"registerable", false)` or construct the struct directly. A disabled module
+answers its routes as `404`, removes its links and forms from the built-in
+pages, and refuses its direct service calls. The fields match the Devise names:
+`database_authenticatable`, `registerable`, `recoverable`, `rememberable`,
+`trackable`, `validatable`, `confirmable`, `lockable`, `timeoutable`,
+`omniauthable`, plus `magic_link`, `two_factor_authenticatable` and
+`api_tokens`. Clearing `modules.confirmable` also turns `confirmable` off during
+normalization. Clearing `lockable` stops lockout and lock checks and removes the
+unlock route. Clearing `timeoutable` ignores `timeout`; clearing `trackable`
+leaves sign-in counters unchanged; clearing `rememberable` ignores remember
+requests and stops `resume`. Clearing `validatable` skips the email format rule
+while `email_rules.require_presence` still applies. Clearing
+`two_factor_authenticatable` hides TOTP pages and refuses TOTP service calls,
+but it never bypasses an existing TOTP enrollment: such an account gets `403`
+on sign-in until the module is enabled again.
+
+### Email rules
+
+`AuthConfig::email_rules` holds `require_presence` and an `EmailFormat`:
+`Standard` (the original conservative shape check), `Any` (a non-empty address
+up to 254 bytes), or `Pattern` (an anchored `*`/`?` glob over the normalized
+address, such as `*@example.com`). An empty pattern or one longer than 254
+bytes makes `normalized()` fail. Registration, email changes and OAuth provider
+profile emails all use the same rules. A rejected address on a form path
+returns `422` in the `email` field; an OAuth provider profile with an unusable
+address is refused with `401`. Rules do not turn sign-in lookup into an
+address-existence check; the unknown-account error stays generic.
+
+### Account deletion
+
+`POST /auth/account/delete` (also `DELETE /auth/account`) needs the current
+password in `current_password` (or `password`) and the CSRF token. A missing or
+wrong password returns `422` and deletes nothing. A successful delete removes
+the user row and all of that account's credentials in one store operation:
+remember and one-time tokens, API tokens, TOTP state and recovery codes.
+The current scope session and remember cookie are cleared, and the host's
+session inventory for the account is revoked when available. Other accounts
+and other scopes are untouched. The built-in account page shows the form; a
+password-less OAuth-only account must set a password before it can delete.
 
 ## Service API
 
@@ -350,7 +423,7 @@ auth.sign_out(current.as_ref(), &mut session).await?;
 `Resumed { user, remember_token }`: it deletes the presented cookie and stores a
 replacement, so a host that calls `resume` must write the new value. `handle`
 writes it for an HTTP adapter. When TOTP is on,
-`sign_in`, `magic_sign_in` and Google sign-in store a short-lived challenge in
+`sign_in`, `magic_sign_in` and OAuth sign-in store a short-lived challenge in
 the session and return `totp_required: true`; no user is signed in yet.
 `sign_in_totp(code, ip, &mut session)` accepts an authenticator code or an
 unused recovery code and finishes the sign-in. A password reset is also held at
@@ -591,60 +664,79 @@ round trips saved, not a claim that a password hash became cheap. An
 order-of-magnitude change to sign-in would mean weakening Argon2id, which this
 project will not do.
 
-## Optional Google one-click
+## Optional OAuth sign-in
 
-The default build is email/password only. Add the `oauth` feature and a
-`GoogleOAuth` client to turn on the two `/oauth/google/*` routes and the
-**Continue with Google** link on the sign-in page:
+The default build is email/password only. Add the `oauth` feature and one or
+more clients (`google`, `github`, `microsoft`) to turn on the provider routes
+and the **Continue with …** buttons on the sign-in page:
 
 ```rust
-use iron::auth::GoogleOAuth;
+use iron::auth::{GoogleOAuth, OAuthClient};
 let config = AuthConfig {
     base_url: "https://app.example".to_string(),
     google: Some(GoogleOAuth::new(
         std::env::var("GOOGLE_CLIENT_ID")?,
         std::env::var("GOOGLE_CLIENT_SECRET")?,
     )),
+    github: Some(OAuthClient::new(
+        std::env::var("GITHUB_CLIENT_ID")?,
+        std::env::var("GITHUB_CLIENT_SECRET")?,
+    )),
+    microsoft: Some(OAuthClient::new(
+        std::env::var("MICROSOFT_CLIENT_ID")?,
+        std::env::var("MICROSOFT_CLIENT_SECRET")?,
+    )),
     ..AuthConfig::default()
 };
 ```
 
-Set the redirect URI in Google Cloud to
-`<base_url><path_prefix>/oauth/google/callback`; override it with
-`GoogleOAuth::redirect` if the public origin differs from the server bind.
-The flow uses PKCE S256, binds state to the server-side session, requires
-`email_verified: true`, and looks up the stable Google subject first. It never
-silently adopts an existing password account from a matching Google address:
-an unsigned-in callback whose verified email already belongs to a local account
-is refused, with instructions to sign in by password and connect Google from
-that account. A signed-in user may connect Google only when the Google address
-matches their current account; otherwise the callback is refused. A new Google
-account creates a confirmed local account. When the subject matches but Google
-has changed the address, the local email is updated if no other account owns
-the new address; reset, confirmation, unlock and magic links issued for the old
-address are revoked. If another account owns the new address, the callback is
-refused. A locked account stays locked and never receives a session. A
-TOTP-enabled account receives a challenge after Google, the same as after a
-password or magic link; Google is not a second-factor bypass.
+Google, GitHub and Microsoft share one seam: `OAuthProvider` names the built-in
+providers, `OAuthClient` holds client credentials, and `OAuthApi` exchanges an
+authorization code and returns a normalized `OAuthProfile` (`subject`, `email`,
+`email_verified`). The facade builds the default HTTP exchange for each
+configured provider; core and facade callers can replace one with
+`register_oauth_provider` or `with_oauth_provider` for tests or a custom HTTP
+stack. `GoogleOAuth`, `GoogleApi`, `google_authorize_url`, `google_sign_in` and
+`google_callback` remain compatible aliases on the same flow.
 
-To connect Google explicitly, a signed-in user opens
-`<path_prefix>/oauth/google/start`; the account page links it when Google is
-configured and the account is not connected, and shows when it is connected. A
-refused anonymous callback links to the forgot-password page as well as back to
-sign in.
+Set each provider's redirect URI to
+`<base_url><path_prefix>/oauth/<provider>/callback`; override it with
+`GoogleOAuth::redirect` or `OAuthClient::redirect` if the public origin differs
+from the server bind. The flow uses authorization code + PKCE S256, binds state
+and verifier to the server-side session per provider, and uses the provider's
+scopes (`openid email profile` for Google and Microsoft; `read:user user:email`
+for GitHub). The callback requires a verified email and a stable provider
+subject. It never silently adopts an existing password account from a matching
+provider address: an unsigned-in callback whose verified email already belongs
+to a local account is refused, with instructions to sign in by password and
+connect the provider from that account. A signed-in user may connect a provider
+only when the provider address matches their current account and no other
+provider is already linked; otherwise the callback is refused. A new OAuth
+account creates a confirmed local account. When the subject matches but the
+provider has changed the address, the local email is updated if no other
+account owns the new address; reset, confirmation, unlock and magic links
+issued for the old address are revoked. If another account owns the new
+address, the callback is refused. A locked account stays locked and never
+receives a session. A TOTP-enabled account receives a challenge after OAuth,
+the same as after a password or magic link; OAuth is not a second-factor
+bypass. Email format and presence rules apply to provider profiles too.
 
-Google is the only external provider in 1.x. `AUTH_OIDC.md` records that
-decision and lists the checks a generic OpenID Connect provider must add in
-2.x.
+To connect a provider explicitly, a signed-in user opens
+`<path_prefix>/oauth/<provider>/start`; the account page links it when the
+provider is configured and the account is not connected, and shows when it is
+connected. A refused anonymous callback links to the forgot-password page as
+well as back to sign in.
 
-`AUTH_GOOGLE_SETUP.md` is a copy-paste brief for a free agent plus the exact
-free Google Cloud console steps. No paid Google API is involved.
+The built-in seam covers Google, GitHub and Microsoft. A generic OpenID
+Connect provider beyond them is not included; `AUTH_OIDC.md` lists the checks
+it must add in 2.x. `AUTH_GOOGLE_SETUP.md` is a copy-paste brief for Google Cloud
+console steps. No paid Google API is involved.
 
 ## Auth under hot reload
 
 A development generation swap does not log users out. Users, sessions,
 remember tokens, recovery tokens and TOTP rows live in the host-owned store, so
-a new generation reads the same rows. A pending TOTP challenge, Google state
+a new generation reads the same rows. A pending TOTP challenge, OAuth state
 and CSRF token live in the session, which is also host-owned. The new
 generation therefore sees a valid signed-in user and an in-progress second
 factor.
@@ -673,11 +765,11 @@ That is the same host-owned-state rule as the rest of the reload seam.
   OAuth link writes re-check the password hash
   and session version before saving, and account mutations update only the
   columns they own, so a reset that lands mid-request is not overwritten.
-- **Google linking:** the provider subject is the identity, not the address. An
-  anonymous Google callback never adopts an existing password account, and a
-  signed-in user can connect Google only to their own account with a matching
-  address. A changed Google address rehomes the account only when the new
-  address is unused.
+- **OAuth linking:** the provider subject is the identity, not the address. An
+  anonymous OAuth callback never adopts an existing password account, and a
+  signed-in user can connect a provider only to their own account with a
+  matching address. A changed provider address rehomes the account only when
+  the new address is unused.
 - **Second factor:** RFC 6238 TOTP over HMAC-SHA1, 30-second periods, one
   period of clock skew and constant-time comparison. An accepted code records
   its clock step on the `auth_totp` row before the sign-in finishes, so the
@@ -692,8 +784,8 @@ That is the same host-owned-state rule as the rest of the reload seam.
   when TOTP is on, `resume` refuses it, revokes the account's remember tokens,
   and requires a new sign-in and challenge.
 - **Account changes:** email and password changes require the current
-  password. A Google-only account has no password hash, so it may set its first
-  one; it cannot disconnect Google until it does. Changing the email revokes
+  password. An OAuth-only account has no password hash, so it may set its first
+  one; it cannot disconnect its provider until it does. Changing the email revokes
   one-time links for the old address and keeps the session version in step.
 - **CSRF:** state-changing POSTs require the session's `authenticity_token`
   in the body or `X-CSRF-Token`. HTML forms embed it; JSON clients read it from
@@ -712,11 +804,12 @@ That is the same host-owned-state rule as the rest of the reload seam.
   only behind a proxy that overwrites the forwarded headers. Both counters are
   in memory and reset on a process restart, so a multi-instance deployment
   still needs a shared limiter.
-- **One-click Google (optional):** authorization code + PKCE S256, with the
-  state and verifier in the server-side session. The callback requires a
-  verified Google email, looks up the provider subject before the normalized
-  address, stores the subject under a unique index, refuses a mismatched
-  linked subject, and never bypasses lockout.
+- **One-click OAuth (optional):** Google, GitHub and Microsoft share one
+  authorization-code + PKCE S256 flow, with per-provider state and verifier in
+  the server-side session. The callback requires a verified provider email,
+  looks up the provider subject before the normalized address, stores the
+  subject under a unique index, refuses a mismatched linked subject, and never
+  bypasses lockout.
 - **Enumeration:** credential errors (including a locked account), reset
   requests, confirmation resends and magic-link requests answer the same way
   whether or not the account exists. Signing in revokes the remember cookie
@@ -751,6 +844,11 @@ sink to the core's `new_with_audit`, or the iron adapter's
 | `auth.google_link` | failure | `reason` |
 | `auth.google_unlink` | success | — |
 | `auth.google_unlink` | failure | `reason` |
+| `auth.{github,microsoft}_link` | success | — |
+| `auth.{github,microsoft}_link` | failure | `reason`, `provider` |
+| `auth.{github,microsoft}_unlink` | success | — |
+| `auth.{github,microsoft}_unlink` | failure | `reason`, `provider` |
+| `auth.account_deleted` | success | — |
 
 Each row stores the account id (or `NULL` when the account is unknown), the
 action, `success` or `failure`, the client IP when known, a small JSON metadata
@@ -778,10 +876,10 @@ returns the success, failure, lockout and reset totals; a host renders them.
 | `confirmable` | `confirm`, `resend_confirmation` |
 | `lockable` | failed attempts, lockout, `unlock` |
 | `timeoutable` | `AuthConfig::timeout` |
-| `omniauthable` | optional Google one-click (`oauth` feature); a GitHub or Microsoft provider needs a provider-neutral OAuth seam first |
+| `omniauthable` | optional Google, GitHub and Microsoft OAuth behind one seam (`oauth` feature) |
 | magic links | `request_magic_link`, `magic_sign_in` (modern addition) |
 | `two_factor_authenticatable` | `begin_totp`, `confirm_totp`, `sign_in_totp`, `disable_totp`, recovery codes |
-| account editing | `change_email`, `change_password`, `disconnect_google`, `/auth/account` |
+| account editing | `change_email`, `change_password`, `delete_account`, `disconnect_oauth`, `disconnect_google`, `/auth/account` |
 | audit events | `AuthAuditEvent`, `AuditSink`, `IronAuditSink` (no Devise module) |
 
 ## Laravel Rust auth, compared
@@ -792,27 +890,26 @@ that matter:
 | Area | Laravel Rust | iron |
 |---|---|---|
 | API auth | Request guards for bearer tokens | `RequestGuard` with hashed API tokens |
-| Social login | Google, GitHub and Microsoft | Optional Google only |
+| Social login | Google, GitHub and Microsoft | Optional Google, GitHub and Microsoft |
 | Policies | Policies | `iron-policy` |
 | Built-in flows | The official guide has fewer second-factor, magic-link and lockout flows | TOTP, magic links, lockout and unlock are built in |
 
-The `RequestGuard` seam and hashed API tokens are implemented. GitHub and
-Microsoft support still need a provider-neutral OAuth seam first. See the
+The `RequestGuard` seam and hashed API tokens are implemented. Google, GitHub
+and Microsoft OAuth share one provider seam. See the
 [Laravel Rust authentication
 docs](https://laravel.com/rust/docs/authentication).
 
 ## What is not included
 
 Passkey ceremonies are in the separate `iron-auth-passkey` crate. They are not
-wired into iron's auth routes or pages, and the Go port has no passkeys. Both
-manuals still list passkey UI as out of scope for 1.x., a multi-provider OAuth table, administrator UI or a background mail queue in the
-framework itself. Those are products or application policy, not defaults. Google one-click auth is an optional
-first-class provider (`oauth` feature, off by default); the `GoogleApi` trait is
-Google-specific, so another provider needs a provider-neutral OAuth seam first.
-`iron-mail`'s `AuthMailer` is the bridge to a real transport; the `Mailer` trait
-is the seam for anything else. TOTP covers
-one authenticator factor and recovery codes; SMS, push and hardware keys are
-not part of it.
+wired into iron's auth routes or pages, and the Go port has no passkeys. The
+framework also has no generic OpenID Connect provider beyond the built-in
+Google, GitHub and Microsoft seam, no administrator UI and no background mail
+queue in the framework itself. OAuth sign-in is optional (`oauth` feature, off
+by default). `iron-mail`'s `AuthMailer` is the bridge to a real transport, and
+`QueuedAuthMailer` queues auth mail through `iron-jobs` with an inline fallback;
+the `Mailer` trait is the seam for anything else. TOTP covers one authenticator
+factor and recovery codes; SMS, push and hardware keys are not part of it.
 
 The shared `auth_tokens` table deliberately replaces Devise's per-purpose
 columns (`reset_password_token`, `confirmation_token`, `unlock_token`,
@@ -856,4 +953,7 @@ is on, the migrations, the router mounted directly in axum, and
 `Application::install_auth`. With `--features oauth` they also cover the Google
 start URL, PKCE/state replay rejection, verified-email account creation, the
 conditional login button, Google sign-in through TOTP and setting a first
-password on a Google-created account.
+password on a Google-created account. `iron-auth-core`'s `oauth_providers`
+tests cover GitHub and Microsoft through the shared seam: start redirects,
+account creation and linking, disconnect, email rules, unverified email, state
+mismatch and disabled-module 404s.

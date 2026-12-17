@@ -120,10 +120,14 @@ pub use config::{AuthConfig, TotpConfig};
 pub use error::AuthError;
 pub use guard::{bearer_token, RequestGuard};
 pub use http::router;
+pub use iron_auth_core::{AuthModules, EmailFormat, EmailRuleError, EmailRules};
 pub use mailer::{Email, Mailer, MemoryMailer, NoopMailer};
 pub use migration::{migration, migrations, scoped_migrations};
 #[cfg(feature = "oauth")]
-pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
+pub use oauth::{
+    GitHubOAuth, GoogleApi, GoogleOAuth, GoogleProfile, MicrosoftOAuth, OAuthApi, OAuthClient,
+    OAuthProfile, OAuthProvider,
+};
 pub use service::{Auth, AuthResult, Resumed, SignIn};
 pub use store::IronStore;
 pub use totp::totp_code;

@@ -87,7 +87,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | `crates/iron-auth-core/tests/routes.rs` | The Rust runner for `routes.json` | exists |
 | `go/conformance/conformance_test.go` | The legacy Go v0.1 runner for the vendored `vectors.json`; the canonical runner is `Bindles/ironauth/conformance` | exists, legacy |
 | `go/auth/` | Legacy Go v0.1 auth copy; the canonical Go port is `Bindles/ironauth` (see GSC-29) | exists, legacy |
-| `go/conformance/` (except the legacy test), `go/conformance/fixture/`, `go/cmd/conformance/`, `go/cmd/conformance-fixture/` | Go runner and Go fixture over the shared cases (GO-00, GO-01); fixture spec v7, ORM/HTTP model, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*`, `/media/*`, `/jobs/queue/*` and `/scheduler/*` adapter routes, test clock, `go/auth` router and `/auth/api-tokens` backed by `api_tokens` with bearer `/auth/session`, in-memory audit, flags, tenancy, webhooks, media and jobs adapters, and auth users synced with the `users` table; no mail or trace adapters | exists, scope limited |
+| `go/conformance/` (except the legacy test), `go/conformance/fixture/`, `go/cmd/conformance/`, `go/cmd/conformance-fixture/` | Go runner and Go fixture over the shared cases (GO-00, GO-01); fixture spec v7, ORM/HTTP model, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*`, `/media/*`, `/jobs/queue/*` and `/scheduler/*` adapter routes, test clock, `go/auth` router and `/auth/api-tokens` backed by `api_tokens` with bearer `/auth/session`, in-memory audit, flags, tenancy, webhooks, media and jobs adapters, a schema-1 trace ring with `trace` capability, and auth users synced with the `users` table; no mail adapter | exists, scope limited |
 
 The ORM files are a scorecard, not a test suite. They answer "how close is the
 ORM to ActiveRecord on this machine", with an ops/seconds measurement. They
@@ -660,8 +660,9 @@ jobs adapters, and auth users rebuilt from the `users` table after reset,
 On the shared cases the Go runner passes all 55 cases (54 core and the extended
 SQL case) with no filter and `--level all`, reports 55 passed, 0 failed and 0
 skipped, exits 0, and its `cases_hash` equals the iron runner's. GO-02 (one
-battery in Go) is complete; GO-03 (trace events), Go `auth.scopes` parity,
-the legacy Go auth-vector failure and the mail and trace adapters remain open.
+battery in Go) and GO-03 (trace events and fixture `trace` capability) are
+complete; Go `auth.scopes` parity, the legacy Go auth-vector failure, the mail
+adapter and shared mail/storage/trace cases remain open.
 
 ## 8. The Go gate
 

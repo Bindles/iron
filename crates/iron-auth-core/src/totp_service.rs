@@ -54,6 +54,9 @@ impl Auth {
     /// Create a pending secret and return its `otpauth://` URI. The factor is
     /// not active until [`Auth::confirm_totp`] verifies a code.
     pub async fn begin_totp(&self, user_id: i64) -> AuthResult<(String, String)> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(user) = self
             .find_by_id(user_id)
             .await
@@ -92,6 +95,9 @@ impl Auth {
     /// Turn the second factor on and return the only plaintext copy of the
     /// recovery codes.
     pub async fn confirm_totp(&self, user_id: i64, code: &str) -> AuthResult<Vec<String>> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(row) = self.find_totp(user_id).await? else {
             return Err(AuthError::field(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -145,6 +151,9 @@ impl Auth {
     /// Turn the second factor off with a current authenticator or recovery
     /// code.
     pub async fn disable_totp(&self, user_id: i64, code: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(row) = self.find_totp(user_id).await? else {
             return Err(AuthError::new(
                 StatusCode::CONFLICT,
@@ -199,6 +208,9 @@ impl Auth {
         user_id: i64,
         code: &str,
     ) -> AuthResult<Vec<String>> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(row) = self.find_totp(user_id).await? else {
             return Err(AuthError::new(
                 StatusCode::CONFLICT,
@@ -232,6 +244,9 @@ impl Auth {
         ip: Option<&str>,
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(id) = session
             .get(&self.totp_key(SESSION_TOTP_USER_ID))
             .await
@@ -280,7 +295,10 @@ impl Auth {
             self.clear_totp_challenge(session).await?;
             return Err(totp_expired());
         }
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+        if self.inner.config.modules.lockable
+            && user.locked()
+            && !lock_expired(&user, self.inner.config.unlock_in)
+        {
             self.clear_totp_challenge(session).await?;
             return Err(AuthError::locked());
         }

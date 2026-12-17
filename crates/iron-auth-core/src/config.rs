@@ -6,10 +6,14 @@
 //! Google client credentials.
 
 use std::borrow::Cow;
+use std::path::PathBuf;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::AuthError;
-use crate::oauth::GoogleOAuth;
+use crate::model::AuthUser;
+use crate::oauth::{GoogleOAuth, OAuthClient, OAuthProvider};
 
 /// The default auth scope name.
 pub const DEFAULT_SCOPE: &str = "user";
@@ -84,6 +88,270 @@ pub fn resolve_scope_fields(
     Ok((path_prefix, table_prefix))
 }
 
+/// Which Devise-shaped modules a scope enables.
+///
+/// Every module defaults to on, so existing configurations behave the same.
+/// A scope can turn modules off independently; for example an admin scope may
+/// keep password sign-in and two-factor authentication while hiding public
+/// registration and password recovery. A disabled module answers its routes
+/// as not found and removes its links from the built-in pages.
+///
+/// The field names match the Devise module names plus iron's modern
+/// additions (`magic_link` and `api_tokens`). `confirmable` also turns off
+/// [`AuthConfig::confirmable`] when it is cleared, and `lockable` turns off
+/// lockout enforcement and unlock routes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AuthModules {
+    /// Password sign-in (`database_authenticatable`).
+    pub database_authenticatable: bool,
+    /// Public registration, account editing, email/password changes and
+    /// account deletion (`registerable`).
+    pub registerable: bool,
+    /// Password reset mail and reset form (`recoverable`).
+    pub recoverable: bool,
+    /// Remember-me cookies and token resume (`rememberable`).
+    pub rememberable: bool,
+    /// Sign-in count and current/last sign-in time and IP (`trackable`).
+    pub trackable: bool,
+    /// Email format validation (`validatable`); presence rules live in
+    /// [`EmailRules`].
+    pub validatable: bool,
+    /// Email confirmation (`confirmable`).
+    pub confirmable: bool,
+    /// Failed-attempt lockout and unlock links (`lockable`).
+    pub lockable: bool,
+    /// Absolute session lifetime (`timeoutable`).
+    pub timeoutable: bool,
+    /// One-click OAuth providers (`omniauthable`).
+    pub omniauthable: bool,
+    /// Email magic-link sign-in (modern addition).
+    pub magic_link: bool,
+    /// Authenticator-app two-factor authentication and recovery codes
+    /// (`two_factor_authenticatable`).
+    pub two_factor_authenticatable: bool,
+    /// Hashed API-token management routes (modern addition).
+    pub api_tokens: bool,
+}
+
+impl AuthModules {
+    /// Every module enabled. This is the default.
+    pub const fn all() -> Self {
+        AuthModules {
+            database_authenticatable: true,
+            registerable: true,
+            recoverable: true,
+            rememberable: true,
+            trackable: true,
+            validatable: true,
+            confirmable: true,
+            lockable: true,
+            timeoutable: true,
+            omniauthable: true,
+            magic_link: true,
+            two_factor_authenticatable: true,
+            api_tokens: true,
+        }
+    }
+
+    /// No optional module enabled. Sign-in, session and account inspection
+    /// routes remain available; every module route answers not found.
+    pub const fn none() -> Self {
+        AuthModules {
+            database_authenticatable: false,
+            registerable: false,
+            recoverable: false,
+            rememberable: false,
+            trackable: false,
+            validatable: false,
+            confirmable: false,
+            lockable: false,
+            timeoutable: false,
+            omniauthable: false,
+            magic_link: false,
+            two_factor_authenticatable: false,
+            api_tokens: false,
+        }
+    }
+
+    /// Turn one named module on or off. The names are the field names.
+    ///
+    /// ```
+    /// # use iron_auth_core::AuthModules;
+    /// let modules = AuthModules::all().set("registerable", false);
+    /// assert!(!modules.registerable);
+    /// ```
+    pub fn set(mut self, module: &str, enabled: bool) -> Self {
+        match module {
+            "database_authenticatable" => self.database_authenticatable = enabled,
+            "registerable" => self.registerable = enabled,
+            "recoverable" => self.recoverable = enabled,
+            "rememberable" => self.rememberable = enabled,
+            "trackable" => self.trackable = enabled,
+            "validatable" => self.validatable = enabled,
+            "confirmable" => self.confirmable = enabled,
+            "lockable" => self.lockable = enabled,
+            "timeoutable" => self.timeoutable = enabled,
+            "omniauthable" => self.omniauthable = enabled,
+            "magic_link" => self.magic_link = enabled,
+            "two_factor_authenticatable" => self.two_factor_authenticatable = enabled,
+            "api_tokens" => self.api_tokens = enabled,
+            _ => {}
+        }
+        self
+    }
+}
+
+impl Default for AuthModules {
+    fn default() -> Self {
+        AuthModules::all()
+    }
+}
+
+/// How an email address's format is checked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmailFormat {
+    /// The built-in conservative shape: one `@`, a dot in the domain and no
+    /// whitespace (at most 254 bytes).
+    Standard,
+    /// A simple anchored glob over the normalized email. `*` matches any run
+    /// of characters and `?` matches one character, for example
+    /// `*@example.com` or `*@*.example.com`.
+    Pattern(String),
+    /// Do not check the shape; a non-empty address is accepted as-is.
+    Any,
+}
+
+/// Why an email address failed the configured rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailRuleError {
+    /// The address is empty and presence is required.
+    Blank,
+    /// The address does not match the configured format.
+    InvalidFormat,
+}
+
+/// Configurable email presence and format rules.
+///
+/// The defaults keep the original behavior: presence is required and the
+/// built-in shape check is used. Rules apply to registration, email changes
+/// and emails returned by a provider. They are configuration, not validation
+/// of the sign-in lookup: sign-in still gives the same generic failure for an
+/// unknown address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EmailRules {
+    /// Reject an empty address. Default `true`.
+    pub require_presence: bool,
+    /// Format rule. Default [`EmailFormat::Standard`].
+    pub format: EmailFormat,
+}
+
+impl EmailRules {
+    /// The default rules: presence required and the standard shape.
+    pub fn standard() -> Self {
+        Self::default()
+    }
+
+    /// Require a glob-match against the normalized address.
+    pub fn pattern(pattern: impl Into<String>) -> Self {
+        EmailRules {
+            require_presence: true,
+            format: EmailFormat::Pattern(pattern.into()),
+        }
+    }
+
+    /// Allow any non-empty address without a shape check.
+    pub fn any() -> Self {
+        EmailRules {
+            require_presence: true,
+            format: EmailFormat::Any,
+        }
+    }
+
+    /// Allow an empty address when no format check rejects it.
+    pub fn allow_blank(mut self) -> Self {
+        self.require_presence = false;
+        self
+    }
+
+    /// Check the configuration itself. Called from `AuthConfig::normalized`.
+    pub fn validate_config(&self) -> Result<(), AuthError> {
+        if let EmailFormat::Pattern(pattern) = &self.format {
+            if pattern.is_empty() {
+                return Err(AuthError::internal(
+                    "auth email format pattern must not be empty",
+                ));
+            }
+            if pattern.len() > 254 {
+                return Err(AuthError::internal(
+                    "auth email format pattern must be at most 254 bytes",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Check one normalized address against these rules.
+    pub fn validate(&self, email: &str) -> Result<(), EmailRuleError> {
+        if email.is_empty() {
+            return if self.require_presence {
+                Err(EmailRuleError::Blank)
+            } else {
+                Ok(())
+            };
+        }
+        let valid = match &self.format {
+            EmailFormat::Standard => AuthUser::valid_email(email),
+            EmailFormat::Any => email.len() <= 254,
+            EmailFormat::Pattern(pattern) => email.len() <= 254 && glob_match(pattern, email),
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(EmailRuleError::InvalidFormat)
+        }
+    }
+}
+
+impl Default for EmailRules {
+    fn default() -> Self {
+        EmailRules {
+            require_presence: true,
+            format: EmailFormat::Standard,
+        }
+    }
+}
+
+/// Match an anchored `*`/`?` glob. Used by [`EmailFormat::Pattern`].
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let (mut p, mut t) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut matched = 0usize;
+    while t < text.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == text[t]) {
+            p += 1;
+            t += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some(p);
+            matched = t;
+            p += 1;
+        } else if let Some(star_at) = star {
+            p = star_at + 1;
+            matched += 1;
+            t = matched;
+        } else {
+            return false;
+        }
+    }
+    while p < pattern.len() && pattern[p] == '*' {
+        p += 1;
+    }
+    p == pattern.len()
+}
+
 /// How authentication behaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
@@ -112,6 +380,19 @@ pub struct AuthConfig {
     pub base_url: String,
     /// Where the auth routes live, with a leading slash and no trailing slash.
     pub path_prefix: String,
+    /// Optional directory of HTML overrides for the built-in auth pages.
+    ///
+    /// A file named `<page>.html` (for example `login.html`) is rendered
+    /// before the built-in page; a missing file keeps the built-in page.
+    /// `None` uses the built-in pages only. The app facade fills this from
+    /// `Config::views_path` (`views/auth` for the default scope and
+    /// `views/auth/<scope>` for a named scope) when it is `None`.
+    pub views_dir: Option<PathBuf>,
+    /// Which auth modules this scope enables. Defaults to all modules.
+    pub modules: AuthModules,
+    /// Presence and format rules for email addresses. Defaults to the
+    /// built-in conservative rules.
+    pub email_rules: EmailRules,
     /// Require a confirmed email before sign-in.
     ///
     /// When true, registration sends a confirmation link and blocks sign-in
@@ -160,6 +441,10 @@ pub struct AuthConfig {
     pub totp: TotpConfig,
     /// Google one-click settings, or `None` to disable the provider.
     pub google: Option<GoogleOAuth>,
+    /// GitHub one-click settings, or `None` to disable the provider.
+    pub github: Option<OAuthClient>,
+    /// Microsoft one-click settings, or `None` to disable the provider.
+    pub microsoft: Option<OAuthClient>,
 }
 
 /// Authenticator-app settings.
@@ -201,6 +486,9 @@ impl Default for AuthConfig {
             locale: "en".to_string(),
             base_url: "http://localhost:3000".to_string(),
             path_prefix: "/auth".to_string(),
+            views_dir: None,
+            modules: AuthModules::default(),
+            email_rules: EmailRules::default(),
             confirmable: false,
             allow_unconfirmed_access_for: Duration::ZERO,
             reset_within: Duration::from_secs(15 * 60),
@@ -222,6 +510,8 @@ impl Default for AuthConfig {
             trust_proxy_headers: false,
             totp: TotpConfig::default(),
             google: None,
+            github: None,
+            microsoft: None,
         }
     }
 }
@@ -271,6 +561,10 @@ impl AuthConfig {
         self.path_prefix = path_prefix;
         self.table_prefix = table_prefix;
         self.locale = normalize_locale(&self.locale);
+        self.email_rules.validate_config()?;
+        if !self.modules.confirmable {
+            self.confirmable = false;
+        }
         while self.base_url.ends_with('/') {
             self.base_url.pop();
         }
@@ -334,12 +628,100 @@ impl AuthConfig {
             }
             self.google = Some(google);
         }
+        for (provider, client) in [
+            (OAuthProvider::GitHub, self.github.take()),
+            (OAuthProvider::Microsoft, self.microsoft.take()),
+        ] {
+            if let Some(mut client) = client {
+                if client.client_id.trim().is_empty() || client.client_secret.trim().is_empty() {
+                    return Err(AuthError::internal(format!(
+                        "auth {} needs a client id and client secret",
+                        provider.as_str()
+                    )));
+                }
+                if client.redirect_url.trim().is_empty() {
+                    client.redirect_url =
+                        self.url(&format!("/oauth/{}/callback", provider.as_str()));
+                }
+                match provider {
+                    OAuthProvider::GitHub => self.github = Some(client),
+                    OAuthProvider::Microsoft => self.microsoft = Some(client),
+                    OAuthProvider::Google => {}
+                }
+            }
+        }
         Ok(self)
     }
 
-    /// Whether Google one-click sign-in is configured.
+    /// Whether Google one-click sign-in is configured and enabled by the
+    /// scope's modules.
     pub fn google_enabled(&self) -> bool {
-        self.google.is_some()
+        self.modules.omniauthable && self.google.is_some()
+    }
+
+    /// Whether GitHub one-click sign-in is configured and enabled by the
+    /// scope's modules.
+    pub fn github_enabled(&self) -> bool {
+        self.modules.omniauthable && self.github.is_some()
+    }
+
+    /// Whether Microsoft one-click sign-in is configured and enabled by the
+    /// scope's modules.
+    pub fn microsoft_enabled(&self) -> bool {
+        self.modules.omniauthable && self.microsoft.is_some()
+    }
+
+    /// Whether a provider is configured and enabled by the modules.
+    pub fn oauth_enabled(&self, provider: OAuthProvider) -> bool {
+        self.modules.omniauthable && self.oauth_client(provider).is_some()
+    }
+
+    /// Configured providers in stable order, filtered by the modules.
+    pub fn enabled_oauth_providers(&self) -> Vec<OAuthProvider> {
+        if !self.modules.omniauthable {
+            return Vec::new();
+        }
+        OAuthProvider::ALL
+            .into_iter()
+            .filter(|provider| self.oauth_client(*provider).is_some())
+            .collect()
+    }
+
+    /// The normalized client id and callback URL for a configured provider.
+    pub(crate) fn oauth_client(&self, provider: OAuthProvider) -> Option<(String, String)> {
+        match provider {
+            OAuthProvider::Google => self
+                .google
+                .as_ref()
+                .map(|google| (google.client_id.clone(), google.redirect_url.clone())),
+            OAuthProvider::GitHub => self
+                .github
+                .as_ref()
+                .map(|client| (client.client_id.clone(), client.redirect_url.clone())),
+            OAuthProvider::Microsoft => self
+                .microsoft
+                .as_ref()
+                .map(|client| (client.client_id.clone(), client.redirect_url.clone())),
+        }
+    }
+
+    /// Check one normalized email against the configured rules and modules.
+    ///
+    /// Presence follows [`EmailRules::require_presence`]. The format rule runs
+    /// only when the `validatable` module is enabled. The default config keeps
+    /// the original presence and shape checks.
+    pub fn validate_email(&self, email: &str) -> Result<(), EmailRuleError> {
+        if email.is_empty() {
+            return if self.email_rules.require_presence {
+                Err(EmailRuleError::Blank)
+            } else {
+                Ok(())
+            };
+        }
+        if !self.modules.validatable {
+            return Ok(());
+        }
+        self.email_rules.validate(email)
     }
 
     /// The public path for a link in a page.

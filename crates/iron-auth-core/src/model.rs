@@ -88,6 +88,7 @@ impl AuthUser {
             email: self.email.clone(),
             confirmed: self.confirmed(),
             google_connected: self.oauth_provider == "google" && self.oauth_subject.is_some(),
+            oauth_provider: self.oauth_provider.clone(),
             password_set: !self.encrypted_password.is_empty(),
             totp_enabled: false,
             totp_recovery_codes: 0,
@@ -138,6 +139,9 @@ pub struct PublicUser {
     pub confirmed: bool,
     /// Whether a Google account is linked.
     pub google_connected: bool,
+    /// The linked OAuth provider id, or an empty string.
+    #[serde(default)]
+    pub oauth_provider: String,
     /// Whether a local password is set.
     pub password_set: bool,
     /// Whether authenticator-app two-factor authentication is on.

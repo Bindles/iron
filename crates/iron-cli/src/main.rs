@@ -18,6 +18,7 @@
 
 mod assets;
 mod auth_generator;
+mod auth_views;
 mod cli;
 mod destroy;
 mod dev;
@@ -101,6 +102,14 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         cli::Command::GenerateAuth { scope, force } => {
             auth_generator::generate_auth(Path::new("."), scope.as_deref(), force)?;
+            Ok(0)
+        }
+        cli::Command::GenerateAuthViews {
+            scope,
+            force,
+            pretend,
+        } => {
+            auth_views::generate_auth_views(Path::new("."), scope.as_deref(), force, pretend)?;
             Ok(0)
         }
         cli::Command::GenerateMigration {

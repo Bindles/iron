@@ -77,8 +77,8 @@ that makes the second factor real: one code, one use, no silent replay.
 - **Mail delivery.** The demo captures messages and shows them at `/demo/mail`.
   Use a real `Mailer`, such as `iron_mail::AuthMailer`, to send recovery links.
   The auth core does not ship an SMTP client.
-- **Google.** It needs a Google client ID and secret plus the `oauth` feature.
-  See [Optional Google one-click](AUTH.md#optional-google-one-click).
+- **OAuth.** Google, GitHub or Microsoft needs its client ID and secret plus
+  the `oauth` feature. See [Optional OAuth sign-in](AUTH.md#optional-oauth-sign-in).
 - **Durability or scale.** The demo uses memory. A real deployment chooses the
   JSON, SQLite, PostgreSQL or MySQL adapter and a shared plan for sessions.
 - **Production security.** The demo runs over HTTP and does not set `Secure` on

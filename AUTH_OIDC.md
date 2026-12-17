@@ -1,15 +1,16 @@
 # OpenID Connect in iron:auth
 
-*Decision record · 2026-12-14 · status: decided for 1.x*
+*Decision record · 2026-12-14 · status: updated 2026-12-17*
 
 ## Decision
 
-`iron-auth-core` and the `iron::auth` adapter support **Google one-click as
-the only external identity provider in 1.x**. There is no generic OpenID
-Connect provider, no `id_token` verifier and no provider configuration table.
-The user row keeps the existing `oauth_provider` and `oauth_subject` fields.
+`iron-auth-core` and the `iron::auth` adapter support **Google, GitHub and
+Microsoft OAuth behind one provider seam** (AUTH-12); generic OpenID Connect
+beyond those built-in providers is not included in 1.x. There is no generic
+`id_token` verifier, issuer discovery or provider configuration table. The
+user row keeps the existing `oauth_provider` and `oauth_subject` fields.
 
-This closes card D4 as a scope decision, not as shipped support.
+This closes card D4 as a scope decision, not as shipped generic OIDC support.
 
 ## What ships today
 

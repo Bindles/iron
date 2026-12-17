@@ -154,6 +154,9 @@ pub struct PublicUser {
     pub confirmed: bool,
     /// Whether a Google account is linked.
     pub google_connected: bool,
+    /// The linked OAuth provider id, or an empty string.
+    #[serde(default)]
+    pub oauth_provider: String,
     /// Whether a local password is set. A Google-created account starts
     /// without one and can set it from the account page.
     pub password_set: bool,

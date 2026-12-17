@@ -2037,8 +2037,8 @@ remember-me, tracking, passwordless magic links, account editing and TOTP with
 recovery codes. It is one `install_auth` call, and the same router mounts in an
 axum service. The core rules, the neutral HTTP seam and the Axum adapter are extracted crates;
 iron's module is the core-backed adapter over iron's database and session
-store. Optional Google one-click auth is behind the non-default `oauth`
-feature, so the simple build pays nothing for it.
+store. Optional Google, GitHub and Microsoft OAuth sign-in is behind the
+non-default `oauth` feature, so the simple build pays nothing for it.
 
 **Build status, December 12, 2026.** The core rules, the typed
 `Principal`/`Decision` API, the neutral `iron-auth-http` seam, the Axum adapter
@@ -3196,11 +3196,12 @@ indexed with the code that causes it and the prose that names it in
 - **A multi-provider social table and administrator UI.** `iron::auth` covers
   the Devise core (password, sessions, recovery, confirmation, lockout,
   remember-me, tracking and magic links), account editing, TOTP with recovery
-  codes and optional Google one-click auth. It deliberately does not mount
-  WebAuthn/passkey routes or UI, and it does not ship a multi-provider OAuth
-  table, SMS/push second factors or an administrator UI; `AUTH.md` records the
-  seam, and the separate `iron-auth-passkey` crate holds the ceremony layer
-  that is not wired in.
+  codes and optional Google, GitHub and Microsoft OAuth behind one provider
+  seam. It deliberately does not mount WebAuthn/passkey routes or UI, and it
+  does not ship a generic OpenID Connect provider beyond that seam, SMS/push
+  second factors or an administrator UI; `AUTH.md` records the seam, and the
+  separate `iron-auth-passkey` crate holds the ceremony layer that is not wired
+  in.
 
 - **Database-level constraints, and MVCC.** Foreign keys are application-level
   only, and there is no `CHECK` constraint. Uniqueness is enforced by a declared

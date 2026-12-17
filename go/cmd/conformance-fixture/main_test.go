@@ -281,7 +281,7 @@ func TestSpawnedFixtureServesReadyHandshake(t *testing.T) {
 			if ready.FixtureSpec != 7 || ready.Host != "go" {
 				t.Fatalf("ready = %+v", ready)
 			}
-			wantCapabilities := "http,model,clock,jobs,audit,flags,tenancy,webhooks,media"
+			wantCapabilities := "http,model,clock,jobs,trace,audit,flags,tenancy,webhooks,media"
 			if got := strings.Join(ready.Capabilities, ","); got != wantCapabilities {
 				t.Fatalf("capabilities = %q, want %q", got, wantCapabilities)
 			}

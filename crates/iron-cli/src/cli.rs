@@ -164,6 +164,11 @@ pub enum Command {
         scope: Option<String>,
         force: bool,
     },
+    GenerateAuthViews {
+        scope: Option<String>,
+        force: bool,
+        pretend: bool,
+    },
     GenerateMigration {
         name: String,
         fields: Vec<Field>,
@@ -237,6 +242,8 @@ COMMANDS:
     generate auth [Scope]                Create src/auth.rs (or src/auth_<scope>.rs) and call
                                          it from src/main.rs; install_auth[_in] supplies the
                                          routes, migrations, cookie pair and mailer wiring
+    generate auth:views [Scope]          Write starter HTML templates under views/auth (or
+                                         views/auth/<scope>) that override the built-in pages
     generate migration NAME [field:type ...]
                                          Create an empty or typed migration; typed
                                          names are add_X_to_TABLE / remove_X_from_TABLE
@@ -572,6 +579,7 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             }
             Ok(Command::GenerateAuth { scope, force })
         }
+        "auth:views" => parse_auth_views(rest),
         "migration" => {
             let (name, fields, force, pretend) =
                 parse_named_with_fields(rest, "generate", "migration")?;
@@ -586,6 +594,34 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             "unknown generator `{other}`; expected model, controller, scaffold, admin, auth or migration"
         )),
     }
+}
+
+fn parse_auth_views(rest: &[String]) -> Result<Command, String> {
+    let mut force = false;
+    let mut pretend = false;
+    let mut scope = None;
+    for arg in rest {
+        if arg == "--force" {
+            force = true;
+        } else if arg == "--pretend" {
+            pretend = true;
+        } else if arg.starts_with('-') {
+            return Err(format!(
+                "unexpected argument `{arg}`; usage: generate auth:views [Scope] [--force] [--pretend]"
+            ));
+        } else if scope.is_some() {
+            return Err(format!(
+                "unexpected argument `{arg}`; `generate auth:views` takes at most one scope"
+            ));
+        } else {
+            scope = Some(arg.clone());
+        }
+    }
+    Ok(Command::GenerateAuthViews {
+        scope,
+        force,
+        pretend,
+    })
 }
 
 fn parse_destroy(args: &[String]) -> Result<Command, String> {
@@ -1247,6 +1283,36 @@ mod tests {
                 pretend: true,
             }
         );
+    }
+
+    #[test]
+    fn parses_auth_views_generator_with_scope_and_flags() {
+        assert_eq!(
+            parse(&args(&["generate", "auth:views"])).unwrap(),
+            Command::GenerateAuthViews {
+                scope: None,
+                force: false,
+                pretend: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "generate",
+                "auth:views",
+                "admin",
+                "--force",
+                "--pretend"
+            ]))
+            .unwrap(),
+            Command::GenerateAuthViews {
+                scope: Some("admin".to_string()),
+                force: true,
+                pretend: true,
+            }
+        );
+        assert!(parse(&args(&["generate", "auth:views", "admin", "extra"])).is_err());
+        assert!(parse(&args(&["generate", "auth:views", "--nope"])).is_err());
+        assert!(HELP.contains("generate auth:views"));
     }
 
     #[test]

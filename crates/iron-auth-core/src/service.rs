@@ -23,7 +23,7 @@ use crate::error::AuthError;
 use crate::http::{Cookie, Reply, RequestData, SameSite};
 use crate::mailer::{Mailer, NoopMailer};
 use crate::model::{ApiToken, AuthToken, AuthUser, PublicUser, TokenPurpose, Totp, UserPatch};
-use crate::oauth::GoogleApi;
+use crate::oauth::{GoogleApi, OAuthApi, OAuthProvider};
 use crate::page;
 use crate::session::{Session, SessionDirectory, SessionError, SessionSummary};
 use crate::session_envelope::{self, ScopeSession};
@@ -176,6 +176,7 @@ pub(crate) struct Inner {
     pub(crate) password_permits: Semaphore,
     pub(crate) mailer: Arc<dyn Mailer>,
     pub(crate) google: Option<Arc<dyn GoogleApi>>,
+    pub(crate) oauth_providers: RwLock<BTreeMap<String, Arc<dyn OAuthApi>>>,
     pub(crate) audit: Arc<dyn AuditSink>,
     /// The host's session inventory, when it can enumerate its sessions.
     pub(crate) directory: RwLock<Option<Arc<dyn SessionDirectory>>>,
@@ -304,11 +305,24 @@ impl Auth {
                 password_permits: Semaphore::new(MAX_CONCURRENT_PASSWORD_TASKS),
                 mailer,
                 google,
+                oauth_providers: RwLock::new(BTreeMap::new()),
                 audit,
                 directory: RwLock::new(None),
                 mail_translations: RwLock::new(None),
             }),
         })
+    }
+
+    /// Register the code-exchange implementation for one provider.
+    ///
+    /// The provider name must be a built-in id (`google`, `github` or
+    /// `microsoft`). Calling this again replaces the previous implementation.
+    pub fn register_oauth_provider(&self, provider: &str, api: Arc<dyn OAuthApi>) {
+        if let Some(kind) = OAuthProvider::parse(provider) {
+            if let Ok(mut providers) = self.inner.oauth_providers.write() {
+                providers.insert(kind.as_str().to_string(), api);
+            }
+        }
     }
 
     /// The effective policy.
@@ -341,7 +355,7 @@ impl Auth {
         self
     }
 
-    fn session_directory(&self) -> Option<Arc<dyn SessionDirectory>> {
+    pub(crate) fn session_directory(&self) -> Option<Arc<dyn SessionDirectory>> {
         self.inner
             .directory
             .read()
@@ -433,15 +447,11 @@ impl Auth {
         password: &str,
         confirmation: &str,
     ) -> AuthResult<PublicUser> {
-        let email = AuthUser::normalize_email(email);
-        if !AuthUser::valid_email(&email) {
-            return Err(AuthError::field(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Check the form.",
-                "email",
-                "is invalid",
-            ));
+        if !self.inner.config.modules.registerable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
         }
+        let email = AuthUser::normalize_email(email);
+        self.validate_email_rule(&email)?;
         self.validate_password(password, confirmation)?;
         if self
             .find_by_email(&email)
@@ -498,6 +508,9 @@ impl Auth {
         ip: Option<&str>,
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
+        if !self.inner.config.modules.database_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = AuthUser::normalize_email(email);
         let email_key = format!("login:{email}");
         if !self.throttle(&email_key) {
@@ -527,7 +540,7 @@ impl Auth {
             return Err(AuthError::invalid_credentials());
         };
 
-        if user.locked() {
+        if self.inner.config.modules.lockable && user.locked() {
             if !lock_expired(&user, self.inner.config.unlock_in) {
                 self.audit_sign_in_failure(user.id, "locked", ip).await;
                 return Err(AuthError::locked());
@@ -592,14 +605,20 @@ impl Auth {
         if entry.session_version != user.session_version as u64 {
             return Ok(None);
         }
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+        if self.inner.config.modules.lockable
+            && user.locked()
+            && !lock_expired(&user, self.inner.config.unlock_in)
+        {
             return Ok(None);
         }
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Ok(None);
         }
         let timeout = self.inner.config.timeout.as_secs() as i64;
-        if timeout > 0 && crate::time::now_unix() - entry.started_at >= timeout {
+        if self.inner.config.modules.timeoutable
+            && timeout > 0
+            && crate::time::now_unix() - entry.started_at >= timeout
+        {
             return Ok(None);
         }
         Ok(Some(self.public_user_with_totp(&user, totp).await?))
@@ -615,7 +634,7 @@ impl Auth {
         raw: &str,
         session: &mut dyn Session,
     ) -> AuthResult<Option<Resumed>> {
-        if raw.is_empty() {
+        if raw.is_empty() || !self.inner.config.modules.rememberable {
             return Ok(None);
         }
         let Some(token) = self
@@ -639,7 +658,10 @@ impl Auth {
         else {
             return Ok(None);
         };
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+        if self.inner.config.modules.lockable
+            && user.locked()
+            && !lock_expired(&user, self.inner.config.unlock_in)
+        {
             return Ok(None);
         }
         if self.totp_enabled(user.id.unwrap_or_default()).await? {
@@ -788,10 +810,16 @@ impl Auth {
         session: &mut dyn Session,
         renewed: &mut Option<String>,
     ) -> Reply {
+        if !self.path_allowed(&request.path) {
+            return self.status_reply(StatusCode::NOT_FOUND, &request, session);
+        }
         let action = match action(&request.method, &request.path) {
             Ok(action) => action,
             Err(status) => return self.status_reply(status, &request, session),
         };
+        if !self.action_allowed(&action) {
+            return self.status_reply(StatusCode::NOT_FOUND, &request, session);
+        }
 
         if action.mutation() && !self.csrf_valid(&request, session) {
             return self.error_reply(AuthError::forbidden(), &request, session);
@@ -1426,6 +1454,30 @@ impl Auth {
                     "If that address has an account, a sign-in link is on its way.",
                 )
             }
+            Action::DeleteAccount => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                let password = request
+                    .params
+                    .get("current_password")
+                    .or_else(|| request.params.get("password"))
+                    .unwrap_or("");
+                match self.delete_account(user.id, password, session).await {
+                    Ok(()) => {
+                        let reply = if request.wants_json {
+                            Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "deleted": true, "signed_out": true }),
+                            )
+                        } else {
+                            Reply::redirect(self.inner.config.path("/login?deleted=1"))
+                        };
+                        self.finish(self.with_remember(reply, None))
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
             Action::ChangeEmail => {
                 let Some(user) = user else {
                     return self.finish(Reply::redirect(self.inner.config.path("/login")));
@@ -1481,6 +1533,24 @@ impl Auth {
                             Reply::redirect(self.inner.config.path("/login?password=changed"))
                         };
                         self.finish(self.with_remember(reply, None))
+                    }
+                    Err(error) => self.account_error(error, &request, session),
+                }
+            }
+            Action::DisconnectOAuth(provider) => {
+                let Some(user) = user else {
+                    return self.finish(Reply::redirect(self.inner.config.path("/login")));
+                };
+                match self.disconnect_oauth(user.id, &provider).await {
+                    Ok(()) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "oauth_provider": "", "google_connected": false }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(self.inner.config.path("/account")))
+                        }
                     }
                     Err(error) => self.account_error(error, &request, session),
                 }
@@ -1656,15 +1726,23 @@ impl Auth {
                     }
                 }
             }
-            Action::OAuthStart => match self.google_authorize_url(session).await {
-                Ok(url) => self.finish(Reply::redirect(url)),
-                Err(error) => self.error_reply(error, &request, session),
-            },
-            Action::OAuthCallback => {
+            Action::OAuthStart(provider) => {
+                match self.oauth_authorize_url(&provider, session).await {
+                    Ok(url) => self.finish(Reply::redirect(url)),
+                    Err(error) => self.error_reply(error, &request, session),
+                }
+            }
+            Action::OAuthCallback(provider) => {
                 let code = request.params.string("code");
                 let state = request.params.string("state");
                 match self
-                    .google_sign_in(&code, &state, request.client_ip.as_deref(), session)
+                    .oauth_sign_in(
+                        &provider,
+                        &code,
+                        &state,
+                        request.client_ip.as_deref(),
+                        session,
+                    )
                     .await
                 {
                     Ok(sign_in) => self.sign_in_reply(sign_in, &request),
@@ -1680,11 +1758,15 @@ impl Auth {
                         } else {
                             (self.inner.config.path("/login"), "Back to sign in")
                         };
+                        let display = OAuthProvider::parse(&provider)
+                            .map(OAuthProvider::display_name)
+                            .unwrap_or("OAuth");
+                        let title = format!("{display} sign-in failed");
                         self.finish(Reply::html(
                             error.status(),
                             page::message(
                                 self.config(),
-                                "Google sign-in failed",
+                                &title,
                                 error.message(),
                                 Some((&target, label)),
                             ),
@@ -1832,6 +1914,12 @@ impl Auth {
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
         if self.totp_enabled(user.id.unwrap_or_default()).await? {
+            if !self.inner.config.modules.two_factor_authenticatable {
+                return Err(AuthError::new(
+                    StatusCode::FORBIDDEN,
+                    "Two-factor authentication is required for this account.",
+                ));
+            }
             self.ensure_current_credentials(&user).await?;
             self.start_totp_challenge(&user, method, remember, ip, session)
                 .await?;
@@ -1857,6 +1945,8 @@ impl Auth {
         let id = user
             .id
             .ok_or_else(|| AuthError::internal("user has no id"))?;
+        let remember = remember && self.inner.config.modules.rememberable;
+        let trackable = self.inner.config.modules.trackable;
         let now = crate::time::now();
         let raw_remember = remember.then(|| remember_token(user.session_version));
         let remember_row = raw_remember.as_ref().map(|raw| {
@@ -1869,15 +1959,23 @@ impl Auth {
                 ),
             )
         });
-        let patch = UserPatch {
-            failed_attempts: Some(0),
-            locked_at: Some(String::new()),
-            sign_in_count: Some(user.sign_in_count + 1),
-            last_sign_in_at: Some(user.current_sign_in_at.clone()),
-            last_sign_in_ip: Some(user.current_sign_in_ip.clone()),
-            current_sign_in_at: Some(now.clone()),
-            current_sign_in_ip: Some(ip.unwrap_or("").to_string()),
-            ..UserPatch::default()
+        let patch = if trackable {
+            UserPatch {
+                failed_attempts: Some(0),
+                locked_at: Some(String::new()),
+                sign_in_count: Some(user.sign_in_count + 1),
+                last_sign_in_at: Some(user.current_sign_in_at.clone()),
+                last_sign_in_ip: Some(user.current_sign_in_ip.clone()),
+                current_sign_in_at: Some(now.clone()),
+                current_sign_in_ip: Some(ip.unwrap_or("").to_string()),
+                ..UserPatch::default()
+            }
+        } else {
+            UserPatch {
+                failed_attempts: Some(0),
+                locked_at: Some(String::new()),
+                ..UserPatch::default()
+            }
         };
         self.inner
             .store
@@ -1887,11 +1985,13 @@ impl Auth {
 
         user.failed_attempts = 0;
         user.locked_at.clear();
-        user.sign_in_count += 1;
-        user.last_sign_in_at = user.current_sign_in_at.clone();
-        user.last_sign_in_ip = user.current_sign_in_ip.clone();
-        user.current_sign_in_at = now;
-        user.current_sign_in_ip = ip.unwrap_or("").to_string();
+        if trackable {
+            user.sign_in_count += 1;
+            user.last_sign_in_at = user.current_sign_in_at.clone();
+            user.last_sign_in_ip = user.current_sign_in_ip.clone();
+            user.current_sign_in_at = now;
+            user.current_sign_in_ip = ip.unwrap_or("").to_string();
+        }
 
         self.start_session(&user, session, methods).await?;
         if let Some(ip) = ip.filter(|ip| !ip.is_empty()) {
@@ -1993,7 +2093,9 @@ impl Auth {
             failed_attempts: Some(attempts),
             ..UserPatch::default()
         };
-        if attempts >= self.inner.config.maximum_attempts as i64 {
+        if attempts >= self.inner.config.maximum_attempts as i64
+            && self.inner.config.modules.lockable
+        {
             let lock = UserPatch {
                 failed_attempts: Some(attempts),
                 locked_at: Some(crate::time::now()),
@@ -2354,6 +2456,104 @@ impl Auth {
         .await
     }
 
+    pub(crate) fn validate_email_rule(&self, email: &str) -> AuthResult<()> {
+        self.inner.config.validate_email(email).map_err(|_| {
+            AuthError::field(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Check the form.",
+                "email",
+                "is invalid",
+            )
+        })
+    }
+
+    fn path_allowed(&self, path: &str) -> bool {
+        let modules = &self.inner.config.modules;
+        if path == "/login" {
+            return modules.database_authenticatable;
+        }
+        if path == "/register" {
+            return modules.registerable;
+        }
+        if path == "/password/forgot" || path == "/password/reset" {
+            return modules.recoverable;
+        }
+        if path == "/confirmation" {
+            return modules.confirmable;
+        }
+        if path == "/unlock" {
+            return modules.lockable;
+        }
+        if path == "/magic" {
+            return modules.magic_link;
+        }
+        if path == "/account/email" || path == "/account/delete" {
+            return modules.registerable;
+        }
+        if path == "/account/password" {
+            return modules.registerable && modules.database_authenticatable;
+        }
+        if path.starts_with("/account/totp/") || path == "/totp" {
+            return modules.two_factor_authenticatable;
+        }
+        if let Some(rest) = path.strip_prefix("/oauth/") {
+            let valid = rest.split_once('/').is_some_and(|(provider, tail)| {
+                OAuthProvider::parse(provider).is_some() && (tail == "start" || tail == "callback")
+            });
+            if valid {
+                return modules.omniauthable;
+            }
+        }
+        if path == "/account/google/disconnect" {
+            return modules.omniauthable;
+        }
+        if oauth_disconnect_path(path).is_some() {
+            return modules.omniauthable;
+        }
+        if path == "/api-tokens" || path.starts_with("/api-tokens/") {
+            return modules.api_tokens;
+        }
+        true
+    }
+
+    fn action_allowed(&self, action: &Action) -> bool {
+        let modules = &self.inner.config.modules;
+        match action {
+            Action::Home
+            | Action::Logout
+            | Action::Session
+            | Action::Sessions
+            | Action::RevokeSession(_)
+            | Action::RevokeOtherSessions
+            | Action::Account => true,
+            Action::LoginPage | Action::Login => modules.database_authenticatable,
+            Action::RegisterPage
+            | Action::Register
+            | Action::ChangeEmail
+            | Action::DeleteAccount => modules.registerable,
+            Action::ChangePassword => modules.registerable && modules.database_authenticatable,
+            Action::ForgotPage | Action::Forgot | Action::ResetPage | Action::Reset => {
+                modules.recoverable
+            }
+            Action::Confirm | Action::ResendConfirmation => modules.confirmable,
+            Action::Unlock | Action::RequestUnlock => modules.lockable,
+            Action::Magic | Action::RequestMagic => modules.magic_link,
+            Action::ApiTokens | Action::IssueApiToken | Action::RevokeApiToken(_) => {
+                modules.api_tokens
+            }
+            Action::DisconnectGoogle
+            | Action::DisconnectOAuth(_)
+            | Action::OAuthStart(_)
+            | Action::OAuthCallback(_) => modules.omniauthable,
+            Action::StartTotp
+            | Action::ConfirmTotp
+            | Action::DisableTotp
+            | Action::RegenerateRecovery
+            | Action::TotpPage
+            | Action::Totp => modules.two_factor_authenticatable,
+        }
+    }
+
     pub(crate) fn validate_password(&self, password: &str, confirmation: &str) -> AuthResult<()> {
         let length = password.chars().count();
         if length < self.inner.config.minimum_password_length {
@@ -2475,15 +2675,17 @@ enum Action {
     RevokeApiToken(i64),
     ChangeEmail,
     ChangePassword,
+    DeleteAccount,
     DisconnectGoogle,
+    DisconnectOAuth(String),
     StartTotp,
     ConfirmTotp,
     DisableTotp,
     RegenerateRecovery,
     TotpPage,
     Totp,
-    OAuthStart,
-    OAuthCallback,
+    OAuthStart(String),
+    OAuthCallback(String),
 }
 
 impl Action {
@@ -2500,6 +2702,7 @@ impl Action {
                 | Action::RequestMagic
                 | Action::ChangeEmail
                 | Action::ChangePassword
+                | Action::DeleteAccount
                 | Action::DisconnectGoogle
                 | Action::RevokeSession(_)
                 | Action::RevokeOtherSessions
@@ -2514,35 +2717,63 @@ impl Action {
     }
 }
 
+fn oauth_route(path: &str) -> Option<(&'static str, bool)> {
+    let rest = path.strip_prefix("/oauth/")?;
+    let (provider, tail) = rest.split_once('/')?;
+    let provider = OAuthProvider::parse(provider)?;
+    match tail {
+        "start" => Some((provider.as_str(), true)),
+        "callback" => Some((provider.as_str(), false)),
+        _ => None,
+    }
+}
+
+fn oauth_disconnect_path(path: &str) -> Option<&'static str> {
+    let rest = path
+        .strip_prefix("/account/")?
+        .strip_suffix("/disconnect")?;
+    OAuthProvider::parse(rest).map(OAuthProvider::as_str)
+}
+
 fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
     use Action::*;
-    let known = matches!(
-        path,
-        "/" | "/login"
-            | "/register"
-            | "/logout"
-            | "/password/forgot"
-            | "/password/reset"
-            | "/confirmation"
-            | "/unlock"
-            | "/magic"
-            | "/session"
-            | "/sessions"
-            | "/sessions/revoke-others"
-            | "/account"
-            | "/api-tokens"
-            | "/account/email"
-            | "/account/password"
-            | "/account/google/disconnect"
-            | "/account/totp/start"
-            | "/account/totp/confirm"
-            | "/account/totp/disable"
-            | "/account/totp/recovery"
-            | "/totp"
-            | "/oauth/google/start"
-            | "/oauth/google/callback"
-    );
+    let oauth = oauth_route(path);
+    let disconnect = oauth_disconnect_path(path);
+    let known = oauth.is_some()
+        || disconnect.is_some()
+        || matches!(
+            path,
+            "/" | "/login"
+                | "/register"
+                | "/logout"
+                | "/password/forgot"
+                | "/password/reset"
+                | "/confirmation"
+                | "/unlock"
+                | "/magic"
+                | "/session"
+                | "/sessions"
+                | "/sessions/revoke-others"
+                | "/account"
+                | "/account/delete"
+                | "/api-tokens"
+                | "/account/email"
+                | "/account/password"
+                | "/account/google/disconnect"
+                | "/account/totp/start"
+                | "/account/totp/confirm"
+                | "/account/totp/disable"
+                | "/account/totp/recovery"
+                | "/totp"
+        );
     if method == Method::GET || method == Method::HEAD {
+        if let Some((provider, start)) = oauth {
+            return Ok(if start {
+                OAuthStart(provider.to_string())
+            } else {
+                OAuthCallback(provider.to_string())
+            });
+        }
         return match path {
             "/" => Ok(Home),
             "/login" => Ok(LoginPage),
@@ -2557,13 +2788,18 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             "/account" => Ok(Account),
             "/api-tokens" => Ok(ApiTokens),
             "/totp" => Ok(TotpPage),
-            "/oauth/google/start" => Ok(OAuthStart),
-            "/oauth/google/callback" => Ok(OAuthCallback),
             _ if known => Err(StatusCode::METHOD_NOT_ALLOWED),
             _ => Err(StatusCode::NOT_FOUND),
         };
     }
     if method == Method::POST {
+        if let Some(provider) = disconnect {
+            return if provider == "google" {
+                Ok(DisconnectGoogle)
+            } else {
+                Ok(DisconnectOAuth(provider.to_string()))
+            };
+        }
         if let Some(rest) = path.strip_prefix("/sessions/") {
             if rest == "revoke-others" {
                 return Ok(RevokeOtherSessions);
@@ -2600,6 +2836,7 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             "/unlock" => Ok(RequestUnlock),
             "/magic" => Ok(RequestMagic),
             "/api-tokens" => Ok(IssueApiToken),
+            "/account" | "/account/delete" => Ok(DeleteAccount),
             "/account/email" => Ok(ChangeEmail),
             "/account/password" => Ok(ChangePassword),
             "/account/google/disconnect" => Ok(DisconnectGoogle),
@@ -2611,6 +2848,9 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             _ if known => Err(StatusCode::METHOD_NOT_ALLOWED),
             _ => Err(StatusCode::NOT_FOUND),
         };
+    }
+    if method == Method::DELETE && (path == "/account" || path == "/account/delete") {
+        return Ok(DeleteAccount);
     }
     if known {
         Err(StatusCode::METHOD_NOT_ALLOWED)

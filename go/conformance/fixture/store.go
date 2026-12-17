@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/Bindles/iron/go/trace"
 )
 
 // Fixture is one in-memory fixture instance with a test clock, tables and auth
@@ -25,6 +27,8 @@ type Fixture struct {
 	media           mediaState
 	webhooks        webhookState
 	jobs            jobsState
+	traces          []trace.Trace
+	traceSeq        int64
 	usersGeneration uint64
 	authMu          sync.RWMutex
 	auth            *authState
@@ -83,6 +87,8 @@ func (f *Fixture) Reset() error {
 	f.media.reset()
 	f.webhooks.reset()
 	f.jobs.reset()
+	f.traces = nil
+	f.traceSeq = 0
 	seedValue, err := decodeJSON([]byte(seedRowsJSON))
 	if err != nil {
 		f.mu.Unlock()

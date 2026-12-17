@@ -40,6 +40,8 @@ mod memory;
 mod model;
 mod oauth;
 mod page;
+mod page_templates;
+mod provider;
 mod recovery;
 mod registry;
 mod schema;
@@ -63,8 +65,9 @@ pub use audit_query::{
     AuditCounters, AuditFilter, AuditQuery, DEFAULT_AUDIT_LIMIT, MAX_AUDIT_LIMIT,
 };
 pub use config::{
-    is_valid_scope_name, normalize_locale, resolve_scope_fields, AuthConfig, CookieConfig,
-    TotpConfig, DEFAULT_SCOPE, DEFAULT_SESSION_COOKIE, MAX_SCOPE_NAME_LEN,
+    is_valid_scope_name, normalize_locale, resolve_scope_fields, AuthConfig, AuthModules,
+    CookieConfig, EmailFormat, EmailRuleError, EmailRules, TotpConfig, DEFAULT_SCOPE,
+    DEFAULT_SESSION_COOKIE, MAX_SCOPE_NAME_LEN,
 };
 pub use decision::{
     AssuranceLevel, AuthContext, AuthenticationMethod, Authenticator, Authorizer, Challenge,
@@ -79,10 +82,27 @@ pub use model::{
     normalize_scopes, ApiToken, AuthToken, AuthUser, IssuedApiToken, Patch, PublicUser,
     TokenPurpose, Totp, UserPatch,
 };
-pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
+pub use oauth::{
+    GoogleApi, GoogleOAuth, GoogleProfile, OAuthApi, OAuthClient, OAuthProfile, OAuthProvider,
+};
 pub use registry::AuthRegistry;
 pub use schema::{table, Column, ColumnKind, Index, Table, SCHEMA};
 pub use service::{Auth, AuthResult, Resumed, SignIn};
+
+/// Render an auth page override from `AuthConfig::views_dir`, if present.
+///
+/// This is the same lookup the built-in pages use. Hosts that render their own
+/// copy of a built-in page can call it before falling back to that copy.
+#[doc(hidden)]
+pub fn render_auth_page_override(
+    config: &AuthConfig,
+    page: &str,
+    title: &str,
+    content: &str,
+    variables: &[(&str, &str)],
+) -> Option<String> {
+    page_templates::render_override(config, page, title, content, variables)
+}
 pub use session::{MemorySession, Session, SessionDirectory, SessionError, SessionSummary};
 pub use session_envelope::{
     read as read_session_envelope, read_scope as read_scope_session,

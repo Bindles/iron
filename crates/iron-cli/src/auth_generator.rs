@@ -54,6 +54,8 @@ from copied code.
   `iron_mail::AuthMailer`, or nobody receives a reset link.
 - Sessions and login throttles live in memory. A multi-process deployment
   needs a shared session store and an edge rate limit.
+- Run `iron generate auth:views` to write editable copies of the built-in auth
+  pages under `views/auth`; missing templates keep the built-in pages.
 "#;
 
 /// Write `src/auth.rs`, wire it into `src/main.rs` and write `AUTH_SETUP.md`.
@@ -89,7 +91,7 @@ pub fn generate_auth(root: &Path, scope: Option<&str>, force: bool) -> Result<()
     Ok(())
 }
 
-fn validate_scope(scope: &str) -> Result<(), String> {
+pub(crate) fn validate_scope(scope: &str) -> Result<(), String> {
     let valid = !scope.is_empty()
         && scope.len() <= 32
         && scope
@@ -151,7 +153,9 @@ The generator created `views/auth/{scope}` for scope view overrides.\n\n\
 - Replace `NoopMailer` with your real mailer so reset and confirmation links\n\
   are delivered.\n\
 - The default `user` scope, if present, keeps `/auth` and its own tables and\n\
-  cookies; both scopes can be signed in at the same time.\n"
+  cookies; both scopes can be signed in at the same time.\n\
+- Run `iron generate auth:views {scope}` to write editable copies of the\n\
+  built-in auth pages under `views/auth/{scope}`.\n"
     );
     let mut generator = Generator::new(root, force);
     generator.write(&format!("src/{module}.rs"), &source)?;

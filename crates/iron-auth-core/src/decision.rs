@@ -35,6 +35,8 @@ pub enum AuthenticationMethod {
     Passkey,
     /// A one-click Google sign-in.
     Google,
+    /// A one-click GitHub or Microsoft sign-in.
+    OAuth,
     /// A one-time magic link.
     MagicLink,
     /// A hashed API token.
@@ -51,6 +53,7 @@ impl fmt::Display for AuthenticationMethod {
             AuthenticationMethod::RecoveryCode => "recovery_code",
             AuthenticationMethod::Passkey => "passkey",
             AuthenticationMethod::Google => "google",
+            AuthenticationMethod::OAuth => "oauth",
             AuthenticationMethod::MagicLink => "magic_link",
             AuthenticationMethod::ApiToken => "api_token",
             AuthenticationMethod::Remember => "remember",
@@ -67,6 +70,7 @@ impl AuthenticationMethod {
             AuthenticationMethod::RecoveryCode => "recovery_code",
             AuthenticationMethod::Passkey => "passkey",
             AuthenticationMethod::Google => "google",
+            AuthenticationMethod::OAuth => "oauth",
             AuthenticationMethod::MagicLink => "magic_link",
             AuthenticationMethod::ApiToken => "api_token",
             AuthenticationMethod::Remember => "remember",
@@ -82,6 +86,7 @@ impl AuthenticationMethod {
             "recovery_code" => Some(AuthenticationMethod::RecoveryCode),
             "passkey" => Some(AuthenticationMethod::Passkey),
             "google" => Some(AuthenticationMethod::Google),
+            "oauth" => Some(AuthenticationMethod::OAuth),
             "magic_link" => Some(AuthenticationMethod::MagicLink),
             "api_token" => Some(AuthenticationMethod::ApiToken),
             "remember" => Some(AuthenticationMethod::Remember),

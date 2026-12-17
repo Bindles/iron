@@ -9,6 +9,14 @@ or release number is claimed until an owner cuts the tag.
 
 ### Added
 
+- Auth 1.0 wave: auth view overrides and `iron generate auth:views`
+  (AUTH-10), per-scope module selection (AUTH-02), configurable email presence
+  and format rules (AUTH-15), account deletion with password check and full
+  credential revocation (AUTH-18), provider-neutral Google/GitHub/Microsoft
+  OAuth behind one `OAuthApi` seam (AUTH-12), fail-closed TOTP module handling,
+  queued auth mail through
+  `iron-jobs` with inline fallback (AUTH-17), and Go trace events plus the
+  `/__conformance/trace` fixture ring and `trace` capability (GO-03).
 - Scheduler battery (B-02, commit `902fc48`): new `iron-schedule` crate with a
   5-field cron parser (lists, ranges, steps, names, macros, Vixie DOM/DOW
   union), pure-Rust civil/DST time zones with documented gap/fold rules, a

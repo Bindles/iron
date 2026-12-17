@@ -17,6 +17,9 @@ impl Auth {
     /// The result is always `Ok(())`, including for an unknown email: the
     /// response must not be an account-existence oracle.
     pub async fn request_password_reset(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.recoverable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         if !self.throttle(&format!("reset:{email}")) {
             return Ok(());
@@ -48,6 +51,9 @@ impl Auth {
     /// challenge before they get a session. An unknown address returns
     /// `Ok(())`; do not use this result as an account-existence check.
     pub async fn admin_request_password_reset(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.recoverable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         let Some(mut user) = self
             .find_by_email(&email)
@@ -88,6 +94,9 @@ impl Auth {
         confirmation: &str,
         session: &mut dyn Session,
     ) -> AuthResult<crate::model::PublicUser> {
+        if !self.inner.config.modules.recoverable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         self.validate_password(password, confirmation)?;
         let mut user = self
             .consume_user(token, TokenPurpose::ResetPassword)
@@ -134,6 +143,9 @@ impl Auth {
 
     /// Confirm an account from its raw confirmation token.
     pub async fn confirm(&self, token: &str) -> AuthResult<crate::model::PublicUser> {
+        if !self.inner.config.modules.confirmable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let mut user = self.consume_user(token, TokenPurpose::Confirmation).await?;
         user.confirmed_at = crate::time::now();
         self.inner
@@ -155,6 +167,9 @@ impl Auth {
     /// Send another confirmation link, without revealing whether the account
     /// exists or is already confirmed.
     pub async fn resend_confirmation(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.confirmable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         if !self.throttle(&format!("confirmation:{email}")) {
             return Ok(());
@@ -174,6 +189,9 @@ impl Auth {
 
     /// Send an unlock link, without revealing whether the account is locked.
     pub async fn request_unlock(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.lockable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         if !self.throttle(&format!("unlock:{email}")) {
             return Ok(());
@@ -199,6 +217,9 @@ impl Auth {
 
     /// Unlock an account with a raw unlock token.
     pub async fn unlock(&self, token: &str) -> AuthResult<crate::model::PublicUser> {
+        if !self.inner.config.modules.lockable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let mut user = self.consume_user(token, TokenPurpose::Unlock).await?;
         user.failed_attempts = 0;
         user.locked_at.clear();
@@ -222,6 +243,9 @@ impl Auth {
     /// Send a passwordless sign-in link, without revealing whether the account
     /// exists.
     pub async fn request_magic_link(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.magic_link {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         if !self.throttle(&format!("magic:{email}")) {
             return Ok(());
@@ -253,8 +277,14 @@ impl Auth {
         ip: Option<&str>,
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
+        if !self.inner.config.modules.magic_link {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let user = self.consume_user(token, TokenPurpose::MagicLink).await?;
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+        if self.inner.config.modules.lockable
+            && user.locked()
+            && !lock_expired(&user, self.inner.config.unlock_in)
+        {
             return Err(AuthError::locked());
         }
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {

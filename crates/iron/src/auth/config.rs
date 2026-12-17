@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::error::{Error, Result};
@@ -36,6 +37,22 @@ pub struct AuthConfig {
     pub base_url: String,
     /// Where the auth routes live, with a leading slash and no trailing slash.
     pub path_prefix: String,
+    /// Optional directory of HTML overrides for the built-in auth pages.
+    ///
+    /// When `None`, `Application::install_auth` and `install_auth_in` derive
+    /// it from `Config::views_path`: `views/auth` for the `user` scope and
+    /// `views/auth/<scope>` for a named scope. Set it explicitly to point
+    /// elsewhere.
+    pub views_dir: Option<PathBuf>,
+    /// Which auth modules this scope enables. Defaults to all modules.
+    ///
+    /// A scope can turn modules off independently. Disabled modules answer
+    /// their routes as not found and remove their links from the built-in
+    /// pages. See [`iron_auth_core::AuthModules`].
+    pub modules: iron_auth_core::AuthModules,
+    /// Configurable email presence and format rules. Defaults to the
+    /// built-in address shape check.
+    pub email_rules: iron_auth_core::EmailRules,
     /// Require a new account to confirm its email before signing in.
     pub confirmable: bool,
     /// How long an unconfirmed account may sign in, or zero to forbid it.
@@ -90,6 +107,12 @@ pub struct AuthConfig {
     /// Optional Google one-click sign-in. `None` keeps auth email/password-only.
     #[cfg(feature = "oauth")]
     pub google: Option<super::oauth::GoogleOAuth>,
+    /// Optional GitHub one-click sign-in.
+    #[cfg(feature = "oauth")]
+    pub github: Option<super::oauth::OAuthClient>,
+    /// Optional Microsoft one-click sign-in.
+    #[cfg(feature = "oauth")]
+    pub microsoft: Option<super::oauth::OAuthClient>,
 }
 
 impl Default for AuthConfig {
@@ -101,6 +124,9 @@ impl Default for AuthConfig {
             locale: "en".to_string(),
             base_url: "http://localhost:3000".to_string(),
             path_prefix: "/auth".to_string(),
+            views_dir: None,
+            modules: iron_auth_core::AuthModules::default(),
+            email_rules: iron_auth_core::EmailRules::default(),
             confirmable: false,
             allow_unconfirmed_access_for: Duration::ZERO,
             reset_within: Duration::from_secs(15 * 60),
@@ -123,6 +149,10 @@ impl Default for AuthConfig {
             totp: TotpConfig::default(),
             #[cfg(feature = "oauth")]
             google: None,
+            #[cfg(feature = "oauth")]
+            github: None,
+            #[cfg(feature = "oauth")]
+            microsoft: None,
         }
     }
 }
@@ -187,6 +217,12 @@ impl AuthConfig {
     /// assert_eq!(config.base_url, "http://localhost:3000");
     /// ```
     pub fn normalized(mut self) -> Result<AuthConfig> {
+        self.email_rules
+            .validate_config()
+            .map_err(|error| Error::internal(error.message().to_string()))?;
+        if !self.modules.confirmable {
+            self.confirmable = false;
+        }
         let (path_prefix, table_prefix) = iron_auth_core::resolve_scope_fields(
             &self.scope,
             &self.path_prefix,
@@ -270,6 +306,23 @@ impl AuthConfig {
                     ));
                 }
             }
+            let oauth_callback_base = format!("{}{}/oauth/", self.base_url, self.path_prefix);
+            for (name, client) in [
+                ("github", self.github.as_mut()),
+                ("microsoft", self.microsoft.as_mut()),
+            ] {
+                if let Some(client) = client {
+                    if client.redirect_url.is_empty() {
+                        client.redirect_url = format!("{oauth_callback_base}{name}/callback");
+                    }
+                    if client.client_id.trim().is_empty() || client.client_secret.trim().is_empty()
+                    {
+                        return Err(Error::internal(format!(
+                            "auth {name} client_id and client_secret are required"
+                        )));
+                    }
+                }
+            }
         }
         Ok(self)
     }
@@ -299,11 +352,50 @@ impl AuthConfig {
     pub fn google_enabled(&self) -> bool {
         #[cfg(feature = "oauth")]
         {
-            self.google.is_some()
+            self.modules.omniauthable && self.google.is_some()
         }
         #[cfg(not(feature = "oauth"))]
         {
             false
         }
+    }
+
+    /// Whether GitHub one-click sign-in is configured and enabled.
+    pub fn github_enabled(&self) -> bool {
+        #[cfg(feature = "oauth")]
+        {
+            self.modules.omniauthable && self.github.is_some()
+        }
+        #[cfg(not(feature = "oauth"))]
+        {
+            false
+        }
+    }
+
+    /// Whether Microsoft one-click sign-in is configured and enabled.
+    pub fn microsoft_enabled(&self) -> bool {
+        #[cfg(feature = "oauth")]
+        {
+            self.modules.omniauthable && self.microsoft.is_some()
+        }
+        #[cfg(not(feature = "oauth"))]
+        {
+            false
+        }
+    }
+
+    /// Configured OAuth providers in stable order.
+    pub fn enabled_oauth_providers(&self) -> Vec<iron_auth_core::OAuthProvider> {
+        let mut providers = Vec::new();
+        if self.google_enabled() {
+            providers.push(iron_auth_core::OAuthProvider::Google);
+        }
+        if self.github_enabled() {
+            providers.push(iron_auth_core::OAuthProvider::GitHub);
+        }
+        if self.microsoft_enabled() {
+            providers.push(iron_auth_core::OAuthProvider::Microsoft);
+        }
+        providers
     }
 }

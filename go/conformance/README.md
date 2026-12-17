@@ -15,7 +15,8 @@ The Go runner loads the same files as the iron runner and computes the same
 | `case.go` | Strict schema-1 case loader and validator, canonical JSON hash (`HashCase`, `HashCases`), `LoadCasesDir`. |
 | `matcher.go` | Subset and exact value matchers, including `$any`, `$not_null` and `$contains:text`. |
 | `runner.go` | CLI, fixture spawning or URL connection, HTTP/model execution, cookie jars, state capture, assertions, captures, report writing. |
-| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*`, `/media/*`, `/jobs/queue/*` and `/scheduler/*` adapter routes, test clock, `go/auth` router with users rebuilt from the `users` table, `/auth/api-tokens`, and the in-memory audit, flags, tenancy, webhooks, media and jobs adapters. |
+| `../trace/` | Schema-1 trace document types, validation and parsing from `TRACE.md` (`go/trace`). |
+| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*`, `/media/*`, `/jobs/queue/*` and `/scheduler/*` adapter routes, test clock, `go/auth` router with users rebuilt from the `users` table, `/auth/api-tokens`, the in-memory audit, flags, tenancy, webhooks, media and jobs adapters, and a 50-entry schema-1 trace ring at `/__conformance/trace`. |
 | `../cmd/conformance/` | Runner CLI. |
 | `../cmd/conformance-fixture/` | Fixture CLI. |
 | `conformance_test.go` | Legacy runner for the vendored `conformance/vectors.json`; remove it with that file in one cleanup card (see `../../CONFORMANCE.md`). |
@@ -88,7 +89,7 @@ failure exit 1 and bad-argument exit 2.
 
 The handshake at `GET /__conformance/ready` reports `fixture_spec: 7`,
 `protocol_version: 1`, `host: "go"`, `host_version: "0.1.0"`, `seed: 1` and
-capabilities `["http", "model", "clock", "jobs", "audit", "flags", "tenancy", "webhooks", "media"]`.
+capabilities `["http", "model", "clock", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"]`.
 
 Implemented routes and behavior:
 
@@ -147,8 +148,17 @@ Implemented routes and behavior:
   explicit missed-run policies, hook failure retry and leader lease fencing.
   Reset clears queue records, job definitions, cursors, leader config and lease
   state and restarts ids at 1.
+- `/__conformance/trace` and `/__conformance/trace/clear` expose and clear the
+  schema-1 trace ring, bounded to 50 documents. Every non-conformance request
+  records the route match, controller, query, render and response events in the
+  same names and order as the iron fixture: `/posts` and `/posts/:id`, `/files`
+  and `/files/:id`, `/webhooks/test`, `/audit`, `/flags`, `/tenants`,
+  `/tenancy/items`, `/auth/*` and `/admin/auth/*` map to the shared names;
+  other routes use `Router#dispatch` and `select`. A failed request still gets a
+  trace with its status. Conformance calls are not traced; reset clears the
+  ring and restarts request ids.
 
-The fixture does not implement the `mail` or `trace` capabilities.
+The fixture does not implement the `mail` capability.
 Cases that need a missing capability are skipped with a reason and never count
 as passed.
 
@@ -179,7 +189,7 @@ the runner unit tests (case parsing, canonical hash, matchers, cookies, state
 captures, reports, full 55-case fixture pass and missing-capability skips), the
 fixture tests (handshake, seed login, bearer session, API-token table sync,
 auth sync with the `users` table, validation, `given` constraints, `/posts`,
-SQL, `/files`, audit, flags, tenancy, webhooks, media and jobs) and the spawned
+SQL, `/files`, audit, flags, tenancy, webhooks, media, jobs and trace) and the spawned
 fixture CLI tests in `go/cmd/conformance-fixture/main_test.go` (startup line,
 ready handshake, refusal and listen failure exit 1 and bad-argument exit 2).
 `go test ./...` also runs the legacy auth vectors, where
@@ -188,8 +198,9 @@ until Go `auth.scopes` parity lands under GO-AUTH-01. `go vet ./...` passes.
 
 ## Limits and next cards
 
-`GO-00` (Go runner), `GO-01` (Go fixture) and `GO-02` (one battery in Go) are
-complete for all 55 shared cases (auth, ORM, audit, flags, tenancy, webhooks,
-media and jobs). `GO-03` (trace events in Go), `GO-AUTH-01` (scoped auth) and
-the mail and trace adapters remain open. See [`../../KANBAN.md`](../../KANBAN.md) and
-[`../../GO-PARITY.md`](../../GO-PARITY.md).
+`GO-00` (Go runner), `GO-01` (Go fixture), `GO-02` (one battery in Go) and
+`GO-03` (trace events in Go, event names and order matching the iron fixture)
+are complete for all 55 shared cases (auth, ORM, audit, flags, tenancy,
+webhooks, media and jobs) and the schema-1 trace contract. `GO-AUTH-01` (scoped
+auth) and the mail adapter remain open. See [`../../KANBAN.md`](../../KANBAN.md)
+and [`../../GO-PARITY.md`](../../GO-PARITY.md).

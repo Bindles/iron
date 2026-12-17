@@ -2,43 +2,110 @@
 
 use crate::config::AuthConfig;
 use crate::model::{ApiToken, PublicUser};
+use crate::page_templates;
 use crate::session::SessionSummary;
 
+fn render_page(
+    config: &AuthConfig,
+    page_name: &str,
+    title: &str,
+    content: &str,
+    variables: &[(&str, &str)],
+) -> String {
+    if let Some(rendered) =
+        page_templates::render_override(config, page_name, title, content, variables)
+    {
+        return rendered;
+    }
+    page(config, title, content)
+}
+
 pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<&str>) -> String {
-    let fields = [
+    let mut fields = vec![
         text_input("Email", "email", email, "email", "required autofocus"),
         password_input("Password", "password", "current-password", ""),
-        r#"<label class="check"><input type="checkbox" name="remember_me" value="1"> Keep me signed in</label>"#.to_string(),
     ];
-    let mut links = vec![
-        link(&config.path("/password/forgot"), "Forgot your password?"),
-        link(&config.path("/register"), "Create an account"),
-        link(&config.path("/magic"), "Email me a sign-in link"),
-    ];
-    if config.google_enabled() {
-        links.insert(
-            0,
-            format!(
-                r#"<a class="provider" href="{}">Continue with Google</a>"#,
-                escape_html(&config.path("/oauth/google/start"))
-            ),
+    if config.modules.rememberable {
+        fields.push(
+            r#"<label class="check"><input type="checkbox" name="remember_me" value="1"> Keep me signed in</label>"#
+                .to_string(),
         );
     }
-    page(
+    let mut links = Vec::new();
+    if config.modules.recoverable {
+        links.push(link(
+            &config.path("/password/forgot"),
+            "Forgot your password?",
+        ));
+    }
+    if config.modules.registerable {
+        links.push(link(&config.path("/register"), "Create an account"));
+    }
+    if config.modules.magic_link {
+        links.push(link(&config.path("/magic"), "Email me a sign-in link"));
+    }
+    let mut provider_links = Vec::new();
+    for provider in config.enabled_oauth_providers() {
+        provider_links.push(format!(
+            r#"<a class="provider" href="{}">Continue with {}</a>"#,
+            escape_html(&config.path(&format!("/oauth/{}/start", provider.as_str()))),
+            escape_html(provider.display_name())
+        ));
+    }
+    links.splice(0..0, provider_links);
+    let action = config.path("/login");
+    let forgot_url = if config.modules.recoverable {
+        config.path("/password/forgot")
+    } else {
+        String::new()
+    };
+    let register_url = if config.modules.registerable {
+        config.path("/register")
+    } else {
+        String::new()
+    };
+    let magic_url = if config.modules.magic_link {
+        config.path("/magic")
+    } else {
+        String::new()
+    };
+    let google_url = if config.google_enabled() {
+        config.path("/oauth/google/start")
+    } else {
+        String::new()
+    };
+    let github_url = if config.github_enabled() {
+        config.path("/oauth/github/start")
+    } else {
+        String::new()
+    };
+    let microsoft_url = if config.microsoft_enabled() {
+        config.path("/oauth/microsoft/start")
+    } else {
+        String::new()
+    };
+    let content = format!(
+        "<h1>Welcome back</h1><p class=\"muted\">Sign in to {}.</p>{}",
+        escape_html(&config.app_name),
+        form(&action, csrf, &fields, "Sign in", error, &links)
+    );
+    render_page(
         config,
+        "login",
         "Sign in",
-        &format!(
-            "<h1>Welcome back</h1><p class=\"muted\">Sign in to {}.</p>{}",
-            escape_html(&config.app_name),
-            form(
-                &config.path("/login"),
-                csrf,
-                &fields,
-                "Sign in",
-                error,
-                &links,
-            )
-        ),
+        &content,
+        &[
+            ("email", email),
+            ("csrf_token", csrf),
+            ("error", error.unwrap_or("")),
+            ("action", &action),
+            ("forgot_url", &forgot_url),
+            ("register_url", &register_url),
+            ("magic_url", &magic_url),
+            ("google_url", &google_url),
+            ("github_url", &github_url),
+            ("microsoft_url", &microsoft_url),
+        ],
     )
 }
 
@@ -64,14 +131,29 @@ pub(crate) fn register(
             &format!("minlength=\"{min}\""),
         ),
     ];
-    let links = [link(&config.path("/login"), "Already registered? Sign in")];
-    page(
+    let links = if config.modules.database_authenticatable {
+        vec![link(&config.path("/login"), "Already registered? Sign in")]
+    } else {
+        Vec::new()
+    };
+    let action = config.path("/register");
+    let min_text = min.to_string();
+    let content = format!(
+        "<h1>Create your account</h1><p class=\"muted\">One email, one password, no ceremony.</p>{}",
+        form(&action, csrf, &fields, "Create account", error, &links)
+    );
+    render_page(
         config,
+        "register",
         "Create account",
-        &format!(
-            "<h1>Create your account</h1><p class=\"muted\">One email, one password, no ceremony.</p>{}",
-            form(&config.path("/register"), csrf, &fields, "Create account", error, &links)
-        ),
+        &content,
+        &[
+            ("email", email),
+            ("csrf_token", csrf),
+            ("error", error.unwrap_or("")),
+            ("action", &action),
+            ("min_password_length", &min_text),
+        ],
     )
 }
 
@@ -83,6 +165,7 @@ fn email_form(
     action: &str,
     submit: &str,
     error: Option<&str>,
+    template: &str,
 ) -> String {
     let fields = [text_input(
         "Email",
@@ -91,22 +174,31 @@ fn email_form(
         "email",
         "required autofocus",
     )];
-    page(
+    let content = format!(
+        "<h1>{}</h1><p class=\"muted\">{}</p>{}",
+        escape_html(title),
+        escape_html(intro),
+        form(
+            action,
+            csrf,
+            &fields,
+            submit,
+            error,
+            &[link(&config.path("/login"), "Back to sign in")]
+        )
+    );
+    render_page(
         config,
+        template,
         title,
-        &format!(
-            "<h1>{}</h1><p class=\"muted\">{}</p>{}",
-            escape_html(title),
-            escape_html(intro),
-            form(
-                action,
-                csrf,
-                &fields,
-                submit,
-                error,
-                &[link(&config.path("/login"), "Back to sign in")]
-            )
-        ),
+        &content,
+        &[
+            ("csrf_token", csrf),
+            ("error", error.unwrap_or("")),
+            ("action", action),
+            ("intro", intro),
+            ("submit", submit),
+        ],
     )
 }
 
@@ -119,6 +211,7 @@ pub(crate) fn forgot(config: &AuthConfig, csrf: &str, error: Option<&str>) -> St
         &config.path("/password/forgot"),
         "Send reset link",
         error,
+        "forgot",
     )
 }
 
@@ -143,20 +236,24 @@ pub(crate) fn reset(config: &AuthConfig, csrf: &str, token: &str, error: Option<
         ),
     ];
     let links = [link(&config.path("/login"), "Back to sign in")];
-    page(
+    let action = config.path("/password/reset");
+    let min_text = min.to_string();
+    let content = format!(
+        "<h1>Choose a new password</h1><p class=\"muted\">The link works once. Older sessions are signed out when you save.</p>{}",
+        form(&action, csrf, &fields, "Save password", error, &links)
+    );
+    render_page(
         config,
+        "reset",
         "Choose password",
-        &format!(
-            "<h1>Choose a new password</h1><p class=\"muted\">The link works once. Older sessions are signed out when you save.</p>{}",
-            form(
-                &config.path("/password/reset"),
-                csrf,
-                &fields,
-                "Save password",
-                error,
-                &links,
-            )
-        ),
+        &content,
+        &[
+            ("token", token),
+            ("csrf_token", csrf),
+            ("error", error.unwrap_or("")),
+            ("action", &action),
+            ("min_password_length", &min_text),
+        ],
     )
 }
 
@@ -169,6 +266,7 @@ pub(crate) fn magic(config: &AuthConfig, csrf: &str, error: Option<&str>) -> Str
         &config.path("/magic"),
         "Email me a link",
         error,
+        "magic",
     )
 }
 
@@ -180,7 +278,14 @@ pub(crate) fn request_email(
     action: &str,
     submit: &str,
 ) -> String {
-    email_form(config, csrf, title, intro, action, submit, None)
+    let template = if action.ends_with("/confirmation") {
+        "confirmation"
+    } else if action.ends_with("/unlock") {
+        "unlock"
+    } else {
+        "request_email"
+    };
+    email_form(config, csrf, title, intro, action, submit, None, template)
 }
 
 pub(crate) fn message(
@@ -192,14 +297,22 @@ pub(crate) fn message(
     let footer = target
         .map(|(href, label)| link(href, label))
         .unwrap_or_default();
-    page(
+    let (target_href, target_label) = target.unwrap_or(("", ""));
+    let content = format!(
+        "<h1>{}</h1><p class=\"muted\">{}</p>{footer}",
+        escape_html(title),
+        escape_html(body)
+    );
+    render_page(
         config,
+        "message",
         title,
-        &format!(
-            "<h1>{}</h1><p class=\"muted\">{}</p>{footer}",
-            escape_html(title),
-            escape_html(body)
-        ),
+        &content,
+        &[
+            ("body", body),
+            ("target_href", target_href),
+            ("target_label", target_label),
+        ],
     )
 }
 
@@ -209,6 +322,7 @@ pub(crate) fn account(
     csrf: &str,
     error: Option<&str>,
 ) -> String {
+    let error_text = error.unwrap_or("");
     let error = error
         .map(|error| {
             format!(
@@ -251,7 +365,7 @@ pub(crate) fn account(
     );
     // A stolen session must not be able to turn on its own authenticator and
     // lock the owner out. The current password is required when the account
-    // has one; a Google-only account must have signed in minutes ago.
+    // has one; an OAuth-only account must have signed in minutes ago.
     let password_field = if user.password_set {
         r#"<label>Current password<input type="password" name="password" autocomplete="current-password" required></label>"#
     } else {
@@ -275,39 +389,116 @@ pub(crate) fn account(
             password = password_field,
         )
     };
-    let google = if config.google_enabled() {
-        if user.google_connected {
-            let mut google = r#"<p class="muted">Google connected.</p>"#.to_string();
+    let mut provider_sections = String::new();
+    for provider in config.enabled_oauth_providers() {
+        let name = provider.as_str();
+        let display = provider.display_name();
+        let body = if user.oauth_provider == name {
+            let mut body = format!(r#"<p class="muted">{display} connected.</p>"#);
             if user.password_set {
-                google.push_str(&format!(
-                    r#"<form method="post" action="{}">{}<button type="submit" class="secondary">Disconnect Google</button></form>"#,
-                    escape_html(&config.path("/account/google/disconnect")),
+                body.push_str(&format!(
+                    r#"<form method="post" action="{}">{}<button type="submit" class="secondary">Disconnect {display}</button></form>"#,
+                    escape_html(&config.path(&format!("/account/{name}/disconnect"))),
                     csrf_field(csrf),
                 ));
             }
-            google
+            body
         } else {
-            link(&config.path("/oauth/google/start"), "Connect Google")
+            link(
+                &config.path(&format!("/oauth/{name}/start")),
+                &format!("Connect {display}"),
+            )
+        };
+        provider_sections.push_str(&format!("<h2>{display}</h2>{body}"));
+    }
+    let mut link_parts = Vec::new();
+    if config.modules.api_tokens {
+        link_parts.push(link(&config.path("/api-tokens"), "Manage API tokens"));
+    }
+    link_parts.push(link(&config.path("/sessions"), "Manage sessions"));
+    let token_links = link_parts.join(" ");
+    let email_section = if config.modules.registerable {
+        let password_section = if config.modules.database_authenticatable {
+            format!("<h2>Password</h2>{password_note}{password_form}")
+        } else {
+            String::new()
+        };
+        format!("<h2>Email</h2>{email_form}{password_section}")
+    } else {
+        String::new()
+    };
+    let totp_section = if config.modules.two_factor_authenticatable {
+        format!("<h2>Two-factor authentication</h2>{totp}")
+    } else {
+        String::new()
+    };
+    let api_section = if config.modules.api_tokens {
+        r#"<h2>API tokens</h2><p class="muted">Create a bearer token for a CLI or another non-browser client. The raw value is shown once.</p>"#
+            .to_string()
+    } else {
+        String::new()
+    };
+    let delete_section = if config.modules.registerable {
+        if user.password_set {
+            format!(
+                r#"<h2>Delete account</h2><p class="muted">This removes your account and all its credentials. This cannot be undone.</p><form method="post" action="{}">{}<label>Current password<input type="password" name="current_password" autocomplete="current-password" required></label><button type="submit" class="secondary">Delete account</button></form>"#,
+                escape_html(&config.path("/account/delete")),
+                csrf_field(csrf),
+            )
+        } else {
+            r#"<h2>Delete account</h2><p class="muted">Set a password before you delete your account.</p>"#.to_string()
         }
     } else {
         String::new()
     };
-    let token_links = format!(
-        "{} {}",
-        link(&config.path("/api-tokens"), "Manage API tokens"),
-        link(&config.path("/sessions"), "Manage sessions")
+    let action = config.path("/logout");
+    let content = format!(
+        "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}{email_section}{totp_section}{provider_sections}{api_section}<p class=\"links\">{token_links}</p>{delete_section}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
+        escape_html(&user.email),
+        escape_html(&action),
+        csrf_field(csrf),
+        link(&config.after_sign_in_path, "Continue")
     );
-    page(
+    let change_email_url = config.path("/account/email");
+    let change_password_url = config.path("/account/password");
+    let totp_start_url = config.path("/account/totp/start");
+    let totp_confirm_url = config.path("/account/totp/confirm");
+    let totp_disable_url = config.path("/account/totp/disable");
+    let totp_recovery_url = config.path("/account/totp/recovery");
+    let google_disconnect_url = config.path("/account/google/disconnect");
+    let github_disconnect_url = config.path("/account/github/disconnect");
+    let microsoft_disconnect_url = config.path("/account/microsoft/disconnect");
+    let api_tokens_url = config.path("/api-tokens");
+    let sessions_url = config.path("/sessions");
+    let delete_account_url = config.path("/account/delete");
+    let min_text = min.to_string();
+    render_page(
         config,
+        "account",
         "Your account",
-        &format!(
-            "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}<h2>Email</h2>{email_form}<h2>Password</h2>{password_note}{password_form}<h2>Two-factor authentication</h2>{totp}<h2>Google</h2>{google}<h2>API tokens</h2><p class=\"muted\">Create a bearer token for a CLI or another non-browser client. The raw value is shown once.</p><p class=\"links\">{}</p><h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
-            escape_html(&user.email),
-            token_links,
-            escape_html(&config.path("/logout")),
-            csrf_field(csrf),
-            link(&config.after_sign_in_path, "Continue")
-        ),
+        &content,
+        &[
+            ("email", &user.email),
+            ("csrf_token", csrf),
+            ("error", error_text),
+            ("action", &action),
+            ("change_email_url", &change_email_url),
+            ("change_password_url", &change_password_url),
+            ("totp_start_url", &totp_start_url),
+            ("totp_confirm_url", &totp_confirm_url),
+            ("totp_disable_url", &totp_disable_url),
+            ("totp_recovery_url", &totp_recovery_url),
+            ("google_disconnect_url", &google_disconnect_url),
+            ("github_disconnect_url", &github_disconnect_url),
+            ("microsoft_disconnect_url", &microsoft_disconnect_url),
+            ("oauth_provider", &user.oauth_provider),
+            ("api_tokens_url", &api_tokens_url),
+            ("sessions_url", &sessions_url),
+            ("delete_account_url", &delete_account_url),
+            ("logout_url", &action),
+            ("continue_url", &config.after_sign_in_path),
+            ("min_password_length", &min_text),
+        ],
     )
 }
 
@@ -318,6 +509,8 @@ pub(crate) fn api_tokens(
     raw: Option<&str>,
     error: Option<&str>,
 ) -> String {
+    let error_text = error.unwrap_or("");
+    let raw_text = raw.unwrap_or("");
     let error = error
         .map(|error| {
             format!(
@@ -361,15 +554,26 @@ pub(crate) fn api_tokens(
         list
     };
     let fields = r#"<label>Name<input type="text" name="name" placeholder="CLI" autocomplete="off"></label><label>Scopes<input type="text" name="scopes" placeholder="posts:read, posts:write" autocomplete="off"></label><p class="muted">Leave scopes empty for an unrestricted token.</p><label>Expires in days<input type="number" name="expires_in_days" value="30" min="1" max="3650" required></label>"#;
-    page(
+    let action = config.path("/api-tokens");
+    let account_url = config.path("/account");
+    let content = format!(
+        r#"<h1>API tokens</h1><p class="muted">Create a bearer token for a CLI or another non-browser client. Only the token digest is stored.</p>{error}{raw}<h2>Create a token</h2><form method="post" action="{}">{}{fields}<button type="submit">Create token</button></form><h2>Your tokens</h2>{list}<p class="links">{}</p>"#,
+        escape_html(&action),
+        csrf_field(csrf),
+        link(&account_url, "Back to your account")
+    );
+    render_page(
         config,
+        "api_tokens",
         "API tokens",
-        &format!(
-            r#"<h1>API tokens</h1><p class="muted">Create a bearer token for a CLI or another non-browser client. Only the token digest is stored.</p>{error}{raw}<h2>Create a token</h2><form method="post" action="{}">{}{fields}<button type="submit">Create token</button></form><h2>Your tokens</h2>{list}<p class="links">{}</p>"#,
-            escape_html(&config.path("/api-tokens")),
-            csrf_field(csrf),
-            link(&config.path("/account"), "Back to your account")
-        ),
+        &content,
+        &[
+            ("csrf_token", csrf),
+            ("error", error_text),
+            ("raw", raw_text),
+            ("action", &action),
+            ("account_url", &account_url),
+        ],
     )
 }
 
@@ -405,6 +609,7 @@ pub(crate) fn sessions(
     sessions: &[SessionSummary],
     error: Option<&str>,
 ) -> String {
+    let error_text = error.unwrap_or("");
     let error = error
         .map(|error| {
             format!(
@@ -461,18 +666,30 @@ pub(crate) fn sessions(
     } else {
         String::new()
     };
-    page(
+    let revoke_others_url = config.path("/sessions/revoke-others");
+    let account_url = config.path("/account");
+    let content = format!(
+        r#"<h1>Sessions</h1><p class="muted">Signed in as <strong>{}</strong>. Addresses are masked.</p>{error}{list}{revoke_others}<p class="links">{}</p>"#,
+        escape_html(&user.email),
+        link(&account_url, "Back to your account")
+    );
+    render_page(
         config,
+        "sessions",
         "Sessions",
-        &format!(
-            r#"<h1>Sessions</h1><p class="muted">Signed in as <strong>{}</strong>. Addresses are masked.</p>{error}{list}{revoke_others}<p class="links">{}</p>"#,
-            escape_html(&user.email),
-            link(&config.path("/account"), "Back to your account")
-        ),
+        &content,
+        &[
+            ("email", &user.email),
+            ("csrf_token", csrf),
+            ("error", error_text),
+            ("revoke_others_url", &revoke_others_url),
+            ("account_url", &account_url),
+        ],
     )
 }
 
 pub(crate) fn totp_challenge(config: &AuthConfig, csrf: &str, error: Option<&str>) -> String {
+    let error_text = error.unwrap_or("");
     let error = error
         .map(|error| {
             format!(
@@ -481,15 +698,25 @@ pub(crate) fn totp_challenge(config: &AuthConfig, csrf: &str, error: Option<&str
             )
         })
         .unwrap_or_default();
-    page(
+    let action = config.path("/totp");
+    let login_url = config.path("/login");
+    let content = format!(
+        r#"<h1>Two-factor authentication</h1><p class="muted">Enter the code from your authenticator app, or one of your recovery codes.</p>{error}<form method="post" action="{}">{}<label>Code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label><button type="submit">Verify</button></form><p class="links">{}</p>"#,
+        escape_html(&action),
+        csrf_field(csrf),
+        link(&login_url, "Back to sign in")
+    );
+    render_page(
         config,
+        "totp_challenge",
         "Two-factor authentication",
-        &format!(
-            r#"<h1>Two-factor authentication</h1><p class="muted">Enter the code from your authenticator app, or one of your recovery codes.</p>{error}<form method="post" action="{}">{}<label>Code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label><button type="submit">Verify</button></form><p class="links">{}</p>"#,
-            escape_html(&config.path("/totp")),
-            csrf_field(csrf),
-            link(&config.path("/login"), "Back to sign in")
-        ),
+        &content,
+        &[
+            ("csrf_token", csrf),
+            ("error", error_text),
+            ("action", &action),
+            ("login_url", &login_url),
+        ],
     )
 }
 
@@ -506,6 +733,7 @@ pub(crate) fn totp_setup(
     } else {
         ""
     };
+    let error_text = error.unwrap_or("");
     let error = error
         .map(|error| {
             format!(
@@ -514,18 +742,30 @@ pub(crate) fn totp_setup(
             )
         })
         .unwrap_or_default();
-    page(
+    let action = config.path("/account/totp/confirm");
+    let cancel_url = config.path("/account");
+    let content = format!(
+        r#"<h1>Set up two-factor authentication</h1><p class="muted">Add this secret to your authenticator app, then enter the code it shows.</p><p class="secret"><code>{}</code></p><p class="links"><a href="{}">Open in an authenticator app</a></p>{error}<form method="post" action="{}">{}<label>Authenticator code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label>{password}<button type="submit">Turn on two-factor authentication</button></form><p class="links">{}</p>"#,
+        escape_html(secret),
+        escape_html(uri),
+        escape_html(&action),
+        csrf_field(csrf),
+        link(&cancel_url, "Cancel"),
+        password = password_field
+    );
+    render_page(
         config,
+        "totp_setup",
         "Set up two-factor authentication",
-        &format!(
-            r#"<h1>Set up two-factor authentication</h1><p class="muted">Add this secret to your authenticator app, then enter the code it shows.</p><p class="secret"><code>{}</code></p><p class="links"><a href="{}">Open in an authenticator app</a></p>{error}<form method="post" action="{}">{}<label>Authenticator code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label>{password}<button type="submit">Turn on two-factor authentication</button></form><p class="links">{}</p>"#,
-            escape_html(secret),
-            escape_html(uri),
-            escape_html(&config.path("/account/totp/confirm")),
-            csrf_field(csrf),
-            link(&config.path("/account"), "Cancel"),
-            password = password_field
-        ),
+        &content,
+        &[
+            ("csrf_token", csrf),
+            ("error", error_text),
+            ("secret", secret),
+            ("uri", uri),
+            ("action", &action),
+            ("cancel_url", &cancel_url),
+        ],
     )
 }
 
@@ -547,15 +787,24 @@ pub(crate) fn recovery_codes(
                 .join("\n")
         )
     };
-    page(
+    let account_url = config.path("/account");
+    let content = format!(
+        "<h1>{}</h1><p class=\"muted\">{}</p>{list}<p class=\"links\">{}</p>",
+        escape_html(title),
+        escape_html(intro),
+        link(&account_url, "Back to your account")
+    );
+    let codes_text = codes.join("\n");
+    render_page(
         config,
+        "recovery_codes",
         title,
-        &format!(
-            "<h1>{}</h1><p class=\"muted\">{}</p>{list}<p class=\"links\">{}</p>",
-            escape_html(title),
-            escape_html(intro),
-            link(&config.path("/account"), "Back to your account")
-        ),
+        &content,
+        &[
+            ("intro", intro),
+            ("codes", &codes_text),
+            ("account_url", &account_url),
+        ],
     )
 }
 

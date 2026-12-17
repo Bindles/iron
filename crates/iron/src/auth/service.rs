@@ -12,7 +12,8 @@ use iron_auth_core::{
 #[cfg(feature = "oauth")]
 use iron_auth_core::{
     AuthError as CoreAuthError, GoogleApi as CoreGoogleApi, GoogleOAuth as CoreGoogleOAuth,
-    GoogleProfile as CoreGoogleProfile,
+    GoogleProfile as CoreGoogleProfile, OAuthApi as CoreOAuthApi, OAuthClient as CoreOAuthClient,
+    OAuthProvider,
 };
 #[cfg(test)]
 use iron_auth_core::{
@@ -239,6 +240,19 @@ impl Auth {
             audit,
         )
         .map_err(|error| crate::Error::internal(error.message().to_string()))?;
+        #[cfg(feature = "oauth")]
+        {
+            for (provider, client) in [
+                (OAuthProvider::GitHub, config.github.clone()),
+                (OAuthProvider::Microsoft, config.microsoft.clone()),
+            ] {
+                if let Some(client) = client {
+                    let api: Arc<dyn CoreOAuthApi> =
+                        Arc::new(super::oauth::OAuthHttp::new(provider, client));
+                    core.register_oauth_provider(provider.as_str(), api);
+                }
+            }
+        }
         let core = core.with_session_directory(Arc::new(
             crate::session::StoreSessionDirectory::for_scope(sessions.clone(), &config.scope),
         ));
@@ -701,6 +715,23 @@ impl Auth {
             .map_err(AuthError::from_core)
     }
 
+    /// Delete the signed-in account after checking its password.
+    pub async fn delete_account(
+        &self,
+        user_id: i64,
+        password: &str,
+        session: &mut Session,
+    ) -> AuthResult<()> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .delete_account(user_id, password, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map_err(AuthError::from_core)
+    }
+
     /// Remove the Google link from an account.
     pub async fn disconnect_google(&self, user_id: i64) -> AuthResult<()> {
         self.inner
@@ -710,13 +741,73 @@ impl Auth {
             .map_err(AuthError::from_core)
     }
 
+    /// Register a custom code-exchange implementation for one OAuth provider.
+    #[cfg(feature = "oauth")]
+    pub fn with_oauth_provider(
+        &self,
+        provider: &str,
+        api: Arc<dyn super::oauth::OAuthApi>,
+    ) -> &Self {
+        self.inner.core.register_oauth_provider(provider, api);
+        self
+    }
+
+    /// Start any configured provider's consent page.
+    #[cfg(feature = "oauth")]
+    pub async fn oauth_authorize_url(
+        &self,
+        provider: &str,
+        session: &mut Session,
+    ) -> AuthResult<String> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .oauth_authorize_url(provider, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map_err(AuthError::from_core)
+    }
+
+    /// Finish any configured provider's sign-in.
+    #[cfg(feature = "oauth")]
+    pub async fn oauth_sign_in(
+        &self,
+        provider: &str,
+        code: &str,
+        state: &str,
+        ip: Option<&str>,
+        session: &mut Session,
+    ) -> AuthResult<SignIn> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .oauth_sign_in(provider, code, state, ip, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map(sign_in).map_err(AuthError::from_core)
+    }
+
+    /// Finish any configured provider's callback and return the account.
+    #[cfg(feature = "oauth")]
+    pub async fn oauth_callback(
+        &self,
+        provider: &str,
+        code: &str,
+        state: &str,
+        ip: Option<&str>,
+        session: &mut Session,
+    ) -> AuthResult<PublicUser> {
+        self.oauth_sign_in(provider, code, state, ip, session)
+            .await
+            .map(|sign_in| sign_in.user)
+    }
+
     /// Start Google's consent page.
     #[cfg(feature = "oauth")]
     pub async fn google_authorize_url(&self, session: &mut Session) -> AuthResult<String> {
-        let mut bridge = IronSession::new(session.clone());
-        let result = self.inner.core.google_authorize_url(&mut bridge).await;
-        *session = bridge.into_inner();
-        result.map_err(AuthError::from_core)
+        self.oauth_authorize_url("google", session).await
     }
 
     /// Finish a Google sign-in.
@@ -728,14 +819,7 @@ impl Auth {
         ip: Option<&str>,
         session: &mut Session,
     ) -> AuthResult<SignIn> {
-        let mut bridge = IronSession::new(session.clone());
-        let result = self
-            .inner
-            .core
-            .google_sign_in(code, state, ip, &mut bridge)
-            .await;
-        *session = bridge.into_inner();
-        result.map(sign_in).map_err(AuthError::from_core)
+        self.oauth_sign_in("google", code, state, ip, session).await
     }
 
     /// The account view returned to callers.
@@ -921,6 +1005,7 @@ fn public_user(user: CorePublicUser) -> PublicUser {
         email: user.email,
         confirmed: user.confirmed,
         google_connected: user.google_connected,
+        oauth_provider: user.oauth_provider,
         password_set: user.password_set,
         totp_enabled: user.totp_enabled,
         totp_recovery_codes: user.totp_recovery_codes,
@@ -940,6 +1025,7 @@ fn core_public_user(user: &PublicUser) -> CorePublicUser {
         email: user.email.clone(),
         confirmed: user.confirmed,
         google_connected: user.google_connected,
+        oauth_provider: user.oauth_provider.clone(),
         password_set: user.password_set,
         totp_enabled: user.totp_enabled,
         totp_recovery_codes: user.totp_recovery_codes,
@@ -992,6 +1078,9 @@ fn core_config(config: &AuthConfig) -> CoreAuthConfig {
         locale: config.locale.clone(),
         base_url: config.base_url.clone(),
         path_prefix: config.path_prefix.clone(),
+        views_dir: config.views_dir.clone(),
+        modules: config.modules,
+        email_rules: config.email_rules.clone(),
         confirmable: config.confirmable,
         allow_unconfirmed_access_for: config.allow_unconfirmed_access_for,
         reset_within: config.reset_within,
@@ -1020,6 +1109,22 @@ fn core_config(config: &AuthConfig) -> CoreAuthConfig {
         }),
         #[cfg(not(feature = "oauth"))]
         google: None,
+        #[cfg(feature = "oauth")]
+        github: config.github.as_ref().map(|client| CoreOAuthClient {
+            client_id: client.client_id.clone(),
+            client_secret: client.client_secret.clone(),
+            redirect_url: client.redirect_url.clone(),
+        }),
+        #[cfg(feature = "oauth")]
+        microsoft: config.microsoft.as_ref().map(|client| CoreOAuthClient {
+            client_id: client.client_id.clone(),
+            client_secret: client.client_secret.clone(),
+            redirect_url: client.redirect_url.clone(),
+        }),
+        #[cfg(not(feature = "oauth"))]
+        github: None,
+        #[cfg(not(feature = "oauth"))]
+        microsoft: None,
     }
 }
 

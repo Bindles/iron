@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 const maxRequestBody = 2 << 20
@@ -61,6 +62,24 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleConformance(w, r)
 		return
 	}
+	start := time.Now()
+	recorder := &traceResponseWriter{ResponseWriter: w}
+	s.serveFeature(recorder, r)
+	status := recorder.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	reqIDs := r.Header.Values("X-Request-Id")
+	hasRequestID := len(reqIDs) > 0
+	requestID := ""
+	if hasRequestID {
+		requestID = reqIDs[0]
+	}
+	s.fixture.recordTrace(r.Method, path, requestID, hasRequestID, status, time.Since(start), recorder.bytes)
+}
+
+func (s *server) serveFeature(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
 	if path == "/auth" || strings.HasPrefix(path, "/auth/") {
 		auth, err := s.fixture.authState()
 		if err != nil {
@@ -316,6 +335,18 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.clearFlags()})
+	case "/__conformance/trace":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.tracesList())
+	case "/__conformance/trace/clear":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.clearTraces()})
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}

@@ -114,6 +114,15 @@ impl AuthStore for MemoryStore {
         Ok(())
     }
 
+    async fn delete_user(&self, id: i64) -> StoreResult<()> {
+        let mut inner = self.lock()?;
+        inner.users.remove(&id);
+        inner.tokens.retain(|_, token| token.user_id != id);
+        inner.api_tokens.retain(|_, token| token.user_id != id);
+        inner.totp.remove(&id);
+        Ok(())
+    }
+
     async fn find_token(
         &self,
         digest: &str,

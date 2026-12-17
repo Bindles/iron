@@ -484,14 +484,27 @@ impl Application {
     /// ```
     #[cfg(feature = "auth")]
     pub fn install_auth(&mut self, config: crate::auth::AuthConfig) -> Result<()> {
-        let config = config.normalized()?;
+        let mut config = config.normalized()?;
         if config.scope != iron_auth_core::DEFAULT_SCOPE {
             return Err(Error::internal(
                 "install_auth only installs the default user scope; use install_auth_in for a named scope",
             ));
         }
+        self.fill_views_dir(&mut config);
         let auth = crate::auth::Auth::new(self.db.clone(), self.sessions.clone(), config)?;
         self.install_auth_service(auth)
+    }
+
+    #[cfg(feature = "auth")]
+    fn fill_views_dir(&self, config: &mut crate::auth::AuthConfig) {
+        if config.views_dir.is_none() {
+            let base = self.config.views_path.join("auth");
+            config.views_dir = Some(if config.scope == iron_auth_core::DEFAULT_SCOPE {
+                base
+            } else {
+                base.join(&config.scope)
+            });
+        }
     }
 
     /// Add authentication with a real [`Mailer`](crate::auth::Mailer).
@@ -505,12 +518,13 @@ impl Application {
         config: crate::auth::AuthConfig,
         mailer: Arc<dyn crate::auth::Mailer>,
     ) -> Result<()> {
-        let config = config.normalized()?;
+        let mut config = config.normalized()?;
         if config.scope != iron_auth_core::DEFAULT_SCOPE {
             return Err(Error::internal(
                 "install_auth_with_mailer only installs the default user scope; use install_auth_in for a named scope",
             ));
         }
+        self.fill_views_dir(&mut config);
         let auth = crate::auth::Auth::new_with_mailer(
             self.db.clone(),
             self.sessions.clone(),
@@ -535,13 +549,14 @@ impl Application {
         if scope == iron_auth_core::DEFAULT_SCOPE {
             return self.install_auth_with_mailer(config, mailer);
         }
-        let config = config.normalized()?;
+        let mut config = config.normalized()?;
         if config.scope != scope {
             return Err(Error::internal(format!(
                 "auth config scope `{}` does not match install scope `{scope}`",
                 config.scope
             )));
         }
+        self.fill_views_dir(&mut config);
         let cookie_name = format!("_iron_auth_{scope}_session");
         // Keep the named scope's session store in the host services so a
         // generation swap does not sign that scope out.

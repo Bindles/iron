@@ -182,7 +182,7 @@ retry of failed occurrences and timezone-rule fingerprints.
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, P-03 tenancy host adapter/fixture spec v4, P-04 webhooks host adapter/fixture spec v5, P-05 media host adapter/fixture spec v6, P-06 jobs host adapter/fixture spec v7, GO-00 Go runner, GO-01 Go fixture and GO-02 one battery in Go landed; the iron host passes 55/55 with `--level all` (54/54 core; including the four `vectors.json` auth cases ported to `conformance/cases/auth`, and five shared cases each for audit with `then.audit`, flags with `then.flags`, tenancy, webhooks, media and jobs); the Go runner loads the same files (same `cases_hash` `8fcb8af4fadb761e0dc79a7698d4d1f96c7938698762ae74a9166afa9fb5b567`) and its fixture passes all 55 shared cases (0 failed, 0 skipped), including the audit, flags, tenancy, webhooks, media and jobs adapters and auth users synced with the `users` table; mail/storage/trace shared cases, Go `auth.scopes` parity (Rust passes the fifth vector; Go `go: absent` under GO-AUTH-01, with the legacy `TestSharedVectors/scopes-sign-in-and-logout-isolation` still failing with 404) and GO-03 are still open |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, P-03 tenancy host adapter/fixture spec v4, P-04 webhooks host adapter/fixture spec v5, P-05 media host adapter/fixture spec v6, P-06 jobs host adapter/fixture spec v7, GO-00 Go runner, GO-01 Go fixture, GO-02 one battery in Go and GO-03 Go trace events landed; the iron host passes 55/55 with `--level all` (54/54 core; including the four `vectors.json` auth cases ported to `conformance/cases/auth`, and five shared cases each for audit with `then.audit`, flags with `then.flags`, tenancy, webhooks, media and jobs); the Go runner loads the same files (same `cases_hash` `8fcb8af4fadb761e0dc79a7698d4d1f96c7938698762ae74a9166afa9fb5b567`) and its fixture passes all 55 shared cases (0 failed, 0 skipped), including the audit, flags, tenancy, webhooks, media and jobs adapters, the `trace` capability and auth users synced with the `users` table; mail/storage/trace shared cases, Go `auth.scopes` parity (Rust passes the fifth vector; Go `go: absent` under GO-AUTH-01, with the legacy `TestSharedVectors/scopes-sign-in-and-logout-isolation` still failing with 404) remain open |
 | Deploy | ○ | Out of 1.0 |
 
 ### 3.6 Proof apps
@@ -227,7 +227,7 @@ mounts with `app.install_auth(...)`. The crates are `iron-auth-core`,
 | Devise module | Iron | Status |
 |---|---|---|
 | `database_authenticatable` | `Auth::sign_in`, Argon2id | ✅ |
-| `registerable` | `Auth::register`, account edit | ◐ no account deletion |
+| `registerable` | `Auth::register`, account edit, account deletion | ✅ |
 | `recoverable` | reset request and consume | ✅ |
 | `rememberable` | remember cookie, resume, 30 days, hashed | ✅ |
 | `trackable` | count, current and last time and IP | ✅ |
@@ -235,26 +235,29 @@ mounts with `app.install_auth(...)`. The crates are `iron-auth-core`,
 | `confirmable` | confirm, resend, grace window | ✅ |
 | `lockable` | attempts, lock, unlock link | ✅ |
 | `timeoutable` | `AuthConfig::timeout`, 30 minutes | ✅ |
-| `omniauthable` | Google only, behind `oauth` | ◐ |
+| `omniauthable` | Google, GitHub and Microsoft behind one seam, optional `oauth` feature | ✅ |
 
-Result: 8 complete, 2 partial. The missing part is not the feature list you
-would expect; it is architecture, views, providers and mail.
+Result: 10 complete, 0 partial. What remains in the auth track is passkey
+routes/pages (the ceremony crate exists), the Devise test-file port and Go
+`auth.scopes` parity.
 
 ### 4.2 Where it is not 1:1
 
-- **One model, one scope.** One user table, one `/auth` mount. No `User` and
-  `Admin` scopes.
-- **Modules are global.** `AuthConfig` applies to every account. No per-model
-  module list.
-- **Views are hard-coded.** `page.rs` builds every page in Rust. No generated
-  view, no `auth:views`.
-- **OAuth is Google-specific.** No provider seam. GitHub, Microsoft and generic
-  OIDC are missing.
+Resolved in the 2026-12-17 auth wave: multiple scoped auth models and mounts
+(AUTH-01), per-scope module selection (AUTH-02), configurable email presence and
+format rules (AUTH-15), account deletion with password check and credential
+revocation (AUTH-18), generated view overrides and `auth:views` (AUTH-10),
+provider-neutral Google/GitHub/Microsoft OAuth (AUTH-12), and queued auth mail
+with inline fallback (AUTH-17).
+
+Remaining gaps:
+
 - **Passkeys are a crate, not a flow.** Not wired into routes or pages.
-- **No account deletion.** Devise's `registerable` includes it. Iron has edit,
-  not destroy.
-- **No queued auth mail.** Delivery is inline. A slow SMTP server blocks the
-  request.
+  (AUTH-13)
+- **Devise test port is not written.** Shared auth vectors are four cases plus
+  `auth.scopes`; the Devise test files are not ported. (AUTH-14)
+- **Generic OIDC and Go scoped-auth parity** remain outside the built-in seam
+  (`GO-AUTH-01`).
 
 ### 4.3 Where iron is ahead
 
@@ -270,21 +273,21 @@ reload because the store is host-owned. Only in-memory throttle counters reset.
 
 | Card | Scope | Files |
 |---|---|---|
-| AUTH-10 | Template lookup before built-in pages; `iron g auth:views` | `page.rs`, new `iron-cli/src/auth_views.rs` |
+| AUTH-10 | Template lookup before built-in pages; `iron g auth:views` — landed 2026-12-17 | `page.rs`, new `iron-cli/src/auth_views.rs` |
 | AUTH-11 | Mail templates, HTML and text, `iron::i18n` catalogs — landed 2026-12-17 | `mailer.rs`, `mail_templates.rs`, new `templates/auth/*`, locale files |
-| AUTH-12 | Provider-neutral OAuth; Google, GitHub, Microsoft | `oauth.rs`, `google.rs`, new `provider.rs` |
-| AUTH-13 | Passkey sign-in, enrollment and step-up | passkey crate, new `routes_passkey.rs` |
-| AUTH-17 | Queued auth mail through `iron::jobs`, inline fallback | `iron-mail` bridge, new `auth_mail_job.rs` |
+| AUTH-12 | Provider-neutral OAuth; Google, GitHub, Microsoft — landed 2026-12-17 | `oauth.rs`, `google.rs`, new `provider.rs` |
+| AUTH-13 | Passkey sign-in, enrollment and step-up — open | passkey crate, new `routes_passkey.rs` |
+| AUTH-17 | Queued auth mail through `iron::jobs`, inline fallback — landed 2026-12-17 | `iron-mail` bridge, new `auth_mail_job.rs` |
 
 **Wave B — serial, shared files**
 
 | Card | Scope |
 |---|---|
 | AUTH-01 | Scopes: more than one model, separate mounts and stores. Alone in its wave; split into `AUTH-01/C-01..C-06`. C-01..C-06 landed on iron on 2026-12-17; Go parity stays open under `GO-AUTH-01` (`iron: pass, go: absent`). |
-| AUTH-02 | Per-model module selection, built on AUTH-01. |
-| AUTH-18 | Account deletion with password check and full credential revocation. |
-| AUTH-15 | Configurable email format and presence rules. |
-| AUTH-14 | Port the Devise test files as the proof, after the rest. |
+| AUTH-02 | Per-model module selection, built on AUTH-01 — landed 2026-12-17. |
+| AUTH-18 | Account deletion with password check and full credential revocation — landed 2026-12-17. |
+| AUTH-15 | Configurable email format and presence rules — landed 2026-12-17. |
+| AUTH-14 | Port the Devise test files as the proof, after the rest — open. |
 
 `iron::i18n` landed first (B-01, the first battery card), and AUTH-11 followed
 on 2026-12-17 with built-in English and Polish auth mail catalogs and an
@@ -508,7 +511,7 @@ enrollment.
 | `iron::mail` | queued delivery | AUTH-17 |
 | generators | destroy, `--pretend`, file marker | G1 |
 | generators | references wiring: `belongs_to` and select | G2 |
-| trace | Go parity and production sampling config | GO-03; V-02 sampling |
+| trace | Production sampling config | V-02 sampling |
 
 ## 9. Infrastructure, not batteries
 
@@ -579,4 +582,4 @@ cargo run -p rust-anything -- prove .
 | 2026-12-17 | PR-03 and PR-04 landed at `902fc48`: `examples/saas` (tenancy, policy, jobs, schedule, webhooks; 6 integration tests) and `examples/api` (tokens, throttle, search, notifications, trace; 5 integration tests) | All four proof apps ship; remaining 1.0 work is auth scope/mounts, P-06 conformance, S3, ORM port and Go parity |
 | 2026-12-17 | Audit hardening landed at `05c5c0c`: `next_n` past 400 years, lease renewal/validation before hooks and save, failed hooks keep occurrences due for retry, timezone-rule fingerprints, duplicate notification channels rejected, generated SaaS internal token, per-app API runtime; `iron-schedule` 89 tests + 49 doctests, `api` 6 integration tests | All audit findings fixed; focused clippy, tests and serial doctests pass |
 
-**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03 and I-24 landed; make Go pass `auth.scopes` under the GSC cards, then continue AUTH-10.
+**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18 and GO-03 landed; make Go pass `auth.scopes` under the GSC cards; remaining cards include AUTH-13 passkey routes, AUTH-14 Devise test port, ST-01/I-25 S3 and O-02/ORM-01/ORM-03.

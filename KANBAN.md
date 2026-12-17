@@ -289,6 +289,18 @@ rebuild median from 1,568.3 ms to 915.6 ms (the pre-hardening clean run at
 |---|---|---|
 | AUTH-11 | Auth mail templates and i18n: `iron-auth-core` composes reset, confirmation, unlock, magic-link and security notices from `templates/auth/layout.html`, `action.{txt,html}` and `notice.{txt,html}` with `iron-i18n` catalogs `locales/auth/en.json` and `pl.json`. `AuthConfig::locale` selects English or Polish; an unsupported locale falls back to English. `Auth::with_mail_translations` reads only `auth.mail.*`, normalizes app locale keys by language subtag, and merges them over the built-ins (tested with French, a partial Polish override, a UI-only locale that adds no mail language, and missing-key fallback). Every auth `Email` carries a plain-text `body` and an HTML `html` body, and `iron_mail::AuthMailer` forwards both parts into a `multipart/alternative` message. Links use `path_prefix`; scope-aware links wait for AUTH-01 | `cargo test -p iron-auth-core --lib --test mail_templates` (66 unit + 4 integration passed); `cargo test -p iron-auth-core --doc with_mail_translations` (1 passed); `cargo test -p iron-mail auth_mailer` (2 passed); `cargo test -p iron-framework --lib auth::` (36 passed); `cargo test -p iron-framework --doc with_mail_translations` (1 passed); `cargo check --workspace --all-targets` (exit 0); `cargo clippy -p iron-auth-core --all-targets -- -D warnings` (exit 0); `cargo fmt --all -- --check` (exit 0) |
 
+### Auth 1.0 wave (verified 2026-12-17)
+
+| Card | Result | Evidence |
+|---|---|---|
+| AUTH-10 | View overrides and `auth:views`: `AuthConfig::views_dir` (derived from `Config::views_path` by the facade) renders `<page>.html` before built-in pages for 15 pages with escaped `{{name}}` placeholders and raw `{{content}}`; `iron generate auth:views [Scope] [--force] [--pretend]` writes starter templates | `cargo test -p iron-auth-core --test page_overrides` (1 passed); `cargo test -p iron-auth-core --lib page_templates` (2 passed); `cargo test -p iron-framework --test auth_templates` (1 passed); `cargo test -p iron-cli --bin iron auth_views` (4 passed) |
+| AUTH-12 | Provider-neutral OAuth: Google, GitHub and Microsoft share one `OAuthProvider`/`OAuthApi`/`OAuthProfile` seam, per-provider state and PKCE flow, config/client normalization, routes `/oauth/<provider>/start|callback`, account linking/disconnect, page buttons, legacy Google API aliases and audit events; cross-provider subject collisions return 409 instead of adopting an account | `cargo test -p iron-auth-core --lib --tests` passed, including `oauth_providers` (5 passed); `cargo test -p iron-framework --features oauth --lib auth` (57 passed) and auth integration tests passed |
+| AUTH-17 | Queued auth mail: `iron-mail` adds `AuthMailJob` and `QueuedAuthMailer` on the `mail` queue with one attempt and inline fallback when no queue exists or the adapter refuses the job; `AuthMailer::queued` builds it | `cargo test -p iron-mail --lib --tests` passed (23 unit, 6 auth_mail_job, 7 mail, 12 smtp) |
+| AUTH-02 | Per-scope `AuthModules` selection: all 13 module flags default on, disabled modules return 404, hide page links/forms, and are refused by service calls; `confirmable=false` disables confirmation during normalization; disabling `two_factor_authenticatable` fails closed (403) for existing TOTP accounts instead of bypassing them | `cargo test -p iron-auth-core --test modules_email_delete` (8 passed); `cargo test -p iron-framework --test auth_modules` (2 passed, 3 with oauth); auth core and facade auth suites passed |
+| AUTH-15 | Configurable email rules: `EmailRules` with `require_presence` and `EmailFormat::{Standard, Pattern, Any}` apply to registration, email changes and OAuth profiles; defaults keep the original shape check and `validatable=false` skips format only | included in `modules_email_delete` and `oauth_providers` tests; core lib and auth suites passed |
+| AUTH-18 | Account deletion: password check, `POST /auth/account/delete` / `POST /auth/account` / `DELETE /auth/account`, store cascade for user, tokens, API tokens and TOTP, session/remember revocation, account-page form and `auth.account_deleted` audit event | included in `modules_email_delete` and facade `auth_modules` tests; `cargo test -p iron-framework --test auth_iron_store --test auth_sessions` passed |
+| GO-03 | Go trace events: `go/trace` schema-1 ring, five events in order `route/match`, `controller/<name>`, `query/<name>`, `render/json`, `response/send`; fixture routes `GET /__conformance/trace`, `POST /__conformance/trace/clear` and `trace` capability while spec stays v7 | `go test ./trace ./conformance/fixture ./cmd/conformance-fixture` passed |
+
 ### Blog proof app pass (verified 2026-12-17)
 
 | Card | Result | Evidence |
@@ -332,10 +344,10 @@ saving (`with_lease_clock` for slow hooks), failed hooks keep the occurrence
 due for retry (`RunAll` stops at the first failure), timezone rule changes
 reseed cursors, duplicate notification channels are rejected, the SaaS
 internal token is generated per process, and each API app owns its runtime
-services. GO-00, GO-01 and GO-02 landed
-the Go runner and fixture for all 55 shared cases (all pass on Go, including
-the audit, flags, tenancy, webhooks, media and jobs adapters), while GO-03 and
-GO-AUTH-01 remain open.
+services. GO-00, GO-01, GO-02 and GO-03 landed
+the Go runner, fixture, trace events and all 55 shared cases (all pass on Go,
+including the audit, flags, tenancy, webhooks, media and jobs adapters), while
+GO-AUTH-01 remains open.
 `AUTH-01/C-01..C-06` landed on iron: scoped core, Axum bridge, facade
 mounts/tables/migrations, generator, isolation tests, shared `auth.scopes`
 vector passing in Rust, and the reference app/fixture `admin` scope. Go scope
@@ -368,15 +380,15 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
 | CONFORMANCE-AUTH | Shared `auth.scopes` vectors | — | `conformance/vectors.json` in both `Bindles/ironauth` and `Bindles/iron` | Vectors added to both copies (identical); Rust runner passes the fifth case; Go stays `go: absent` until GSC-20; HTTP-only; same edit as GSC-02 |
-| AUTH-10 | Auth view templates and `auth:views` | B-01 | `iron-auth-core/src/page.rs`, `iron-cli/src/auth_views.rs` | A generated view overrides the built-in page |
-| AUTH-12 | Provider-neutral OAuth | AUTH-10 | `iron-auth-core/src/oauth.rs`, new `provider.rs` | Google, GitHub, Microsoft behind one seam |
-| AUTH-13 | Passkey flows | AUTH-10 | passkey crate, new route module | Enroll, sign in, step up |
-| AUTH-17 | Queued auth mail | AUTH-11, I-24 | `iron-auth-core` mail bridge, new job | Mail runs through `iron::jobs`, inline fallback |
-| AUTH-01 | Multiple auth models and mounts | AUTH-10; `AUTH-01/C-01..C-06` (envelope core `C-02` before adapters) | auth core, adapters, schema, CLI | User and Admin sign in and out independently; `U1–U17`, `T1–T10` and shared `auth.scopes` vectors pass on iron |
-| AUTH-02 | Per-model modules | AUTH-01 | auth config | Each scope selects its modules |
-| AUTH-15 | Email rules | AUTH-01 | auth config | Format and presence rules are configurable |
-| AUTH-18 | Account deletion | AUTH-01 | auth routes and pages | Password check and full revocation |
-| AUTH-14 | Devise test port | AUTH-01..18 | conformance cases | Auth parity is counted, not claimed |
+| AUTH-10 | Auth view templates and `auth:views` | B-01 | `iron-auth-core/src/page.rs`, `iron-cli/src/auth_views.rs` | ● done 2026-12-17: view overrides and `iron generate auth:views` |
+| AUTH-12 | Provider-neutral OAuth | AUTH-10 | `iron-auth-core/src/oauth.rs`, new `provider.rs` | ● done 2026-12-17: Google, GitHub and Microsoft behind one `OAuthApi` seam |
+| AUTH-13 | Passkey flows | AUTH-10 | passkey crate, new route module | ○ open: ceremony crate exists, routes and pages not wired |
+| AUTH-17 | Queued auth mail | AUTH-11, I-24 | `iron-auth-core` mail bridge, new job | ● done 2026-12-17: `AuthMailJob`/`QueuedAuthMailer` on `mail` with inline fallback |
+| AUTH-01 | Multiple auth models and mounts | AUTH-10; `AUTH-01/C-01..C-06` (envelope core `C-02` before adapters) | auth core, adapters, schema, CLI | ● done on iron 2026-12-17: User and Admin scopes, `U1–U17`, `T1–T10` and shared `auth.scopes` vector pass; Go parity stays open under `GO-AUTH-01` |
+| AUTH-02 | Per-model modules | AUTH-01 | auth config | ● done 2026-12-17: per-scope `AuthModules` selection enforces routes, pages and service calls |
+| AUTH-15 | Email rules | AUTH-01 | auth config | ● done 2026-12-17: `EmailRules` presence and `EmailFormat` apply to register, email change and OAuth |
+| AUTH-18 | Account deletion | AUTH-01 | auth routes and pages | ● done 2026-12-17: password check, store cascade and session/cookie revocation |
+| AUTH-14 | Devise test port | AUTH-01..18 | conformance cases | ○ open: shared auth cases are four vectors plus `auth.scopes`; Devise files are not ported |
 | B-02 | Scheduler | I-24 | `crates/iron-schedule/**` | ● done 2026-12-17: cron syntax, fixed/DST zones, file leader lease with fencing, explicit missed-run policies, atomic state; audit hardening at `05c5c0c` adds long `next_n`, lease renewal before hooks/save, retry of failed occurrences and timezone-rule fingerprints; 89 tests + 49 doctests at `05c5c0c` |
 | B-03 | Notifications | B-01, I-24 | `crates/iron-notifications/**` | ● done 2026-12-17: in-app store, mail and realtime fan-out, per-channel reports, delayed jobs and i18n; duplicate channels rejected at `05c5c0c`; 22 tests + 52 doctests at `05c5c0c` |
 | ST-01 | S3 storage adapter | I-13 | `iron-storage` S3 module | Upload, read, delete against one bucket |
@@ -432,11 +444,12 @@ are host-owned) and the ignored Postgres migration test
 implementation. Auth cases are HTTP-only.
 
 **Next move from the chats:** B-01, AUTH-11, P-01..P-06, AUTH-01 C-01..C-06,
-I-23, ORM-05, O-01, B-02, B-03, I-24, PR-02, PR-03 and PR-04 landed;
-AUTH-10 and the Go GSC cards remain open. The `auth.scopes`
-vector is in both copies of `conformance/vectors.json` and passes in Rust; make
-Go pass it under GSC-20. H-01/H-02 reload measurements
-landed at `9f6ef8f`.
+I-23, ORM-05, O-01, B-02, B-03, I-24, PR-02, PR-03, PR-04, AUTH-10, AUTH-12,
+AUTH-17, AUTH-02, AUTH-15, AUTH-18 and GO-03 landed. AUTH-13 (passkey routes),
+AUTH-14 (Devise test port), ST-01/I-25 (S3), O-02/ORM-01/ORM-03 and the Go GSC
+cards remain open. The `auth.scopes` vector is in both copies of
+`conformance/vectors.json` and passes in Rust; make Go pass it under GSC-20.
+H-01/H-02 reload measurements landed at `9f6ef8f`.
 
 ---
 
@@ -476,7 +489,7 @@ them. The open work is the host adapter and the full fixture.
 | GO-00 | Go conformance runner | I-12 | ● done 2026-12-16: loads the same case files; hash equals iron's (see Go conformance pass above) |
 | GO-01 | Go core | GO-00 | ● done 2026-12-17: Go fixture passes all 55 shared cases (4 auth, 21 ORM including extended SQL, 5 each audit/flags/tenancy/webhooks/media/jobs), keeps auth users synced with the `users` table, its spawned CLI tests cover startup and exit codes 1 and 2, and its `cases_hash` `8fcb8af4fadb761e0dc79a7698d4d1f96c7938698762ae74a9166afa9fb5b567` equals iron's; full `go test ./...` still hits the known legacy `TestSharedVectors/scopes-sign-in-and-logout-isolation` 404 failure under GO-AUTH-01 |
 | GO-02 | One battery in Go | GO-01 | ● done 2026-12-17: Go runner and fixture pass the shared audit, flags, tenancy, webhooks, media and jobs cases (55/55 with `--level all`, 54/54 core, 0 failed, 0 skipped; hash equals iron's) |
-| GO-03 | Trace events in Go | GO-01, V-01 | Event names and order match |
+| GO-03 | Trace events in Go | GO-01, V-01 | ● done 2026-12-17: `go/trace` schema-1 ring and fixture `trace` capability produce the five events in order `route/match`, `controller/<name>`, `query/<name>`, `render/json`, `response/send`; `GET /__conformance/trace` and `POST /__conformance/trace/clear`; spec stays v7 |
 | GO-AUTH-01 | Scoped auth in Go | GO-02, AUTH-01; GSC-02 vectors first | User and Admin scopes pass shared `auth.scopes` vectors; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |
 
 **The Go rule.** One `Worker` interface, two backends: process and shared

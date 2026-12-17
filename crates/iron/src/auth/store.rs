@@ -144,6 +144,32 @@ impl AuthStore for IronStore {
         .await
     }
 
+    async fn delete_user(&self, id: i64) -> StoreResult<()> {
+        self.transaction(move |db| async move {
+            let Some(mut user) = IronUser::find_optional(&db, id).await.map_err(backend)? else {
+                return Ok(());
+            };
+            user.destroy(&db).await.map_err(backend)?;
+            IronToken::query(&db)
+                .where_eq("user_id", id)
+                .delete_all()
+                .await
+                .map_err(backend)?;
+            IronApiToken::query(&db)
+                .where_eq("user_id", id)
+                .delete_all()
+                .await
+                .map_err(backend)?;
+            IronTotp::query(&db)
+                .where_eq("user_id", id)
+                .delete_all()
+                .await
+                .map_err(backend)?;
+            Ok(())
+        })
+        .await
+    }
+
     async fn find_token(
         &self,
         digest: &str,

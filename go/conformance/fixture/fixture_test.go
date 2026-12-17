@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/Bindles/iron/go/trace"
 )
 
 func newTestServer(t *testing.T) (*Fixture, *httptest.Server, *http.Client) {
@@ -106,7 +108,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	wantCapabilities := []any{"http", "model", "clock", "jobs", "audit", "flags", "tenancy", "webhooks", "media"}
+	wantCapabilities := []any{"http", "model", "clock", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"}
 	if !reflect.DeepEqual(capabilities, wantCapabilities) {
 		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
@@ -1226,5 +1228,166 @@ func TestJobsAdapter(t *testing.T) {
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/scheduler/jobs", nil, nil)
 	if status != 200 || strings.TrimSpace(string(raw)) != `{"jobs":[]}` {
 		t.Fatalf("scheduler jobs after reset = %d %s", status, raw)
+	}
+}
+
+func decodeTraces(t *testing.T, raw []byte) []trace.Trace {
+	t.Helper()
+	decoded, err := decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode traces: %v", err)
+	}
+	items, ok := decoded.([]any)
+	if !ok {
+		t.Fatalf("expected trace array, got %s", raw)
+	}
+	traces := make([]trace.Trace, 0, len(items))
+	for _, item := range items {
+		encoded, err := json.Marshal(item)
+		if err != nil {
+			t.Fatalf("marshal trace: %v", err)
+		}
+		parsed, err := trace.Parse(encoded)
+		if err != nil {
+			t.Fatalf("invalid trace %s: %v", encoded, err)
+		}
+		traces = append(traces, parsed)
+	}
+	return traces
+}
+
+func checkTraceEventOrder(t *testing.T, document trace.Trace, method, path, route, controller, query string, status uint16) {
+	t.Helper()
+	if document.Schema != 1 || document.Method != method || document.Path != path || document.Status != status {
+		t.Fatalf("trace header = %+v", document)
+	}
+	if document.Route == nil || *document.Route != route {
+		t.Fatalf("trace route = %v, want %q", document.Route, route)
+	}
+	if document.StartedAt != "2026-01-01T00:00:00.000Z" {
+		t.Fatalf("started_at = %q", document.StartedAt)
+	}
+	if document.TotalMS <= 0 {
+		t.Fatalf("total_ms = %v, want positive", document.TotalMS)
+	}
+	wantPhases := []trace.Phase{trace.PhaseRoute, trace.PhaseController, trace.PhaseQuery, trace.PhaseRender, trace.PhaseResponse}
+	wantNames := []string{"match", controller, query, "json", "send"}
+	if len(document.Events) != len(wantPhases) {
+		t.Fatalf("events = %+v, want %d", document.Events, len(wantPhases))
+	}
+	for index, event := range document.Events {
+		if event.ID != uint32(index+1) || event.Phase != wantPhases[index] || event.Name != wantNames[index] {
+			t.Fatalf("event %d = %+v, want phase %s name %q", index, event, wantPhases[index], wantNames[index])
+		}
+		if event.StartMS != 0 || event.DurationMS != 0 {
+			t.Fatalf("event %d timing = %v/%v", index, event.StartMS, event.DurationMS)
+		}
+	}
+	if document.Events[0].Parent != nil || document.Events[1].Parent != nil || document.Events[4].Parent != nil {
+		t.Fatalf("root parents = %+v", document.Events)
+	}
+	if document.Events[2].Parent == nil || *document.Events[2].Parent != 2 || document.Events[3].Parent == nil || *document.Events[3].Parent != 2 {
+		t.Fatalf("child parents = %+v", document.Events)
+	}
+	if document.Events[0].Data["route"] != route {
+		t.Fatalf("route data = %v", document.Events[0].Data)
+	}
+	if document.Events[3].Data["format"] != "json" {
+		t.Fatalf("render data = %v", document.Events[3].Data)
+	}
+	bytes, ok := document.Events[4].Data["bytes"].(float64)
+	if !ok || bytes <= 0 {
+		t.Fatalf("response bytes = %v", document.Events[4].Data)
+	}
+}
+
+func TestTraceAdapter(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/trace", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("empty trace buffer = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/posts", map[string]any{
+		"user_id": 3, "title": "Traced", "body": "Trace me", "published": true,
+	}, map[string]string{"X-Request-Id": "trace-req-1"})
+	if status != 201 {
+		t.Fatalf("create post = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/posts/13", nil, nil)
+	if status != 200 {
+		t.Fatalf("read post = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/posts/999", nil, nil)
+	if status != 404 {
+		t.Fatalf("missing post = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/webhooks/test", nil, nil)
+	if status != 200 {
+		t.Fatalf("webhook test = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/trace", nil, nil)
+	if status != 200 {
+		t.Fatalf("trace list = %d %s", status, raw)
+	}
+	traces := decodeTraces(t, raw)
+	if len(traces) != 4 {
+		t.Fatalf("trace count = %d, want 4 (conformance calls excluded)", len(traces))
+	}
+	if traces[0].RequestID != "trace-req-1" {
+		t.Fatalf("request_id = %q", traces[0].RequestID)
+	}
+	checkTraceEventOrder(t, traces[0], "POST", "/posts", "/posts", "PostsController#create", "insert posts", 201)
+	if traces[1].RequestID != "req-2" {
+		t.Fatalf("second request_id = %q", traces[1].RequestID)
+	}
+	checkTraceEventOrder(t, traces[1], "GET", "/posts/13", "/posts/:id", "PostsController#show", "select posts", 200)
+	checkTraceEventOrder(t, traces[2], "GET", "/posts/999", "/posts/:id", "PostsController#show", "select posts", 404)
+	checkTraceEventOrder(t, traces[3], "POST", "/webhooks/test", "/webhooks/test", "WebhooksController#create", "select", 200)
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/trace/clear", nil, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "4" {
+		t.Fatalf("trace clear = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/trace", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("trace buffer after clear = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock", map[string]any{"at": "2026-02-01T09:30:00Z"}, nil)
+	if status != 200 {
+		t.Fatalf("clock = %d %s", status, raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil, nil)
+	if status != 200 {
+		t.Fatalf("posts = %d", status)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/trace", nil, nil)
+	if status != 200 {
+		t.Fatalf("trace after clock = %d %s", status, raw)
+	}
+	afterClock := decodeTraces(t, raw)
+	if len(afterClock) != 1 || afterClock[0].StartedAt != "2026-02-01T09:30:00.000Z" || afterClock[0].RequestID != "req-5" {
+		t.Fatalf("trace after clock = %+v", afterClock)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d %s", status, raw)
+	}
+	for index := 0; index < 51; index++ {
+		status, _, _ = sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil, nil)
+		if status != 200 {
+			t.Fatalf("posts loop %d = %d", index, status)
+		}
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/trace", nil, nil)
+	if status != 200 {
+		t.Fatalf("trace ring = %d %s", status, raw)
+	}
+	ring := decodeTraces(t, raw)
+	if len(ring) != 50 || ring[0].RequestID != "req-2" || ring[49].RequestID != "req-51" {
+		t.Fatalf("trace ring = %d first=%q last=%q", len(ring), ring[0].RequestID, ring[len(ring)-1].RequestID)
 	}
 }
