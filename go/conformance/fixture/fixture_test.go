@@ -55,6 +55,10 @@ func sendRequest(t *testing.T, client *http.Client, method, target string, body 
 	}
 	request.Header.Set("Accept", "application/json")
 	for name, value := range headers {
+		if strings.EqualFold(name, "Host") {
+			request.Host = value
+			continue
+		}
 		request.Header.Set(name, value)
 	}
 	response, err := client.Do(request)
@@ -89,7 +93,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("ready status = %d: %s", status, raw)
 	}
 	ready := decodeObject(t, raw)
-	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 3 {
+	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 4 {
 		t.Fatalf("fixture_spec = %v", ready["fixture_spec"])
 	}
 	if ready["host"] != "go" || ready["host_version"] != "0.1.0" {
@@ -102,7 +106,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	wantCapabilities := []any{"http", "model", "clock", "audit", "flags"}
+	wantCapabilities := []any{"http", "model", "clock", "audit", "flags", "tenancy"}
 	if !reflect.DeepEqual(capabilities, wantCapabilities) {
 		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
@@ -821,5 +825,89 @@ func TestFlagsAdapter(t *testing.T) {
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/flags", nil, nil)
 	if status != 200 || strings.TrimSpace(string(raw)) != "[]" {
 		t.Fatalf("flags after reset = %d %s", status, raw)
+	}
+}
+
+func TestTenancyAdapter(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/tenants", map[string]any{"id": " Acme ", "name": " Acme Inc "}, nil)
+	if status != 201 {
+		t.Fatalf("create tenant = %d %s", status, raw)
+	}
+	created := decodeObject(t, raw)["tenant"].(map[string]any)
+	if created["id"] != "acme" || created["name"] != "Acme Inc" || created["active"] != true {
+		t.Fatalf("created tenant = %v", created)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/tenants", map[string]any{"id": "acme", "name": "Duplicate"}, nil)
+	if status != 409 || !strings.Contains(string(raw), "tenant `acme` already exists") {
+		t.Fatalf("duplicate tenant = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/tenants", map[string]any{"id": "globex", "name": "Globex"}, nil)
+	if status != 201 {
+		t.Fatalf("create globex = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/tenants", map[string]any{"id": "beta", "name": "Beta", "active": false}, nil)
+	if status != 201 {
+		t.Fatalf("create beta = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/tenancy/items/greeting", map[string]any{"value": "hello acme"}, map[string]string{"Host": "acme.example.test:8080"})
+	if status != 200 {
+		t.Fatalf("put acme item = %d %s", status, raw)
+	}
+	item := decodeObject(t, raw)["item"].(map[string]any)
+	if item["tenant"] != "acme" || item["key"] != "greeting" || item["value"] != "hello acme" {
+		t.Fatalf("acme item = %v", item)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/tenancy/items/greeting", map[string]any{"value": "hello globex"}, map[string]string{"Host": "globex.example.test"})
+	if status != 200 {
+		t.Fatalf("put globex item = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/t/acme/tenancy/items/from-path", map[string]any{"value": "via path"}, nil)
+	if status != 200 || decodeObject(t, raw)["item"].(map[string]any)["tenant"] != "acme" {
+		t.Fatalf("put path item = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/t/acme/tenancy/items/greeting", nil, map[string]string{"Host": "globex.example.test"})
+	if status != 200 || decodeObject(t, raw)["item"].(map[string]any)["value"] != "hello globex" {
+		t.Fatalf("host precedence item = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenancy/items", nil, map[string]string{"Host": "acme.example.test"})
+	if status != 200 {
+		t.Fatalf("list acme items = %d %s", status, raw)
+	}
+	items := decodeObject(t, raw)["items"].([]any)
+	if len(items) != 2 || items[0].(map[string]any)["key"] != "from-path" || items[1].(map[string]any)["key"] != "greeting" {
+		t.Fatalf("acme items = %v", items)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenancy/items/from-path", nil, map[string]string{"Host": "globex.example.test"})
+	if status != 404 || !strings.Contains(string(raw), "item `from-path` not found") {
+		t.Fatalf("cross-tenant item = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenancy/items/greeting", nil, map[string]string{"Host": "beta.example.test"})
+	if status != 403 || !strings.Contains(string(raw), "tenant `beta` is disabled") {
+		t.Fatalf("disabled tenant = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenancy/items/greeting", nil, map[string]string{"Host": "example.test"})
+	if status != 400 || !strings.Contains(string(raw), "a tenant is required") {
+		t.Fatalf("missing tenant = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenancy/items/greeting", nil, map[string]string{"Host": "bad_label.example.test"})
+	if status != 400 || !strings.Contains(string(raw), "a tenant id cannot contain '_'") {
+		t.Fatalf("invalid label = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodDelete, server.URL+"/tenants/globex", nil, nil)
+	if status != 200 || decodeObject(t, raw)["removed"] != true {
+		t.Fatalf("delete globex = %d %s", status, raw)
+	}
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d", status)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenants", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"tenants":[]}` {
+		t.Fatalf("tenants after reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenancy/items", nil, map[string]string{"Host": "acme.example.test"})
+	if status != 404 || !strings.Contains(string(raw), "tenant `acme` does not exist") {
+		t.Fatalf("items after reset = %d %s", status, raw)
 	}
 }

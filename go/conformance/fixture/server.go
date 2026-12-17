@@ -90,6 +90,16 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, payload)
 		return
 	}
+	if path == "/tenants" || strings.HasPrefix(path, "/tenants/") || path == "/tenancy/items" || strings.HasPrefix(path, "/tenancy/items/") || (strings.HasPrefix(path, "/t/") && strings.Contains(path, "/tenancy/items")) {
+		body, err := readRequestBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		status, payload := s.fixture.TenancyHTTP(r, body)
+		writeJSON(w, status, payload)
+		return
+	}
 	if path == "/posts" || strings.HasPrefix(path, "/posts/") {
 		body, err := readRequestBody(r)
 		if err != nil {

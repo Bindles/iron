@@ -20,6 +20,8 @@ type Fixture struct {
 	files           map[string]storedFile
 	audit           []auditEvent
 	flags           map[string]flagDefinition
+	tenants         map[string]tenantDef
+	tenantItems     map[string]map[string]string
 	usersGeneration uint64
 	authMu          sync.RWMutex
 	auth            *authState
@@ -73,6 +75,8 @@ func (f *Fixture) Reset() error {
 	f.files = map[string]storedFile{}
 	f.audit = nil
 	f.flags = map[string]flagDefinition{}
+	f.tenants = map[string]tenantDef{}
+	f.tenantItems = map[string]map[string]string{}
 	seedValue, err := decodeJSON([]byte(seedRowsJSON))
 	if err != nil {
 		f.mu.Unlock()

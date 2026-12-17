@@ -1,22 +1,23 @@
 //! The hand-written conformance fixture for iron.
 //!
 //! This is the deterministic fixture from `CONFORMANCE.md` section 6 and
-//! `conformance/fixture/spec.json` (fixture spec v3). It binds loopback only,
+//! `conformance/fixture/spec.json` (fixture spec v4). It binds loopback only,
 //! refuses to run unless `CONFORMANCE=1`, and implements the eight spec tables,
 //! the default seed, model and HTTP routes, storage, webhooks, jobs, mail,
-//! trace, the audit and flags adapters and the full auth router.
+//! trace, the audit, flags and tenancy adapters and the full auth router.
 //!
 //! `cargo run -p conformance-fixture -- --port 0` (with `CONFORMANCE=1`)
 //! prints one startup line:
 //!
 //! ```text
-//! conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=3
+//! conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=4
 //! ```
 
 mod audit;
 mod fixture;
 mod flags;
 mod spec;
+mod tenancy;
 mod time;
 
 use std::sync::Arc;
@@ -28,7 +29,7 @@ use serde::Serialize;
 use crate::fixture::{build_router, validate_spec, AppState, Fixture};
 
 /// Version of the fixture contract this app implements (`conformance/fixture/spec.json`).
-pub const SPEC_VERSION: u32 = 3;
+pub const SPEC_VERSION: u32 = 4;
 /// Name this host reports in the handshake and in reports.
 pub const HOST_NAME: &str = "iron";
 /// Host crate version reported in the handshake.
@@ -37,9 +38,9 @@ pub const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Fixed random seed reported in the handshake. No case may depend on real randomness.
 pub const SEED: u64 = 1;
-/// Fixture capabilities implemented for fixture spec v3.
+/// Fixture capabilities implemented for fixture spec v4.
 pub const CAPABILITIES: &[&str] = &[
-    "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags",
+    "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy",
 ];
 
 /// The handshake returned by `GET /__conformance/ready`.
@@ -198,14 +199,14 @@ mod tests {
     #[test]
     fn handshake_reports_spec_host_version_protocol_capabilities_and_seed() {
         let value = serde_json::to_value(Handshake::new()).unwrap();
-        assert_eq!(value["fixture_spec"], 3);
+        assert_eq!(value["fixture_spec"], 4);
         assert_eq!(value["host"], "iron");
         assert_eq!(value["host_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(value["protocol_version"], 1);
         assert_eq!(
             value["capabilities"],
             serde_json::json!([
-                "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags"
+                "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy"
             ])
         );
         assert_eq!(value["seed"], 1);
@@ -222,7 +223,7 @@ mod tests {
             .is_some_and(|value| value.starts_with("application/json")));
         let body: serde_json::Value =
             serde_json::from_str(&response.body_string()).expect("ready body must be JSON");
-        assert_eq!(body["fixture_spec"], 3);
+        assert_eq!(body["fixture_spec"], 4);
         assert_eq!(body["host"], "iron");
         assert_eq!(body["host_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(body["protocol_version"], 1);
@@ -230,7 +231,7 @@ mod tests {
         assert_eq!(
             body["capabilities"],
             serde_json::json!([
-                "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags"
+                "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy"
             ])
         );
     }
@@ -302,7 +303,7 @@ mod tests {
         let line = startup_line("http://127.0.0.1:43210");
         let tokens: Vec<&str> = line.split_whitespace().collect();
         assert!(tokens.contains(&"http://127.0.0.1:43210"));
-        assert!(tokens.contains(&"fixture_spec=3"));
+        assert!(tokens.contains(&"fixture_spec=4"));
     }
 
     #[test]

@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "id": "tenancy.validation.rejects_bad_payloads",
+  "feature": "tenancy.validation",
+  "level": "core",
+  "notes": "Tenant ids and names use iron_tenancy validation errors; malformed bodies, unknown fields and wrong types return 400. Bad item payloads return 400 and do not create an item.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "", "name": "Empty" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "a tenant id is required" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ok", "name": "   " }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "a tenant display name is required" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "two--hyphens", "name": "Bad" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "a tenant id cannot contain two hyphens in a row" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "-bad", "name": "Bad" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "a tenant id cannot start or end with a hyphen" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "bad_tenant", "name": "Bad" }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "a tenant id cannot contain '_'; use lowercase letters, digits or a single hyphen"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ok", "name": "Ok", "extra": 1 }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "unknown field `extra`" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ok" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`name` is required" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ok", "name": "Ok", "active": "yes" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`active` must be a boolean" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ok", "name": "Ok" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/key",
+        "headers": { "Accept": "application/json", "Host": "ok.example.test" },
+        "json": { "value": 5 }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`value` must be a string" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/key",
+        "headers": { "Accept": "application/json", "Host": "ok.example.test" },
+        "json": {}
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`value` is required" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/key",
+        "headers": { "Accept": "application/json", "Host": "ok.example.test" },
+        "json": { "value": "x", "extra": 1 }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "unknown field `extra`" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/key",
+        "headers": { "Accept": "application/json", "Host": "ok.example.test" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "item `key` not found" } }
+      }
+    }
+  ]
+}

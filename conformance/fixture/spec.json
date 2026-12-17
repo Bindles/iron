@@ -1,5 +1,5 @@
 {
-  "fixture_spec": 3,
+  "fixture_spec": 4,
   "protocol_version": 1,
   "seed": 1,
   "name": "iron-conformance-fixture",
@@ -14,11 +14,11 @@
       "capabilities",
       "seed"
     ],
-    "fixture_spec": 3,
+    "fixture_spec": 4,
     "protocol_version": 1,
     "seed": 1,
-    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags"],
-    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v3 fixture implements all capabilities listed here."
+    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy"],
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v4 fixture implements all capabilities listed here."
   },
   "clock": {
     "starts_at": "2026-01-01T00:00:00Z",
@@ -62,6 +62,31 @@
       "bucket": "Stable rollout bucket from 0 to 99 when the percentage path runs; null otherwise. iron_flags::rollout_bucket is FNV-1a over the flag name, a 0xff separator and the subject, modulo 100."
     },
     "notes": "PUT replaces the whole definition and uses defaults for omitted fields. Evaluation order is kill switch, disabled flag, deny list, allow list, then percentage; deny wins over allow and both lists win over percentage. A missing flag evaluates as enabled false, reason not_found, bucket null. Evaluation returns the same values as iron_flags::Flag::evaluate."
+  },
+  "tenancy": {
+    "store": "The host-owned in-memory tenant registry and per-tenant item store (iron: iron_tenancy::MemoryTenantStore). POST /__conformance/reset clears every tenant and item; removing a tenant removes its items.",
+    "resolver": {
+      "base_domain": "example.test",
+      "path_prefix": "t",
+      "notes": "A host yields one subdomain label before example.test (case-insensitive, optional numeric port). A path yields the first segment after /t. The host header wins over the path when both resolve. An invalid subdomain label or path label is an error, not a fallback."
+    },
+    "tenant": {
+      "id": "Normalized via iron_tenancy::TenantId::new: trim, ASCII lowercase, 1 to 63 bytes, lowercase letters, digits and single hyphens, no boundary hyphen and no double hyphen.",
+      "name": "Trimmed display name, 1 to 200 bytes.",
+      "active": "Boolean, default true. A disabled tenant resolves to HTTP 403."
+    },
+    "item": {
+      "tenant": "The resolved tenant id.",
+      "key": "Path segment after /tenancy/items/, 1 to 128 bytes.",
+      "value": "String supplied in PUT /tenancy/items/:key as {value}. Missing or wrong-type value is 400."
+    },
+    "errors": {
+      "400": "Missing tenant (`a tenant is required`), invalid id/name/body or invalid resolver label.",
+      "403": "Disabled tenant: `tenant `<id>` is disabled`.",
+      "404": "Unknown tenant or item: `tenant `<id>` does not exist` or `item `<key>` not found`.",
+      "409": "Duplicate tenant: `tenant `<id>` already exists`."
+    },
+    "notes": "GET /tenants lists tenants by id ascending. POST /tenants requires id and name and accepts optional active. GET /tenants/:id reads one tenant and DELETE /tenants/:id returns {removed: bool}. Tenant item routes resolve the tenant from Host or path before reading or writing that tenant's private item map, so another tenant's items are never visible. iron_tenancy defines tenant ids, names, the registry and resolver; the fixture owns item storage and the HTTP mapping."
   },
   "sql_types": {
     "integer": {
@@ -624,6 +649,69 @@
       "purpose": "Evaluate one flag for one subject through iron_flags::MemoryFlags::evaluate.",
       "request": "Required query parameter subject (any string, including empty). Missing subject or unknown query parameters return 400 {\"error\": \"message\"}.",
       "response": "200 application/json {\"evaluation\": {\"enabled\": bool, \"reason\": string, \"bucket\": integer-or-null}}. A missing flag returns enabled false, reason not_found, bucket null; it is not an HTTP error."
+    },
+    {
+      "method": "GET",
+      "path": "/tenants",
+      "purpose": "List the tenant registry.",
+      "response": "200 application/json {\"tenants\": [Tenant, ...]} sorted by id ascending; each Tenant is {id, name, active}. Empty registry is {\"tenants\": []}."
+    },
+    {
+      "method": "POST",
+      "path": "/tenants",
+      "purpose": "Create one tenant through iron_tenancy::Tenant and TenantStore::insert.",
+      "request": "application/json object with required string id and name and optional boolean active (default true). Unknown fields, invalid JSON, non-object bodies or wrong types return 400 {\"error\": \"message\"}. Invalid or duplicate ids return 400 or 409 with the iron_tenancy error message.",
+      "response": "201 application/json {\"tenant\": Tenant} with the normalized id, trimmed name and active flag."
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/:id",
+      "purpose": "Read one tenant.",
+      "response": "200 application/json {\"tenant\": Tenant}; an unknown id returns 404 {\"error\": \"tenant `<id>` does not exist\"} and an invalid id returns 400."
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/:id",
+      "purpose": "Remove one tenant and its private items.",
+      "response": "200 application/json {\"removed\": bool}. Removing an absent valid id returns {\"removed\": false}; an invalid id returns 400."
+    },
+    {
+      "method": "GET",
+      "path": "/tenancy/items",
+      "purpose": "List the resolved tenant's items (host subdomain resolution).",
+      "request": "Resolves the tenant from the Host header as one label before example.test, or from the /t/:tenant path prefix on /t/:tenant/tenancy/items. Host wins over path. Missing, disabled or unknown tenant fails closed.",
+      "response": "200 application/json {\"items\": [Item, ...]} sorted by key ascending; each Item is {tenant, key, value}. Missing tenant returns 400, disabled 403 and unknown 404."
+    },
+    {
+      "method": "PUT",
+      "path": "/tenancy/items/:key",
+      "purpose": "Upsert one item in the resolved tenant's private item map.",
+      "request": "Same tenant resolution as GET /tenancy/items. application/json object with required string value; unknown fields, invalid JSON, non-object bodies or wrong types return 400. Key is 1 to 128 bytes.",
+      "response": "200 application/json {\"item\": {tenant, key, value}}."
+    },
+    {
+      "method": "GET",
+      "path": "/tenancy/items/:key",
+      "purpose": "Read one item from the resolved tenant's private item map.",
+      "response": "200 application/json {\"item\": {tenant, key, value}}; a missing key returns 404 {\"error\": \"item `<key>` not found\"}. Another tenant's item is never visible."
+    },
+    {
+      "method": "GET",
+      "path": "/t/:tenant/tenancy/items",
+      "purpose": "List the resolved tenant's items (path prefix resolution).",
+      "response": "Same as GET /tenancy/items; Host subdomain wins over the path tenant when both are present."
+    },
+    {
+      "method": "PUT",
+      "path": "/t/:tenant/tenancy/items/:key",
+      "purpose": "Upsert one item using path prefix resolution.",
+      "response": "Same as PUT /tenancy/items/:key; Host subdomain wins over the path tenant when both are present."
+    },
+    {
+      "method": "GET",
+      "path": "/t/:tenant/tenancy/items/:key",
+      "purpose": "Read one item using path prefix resolution.",
+      "response": "Same as GET /tenancy/items/:key; Host subdomain wins over the path tenant when both are present."
     }
   ],
   "test_routes": [
@@ -637,7 +725,7 @@
       "method": "POST",
       "path": "/__conformance/reset",
       "purpose": "Clear all state and reapply the default seed.",
-      "response": "Clears every table, mailbox, jobs, trace, audit store, flag store, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
+      "response": "Clears every table, mailbox, jobs, trace, audit store, flag store, tenancy registry, tenant items, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
     },
     {
       "method": "POST",
@@ -725,12 +813,13 @@
     "Mail goes to the mails table in memory and never to SMTP. Storage uses a temporary directory deleted by reset. Jobs run only through POST /jobs/run.",
     "Audit events live in the host-owned memory store, take timestamp_ms from the test clock in milliseconds, and are cleared by reset; ids restart at 1.",
     "Flags live in the host-owned memory store, are listed by name ascending, use the fixed FNV-1a rollout bucket, and are cleared by reset.",
+    "Tenants and tenant items live in the host-owned memory store, are cleared by reset, and are isolated per tenant id; the resolver uses base domain example.test and path prefix t with the host header winning.",
     "Every test-only route returns 404 when CONFORMANCE is not set; the fixture refuses to start unless CONFORMANCE=1 and binds 127.0.0.1 only."
   ],
   "safety": [
     "The fixture refuses to start unless CONFORMANCE=1.",
     "The fixture binds 127.0.0.1 only and never reads production credentials.",
     "Test-only routes under /__conformance return 404 when conformance mode is not active.",
-    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=3."
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=4."
   ]
 }
