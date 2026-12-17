@@ -1,7 +1,9 @@
 package fixture
 
-// JobsRun marks every queued jobs row performed, increments attempts and stamps
-// updated_at from the test clock.
+import "sort"
+
+// JobsRun marks every queued jobs row performed in id ascending order,
+// increments attempts and stamps updated_at from the test clock.
 func (f *Fixture) JobsRun() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -9,20 +11,26 @@ func (f *Fixture) JobsRun() int {
 	if err != nil {
 		return 0
 	}
-	now := FormatUTC(f.clock)
-	performed := 0
+	queued := make([]map[string]any, 0)
 	for _, row := range f.data[table.Name] {
 		status, _ := row["status"].(string)
-		if status != "queued" {
-			continue
+		if status == "queued" {
+			queued = append(queued, row)
 		}
+	}
+	sort.SliceStable(queued, func(left, right int) bool {
+		leftID, _ := decodeNumber(queued[left]["id"])
+		rightID, _ := decodeNumber(queued[right]["id"])
+		return leftID < rightID
+	})
+	now := FormatUTC(f.clock)
+	for _, row := range queued {
 		attempts, _ := decodeNumber(row["attempts"])
 		row["status"] = "performed"
 		row["attempts"] = attempts + 1
 		row["updated_at"] = now
-		performed++
 	}
-	return performed
+	return len(queued)
 }
 
 // JobsState splits jobs into queued and performed rows, each ordered by id.

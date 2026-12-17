@@ -829,6 +829,36 @@ func TestFlagsAdapter(t *testing.T) {
 	}
 }
 
+func TestAuthSessionCookieMatchesFixtureContract(t *testing.T) {
+	_, server, _ := newTestServer(t)
+	request, err := http.NewRequest(http.MethodGet, server.URL+"/auth/login", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Accept", "text/html")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("GET /auth/login: %v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatalf("GET /auth/login = %d", response.StatusCode)
+	}
+	var session *http.Cookie
+	for _, cookie := range response.Cookies() {
+		if cookie.Name == "conformance_session" {
+			session = cookie
+			break
+		}
+	}
+	if session == nil {
+		t.Fatalf("missing conformance_session cookie: %v", response.Header.Values("Set-Cookie"))
+	}
+	if session.Value == "" || session.MaxAge != 3600 || !session.HttpOnly || session.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("session cookie = %+v", session)
+	}
+}
+
 func TestMailAdapterAndAuthDelivery(t *testing.T) {
 	_, server, client := newTestServer(t)
 	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
@@ -884,6 +914,25 @@ func TestMailAdapterAndAuthDelivery(t *testing.T) {
 	if status, body := loginWithCredentials(t, server, "ada@example.com", newPassword); status != 200 {
 		t.Fatalf("new password login = %d %v", status, body)
 	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 {
+		t.Fatalf("mail after reset = %d %s", status, raw)
+	}
+	rowsValue, err = decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode mail: %v", err)
+	}
+	rows, _ = rowsValue.([]any)
+	if len(rows) != 2 {
+		t.Fatalf("mail after reset = %s", raw)
+	}
+	security, _ := rows[1].(map[string]any)
+	if security["id"].(json.Number).String() != "2" || security["from_address"] != "noreply@example.com" ||
+		security["to_address"] != "ada@example.com" || security["subject"] != "Your password was reset" ||
+		security["body"] != "The password for your conformance-fixture account was reset. Every other session, API token and one-time link was revoked. If you did not do this, contact the application owner." ||
+		security["created_at"] != "2026-01-01T00:00:00Z" {
+		t.Fatalf("security mail row = %s", raw)
+	}
 
 	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock",
 		map[string]any{"at": "2026-02-01T09:30:00Z"}, nil)
@@ -912,21 +961,21 @@ func TestMailAdapterAndAuthDelivery(t *testing.T) {
 		t.Fatalf("decode mail: %v", err)
 	}
 	rows, _ = rowsValue.([]any)
-	if len(rows) != 2 {
+	if len(rows) != 3 {
 		t.Fatalf("mail after magic = %s", raw)
 	}
-	second, _ := rows[1].(map[string]any)
-	if second["id"].(json.Number).String() != "2" || second["subject"] != "Sign in to your account" ||
-		second["created_at"] != "2026-02-01T09:30:00Z" {
+	third, _ := rows[2].(map[string]any)
+	if third["id"].(json.Number).String() != "3" || third["subject"] != "Sign in to your account" ||
+		third["created_at"] != "2026-02-01T09:30:00Z" {
 		t.Fatalf("magic mail row = %s", raw)
 	}
-	magicBody, _ := second["body"].(string)
+	magicBody, _ := third["body"].(string)
 	if expected := "conformance-fixture: " + server.URL + "/auth/magic?token="; !strings.Contains(magicBody, expected) {
 		t.Fatalf("magic mail body = %q, want prefix %q", magicBody, expected)
 	}
 
 	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/mail/clear", nil, nil)
-	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "2" {
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "3" {
 		t.Fatalf("clear mail = %d %s", status, raw)
 	}
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
@@ -941,7 +990,7 @@ func TestMailAdapterAndAuthDelivery(t *testing.T) {
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
 	rowsValue, _ = decodeJSON(raw)
 	rows, _ = rowsValue.([]any)
-	if len(rows) != 1 || rows[0].(map[string]any)["id"].(json.Number).String() != "3" {
+	if len(rows) != 1 || rows[0].(map[string]any)["id"].(json.Number).String() != "4" {
 		t.Fatalf("mail id after clear = %s", raw)
 	}
 	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/mail/clear", nil, nil)

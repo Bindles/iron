@@ -122,7 +122,7 @@ func newAuthState(f *Fixture) (*authState, error) {
 	cfg.TrustProxyHeaders = true
 	cfg.Store = &fixtureStore{MemoryStore: store, fixture: f}
 	cfg.Mailer = &fixtureMailer{fixture: f}
-	cfg.Sessions = auth.NewSessionStore("_iron_session", 30*time.Minute)
+	cfg.Sessions = auth.NewSessionStore("conformance_session", time.Hour)
 	cfg.Now = func() time.Time {
 		return time.Unix(f.currentClock(), 0).UTC()
 	}

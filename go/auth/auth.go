@@ -630,6 +630,7 @@ func (a *Auth) ResetPassword(ctx context.Context, raw, password, confirmation st
 	if sess != nil {
 		sess.Destroy()
 	}
+	a.send(ctx, u, PurposeSecurity, "Your password was reset", fmt.Sprintf("The password for your %s account was reset. Every other session, API token and one-time link was revoked. If you did not do this, contact the application owner.", a.cfg.AppName))
 	if a.cfg.SignInAfterReset && sess != nil {
 		a.startSession(u, sess)
 	}

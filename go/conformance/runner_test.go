@@ -283,9 +283,15 @@ func TestGoFixturePassesSyntheticMailJobsTraceCases(t *testing.T) {
 			{"when": {"kind": "http", "method": "POST", "path": "/auth/password/reset",
 			          "headers": {"Accept": "application/json", "X-CSRF-Token": "${csrf}"},
 			          "json": {"token": "${token}", "password": "a brand new password 123", "password_confirmation": "a brand new password 123"}},
-			 "then": {"status": 200, "body": {"json": {"reset": true}}}},
+			 "then": {"status": 200, "body": {"json": {"reset": true}}, "mail": [
+			   {"id": 1, "from_address": "noreply@example.com", "to_address": "ada@example.com",
+			    "subject": "Reset your password", "body": "$contains:conformance-fixture: http://127.0.0.1:",
+			    "created_at": "2026-01-01T00:00:00Z"},
+			   {"id": 2, "from_address": "noreply@example.com", "to_address": "ada@example.com",
+			    "subject": "Your password was reset", "created_at": "2026-01-01T00:00:00Z",
+			    "body": "The password for your conformance-fixture account was reset. Every other session, API token and one-time link was revoked. If you did not do this, contact the application owner."}]}},
 			{"when": {"kind": "http", "method": "POST", "path": "/__conformance/mail/clear"},
-			 "then": {"status": 200, "body": {"json": {"cleared": 1}}, "mail": []}}
+			 "then": {"status": 200, "body": {"json": {"cleared": 2}}, "mail": []}}
 		]
 	}`)
 	jobsCase := parseInlineCase(t, `{

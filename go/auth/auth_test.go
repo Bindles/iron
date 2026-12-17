@@ -277,6 +277,31 @@ func TestResetRevokesEveryOlderSession(t *testing.T) {
 	}
 }
 
+func TestResetSendsSecurityNotice(t *testing.T) {
+	e := newEnv(t, nil)
+	defer e.close()
+	e.register(t, "ada@example.com")
+	if err := e.auth.RequestPasswordReset(context.Background(), "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	raw := lastToken(t, e.mailer, PurposeReset)
+	newPassword := "a brand new password"
+	if _, err := e.auth.ResetPassword(context.Background(), raw, newPassword, newPassword, serviceSession(e.auth)); err != nil {
+		t.Fatal(err)
+	}
+	notice, ok := e.mailer.Last(PurposeSecurity)
+	if !ok {
+		t.Fatal("reset sent no security notice")
+	}
+	if notice.To != "ada@example.com" || notice.Subject != "Your password was reset" {
+		t.Fatalf("security notice = %+v", notice)
+	}
+	wantBody := "The password for your iron account was reset. Every other session, API token and one-time link was revoked. If you did not do this, contact the application owner."
+	if notice.Body != wantBody {
+		t.Fatalf("security notice body = %q, want %q", notice.Body, wantBody)
+	}
+}
+
 type failingRememberDeleteStore struct {
 	Store
 }

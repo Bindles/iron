@@ -167,6 +167,7 @@ type Token struct {
 
 const (
 	PurposeReset        = "reset_password"
+	PurposeSecurity     = "security"
 	PurposeConfirmation = "confirmation"
 	PurposeUnlock       = "unlock"
 	PurposeMagic        = "magic_link"
