@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,20 +25,148 @@ type authState struct {
 	generation uint64
 }
 
-// fixtureStore stamps auth-created users with the fixture test clock. The
-// fixture users table stays the source of truth: auth state is rebuilt from it
-// when usersGeneration changes, and auth route writes do not change the table.
+// fixtureStore keeps auth users and the fixture users table in sync. The
+// fixture users table stays the source of truth when usersGeneration changes:
+// auth state is rebuilt from it, while auth user creation and updates mirror
+// auth-owned fields into the table with its IDs and test-clock timestamps. The
+// fixture mutex is held across each store write so both copies change together;
+// MemoryStore never calls back into Fixture.
 type fixtureStore struct {
 	*auth.MemoryStore
 	fixture *Fixture
 }
 
 func (s *fixtureStore) CreateUser(ctx context.Context, u *auth.User) error {
-	clock := s.fixture.currentClock()
-	if u.CreatedAt.IsZero() {
-		u.CreatedAt = time.Unix(clock, 0).UTC()
+	s.fixture.mu.Lock()
+	defer s.fixture.mu.Unlock()
+	table, err := tableByName("users")
+	if err != nil {
+		return err
 	}
-	return s.MemoryStore.CreateUser(ctx, u)
+	clock := s.fixture.clock
+	now := time.Unix(clock, 0).UTC()
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = now
+	}
+	u.UpdatedAt = now
+	if _, err := s.MemoryStore.UserByEmail(ctx, u.Email); err == nil {
+		return auth.ErrConflict
+	} else if !errors.Is(err, auth.ErrNotFound) {
+		return err
+	}
+	if u.OAuthProvider != "" && u.OAuthSubject != "" {
+		if _, err := s.MemoryStore.UserByOAuthSubject(ctx, u.OAuthProvider, u.OAuthSubject); err == nil {
+			return auth.ErrConflict
+		} else if !errors.Is(err, auth.ErrNotFound) {
+			return err
+		}
+	}
+	if fixtureEmailTakenLocked(s.fixture, table, u.Email, 0) {
+		return auth.ErrConflict
+	}
+	id := s.fixture.nextAutoIDLocked(table)
+	for {
+		if s.fixture.findRowLocked(table, id) == nil {
+			if _, err := s.MemoryStore.UserByID(ctx, id); errors.Is(err, auth.ErrNotFound) {
+				break
+			} else if err != nil {
+				return err
+			}
+		}
+		id++
+	}
+	u.ID = id
+	if err := s.MemoryStore.SeedUser(ctx, u); err != nil {
+		return err
+	}
+	s.fixture.insertRowLocked(table, authUserRow(id, u, FormatUTC(u.CreatedAt.UTC().Unix()), FormatUTC(clock)))
+	return nil
+}
+
+func (s *fixtureStore) UpdateUser(ctx context.Context, u *auth.User) error {
+	s.fixture.mu.Lock()
+	defer s.fixture.mu.Unlock()
+	table, err := tableByName("users")
+	if err != nil {
+		return err
+	}
+	if fixtureEmailTakenLocked(s.fixture, table, u.Email, u.ID) {
+		return auth.ErrConflict
+	}
+	if err := s.MemoryStore.UpdateUser(ctx, u); err != nil {
+		return err
+	}
+	s.syncUserLocked(table, u)
+	return nil
+}
+
+func (s *fixtureStore) UpdateUserFields(ctx context.Context, id int64, fields map[string]any) error {
+	s.fixture.mu.Lock()
+	defer s.fixture.mu.Unlock()
+	table, err := tableByName("users")
+	if err != nil {
+		return err
+	}
+	if raw, ok := fields["email"]; ok {
+		if email, ok := raw.(string); ok && fixtureEmailTakenLocked(s.fixture, table, email, id) {
+			return auth.ErrConflict
+		}
+	}
+	if err := s.MemoryStore.UpdateUserFields(ctx, id, fields); err != nil {
+		return err
+	}
+	u, err := s.MemoryStore.UserByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	s.syncUserLocked(table, u)
+	return nil
+}
+
+// syncUserLocked mirrors the auth-owned values into the user's fixture row.
+// Profile columns such as name and admin stay fixture-owned.
+func (s *fixtureStore) syncUserLocked(table *TableDef, u *auth.User) {
+	clock := s.fixture.clock
+	updatedAt := FormatUTC(clock)
+	createdAt := updatedAt
+	if !u.CreatedAt.IsZero() {
+		createdAt = FormatUTC(u.CreatedAt.UTC().Unix())
+	}
+	row := s.fixture.findRowLocked(table, u.ID)
+	if row == nil {
+		s.fixture.insertRowLocked(table, authUserRow(u.ID, u, createdAt, updatedAt))
+		return
+	}
+	row["email"] = u.Email
+	row["encrypted_password"] = u.PasswordHash
+	row["updated_at"] = updatedAt
+}
+
+func authUserRow(id int64, u *auth.User, createdAt, updatedAt string) map[string]any {
+	return map[string]any{
+		"id":                 id,
+		"email":              u.Email,
+		"name":               u.Email,
+		"admin":              false,
+		"encrypted_password": u.PasswordHash,
+		"created_at":         createdAt,
+		"updated_at":         updatedAt,
+	}
+}
+
+func fixtureEmailTakenLocked(f *Fixture, table *TableDef, email string, exceptID int64) bool {
+	normalized := auth.NormalizeEmail(email)
+	for _, row := range f.data[table.Name] {
+		if exceptID > 0 {
+			if id, ok := decodeNumber(row["id"]); ok && id == exceptID {
+				continue
+			}
+		}
+		if existing, ok := row["email"].(string); ok && auth.NormalizeEmail(existing) == normalized {
+			return true
+		}
+	}
+	return false
 }
 
 type authSeedUser struct {

@@ -579,7 +579,8 @@ func TestAuthSyncsWithFixtureUsersTable(t *testing.T) {
 	if status != 201 {
 		t.Fatalf("register = %d %s", status, raw)
 	}
-	if registered, _ := decodeObject(t, raw)["user"].(map[string]any); registered["email"] != "registered@example.com" {
+	registered, _ := decodeObject(t, raw)["user"].(map[string]any)
+	if registered["email"] != "registered@example.com" || registered["id"].(json.Number).String() != "5" {
 		t.Fatalf("registered auth user = %s", raw)
 	}
 	if status, body := loginWithCredentials(t, server, "registered@example.com", "correct horse battery staple"); status != 200 {
@@ -598,10 +599,196 @@ func TestAuthSyncsWithFixtureUsersTable(t *testing.T) {
 		t.Fatalf("placeholder users row changed = %s", raw)
 	}
 	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "find", "model": "User", "id": 5,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("find registered user = %d %s", status, raw)
+	}
+	row, _ = decodeObject(t, raw)["row"].(map[string]any)
+	if row == nil || row["email"] != "registered@example.com" || row["name"] != "registered@example.com" ||
+		row["admin"] != false || row["encrypted_password"] == "" || row["encrypted_password"] == "correct horse battery staple" ||
+		row["created_at"] != "2026-01-01T00:00:00Z" || row["updated_at"] != "2026-01-01T00:00:00Z" {
+		t.Fatalf("registered users row = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "count", "model": "User",
+	}, nil)
+	if status != 200 || decodeObject(t, raw)["count"].(json.Number).String() != "5" {
+		t.Fatalf("user count after register = %d %s", status, raw)
+	}
+}
+
+func registerWithClient(t *testing.T, server *httptest.Server, client *http.Client, email, password string) (string, string) {
+	t.Helper()
+	csrf := loginCSRF(t, client, server)
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/auth/register", map[string]any{
+		"email": email, "password": password, "password_confirmation": password,
+	}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 201 {
+		t.Fatalf("register %s = %d %s", email, status, raw)
+	}
+	user, _ := decodeObject(t, raw)["user"].(map[string]any)
+	id, _ := user["id"].(json.Number)
+	if id == "" || user["email"] != email {
+		t.Fatalf("registered user = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/auth/session", nil, nil)
+	if status != 200 {
+		t.Fatalf("registered session = %d %s", status, raw)
+	}
+	sessionCSRF, _ := decodeObject(t, raw)["csrf_token"].(string)
+	if sessionCSRF == "" {
+		t.Fatalf("registered session has no csrf token: %s", raw)
+	}
+	return id.String(), sessionCSRF
+}
+
+func TestRegisteredUserVisibleToORMAndBearerSession(t *testing.T) {
+	fixture, server, client := newTestServer(t)
+	clock := fixture.Clock()
+	const email = "orm-register@example.com"
+	const password = "correct horse battery staple"
+	id, sessionCSRF := registerWithClient(t, server, client, email, password)
+
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "find", "model": "User", "id": 4,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("find registered user = %d %s", status, raw)
+	}
+	row, _ := decodeObject(t, raw)["row"].(map[string]any)
+	hash, _ := row["encrypted_password"].(string)
+	if row == nil || row["id"].(json.Number).String() != id || row["email"] != email ||
+		row["name"] != email || row["admin"] != false || !strings.HasPrefix(hash, "$argon2id$") ||
+		row["created_at"] != clock || row["updated_at"] != clock {
+		t.Fatalf("registered users row = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "all", "model": "User",
+	}, nil)
+	if status != 200 || !strings.Contains(string(raw), `"email":"`+email+`"`) {
+		t.Fatalf("all users = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/posts", map[string]any{
+		"user_id": 4, "title": "Registered post",
+	}, nil)
+	if status != 201 {
+		t.Fatalf("post for registered user = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/api-tokens", map[string]any{"name": "registered"},
+		map[string]string{"X-CSRF-Token": sessionCSRF})
+	if status != 201 {
+		t.Fatalf("token for registered user = %d %s", status, raw)
+	}
+	rawToken, _ := decodeObject(t, raw)["raw"].(string)
+	bearerClient := &http.Client{}
+	status, raw, _ = sendRequest(t, bearerClient, http.MethodGet, server.URL+"/auth/session", nil, map[string]string{
+		"Authorization": "Bearer " + rawToken,
+	})
+	if status != 200 {
+		t.Fatalf("registered bearer session = %d %s", status, raw)
+	}
+	user, _ := decodeObject(t, raw)["user"].(map[string]any)
+	if user == nil || user["id"].(json.Number).String() != id || user["email"] != email {
+		t.Fatalf("registered bearer session user = %s", raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/register", map[string]any{
+		"email": email, "password": password, "password_confirmation": password,
+	}, map[string]string{"X-CSRF-Token": sessionCSRF})
+	if status != 422 {
+		t.Fatalf("duplicate register = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
 		"kind": "model", "op": "count", "model": "User",
 	}, nil)
 	if status != 200 || decodeObject(t, raw)["count"].(json.Number).String() != "4" {
-		t.Fatalf("user count after register = %d %s", status, raw)
+		t.Fatalf("user count after duplicate register = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "find", "model": "User", "id": 4,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("find user after duplicate register = %d %s", status, raw)
+	}
+	if afterDuplicate, _ := decodeObject(t, raw)["row"].(map[string]any); afterDuplicate["encrypted_password"] != hash {
+		t.Fatalf("duplicate register changed user row = %s", raw)
+	}
+}
+
+func TestAuthPasswordResetMirrorsFixtureUsersRow(t *testing.T) {
+	_, server, client := newTestServer(t)
+	const email = "reset-sync@example.com"
+	const oldPassword = "correct horse battery staple"
+	id, sessionCSRF := registerWithClient(t, server, client, email, oldPassword)
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "find", "model": "User", "id": 4,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("find registered user = %d %s", status, raw)
+	}
+	before := decodeObject(t, raw)["row"].(map[string]any)
+	oldHash, _ := before["encrypted_password"].(string)
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock", map[string]any{"at": "2026-01-01T00:10:00Z"}, nil)
+	if status != 200 {
+		t.Fatalf("clock advance = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/password/forgot",
+		map[string]any{"email": email}, map[string]string{"X-CSRF-Token": sessionCSRF})
+	if status != 200 {
+		t.Fatalf("forgot password = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 {
+		t.Fatalf("reset mail = %d %s", status, raw)
+	}
+	rowsValue, err := decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode mail: %v", err)
+	}
+	rows, _ := rowsValue.([]any)
+	if len(rows) != 1 {
+		t.Fatalf("reset mail rows = %s", raw)
+	}
+	body, _ := rows[0].(map[string]any)["body"].(string)
+	match := regexp.MustCompile(`token=([A-Za-z0-9_-]+)`).FindStringSubmatch(body)
+	if len(match) != 2 {
+		t.Fatalf("reset mail has no token: %q", body)
+	}
+	const newPassword = "a brand new password 123"
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/password/reset", map[string]any{
+		"token": match[1], "password": newPassword, "password_confirmation": newPassword,
+	}, map[string]string{"X-CSRF-Token": sessionCSRF})
+	if status != 200 {
+		t.Fatalf("reset password = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "find", "model": "User", "id": 4,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("find reset user = %d %s", status, raw)
+	}
+	after := decodeObject(t, raw)["row"].(map[string]any)
+	newHash, _ := after["encrypted_password"].(string)
+	if after["id"].(json.Number).String() != id || newHash == "" || newHash == oldHash ||
+		after["created_at"] != "2026-01-01T00:00:00Z" || after["updated_at"] != "2026-01-01T00:10:00Z" {
+		t.Fatalf("reset users row = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/model", map[string]any{
+		"kind": "model", "op": "update", "model": "User", "id": 4,
+		"attributes": map[string]any{"name": "Renamed"},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("rename reset user = %d %s", status, raw)
+	}
+	if status, _ := loginWithCredentials(t, server, email, oldPassword); status != 401 {
+		t.Fatalf("old password login = %d, want 401", status)
+	}
+	if status, body := loginWithCredentials(t, server, email, newPassword); status != 200 {
+		t.Fatalf("new password login = %d %v", status, body)
 	}
 }
 

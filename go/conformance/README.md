@@ -15,7 +15,7 @@ The Go runner loads the same files as the iron runner and computes the same
 | `case.go` | Strict schema-1 case loader and validator, canonical JSON hash (`HashCase`, `HashCases`), `LoadCasesDir`. |
 | `matcher.go` | Subset and exact value matchers, including `$any`, `$not_null` and `$contains:text`. |
 | `runner.go` | CLI, fixture spawning or URL connection, HTTP/model execution, cookie jars, state capture, assertions, captures, report writing. |
-| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/jobs/run`, test clock, `go/auth` router with users rebuilt from the `users` table and mail stored in the `mails` table, `/auth/api-tokens`, trace middleware with a ring buffer, and the in-memory audit and flags adapters. |
+| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/jobs/run`, test clock, `go/auth` router with users synced with the `users` table and mail stored in the `mails` table, `/auth/api-tokens`, trace middleware with a ring buffer, and the in-memory audit and flags adapters. |
 | `../cmd/conformance/` | Runner CLI. |
 | `../cmd/conformance-fixture/` | Fixture CLI. |
 | `conformance_test.go` | Legacy runner for the vendored `conformance/vectors.json`; remove it with that file in one cleanup card (see `../../CONFORMANCE.md`). |
@@ -118,8 +118,11 @@ Implemented routes and behavior:
   `GET /auth/session` until they expire on the test clock. Auth users are
   rebuilt from the `users` table after reset, `given` changes to `users`, and
   `User` model save, update or destroy, using the table's IDs, emails, password
-  hashes and timestamps. Auth route writes stay in the auth store and do not
-  change the `users` table.
+  hashes and timestamps. Auth user creation inserts a row with an available
+  table ID, the email as name, `admin` false, the password hash and test-clock
+  timestamps, so ORM reads and bearer sessions see the new user. Auth user
+  updates mirror `email`, `encrypted_password` and `updated_at`; fixture-owned
+  `name`, `admin` and `created_at` stay unchanged.
 - `/audit` record and list with subject filter, `/audit/:id/restore` and
   `/audit/:id/replay` with presence-sensitive before/after diffs, sorted
   changes and test-clock timestamps. `/__conformance/audit` lists stored events
@@ -155,7 +158,8 @@ cases.
 runner unit tests (case parsing, canonical hash, matchers, cookies, state
 captures, reports, full 35-case fixture pass, synthetic mail/jobs/trace cases and
 missing-capability skips) and the fixture tests (handshake, seed login, bearer
-session, API-token table sync, auth sync with the `users` table, validation,
+session, API-token table sync, auth sync with the `users` table for register,
+reset and bearer, validation,
 `given` constraints, `/posts`, SQL, `/files`, mail delivery, jobs, trace,
 audit and flags). The spawned fixture CLI tests in
 `go/cmd/conformance-fixture/main_test.go` cover the startup line, ready

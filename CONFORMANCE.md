@@ -623,7 +623,8 @@ with auth mail written to `mails`, `/auth/api-tokens` backed by the
 `api_tokens` table with bearer authentication on `GET /auth/session`, trace
 middleware and a schema-1 trace ring, in-memory audit and flags adapters, and
 auth users rebuilt from the `users` table after reset, `given` and `User` model
-changes.
+changes, and auth-created or updated users mirrored into that table so ORM reads
+and bearer sessions see them.
 
 On the shared cases the Go runner passes all 35 cases (34 core and the extended
 SQL case) with no filter and `--level all`, reports 35 passed, 0 failed and 0
