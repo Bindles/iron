@@ -183,7 +183,10 @@ is the missing battery, not a feature of jobs.
 | `examples/saas` | tenancy, policy, jobs, schedule, webhooks | ○ |
 | `examples/api` | tokens, throttle, search, notifications | ○ |
 
-`examples/blog` exists and is the current end-to-end proof. `examples/reference`
+`examples/blog` is the end-to-end proof of ORM, auth, mail, storage and i18n;
+its `tests/mail.rs` runs the forgot and reset pages through
+`iron_mail::AuthMailer` over `TestTransport` and checks the text and HTML mail
+(PR-02, 2026-12-17). `examples/reference`
 exists and publishes the four speed numbers with machine and commit in
 [`examples/reference/README.md`](examples/reference/README.md) (PR-01). Its
 save-to-screen number is the supervised `iron dev --refresh` path. The reload
@@ -545,8 +548,9 @@ cargo run -p rust-anything -- prove .
 | 2026-12-16 | Go fixture adds audit and flags adapters, syncs auth users with the `users` table and adds spawned fixture CLI tests; Go passes 35/35 shared cases with `--level all` (exit 0) | The second host now passes the full shared kit |
 | 2026-12-16 | Direct in-memory hot-slice mapping at `0ed78dc` measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms; detect, rebuild, swap and total inside budget, paint over 20 ms); 60 `dev::` tests passed; raw trials in `benchmarks/reload/results/0ed78dc.json` | Reload rebuild is under its 200 ms budget; paint remains the open stage |
 | 2026-12-17 | AUTH-11 auth mail ships text and HTML templates with built-in `iron-i18n` catalogs for English and Polish; `AuthConfig::locale` selects the language, and `Auth::with_mail_translations` merges an application catalog over the built-ins | Auth mail is translated, accepts app languages, and has both parts without an app-side template dependency |
+| 2026-12-17 | PR-02 blog proof app adds `build_with_mailer`/`build_in_memory_with_mailer` and an end-to-end auth mail test through `iron_mail::AuthMailer` (forgot/reset pages, text + HTML, security notice, sign-in with the new password) | The blog proof app now exercises ORM, auth, mail, storage and i18n together |
 
-**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01, H-02 and AUTH-11 landed; start PR-02 and the P-03..P-06 battery hosts.
+**Next action:** B-01, B-04, PR-01, PR-02, I-02, I-21, I-22, P-01, P-02, H-01, H-02 and AUTH-11 landed; start the P-03..P-06 battery hosts and the `auth.scopes` vectors for AUTH-01.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.

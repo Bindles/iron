@@ -9,6 +9,10 @@ or release number is claimed until an owner cuts the tag.
 
 ### Added
 
+- Blog proof app mail (PR-02): `examples/blog` exposes `build_with_mailer` and
+  `build_in_memory_with_mailer`, and `tests/mail.rs` drives the forgot and reset
+  pages through `iron_mail::AuthMailer`. It checks the reset link in text and
+  HTML, the security notice and sign-in with the new password.
 - Auth mail templates and i18n (AUTH-11): reset, confirmation, unlock, magic
   link and security notices now come from `iron-auth-core/templates/auth/*`
   with built-in `iron-i18n` catalogs for English and Polish. Every auth mail

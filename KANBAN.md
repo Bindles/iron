@@ -280,9 +280,15 @@ rebuild median from 1,568.3 ms to 915.6 ms (the pre-hardening clean run at
 |---|---|---|
 | AUTH-11 | Auth mail templates and i18n: `iron-auth-core` composes reset, confirmation, unlock, magic-link and security notices from `templates/auth/layout.html`, `action.{txt,html}` and `notice.{txt,html}` with `iron-i18n` catalogs `locales/auth/en.json` and `pl.json`. `AuthConfig::locale` selects English or Polish; an unsupported locale falls back to English. `Auth::with_mail_translations` reads only `auth.mail.*`, normalizes app locale keys by language subtag, and merges them over the built-ins (tested with French, a partial Polish override, a UI-only locale that adds no mail language, and missing-key fallback). Every auth `Email` carries a plain-text `body` and an HTML `html` body, and `iron_mail::AuthMailer` forwards both parts into a `multipart/alternative` message. Links use `path_prefix`; scope-aware links wait for AUTH-01 | `cargo test -p iron-auth-core --lib --test mail_templates` (66 unit + 4 integration passed); `cargo test -p iron-auth-core --doc with_mail_translations` (1 passed); `cargo test -p iron-mail auth_mailer` (2 passed); `cargo test -p iron-framework --lib auth::` (36 passed); `cargo test -p iron-framework --doc with_mail_translations` (1 passed); `cargo check --workspace --all-targets` (exit 0); `cargo clippy -p iron-auth-core --all-targets -- -D warnings` (exit 0); `cargo fmt --all -- --check` (exit 0) |
 
+### Blog proof app pass (verified 2026-12-17)
+
+| Card | Result | Evidence |
+|---|---|---|
+| PR-02 | Blog proof app now exercises all five batteries: ORM, auth, mail, storage and i18n. `examples/blog` exposes `build_with_mailer` and `build_in_memory_with_mailer`; `tests/mail.rs` drives the forgot and reset pages through `Application::call`, checks the reset link in text and HTML, the `multipart/alternative` message, the security notice and sign-in with the new password | `cargo test -p blog --test mail` (1 passed); `cargo check --workspace --all-targets` (exit 0); `cargo fmt --all -- --check` (exit 0) |
+
 ### Next wave after this pass
 
-B-04, PR-01, I-02, I-21, I-22, P-01 and P-02 landed (see the results table). PR-01 publishes the reference app's clean build (152.31 s), cold start
+B-04, PR-01, PR-02, I-02, I-21, I-22, P-01 and P-02 landed (see the results table). PR-01 publishes the reference app's clean build (152.31 s), cold start
 (61.3 ms median), requests per second (9,758.1 req/s median) and save-to-screen
 (4,083.3 ms median) at commit `45e01ba`, with machine and raw trials in
 `examples/reference/README.md` and `examples/reference/bench/results/45e01ba.json`.
@@ -299,8 +305,10 @@ run them end to end on the iron host, including the four ported `vectors.json`
 auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
 under fixture spec v2 and P-02 added the flags host adapter under fixture spec
 v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
-with `--level all`. PR-02 (now unblocked by B-04) is the next proof-app card,
-and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 479.9 ms total; audit fixes at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms) in `benchmarks/reload/results/0a9f515.json`. The fifth 2026-12-16 hot-reload pass landed S-11, S-12 and S-13 at `895e6b2` (260.7 ms total) and was hardened at `77b751f`: guarded controller hot slice, object-only full plugin, named-pipe bytes, manual PE loader and full-plugin retry/TLS routing measured 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total budget) in `benchmarks/reload/results/77b751f.json`, with both safety checks passing. The sixth 2026-12-16 hot-reload pass landed S-14 and S-15 at `0ed78dc`: direct in-memory hot-slice mapping measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total budget and inside the 200 ms rebuild budget) in `benchmarks/reload/results/0ed78dc.json`, with both safety checks passing.
+with `--level all`. PR-02 landed: the blog proof app now sends auth mail
+through `iron_mail::AuthMailer` (see the blog proof app pass below). PR-03 and
+PR-04 are the remaining proof apps, and P-03..P-06 remain open for the battery
+hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 479.9 ms total; audit fixes at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms) in `benchmarks/reload/results/0a9f515.json`. The fifth 2026-12-16 hot-reload pass landed S-11, S-12 and S-13 at `895e6b2` (260.7 ms total) and was hardened at `77b751f`: guarded controller hot slice, object-only full plugin, named-pipe bytes, manual PE loader and full-plugin retry/TLS routing measured 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total budget) in `benchmarks/reload/results/77b751f.json`, with both safety checks passing. The sixth 2026-12-16 hot-reload pass landed S-14 and S-15 at `0ed78dc`: direct in-memory hot-slice mapping measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total budget and inside the 200 ms rebuild budget) in `benchmarks/reload/results/0ed78dc.json`, with both safety checks passing.
 
 ---
 
@@ -308,7 +316,6 @@ and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go 
 
 | ID | Card | Depends | Owns | Done when |
 |---|---|---|---|---|
-| PR-02 | Blog proof app | B-01, B-04 | `examples/blog/**` | ORM, auth, mail, storage, i18n in one app |
 | PR-03 | SaaS proof app | B-02, B-03 | `examples/saas/**` | Tenancy, policy, jobs, schedule and webhooks in one app |
 | PR-04 | API proof app | B-03, V-05 | `examples/api/**` | Tokens, throttle, search, notifications and trace |
 
@@ -371,10 +378,11 @@ Go plan is [`GO-PARITY.md`](GO-PARITY.md).
 `auth.scopes` vectors first and make them fail in both ports before
 implementation. Auth cases are HTTP-only.
 
-**Next move from the chats:** B-01 and AUTH-11 landed; add `auth.scopes`
-vectors to both copies of `conformance/vectors.json` and make them fail, then
-implement Rust AUTH-01 (envelope core `AUTH-01/C-02` before adapters) and Go
-GSC cards; H-01/H-02 reload measurements landed at `9f6ef8f`.
+**Next move from the chats:** B-01, AUTH-11 and PR-02 landed; add
+`auth.scopes` vectors to both copies of `conformance/vectors.json` and make them
+fail, then implement Rust AUTH-01 (envelope core `AUTH-01/C-02` before adapters)
+and Go GSC cards. P-03..P-06 host adapters and PR-03/PR-04 remain open; H-01/H-02
+reload measurements landed at `9f6ef8f`.
 
 ---
 

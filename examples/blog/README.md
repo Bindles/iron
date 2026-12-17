@@ -71,7 +71,6 @@ demo's `Config` does not select them, and its README does not pretend otherwise.
   PNG, JPEG, GIF and WebP are accepted; the stored type is served with
   `nosniff`, and a refused upload re-renders the form without losing the typed
   post.
-- A layout with `content_for`, flash and path helpers.
 - The post form's `date_field` writes a publish date, checked as a real
   calendar date on the server, and the show page formats the body with
   `simple_format`; one end-to-end test drives create, a bad date, prefill and
@@ -85,21 +84,23 @@ demo's `Config` does not select them, and its README does not pretend otherwise.
   and preview token, iron-storage's `attachments` table and `iron::auth`'s
   user/token tables.
 - Registration, sign-in, sign-out and the account pages from `iron::auth`.
-- A guarded `/admin/posts` CRUD screen from `iron-admin`: an anonymous request
-  and a signed-in reader both get a 403; `IRON_ADMIN_EMAIL` decides who is an
-  administrator. `prepare` seeds that account with `IRON_ADMIN_PASSWORD`, so a
-  visitor cannot register the address first.
+- Password reset mail from `iron::auth`: the forgot page sends a single-use
+  link as text and HTML through `iron_mail::AuthMailer`, the reset page saves
+  the new password and sends a security notice, and `tests/mail.rs` captures
+  both messages with `iron_mail::TestTransport`.
+- A guarded `/admin/posts` CRUD screen from `iron-admin`: search, sort,
+  pagination, show, forms, validation and delete, all server-rendered. An
+  anonymous request and a signed-in reader both get a 403; `IRON_ADMIN_EMAIL`
+  decides who is an administrator. `prepare` seeds that account with
+  `IRON_ADMIN_PASSWORD`, so a visitor cannot register the address first. The
+  same create request is exercised on memory, JSON and SQLite in
+  `tests/admin.rs`.
 - A layout with `content_for`, flash, path helpers and a locale switch.
 - Two locale files loaded at boot: English is the default, and the header
   switch or `?locale=pl` puts the visit in Polish for the rest of the
   session. Numbers use Polish's one/few/many forms.
 - Flash messages translated outside a render, through the engine's
   translations.
-- Migrations for posts, comments and iron-storage's `attachments` table.
-- A CRUD admin from `iron-admin` at `/admin/posts`: search, sort, pagination,
-  show, forms, validation and delete, all server-rendered. A demo session
-  filter guards it; the same create request is exercised on memory, JSON and
-  SQLite in `tests/admin.rs`.
 
 ## Locales
 
@@ -115,25 +116,36 @@ counts with Polish plural forms, relative timestamps, forms, buttons and
 flash messages. Model validation messages, the cover-type refusal and the
 framework's error pages stay English; they are not view strings.
 
+## Mail
+
+`build()` and `build_with` install auth from `auth_config()` with the
+discarding default mailer. The integration suite instead calls
+`build_in_memory_with_mailer` with `iron_mail::AuthMailer` over
+`TestTransport`; it runs the forgot and reset pages and checks the text and HTML
+parts, the security notice and sign-in with the new password.
+
+A deployment that enables recovery calls
+`build_with_mailer(config, auth, mailer)` with an `AuthConfig` (start from
+`auth_config()` and change fields such as `locale`) and an SMTP-backed
+`iron_mail::AuthMailer` from the workspace's `iron-mail` crate; add that
+dependency when building the mailer. The built-in auth mail catalogs cover
+English and Polish; `AuthConfig::locale` selects them. `iron-mail` is a
+dev-dependency here because the demo binary uses the discarding default mailer.
+
 ## Tests
 
 ```bash
 cargo test -p blog
 ```
 
-The 38 blog integration tests and 8 admin end-to-end tests drive
-`Application::call`; the SQLite variant runs the whole application on a real
-SQL engine. To run only one end-to-end file:
+The blog, admin and mail integration suites drive `Application::call`; the
+SQLite variant runs the whole application on a real SQL engine. To run one
+suite:
 
 ```bash
 cargo test -p blog --test blog
-The integration tests drive `Application::call`; the SQLite variant runs the whole
-application on a real SQL engine. To run only the end-to-end file:
-
-```bash
-cargo test -p blog --test blog
-# the admin's own end-to-end suite:
 cargo test -p blog --test admin
+cargo test -p blog --test mail
 ```
 
 ## Layout
@@ -141,14 +153,13 @@ cargo test -p blog --test admin
 ```text
 examples/blog/
   src/            models, controllers, admin, routes, migrations, seed
-  src/            models, controllers, routes, admin, migrations, seed
   views/          layouts, posts, comments, home
   config/locales/ English and Polish messages, loaded at boot
   db/             the checked-in JSON database
   public/         the stylesheet and static assets
   tests/blog.rs   the end-to-end suite
   tests/admin.rs  the guarded admin on memory, JSON and SQLite
-  tests/admin.rs  the admin's pipeline and three-adapter suite
+  tests/mail.rs   auth mail through iron-mail's TestTransport
 ```
 
 ## Configuration

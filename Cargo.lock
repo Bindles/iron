@@ -541,6 +541,7 @@ version = "0.1.0"
 dependencies = [
  "iron-admin",
  "iron-framework",
+ "iron-mail",
  "iron-pagination",
  "iron-storage",
  "serde",
