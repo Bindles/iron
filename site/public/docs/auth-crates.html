@@ -275,6 +275,12 @@ let auth = Auth::new(db, sessions, config)?;
 let router = auth.router();
 </code></pre>
 <ul>
+<li>The mail bridge forwards both bodies of <code>Email</code>: the plain-text <code>body</code> and the
+optional HTML <code>html</code>. <code>AuthConfig::locale</code> flows to the core&#39;s built-in
+<code>iron-i18n</code> auth mail catalogs, and <code>Auth::with_mail_translations</code> merges an
+application catalog over the built-ins (a missing key falls back to the
+built-in catalog for that locale, then English), so iron, Axum and Actix send
+the same translated text and HTML.</li>
 <li><code>IronStore</code> implements the core <code>AuthStore</code> over <code>orm::Database</code>. The rare
 all-or-nothing writes run in one database transaction: insert, email change,
 password change, token replace/consume and TOTP upsert. Sign-in, lockout and
