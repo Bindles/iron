@@ -204,7 +204,13 @@ function stopServer(child) {
     killer.on("error", () => child.kill());
     return;
   }
-  child.kill();
+  // The dev server starts the app as a child. Kill the whole process group so
+  // the app cannot keep the step's pipes open after the gate has passed.
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
 }
 
 function startServer(options, log) {
@@ -222,6 +228,7 @@ function startServer(options, log) {
     env: { ...process.env, PORT: String(options.port) },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
+    detached: process.platform !== "win32",
   });
   const record = (chunk) => {
     for (const line of chunk.toString().split(/\r?\n/)) {
@@ -591,6 +598,7 @@ async function main() {
     process.exit(1);
   }
   console.log("\nPASS browser gate: template, stylesheet, Rust edit and compiler overlay");
+  process.exit(0);
 }
 
 main().catch((error) => {
