@@ -1,0 +1,19 @@
+[package]
+name = "saas"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license.workspace = true
+description = "Proof app for tenancy, policy, jobs, schedule and webhooks in one iron application."
+
+[dependencies]
+iron = { package = "iron-framework", path = "../../crates/iron" }
+iron-tenancy = { path = "../../crates/iron-tenancy" }
+iron-policy = { path = "../../crates/iron-policy" }
+iron-jobs = { path = "../../crates/iron-jobs" }
+iron-schedule = { path = "../../crates/iron-schedule" }
+iron-webhooks = { path = "../../crates/iron-webhooks" }
+axum = "0.8"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "time"] }

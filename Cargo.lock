@@ -266,6 +266,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "api"
+version = "0.1.0"
+dependencies = [
+ "iron-cable",
+ "iron-cache",
+ "iron-framework",
+ "iron-mail",
+ "iron-notifications",
+ "iron-search",
+ "iron-throttle",
+ "iron-trace",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2119,6 +2136,7 @@ name = "iron-jobs"
 version = "0.1.0"
 dependencies = [
  "iron-framework",
+ "iron-schedule",
  "serde",
  "serde_json",
  "tokio",
@@ -2149,6 +2167,20 @@ dependencies = [
 [[package]]
 name = "iron-money"
 version = "0.1.0"
+
+[[package]]
+name = "iron-notifications"
+version = "0.1.0"
+dependencies = [
+ "iron-cable",
+ "iron-framework",
+ "iron-i18n",
+ "iron-jobs",
+ "iron-mail",
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "iron-orm"
@@ -2200,6 +2232,14 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "hotreload-axum",
+ "serde_json",
+]
+
+[[package]]
+name = "iron-schedule"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 
@@ -3460,6 +3500,22 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
+name = "saas"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "iron-framework",
+ "iron-jobs",
+ "iron-policy",
+ "iron-schedule",
+ "iron-tenancy",
+ "iron-webhooks",
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "salsa20"

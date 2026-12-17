@@ -1,0 +1,20 @@
+[package]
+name = "api"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license.workspace = true
+description = "Proof app for tokens, throttle, search, notifications and trace in one iron application."
+
+[dependencies]
+iron = { package = "iron-framework", path = "../../crates/iron" }
+iron-throttle = { path = "../../crates/iron-throttle" }
+iron-cache = { path = "../../crates/iron-cache" }
+iron-search = { path = "../../crates/iron-search" }
+iron-notifications = { path = "../../crates/iron-notifications" }
+iron-mail = { path = "../../crates/iron-mail" }
+iron-cable = { path = "../../crates/iron-cable" }
+iron-trace = { path = "../../crates/iron-trace" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "time"] }
