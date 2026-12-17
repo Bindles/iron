@@ -7,9 +7,11 @@ recovery. `AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` on
 2026-12-17 (commit `6a541d2`): the scope config, registry and envelope helpers
 are exported from `iron_auth_core`. The `iron` facade `AuthConfig` exposes
 `scope` and `table_prefix` with defaults (`user`, empty), derived path/table
-prefix and validation, mapped in `crates/iron/src/auth/`. Adapters, per-scope
-schema/generator, isolation vectors and the reference app (`C-03..C-06`) remain
-open. This is the contract AUTH-01 implements; the card is on
+prefix and validation, mapped in `crates/iron/src/auth/`. The iron facade still
+installs its fixed `users`/`auth_*` tables and the supplied session-store
+cookie; per-scope tables, cookies and mounts arrive with `C-03`/`C-04`. Adapters,
+per-scope schema/generator, isolation vectors and the reference app
+(`C-03..C-06`) remain open. This is the contract AUTH-01 implements; the card is on
 [`KANBAN.md`](KANBAN.md). The session value format (versioned envelope, field
 rules, migration and U1–U17/T1–T10 test IDs) is normative in
 [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md); the Go plan is

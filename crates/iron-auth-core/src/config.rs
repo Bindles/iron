@@ -58,6 +58,32 @@ fn validate_table_prefix(prefix: &str) -> Result<(), AuthError> {
     Ok(())
 }
 
+/// Validate one scope and fill its default route prefix and table prefix.
+///
+/// The default `user` scope keeps `path_prefix` and an empty `table_prefix`.
+/// A named scope derives `/<scope>/auth` when `path_prefix` is `/auth` and
+/// `<scope>_` when `table_prefix` is empty. Hosts should call this helper
+/// instead of copying the scope rules.
+pub fn resolve_scope_fields(
+    scope: &str,
+    path_prefix: &str,
+    table_prefix: &str,
+) -> Result<(String, String), AuthError> {
+    validate_scope_name(scope)?;
+    let mut path_prefix = path_prefix.to_string();
+    let mut table_prefix = table_prefix.to_string();
+    if scope != DEFAULT_SCOPE {
+        if path_prefix == "/auth" {
+            path_prefix = format!("/{scope}/auth");
+        }
+        if table_prefix.is_empty() {
+            table_prefix = format!("{scope}_");
+        }
+    }
+    validate_table_prefix(&table_prefix)?;
+    Ok((path_prefix, table_prefix))
+}
+
 /// How authentication behaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
@@ -240,16 +266,10 @@ impl AuthConfig {
 
     /// Validate the URL and path fields and fill the derived TOTP issuer.
     pub fn normalized(mut self) -> Result<AuthConfig, AuthError> {
-        validate_scope_name(&self.scope)?;
-        if self.scope != DEFAULT_SCOPE {
-            if self.path_prefix == "/auth" {
-                self.path_prefix = format!("/{}/auth", self.scope);
-            }
-            if self.table_prefix.is_empty() {
-                self.table_prefix = format!("{}_", self.scope);
-            }
-        }
-        validate_table_prefix(&self.table_prefix)?;
+        let (path_prefix, table_prefix) =
+            resolve_scope_fields(&self.scope, &self.path_prefix, &self.table_prefix)?;
+        self.path_prefix = path_prefix;
+        self.table_prefix = table_prefix;
         self.locale = normalize_locale(&self.locale);
         while self.base_url.ends_with('/') {
             self.base_url.pop();

@@ -19,8 +19,8 @@ use iron::media::{
     ContentType, Error as MediaError, Media, MediaStore, MemoryMediaStore, SignedUrlPayload,
     StorageKey, UploadPolicy, Variant, VariantMode, VariantSet,
 };
+use iron::webhooks::{sign, verify};
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::fixture::{
     check_allowed_fields, json_error, json_response, lock_fixture, parse_json_object, AppState,
@@ -191,54 +191,16 @@ fn clock_seconds(state: &AppState) -> ApiResult<u64> {
     })
 }
 
-fn hmac_sha256(key: &[u8], message: &[u8]) -> Vec<u8> {
-    const BLOCK: usize = 64;
-    let mut block = [0u8; BLOCK];
-    if key.len() > BLOCK {
-        let digest = Sha256::digest(key);
-        block[..digest.len()].copy_from_slice(&digest);
-    } else {
-        block[..key.len()].copy_from_slice(key);
-    }
-    let mut inner = Sha256::new();
-    for byte in &block {
-        inner.update([byte ^ 0x36]);
-    }
-    inner.update(message);
-    let inner_digest = inner.finalize();
-    let mut outer = Sha256::new();
-    for byte in &block {
-        outer.update([byte ^ 0x5c]);
-    }
-    outer.update(inner_digest);
-    outer.finalize().to_vec()
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push(HEX[usize::from(byte >> 4)] as char);
-        output.push(HEX[usize::from(byte & 0x0f)] as char);
-    }
-    output
-}
-
 fn media_signature(input: &str) -> String {
-    hex_lower(&hmac_sha256(MEDIA_SIGNING_SECRET, input.as_bytes()))
+    sign(MEDIA_SIGNING_SECRET, input.as_bytes())
 }
 
-fn equal_signatures(expected: &str, supplied: &str) -> bool {
-    let expected = expected.as_bytes();
-    let supplied = supplied.as_bytes();
-    if expected.len() != supplied.len() {
-        return false;
-    }
-    let mut difference = 0u8;
-    for (left, right) in expected.iter().zip(supplied.iter()) {
-        difference |= left ^ right;
-    }
-    difference == 0
+fn valid_media_signature(input: &str, supplied: &str) -> bool {
+    supplied.len() == 64
+        && supplied
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && verify(MEDIA_SIGNING_SECRET, input.as_bytes(), supplied).is_ok()
 }
 
 async fn policy_get(State(state): State<Arc<AppState>>) -> Response {
@@ -448,8 +410,7 @@ async fn signed_url_verify(State(state): State<Arc<AppState>>, body: Bytes) -> R
         let signature = required_string(&object, "signature")?;
         let payload = SignedUrlPayload::decode(&payload_text).map_err(media_error)?;
         let signing_input = payload.signing_input().map_err(media_error)?;
-        let expected = media_signature(&signing_input);
-        if !equal_signatures(&expected, &signature) {
+        if !valid_media_signature(&signing_input, &signature) {
             return Err(bad("the media signature is invalid"));
         }
         let now = clock_seconds(&state)?;

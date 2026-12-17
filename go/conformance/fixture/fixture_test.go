@@ -894,6 +894,18 @@ func TestTenancyAdapter(t *testing.T) {
 	if status != 400 || !strings.Contains(string(raw), "a tenant id cannot contain '_'") {
 		t.Fatalf("invalid label = %d %s", status, raw)
 	}
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/tenancy/items/a%20b", map[string]any{"value": "encoded key"}, map[string]string{"Host": "acme.example.test"})
+	if status != 200 || decodeObject(t, raw)["item"].(map[string]any)["key"] != "a%20b" {
+		t.Fatalf("encoded item key put = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/tenancy/items/a%20b", nil, map[string]string{"Host": "acme.example.test"})
+	if status != 200 || decodeObject(t, raw)["item"].(map[string]any)["value"] != "encoded key" {
+		t.Fatalf("encoded item key get = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/t/acme%2Dco/tenancy/items/greeting", nil, map[string]string{"Host": "example.test"})
+	if status != 400 {
+		t.Fatalf("encoded tenant path = %d %s", status, raw)
+	}
 	status, raw, _ = sendRequest(t, client, http.MethodDelete, server.URL+"/tenants/globex", nil, nil)
 	if status != 200 || decodeObject(t, raw)["removed"] != true {
 		t.Fatalf("delete globex = %d %s", status, raw)

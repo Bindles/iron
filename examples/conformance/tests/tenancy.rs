@@ -214,6 +214,45 @@ async fn tenancy_adapter_isolates_items_and_resolves_host_and_path() {
         "a tenant id cannot contain '_'; use lowercase letters, digits or a single hyphen"
     );
 
+    let (status, encoded) = json_call(
+        &app,
+        item_request(
+            "PUT",
+            "/tenancy/items/a%20b",
+            Some("acme.example.test"),
+            json!({ "value": "encoded key" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(encoded["item"]["key"], "a%20b");
+
+    let (status, encoded) = json_call(
+        &app,
+        item_request(
+            "GET",
+            "/tenancy/items/a%20b",
+            Some("acme.example.test"),
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(encoded["item"]["value"], "encoded key");
+
+    let (status, encoded_tenant) = json_call(
+        &app,
+        item_request(
+            "GET",
+            "/t/acme%2Dco/tenancy/items/greeting",
+            Some("example.test"),
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::BAD_REQUEST);
+    assert!(encoded_tenant["error"].is_string());
+
     let (status, removed) = json_call(&app, Request::delete("/tenants/globex")).await;
     assert_eq!(status, Status::OK);
     assert_eq!(removed, json!({ "removed": true }));

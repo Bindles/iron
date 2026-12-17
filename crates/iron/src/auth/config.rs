@@ -13,12 +13,16 @@ use crate::error::{Error, Result};
 pub struct AuthConfig {
     /// The auth scope name. Defaults to `user`.
     ///
-    /// The default scope keeps the existing tables, `/auth` routes and
-    /// `_iron_auth_session` cookie. A named scope uses its own tables, cookie
-    /// and `/<scope>/auth` route prefix.
+    /// This field is mapped into the core config: a named scope derives the
+    /// `/<scope>/auth` path prefix and `<scope>_` table prefix. The iron
+    /// facade still installs its fixed `users`/`auth_*` tables and the
+    /// session-store cookie from `Auth::new`; per-scope tables, cookies and
+    /// mounts are wired by AUTH-01/C-03 and C-04.
     pub scope: String,
     /// The table prefix for this scope. Empty for the default `user` scope;
-    /// a named scope derives `<scope>_` when this is empty.
+    /// a named scope derives `<scope>_` when this is empty. The value is
+    /// validated and carried into the core config; the iron facade does not
+    /// yet use it for its fixed store or migrations (AUTH-01/C-04).
     pub table_prefix: String,
     /// The name shown in pages and mail.
     pub app_name: String,
@@ -172,33 +176,14 @@ impl AuthConfig {
     /// assert_eq!(config.base_url, "http://localhost:3000");
     /// ```
     pub fn normalized(mut self) -> Result<AuthConfig> {
-        if !iron_auth_core::is_valid_scope_name(&self.scope) {
-            return Err(Error::internal(format!(
-                "auth scope `{}` is invalid: use lowercase letters, digits or `_` (1-{} bytes; `auth` and `__conformance` are reserved)",
-                self.scope,
-                iron_auth_core::MAX_SCOPE_NAME_LEN
-            )));
-        }
-        if self.scope != iron_auth_core::DEFAULT_SCOPE {
-            if self.path_prefix == "/auth" {
-                self.path_prefix = format!("/{}/auth", self.scope);
-            }
-            if self.table_prefix.is_empty() {
-                self.table_prefix = format!("{}_", self.scope);
-            }
-        }
-        if !self.table_prefix.is_empty()
-            && (self.table_prefix.len() > 64
-                || !self
-                    .table_prefix
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))
-        {
-            return Err(Error::internal(format!(
-                "auth table_prefix `{}` is invalid: use lowercase letters, digits or `_` (at most 64 bytes)",
-                self.table_prefix
-            )));
-        }
+        let (path_prefix, table_prefix) = iron_auth_core::resolve_scope_fields(
+            &self.scope,
+            &self.path_prefix,
+            &self.table_prefix,
+        )
+        .map_err(|error| Error::internal(error.message().to_string()))?;
+        self.path_prefix = path_prefix;
+        self.table_prefix = table_prefix;
         self.locale = iron_auth_core::normalize_locale(&self.locale);
         while self.base_url.ends_with('/') {
             self.base_url.pop();

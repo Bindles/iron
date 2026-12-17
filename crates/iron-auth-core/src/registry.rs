@@ -57,23 +57,16 @@ impl AuthRegistry {
             )));
         }
         let session_name = auth.cookies().session_name.as_str();
-        if let Some((existing, _)) = self
-            .entries
-            .iter()
-            .find(|(_, other)| other.cookies().session_name == session_name)
-        {
-            return Err(AuthError::internal(format!(
-                "auth session cookie `{session_name}` is already used by scope `{existing}`"
-            )));
-        }
         let remember_name = auth.cookies().remember_name();
-        if let Some((existing, _)) = self
-            .entries
-            .iter()
-            .find(|(_, other)| other.cookies().remember_name() == remember_name)
-        {
+        if let Some((existing, _)) = self.entries.iter().find(|(_, other)| {
+            let other_remember = other.cookies().remember_name();
+            other.cookies().session_name == session_name
+                || other.cookies().session_name == remember_name
+                || other_remember == session_name
+                || other_remember == remember_name
+        }) {
             return Err(AuthError::internal(format!(
-                "auth remember cookie `{remember_name}` is already used by scope `{existing}`"
+                "auth cookie `{session_name}` or `{remember_name}` is already used by scope `{existing}`"
             )));
         }
         self.entries.insert(scope.to_string(), auth);
@@ -243,5 +236,29 @@ mod tests {
             .register(auth(second, CookieConfig::for_scope("admin").unwrap()))
             .unwrap_err();
         assert!(error.internal_detail().unwrap().contains("cookie"));
+    }
+
+    #[test]
+    fn cross_pair_session_and_remember_cookie_collision_is_rejected() {
+        let mut registry = AuthRegistry::new();
+        let first_cookies = CookieConfig {
+            session_name: "alpha".to_string(),
+        };
+        registry
+            .register(auth(AuthConfig::for_scope("admin").unwrap(), first_cookies))
+            .unwrap();
+
+        // `alpha_remember` is the first scope's remember cookie, and this
+        // second scope tries to use the same name as its session cookie.
+        let mut second_cookies = CookieConfig::for_scope("staff").unwrap();
+        second_cookies.session_name = "alpha_remember".to_string();
+        let error = registry
+            .register(auth(
+                AuthConfig::for_scope("staff").unwrap(),
+                second_cookies,
+            ))
+            .unwrap_err();
+        assert!(error.internal_detail().unwrap().contains("cookie"));
+        assert_eq!(registry.len(), 1);
     }
 }

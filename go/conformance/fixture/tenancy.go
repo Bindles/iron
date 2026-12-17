@@ -165,7 +165,7 @@ func resolveTenantID(host, path string) (string, *apiError) {
 }
 
 func (f *Fixture) resolveTenant(r *http.Request) (string, *apiError) {
-	id, apiErr := resolveTenantID(r.Host, r.URL.Path)
+	id, apiErr := resolveTenantID(r.Host, r.URL.EscapedPath())
 	if apiErr != nil {
 		return "", apiErr
 	}
@@ -291,6 +291,7 @@ func validateTenantItemKey(key string) *apiError {
 // TenancyHTTP handles the /tenants and tenant item routes.
 func (f *Fixture) TenancyHTTP(r *http.Request, body []byte) (int, any) {
 	path := r.URL.Path
+	rawPath := r.URL.EscapedPath()
 	if path == "/tenants" {
 		switch r.Method {
 		case http.MethodGet:
@@ -315,7 +316,7 @@ func (f *Fixture) TenancyHTTP(r *http.Request, body []byte) (int, any) {
 			return http.StatusNotFound, map[string]any{"error": "not found"}
 		}
 	}
-	key, hasKey, ok := parseTenancyItemPath(path)
+	key, hasKey, ok := parseTenancyItemPath(rawPath)
 	if !ok {
 		return http.StatusNotFound, map[string]any{"error": "not found"}
 	}

@@ -11,7 +11,7 @@ and canonical `Bindles/ironauth` main `00e0ee1`. No AUTH-01 code existed when
 the chats recorded this spec. On 2026-12-17 `AUTH-01/C-01` and
 `AUTH-01/C-02` landed in `iron-auth-core` at commit `6a541d2`: the envelope
 core lives in `crates/iron-auth-core/src/session_envelope.rs` and its helpers
-are exported from `iron_auth_core`, with U1–U17 tests (core library 99 passed,
+are exported from `iron_auth_core`, with U1–U17 tests (core library 100 passed,
 1 ignored); adapter/runtime integration and the shared `auth.scopes` vectors
 remain open.
 

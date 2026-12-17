@@ -63,8 +63,8 @@ pub use audit_query::{
     AuditCounters, AuditFilter, AuditQuery, DEFAULT_AUDIT_LIMIT, MAX_AUDIT_LIMIT,
 };
 pub use config::{
-    is_valid_scope_name, normalize_locale, AuthConfig, CookieConfig, TotpConfig, DEFAULT_SCOPE,
-    DEFAULT_SESSION_COOKIE, MAX_SCOPE_NAME_LEN,
+    is_valid_scope_name, normalize_locale, resolve_scope_fields, AuthConfig, CookieConfig,
+    TotpConfig, DEFAULT_SCOPE, DEFAULT_SESSION_COOKIE, MAX_SCOPE_NAME_LEN,
 };
 pub use decision::{
     AssuranceLevel, AuthContext, AuthenticationMethod, Authenticator, Authorizer, Challenge,
