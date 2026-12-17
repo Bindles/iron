@@ -972,6 +972,8 @@ fn core_user(user: &AuthUser) -> CoreUser {
 
 fn core_config(config: &AuthConfig) -> CoreAuthConfig {
     CoreAuthConfig {
+        scope: config.scope.clone(),
+        table_prefix: config.table_prefix.clone(),
         app_name: config.app_name.clone(),
         locale: config.locale.clone(),
         base_url: config.base_url.clone(),

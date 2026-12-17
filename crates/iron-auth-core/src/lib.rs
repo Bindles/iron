@@ -41,9 +41,11 @@ mod model;
 mod oauth;
 mod page;
 mod recovery;
+mod registry;
 mod schema;
 mod service;
 mod session;
+pub mod session_envelope;
 mod store;
 mod time;
 mod totp;
@@ -60,7 +62,10 @@ pub use audit::{
 pub use audit_query::{
     AuditCounters, AuditFilter, AuditQuery, DEFAULT_AUDIT_LIMIT, MAX_AUDIT_LIMIT,
 };
-pub use config::{normalize_locale, AuthConfig, CookieConfig, TotpConfig};
+pub use config::{
+    is_valid_scope_name, normalize_locale, AuthConfig, CookieConfig, TotpConfig, DEFAULT_SCOPE,
+    DEFAULT_SESSION_COOKIE, MAX_SCOPE_NAME_LEN,
+};
 pub use decision::{
     AssuranceLevel, AuthContext, AuthenticationMethod, Authenticator, Authorizer, Challenge,
     ChallengeKind, Credential, Decision, Principal,
@@ -75,8 +80,17 @@ pub use model::{
     TokenPurpose, Totp, UserPatch,
 };
 pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
+pub use registry::AuthRegistry;
 pub use schema::{table, Column, ColumnKind, Index, Table, SCHEMA};
 pub use service::{Auth, AuthResult, Resumed, SignIn};
 pub use session::{MemorySession, Session, SessionDirectory, SessionError, SessionSummary};
+pub use session_envelope::{
+    read as read_session_envelope, read_scope as read_scope_session,
+    regenerate_preserving as regenerate_preserving_scopes, remove_scope as remove_scope_session,
+    set_scope as set_scope_session, write as write_session_envelope, EnvelopeError, ScopeEnvelope,
+    ScopeSession, SessionEnvelopeError, AUTH_ENVELOPE_KEY, AUTH_ENVELOPE_MAX_BYTES,
+    AUTH_ENVELOPE_VERSION, LEGACY_CSRF_KEY, LEGACY_SESSION_VERSION_KEY, LEGACY_SIGNED_IN_AT_KEY,
+    LEGACY_SIGNED_IN_KEYS, LEGACY_USER_ID_KEY,
+};
 pub use store::{AuthStore, StoreError, StoreResult};
 pub use totp::totp_code;

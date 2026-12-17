@@ -14,6 +14,8 @@ const PASSWORD: &str = "correct horse battery staple";
 
 fn config() -> AuthConfig {
     AuthConfig {
+        scope: "user".to_string(),
+        table_prefix: String::new(),
         app_name: "fixture".to_string(),
         locale: "en".to_string(),
         base_url: "http://localhost:3000".to_string(),

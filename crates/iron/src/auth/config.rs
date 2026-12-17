@@ -11,6 +11,15 @@ use crate::error::{Error, Result};
 /// application can tighten a default without forking the module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
+    /// The auth scope name. Defaults to `user`.
+    ///
+    /// The default scope keeps the existing tables, `/auth` routes and
+    /// `_iron_auth_session` cookie. A named scope uses its own tables, cookie
+    /// and `/<scope>/auth` route prefix.
+    pub scope: String,
+    /// The table prefix for this scope. Empty for the default `user` scope;
+    /// a named scope derives `<scope>_` when this is empty.
+    pub table_prefix: String,
     /// The name shown in pages and mail.
     pub app_name: String,
     /// The language for auth mail: a language subtag such as `en` or `pl`.
@@ -83,6 +92,8 @@ pub struct AuthConfig {
 impl Default for AuthConfig {
     fn default() -> Self {
         AuthConfig {
+            scope: iron_auth_core::DEFAULT_SCOPE.to_string(),
+            table_prefix: String::new(),
             app_name: "iron".to_string(),
             locale: "en".to_string(),
             base_url: "http://localhost:3000".to_string(),
@@ -161,6 +172,33 @@ impl AuthConfig {
     /// assert_eq!(config.base_url, "http://localhost:3000");
     /// ```
     pub fn normalized(mut self) -> Result<AuthConfig> {
+        if !iron_auth_core::is_valid_scope_name(&self.scope) {
+            return Err(Error::internal(format!(
+                "auth scope `{}` is invalid: use lowercase letters, digits or `_` (1-{} bytes; `auth` and `__conformance` are reserved)",
+                self.scope,
+                iron_auth_core::MAX_SCOPE_NAME_LEN
+            )));
+        }
+        if self.scope != iron_auth_core::DEFAULT_SCOPE {
+            if self.path_prefix == "/auth" {
+                self.path_prefix = format!("/{}/auth", self.scope);
+            }
+            if self.table_prefix.is_empty() {
+                self.table_prefix = format!("{}_", self.scope);
+            }
+        }
+        if !self.table_prefix.is_empty()
+            && (self.table_prefix.len() > 64
+                || !self
+                    .table_prefix
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))
+        {
+            return Err(Error::internal(format!(
+                "auth table_prefix `{}` is invalid: use lowercase letters, digits or `_` (at most 64 bytes)",
+                self.table_prefix
+            )));
+        }
         self.locale = iron_auth_core::normalize_locale(&self.locale);
         while self.base_url.ends_with('/') {
             self.base_url.pop();

@@ -11,9 +11,68 @@ use std::time::Duration;
 use crate::error::AuthError;
 use crate::oauth::GoogleOAuth;
 
+/// The default auth scope name.
+pub const DEFAULT_SCOPE: &str = "user";
+/// The maximum auth scope name length in bytes.
+pub const MAX_SCOPE_NAME_LEN: usize = 32;
+/// The default session cookie name.
+pub const DEFAULT_SESSION_COOKIE: &str = "_iron_auth_session";
+
+/// Whether `scope` is a valid auth scope slug.
+///
+/// A scope name is lowercase ASCII letters, digits and `_`, at most 32 bytes.
+/// `auth` and `__conformance` are reserved. The default scope is [`DEFAULT_SCOPE`].
+pub fn is_valid_scope_name(scope: &str) -> bool {
+    !scope.is_empty()
+        && scope.len() <= MAX_SCOPE_NAME_LEN
+        && scope != "auth"
+        && scope != "__conformance"
+        && scope
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+pub(crate) fn validate_scope_name(scope: &str) -> Result<(), AuthError> {
+    if is_valid_scope_name(scope) {
+        Ok(())
+    } else {
+        Err(AuthError::internal(format!(
+            "auth scope `{scope}` is invalid: use lowercase letters, digits or `_` (1-{MAX_SCOPE_NAME_LEN} bytes; `auth` and `__conformance` are reserved)"
+        )))
+    }
+}
+
+fn validate_table_prefix(prefix: &str) -> Result<(), AuthError> {
+    if prefix.is_empty() {
+        return Ok(());
+    }
+    if prefix.len() > 64
+        || !prefix
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    {
+        return Err(AuthError::internal(format!(
+            "auth table_prefix `{prefix}` is invalid: use lowercase letters, digits or `_` (at most 64 bytes)"
+        )));
+    }
+    Ok(())
+}
+
 /// How authentication behaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
+    /// The auth scope name. Defaults to [`DEFAULT_SCOPE`] (`user`).
+    ///
+    /// A named scope uses its own tables, cookie names and route prefix. The
+    /// default `user` scope keeps the current tables, `/auth` routes and
+    /// `_iron_auth_session` cookie.
+    pub scope: String,
+    /// The table prefix for this scope.
+    ///
+    /// Empty for the default `user` scope. A named scope derives `<scope>_`
+    /// when this is empty; callers may supply another prefix of lowercase
+    /// ASCII letters, digits and `_`.
+    pub table_prefix: String,
     /// The name shown in pages.
     pub app_name: String,
     /// The language for auth mail: a language subtag such as `en` or `pl`.
@@ -110,6 +169,8 @@ impl Default for TotpConfig {
 impl Default for AuthConfig {
     fn default() -> Self {
         AuthConfig {
+            scope: DEFAULT_SCOPE.to_string(),
+            table_prefix: String::new(),
             app_name: "iron".to_string(),
             locale: "en".to_string(),
             base_url: "http://localhost:3000".to_string(),
@@ -161,8 +222,34 @@ pub(crate) fn normalize_locale_cow(locale: &str) -> Cow<'_, str> {
 }
 
 impl AuthConfig {
+    /// Build the default policy for one scope.
+    ///
+    /// `user` keeps the default `/auth` route prefix, empty table prefix and
+    /// default cookie. A named scope, such as `admin`, defaults to
+    /// `/admin/auth`, table prefix `admin_` and a caller should pair it with
+    /// [`CookieConfig::for_scope`].
+    pub fn for_scope(scope: impl Into<String>) -> Result<AuthConfig, AuthError> {
+        let scope = scope.into();
+        validate_scope_name(&scope)?;
+        AuthConfig {
+            scope,
+            ..AuthConfig::default()
+        }
+        .normalized()
+    }
+
     /// Validate the URL and path fields and fill the derived TOTP issuer.
     pub fn normalized(mut self) -> Result<AuthConfig, AuthError> {
+        validate_scope_name(&self.scope)?;
+        if self.scope != DEFAULT_SCOPE {
+            if self.path_prefix == "/auth" {
+                self.path_prefix = format!("/{}/auth", self.scope);
+            }
+            if self.table_prefix.is_empty() {
+                self.table_prefix = format!("{}_", self.scope);
+            }
+        }
+        validate_table_prefix(&self.table_prefix)?;
         self.locale = normalize_locale(&self.locale);
         while self.base_url.ends_with('/') {
             self.base_url.pop();
@@ -253,10 +340,139 @@ pub struct CookieConfig {
     pub session_name: String,
 }
 
+impl CookieConfig {
+    /// The default cookie settings for one scope.
+    ///
+    /// The default `user` scope uses `_iron_auth_session`; a named scope uses
+    /// `_iron_auth_<scope>_session`.
+    pub fn for_scope(scope: &str) -> Result<CookieConfig, AuthError> {
+        validate_scope_name(scope)?;
+        let session_name = if scope == DEFAULT_SCOPE {
+            DEFAULT_SESSION_COOKIE.to_string()
+        } else {
+            format!("_iron_auth_{scope}_session")
+        };
+        Ok(CookieConfig { session_name })
+    }
+
+    /// The derived remember cookie name (`<session_name>_remember`).
+    pub fn remember_name(&self) -> String {
+        format!("{}_remember", self.session_name)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), AuthError> {
+        if self.session_name.trim().is_empty() {
+            return Err(AuthError::internal(
+                "auth cookie session_name must not be empty",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Default for CookieConfig {
     fn default() -> Self {
         CookieConfig {
-            session_name: "_iron_auth_session".to_string(),
+            session_name: DEFAULT_SESSION_COOKIE.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_scope_keeps_existing_config_and_cookie_names() {
+        let config = AuthConfig::default();
+        assert_eq!(config.scope, "user");
+        assert_eq!(config.table_prefix, "");
+        assert_eq!(config.path_prefix, "/auth");
+        assert_eq!(config.after_sign_out_path, "/auth/login");
+        let normalized = config.clone().normalized().unwrap();
+        assert_eq!(normalized.scope, "user");
+        assert_eq!(normalized.table_prefix, "");
+        assert_eq!(normalized.path_prefix, "/auth");
+        assert_eq!(normalized.after_sign_out_path, "/auth/login");
+        assert_eq!(normalized.totp.issuer, "iron");
+        assert_eq!(AuthConfig::for_scope("user").unwrap(), normalized);
+        let cookies = CookieConfig::default();
+        assert_eq!(cookies.session_name, "_iron_auth_session");
+        assert_eq!(cookies.remember_name(), "_iron_auth_session_remember");
+        assert_eq!(CookieConfig::for_scope("user").unwrap(), cookies);
+    }
+
+    #[test]
+    fn named_scope_derives_table_prefix_route_prefix_and_cookie_names() {
+        let config = AuthConfig::for_scope("admin").unwrap();
+        assert_eq!(config.scope, "admin");
+        assert_eq!(config.table_prefix, "admin_");
+        assert_eq!(config.path_prefix, "/admin/auth");
+        assert_eq!(config.after_sign_out_path, "/admin/auth/login");
+        assert_eq!(config.path("/login"), "/admin/auth/login");
+        let cookies = CookieConfig::for_scope("admin").unwrap();
+        assert_eq!(cookies.session_name, "_iron_auth_admin_session");
+        assert_eq!(cookies.remember_name(), "_iron_auth_admin_session_remember");
+    }
+
+    #[test]
+    fn named_scope_keeps_explicit_prefixes() {
+        let config = AuthConfig {
+            scope: "admin".to_string(),
+            table_prefix: "adm_".to_string(),
+            path_prefix: "/staff".to_string(),
+            ..AuthConfig::default()
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(config.table_prefix, "adm_");
+        assert_eq!(config.path_prefix, "/staff");
+        assert_eq!(config.after_sign_out_path, "/staff/login");
+    }
+
+    #[test]
+    fn scope_names_follow_the_slug_rule() {
+        for valid in ["user", "admin", "staff_2", "a", &"a".repeat(32)] {
+            assert!(is_valid_scope_name(valid), "{valid}");
+            assert!(AuthConfig::for_scope(valid).is_ok(), "{valid}");
+        }
+        let too_long = "a".repeat(33);
+        for invalid in [
+            "",
+            "Admin",
+            "admin-x",
+            "admin.x",
+            "auth",
+            "__conformance",
+            too_long.as_str(),
+        ] {
+            assert!(!is_valid_scope_name(invalid), "{invalid}");
+            assert!(AuthConfig::for_scope(invalid).is_err(), "{invalid}");
+            assert!(CookieConfig::for_scope(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn invalid_table_prefix_is_rejected() {
+        for prefix in ["Admin_", "admin-", "admin.", &"a".repeat(65)] {
+            let config = AuthConfig {
+                scope: "admin".to_string(),
+                table_prefix: prefix.to_string(),
+                ..AuthConfig::default()
+            };
+            assert!(config.normalized().is_err(), "{prefix}");
+        }
+    }
+
+    #[test]
+    fn empty_cookie_name_is_rejected_by_the_service() {
+        let result = crate::Auth::new(
+            std::sync::Arc::new(crate::MemoryStore::new()),
+            AuthConfig::default(),
+            CookieConfig {
+                session_name: "  ".to_string(),
+            },
+        );
+        assert!(result.is_err());
     }
 }

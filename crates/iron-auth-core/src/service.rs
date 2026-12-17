@@ -223,12 +223,13 @@ impl Auth {
         audit: Arc<dyn AuditSink>,
     ) -> AuthResult<Auth> {
         let config = config.normalized()?;
+        cookies.validate()?;
         if config.google.is_some() && google.is_none() {
             return Err(AuthError::internal(
                 "auth google is configured but no Google provider was supplied",
             ));
         }
-        let remember_cookie_name = format!("{}_remember", cookies.session_name);
+        let remember_cookie_name = cookies.remember_name();
         Ok(Auth {
             inner: Arc::new(Inner {
                 store,
