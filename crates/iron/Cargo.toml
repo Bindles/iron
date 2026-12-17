@@ -73,7 +73,7 @@ hyper-util = { version = "0.1", features = ["server-auto", "http1", "tokio"] }
 flate2 = "1"
 brotli = "7"
 tower = { version = "0.5", features = ["util"] }
-rusqlite = { version = "0.32", features = ["bundled", "functions"], optional = true }
+rusqlite = { version = "0.44", features = ["bundled", "functions"], optional = true }
 # The network database the adapter contract was missing: see PORTING.md's
 # A6 card. This is the driver, not a second ORM; every query is built by
 # `orm::postgres` and bound as a `$n` parameter.

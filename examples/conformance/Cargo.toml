@@ -3,6 +3,7 @@ name = "conformance-fixture"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license.workspace = true
 description = "The hand-written conformance fixture app for every iron host."
 
 [[bin]]
@@ -14,7 +15,7 @@ iron = { package = "iron-framework", path = "../../crates/iron" }
 iron-trace = { path = "../../crates/iron-trace" }
 axum = { version = "0.8", features = ["http1", "tokio"] }
 async-trait = "0.1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

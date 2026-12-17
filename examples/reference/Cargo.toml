@@ -3,6 +3,7 @@ name = "reference"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license.workspace = true
 description = "The reference application for iron's four published speed numbers."
 
 [dependencies]

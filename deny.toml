@@ -39,14 +39,17 @@ allow = [
     "MPL-2.0",
     "CC0-1.0",
     "Unlicense",
+    # webpki-roots ships public root certificates under this data licence.
+    "CDLA-Permissive-2.0",
 ]
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Workspace path dependencies omit a version on purpose. Registry wildcards
+# stay denied; no crate is exempt from the source check.
+allow-wildcard-paths = true
 highlight = "all"
-# No crate is exempt from a source or wildcard check. Add a skip only with a
-# reviewed reason in this file.
 skip = []
 
 [sources]

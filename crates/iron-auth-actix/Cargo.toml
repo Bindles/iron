@@ -16,5 +16,5 @@ async-trait.workspace = true
 http = "1"
 
 [dev-dependencies]
-actix-web = { version = "4", features = ["macros"] }
+actix-web = { version = "4", default-features = false, features = ["macros"] }
 tokio = { workspace = true, features = ["full"] }

@@ -19,7 +19,7 @@ tokio = { workspace = true, features = ["rt", "sync"] }
 # `Transaction::rollback_on_panic` catches an unwind through a future. The
 # trait must be in scope, and the standard library has no equivalent.
 futures-util = "0.3"
-rusqlite = { version = "0.32", features = ["bundled", "functions"], optional = true }
+rusqlite = { version = "0.44", features = ["bundled", "functions"], optional = true }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"], optional = true }
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"], optional = true }
 

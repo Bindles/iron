@@ -220,7 +220,7 @@ function build(allocator) {
   const args = [
     "bench",
     "-p",
-    "iron",
+    "iron-framework",
     "--bench",
     "load",
     "--no-run",

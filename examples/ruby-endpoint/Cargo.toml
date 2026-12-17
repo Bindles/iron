@@ -3,6 +3,7 @@ name = "iron-ruby-endpoint"
 version = "0.1.0"
 edition.workspace = true
 publish = false
+license.workspace = true
 
 [dependencies]
 iron = { package = "iron-framework", path = "../../crates/iron", default-features = false }

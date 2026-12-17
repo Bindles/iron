@@ -3,6 +3,7 @@ name = "auth-demo"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license.workspace = true
 description = "A minimal, runnable demo of iron's built-in authentication layer."
 
 [dependencies]

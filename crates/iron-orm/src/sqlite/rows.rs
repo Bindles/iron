@@ -96,11 +96,7 @@ pub(super) fn find_sync(
             quote_ident("id")
         ))
         .map_err(sqlite_error)?;
-    let columns: Vec<String> = statement
-        .column_names()
-        .iter()
-        .map(|name| (*name).to_string())
-        .collect();
+    let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
     let schema = schema_sync(conn, table)?;
     let mut rows = statement
         .query_map([id], |row| {
@@ -255,11 +251,7 @@ pub(super) fn select_sync(
         limit_clause(query)
     );
     let mut statement = conn.prepare(&sql).map_err(sqlite_error)?;
-    let columns: Vec<String> = statement
-        .column_names()
-        .iter()
-        .map(|name| (*name).to_string())
-        .collect();
+    let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
     let schema = schema_sync(conn, table)?;
     let rows = statement
         .query_map(params_from_iter(values), |row| {
