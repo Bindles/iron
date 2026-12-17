@@ -1708,3 +1708,38 @@ func TestTenancyAdapter(t *testing.T) {
 	assertTraceDocument(t, entries[0], "req-1", "GET", "/tenants", "/tenants", 200, "TenancyController#index", "select tenants")
 	assertTraceDocument(t, entries[1], "req-2", "GET", "/tenancy/items", "/tenancy/items", 404, "TenancyItemsController#index", "select tenant_items")
 }
+
+type traceTestWriter struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func (w *traceTestWriter) Header() http.Header            { return w.header }
+func (w *traceTestWriter) WriteHeader(status int)         { w.status = status }
+func (w *traceTestWriter) Write(data []byte) (int, error) { return w.body.Write(data) }
+
+func TestTraceResponseWriterCountsBytesAndUnwraps(t *testing.T) {
+	base := &traceTestWriter{header: http.Header{}}
+	writer := &traceResponseWriter{writer: base}
+	if writer.Unwrap() != base {
+		t.Fatal("Unwrap did not return the underlying writer")
+	}
+	if count, err := writer.Write([]byte("hello")); err != nil || count != 5 {
+		t.Fatalf("Write = %d, %v", count, err)
+	}
+	if writer.bytes != 5 || writer.status != http.StatusOK {
+		t.Fatalf("implicit status/bytes = %d/%d, want 200/5", writer.status, writer.bytes)
+	}
+	writer.WriteHeader(http.StatusNoContent)
+	if writer.status != http.StatusOK {
+		t.Fatalf("late WriteHeader changed status to %d", writer.status)
+	}
+	explicit := &traceResponseWriter{writer: &traceTestWriter{header: http.Header{}}}
+	explicit.WriteHeader(http.StatusCreated)
+	explicit.WriteHeader(http.StatusInternalServerError)
+	_, _ = explicit.Write([]byte("x"))
+	if explicit.status != http.StatusCreated || explicit.bytes != 1 {
+		t.Fatalf("explicit status/bytes = %d/%d, want 201/1", explicit.status, explicit.bytes)
+	}
+}

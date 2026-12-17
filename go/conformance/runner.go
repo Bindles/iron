@@ -413,7 +413,7 @@ func (h *FixtureHost) send(method, path string, headers map[string]string, body 
 		}
 		request.Header.Set(name, value)
 	}
-	if request.Header.Get("Accept") == "" && path == "/__conformance/ready" || strings.HasPrefix(path, "/__conformance/") && request.Header.Get("Accept") == "" {
+	if request.Header.Get("Accept") == "" && strings.HasPrefix(path, "/__conformance/") {
 		request.Header.Set("Accept", "application/json")
 	}
 	response, err := h.client.Do(request)
@@ -579,13 +579,71 @@ func (h *FixtureHost) ApplyGiven(given *Given) error {
 	return err
 }
 
-// Execute runs one substituted step against the fixture.
+type stateMask uint8
+
+const (
+	stateMail stateMask = 1 << iota
+	stateJobs
+	stateTrace
+	stateAudit
+	stateFlags
+	stateAll = stateMail | stateJobs | stateTrace | stateAudit | stateFlags
+)
+
+func (m stateMask) has(flag stateMask) bool {
+	return m&flag != 0
+}
+
+func stepStateNeeds(step Step) stateMask {
+	var needs stateMask
+	then := step.Then
+	if then.HasMail {
+		needs |= stateMail
+	}
+	if then.HasJobs {
+		needs |= stateJobs
+	}
+	if then.HasTrace {
+		needs |= stateTrace
+	}
+	if then.HasAudit {
+		needs |= stateAudit
+	}
+	if then.HasFlags {
+		needs |= stateFlags
+	}
+	for _, capture := range step.Capture {
+		root := capture.From
+		if index := strings.IndexByte(root, '.'); index >= 0 {
+			root = root[:index]
+		}
+		switch root {
+		case "mail":
+			needs |= stateMail
+		case "jobs":
+			needs |= stateJobs
+		case "trace":
+			needs |= stateTrace
+		case "audit":
+			needs |= stateAudit
+		case "flags":
+			needs |= stateFlags
+		}
+	}
+	return needs
+}
+
+// Execute runs one substituted step and attaches all available state stores.
 func (h *FixtureHost) Execute(when When) (any, error) {
+	return h.execute(when, stateAll)
+}
+
+func (h *FixtureHost) execute(when When, needs stateMask) (any, error) {
 	if when.Kind == "http" {
-		return h.executeHTTP(when.HTTP)
+		return h.executeHTTP(when.HTTP, needs)
 	}
 	if when.Kind == "model" {
-		return h.executeModel(when.Model)
+		return h.executeModel(when.Model, needs)
 	}
 	return nil, &hostError{message: fmt.Sprintf("unknown step kind `%s`", when.Kind)}
 }
@@ -607,6 +665,11 @@ func newCookieJar() *cookieJar {
 func (j *cookieJar) headerValue() string {
 	if j == nil || len(j.cookies) == 0 {
 		return ""
+	}
+	if len(j.cookies) == 1 {
+		for name, cookie := range j.cookies {
+			return name + "=" + cookie.value
+		}
 	}
 	names := make([]string, 0, len(j.cookies))
 	for name := range j.cookies {
@@ -694,7 +757,20 @@ func (h *FixtureHost) fetchState(path string) (any, bool) {
 	return value, true
 }
 
-func (h *FixtureHost) attachState(actual map[string]any, jarName string) {
+var stateChecks = [...]struct {
+	flag       stateMask
+	capability string
+	path       string
+	kind       string
+}{
+	{stateMail, "mail", "/__conformance/mail", "array"},
+	{stateJobs, "jobs", "/__conformance/jobs", "object"},
+	{stateTrace, "trace", "/__conformance/trace", "array"},
+	{stateAudit, "audit", "/__conformance/audit", "array"},
+	{stateFlags, "flags", "/__conformance/flags", "array"},
+}
+
+func (h *FixtureHost) attachState(actual map[string]any, jarName string, needs stateMask) {
 	if actual == nil {
 		return
 	}
@@ -703,19 +779,8 @@ func (h *FixtureHost) attachState(actual map[string]any, jarName string) {
 	} else {
 		actual["cookies"] = map[string]any{}
 	}
-	checks := []struct {
-		capability string
-		path       string
-		kind       string
-	}{
-		{"mail", "/__conformance/mail", "array"},
-		{"jobs", "/__conformance/jobs", "object"},
-		{"trace", "/__conformance/trace", "array"},
-		{"audit", "/__conformance/audit", "array"},
-		{"flags", "/__conformance/flags", "array"},
-	}
-	for _, check := range checks {
-		if !h.capabilities[check.capability] {
+	for _, check := range stateChecks {
+		if !needs.has(check.flag) || !h.capabilities[check.capability] {
 			continue
 		}
 		value, ok := h.fetchState(check.path)
@@ -735,7 +800,7 @@ func (h *FixtureHost) attachState(actual map[string]any, jarName string) {
 	}
 }
 
-func (h *FixtureHost) executeHTTP(request *HTTPWhen) (any, error) {
+func (h *FixtureHost) executeHTTP(request *HTTPWhen, needs stateMask) (any, error) {
 	jarName := "default"
 	if request.HasCook {
 		jarName = request.Cookies
@@ -830,11 +895,11 @@ func (h *FixtureHost) executeHTTP(request *HTTPWhen) (any, error) {
 		"headers": headersValue,
 		"body":    bodyValue,
 	}
-	h.attachState(actual, jarName)
+	h.attachState(actual, jarName, needs)
 	return actual, nil
 }
 
-func (h *FixtureHost) executeModel(request *ModelWhen) (any, error) {
+func (h *FixtureHost) executeModel(request *ModelWhen, needs stateMask) (any, error) {
 	payload := modelRequestJSON(request)
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -855,7 +920,7 @@ func (h *FixtureHost) executeModel(request *ModelWhen) (any, error) {
 		return nil, &hostError{message: fmt.Sprintf("model endpoint returned invalid JSON: %v", err)}
 	}
 	if object, ok := actual.(map[string]any); ok {
-		h.attachState(object, "default")
+		h.attachState(object, "default", needs)
 	}
 	return actual, nil
 }
@@ -966,30 +1031,21 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 		if step.Then.HasRows || step.Then.HasRow || step.Then.Count != nil || step.Then.HasErrors {
 			add("model")
 		}
-		if step.Then.HasMail {
+		needs := stepStateNeeds(step)
+		if needs.has(stateMail) {
 			add("mail")
 		}
-		if step.Then.HasJobs {
+		if needs.has(stateJobs) {
 			add("jobs")
 		}
-		if step.Then.HasTrace {
+		if needs.has(stateTrace) {
 			add("trace")
 		}
-		if step.Then.HasAudit {
+		if needs.has(stateAudit) {
 			add("audit")
 		}
-		if step.Then.HasFlags {
+		if needs.has(stateFlags) {
 			add("flags")
-		}
-		for _, capture := range step.Capture {
-			switch strings.SplitN(capture.From, ".", 2)[0] {
-			case "mail":
-				add("mail")
-			case "jobs":
-				add("jobs")
-			case "trace":
-				add("trace")
-			}
 		}
 	}
 	names := make([]string, 0, len(required))
@@ -1092,7 +1148,7 @@ func RunCasesAt(host *FixtureHost, cases []*Case, options RunOptions, started ti
 				failingStep = stepNumber
 				break
 			}
-			actual, execErr := host.Execute(when)
+			actual, execErr := host.execute(when, stepStateNeeds(step))
 			if execErr != nil {
 				timedOut = isTimeoutError(execErr)
 				label := "host error"

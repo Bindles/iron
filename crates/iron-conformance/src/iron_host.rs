@@ -16,7 +16,7 @@ use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use serde_json::{json, Map, Value};
 
 use crate::case::{Given, HttpWhen, ModelWhen, When, Where, FIXTURE_SPEC_VERSION};
-use crate::host::{Handshake, Host, HostError};
+use crate::host::{Handshake, Host, HostError, StateNeeds};
 
 /// Default per-step socket/request timeout from CONFORMANCE.md section 5.4.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -28,6 +28,14 @@ const FORM_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'.')
     .remove(b'_');
+
+const STATE_CHECKS: [(StateNeeds, &str, &str, bool); 5] = [
+    (StateNeeds::MAIL, "mail", "/__conformance/mail", true),
+    (StateNeeds::JOBS, "jobs", "/__conformance/jobs", false),
+    (StateNeeds::TRACE, "trace", "/__conformance/trace", true),
+    (StateNeeds::AUDIT, "audit", "/__conformance/audit", true),
+    (StateNeeds::FLAGS, "flags", "/__conformance/flags", true),
+];
 
 /// The iron fixture adapter.
 pub struct IronHost {
@@ -336,7 +344,7 @@ impl IronHost {
             .map_err(|error| HostError::other(format!("GET {path} returned invalid JSON: {error}")))
     }
 
-    fn attach_state(&self, actual: &mut Value, jar_name: &str) {
+    fn attach_state(&self, actual: &mut Value, jar_name: &str, needs: StateNeeds) {
         let Some(object) = actual.as_object_mut() else {
             return;
         };
@@ -346,34 +354,25 @@ impl IronHost {
             .map(CookieJar::snapshot)
             .unwrap_or_else(|| Value::Object(Map::new()));
         object.insert("cookies".to_string(), cookies);
-        if let Ok(mail) = self.fetch_state("/__conformance/mail") {
-            if mail.is_array() {
-                object.insert("mail".to_string(), mail);
+        for (flag, name, path, expect_array) in STATE_CHECKS {
+            if !needs.contains(flag) {
+                continue;
             }
-        }
-        if let Ok(jobs) = self.fetch_state("/__conformance/jobs") {
-            if jobs.is_object() {
-                object.insert("jobs".to_string(), jobs);
-            }
-        }
-        if let Ok(trace) = self.fetch_state("/__conformance/trace") {
-            if trace.is_array() {
-                object.insert("trace".to_string(), trace);
-            }
-        }
-        if let Ok(audit) = self.fetch_state("/__conformance/audit") {
-            if audit.is_array() {
-                object.insert("audit".to_string(), audit);
-            }
-        }
-        if let Ok(flags) = self.fetch_state("/__conformance/flags") {
-            if flags.is_array() {
-                object.insert("flags".to_string(), flags);
+            let Ok(value) = self.fetch_state(path) else {
+                continue;
+            };
+            let matches_type = if expect_array {
+                value.is_array()
+            } else {
+                value.is_object()
+            };
+            if matches_type {
+                object.insert(name.to_string(), value);
             }
         }
     }
 
-    fn execute_http(&mut self, request: &HttpWhen) -> Result<Value, HostError> {
+    fn execute_http(&mut self, request: &HttpWhen, needs: StateNeeds) -> Result<Value, HostError> {
         let mut headers: Vec<(String, String)> = request
             .headers
             .iter()
@@ -437,11 +436,15 @@ impl IronHost {
             "headers": headers_value,
             "body": body_value
         });
-        self.attach_state(&mut actual, &jar_name);
+        self.attach_state(&mut actual, &jar_name, needs);
         Ok(actual)
     }
 
-    fn execute_model(&mut self, request: &ModelWhen) -> Result<Value, HostError> {
+    fn execute_model(
+        &mut self,
+        request: &ModelWhen,
+        needs: StateNeeds,
+    ) -> Result<Value, HostError> {
         let payload = model_request_json(request);
         let bytes = serde_json::to_vec(&payload).map_err(|error| {
             HostError::other(format!("could not encode model request: {error}"))
@@ -462,7 +465,7 @@ impl IronHost {
         let mut actual: Value = serde_json::from_slice(&response.body).map_err(|error| {
             HostError::other(format!("model endpoint returned invalid JSON: {error}"))
         })?;
-        self.attach_state(&mut actual, "default");
+        self.attach_state(&mut actual, "default", needs);
         Ok(actual)
     }
 }
@@ -555,9 +558,13 @@ impl Host for IronHost {
     }
 
     fn execute(&mut self, when: &When) -> Result<Value, HostError> {
+        self.execute_with_state(when, StateNeeds::ALL)
+    }
+
+    fn execute_with_state(&mut self, when: &When, needs: StateNeeds) -> Result<Value, HostError> {
         match when {
-            When::Http(request) => self.execute_http(request),
-            When::Model(request) => self.execute_model(request),
+            When::Http(request) => self.execute_http(request, needs),
+            When::Model(request) => self.execute_model(request, needs),
         }
     }
 }
@@ -1032,6 +1039,102 @@ impl CookieJar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    fn serve_state_requests(
+        count: usize,
+        paths: Arc<Mutex<Vec<String>>>,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            for _ in 0..count {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buffer = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                while !buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+                    let read = stream.read(&mut chunk).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    buffer.extend_from_slice(&chunk[..read]);
+                }
+                let request = String::from_utf8_lossy(&buffer);
+                let path = request
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_string();
+                paths.lock().unwrap().push(path.clone());
+                let body = match path.as_str() {
+                    "/posts" => r#"{"id":1}"#,
+                    "/__conformance/jobs" => r#"{"enqueued":[],"performed":[]}"#,
+                    _ => "[]",
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+                stream.flush().unwrap();
+            }
+        });
+        (format!("http://{address}"), handle)
+    }
+
+    fn get_posts_when() -> When {
+        When::Http(HttpWhen {
+            method: "GET".to_string(),
+            path: "/posts".to_string(),
+            headers: BTreeMap::new(),
+            form: BTreeMap::new(),
+            json: None,
+            body: None,
+            cookies: None,
+        })
+    }
+
+    #[test]
+    fn selective_execute_fetches_only_requested_state_and_execute_keeps_all() {
+        let paths = Arc::new(Mutex::new(Vec::new()));
+        let (url, server) = serve_state_requests(3, paths.clone());
+        let mut host = IronHost::connect(&url, Duration::from_secs(5)).unwrap();
+        let actual = host
+            .execute_with_state(&get_posts_when(), StateNeeds::MAIL.union(StateNeeds::AUDIT))
+            .unwrap();
+        assert_eq!(actual["mail"], json!([]));
+        assert_eq!(actual["audit"], json!([]));
+        assert!(actual["cookies"].is_object());
+        assert!(actual.get("jobs").is_none());
+        assert!(actual.get("trace").is_none());
+        assert!(actual.get("flags").is_none());
+        assert_eq!(
+            *paths.lock().unwrap(),
+            vec!["/posts", "/__conformance/mail", "/__conformance/audit"]
+        );
+        server.join().unwrap();
+
+        let paths = Arc::new(Mutex::new(Vec::new()));
+        let (url, server) = serve_state_requests(6, paths.clone());
+        let mut host = IronHost::connect(&url, Duration::from_secs(5)).unwrap();
+        let actual = host.execute(&get_posts_when()).unwrap();
+        for key in ["mail", "jobs", "trace", "audit", "flags", "cookies"] {
+            assert!(actual.get(key).is_some(), "missing state key `{key}`");
+        }
+        assert_eq!(paths.lock().unwrap()[0], "/posts");
+        for path in [
+            "/__conformance/mail",
+            "/__conformance/jobs",
+            "/__conformance/trace",
+            "/__conformance/audit",
+            "/__conformance/flags",
+        ] {
+            assert!(paths.lock().unwrap().iter().any(|seen| seen == path));
+        }
+        server.join().unwrap();
+    }
 
     #[test]
     fn splits_commands_with_quotes_and_environment_assignments() {

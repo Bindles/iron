@@ -81,7 +81,37 @@ func NewWithBaseURL(baseURL string) (*Fixture, error) {
 	return f, nil
 }
 
-// Reset restores the default seed, clock and a fresh auth service.
+var (
+	defaultSeedOnce  sync.Once
+	defaultSeedCache map[string][]map[string]any
+	defaultSeedErr   error
+)
+
+func decodedDefaultSeed() (map[string][]map[string]any, error) {
+	defaultSeedOnce.Do(func() {
+		value, err := decodeJSON([]byte(seedRowsJSON))
+		if err != nil {
+			defaultSeedErr = err
+			return
+		}
+		object, _ := value.(map[string]any)
+		defaultSeedCache = make(map[string][]map[string]any, len(object))
+		for table, rowsValue := range object {
+			rows, _ := rowsValue.([]any)
+			converted := make([]map[string]any, 0, len(rows))
+			for _, rowValue := range rows {
+				if row, ok := rowValue.(map[string]any); ok {
+					converted = append(converted, row)
+				}
+			}
+			defaultSeedCache[table] = converted
+		}
+	})
+	return defaultSeedCache, defaultSeedErr
+}
+
+// Reset restores the default seed and clock. Auth state rebuilds lazily from
+// the users table on the next auth request.
 func (f *Fixture) Reset() error {
 	f.mu.Lock()
 	f.clock = mustParseUTC(DefaultClockAt)
@@ -94,22 +124,15 @@ func (f *Fixture) Reset() error {
 	f.traceSeq = 0
 	f.tenants = map[string]tenantDef{}
 	f.tenantItems = map[string]map[string]string{}
-	seedValue, err := decodeJSON([]byte(seedRowsJSON))
+	seed, err := decodedDefaultSeed()
 	if err != nil {
 		f.mu.Unlock()
 		return fmt.Errorf("seed rows: %v", err)
 	}
-	seed, _ := seedValue.(map[string]any)
 	clockString := FormatUTC(f.clock)
 	for index := range tables {
 		table := &tables[index]
-		rowsValue, ok := seed[table.Name]
-		if !ok {
-			continue
-		}
-		rows, _ := rowsValue.([]any)
-		for _, rowValue := range rows {
-			raw, _ := rowValue.(map[string]any)
+		for _, raw := range seed[table.Name] {
 			row, buildErr := buildGivenRow(table, raw, clockString)
 			if buildErr != nil {
 				f.mu.Unlock()
@@ -123,16 +146,6 @@ func (f *Fixture) Reset() error {
 	}
 	f.usersGeneration++
 	f.mu.Unlock()
-
-	auth, err := newAuthState(f)
-	if err != nil {
-		return err
-	}
-	f.authMu.Lock()
-	if f.auth == nil || f.auth.generation < auth.generation {
-		f.auth = auth
-	}
-	f.authMu.Unlock()
 	return nil
 }
 

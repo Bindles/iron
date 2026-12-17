@@ -378,7 +378,7 @@ func TestGoFixturePassesSyntheticMailJobsTraceCases(t *testing.T) {
 	}
 }
 
-func TestRunnerSkipsMailJobsTraceForMissingCapabilities(t *testing.T) {
+func TestRunnerSkipsCasesForMissingStateCapabilities(t *testing.T) {
 	instance, err := fixture.New()
 	if err != nil {
 		t.Fatalf("fixture.New: %v", err)
@@ -411,6 +411,8 @@ func TestRunnerSkipsMailJobsTraceForMissingCapabilities(t *testing.T) {
 		{"trace.go.path", `{"schema":1,"id":"trace.go.path","feature":"trace.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/__conformance/trace"},"then":{"status":200}}]}`, "fixture capability `trace` is missing"},
 		{"trace.go.then", `{"schema":1,"id":"trace.go.then","feature":"trace.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/posts"},"then":{"status":200,"trace":[]}}]}`, "fixture capability `trace` is missing"},
 		{"trace.go.capture", `{"schema":1,"id":"trace.go.capture","feature":"trace.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/posts"},"then":{"status":200},"capture":{"body":{"from":"trace.0.request_id","match":"(.+)"}}}]}`, "fixture capability `trace` is missing"},
+		{"audit.go.capture", `{"schema":1,"id":"audit.go.capture","feature":"audit.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/posts"},"then":{"status":200},"capture":{"body":{"from":"audit.0.id","match":"(.+)"}}}]}`, "fixture capability `audit` is missing"},
+		{"flags.go.capture", `{"schema":1,"id":"flags.go.capture","feature":"flags.go","level":"core","steps":[{"when":{"kind":"http","method":"GET","path":"/posts"},"then":{"status":200},"capture":{"body":{"from":"flags.0.key","match":"(.+)"}}}]}`, "fixture capability `flags` is missing"},
 	}
 	cases := make([]*conformance.Case, 0, len(skipCases))
 	expected := map[string]string{}

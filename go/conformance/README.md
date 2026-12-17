@@ -163,6 +163,13 @@ the iron runner's report for the same files. The unfiltered `--level all` run
 covers all 47 shared cases, including the five audit, five flags, five tenancy,
 two mail, two jobs and three trace cases.
 
+On 2026-12-17 the shared runner and fixture hot paths were optimized for
+redundancy and speed: per-step state fetching, lazy auth rebuild with cached
+seed rows on reset, streaming trace capture and fewer allocations. Both hosts
+still pass 47/47 with the same hash; see
+[`../../CONFORMANCE.md`](../../CONFORMANCE.md) section 7.2 for the measured
+request count and timings.
+
 `go test ./...` runs the legacy auth vectors, the PostgreSQL-seam tests, the
 runner unit tests (case parsing, canonical hash, matchers, cookies, state
 captures, reports, full 47-case fixture pass, synthetic mail/jobs/trace cases and

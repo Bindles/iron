@@ -16,7 +16,7 @@ use crate::case::{
     hash_cases, valid_capture_name, CaptureSpec, Case, Level, Step, Then, When, Where,
     FIXTURE_SPEC_VERSION,
 };
-use crate::host::{Host, HostErrorKind};
+use crate::host::{Host, HostErrorKind, StateNeeds};
 use crate::matcher::{subset_matches, value_matches};
 use crate::time::utc_now;
 
@@ -340,7 +340,7 @@ pub fn run_cases_at<H: Host + ?Sized>(
                 }
             };
 
-            let actual = match host.execute(&when) {
+            let actual = match host.execute_with_state(&when, state_needs(step)) {
                 Ok(actual) => actual,
                 Err(error) => {
                     let timed_out = error.kind == HostErrorKind::Timeout;
@@ -458,6 +458,38 @@ fn compute_exit_code(
     } else {
         EXIT_PASS
     }
+}
+
+fn state_needs(step: &Step) -> StateNeeds {
+    let mut needs = StateNeeds::NONE;
+    let then = &step.then;
+    if then.mail.is_some() {
+        needs = needs.union(StateNeeds::MAIL);
+    }
+    if then.jobs.is_some() {
+        needs = needs.union(StateNeeds::JOBS);
+    }
+    if then.trace.is_some() {
+        needs = needs.union(StateNeeds::TRACE);
+    }
+    if then.audit.is_some() {
+        needs = needs.union(StateNeeds::AUDIT);
+    }
+    if then.flags.is_some() {
+        needs = needs.union(StateNeeds::FLAGS);
+    }
+    for capture in step.capture.values() {
+        let root = capture.from.split('.').next().unwrap_or_default();
+        needs = needs.union(match root {
+            "mail" => StateNeeds::MAIL,
+            "jobs" => StateNeeds::JOBS,
+            "trace" => StateNeeds::TRACE,
+            "audit" => StateNeeds::AUDIT,
+            "flags" => StateNeeds::FLAGS,
+            _ => StateNeeds::NONE,
+        });
+    }
+    needs
 }
 
 fn setup_case<H: Host + ?Sized>(host: &mut H, case: &Case) -> Result<(), String> {
@@ -1024,4 +1056,59 @@ fn lookup_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
         };
     }
     Some(current)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::state_needs;
+    use crate::case::parse_case;
+    use crate::StateNeeds;
+    use serde_json::json;
+
+    #[test]
+    fn state_needs_follow_then_blocks_and_capture_roots() {
+        let case = parse_case(json!({
+            "schema": 1,
+            "id": "test.state_needs",
+            "feature": "runner",
+            "level": "core",
+            "steps": [
+                {
+                    "when": {"kind": "http", "method": "GET", "path": "/x"},
+                    "then": {"status": 200, "mail": []}
+                },
+                {
+                    "when": {"kind": "http", "method": "GET", "path": "/x"},
+                    "then": {"status": 200, "jobs": {}, "trace": [], "audit": [], "flags": []}
+                },
+                {
+                    "when": {"kind": "http", "method": "GET", "path": "/x"},
+                    "then": {"status": 200},
+                    "capture": {
+                        "a": {"from": "mail.0.subject", "match": "(.+)"},
+                        "b": {"from": "jobs.performed.0.id", "match": "(.+)"},
+                        "c": {"from": "trace.0.id", "match": "(.+)"},
+                        "d": {"from": "audit.0.id", "match": "(.+)"},
+                        "e": {"from": "flags.0.key", "match": "(.+)"}
+                    }
+                },
+                {
+                    "when": {"kind": "http", "method": "GET", "path": "/x"},
+                    "then": {"status": 200},
+                    "capture": {"body": {"from": "body.text", "match": "(.+)"}}
+                }
+            ]
+        }))
+        .expect("valid case");
+        assert_eq!(state_needs(&case.steps[0]), StateNeeds::MAIL);
+        assert_eq!(
+            state_needs(&case.steps[1]),
+            StateNeeds::JOBS
+                .union(StateNeeds::TRACE)
+                .union(StateNeeds::AUDIT)
+                .union(StateNeeds::FLAGS)
+        );
+        assert_eq!(state_needs(&case.steps[2]), StateNeeds::ALL);
+        assert_eq!(state_needs(&case.steps[3]), StateNeeds::NONE);
+    }
 }

@@ -53,7 +53,7 @@ pub use case::{
     CaptureSpec, Case, CaseError, Clock, Given, HttpWhen, Level, LoadError, ModelOp, ModelWhen,
     Step, Then, ThenBody, When, Where, CASE_SCHEMA_VERSION, DEFAULT_CLOCK, FIXTURE_SPEC_VERSION,
 };
-pub use host::{Handshake, Host, HostError, HostErrorKind};
+pub use host::{Handshake, Host, HostError, HostErrorKind, StateNeeds};
 pub use iron_host::{IronHost, DEFAULT_TIMEOUT};
 pub use matcher::{subset_matches, value_matches};
 pub use runner::{

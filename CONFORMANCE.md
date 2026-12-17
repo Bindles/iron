@@ -646,6 +646,36 @@ v4 without a spec version change. GO-02 (one battery in Go) passes the tenancy
 battery on both hosts; GO-03 (trace events), `auth.scopes` and the other battery
 hosts remain open.
 
+### 7.2 Shared runner and fixture optimization record (2026-12-17)
+
+The shared Rust (`crates/iron-conformance`, `examples/conformance/src/fixture.rs`)
+and Go (`go/conformance`, `go/conformance/fixture`) code was reviewed for
+redundancy and hot-path cost. Fixture spec stays at v4 and the 47 shared cases
+keep hash `6967f6ab3893eb72dc211b1c8bb9bfb073c1e977592db63aefc959ff6c29acae`.
+
+| Finding | Update | Effect |
+|---|---|---|
+| Both runners fetched all five state stores (`mail`, `jobs`, `trace`, `audit`, `flags`) after every step. | Rust `StateNeeds` and Go `stateMask` compute needs from the step's `then` blocks and capture roots. The runner asks `execute_with_state` / `execute` for only those stores; external `Host::execute` and Go `Execute` still attach all stores by default. | State fetches drop from 1,020 to 37; total fixture HTTP requests per full run drop from 1,324 to 341 (about 74% fewer: 47 reset, 47 clock, 5 given, 204 step calls, 37 state reads and 1 ready handshake). |
+| Go fixture `Reset` decoded `seedRowsJSON` and built a new auth service on every reset. | Decode and cache the default seed rows once with `sync.Once`; rebuild auth state lazily from the `users` table on the next auth request via the existing generation check. | Removes seed decoding and auth rebuild from every reset. With the state and trace changes already in place, the next run's Go median fell from 1,523 ms to 602 ms (case-time sum from 1,307 ms to 432 ms). |
+| Go trace middleware copied every response into a buffer and back. | Stream through `traceResponseWriter`, which counts bytes and status and passes writes through. Reuse the trace ring backing slice when full and preallocate the trace validation map. | Removes response buffering copies; trace event fields stay the same. |
+| Rust `parse_case` cloned the raw case document; `hash_cases` cloned every case value into a new list, and hex formatting allocated per byte. | Move the parsed value into `raw`, hash borrowed case slices, and write hex with `write!`. | Removes per-case deep clones and per-byte string allocations. |
+| Duplicate state checks and small hot-path allocations. | Go capability checks reuse `stepStateNeeds` (now also aware of `audit` and `flags` captures); capture roots avoid `strings.SplitN`; single-cookie header formatting skips sorting; Rust trace middleware skips string allocation and timer work for `/__conformance` routes. | Less repeated work on every case and request. |
+
+Measurements use the Windows debug binaries (`target/debug`) on the full 47-case
+suite with `--level all`, five runs per host:
+
+| Host | Before | After | Change |
+|---|---|---|---|
+| iron | 1,494 ms median (range 1,275-1,790) | 994 ms median (range 989-1,022) | about 33% lower |
+| go | 1,652 ms median (range 1,635-1,672) | 599 ms median (range 592-604) | about 64% lower |
+
+Both hosts still pass 47/47 cases, report fixture spec 4 and the same case
+hash. Rust unit, integration, clippy and format checks pass; Go tests, vet and
+gofmt pass. Auth password hashing (Argon2) now dominates the remaining time on
+both hosts and keeps its cost per anti-gaming rule 3. External host adapters
+keep the full-state default. The unmatched-route trace and clear routes stay
+outside shared coverage as recorded earlier.
+
 ## 8. The Go gate
 
 Go may claim a feature only when all ten rules hold.
@@ -773,6 +803,7 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 | 2026-12-17 | Go fixture adds mail, jobs and trace adapters with full capabilities; runner skips cases that need missing mail, jobs or trace capabilities | GO-01 implements fixture spec v3 end to end; the next shared mail, jobs and trace capability cases can run on both hosts |
 | 2026-12-17 | Fixture spec v4 adds the tenancy adapter routes (`/tenants`, `/tenancy/items`, `/t/:tenant/tenancy/items`), the `tenancy` capability and five shared tenancy cases; iron and Go fixtures both implement the registry, resolver and private item store | P-03 tenancy host adapter and GO-02 pass tenant isolation cases on both hosts; shared kit now has 40 cases (39 core, 40 with `--level all`) |
 | 2026-12-17 | Shared mail, jobs and trace cases land under fixture spec v4 without changing the spec version; two mail, two jobs and three trace core cases cover mailbox delivery, test clock, queue runs and ordering, and trace documents; a Rust fixture test runs the full suite through the iron host adapter | Both hosts pass all 47 shared cases (46 core, 47 with `--level all`); storage cases remain open |
+| 2026-12-17 | Shared Rust and Go runner/fixture hot paths optimized without changing fixture spec v4 or the case hash: selective per-step state fetching, lazy Go auth rebuild and cached seed rows on reset, streaming Go trace capture, and clone/allocation removal in Rust parsing, hashing and trace middleware | Full-run fixture requests drop from 1,324 to 341; median full-suite time drops from 1,494 to 994 ms on iron and from 1,652 to 599 ms on Go; both hosts still pass 47/47 (see §7.2) |
 
 **Next action:** I-02, I-03, I-12, I-13, I-21, I-22, P-01 (audit), P-02
 (flags) and P-03 (tenancy) landed; the Go fixture also has the mail, jobs and

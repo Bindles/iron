@@ -2192,6 +2192,9 @@ async fn trace_middleware(
     request: Request,
     next: Next,
 ) -> Response {
+    if request.uri().path().starts_with("/__conformance") {
+        return next.run(request).await;
+    }
     let method = request.method().as_str().to_string();
     let path = request.uri().path().to_string();
     let request_id = request
@@ -2201,9 +2204,6 @@ async fn trace_middleware(
         .map(str::to_string);
     let started = Instant::now();
     let response = next.run(request).await;
-    if path.starts_with("/__conformance") {
-        return response;
-    }
     let (parts, body) = response.into_parts();
     let collected = axum::body::to_bytes(body, usize::MAX)
         .await

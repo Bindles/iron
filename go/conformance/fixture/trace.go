@@ -1,7 +1,6 @@
 package fixture
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"net/http"
@@ -58,7 +57,7 @@ func (t *traceDocument) validate() error {
 	if math.IsNaN(t.TotalMS) || math.IsInf(t.TotalMS, 0) || t.TotalMS < 0 {
 		return fmt.Errorf("invalid trace total_ms")
 	}
-	seen := map[int][2]float64{}
+	seen := make(map[int][2]float64, len(t.Events))
 	previousStart := 0.0
 	previousID := 0
 	hasPrevious := false
@@ -98,30 +97,34 @@ func (t *traceDocument) validate() error {
 	return nil
 }
 
-type bufferedResponse struct {
-	header http.Header
+type traceResponseWriter struct {
+	writer http.ResponseWriter
 	status int
-	body   bytes.Buffer
+	bytes  int
 }
 
-func (b *bufferedResponse) Header() http.Header {
-	if b.header == nil {
-		b.header = http.Header{}
-	}
-	return b.header
+func (w *traceResponseWriter) Header() http.Header {
+	return w.writer.Header()
 }
 
-func (b *bufferedResponse) WriteHeader(status int) {
-	if b.status == 0 {
-		b.status = status
+func (w *traceResponseWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+		w.writer.WriteHeader(status)
 	}
 }
 
-func (b *bufferedResponse) Write(data []byte) (int, error) {
-	if b.status == 0 {
-		b.status = http.StatusOK
+func (w *traceResponseWriter) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
 	}
-	return b.body.Write(data)
+	written, err := w.writer.Write(data)
+	w.bytes += written
+	return written, err
+}
+
+func (w *traceResponseWriter) Unwrap() http.ResponseWriter {
+	return w.writer
 }
 
 func traceMiddleware(next http.Handler, fixture *Fixture) http.Handler {
@@ -138,21 +141,13 @@ func traceMiddleware(next http.Handler, fixture *Fixture) http.Handler {
 			requestID = &id
 		}
 		started := time.Now()
-		capture := &bufferedResponse{}
-		next.ServeHTTP(capture, r)
-		status := capture.status
+		response := &traceResponseWriter{writer: w}
+		next.ServeHTTP(response, r)
+		status := response.status
 		if status == 0 {
 			status = http.StatusOK
 		}
-		body := capture.body.Bytes()
-		fixture.recordTrace(method, path, requestID, status, time.Since(started), len(body))
-		for name, values := range capture.header {
-			w.Header()[name] = append([]string(nil), values...)
-		}
-		w.WriteHeader(status)
-		if len(body) > 0 {
-			_, _ = w.Write(body)
-		}
+		fixture.recordTrace(method, path, requestID, status, time.Since(started), response.bytes)
 	})
 }
 
@@ -344,9 +339,11 @@ func (f *Fixture) recordTrace(method, path string, requestIDValue *string, statu
 		return
 	}
 	if len(f.traces) >= traceRingLimit {
-		f.traces = f.traces[1:]
+		copy(f.traces, f.traces[1:])
+		f.traces[len(f.traces)-1] = document
+	} else {
+		f.traces = append(f.traces, document)
 	}
-	f.traces = append(f.traces, document)
 }
 
 // TraceDocuments returns the trace ring in completion order.

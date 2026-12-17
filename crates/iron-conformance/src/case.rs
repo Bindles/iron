@@ -342,7 +342,6 @@ impl std::error::Error for LoadError {}
 
 /// Parse and validate one case JSON document.
 pub fn parse_case(value: Value) -> Result<Case, CaseError> {
-    let raw = value.clone();
     let object = expect_object(&value, "case")?;
     check_unknown(
         object,
@@ -426,7 +425,7 @@ pub fn parse_case(value: Value) -> Result<Case, CaseError> {
         clock,
         given,
         steps,
-        raw,
+        raw: value,
     })
 }
 
@@ -540,15 +539,18 @@ pub fn hash_case(case: &Case) -> String {
 pub fn hash_cases(cases: &[Case]) -> String {
     let mut sorted: Vec<&Case> = cases.iter().collect();
     sorted.sort_by(|left, right| left.id.cmp(&right.id));
-    let documents: Vec<Value> = sorted.iter().map(|case| case.raw().clone()).collect();
-    sha256_hex(canonical_json(&Value::Array(documents)).as_bytes())
+    let documents: Vec<&Value> = sorted.iter().map(|case| case.raw()).collect();
+    let canonical = serde_json::to_string(&documents).unwrap_or_else(|_| "null".to_string());
+    sha256_hex(canonical.as_bytes())
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+
     let digest = Sha256::digest(bytes);
     let mut output = String::with_capacity(64);
     for byte in digest {
-        output.push_str(&format!("{byte:02x}"));
+        let _ = write!(output, "{byte:02x}");
     }
     output
 }
