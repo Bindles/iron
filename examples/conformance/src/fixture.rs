@@ -1,8 +1,8 @@
-//! Full fixture implementation for fixture spec v5.
+//! Full fixture implementation for fixture spec v6.
 //!
 //! The fixture keeps the eight spec tables in an in-memory SQLite database and
-//! exposes the `/posts` pipeline, the auth router, the audit, flags, tenancy
-//! and webhooks adapters, storage, jobs and the test-only routes under
+//! exposes the `/posts` pipeline, the auth router, the audit, flags, tenancy,
+//! media and webhooks adapters, storage, jobs and the test-only routes under
 //! `/__conformance`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -91,6 +91,7 @@ pub struct Fixture {
     auth_router: tokio::sync::Mutex<Option<(u64, Router)>>,
     pub(crate) flags: Arc<RwLock<MemoryFlags>>,
     pub(crate) tenancy: crate::tenancy::TenancyState,
+    pub(crate) media: crate::media::MediaState,
     pub(crate) webhooks: crate::webhooks::WebhooksState,
     base_url: String,
 }
@@ -129,6 +130,7 @@ impl Fixture {
             auth_router: tokio::sync::Mutex::new(None),
             flags,
             tenancy: crate::tenancy::TenancyState::new(),
+            media: crate::media::MediaState::new(),
             webhooks: crate::webhooks::WebhooksState::new(),
             base_url: base_url.trim_end_matches('/').to_string(),
         };
@@ -152,10 +154,11 @@ impl Fixture {
     }
 
     /// Reset all fixture state: tables, seed, clock, mail, jobs, trace,
-    /// audit, storage, files, flags, tenancy and webhooks.
+    /// audit, storage, files, flags, tenancy, media and webhooks.
     pub fn reset(&self) -> Result<(), String> {
         self.clear_flags();
         self.tenancy.clear();
+        self.media.clear();
         self.webhooks.clear();
         let mut guard = lock_fixture(self);
         reset_inner(&mut guard)
@@ -1696,6 +1699,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .merge(crate::audit::routes())
         .merge(crate::flags::routes())
         .merge(crate::tenancy::routes())
+        .merge(crate::media::routes())
         .merge(crate::webhooks::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),

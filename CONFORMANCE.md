@@ -11,15 +11,17 @@ I-22 full fixture (`examples/conformance`), P-01 audit adapter/fixture spec v2
 adapter/fixture spec v3 (`/flags` routes, `then.flags` and five shared flags
 cases), P-03 tenancy adapter/fixture spec v4 (`/tenants` and
 `/tenancy/items` routes, the `tenancy` capability and five shared tenancy
-cases) and P-04 webhooks adapter/fixture spec v5 (`/webhooks/*` routes, the
-`webhooks` capability and five shared webhook cases) are in the tree. The
-shared core cases pass end to end on iron: 44 passed, 0 failed, 0 skipped
+cases), P-04 webhooks adapter/fixture spec v5 (`/webhooks/*` routes, the
+`webhooks` capability and five shared webhook cases) and P-05 media
+adapter/fixture spec v6 (`/media/*` routes, the `media` capability and five
+shared media cases) are in the tree. The
+shared core cases pass end to end on iron: 49 passed, 0 failed, 0 skipped
 (20 ORM/HTTP plus 4 ported auth cases plus 5 audit cases plus 5 flags cases
-plus 5 tenancy cases plus 5 webhooks cases); `--level all` adds the extended
-SQL case (45 passed, 0 failed, 0 skipped).
+plus 5 tenancy cases plus 5 webhooks cases plus 5 media cases); `--level all`
+adds the extended SQL case (50 passed, 0 failed, 0 skipped).
 The Go runner (`go/conformance`) and Go fixture (`go/conformance/fixture`) run
-the same case files under fixture spec v5 and pass all 45 shared cases (44/44
-core and 45/45 with `--level all`); the shared `cases_hash` matches iron's.
+the same case files under fixture spec v6 and pass all 50 shared cases (49/49
+core and 50/50 with `--level all`); the shared `cases_hash` matches iron's.
 Grounded in `origin/main` `9327bee`; auth checks reconciled against
 `Bindles/iron` `579de68` and canonical `Bindles/ironauth` `00e0ee1`.
 
@@ -82,7 +84,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | `crates/iron-auth-core/tests/routes.rs` | The Rust runner for `routes.json` | exists |
 | `go/conformance/conformance_test.go` | The legacy Go v0.1 runner for the vendored `vectors.json`; the canonical runner is `Bindles/ironauth/conformance` | exists, legacy |
 | `go/auth/` | Legacy Go v0.1 auth copy; the canonical Go port is `Bindles/ironauth` (see GSC-29) | exists, legacy |
-| `go/conformance/` (except the legacy test), `go/conformance/fixture/`, `go/cmd/conformance/`, `go/cmd/conformance-fixture/` | Go runner and Go fixture over the shared cases (GO-00, GO-01); fixture spec v5, ORM/HTTP model, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*` adapter routes, test clock, `go/auth` router and `/auth/api-tokens` backed by `api_tokens` with bearer `/auth/session`, in-memory audit, flags, tenancy and webhooks adapters, and auth users synced with the `users` table; no mail, jobs or trace adapters | exists, scope limited |
+| `go/conformance/` (except the legacy test), `go/conformance/fixture/`, `go/cmd/conformance/`, `go/cmd/conformance-fixture/` | Go runner and Go fixture over the shared cases (GO-00, GO-01); fixture spec v6, ORM/HTTP model, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*` and `/media/*` adapter routes, test clock, `go/auth` router and `/auth/api-tokens` backed by `api_tokens` with bearer `/auth/session`, in-memory audit, flags, tenancy, webhooks and media adapters, and auth users synced with the `users` table; no mail, jobs or trace adapters | exists, scope limited |
 
 The ORM files are a scorecard, not a test suite. They answer "how close is the
 ORM to ActiveRecord on this machine", with an ops/seconds measurement. They
@@ -97,19 +99,20 @@ I-21 added the iron host adapter and I-22 replaced the handshake shell with the
 full fixture spec v1 app; P-01 added the audit adapter and bumped the fixture to
 spec v2; P-02 added the flags adapter and bumped the fixture to spec v3; P-03
 added the tenancy adapter and bumped the fixture to spec v4; P-04 added the
-webhooks adapter and bumped the fixture to spec v5.
+webhooks adapter and bumped the fixture to spec v5; P-05 added the media
+adapter and bumped the fixture to spec v6.
 
 | Path | What it is | Card |
 |---|---|---|
 | `conformance/schema/case.schema.json` | JSON Schema for one case | I-02 — exists |
 | `conformance/schema/report.schema.json` | JSON Schema for one report | I-02 — exists |
-| `conformance/cases/` | The shared cases, by feature (20 ORM/`/posts` cases, four ported auth vectors, five audit cases, five flags cases, five tenancy cases and five webhooks cases now; jobs, mail, storage and trace later) | I-02, P-01, P-02, P-03, P-04 — exists |
-| `conformance/fixture/spec.json` | The fixture contract, fixture spec v5 | I-02, P-01, P-02, P-03, P-04 — exists |
+| `conformance/cases/` | The shared cases, by feature (20 ORM/`/posts` cases, four ported auth vectors, five audit cases, five flags cases, five tenancy cases, five webhooks cases and five media cases now; jobs, mail, storage and trace later) | I-02, P-01, P-02, P-03, P-04, P-05 — exists |
+| `conformance/fixture/spec.json` | The fixture contract, fixture spec v6 | I-02, P-01, P-02, P-03, P-04, P-05 — exists |
 | `conformance/reports/` | The last report per host (CI writes reports later) | I-02 — exists (`.gitkeep`) |
 | `crates/iron-conformance/` | The Rust runner and case loader | I-03, I-12, I-21 — exists (runner core and iron host adapter) |
-| `examples/conformance/` | The fixture app, package `conformance-fixture` | I-03, I-13, I-22, P-01, P-02, P-03, P-04 — exists (full fixture spec v5) |
+| `examples/conformance/` | The fixture app, package `conformance-fixture` | I-03, I-13, I-22, P-01, P-02, P-03, P-04, P-05 — exists (full fixture spec v6) |
 | `go/conformance/`, `go/cmd/conformance/` | The Go runner and Go host adapter | GO-00 — exists (shared cases; hash matches iron) |
-| `go/conformance/fixture/`, `go/cmd/conformance-fixture/` | The Go fixture app | GO-01 — exists (spec v5, capabilities `http`, `model`, `clock`, `audit`, `flags`, `tenancy`, `webhooks`; auth, ORM, audit, flags, tenancy and webhooks scope) |
+| `go/conformance/fixture/`, `go/cmd/conformance-fixture/` | The Go fixture app | GO-01 — exists (spec v6, capabilities `http`, `model`, `clock`, `audit`, `flags`, `tenancy`, `webhooks`, `media`; auth, ORM, audit, flags, tenancy, webhooks and media scope) |
 
 **Migration rule.** Port each feature into the new envelope one feature at a
 time. The shared kit now covers all four auth cases; `vectors.json` stays for
@@ -176,12 +179,13 @@ conformance/
     flags/                  exists (5 P-02 flags host adapter cases)
     tenancy/                exists (5 P-03 tenancy host adapter cases)
     webhooks/               exists (5 P-04 webhooks host adapter cases)
+    media/                  exists (5 P-05 media host adapter cases)
     jobs/                   planned
     mail/                   planned
     storage/                planned
     trace/                  planned
   fixture/
-    spec.json               exists (I-02, P-01, P-02, P-03, P-04, fixture spec v5)
+    spec.json               exists (I-02, P-01, P-02, P-03, P-04, P-05, fixture spec v6)
   reports/
     .gitkeep                exists (I-02)
     iron.json               planned (CI)
@@ -483,7 +487,7 @@ not a template.
 
 ### 6.1 The spec
 
-`conformance/fixture/spec.json` (exists, fixture spec v5) defines:
+`conformance/fixture/spec.json` (exists, fixture spec v6) defines:
 
 - the tables and columns, with types that work on SQLite and Postgres;
 - the keys and indexes;
@@ -537,6 +541,10 @@ Feature routes:
 - `/webhooks/retry` — compute retry delays and next attempt times.
 - `/webhooks/log` — read/replace the delivery log capacity.
 - `/webhooks/deliveries`, `/webhooks/deliveries/:id` — enqueue, list and read deliveries; `/webhooks/deliveries/:id/in-flight`, `/webhooks/deliveries/:id/attempts` and `/webhooks/deliveries/:id/replay` drive the delivery state machine.
+- `/media/policy` — read or replace the media upload policy (`GET`, `PUT`).
+- `/media/assets`, `/media/assets/*` — upload, list, read and delete media assets (`GET`, `POST`, `DELETE`).
+- `/media/variants` — add a named variant to an asset (`POST`).
+- `/media/signed-urls`, `/media/signed-urls/verify` — build and sign a media URL payload, and verify it at the test clock (`POST`).
 - `/jobs/run` — run the queue once.
 - `/audit` — record and list audit events (`GET` and `POST`).
 - `/audit/:id/restore`, `/audit/:id/replay` — apply a stored audit event to a JSON object.
@@ -571,11 +579,11 @@ Test-only routes, all under `__conformance`:
 `examples/conformance` returns:
 
 ```json
-{"fixture_spec":5,"host":"iron","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock","mail","jobs","trace","audit","flags","tenancy","webhooks"],"seed":1}
+{"fixture_spec":6,"host":"iron","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock","mail","jobs","trace","audit","flags","tenancy","webhooks","media"],"seed":1}
 ```
 
-The v5 capabilities are the full set from `conformance/fixture/spec.json`:
-`http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit`, `flags`, `tenancy` and `webhooks`. The runner reads
+The v6 capabilities are the full set from `conformance/fixture/spec.json`:
+`http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit`, `flags`, `tenancy`, `webhooks` and `media`. The runner reads
 `fixture_spec`, `host`, `host_version`,
 `protocol_version`, `capabilities` and `seed`; extra keys are allowed. The field
 name is `protocol_version`, matching the runner's `Handshake` type (I-12).
@@ -634,20 +642,20 @@ not the runner.
 The Go runner lives in `go/conformance` with CLI `go/cmd/conformance`; the Go
 fixture lives in `go/conformance/fixture` with CLI `go/cmd/conformance-fixture`.
 Build and run commands are in [`go/conformance/README.md`](go/conformance/README.md).
-The fixture implements fixture spec v5 with capabilities `http`, `model`,
-`clock`, `audit`, `flags`, `tenancy` and `webhooks`: in-memory tables, seed,
-`given` (with primary-key and unique-index checks), model operations, `/posts`,
-`/files`, `/webhooks/test`, the webhook adapter routes, the test clock, the
-`go/auth` router, `/auth/api-tokens` backed by the `api_tokens` table with
-bearer authentication on `GET /auth/session`, in-memory audit, flags, tenancy
-and webhooks adapters, and auth users rebuilt from the `users` table after
-reset, `given` and `User` model changes.
+The fixture implements fixture spec v6 with capabilities `http`, `model`,
+`clock`, `audit`, `flags`, `tenancy`, `webhooks` and `media`: in-memory tables,
+seed, `given` (with primary-key and unique-index checks), model operations,
+`/posts`, `/files`, `/webhooks/test`, the webhook and media adapter routes, the
+test clock, the `go/auth` router, `/auth/api-tokens` backed by the `api_tokens`
+table with bearer authentication on `GET /auth/session`, in-memory audit,
+flags, tenancy, webhooks and media adapters, and auth users rebuilt from the
+`users` table after reset, `given` and `User` model changes.
 
-On the shared cases the Go runner passes all 45 cases (44 core and the extended
-SQL case) with no filter and `--level all`, reports 45 passed, 0 failed and 0
+On the shared cases the Go runner passes all 50 cases (49 core and the extended
+SQL case) with no filter and `--level all`, reports 50 passed, 0 failed and 0
 skipped, exits 0, and its `cases_hash` equals the iron runner's. GO-02 (one
-battery in Go), GO-03 (trace events), `auth.scopes` and the other battery hosts
-remain open.
+battery in Go) is complete; GO-03 (trace events), `auth.scopes` and the other
+battery hosts remain open.
 
 ## 8. The Go gate
 
@@ -778,15 +786,17 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 | 2026-12-16 | Go fixture adds audit and flags adapters and syncs auth users with the `users` table; spawned fixture CLI tests cover startup and exit codes 1 and 2 | GO-00/GO-01 pass all 35 shared cases (34 core, 35 with `--level all`); only the mail, jobs and trace capability adapters stay open on the shared kit |
 | 2026-12-17 | Fixture spec v4 adds the tenancy adapter routes (`/tenants`, `/tenancy/items`, `/t/:tenant/tenancy/items`), the `tenancy` capability and five shared tenancy cases; iron and Go fixtures both implement the registry, resolver and private item store | P-03 tenancy host adapter passes tenant isolation cases on both hosts; shared kit now has 40 cases (39 core, 40 with `--level all`) |
 | 2026-12-17 | Fixture spec v5 adds the webhooks adapter routes (`/webhooks/endpoints`, `/webhooks/events`, `/webhooks/sign`, `/webhooks/verify`, `/webhooks/guard`, `/webhooks/retry`, `/webhooks/log`, `/webhooks/deliveries`), the `webhooks` capability and five shared webhook cases; iron and Go fixtures both implement endpoint/event validation, signatures, replay guard, retry policy and delivery log state | P-04 webhooks host adapter passes signed delivery, retry and replay cases on both hosts; shared kit now has 45 cases (44 core, 45 with `--level all`) |
+| 2026-12-17 | Fixture spec v6 adds the media adapter routes (`/media/policy`, `/media/assets`, `/media/assets/*`, `/media/variants`, `/media/signed-urls`, `/media/signed-urls/verify`), the `media` capability and five shared media cases; iron and Go fixtures both implement policy validation, asset metadata and idempotent uploads, named variants, variant capacity, signed URL payloads and fixed-secret HMAC verification with the test clock, and reset | P-05 media host adapter passes upload, variant and signed URL cases on both hosts; shared kit now has 50 cases (49 core, 50 with `--level all`) |
 
 **Next action:** I-02, I-03, I-12, I-13, I-21, I-22, P-01 (audit), P-02
-(flags), P-03 (tenancy) and P-04 (webhooks) landed. P-01 added the audit
-adapter under fixture spec v2, P-02 added the flags adapter under fixture spec
-v3, P-03 added the tenancy adapter under fixture spec v4 and P-04 added the
-webhooks adapter under fixture spec v5; five shared audit, flags, tenancy and
-webhook cases pass on iron and Go (44/44 core, 45/45 with `--level all`).
-P-05 media and P-06 jobs battery hosts remain. GO-00 and GO-01 landed the Go
-runner and fixture over the same case files for all 45 shared cases (see §7.1). The four
+(flags), P-03 (tenancy), P-04 (webhooks) and P-05 (media) landed. P-01 added
+the audit adapter under fixture spec v2, P-02 added the flags adapter under
+fixture spec v3, P-03 added the tenancy adapter under fixture spec v4, P-04
+added the webhooks adapter under fixture spec v5 and P-05 added the media
+adapter under fixture spec v6; five shared audit, flags, tenancy, webhook and
+media cases pass on iron and Go (49/49 core, 50/50 with `--level all`).
+P-06 jobs is the remaining battery host. GO-00 and GO-01 landed the Go
+runner and fixture over the same case files for all 50 shared cases (see §7.1). The four
 `vectors.json` auth cases are ported into `conformance/cases/auth`. In
 parallel, add `auth.scopes` to both copies of
 `conformance/vectors.json`, make it fail in both ports, then land Rust

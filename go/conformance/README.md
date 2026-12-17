@@ -3,7 +3,7 @@
 The Go host runs the shared cases in `conformance/cases/` through a runner
 (`go/cmd/conformance`) and a loopback fixture (`go/cmd/conformance-fixture`).
 Both read the contract in [`../../CONFORMANCE.md`](../../CONFORMANCE.md) and
-fixture spec v5 in
+fixture spec v6 in
 [`../../conformance/fixture/spec.json`](../../conformance/fixture/spec.json).
 The Go runner loads the same files as the iron runner and computes the same
 `cases_hash`.
@@ -15,7 +15,7 @@ The Go runner loads the same files as the iron runner and computes the same
 | `case.go` | Strict schema-1 case loader and validator, canonical JSON hash (`HashCase`, `HashCases`), `LoadCasesDir`. |
 | `matcher.go` | Subset and exact value matchers, including `$any`, `$not_null` and `$contains:text`. |
 | `runner.go` | CLI, fixture spawning or URL connection, HTTP/model execution, cookie jars, state capture, assertions, captures, report writing. |
-| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*` adapter routes, test clock, `go/auth` router with users rebuilt from the `users` table, `/auth/api-tokens`, and the in-memory audit, flags, tenancy and webhooks adapters. |
+| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*` and `/media/*` adapter routes, test clock, `go/auth` router with users rebuilt from the `users` table, `/auth/api-tokens`, and the in-memory audit, flags, tenancy, webhooks and media adapters. |
 | `../cmd/conformance/` | Runner CLI. |
 | `../cmd/conformance-fixture/` | Fixture CLI. |
 | `conformance_test.go` | Legacy runner for the vendored `conformance/vectors.json`; remove it with that file in one cleanup card (see `../../CONFORMANCE.md`). |
@@ -78,7 +78,7 @@ The fixture refuses to start unless `CONFORMANCE=1` is set (exit 1), binds
 `0`; bad or unknown arguments exit 2), and prints one line:
 
 ```text
-conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=5
+conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=6
 ```
 
 It runs until terminated; startup, listen or server errors exit 1, and bad or
@@ -86,9 +86,9 @@ unknown arguments exit 2. `go test ./cmd/conformance-fixture` builds and spawns
 the real binary to check the startup line, ready handshake, refusal and listen
 failure exit 1 and bad-argument exit 2.
 
-The handshake at `GET /__conformance/ready` reports `fixture_spec: 5`,
+The handshake at `GET /__conformance/ready` reports `fixture_spec: 6`,
 `protocol_version: 1`, `host: "go"`, `host_version: "0.1.0"`, `seed: 1` and
-capabilities `["http", "model", "clock", "audit", "flags", "tenancy", "webhooks"]`.
+capabilities `["http", "model", "clock", "audit", "flags", "tenancy", "webhooks", "media"]`.
 
 Implemented routes and behavior:
 
@@ -96,7 +96,7 @@ Implemented routes and behavior:
   `/__conformance/given` and `/__conformance/model`. The model endpoint
   implements `find`, `all`, `count`, `association`, `save`, `update`,
   `destroy` and the extended `sql` query shape, with the seed rows, validation
-  rules and error messages from fixture spec v5. `given` fills defaults from the
+  rules and error messages from fixture spec v6. `given` fills defaults from the
   test clock and checks primary keys and unique indexes before changing state.
 - `/posts` list, create, read, update and delete, with validation and dependent
   deletes.
@@ -132,6 +132,12 @@ Implemented routes and behavior:
   the test clock, replay guard expiry/capacity, exponential retry scheduling and
   the delivery state machine. Reset clears endpoints, events, deliveries,
   policies, the replay guard and restores the default log capacity 10000.
+- `/media/policy`, `/media/assets`, `/media/assets/*`, `/media/variants`,
+  `/media/signed-urls` and `/media/signed-urls/verify` implement upload-policy
+  validation, stable media keys and idempotent uploads, named variants with a
+  16-variant cap, signed URL payload encoding/decoding, fixed-secret HMAC-SHA256
+  signing and expiry checks with the test clock. Reset clears assets and variants
+  and restores the default policy.
 
 The fixture does not implement the `mail`, `jobs` or `trace` capabilities.
 Cases that need a missing capability are skipped with a reason and never count
@@ -139,7 +145,7 @@ as passed.
 
 ## Current results
 
-Verified on 2026-12-17 with Go 1.25.0 against fixture spec v5:
+Verified on 2026-12-17 with Go 1.25.0 against fixture spec v6:
 
 | Run | Result |
 |---|---|
@@ -148,28 +154,30 @@ Verified on 2026-12-17 with Go 1.25.0 against fixture spec v5:
 | `--filter orm. --level all` | 21 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter tenancy.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter webhooks.` | 5 passed, 0 failed, 0 skipped; exit 0 |
-| `--level all` (no filter) | 45 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter media.` | 5 passed, 0 failed, 0 skipped; exit 0 |
+| `--level core` (no filter) | 49 passed, 0 failed, 0 skipped; exit 0 |
+| `--level all` (no filter) | 50 passed, 0 failed, 0 skipped; exit 0 |
 
 The shared `cases_hash` is
-`3c0d0252508a4af2cf04397330b09537d84a333c42ee576b82797b621e8c8422`, equal to
+`2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
-covers all 45 shared cases, including the five audit, five flags, five tenancy
-and five webhooks cases.
+covers all 50 shared cases, including the five audit, five flags, five tenancy,
+five webhooks and five media cases.
 
 `go test ./...` runs the legacy auth vectors, the PostgreSQL-seam tests, the
 runner unit tests (case parsing, canonical hash, matchers, cookies, state
-captures, reports, full 45-case fixture pass and missing-capability skips) and
+captures, reports, full 50-case fixture pass and missing-capability skips) and
 the fixture tests (handshake, seed login, bearer session, API-token table sync,
 auth sync with the `users` table, validation, `given` constraints, `/posts`,
-SQL, `/files`, audit, flags, tenancy and webhooks). The spawned fixture CLI tests in
+SQL, `/files`, audit, flags, tenancy, webhooks and media). The spawned fixture CLI tests in
 `go/cmd/conformance-fixture/main_test.go` cover the startup line, ready
 handshake, refusal and listen failure exit 1 and bad-argument exit 2. `go vet
 ./...` passes.
 
 ## Limits and next cards
 
-`GO-00` (Go runner) and `GO-01` (Go fixture) are complete for all 45 shared
-cases (auth, ORM, audit, flags, tenancy and webhooks). `GO-02` (one battery in Go),
-`GO-03` (trace events in Go), `GO-AUTH-01` (scoped auth) and the mail, jobs and
-trace adapters remain open. See [`../../KANBAN.md`](../../KANBAN.md) and
+`GO-00` (Go runner), `GO-01` (Go fixture) and `GO-02` (one battery in Go) are
+complete for all 50 shared cases (auth, ORM, audit, flags, tenancy, webhooks and
+media). `GO-03` (trace events in Go), `GO-AUTH-01` (scoped auth) and the mail,
+jobs and trace adapters remain open. See [`../../KANBAN.md`](../../KANBAN.md) and
 [`../../GO-PARITY.md`](../../GO-PARITY.md).

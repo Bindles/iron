@@ -953,6 +953,8 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 					add("tenancy")
 				case path == "/webhooks" || strings.HasPrefix(path, "/webhooks/"):
 					add("webhooks")
+				case path == "/media" || strings.HasPrefix(path, "/media/"):
+					add("media")
 				case strings.HasPrefix(path, "/__conformance/mail"):
 					add("mail")
 				case strings.HasPrefix(path, "/__conformance/jobs"):

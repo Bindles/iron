@@ -22,6 +22,7 @@ type Fixture struct {
 	flags           map[string]flagDefinition
 	tenants         map[string]tenantDef
 	tenantItems     map[string]map[string]string
+	media           mediaState
 	webhooks        webhookState
 	usersGeneration uint64
 	authMu          sync.RWMutex
@@ -78,6 +79,7 @@ func (f *Fixture) Reset() error {
 	f.flags = map[string]flagDefinition{}
 	f.tenants = map[string]tenantDef{}
 	f.tenantItems = map[string]map[string]string{}
+	f.media.reset()
 	f.webhooks.reset()
 	seedValue, err := decodeJSON([]byte(seedRowsJSON))
 	if err != nil {

@@ -463,6 +463,20 @@ fn shared_cases_match_the_case_schema_and_load() {
             "expected webhooks case `{id}` at core level"
         );
     }
+    for id in [
+        "media.upload.metadata_and_retrieval",
+        "media.variant.generate_and_dedupe",
+        "media.signed_url.create_verify_and_expiry",
+        "media.assets.delete_validation_and_errors",
+        "media.validation.policy_capacity_and_reset",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected media case `{id}` at core level"
+        );
+    }
     let sql = loaded
         .iter()
         .find(|case| case.id == "orm.sql.range_query")
@@ -921,6 +935,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         .collect();
     let expected_capabilities: BTreeSet<&str> = [
         "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks",
+        "media",
     ]
     .into_iter()
     .collect();
@@ -928,6 +943,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
     assert!(spec["flags"]["definition"].is_object());
     assert!(spec["flags"]["evaluation"].is_object());
     assert!(spec["webhooks"].is_object());
+    assert!(spec["media"].is_object());
     assert_eq!(spec["clock"]["starts_at"], json!(DEFAULT_CLOCK));
 
     let tables = tables_by_name(&spec);

@@ -199,7 +199,7 @@ func (b *lockedBuffer) String() string {
 
 func TestSpawnedFixtureServesReadyHandshake(t *testing.T) {
 	binary := buildFixtureBinary(t)
-	startupPattern := regexp.MustCompile(`^conformance-fixture listening on (http://127\.0\.0\.1:\d+) fixture_spec=5$`)
+	startupPattern := regexp.MustCompile(`^conformance-fixture listening on (http://127\.0\.0\.1:\d+) fixture_spec=6$`)
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -278,10 +278,10 @@ func TestSpawnedFixtureServesReadyHandshake(t *testing.T) {
 			if err := json.Unmarshal(raw, &ready); err != nil {
 				t.Fatalf("decode ready %s: %v", raw, err)
 			}
-			if ready.FixtureSpec != 5 || ready.Host != "go" {
+			if ready.FixtureSpec != 6 || ready.Host != "go" {
 				t.Fatalf("ready = %+v", ready)
 			}
-			wantCapabilities := "http,model,clock,audit,flags,tenancy,webhooks"
+			wantCapabilities := "http,model,clock,audit,flags,tenancy,webhooks,media"
 			if got := strings.Join(ready.Capabilities, ","); got != wantCapabilities {
 				t.Fatalf("capabilities = %q, want %q", got, wantCapabilities)
 			}

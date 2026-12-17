@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "id": "media.variant.generate_and_dedupe",
+  "feature": "media.variant",
+  "level": "core",
+  "notes": "Named variants append in insertion order, validate names, bounds and modes, reject duplicates, and survive an idempotent re-upload of the same asset. Missing assets return 404.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "Cat Photo.PNG",
+          "content_type": "image/png",
+          "size": 5,
+          "data": "hello"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "thumb",
+          "width": 160,
+          "height": 120,
+          "mode": "fit"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "file_name": "Cat Photo.PNG",
+              "content_type": "image/png",
+              "size": 5,
+              "kind": "image",
+              "variants": [
+                { "name": "thumb", "width": 160, "height": 120, "mode": "fit" }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "cover",
+          "width": 800,
+          "height": 800,
+          "mode": "crop"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "file_name": "Cat Photo.PNG",
+              "content_type": "image/png",
+              "size": 5,
+              "kind": "image",
+              "variants": [
+                { "name": "thumb", "width": 160, "height": 120, "mode": "fit" },
+                { "name": "cover", "width": 800, "height": 800, "mode": "crop" }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "thumb",
+          "width": 100,
+          "height": 100,
+          "mode": "fill"
+        }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "the variant `thumb` is already present" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "Bad_Name",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`Bad_Name` is not a valid variant name" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "zero",
+          "width": 0,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the variant size 0x10 is outside 1..=8192" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "big",
+          "width": 8193,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the variant size 8193x10 is outside 1..=8192" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "zoom",
+          "width": 10,
+          "height": 10,
+          "mode": "zoom"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`mode` must be fit, fill or crop" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/missing.png",
+          "name": "small",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "asset `media/image/missing.png` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "Cat Photo.PNG",
+          "content_type": "image/png",
+          "size": 5,
+          "data": "hello"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "file_name": "Cat Photo.PNG",
+              "content_type": "image/png",
+              "size": 5,
+              "kind": "image",
+              "variants": [
+                { "name": "thumb", "width": 160, "height": 120, "mode": "fit" },
+                { "name": "cover", "width": 800, "height": 800, "mode": "crop" }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/assets/media/image/caad98d6482634ec-cat-photo.png",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "file_name": "Cat Photo.PNG",
+              "content_type": "image/png",
+              "size": 5,
+              "kind": "image",
+              "variants": [
+                { "name": "thumb", "width": 160, "height": 120, "mode": "fit" },
+                { "name": "cover", "width": 800, "height": 800, "mode": "crop" }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

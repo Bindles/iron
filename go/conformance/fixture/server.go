@@ -128,6 +128,16 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, payload)
 		return
 	}
+	if path == "/media" || strings.HasPrefix(path, "/media/") {
+		body, err := readRequestBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		status, payload := s.fixture.MediaHTTP(r, body)
+		writeJSON(w, status, payload)
+		return
+	}
 	if path == "/files" || strings.HasPrefix(path, "/files/") {
 		s.handleFiles(w, r)
 		return

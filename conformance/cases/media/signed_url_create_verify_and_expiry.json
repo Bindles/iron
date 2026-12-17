@@ -1,0 +1,273 @@
+{
+  "schema": 1,
+  "id": "media.signed_url.create_verify_and_expiry",
+  "feature": "media.signed_url",
+  "level": "core",
+  "notes": "Signed URL payloads encode the key, absolute expiry and optional variant; the fixture signs the payload string with fixed HMAC-SHA256 and verifies signature before expiry at the test clock. Expiry is inclusive at expires_at.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "Cat Photo.PNG",
+          "content_type": "image/png",
+          "size": 5,
+          "data": "hello"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "thumb",
+          "width": 160,
+          "height": 120,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "expires_at": 1767225700
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "signed_url": {
+              "url": "https://media.conformance.test/v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a6e756c6c7d?signature=debcbf13dc28a327e35407d4a686b03c414cb9b1c2bceba8839c2ef85337e889",
+              "payload": "v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a6e756c6c7d",
+              "signature": "debcbf13dc28a327e35407d4a686b03c414cb9b1c2bceba8839c2ef85337e889",
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "expires_at": 1767225700,
+              "variant": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "expires_at": 1767225700,
+          "variant": "thumb"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "signed_url": {
+              "url": "https://media.conformance.test/v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a227468756d62227d?signature=2f30197141bf30abda15ce559e2c3d44ead3c4fe6b51c66d0e3f6879c31d6190",
+              "payload": "v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a227468756d62227d",
+              "signature": "2f30197141bf30abda15ce559e2c3d44ead3c4fe6b51c66d0e3f6879c31d6190",
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "expires_at": 1767225700,
+              "variant": "thumb"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "expires_at": 1767225700,
+          "variant": "ghost"
+        }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "variant `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "expires_at": 1767225700,
+          "variant": "Bad_Name"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`Bad_Name` is not a valid variant name" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/missing.png",
+          "expires_at": 1767225700
+        }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "asset `media/image/missing.png` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "payload": "v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a227468756d62227d",
+          "signature": "2f30197141bf30abda15ce559e2c3d44ead3c4fe6b51c66d0e3f6879c31d6190"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "verified": true,
+            "key": "media/image/caad98d6482634ec-cat-photo.png",
+            "expires_at": 1767225700,
+            "variant": "thumb"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "payload": "v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a227468756d62227d",
+          "signature": "00"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the media signature is invalid" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": { "payload": "v2.00", "signature": "00" }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": { "error": "bad media payload: the payload must start with `v1.`" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": { "payload": "v1.zz", "signature": "00" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "bad media payload: invalid hex" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": { "Accept": "application/json" },
+        "json": { "advance": 99 }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "payload": "v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a227468756d62227d",
+          "signature": "2f30197141bf30abda15ce559e2c3d44ead3c4fe6b51c66d0e3f6879c31d6190"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "verified": true,
+            "key": "media/image/caad98d6482634ec-cat-photo.png",
+            "expires_at": 1767225700,
+            "variant": "thumb"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": { "Accept": "application/json" },
+        "json": { "advance": 1 }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "payload": "v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a227468756d62227d",
+          "signature": "2f30197141bf30abda15ce559e2c3d44ead3c4fe6b51c66d0e3f6879c31d6190"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": { "error": "the payload expired at 1767225700; now is 1767225700" }
+        }
+      }
+    }
+  ]
+}

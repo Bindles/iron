@@ -93,7 +93,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("ready status = %d: %s", status, raw)
 	}
 	ready := decodeObject(t, raw)
-	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 5 {
+	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 6 {
 		t.Fatalf("fixture_spec = %v", ready["fixture_spec"])
 	}
 	if ready["host"] != "go" || ready["host_version"] != "0.1.0" {
@@ -106,7 +106,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	wantCapabilities := []any{"http", "model", "clock", "audit", "flags", "tenancy", "webhooks"}
+	wantCapabilities := []any{"http", "model", "clock", "audit", "flags", "tenancy", "webhooks", "media"}
 	if !reflect.DeepEqual(capabilities, wantCapabilities) {
 		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
@@ -990,5 +990,88 @@ func TestWebhooksAdapter(t *testing.T) {
 	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/webhooks/log", nil, nil)
 	if status != 200 || decodeObject(t, raw)["log"].(map[string]any)["capacity"].(json.Number).String() != "10000" {
 		t.Fatalf("log after reset = %d %s", status, raw)
+	}
+}
+
+func TestMediaAdapter(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/media/policy", nil, nil)
+	if status != 200 {
+		t.Fatalf("policy = %d %s", status, raw)
+	}
+	policy := decodeObject(t, raw)["policy"].(map[string]any)
+	if policy["max_bytes"].(json.Number).String() != "20971520" {
+		t.Fatalf("default policy = %v", policy)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPut, server.URL+"/media/policy", map[string]any{
+		"max_bytes": 8, "allowed": []string{"Image/PNG; q=1", " image/png", "text/plain"},
+	}, nil)
+	if status != 200 {
+		t.Fatalf("policy put = %d %s", status, raw)
+	}
+	allowed := decodeObject(t, raw)["policy"].(map[string]any)["allowed"].([]any)
+	if len(allowed) != 2 || allowed[0] != "image/png" || allowed[1] != "text/plain" {
+		t.Fatalf("normalized policy = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/media/assets", map[string]any{
+		"file_name": "Cat Photo.PNG", "content_type": "image/png", "size": 5, "data": "hello",
+	}, nil)
+	if status != 201 {
+		t.Fatalf("upload = %d %s", status, raw)
+	}
+	key := "media/image/caad98d6482634ec-cat-photo.png"
+	if decodeObject(t, raw)["asset"].(map[string]any)["key"] != key {
+		t.Fatalf("upload key = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/media/variants", map[string]any{
+		"key": key, "name": "thumb", "width": 160, "height": 120, "mode": "fit",
+	}, nil)
+	if status != 201 {
+		t.Fatalf("variant = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/media/signed-urls", map[string]any{
+		"key": key, "expires_at": 1767225700, "variant": "thumb",
+	}, nil)
+	payload := "v1.7b226b6579223a226d656469612f696d6167652f636161643938643634383236333465632d6361742d70686f746f2e706e67222c22657870697265735f6174223a313736373232353730302c2276617269616e74223a227468756d62227d"
+	signature := "2f30197141bf30abda15ce559e2c3d44ead3c4fe6b51c66d0e3f6879c31d6190"
+	if status != 200 {
+		t.Fatalf("signed url = %d %s", status, raw)
+	}
+	signed := decodeObject(t, raw)["signed_url"].(map[string]any)
+	if signed["payload"] != payload || signed["signature"] != signature {
+		t.Fatalf("signed_url = %v", signed)
+	}
+	verify := map[string]any{"payload": payload, "signature": signature}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/media/signed-urls/verify", verify, nil)
+	if status != 200 || decodeObject(t, raw)["verified"] != true {
+		t.Fatalf("verify = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/media/signed-urls/verify", map[string]any{"payload": payload, "signature": "00"}, nil)
+	if status != 400 || decodeObject(t, raw)["error"] != "the media signature is invalid" {
+		t.Fatalf("wrong signature = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock", map[string]any{"advance": 100}, nil)
+	if status != 200 {
+		t.Fatalf("clock advance = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/media/signed-urls/verify", verify, nil)
+	if status != 400 || !strings.Contains(string(raw), "the payload expired at 1767225700; now is 1767225700") {
+		t.Fatalf("expired verify = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodDelete, server.URL+"/media/assets/"+key, nil, nil)
+	if status != 200 || decodeObject(t, raw)["removed"] != true {
+		t.Fatalf("delete = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/media/assets", nil, nil)
+	if status != 200 || strings.TrimSpace(string(raw)) != `{"assets":[]}` {
+		t.Fatalf("assets after delete = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/media/policy", nil, nil)
+	if status != 200 || decodeObject(t, raw)["policy"].(map[string]any)["max_bytes"].(json.Number).String() != "20971520" {
+		t.Fatalf("policy after reset = %d %s", status, raw)
 	}
 }
