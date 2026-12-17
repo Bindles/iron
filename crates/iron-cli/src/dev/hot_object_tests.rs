@@ -1,4 +1,6 @@
+use super::super::hot_preflight::{defined_external_names, preflight, unresolved_names};
 use super::*;
+use std::collections::BTreeSet;
 
 const TEXT: u32 = IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;
 const READ: u32 = IMAGE_SCN_MEM_READ;

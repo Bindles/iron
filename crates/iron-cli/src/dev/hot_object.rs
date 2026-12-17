@@ -1,12 +1,8 @@
-// Minimal COFF object reader and preflight checks for hot-slice objects.
+// Minimal COFF object reader for hot-slice objects.
 //
-// This file is compiled into `iron-cli` for the preflight check and included
-// in the generated dev host source, where the host maps the objects directly
-// instead of running the linker.
-
-#![allow(dead_code)]
-
-use std::collections::BTreeSet;
+// This file is compiled into `iron-cli` and into the generated dev host,
+// where `hot_mapper.rs` maps the objects directly instead of running the
+// linker. CLI-only preflight checks live in `hot_preflight.rs`.
 
 pub(super) const REL_AMD64_ADDR64: u16 = 1;
 pub(super) const REL_AMD64_ADDR32NB: u16 = 3;
@@ -33,9 +29,13 @@ pub(super) enum SectionKind {
     Other,
 }
 
+// Fields marked `#[allow(dead_code)]` are read only by the generated host
+// mapper; iron-cli's preflight reads the remaining fields.
 pub(super) struct Relocation {
+    #[allow(dead_code)]
     pub(super) offset: usize,
     pub(super) symbol: usize,
+    #[allow(dead_code)]
     pub(super) kind: u16,
 }
 
@@ -43,15 +43,17 @@ pub(super) struct Section {
     pub(super) number: usize,
     pub(super) name: String,
     pub(super) kind: SectionKind,
+    #[allow(dead_code)]
     pub(super) data: Vec<u8>,
     pub(super) size: usize,
+    #[allow(dead_code)]
     pub(super) align: usize,
-    pub(super) chars: u32,
     pub(super) relocations: Vec<Relocation>,
 }
 
 pub(super) struct Symbol {
     pub(super) name: String,
+    #[allow(dead_code)]
     pub(super) value: u32,
     pub(super) section: i16,
     pub(super) storage: u8,
@@ -60,6 +62,7 @@ pub(super) struct Symbol {
 pub(super) struct Object {
     pub(super) sections: Vec<Section>,
     pub(super) symbols: Vec<Option<Symbol>>,
+    #[allow(dead_code)]
     pub(super) relocations: usize,
 }
 
@@ -332,7 +335,6 @@ pub(super) fn parse(data: &[u8]) -> Result<Object, String> {
             data: bytes,
             size,
             align,
-            chars,
             relocations: relocs,
         });
     }
@@ -343,109 +345,8 @@ pub(super) fn parse(data: &[u8]) -> Result<Object, String> {
     })
 }
 
-/// External symbol names defined by these objects (non-weak global exports).
-pub(super) fn defined_external_names(objects: &[Object]) -> Result<BTreeSet<String>, String> {
-    let mut defined = BTreeSet::new();
-    for object in objects {
-        for symbol in object.symbols.iter().flatten() {
-            if symbol.storage == 2 && symbol.section > 0 && !defined.insert(symbol.name.clone()) {
-                return Err(format!(
-                    "hot objects define duplicate external symbol {}",
-                    symbol.name
-                ));
-            }
-        }
-    }
-    Ok(defined)
-}
-
-/// Names that relocations need from outside the hot objects.
-pub(super) fn unresolved_names(objects: &[Object]) -> Result<BTreeSet<String>, String> {
-    let defined = defined_external_names(objects)?;
-    let mut unresolved = BTreeSet::new();
-    for object in objects {
-        for section in &object.sections {
-            for reloc in &section.relocations {
-                let Some(Some(symbol)) = object.symbols.get(reloc.symbol) else {
-                    return Err("COFF relocation references an auxiliary symbol".to_string());
-                };
-                if symbol.section > 0 || symbol.storage == 3 && symbol.section == -1 {
-                    continue;
-                }
-                if symbol.section != 0 && symbol.section != -1 {
-                    return Err(format!("unsupported COFF symbol {}", symbol.name));
-                }
-                if symbol.section == -1 {
-                    return Err(format!("unsupported absolute COFF symbol {}", symbol.name));
-                }
-                if defined.contains(&symbol.name) {
-                    continue;
-                }
-                let base = symbol.name.strip_prefix("__imp_").unwrap_or(&symbol.name);
-                unresolved.insert(base.to_string());
-            }
-        }
-    }
-    Ok(unresolved)
-}
-
 pub(super) fn runtime_symbol(name: &str) -> bool {
     RUNTIME_SYMBOLS.contains(&name)
-}
-
-/// Reject object files that the in-memory host loader cannot map so the caller
-/// can fall back to the full plugin path.
-pub(super) fn preflight(objects: &[Object], host_exports: &BTreeSet<String>) -> Result<(), String> {
-    if objects.is_empty() {
-        return Err("no hot objects".to_string());
-    }
-    for object in objects {
-        for section in &object.sections {
-            if section.kind == SectionKind::Other {
-                return Err(format!(
-                    "hot object has unsupported section {}",
-                    section.name
-                ));
-            }
-            if section.kind == SectionKind::Pdata && section.size % 12 != 0 {
-                return Err("hot .pdata section is not a multiple of 12 bytes".to_string());
-            }
-            for reloc in &section.relocations {
-                let Some(Some(symbol)) = object.symbols.get(reloc.symbol) else {
-                    return Err("COFF relocation references an auxiliary symbol".to_string());
-                };
-                if symbol.section == -1 {
-                    return Err(format!(
-                        "hot object uses unsupported absolute symbol {}",
-                        symbol.name
-                    ));
-                }
-                if symbol.section > 0 {
-                    if !object
-                        .sections
-                        .iter()
-                        .any(|candidate| candidate.number == symbol.section as usize)
-                    {
-                        return Err(format!(
-                            "hot symbol {} points at a discarded section",
-                            symbol.name
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    let unresolved = unresolved_names(objects)?;
-    for name in &unresolved {
-        let base = name.strip_prefix("__imp_").unwrap_or(name);
-        if host_exports.contains(base) || runtime_symbol(base) {
-            continue;
-        }
-        return Err(format!(
-            "hot object symbol {name} is not exported by the host or runtime"
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

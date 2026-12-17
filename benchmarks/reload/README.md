@@ -95,9 +95,19 @@ What changed in this pass:
   (mapping, allocation or slot failure), the old generation stays serving while
   the CLI rebuilds and activates the full plugin once and disables the hot path
   for the session; non-controller edits also disable the hot path. Old hot
-  images stay mapped. The full plugin path still uses `--emit=obj` with
-  `codegen-units=11`, `rust-lld` pipe bytes, the manual PE loader and
-  `LoadLibraryW` fallback.
+  images stay mapped. The full plugin path still uses `--emit=obj` at
+  `opt-level=0` with `codegen-units=11`, `rust-lld` pipe bytes, the manual PE
+  loader and `LoadLibraryW` fallback.
+- **Faster fallback link setup.** The scaffold link keeps its own
+  `scaffold-import.dll.a`, so it no longer replaces `host-import.dll.a` and
+  forces the first full rebuild to refresh it. Import libraries use bundled
+  `rust-lld -flavor link /implib:...` instead of `dlltool` (about 0.1 s vs
+  1.6 s for the plugin imports), and `nm` resolves all plugin objects in two
+  batched calls. The fallback plugin builds at `opt-level=0` with debug info
+  off (the link strips symbols); in probes the first full rebuild after a
+  non-controller `lib.rs` edit fell from ~2.14 s to ~0.46 s, a new host import
+  refreshed in ~0.12 s instead of ~1.61 s, and fallback GET latency stayed
+  ~1.04-1.05 ms average at both `opt-level=1` and `opt-level=0`.
 - **Not adopted.** Unstable `-Z` flags were rejected. Hot `cdylib`/`staticlib`/
   `bin` variants either dropped controller code or changed the crate
   disambiguator. `--emit=obj=-` with `-C codegen-units=1` avoids object files

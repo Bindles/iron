@@ -60,12 +60,22 @@
 //! applications do not use one.
 
 mod build;
+#[cfg(windows)]
+#[allow(dead_code)]
+mod hot_mapper;
 mod hot_object;
+mod hot_preflight;
 mod hot_slice;
+#[cfg(windows)]
+#[allow(dead_code)]
+mod pe_loader;
 mod process;
 mod refresh;
 mod replay;
 mod thin;
+#[cfg(windows)]
+#[allow(dead_code)]
+mod thin_host;
 mod watch;
 
 use std::io::Read;
