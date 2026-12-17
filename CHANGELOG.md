@@ -14,7 +14,7 @@ or release number is claimed until an owner cuts the tag.
   union), pure-Rust civil/DST time zones with documented gap/fold rules, a
   file-backed leader lease with expiry, renewal and fencing tokens, atomic
   versioned schedule state, and explicit `Skip`/`RunOnce`/`RunAll` missed-run
-  policies. 86 tests and 47 doctests pass. The scheduler is synchronous and
+  policies. 89 tests and 49 doctests pass. The scheduler is synchronous and
   uses caller-supplied zone rules; it does not bundle the IANA tzdb.
 - Notifications battery (B-03, commit `902fc48`): new `iron-notifications`
   crate with a serializable `Notification`, thread-safe `MemoryStore` inbox,
@@ -22,21 +22,24 @@ or release number is claimed until an owner cuts the tag.
   failure-isolated fan-out reports, `Notifier::notify_later` through
   `iron-jobs`, and optional `iron-i18n` rendering with literal fallback. 22
   tests and 52 doctests pass; the inbox is in-process behind the `Store` trait.
+  Duplicate delivery channels from deserialized JSON are rejected.
 - Job scheduler bridge (I-24, commit `902fc48`): `iron-jobs` gains
   `ScheduledJob` and `ScheduledJobHook`, which implement `iron_schedule::JobHook`
   and enqueue serializable jobs on a persistent queue; `FileAdapter` restart
   continuity is covered by tests, and non-persistent adapters fail visibly in
-  the tick report.
+  the tick report; the failed occurrence stays due for retry.
 - SaaS proof app (PR-03, commit `902fc48`): `examples/saas` exercises
   `iron-tenancy`, `iron-policy`, `iron-jobs`, `iron-schedule` and
   `iron-webhooks` in one runnable app, with 6 end-to-end tests covering
   fail-closed tenants, member/admin policy, durable provisioning jobs, leader
-  scheduled cleanup/audit reports and signed/replay-protected webhooks.
+  scheduled cleanup/audit reports and signed/replay-protected webhooks. The
+  internal worker token is generated per process unless `SAAS_INTERNAL_TOKEN`
+  is set, and is compared in constant time.
 - API proof app (PR-04, commit `902fc48`): `examples/api` exercises hashed
   scoped API tokens, `iron-throttle`, `iron-search`, `iron-notifications`
-  (in-app, mail and realtime) and `iron-trace` in one runnable app, with 5
+  (in-app, mail and realtime) and `iron-trace` in one runnable app, with 6
   end-to-end tests covering `401`/`403`/`429`, owner-scoped search, notification
-  fan-out and secret-free development traces.
+  fan-out, secret-free development traces and per-app runtime isolation.
 - Conformance tenancy host adapter (P-03, commit `ccf705b`): fixture spec v4
   adds the `tenancy` capability with `/tenants` CRUD, `/tenancy/items` and
   `/t/:tenant/tenancy/items` routes over `iron_tenancy`, host-over-path
@@ -152,6 +155,14 @@ generic OpenID Connect provider must add in 2.x.
 
 ### Fixed
 
+- Audit hardening (commit `05c5c0c`): `Schedule::next_n` continues past the
+  400-year cycle when more occurrences are requested; leader leases renew and
+  validate before every hook and before saving state, with
+  `Scheduler::with_lease_clock` for slow hooks; failed hooks keep the
+  occurrence due for retry and `RunAll` stops at the first failure; timezone
+  rule changes reseed cursors via a stored fingerprint; duplicate notification
+  channels are rejected; the SaaS proof app no longer ships a fixed internal
+  token; and each API proof app owns its inbox, mail, cable bus and throttle.
 - Removed redundant `.into_iter()` calls flagged by clippy in `iron` SQLite
   `select_raw` and the conformance fixture SQL query path.
 - `crates/iron-auth-api-fixture/tests/api.rs` expected four migrations; it now

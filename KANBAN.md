@@ -323,8 +323,14 @@ lease with fencing and explicit `Skip`/`RunOnce`/`RunAll` policies;
 `iron-notifications` fans out to in-app, `iron-mail` and `iron-cable` channels
 with `iron-jobs` delayed delivery and `iron-i18n` text; `ScheduledJobHook`
 bridges scheduler runs to persistent jobs. PR-03 (`examples/saas`) and PR-04
-(`examples/api`) landed in the same commit, closing all four proof apps. P-06
-remains open for the conformance battery hosts. GO-00, GO-01 and GO-02 landed
+(`examples/api`) landed in the same commit, closing all four proof apps. Audit
+hardening landed at `05c5c0c` (2026-12-17): `next_n` continues past the
+400-year cycle, leader leases renew and validate before each hook and before
+saving (`with_lease_clock` for slow hooks), failed hooks keep the occurrence
+due for retry (`RunAll` stops at the first failure), timezone rule changes
+reseed cursors, duplicate notification channels are rejected, the SaaS
+internal token is generated per process, and each API app owns its runtime
+services. P-06 remains open for the conformance battery hosts. GO-00, GO-01 and GO-02 landed
 the Go runner and fixture for all 50 shared cases (all pass on Go, including
 the audit, flags, tenancy, webhooks and media adapters), while GO-03 and
 GO-AUTH-01 remain open.
@@ -342,8 +348,8 @@ No Ready cards remain: PR-03 and PR-04 landed at `902fc48` (2026-12-17).
 
 | Card | Result | Evidence |
 |---|---|---|
-| PR-03 | `examples/saas` proves tenancy, policy, jobs, schedule and webhooks together: subdomain tenants fail closed and isolate data, `ProjectPolicy` checks member/admin actions, project creation enqueues a persisted provisioning job that survives a restart, cron cleanup/audit jobs use a leader lease with explicit `RunOnce`/`Skip` reports, and webhook events are signed, verified, replay-protected and retried per tenant | `cargo test -p saas --all-targets` (3 lib + 6 integration passed); `cargo test -p saas --doc -- --test-threads=1` (2 passed); clippy and fmt clean |
-| PR-04 | `examples/api` proves token, throttle, search, notification and trace together: scoped hashed bearer tokens from `iron::auth`/`iron-auth-core` authenticate requests (`401`/`403`), per-token/route `iron-throttle` returns `429` with headers, `iron-search` indexes and filters owner-scoped documents, `iron-notifications` fans out to in-app, `MemoryTransport` mail and a real `iron-cable::Server` over a recording bus, and development trace middleware captures a valid schema-1 trace with no raw bearer token | `cargo test -p api --all-targets` (5 integration passed); clippy and fmt clean |
+| PR-03 | `examples/saas` proves tenancy, policy, jobs, schedule and webhooks together: subdomain tenants fail closed and isolate data, `ProjectPolicy` checks member/admin actions, project creation enqueues a persisted provisioning job that survives a restart, cron cleanup/audit jobs use a leader lease with explicit `RunOnce`/`Skip` reports, and webhook events are signed, verified, replay-protected and retried per tenant; the internal worker token is generated per process unless `SAAS_INTERNAL_TOKEN` is set | `cargo test -p saas --all-targets` (3 lib + 6 integration passed); `cargo test -p saas --doc -- --test-threads=1` (2 passed); clippy and fmt clean |
+| PR-04 | `examples/api` proves token, throttle, search, notification and trace together: scoped hashed bearer tokens from `iron::auth`/`iron-auth-core` authenticate requests (`401`/`403`), per-token/route `iron-throttle` returns `429` with headers, `iron-search` indexes and filters owner-scoped documents, `iron-notifications` fans out to in-app, `MemoryTransport` mail and a real `iron-cable::Server` over a recording bus, and development trace middleware captures a valid schema-1 trace with no raw bearer token; each app owns its runtime services | `cargo test -p api --all-targets` (6 integration passed); clippy and fmt clean |
 
 **Why this order.** I-20 reuses I-10's generator files, so it cannot share a
 wave with it. V-02 needs V-01's format. B-01 is the first battery because auth
@@ -367,11 +373,11 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 | AUTH-15 | Email rules | AUTH-01 | auth config | Format and presence rules are configurable |
 | AUTH-18 | Account deletion | AUTH-01 | auth routes and pages | Password check and full revocation |
 | AUTH-14 | Devise test port | AUTH-01..18 | conformance cases | Auth parity is counted, not claimed |
-| B-02 | Scheduler | I-24 | `crates/iron-schedule/**` | ● done 2026-12-17: cron syntax, fixed/DST zones, file leader lease with fencing, explicit missed-run policies, atomic state; 86 tests + 47 doctests at `902fc48` |
-| B-03 | Notifications | B-01, I-24 | `crates/iron-notifications/**` | ● done 2026-12-17: in-app store, mail and realtime fan-out, per-channel reports, delayed jobs and i18n; 22 tests + 52 doctests at `902fc48` |
+| B-02 | Scheduler | I-24 | `crates/iron-schedule/**` | ● done 2026-12-17: cron syntax, fixed/DST zones, file leader lease with fencing, explicit missed-run policies, atomic state; audit hardening at `05c5c0c` adds long `next_n`, lease renewal before hooks/save, retry of failed occurrences and timezone-rule fingerprints; 89 tests + 49 doctests at `05c5c0c` |
+| B-03 | Notifications | B-01, I-24 | `crates/iron-notifications/**` | ● done 2026-12-17: in-app store, mail and realtime fan-out, per-channel reports, delayed jobs and i18n; duplicate channels rejected at `05c5c0c`; 22 tests + 52 doctests at `05c5c0c` |
 | ST-01 | S3 storage adapter | I-13 | `iron-storage` S3 module | Upload, read, delete against one bucket |
 | I-23 | Seeds in the fixture | B-04 | `examples/conformance/**` | ● done 2026-12-17: fixture seeds default rows on reset (Rust and Go tests) |
-| I-24 | Job adapters and scheduler hook | — | `iron-jobs` adapters | ● done 2026-12-17: `FileAdapter` restart test plus `ScheduledJobHook`/`ScheduledJob` bridge; missed runs reported by the scheduler (`RunOnce`/`Skip`); 27 tests + 52 doctests at `902fc48` |
+| I-24 | Job adapters and scheduler hook | — | `iron-jobs` adapters | ● done 2026-12-17: `FileAdapter` restart test plus `ScheduledJobHook`/`ScheduledJob` bridge; missed runs reported by the scheduler (`RunOnce`/`Skip`); failed hooks keep the occurrence due for retry at `05c5c0c`; 27 tests + 52 doctests at `05c5c0c` |
 | I-25 | S3 object storage | ST-01 | `iron-storage` | One real upload, read and delete |
 | O-01 | ORM first slice | — | `iron/src/orm/**` | ● done 2026-12-17: associations, validations and callbacks proven together in `examples/blog`; per-module tests pass |
 | O-02 | Rails ORM test port | I-12 | `conformance/orm/**` | The ported cases pass on memory and SQLite |

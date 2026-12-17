@@ -167,7 +167,9 @@ application can merge its own catalog over the built-ins with
 2026-12-17): 5-field cron syntax, fixed and caller-supplied DST zones, a file
 leader lease with fencing, atomic persisted cursors and explicit
 `Skip`/`RunOnce`/`RunAll` missed-run reports. It depends on jobs through the
-hook, not the other way around: 86 tests and 47 doctests pass.
+hook, not the other way around: 89 tests and 49 doctests pass. Audit hardening
+at `05c5c0c` adds long `next_n`, lease renewal before each hook and save,
+retry of failed occurrences and timezone-rule fingerprints.
 
 ### 3.5 The dev loop (tools, not batteries)
 
@@ -208,10 +210,11 @@ and `PERFORMANCE_BUDGET.md` record the method and history. The baseline at
 `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).
 All four proof apps now ship: `examples/saas` proves tenancy, policy, jobs,
 schedule and webhooks together (PR-03, 6 integration tests), and `examples/api`
-proves tokens, throttle, search, notifications and trace together (PR-04, 5
+proves tokens, throttle, search, notifications and trace together (PR-04, 6
 integration tests). Both landed at `902fc48` on 2026-12-17 with proof matrices
-in their READMEs. A proof app is not a demo: it is the workload the numbers
-come from.
+in their READMEs; audit hardening at `05c5c0c` generates the SaaS internal
+token per process and gives each API app its own runtime services. A proof app
+is not a demo: it is the workload the numbers come from.
 
 ## 4. Auth: current state and gaps
 
@@ -572,5 +575,6 @@ cargo run -p rust-anything -- prove .
 | 2026-12-17 | Existing implementation and tests close I-23 (fixture seeds on reset) and ORM-05 (Changed-column updates; `Tracked` update benchmark 0.8477x Rails, above 0.70x); a combined ORM test (`orm::tests::slice`) plus `examples/blog` close O-01 (associations, validations and callbacks together) | Board cards reflect proven behavior, with caveats recorded in KANBAN |
 | 2026-12-17 | B-02, B-03 and I-24 landed at `902fc48`: `iron-schedule` (cron, DST-capable zones, leader lease and fencing, explicit missed-run policies, atomic state), `iron-notifications` (in-app, mail, cable fan-out, jobs and i18n) and the `iron-jobs` `ScheduledJobHook`/`ScheduledJob` bridge; 86 + 22 + 27 crate tests and 47 + 52 + 52 doctests pass | The missing 1.0 delivery batteries are real crates, not job features; scheduler runs feed durable jobs and missed runs stay visible |
 | 2026-12-17 | PR-03 and PR-04 landed at `902fc48`: `examples/saas` (tenancy, policy, jobs, schedule, webhooks; 6 integration tests) and `examples/api` (tokens, throttle, search, notifications, trace; 5 integration tests) | All four proof apps ship; remaining 1.0 work is auth scope/mounts, P-06 conformance, S3, ORM port and Go parity |
+| 2026-12-17 | Audit hardening landed at `05c5c0c`: `next_n` past 400 years, lease renewal/validation before hooks and save, failed hooks keep occurrences due for retry, timezone-rule fingerprints, duplicate notification channels rejected, generated SaaS internal token, per-app API runtime; `iron-schedule` 89 tests + 49 doctests, `api` 6 integration tests | All audit findings fixed; focused clippy, tests and serial doctests pass |
 
 **Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-05, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01/C-02, B-02, B-03 and I-24 landed; finish P-06 jobs battery host, add `auth.scopes` vectors and make them fail in both ports, then continue AUTH-10, AUTH-01 C-03..C-06 and the Go GSC cards. Do not start a battery without a contract card.
