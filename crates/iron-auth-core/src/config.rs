@@ -5,6 +5,7 @@
 //! injected separately; this type holds the policy, including the optional
 //! Google client credentials.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use crate::error::AuthError;
@@ -143,16 +144,19 @@ impl Default for AuthConfig {
 ///
 /// `pl-PL` and `pl_PL` both become `pl`.
 pub fn normalize_locale(locale: &str) -> String {
-    let language = locale
-        .trim()
-        .split(['-', '_'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    normalize_locale_cow(locale).into_owned()
+}
+
+/// Normalize a locale without allocating when the language is already lowercase.
+pub(crate) fn normalize_locale_cow(locale: &str) -> Cow<'_, str> {
+    let language = locale.trim().split(['-', '_']).next().unwrap_or("");
     if language.is_empty() {
-        "en".to_string()
+        return Cow::Borrowed("en");
+    }
+    if language.bytes().all(|byte| !byte.is_ascii_uppercase()) {
+        Cow::Borrowed(language)
     } else {
-        language
+        Cow::Owned(language.to_ascii_lowercase())
     }
 }
 

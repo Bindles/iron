@@ -465,6 +465,27 @@ records from earlier passes are kept in the dated sections below, but this table
 is the one to quote. The API-token path fell earlier because a successful
 request no longer writes `last_used_at` every time.
 
+### 2026-12-17: auth mail composition
+
+A release microbenchmark renders one reset link and one security notice
+300,000 times in each of three rounds:
+
+```bash
+cargo test --release -p iron-auth-core --lib benchmark_auth_mail_render -- --ignored --nocapture
+```
+
+| Mail | Before | After |
+|---|---:|---:|
+| Reset link (text + HTML) | 3.06 µs | 2.00 µs |
+| Security notice (text + HTML) | 2.35 µs | 1.70 µs |
+
+The common path now borrows the normalized locale instead of building a
+`String` for every message, escapes HTML only when a value contains markup
+(the clean case borrows the input), and renders templates with borrowed values
+and a pre-sized output buffer. The remaining cost is catalog lookup and
+interpolation plus the owned `Email` fields. The benchmark is a manual test,
+so it does not slow the normal test suite.
+
 ### 2026-12-13: two allocations off the hot paths
 
 Reference run on Linux x86_64 in this workspace, release profile, 2,000

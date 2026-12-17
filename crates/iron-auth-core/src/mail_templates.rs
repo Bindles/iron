@@ -7,6 +7,7 @@
 //! [`AuthConfig::locale`](crate::AuthConfig::locale); an unsupported built-in
 //! locale falls back to English, as the shared i18n engine does.
 
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use iron_i18n::Translations;
@@ -123,29 +124,33 @@ pub(crate) fn link_email(
 ) -> Email {
     let locale = effective_locale(config, catalog);
     let variables = [("app", config.app_name.as_str())];
-    let subject = translate(&locale, catalog, link.subject_key(), &[]);
-    let lead = translate(&locale, catalog, link.lead_key(), &variables);
-    let action = translate(&locale, catalog, link.action_key(), &[]);
-    let note = translate(&locale, catalog, "auth.mail.action_note", &[]);
+    let subject = translate(locale.as_ref(), catalog, link.subject_key(), &[]);
+    let lead = translate(locale.as_ref(), catalog, link.lead_key(), &variables);
+    let action = translate(locale.as_ref(), catalog, link.action_key(), &[]);
+    let note = translate(locale.as_ref(), catalog, "auth.mail.action_note", &[]);
     let body = render_template(
         ACTION_TEXT,
         &[
-            ("lead", lead.clone()),
-            ("action", action.clone()),
-            ("url", url.to_string()),
-            ("note", note.clone()),
+            ("lead", lead.as_str()),
+            ("action", action.as_str()),
+            ("url", url),
+            ("note", note.as_str()),
         ],
     );
+    let escaped_lead = escape_html(&lead);
+    let escaped_action = escape_html(&action);
+    let escaped_url = escape_html(url);
+    let escaped_note = escape_html(&note);
     let content = render_template(
         ACTION_HTML,
         &[
-            ("lead", escape_html(&lead)),
-            ("action", escape_html(&action)),
-            ("url", escape_html(url)),
-            ("note", escape_html(&note)),
+            ("lead", escaped_lead.as_ref()),
+            ("action", escaped_action.as_ref()),
+            ("url", escaped_url.as_ref()),
+            ("note", escaped_note.as_ref()),
         ],
     );
-    let html = html_message(&locale, &subject, content);
+    let html = html_message(locale.as_ref(), &subject, &content);
     Email {
         to: to.to_string(),
         subject,
@@ -163,17 +168,19 @@ pub(crate) fn notice_email(
 ) -> Email {
     let locale = effective_locale(config, catalog);
     let variables = [("app", config.app_name.as_str())];
-    let subject = translate(&locale, catalog, notice.subject_key(), &[]);
-    let message = translate(&locale, catalog, notice.body_key(), &variables);
-    let body = render_template(NOTICE_TEXT, &[("body", message.clone())]);
+    let subject = translate(locale.as_ref(), catalog, notice.subject_key(), &[]);
+    let message = translate(locale.as_ref(), catalog, notice.body_key(), &variables);
+    let body = render_template(NOTICE_TEXT, &[("body", message.as_str())]);
+    let escaped_body = escape_html(&message);
+    let escaped_app = escape_html(&config.app_name);
     let content = render_template(
         NOTICE_HTML,
         &[
-            ("body", escape_html(&message)),
-            ("app_name", escape_html(&config.app_name)),
+            ("body", escaped_body.as_ref()),
+            ("app_name", escaped_app.as_ref()),
         ],
     );
-    let html = html_message(&locale, &subject, content);
+    let html = html_message(locale.as_ref(), &subject, &content);
     Email {
         to: to.to_string(),
         subject,
@@ -183,12 +190,13 @@ pub(crate) fn notice_email(
     }
 }
 
-fn html_message(locale: &str, subject: &str, content: String) -> String {
+fn html_message(locale: &str, subject: &str, content: &str) -> String {
+    let subject = escape_html(subject);
     render_template(
         LAYOUT_HTML,
         &[
-            ("locale", locale.to_string()),
-            ("subject", escape_html(subject)),
+            ("locale", locale),
+            ("subject", subject.as_ref()),
             ("content", content),
         ],
     )
@@ -266,14 +274,15 @@ fn merge_json(target: &mut JsonMap<String, Json>, source: &JsonMap<String, Json>
 }
 
 /// The locale to use for one message: the requested locale when the catalog
-/// has it, otherwise English.
-fn effective_locale(config: &AuthConfig, catalog: Option<&Translations>) -> String {
-    let requested = normalize_locale(&config.locale);
+/// has it, otherwise English. A language subtag already known to the catalog
+/// is borrowed from the config, so the common path allocates no locale string.
+fn effective_locale<'a>(config: &'a AuthConfig, catalog: Option<&Translations>) -> Cow<'a, str> {
+    let requested = crate::config::normalize_locale_cow(&config.locale);
     let catalog = catalog.unwrap_or_else(|| built_in());
     if catalog.locale(&requested).is_some() {
         requested
     } else {
-        "en".to_string()
+        Cow::Borrowed("en")
     }
 }
 
@@ -293,8 +302,9 @@ fn translate(
         .unwrap_or_else(|_| iron_i18n::missing_marker_in(locale, key))
 }
 
-fn render_template(template: &str, values: &[(&str, String)]) -> String {
-    let mut rendered = String::with_capacity(template.len());
+fn render_template(template: &str, values: &[(&str, &str)]) -> String {
+    let capacity = template.len() + values.iter().map(|(_, value)| value.len()).sum::<usize>();
+    let mut rendered = String::with_capacity(capacity);
     let mut rest = template;
     while let Some(start) = rest.find("{{") {
         rendered.push_str(&rest[..start]);
@@ -318,8 +328,14 @@ fn render_template(template: &str, values: &[(&str, String)]) -> String {
     rendered
 }
 
-fn escape_html(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
+fn escape_html(value: &str) -> Cow<'_, str> {
+    if !value
+        .bytes()
+        .any(|byte| matches!(byte, b'&' | b'<' | b'>' | b'"' | b'\''))
+    {
+        return Cow::Borrowed(value);
+    }
+    let mut escaped = String::with_capacity(value.len() + 8);
     for character in value.chars() {
         match character {
             '&' => escaped.push_str("&amp;"),
@@ -330,7 +346,7 @@ fn escape_html(value: &str) -> String {
             other => escaped.push(other),
         }
     }
-    escaped
+    Cow::Owned(escaped)
 }
 
 #[cfg(test)]
@@ -487,6 +503,30 @@ mod tests {
                 );
                 assert!(!html.contains("{{"), "{locale} {notice:?}");
             }
+        }
+    }
+
+    #[test]
+    fn locale_spellings_share_the_same_language_subtag() {
+        for (input, html_lang, subject) in [
+            ("PL", "pl", "Zresetuj hasło"),
+            ("pl-PL", "pl", "Zresetuj hasło"),
+            (" pl ", "pl", "Zresetuj hasło"),
+            ("", "en", "Reset your password"),
+        ] {
+            let email = link_email(
+                &config(input, "Notatki"),
+                "ada@example.com",
+                LinkPurpose::ResetPassword,
+                "https://notatki.example/auth/password/reset?token=abc",
+                None,
+            );
+            assert_eq!(email.subject, subject, "locale {input:?}");
+            let html = email.html.as_deref().expect("an HTML part");
+            assert!(
+                html.contains(&format!("lang=\"{html_lang}\"")),
+                "locale {input:?}"
+            );
         }
     }
 
@@ -713,20 +753,59 @@ mod tests {
     #[test]
     fn escape_html_handles_every_entity() {
         assert_eq!(
-            escape_html("&<>\"' plain"),
+            escape_html("&<>\"' plain").as_ref(),
             "&amp;&lt;&gt;&quot;&#39; plain"
         );
+        assert!(matches!(escape_html("plain text"), Cow::Borrowed(_)));
     }
 
     #[test]
     fn render_template_does_not_expand_placeholders_from_values() {
         let rendered = render_template(
             "{{lead}}",
-            &[
-                ("lead", "{{action}}".to_string()),
-                ("action", "expanded".to_string()),
-            ],
+            &[("lead", "{{action}}"), ("action", "expanded")],
         );
         assert_eq!(rendered, "{{action}}");
+    }
+
+    /// Manual release microbenchmark of one reset link and one security notice.
+    ///
+    /// Run with:
+    /// `cargo test --release -p iron-auth-core --lib benchmark_auth_mail_render -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn benchmark_auth_mail_render() {
+        let config = config("en", "Notes & Co");
+        let url = "https://notes.example/auth/password/reset?token=abcdef0123456789";
+        let iterations = 300_000;
+        for round in 0..3 {
+            let start = std::time::Instant::now();
+            for _ in 0..iterations {
+                std::hint::black_box(link_email(
+                    &config,
+                    "ada@example.com",
+                    LinkPurpose::ResetPassword,
+                    url,
+                    None,
+                ));
+            }
+            println!(
+                "link round {round}: {:.1} ns/op",
+                start.elapsed().as_nanos() as f64 / f64::from(iterations)
+            );
+            let start = std::time::Instant::now();
+            for _ in 0..iterations {
+                std::hint::black_box(notice_email(
+                    &config,
+                    "ada@example.com",
+                    SecurityNotice::PasswordReset,
+                    None,
+                ));
+            }
+            println!(
+                "notice round {round}: {:.1} ns/op",
+                start.elapsed().as_nanos() as f64 / f64::from(iterations)
+            );
+        }
     }
 }
