@@ -284,21 +284,52 @@ impl Auth {
             .clone()
     }
 
-    /// Use application translations for auth mail before the built-in catalogs.
+    /// Use application translations for auth mail, merged over the built-in
+    /// catalogs.
     ///
-    /// Put auth mail keys under `auth.mail.*`; a key the supplied catalog lacks
+    /// The service reads only the `auth.mail.*` subtree; other messages stay
+    /// out of the mail catalog, and a locale without auth mail messages adds no
+    /// language. Locales merge by language subtag (`fr-CA` under `fr`), so a
+    /// view catalog can be passed unchanged. A key the supplied catalog lacks
     /// falls back to the built-in catalog for that locale, then English. The
-    /// locale comes from [`AuthConfig::locale`]. Pass a
-    /// [`MailTranslations`](crate::MailTranslations) or an `Arc` of one.
+    /// locale comes from [`AuthConfig::locale`]. This replaces any catalog
+    /// supplied earlier. Pass a [`MailTranslations`](crate::MailTranslations) or
+    /// an `Arc` of one.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use iron_auth_core::{Auth, AuthConfig, CookieConfig, MailTranslations, MemoryStore};
+    ///
+    /// let mut catalogs = MailTranslations::new("en");
+    /// catalogs
+    ///     .load_str(
+    ///         "fr",
+    ///         r#"{"auth":{"mail":{"reset_password":{"subject":"Réinitialisez votre mot de passe"}}}}"#,
+    ///     )
+    ///     .unwrap();
+    /// let auth = Auth::new(
+    ///     Arc::new(MemoryStore::new()),
+    ///     AuthConfig {
+    ///         locale: "fr".to_string(),
+    ///         ..AuthConfig::default()
+    ///     },
+    ///     CookieConfig::default(),
+    /// )
+    /// .unwrap()
+    /// .with_mail_translations(catalogs);
+    /// assert_eq!(auth.config().locale, "fr");
+    /// ```
     pub fn with_mail_translations(
         self,
         translations: impl Into<Arc<iron_i18n::Translations>>,
     ) -> Auth {
+        let translations: Arc<iron_i18n::Translations> = translations.into();
+        let merged = crate::mail_templates::with_application_catalog(&translations);
         *self
             .inner
             .mail_translations
             .write()
-            .unwrap_or_else(|error| error.into_inner()) = Some(translations.into());
+            .unwrap_or_else(|error| error.into_inner()) = Some(Arc::new(merged));
         self
     }
 

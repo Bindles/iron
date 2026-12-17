@@ -14,9 +14,12 @@ or release number is claimed until an owner cuts the tag.
   with built-in `iron-i18n` catalogs for English and Polish. Every auth mail
   carries a plain-text `body` and an HTML `html` body; `AuthConfig::locale`
   selects the language and an unsupported locale falls back to English.
-  `Auth::with_mail_translations` overlays an application catalog (for example
-  French) on the built-ins, with fallback for missing keys. `iron_mail::AuthMailer`
-  sends both bodies as a `multipart/alternative` message.
+  `Auth::with_mail_translations` reads only `auth.mail.*`, merges it over the
+  built-ins by language subtag (`fr-CA` under `fr`), and ignores other app
+  messages. It can add a locale or replace built-in keys; a locale without auth
+  mail messages adds no language, and missing keys fall back to the built-in
+  catalog, then English. `iron_mail::AuthMailer` sends both bodies as a
+  `multipart/alternative` message.
 - `iron generate auth`: writes `src/auth.rs` and `AUTH_SETUP.md`, calls the
   generated module from `src/main.rs`, and refuses to overwrite existing files
   without `--force`. The module calls `install_auth`, so routes and migrations

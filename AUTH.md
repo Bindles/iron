@@ -72,15 +72,18 @@ mail sets both `body` and `html` from the templates in
 `iron-auth-core/templates/auth/` and the built-in `iron-i18n` catalogs
 (`locales/auth/en.json` and `pl.json`). Set `AuthConfig::locale` to pick the
 language; an unsupported locale falls back to English. An application can load
-another locale (JSON keys under `auth.mail.*`) and pass it with
-`Auth::with_mail_translations`: in iron, `app.auth().expect("auth").with_mail_translations(catalogs)`
-using `iron::view::i18n::Translations`; in the core, using
-`iron_auth_core::MailTranslations`. A key the application catalog lacks falls
-back to the built-in catalog, then English. The locale belongs to one auth
-service, not to one request or user; links use the configured `path_prefix`,
-and scope-aware links wait for the AUTH-01 scopes work. Delivery failures are
-not account-existence signals, so the service answers the same way when a
-message cannot be sent.
+another locale or replace built-in keys with `Auth::with_mail_translations`
+(use `iron::view::i18n::Translations` in iron or
+`iron_auth_core::MailTranslations` in the core). The service reads only the
+`auth.mail.*` subtree and merges it over the built-in catalogs. Other messages
+are ignored, and locales merge by language subtag (`fr-CA` under `fr`), so a
+view catalog can be passed unchanged. A locale with no auth mail messages adds
+no language, and a missing key falls back to the built-in catalog for that
+locale, then English. The locale belongs to one auth service, not to one
+request or user; links use the configured `path_prefix`, and scope-aware links
+wait for the AUTH-01 scopes work. Delivery failures are not
+account-existence signals, so the service answers the same way when a message
+cannot be sent.
 
 The `iron-mail` crate provides the transport bridge, so one SMTP setup serves
 application mail and auth mail:

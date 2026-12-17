@@ -143,7 +143,8 @@ scope.
 `%%`), nine plural rules and fallback are tested; the contract is
 [`I18N.md`](I18N.md). Auth mail uses the same engine and ships English and
 Polish catalogs plus text and HTML templates (AUTH-11, 2026-12-17); an
-application can overlay its own catalog with `Auth::with_mail_translations`.
+application can merge its own catalog over the built-ins with
+`Auth::with_mail_translations`.
 
 ### 3.4 Work and scale
 
@@ -268,7 +269,7 @@ reload because the store is host-owned. Only in-memory throttle counters reset.
 
 `iron::i18n` landed first (B-01, the first battery card), and AUTH-11 followed
 on 2026-12-17 with built-in English and Polish auth mail catalogs and an
-application catalog overlay.
+application catalog that merges over them.
 
 ### 4.5 AUTH-01 in one page
 
@@ -543,7 +544,7 @@ cargo run -p rust-anything -- prove .
 | 2026-12-16 | P-02 flags host adapter landed under fixture spec v3: `/flags` list/upsert/evaluate routes, `/__conformance/flags` test routes, `then.flags`, `flags` capability and five shared flags cases; iron passes 34/34 core and 35/35 with `--level all` | Flags cases pass in the fixture; kill switch works |
 | 2026-12-16 | Go fixture adds audit and flags adapters, syncs auth users with the `users` table and adds spawned fixture CLI tests; Go passes 35/35 shared cases with `--level all` (exit 0) | The second host now passes the full shared kit |
 | 2026-12-16 | Direct in-memory hot-slice mapping at `0ed78dc` measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms; detect, rebuild, swap and total inside budget, paint over 20 ms); 60 `dev::` tests passed; raw trials in `benchmarks/reload/results/0ed78dc.json` | Reload rebuild is under its 200 ms budget; paint remains the open stage |
-| 2026-12-17 | AUTH-11 auth mail ships text and HTML templates with built-in `iron-i18n` catalogs for English and Polish; `AuthConfig::locale` selects the language, and `Auth::with_mail_translations` overlays an application catalog | Auth mail is translated, accepts app languages, and has both parts without an app-side template dependency |
+| 2026-12-17 | AUTH-11 auth mail ships text and HTML templates with built-in `iron-i18n` catalogs for English and Polish; `AuthConfig::locale` selects the language, and `Auth::with_mail_translations` merges an application catalog over the built-ins | Auth mail is translated, accepts app languages, and has both parts without an app-side template dependency |
 
 **Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01, H-02 and AUTH-11 landed; start PR-02 and the P-03..P-06 battery hosts.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make

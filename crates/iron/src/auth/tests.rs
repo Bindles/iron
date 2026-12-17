@@ -1029,6 +1029,7 @@ async fn application_catalog_translates_auth_mail_through_iron() {
         .load_str(
             "fr",
             r#"{
+              "nav": {"home": "Accueil"},
               "auth": {
                 "mail": {
                   "reset_password": {

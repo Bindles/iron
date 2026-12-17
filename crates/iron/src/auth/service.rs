@@ -264,14 +264,41 @@ impl Auth {
         &self.inner.sessions
     }
 
-    /// Use application translations for auth mail before the built-in catalogs.
+    /// Use application translations for auth mail, merged over the built-in
+    /// catalogs.
     ///
     /// Load a catalog with [`Translations::load_file`](crate::view::i18n::Translations::load_file)
     /// or [`Translations::load_str`](crate::view::i18n::Translations::load_str), put
-    /// auth mail keys under `auth.mail.*`, and set [`AuthConfig::locale`]. A key
-    /// the catalog lacks falls back to the built-in catalog for that locale,
-    /// then English. The service keeps this snapshot of the catalog.
+    /// auth mail keys under `auth.mail.*`, and set [`AuthConfig::locale`]. The
+    /// service reads only that subtree; other messages stay out of the mail
+    /// catalog, and a locale without auth mail messages adds no language.
+    /// Locales merge by language subtag (`fr-CA` under `fr`), so a view catalog
+    /// can be passed unchanged. A key the catalog lacks falls back to the
+    /// built-in catalog for that locale, then English. This replaces any
+    /// catalog supplied earlier, and the service keeps a snapshot of it.
+    ///
+    /// ```
+    /// use iron::{auth::AuthConfig, view::i18n::Translations, Application};
+    ///
+    /// # fn main() -> iron::Result<()> {
+    /// let mut app = Application::new("notes");
+    /// app.install_auth(AuthConfig {
+    ///     locale: "fr".to_string(),
+    ///     ..AuthConfig::default()
+    /// })?;
+    /// let mut catalogs = Translations::new("en");
+    /// catalogs.load_str(
+    ///     "fr",
+    ///     r#"{"auth":{"mail":{"reset_password":{"subject":"Réinitialisez votre mot de passe"}}}}"#,
+    /// )?;
+    /// app.auth()
+    ///     .expect("auth is installed")
+    ///     .with_mail_translations(catalogs);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn with_mail_translations(&self, translations: crate::view::i18n::Translations) -> &Self {
+        // The core clone shares its inner state, so this updates the installed service.
         let _ = self
             .inner
             .core

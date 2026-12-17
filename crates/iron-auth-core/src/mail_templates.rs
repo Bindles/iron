@@ -119,14 +119,14 @@ pub(crate) fn link_email(
     to: &str,
     link: LinkPurpose,
     url: &str,
-    custom: Option<&Translations>,
+    catalog: Option<&Translations>,
 ) -> Email {
-    let locale = effective_locale(config, custom);
+    let locale = effective_locale(config, catalog);
     let variables = [("app", config.app_name.as_str())];
-    let subject = translate(&locale, custom, link.subject_key(), &[]);
-    let lead = translate(&locale, custom, link.lead_key(), &variables);
-    let action = translate(&locale, custom, link.action_key(), &[]);
-    let note = translate(&locale, custom, "auth.mail.action_note", &[]);
+    let subject = translate(&locale, catalog, link.subject_key(), &[]);
+    let lead = translate(&locale, catalog, link.lead_key(), &variables);
+    let action = translate(&locale, catalog, link.action_key(), &[]);
+    let note = translate(&locale, catalog, "auth.mail.action_note", &[]);
     let body = render_template(
         ACTION_TEXT,
         &[
@@ -159,12 +159,12 @@ pub(crate) fn notice_email(
     config: &AuthConfig,
     to: &str,
     notice: SecurityNotice,
-    custom: Option<&Translations>,
+    catalog: Option<&Translations>,
 ) -> Email {
-    let locale = effective_locale(config, custom);
+    let locale = effective_locale(config, catalog);
     let variables = [("app", config.app_name.as_str())];
-    let subject = translate(&locale, custom, notice.subject_key(), &[]);
-    let message = translate(&locale, custom, notice.body_key(), &variables);
+    let subject = translate(&locale, catalog, notice.subject_key(), &[]);
+    let message = translate(&locale, catalog, notice.body_key(), &variables);
     let body = render_template(NOTICE_TEXT, &[("body", message.clone())]);
     let content = render_template(
         NOTICE_HTML,
@@ -208,18 +208,70 @@ fn built_in() -> &'static Translations {
     })
 }
 
-/// The locale to use for one message: the requested locale when the
-/// application supplied it, otherwise Polish when it is requested, otherwise
+/// Build a catalog that starts with the built-in English and Polish mail text
+/// and adds the `auth.mail` subtree of each locale in `application`.
+///
+/// Locales merge by language subtag (`fr-CA` under `fr`). Other application
+/// messages are ignored, so a view catalog can be passed unchanged. A locale
+/// without `auth.mail` messages adds no language. Keys absent from an
+/// application locale fall back to the built-in text for that locale, then
 /// English.
-fn effective_locale(config: &AuthConfig, custom: Option<&Translations>) -> String {
-    let requested = normalize_locale(&config.locale);
-    if let Some(custom) = custom {
-        if custom.locale(&requested).is_some() {
-            return requested;
+pub(crate) fn with_application_catalog(application: &Translations) -> Translations {
+    let locales: Vec<String> = application.locales().map(str::to_string).collect();
+    let mut merged = built_in().clone();
+    for source_locale in locales {
+        let Some(tree) = application.locale(&source_locale) else {
+            continue;
+        };
+        let Some(mail) = tree
+            .get("auth")
+            .and_then(|auth| auth.get("mail"))
+            .and_then(Json::as_object)
+        else {
+            continue;
+        };
+        if mail.is_empty() {
+            continue;
+        }
+        let locale = normalize_locale(&source_locale);
+        let mut auth = merged
+            .locale(&locale)
+            .and_then(|tree| tree.get("auth"))
+            .and_then(Json::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let mut messages = auth
+            .get("mail")
+            .and_then(Json::as_object)
+            .cloned()
+            .unwrap_or_default();
+        merge_json(&mut messages, mail);
+        auth.insert("mail".to_string(), Json::Object(messages));
+        merged.insert(&locale, "auth", Json::Object(auth));
+    }
+    merged
+}
+
+fn merge_json(target: &mut JsonMap<String, Json>, source: &JsonMap<String, Json>) {
+    for (key, value) in source {
+        match (target.get_mut(key), value) {
+            (Some(Json::Object(existing)), Json::Object(incoming)) => {
+                merge_json(existing, incoming)
+            }
+            _ => {
+                target.insert(key.clone(), value.clone());
+            }
         }
     }
-    if requested == "pl" {
-        "pl".to_string()
+}
+
+/// The locale to use for one message: the requested locale when the catalog
+/// has it, otherwise English.
+fn effective_locale(config: &AuthConfig, catalog: Option<&Translations>) -> String {
+    let requested = normalize_locale(&config.locale);
+    let catalog = catalog.unwrap_or_else(|| built_in());
+    if catalog.locale(&requested).is_some() {
+        requested
     } else {
         "en".to_string()
     }
@@ -227,7 +279,7 @@ fn effective_locale(config: &AuthConfig, custom: Option<&Translations>) -> Strin
 
 fn translate(
     locale: &str,
-    custom: Option<&Translations>,
+    catalog: Option<&Translations>,
     key: &str,
     variables: &[(&str, &str)],
 ) -> String {
@@ -235,12 +287,8 @@ fn translate(
     for (name, value) in variables {
         map.insert((*name).to_string(), Json::String((*value).to_string()));
     }
-    if let Some(custom) = custom {
-        if let Ok(text) = custom.translate(Some(locale), key, None, &map) {
-            return text;
-        }
-    }
-    built_in()
+    catalog
+        .unwrap_or_else(|| built_in())
         .translate(Some(locale), key, None, &map)
         .unwrap_or_else(|_| iron_i18n::missing_marker_in(locale, key))
 }
@@ -467,8 +515,9 @@ mod tests {
         let mut custom = Translations::new("en");
         custom
             .load_str(
-                "fr",
+                "fr-CA",
                 r#"{
+                  "nav": {"home": "Accueil"},
                   "auth": {
                     "mail": {
                       "reset_password": {
@@ -481,12 +530,15 @@ mod tests {
                 }"#,
             )
             .unwrap();
+        let catalog = with_application_catalog(&custom);
+        let french = catalog.locale("fr").expect("the French catalog is merged");
+        assert!(french.get("nav").is_none());
         let email = link_email(
             &config("fr", "Notes & Co"),
             "ada@example.com",
             LinkPurpose::ResetPassword,
             "https://notes.example/reset?token=abc",
-            Some(&custom),
+            Some(&catalog),
         );
         assert_eq!(email.subject, "Réinitialisez votre mot de passe");
         assert!(email
@@ -505,9 +557,123 @@ mod tests {
             &config("fr", "Notes & Co"),
             "ada@example.com",
             SecurityNotice::PasswordReset,
-            Some(&custom),
+            Some(&catalog),
         );
         assert_eq!(notice.subject, "Your password was reset");
+    }
+
+    #[test]
+    fn application_catalog_overlays_one_built_in_locale_key_at_a_time() {
+        let mut custom = Translations::new("en");
+        custom
+            .load_str(
+                "pl",
+                r#"{
+                  "auth": {
+                    "mail": {
+                      "reset_password": {
+                        "subject": "Ustaw nowe hasło"
+                      }
+                    }
+                  }
+                }"#,
+            )
+            .unwrap();
+        let catalog = with_application_catalog(&custom);
+        let email = link_email(
+            &config("pl", "Notatki"),
+            "ada@example.com",
+            LinkPurpose::ResetPassword,
+            "https://notatki.example/reset?token=abc",
+            Some(&catalog),
+        );
+        assert_eq!(email.subject, "Ustaw nowe hasło");
+        assert!(email
+            .body
+            .contains("Użyj tego linku, aby ustawić nowe hasło dla aplikacji Notatki:"));
+        assert!(email.body.contains("Ustaw nowe hasło"));
+        assert!(email
+            .body
+            .contains("Jeśli ta wiadomość nie została przez Ciebie zamówiona"));
+
+        let untouched = link_email(
+            &config("pl", "Notatki"),
+            "ada@example.com",
+            LinkPurpose::ResetPassword,
+            "https://notatki.example/reset?token=abc",
+            None,
+        );
+        assert_eq!(untouched.subject, "Zresetuj hasło");
+    }
+
+    #[test]
+    fn regional_and_base_application_locales_merge_under_one_subtag() {
+        let mut custom = Translations::new("en");
+        custom
+            .load_str(
+                "fr",
+                r#"{"auth":{"mail":{"reset_password":{"subject":"Sujet"}}}}"#,
+            )
+            .unwrap();
+        custom
+            .load_str(
+                "fr-CA",
+                r#"{"auth":{"mail":{"confirmation":{"subject":"Confirmer"}}}}"#,
+            )
+            .unwrap();
+        let catalog = with_application_catalog(&custom);
+        let reset = link_email(
+            &config("fr", "Notes"),
+            "ada@example.com",
+            LinkPurpose::ResetPassword,
+            "https://notes.example/reset?token=abc",
+            Some(&catalog),
+        );
+        assert_eq!(reset.subject, "Sujet");
+        assert!(reset
+            .body
+            .contains("Use this link to choose a new password for Notes:"));
+        let confirmation = link_email(
+            &config("fr", "Notes"),
+            "ada@example.com",
+            LinkPurpose::Confirmation,
+            "https://notes.example/confirmation?token=abc",
+            Some(&catalog),
+        );
+        assert_eq!(confirmation.subject, "Confirmer");
+    }
+
+    #[test]
+    fn a_locale_without_auth_mail_messages_adds_no_language() {
+        let mut custom = Translations::new("en");
+        custom
+            .load_str(
+                "de",
+                r#"{
+                  "nav": {"home": "Start"},
+                  "auth": {"views": {"login": "Anmelden"}}
+                }"#,
+            )
+            .unwrap();
+        let catalog = with_application_catalog(&custom);
+        assert!(catalog.locale("de").is_none());
+        let email = link_email(
+            &config("de", "Notizen"),
+            "ada@example.com",
+            LinkPurpose::ResetPassword,
+            "https://notizen.example/reset?token=abc",
+            Some(&catalog),
+        );
+        assert_eq!(email.subject, "Reset your password");
+        assert!(email
+            .body
+            .contains("Use this link to choose a new password for Notizen:"));
+        assert!(!email.body.contains("translation missing"));
+        assert!(email
+            .html
+            .as_deref()
+            .expect("an HTML part")
+            .contains("lang=\"en\""));
     }
 
     #[test]

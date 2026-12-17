@@ -228,3 +228,52 @@ async fn application_catalog_translates_and_falls_back_to_built_in_text() {
         .body
         .contains("The password for your Notes account was reset."));
 }
+
+#[tokio::test]
+async fn application_catalog_overrides_a_built_in_locale_through_the_service() {
+    let mailer = MemoryMailer::new();
+    let mut catalogs = MailTranslations::new("en");
+    catalogs
+        .load_str(
+            "pl",
+            r#"{
+              "auth": {
+                "mail": {
+                  "reset_password": {
+                    "subject": "Ustaw nowe hasło"
+                  }
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+    let auth = Auth::new_with_mailer(
+        Arc::new(MemoryStore::new()),
+        AuthConfig {
+            app_name: "Notatki".to_string(),
+            locale: "pl".to_string(),
+            base_url: "https://notatki.example".to_string(),
+            ..AuthConfig::default()
+        },
+        CookieConfig::default(),
+        Arc::new(mailer.clone()),
+    )
+    .unwrap()
+    .with_mail_translations(catalogs);
+    register(&auth).await;
+    auth.request_password_reset("ada@example.com")
+        .await
+        .unwrap();
+
+    let mail = mailer.last_for("reset_password").expect("reset mail");
+    assert_eq!(mail.subject, "Ustaw nowe hasło");
+    assert!(mail
+        .body
+        .contains("Użyj tego linku, aby ustawić nowe hasło dla aplikacji Notatki:"));
+    assert!(mail.body.contains("Ustaw nowe hasło"));
+    assert!(mail
+        .html
+        .as_deref()
+        .expect("the reset mail has HTML")
+        .contains("lang=\"pl\""));
+}
