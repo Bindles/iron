@@ -9,6 +9,34 @@ or release number is claimed until an owner cuts the tag.
 
 ### Added
 
+- Scheduler battery (B-02, commit `902fc48`): new `iron-schedule` crate with a
+  5-field cron parser (lists, ranges, steps, names, macros, Vixie DOM/DOW
+  union), pure-Rust civil/DST time zones with documented gap/fold rules, a
+  file-backed leader lease with expiry, renewal and fencing tokens, atomic
+  versioned schedule state, and explicit `Skip`/`RunOnce`/`RunAll` missed-run
+  policies. 86 tests and 47 doctests pass. The scheduler is synchronous and
+  uses caller-supplied zone rules; it does not bundle the IANA tzdb.
+- Notifications battery (B-03, commit `902fc48`): new `iron-notifications`
+  crate with a serializable `Notification`, thread-safe `MemoryStore` inbox,
+  `MailChannel` over `iron-mail`, `CableRealtime` over `iron-cable`,
+  failure-isolated fan-out reports, `Notifier::notify_later` through
+  `iron-jobs`, and optional `iron-i18n` rendering with literal fallback. 22
+  tests and 52 doctests pass; the inbox is in-process behind the `Store` trait.
+- Job scheduler bridge (I-24, commit `902fc48`): `iron-jobs` gains
+  `ScheduledJob` and `ScheduledJobHook`, which implement `iron_schedule::JobHook`
+  and enqueue serializable jobs on a persistent queue; `FileAdapter` restart
+  continuity is covered by tests, and non-persistent adapters fail visibly in
+  the tick report.
+- SaaS proof app (PR-03, commit `902fc48`): `examples/saas` exercises
+  `iron-tenancy`, `iron-policy`, `iron-jobs`, `iron-schedule` and
+  `iron-webhooks` in one runnable app, with 6 end-to-end tests covering
+  fail-closed tenants, member/admin policy, durable provisioning jobs, leader
+  scheduled cleanup/audit reports and signed/replay-protected webhooks.
+- API proof app (PR-04, commit `902fc48`): `examples/api` exercises hashed
+  scoped API tokens, `iron-throttle`, `iron-search`, `iron-notifications`
+  (in-app, mail and realtime) and `iron-trace` in one runnable app, with 5
+  end-to-end tests covering `401`/`403`/`429`, owner-scoped search, notification
+  fan-out and secret-free development traces.
 - Conformance tenancy host adapter (P-03, commit `ccf705b`): fixture spec v4
   adds the `tenancy` capability with `/tenants` CRUD, `/tenancy/items` and
   `/t/:tenant/tenancy/items` routes over `iron_tenancy`, host-over-path

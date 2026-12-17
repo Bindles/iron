@@ -129,7 +129,7 @@ scope.
 |---|---|---|---|---|
 | views and assets | `crates/iron/src/view/` | Action View | templates, layouts, partials, assets | ● |
 | `iron::mail` | `crates/iron-mail` | Action Mailer | messages, transports, templates | ● |
-| `iron::notifications` | — | Noticed | in-app, mail, realtime notifications | ○ B-03 |
+| `iron::notifications` | `crates/iron-notifications` | Noticed | in-app, mail, realtime notifications | ● |
 | `iron::cable` | `crates/iron-cable` | Action Cable | websockets, channels, broadcast | ● |
 | `iron::webhooks` | `crates/iron-webhooks` | — | outbound delivery, signatures, retries | ● |
 | `iron::storage` | `crates/iron-storage` | Active Storage | disk, memory, signed URLs, attachments | ◐ S3 missing |
@@ -137,6 +137,12 @@ scope.
 | `iron::admin` | `crates/iron-admin` | ActiveAdmin | CRUD dashboard | ● |
 | `iron::health` | `crates/iron-health` | `/up` | liveness, readiness | ● |
 | `iron::i18n` | `crates/iron-i18n/` | rails-i18n | locales, catalogs, interpolation, plural rules, fallback | ● |
+
+**Notifications ship (B-03).** `crates/iron-notifications` delivers one
+`Notification` to an in-app `MemoryStore`, `iron-mail` and `iron-cable` with
+per-channel outcomes, failure isolation, optional `iron-i18n` rendering and
+`Notifier::notify_later` through `iron-jobs`; 22 tests and 52 doctests pass
+(2026-12-17).
 
 **i18n ships (B-01).** The shared engine is `crates/iron-i18n`, used through
 `iron::view::i18n` and `iron_view::i18n`. Catalogs, interpolation (including
@@ -151,14 +157,17 @@ application can merge its own catalog over the built-ins with
 | Battery | Path | Rails equal | Owns | State |
 |---|---|---|---|---|
 | `iron::jobs` | `crates/iron-jobs` | Active Job + Sidekiq | enqueue, adapters, retries, run | ● |
-| `iron::schedule` | — | cron | recurring jobs, cron syntax, one leader | ○ B-02 |
+| `iron::schedule` | `crates/iron-schedule` | cron | recurring jobs, cron syntax, one leader | ● |
 | `iron::cache` | `crates/iron-cache` | `Rails.cache` | memory, file, fetch, expiry | ● |
 | `iron::flags` | `crates/iron-flags` | Flipper | flags, actors, rollout | ● |
 | `iron::guard` | `crates/iron-guard` | Rack::Attack core | token bucket, idempotency records | ● |
 
-`iron-jobs` has jobs, queues, retries and adapters. It has no scheduler. A cron
-expression in a job is a schedule; a scheduler is the thing that runs it. B-02
-is the missing battery, not a feature of jobs.
+`iron-jobs` has jobs, queues, retries, durable `FileAdapter` records and the
+`ScheduledJobHook` bridge. `iron-schedule` is its own battery (B-02, landed
+2026-12-17): 5-field cron syntax, fixed and caller-supplied DST zones, a file
+leader lease with fencing, atomic persisted cursors and explicit
+`Skip`/`RunOnce`/`RunAll` missed-run reports. It depends on jobs through the
+hook, not the other way around: 86 tests and 47 doctests pass.
 
 ### 3.5 The dev loop (tools, not batteries)
 
@@ -180,8 +189,8 @@ is the missing battery, not a feature of jobs.
 |---|---|---|
 | `examples/reference` | the four speed numbers | ● |
 | `examples/blog` | ORM, auth, mail, storage, i18n | ● |
-| `examples/saas` | tenancy, policy, jobs, schedule, webhooks | ○ |
-| `examples/api` | tokens, throttle, search, notifications | ○ |
+| `examples/saas` | tenancy, policy, jobs, schedule, webhooks | ● |
+| `examples/api` | tokens, throttle, search, notifications, trace | ● |
 
 `examples/blog` is the end-to-end proof of ORM, auth, mail, storage and i18n;
 its `tests/mail.rs` runs the forgot and reset pages through
@@ -197,8 +206,12 @@ serves through builds and failed builds under `iron dev --refresh`. Raw trials
 are in `benchmarks/reload/results/0ed78dc.json`; `benchmarks/reload/README.md`
 and `PERFORMANCE_BUDGET.md` record the method and history. The baseline at
 `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).
-The SaaS and API apps are the remaining 1.0 proof set. A proof app is not a
-demo: it is the workload the numbers come from.
+All four proof apps now ship: `examples/saas` proves tenancy, policy, jobs,
+schedule and webhooks together (PR-03, 6 integration tests), and `examples/api`
+proves tokens, throttle, search, notifications and trace together (PR-04, 5
+integration tests). Both landed at `902fc48` on 2026-12-17 with proof matrices
+in their READMEs. A proof app is not a demo: it is the workload the numbers
+come from.
 
 ## 4. Auth: current state and gaps
 
@@ -486,11 +499,9 @@ enrollment.
 | `iron::auth` | canonical Go default `MinPasswordLength` 12 vs Rust 15 (legacy in-repo v0.1 defaults 15) | GSC-03, GSC-29 |
 | `iron::auth` | canonical Go TOTP code accepted twice within window (`ironauth/PARITY.md`) | GSC-26 |
 | `iron::auth` | canonical Go has in-memory session store only; legacy in-repo v0.1 has unpublished `SessionBackend` + Postgres adapter | GSC-25, GSC-29 |
-| `iron::notifications` | not implemented | B-03 |
 | `iron::orm` | derived `has_many :through` | A11 |
 | `iron::orm` | the Rails test port | O-02 |
 | `iron::storage` | S3 adapter | ST-01 |
-| `iron::jobs` | scheduler becomes its own battery | B-02 |
 | `iron::mail` | queued delivery | AUTH-17 |
 | generators | destroy, `--pretend`, file marker | G1 |
 | generators | references wiring: `belongs_to` and select | G2 |
@@ -559,5 +570,7 @@ cargo run -p rust-anything -- prove .
 | 2026-12-17 | P-04 webhooks host adapter landed under fixture spec v5 at commit `7cdb23e`: `/webhooks` signing, verification, replay guard, retry and delivery routes over `iron_webhooks`, `webhooks` capability and five shared cases; iron and Go pass 45/45 `--level all` with matching `cases_hash`; GO-02 one battery in Go done | Signed delivery, retry and replay pass in both fixtures |
 | 2026-12-17 | P-05 media host adapter landed under fixture spec v6 at commit `9090193`: `/media` policy, asset, variant and signed-URL routes over `iron_media`, `media` capability and five shared cases; iron and Go pass 50/50 `--level all` (49/49 core) with matching `cases_hash` `2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0` | Upload, variant and signed URL pass in both fixtures; P-06 jobs is the remaining battery host |
 | 2026-12-17 | Existing implementation and tests close I-23 (fixture seeds on reset) and ORM-05 (Changed-column updates; `Tracked` update benchmark 0.8477x Rails, above 0.70x); a combined ORM test (`orm::tests::slice`) plus `examples/blog` close O-01 (associations, validations and callbacks together) | Board cards reflect proven behavior, with caveats recorded in KANBAN |
+| 2026-12-17 | B-02, B-03 and I-24 landed at `902fc48`: `iron-schedule` (cron, DST-capable zones, leader lease and fencing, explicit missed-run policies, atomic state), `iron-notifications` (in-app, mail, cable fan-out, jobs and i18n) and the `iron-jobs` `ScheduledJobHook`/`ScheduledJob` bridge; 86 + 22 + 27 crate tests and 47 + 52 + 52 doctests pass | The missing 1.0 delivery batteries are real crates, not job features; scheduler runs feed durable jobs and missed runs stay visible |
+| 2026-12-17 | PR-03 and PR-04 landed at `902fc48`: `examples/saas` (tenancy, policy, jobs, schedule, webhooks; 6 integration tests) and `examples/api` (tokens, throttle, search, notifications, trace; 5 integration tests) | All four proof apps ship; remaining 1.0 work is auth scope/mounts, P-06 conformance, S3, ORM port and Go parity |
 
-**Next action:** B-01, B-04, PR-01, PR-02, I-02, I-21, I-22, P-01..P-05, I-23, ORM-05, O-01, H-01, H-02, AUTH-11 and AUTH-01 C-01/C-02 landed; finish P-06 battery host, add `auth.scopes` vectors and make them fail in both ports, then continue AUTH-01 C-03..C-06 and the Go GSC cards. Do not start a battery without a contract card.
+**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-05, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01/C-02, B-02, B-03 and I-24 landed; finish P-06 jobs battery host, add `auth.scopes` vectors and make them fail in both ports, then continue AUTH-10, AUTH-01 C-03..C-06 and the Go GSC cards. Do not start a battery without a contract card.

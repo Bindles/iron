@@ -77,7 +77,7 @@ items are closed work; a card that re-adds them is a duplicate.
 | Generators | `new`, `generate model/controller/scaffold/admin/migration`, `dev`, `console`, `routes`, `db:*` | `crates/iron-cli/src/cli.rs` |
 | Associations | `has_many`, `has_one`, `belongs_to`; call-site `has_many_through`, HABTM, preload variants | `crates/iron/src/orm/associations.rs` |
 | Auth | Devise-shaped core: register, sign in, reset, confirm, lock, remember, TOTP, magic links, API tokens, passkey crate | `crates/iron-auth-*`; [`AUTH.md`](AUTH.md) |
-| Batteries | audit, cache, cable, flags, guard, health, jobs, mail, media, money, pagination, policy, search, slug, soft-delete, state, storage, tenancy, throttle, webhooks, admin | `crates/iron-*` |
+| Batteries | audit, cache, cable, flags, guard, health, jobs, mail, media, money, notifications, pagination, policy, schedule, search, slug, soft-delete, state, storage, tenancy, throttle, webhooks, admin | `crates/iron-*` |
 | Neutral cores | slug, money, state, health, soft-delete, guard — Wave 1 done | `LONGTERM_GOALS.md` |
 | Evidence | 3,020 tests and doc examples, 45 ignored, last full gate 2026-12-13 | README; not re-run for this board |
 
@@ -317,10 +317,17 @@ the webhooks host adapter under fixture spec v5 and P-05 added the media host
 adapter under fixture spec v6, with five shared cases each; the iron host now
 passes 50/50 with `--level all`. PR-02 landed: the blog proof app now sends
 auth mail through `iron_mail::AuthMailer` (see the blog proof app pass below).
-PR-03 and PR-04 are the remaining proof apps, and P-06 remains open for the
-battery hosts. GO-00, GO-01 and GO-02 landed the Go runner and fixture for all
-50 shared cases (all pass on Go, including the audit, flags, tenancy, webhooks
-and media adapters), while GO-03 and GO-AUTH-01 remain open.
+B-02, B-03 and I-24 landed at `902fc48` (2026-12-17): `iron-schedule`
+serves cron syntax, time zones with caller-supplied DST rules, a file leader
+lease with fencing and explicit `Skip`/`RunOnce`/`RunAll` policies;
+`iron-notifications` fans out to in-app, `iron-mail` and `iron-cable` channels
+with `iron-jobs` delayed delivery and `iron-i18n` text; `ScheduledJobHook`
+bridges scheduler runs to persistent jobs. PR-03 (`examples/saas`) and PR-04
+(`examples/api`) landed in the same commit, closing all four proof apps. P-06
+remains open for the conformance battery hosts. GO-00, GO-01 and GO-02 landed
+the Go runner and fixture for all 50 shared cases (all pass on Go, including
+the audit, flags, tenancy, webhooks and media adapters), while GO-03 and
+GO-AUTH-01 remain open.
 `AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` (commit
 `6a541d2`); adapters, per-scope schema/generator, isolation vectors and
 examples (`C-03..C-06`) remain open. The 2026-12-16 hot-reload pass landed H-03 and H-04 at `a9e9a51`: the runtime panic/5xx overlay, `iron doctor`, final-unit fast-linker builds, the 5 ms readiness probe and `TCP_NODELAY`; the reload budget run at `a9e9a51` measures 14.0 / 2,031.9 / 240.3 / 36.0 ms medians (total 2,327.1 ms) in `benchmarks/reload/results/a9e9a51.json`, with the `d6871ab` control in `benchmarks/reload/results/d6871ab.json`. The third 2026-12-16 hot-reload pass landed S-05, S-06 and S-07 at `cf6cbc4`: rebuild 915.6 ms, swap/warm 232.8 ms, paint 29.0 ms, total 1,192.6 ms in `benchmarks/reload/results/cf6cbc4.json`, with the cargo-bypass replay adopted, its audit hardening applied, and the thin-plugin DLL spike recorded as the next swap route (the pre-hardening clean run at `57b302c` measured rebuild 937.1 ms and total 1,207.4 ms in `benchmarks/reload/results/57b302c.json`). The fourth 2026-12-16 hot-reload pass at `6d73d5a` landed S-08, S-09 and S-10: persistent thin-plugin host, native watcher and the four-contender tournament measured 479.9 ms total; audit fixes at `0a9f515` measured 3.0 / 409.8 / 24.6 / 27.0 ms medians (total 462.7 ms) in `benchmarks/reload/results/0a9f515.json`. The fifth 2026-12-16 hot-reload pass landed S-11, S-12 and S-13 at `895e6b2` (260.7 ms total) and was hardened at `77b751f`: guarded controller hot slice, object-only full plugin, named-pipe bytes, manual PE loader and full-plugin retry/TLS routing measured 2.0 / 220.4 / 1.0 / 24.0 ms medians (total 245.0 ms, inside the 270 ms total budget) in `benchmarks/reload/results/77b751f.json`, with both safety checks passing. The sixth 2026-12-16 hot-reload pass landed S-14 and S-15 at `0ed78dc`: direct in-memory hot-slice mapping measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total budget and inside the 200 ms rebuild budget) in `benchmarks/reload/results/0ed78dc.json`, with both safety checks passing.
@@ -329,10 +336,14 @@ examples (`C-03..C-06`) remain open. The 2026-12-16 hot-reload pass landed H-03 
 
 ## Ready — after Now integrates
 
-| ID | Card | Depends | Owns | Done when |
-|---|---|---|---|---|
-| PR-03 | SaaS proof app | B-02, B-03 | `examples/saas/**` | Tenancy, policy, jobs, schedule and webhooks in one app |
-| PR-04 | API proof app | B-03, V-05 | `examples/api/**` | Tokens, throttle, search, notifications and trace |
+No Ready cards remain: PR-03 and PR-04 landed at `902fc48` (2026-12-17).
+
+### Proof app pass (verified 2026-12-17)
+
+| Card | Result | Evidence |
+|---|---|---|
+| PR-03 | `examples/saas` proves tenancy, policy, jobs, schedule and webhooks together: subdomain tenants fail closed and isolate data, `ProjectPolicy` checks member/admin actions, project creation enqueues a persisted provisioning job that survives a restart, cron cleanup/audit jobs use a leader lease with explicit `RunOnce`/`Skip` reports, and webhook events are signed, verified, replay-protected and retried per tenant | `cargo test -p saas --all-targets` (3 lib + 6 integration passed); `cargo test -p saas --doc -- --test-threads=1` (2 passed); clippy and fmt clean |
+| PR-04 | `examples/api` proves token, throttle, search, notification and trace together: scoped hashed bearer tokens from `iron::auth`/`iron-auth-core` authenticate requests (`401`/`403`), per-token/route `iron-throttle` returns `429` with headers, `iron-search` indexes and filters owner-scoped documents, `iron-notifications` fans out to in-app, `MemoryTransport` mail and a real `iron-cable::Server` over a recording bus, and development trace middleware captures a valid schema-1 trace with no raw bearer token | `cargo test -p api --all-targets` (5 integration passed); clippy and fmt clean |
 
 **Why this order.** I-20 reuses I-10's generator files, so it cannot share a
 wave with it. V-02 needs V-01's format. B-01 is the first battery because auth
@@ -356,11 +367,11 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 | AUTH-15 | Email rules | AUTH-01 | auth config | Format and presence rules are configurable |
 | AUTH-18 | Account deletion | AUTH-01 | auth routes and pages | Password check and full revocation |
 | AUTH-14 | Devise test port | AUTH-01..18 | conformance cases | Auth parity is counted, not claimed |
-| B-02 | Scheduler | I-24 | `crates/iron-schedule/**` | Cron syntax, time zones, one leader, missed-run policy |
-| B-03 | Notifications | B-01, I-24 | `crates/iron-notifications/**` | In-app, mail and realtime delivery |
+| B-02 | Scheduler | I-24 | `crates/iron-schedule/**` | ● done 2026-12-17: cron syntax, fixed/DST zones, file leader lease with fencing, explicit missed-run policies, atomic state; 86 tests + 47 doctests at `902fc48` |
+| B-03 | Notifications | B-01, I-24 | `crates/iron-notifications/**` | ● done 2026-12-17: in-app store, mail and realtime fan-out, per-channel reports, delayed jobs and i18n; 22 tests + 52 doctests at `902fc48` |
 | ST-01 | S3 storage adapter | I-13 | `iron-storage` S3 module | Upload, read, delete against one bucket |
 | I-23 | Seeds in the fixture | B-04 | `examples/conformance/**` | ● done 2026-12-17: fixture seeds default rows on reset (Rust and Go tests) |
-| I-24 | Job adapters and scheduler hook | — | `iron-jobs` adapters | A job survives restart; a missed cron run is explicit |
+| I-24 | Job adapters and scheduler hook | — | `iron-jobs` adapters | ● done 2026-12-17: `FileAdapter` restart test plus `ScheduledJobHook`/`ScheduledJob` bridge; missed runs reported by the scheduler (`RunOnce`/`Skip`); 27 tests + 52 doctests at `902fc48` |
 | I-25 | S3 object storage | ST-01 | `iron-storage` | One real upload, read and delete |
 | O-01 | ORM first slice | — | `iron/src/orm/**` | ● done 2026-12-17: associations, validations and callbacks proven together in `examples/blog`; per-module tests pass |
 | O-02 | Rails ORM test port | I-12 | `conformance/orm/**` | The ported cases pass on memory and SQLite |
@@ -398,12 +409,12 @@ remain open; AUTH-01 as a whole is not done.
 `auth.scopes` vectors first and make them fail in both ports before
 implementation. Auth cases are HTTP-only.
 
-**Next move from the chats:** B-01, AUTH-11, PR-02, P-01..P-05, AUTH-01
-C-01/C-02, I-23, ORM-05 and O-01 landed; P-06 host adapter, PR-03/PR-04,
-AUTH-01 C-03..C-06 and the `auth.scopes` vectors in both copies of
-`conformance/vectors.json` remain open. Add the vectors and make them fail in
-both ports before the Go GSC cards. H-01/H-02 reload measurements landed at
-`9f6ef8f`.
+**Next move from the chats:** B-01, AUTH-11, P-01..P-05, AUTH-01 C-01/C-02,
+I-23, ORM-05, O-01, B-02, B-03, I-24, PR-02, PR-03 and PR-04 landed; P-06 jobs
+host adapter, AUTH-10, AUTH-01 C-03..C-06 and the `auth.scopes` vectors in both
+copies of `conformance/vectors.json` remain open. Add the vectors and make them
+fail in both ports before the Go GSC cards. H-01/H-02 reload measurements
+landed at `9f6ef8f`.
 
 ---
 
@@ -527,9 +538,7 @@ its gap is open.
 
 | ID | Gap | Card / owner |
 |---|---|---|
-| JOBS | `iron-jobs` has no scheduler. | B-02 |
 | STORAGE | `iron-storage` has no S3 backend. | ST-01 |
-| NOTIFY | `iron::notifications` is not implemented. | B-03 |
 | AUTH-SCOPE | Go auth has no scopes; `auth.scopes` stays reference until Go passes. | GSC-00..GSC-30 / GO-AUTH-01 |
 | SIGN-OUT | Go `SignOut` destroys the whole session and revokes account remember tokens; scope-wipe risk under `auth.v2`. | GSC-08 |
 | PASS-LEN | Canonical Go `MinPasswordLength` default is 12; Rust is 15 (max 128 matches). Legacy in-repo v0.1 defaults 15; GSC-29. | GSC-03 |
