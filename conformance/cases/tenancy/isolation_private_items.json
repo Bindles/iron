@@ -1,0 +1,219 @@
+{
+  "schema": 1,
+  "id": "tenancy.isolation.private_items",
+  "feature": "tenancy.isolation",
+  "level": "core",
+  "notes": "Each tenant has a private item map keyed by tenant id. Reads and lists see only the resolved tenant's items, another tenant's key is 404, updates do not leak across tenants, and deleting a tenant removes its items while other tenants keep theirs.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "acme", "name": "Acme" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "globex", "name": "Globex" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/shared",
+        "headers": { "Accept": "application/json", "Host": "acme.example.test" },
+        "json": { "value": "acme-secret" }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/shared",
+        "headers": { "Accept": "application/json", "Host": "globex.example.test" },
+        "json": { "value": "globex-secret" }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/acme-only",
+        "headers": { "Accept": "application/json", "Host": "acme.example.test" },
+        "json": { "value": "secret-acme" }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/globex-only",
+        "headers": { "Accept": "application/json", "Host": "globex.example.test" },
+        "json": { "value": "secret-globex" }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items",
+        "headers": { "Accept": "application/json", "Host": "acme.example.test" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "items": [
+              { "tenant": "acme", "key": "acme-only", "value": "secret-acme" },
+              { "tenant": "acme", "key": "shared", "value": "acme-secret" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items",
+        "headers": { "Accept": "application/json", "Host": "globex.example.test" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "items": [
+              { "tenant": "globex", "key": "globex-only", "value": "secret-globex" },
+              { "tenant": "globex", "key": "shared", "value": "globex-secret" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/globex-only",
+        "headers": { "Accept": "application/json", "Host": "acme.example.test" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "item `globex-only` not found" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/acme-only",
+        "headers": { "Accept": "application/json", "Host": "globex.example.test" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "item `acme-only` not found" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/shared",
+        "headers": { "Accept": "application/json", "Host": "acme.example.test" },
+        "json": { "value": "updated-acme" }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/shared",
+        "headers": { "Accept": "application/json", "Host": "globex.example.test" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "item": { "tenant": "globex", "key": "shared", "value": "globex-secret" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/tenants/globex",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "removed": true } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/shared",
+        "headers": { "Accept": "application/json", "Host": "globex.example.test" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "tenant `globex` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "globex", "name": "Globex Again" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items",
+        "headers": { "Accept": "application/json", "Host": "globex.example.test" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "items": [] } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/shared",
+        "headers": { "Accept": "application/json", "Host": "acme.example.test" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "item": { "tenant": "acme", "key": "shared", "value": "updated-acme" }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -16,7 +16,7 @@ import (
 	"github.com/Bindles/iron/go/conformance/fixture"
 )
 
-const ironCasesHash = "24b52e5cea3901b55ff844090fea95ca78339a85678b0b26bdda3e0c041d3c6a"
+const ironCasesHash = "9f638fe475bf879b1fa9c74aec9bca394816fafd1041d6745b58cc4313af20c4"
 
 func sharedCasesDir(t *testing.T) string {
 	t.Helper()
@@ -38,8 +38,8 @@ func loadShared(t *testing.T) []*conformance.Case {
 
 func TestSharedCaseHashMatchesIron(t *testing.T) {
 	cases := loadShared(t)
-	if len(cases) != 35 {
-		t.Fatalf("loaded %d cases, want 35", len(cases))
+	if len(cases) != 40 {
+		t.Fatalf("loaded %d cases, want 40", len(cases))
 	}
 	if got := conformance.HashCases(cases); got != ironCasesHash {
 		t.Fatalf("cases_hash = %s, want iron hash %s", got, ironCasesHash)
@@ -82,7 +82,7 @@ func TestGoFixturePassesSharedAuthAndORMCases(t *testing.T) {
 	if authResult.ExitCode != conformance.ExitPass || authResult.Report.Summary.Total != 4 || authResult.Report.Summary.Pass != 4 {
 		t.Fatalf("auth result = exit %d, summary %+v", authResult.ExitCode, authResult.Report.Summary)
 	}
-	if authResult.Report.Host != "go" || authResult.Report.FixtureSpec != 3 || authResult.Report.CasesHash != ironCasesHash {
+	if authResult.Report.Host != "go" || authResult.Report.FixtureSpec != 4 || authResult.Report.CasesHash != ironCasesHash {
 		t.Fatalf("auth report header = %+v", authResult.Report)
 	}
 
@@ -134,14 +134,14 @@ func TestGoFixturePassesAllSharedCases(t *testing.T) {
 		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitPass)
 	}
 	summary := result.Report.Summary
-	if summary.Total != 35 || summary.Pass != 35 || summary.Fail != 0 || summary.Skip != 0 {
-		t.Fatalf("summary = %+v, want 35 pass, 0 fail, 0 skip", summary)
+	if summary.Total != 40 || summary.Pass != 40 || summary.Fail != 0 || summary.Skip != 0 {
+		t.Fatalf("summary = %+v, want 40 pass, 0 fail, 0 skip", summary)
 	}
-	if result.Report.Host != "go" || result.Report.FixtureSpec != 3 || result.Report.CasesHash != ironCasesHash {
+	if result.Report.Host != "go" || result.Report.FixtureSpec != 4 || result.Report.CasesHash != ironCasesHash {
 		t.Fatalf("report header = %+v", result.Report)
 	}
 	for _, item := range result.Report.Cases {
-		if strings.HasPrefix(item.ID, "audit.") || strings.HasPrefix(item.ID, "flags.") {
+		if strings.HasPrefix(item.ID, "audit.") || strings.HasPrefix(item.ID, "flags.") || strings.HasPrefix(item.ID, "tenancy.") {
 			if item.Status != "pass" {
 				t.Fatalf("adapter case %s status = %s: %s", item.ID, item.Status, item.Message)
 			}
@@ -159,7 +159,7 @@ func TestGoFixtureSkipsCasesForMissingCapabilities(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/__conformance/ready" {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"fixture_spec":3,"host":"go","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock"],"seed":1}`))
+			_, _ = w.Write([]byte(`{"fixture_spec":4,"host":"go","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock"],"seed":1}`))
 			return
 		}
 		realHandler.ServeHTTP(w, r)
@@ -178,12 +178,12 @@ func TestGoFixtureSkipsCasesForMissingCapabilities(t *testing.T) {
 		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitSkip)
 	}
 	summary := result.Report.Summary
-	if summary.Total != 35 || summary.Pass != 25 || summary.Fail != 0 || summary.Skip != 10 {
-		t.Fatalf("summary = %+v, want 25 pass, 0 fail, 10 skip", summary)
+	if summary.Total != 40 || summary.Pass != 25 || summary.Fail != 0 || summary.Skip != 15 {
+		t.Fatalf("summary = %+v, want 25 pass, 0 fail, 15 skip", summary)
 	}
 	for _, item := range result.Report.Cases {
 		if item.Status == "skip" {
-			if (!strings.HasPrefix(item.ID, "audit.") && !strings.HasPrefix(item.ID, "flags.")) || item.Message == "" {
+			if (!strings.HasPrefix(item.ID, "audit.") && !strings.HasPrefix(item.ID, "flags.") && !strings.HasPrefix(item.ID, "tenancy.")) || item.Message == "" {
 				t.Fatalf("unexpected skip entry = %+v", item)
 			}
 		}
@@ -195,7 +195,7 @@ func TestCookieJarsAndStateAttachment(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/__conformance/ready":
-			_, _ = w.Write([]byte(`{"fixture_spec":3,"host":"stub","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock","mail"],"seed":1}`))
+			_, _ = w.Write([]byte(`{"fixture_spec":4,"host":"stub","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock","mail"],"seed":1}`))
 		case "/__conformance/reset", "/__conformance/clock", "/__conformance/given":
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		case "/__conformance/mail":
@@ -378,7 +378,7 @@ func TestRunnerSkipsMailJobsTraceForMissingCapabilities(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/__conformance/ready" {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"fixture_spec":3,"host":"go","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock"],"seed":1}`))
+			_, _ = w.Write([]byte(`{"fixture_spec":4,"host":"go","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock"],"seed":1}`))
 			return
 		}
 		realHandler.ServeHTTP(w, r)
@@ -462,7 +462,7 @@ func TestRunnerReportsFailureAndSpecMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := fakeFixture(t, 3, `{"count":1}`)
+	server := fakeFixture(t, 4, `{"count":1}`)
 	host, err := conformance.ConnectFixture(server.URL, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -495,7 +495,7 @@ func TestRunnerReportsFailureAndSpecMismatch(t *testing.T) {
 func TestWriteReportHasStableHead(t *testing.T) {
 	report := conformance.Report{
 		Schema: conformance.ReportSchemaVersion, Host: "go", HostVersion: "0.1.0",
-		FixtureSpec: 3, Runner: "go-conformance 0.1.0", Started: "2026-01-01T00:00:00Z",
+		FixtureSpec: 4, Runner: "go-conformance 0.1.0", Started: "2026-01-01T00:00:00Z",
 		CasesHash: ironCasesHash, Summary: conformance.Summary{Total: 1, Pass: 1},
 		Cases: []conformance.ReportCase{{ID: "x.y", Status: "pass", DurationMS: 1}},
 	}

@@ -407,6 +407,10 @@ func (h *FixtureHost) send(method, path string, headers map[string]string, body 
 		return 0, nil, nil, &hostError{message: err.Error()}
 	}
 	for name, value := range headers {
+		if strings.EqualFold(name, "Host") {
+			request.Host = value
+			continue
+		}
 		request.Header.Set(name, value)
 	}
 	if request.Header.Get("Accept") == "" && path == "/__conformance/ready" || strings.HasPrefix(path, "/__conformance/") && request.Header.Get("Accept") == "" {
@@ -945,6 +949,8 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 					add("audit")
 				case path == "/flags" || strings.HasPrefix(path, "/flags/") || strings.HasPrefix(path, "/flags?") || strings.HasPrefix(path, "/__conformance/flags"):
 					add("flags")
+				case path == "/tenants" || strings.HasPrefix(path, "/tenants/") || path == "/tenancy" || strings.HasPrefix(path, "/tenancy/") || (strings.HasPrefix(path, "/t/") && strings.Contains(path, "/tenancy/items")):
+					add("tenancy")
 				case strings.HasPrefix(path, "/__conformance/mail"):
 					add("mail")
 				case path == "/jobs/run" || strings.HasPrefix(path, "/jobs/run?") || strings.HasPrefix(path, "/__conformance/jobs"):

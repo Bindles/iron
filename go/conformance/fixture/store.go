@@ -24,6 +24,8 @@ type Fixture struct {
 	flags           map[string]flagDefinition
 	traces          []*traceDocument
 	traceSeq        uint64
+	tenants         map[string]tenantDef
+	tenantItems     map[string]map[string]string
 	usersGeneration uint64
 	authMu          sync.RWMutex
 	auth            *authState
@@ -90,6 +92,8 @@ func (f *Fixture) Reset() error {
 	f.flags = map[string]flagDefinition{}
 	f.traces = nil
 	f.traceSeq = 0
+	f.tenants = map[string]tenantDef{}
+	f.tenantItems = map[string]map[string]string{}
 	seedValue, err := decodeJSON([]byte(seedRowsJSON))
 	if err != nil {
 		f.mu.Unlock()

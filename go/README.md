@@ -19,7 +19,7 @@ import a web framework, an ORM or a template engine.
 
 - **Version:** v0.1.0
 - **Go:** 1.25 or newer
-- **Tests:** all tests pass with `go test ./...` and `go vet ./...` (Go 1.27.5).
+- **Tests:** all tests pass with `go test ./...` and `go vet ./...` (Go 1.25.0).
   The live PostgreSQL tests are opt-in; see
   [`auth/postgres`](auth/postgres/README.md).
 - **License:** MIT
@@ -451,7 +451,7 @@ go test ./auth -run '^$' -bench . -benchmem
 go test ./auth -run '^$' -bench . -benchmem -benchtime=3s
 ```
 
-Reference run on Windows x86_64, Intel i5-11400, Go 1.27.5:
+Reference run on Windows x86_64, Intel i5-11400, Go 1.25.0:
 
 | Benchmark | ns/op | Allocations |
 |---|---:|---:|
@@ -473,11 +473,11 @@ not to suggest it should be reduced.
 The Go host has a runner (`go/cmd/conformance`) and a fixture
 (`go/cmd/conformance-fixture`) over the shared `conformance/cases` files. The
 runner loads the same files as the iron runner and computes the same
-`cases_hash`; the fixture implements fixture spec v3 with the `http`, `model`,
-`clock`, `mail`, `jobs`, `trace`, `audit` and `flags` capabilities and passes
-all 35 shared cases. It keeps auth users in sync with its `users` table, stores
-auth mail in its `mails` table, runs jobs at `/jobs/run`, and records request
-traces.
+`cases_hash`; the fixture implements fixture spec v4 with the `http`, `model`,
+`clock`, `mail`, `jobs`, `trace`, `audit`, `flags` and `tenancy` capabilities
+and passes all 40 shared cases, including the tenancy battery (GO-02). It keeps
+auth users in sync with its `users` table, stores auth mail in its `mails`
+table, runs jobs at `/jobs/run`, and records request traces.
 
 Build commands, runner flags, fixture routes, current results and limits are in
 [`conformance/README.md`](conformance/README.md).

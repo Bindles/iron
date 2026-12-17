@@ -168,7 +168,7 @@ is the missing battery, not a feature of jobs.
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, GO-00 Go runner and GO-01 Go fixture landed; shared core cases pass end to end on iron (34/34 core, 35/35 with `--level all`), including the four `vectors.json` auth cases ported to `conformance/cases/auth`, five shared audit cases with `then.audit` and five shared flags cases with `then.flags`; the Go runner loads the same files (same `cases_hash`) and its fixture passes all 35 shared cases (34/34 core, 35/35 with `--level all`), including the mail, jobs, trace, audit and flags adapters and auth users synced with the `users` table; jobs/mail/storage/trace shared cases, `auth.scopes` vectors, P-03..P-06 battery hosts and GO-02/GO-03 are still open |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, P-03 tenancy host adapter/fixture spec v4, GO-00 Go runner, GO-01 Go fixture and GO-02 one battery in Go landed; shared core cases pass end to end on iron (39/39 core, 40/40 with `--level all`), including the four `vectors.json` auth cases ported to `conformance/cases/auth`, five shared audit cases with `then.audit`, five shared flags cases with `then.flags` and five shared tenancy cases; the Go runner loads the same files (same `cases_hash` `9f638fe475bf879b1fa9c74aec9bca394816fafd1041d6745b58cc4313af20c4`) and its fixture passes all 40 shared cases (39/39 core, 40/40 with `--level all`), including the mail, jobs, trace, audit, flags and tenancy adapters and auth users synced with the `users` table; jobs/mail/storage/trace shared cases, `auth.scopes` vectors, P-04..P-06 battery hosts and GO-03 are still open |
 | Deploy | ○ | Out of 1.0 |
 
 ### 3.6 Proof apps
@@ -495,8 +495,8 @@ enrollment.
 | `hotreload`, `hotreload-axum`, `hotreload-cli` | generation swap |
 | `abi-fingerprint` | compiler and feature fingerprint |
 | `rust-anything` | the prover |
-| `iron-conformance` | runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and `then.audit` assertion (P-01), flags adapter cases and `then.flags` assertion (P-02) |
-| `go/conformance` | Go conformance runner and fixture over the shared cases (GO-00, GO-01); fixture spec v3 with `http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit` and `flags`, auth users synced with the `users` table, all 35 shared cases |
+| `iron-conformance` | runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and `then.audit` assertion (P-01), flags adapter cases and `then.flags` assertion (P-02), tenancy adapter cases (P-03) |
+| `go/conformance` | Go conformance runner and fixture over the shared cases (GO-00, GO-01, GO-02); fixture spec v4 with `http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit`, `flags` and `tenancy`, auth users synced with the `users` table, all 40 shared cases |
 | `iron-guard` | token bucket and idempotency; a neutral core |
 | `iron-i18n` | shared i18n engine (B-01) |
 | `iron-trace` | trace format, viewer and `iron trace` CLI |
@@ -541,8 +541,9 @@ cargo run -p rust-anything -- prove .
 | 2026-12-16 | P-02 flags host adapter landed under fixture spec v3: `/flags` list/upsert/evaluate routes, `/__conformance/flags` test routes, `then.flags`, `flags` capability and five shared flags cases; iron passes 34/34 core and 35/35 with `--level all` | Flags cases pass in the fixture; kill switch works |
 | 2026-12-16 | Go fixture adds audit and flags adapters, syncs auth users with the `users` table and adds spawned fixture CLI tests; Go passes 35/35 shared cases with `--level all` (exit 0) | The second host now passes the full shared kit |
 | 2026-12-17 | Go fixture adds mail, jobs and trace adapters with full capabilities, auth mail uses the fixture app name and listener base URL, and runner detects missing mail/jobs/trace capabilities | GO-01 implements fixture spec v3 end to end; next shared mail, jobs and trace cases can run on both hosts |
+| 2026-12-17 | P-03 tenancy host adapter landed under fixture spec v4: `/tenants` CRUD, `/tenancy/items` and `/t/:tenant/tenancy/items` routes over `iron_tenancy`, host-over-path resolution, `tenancy` capability and five shared tenancy cases; iron and Go pass the 40 shared cases; GO-02 lands the first battery on Go | Tenant isolation cases pass on both hosts and GO-02 is complete |
 
-**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, H-01 and H-02 landed; start AUTH-11, PR-02 and the P-03..P-06 battery hosts.
+**Next action:** B-01, B-04, PR-01, I-02, I-21, I-22, P-01, P-02, P-03, H-01, H-02, GO-00, GO-01 and GO-02 landed; start AUTH-11, PR-02 and the P-04..P-06 battery hosts.
 Add `auth.scopes` vectors to both copies of `conformance/vectors.json` and make
 them fail in both ports before `AUTH-01/C-02` and the GSC cards. Do not start a
 battery without a contract card.

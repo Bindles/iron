@@ -168,18 +168,19 @@ All checks below exited 0 on the combined tree.
 | H-01 | Reference-app reload watcher: 40 ms poll; old generation serves through builds and failed builds under `iron dev --refresh` via staged executable and loopback proxy port switch; save-to-detect p50 22.0 ms ≤ 40 ms | `cargo test -p iron-cli dev::` (19 passed); clean seven-trial run at `9f6ef8f`: detect p50 22.0 ms, 531 old-generation HTTP 200 responses during build with 0 failures, failed build keeps old generation; raw trials in `benchmarks/reload/results/9f6ef8f.json` |
 | H-02 | Reload budget harness on `examples/reference`: measures detect / rebuild / swap+warm / paint under `iron dev --refresh` and publishes machine, commit and raw trials at `9f6ef8f` | Clean seven-trial run exit 0: 22.0 / 2,528.7 / 333.9 / 51.0 ms medians; only detect meets the 40/200/10/20 budget on this supervised process-restart path; method and numbers in `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md` |
 | P-02 | Flags host adapter under fixture spec v3: `/flags` list/upsert/evaluate routes over the host flag store, `/__conformance/flags` test routes, `then.flags` assertion, `flags` capability and five shared flags cases (define/list, precedence and reasons, kill switch, stable buckets, validation) | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake passed); real CLI: 34/34 core, 35/35 `--level all`, 5/5 `--filter flags.`; clippy clean |
+| P-03 | Tenancy host adapter under fixture spec v4: `/tenants` CRUD, `/tenancy/items` and `/t/:tenant/tenancy/items` routes, host-over-path resolution, `tenancy` capability and five shared tenancy cases (registry CRUD/validation, resolution and errors, host/path precedence, item isolation, payload validation) | `cargo test -p iron-conformance -p conformance-fixture` (21 unit + 15 runner + 4 shared + 10 unit + 8 fixture + 2 handshake + 1 tenancy passed); clippy clean; Go `go test -count=1 ./...` and `go vet ./...` passed; real CLI on Go: 5/5 `--filter tenancy.`, 39/39 core, 40/40 `--level all`, hash matches iron's |
 
 Dependency reasons: `regex` (capture/match patterns) and `sha2` (canonical case
 hash) for I-12; `axum` (test-only fixture router) for I-13; `iron-trace` and
 `serde_json` for V-05; `iron-i18n` for B-01; `iron-trace` in `iron-framework`
 for V-02.
 
-### Go conformance pass (verified 2026-12-16; mail, jobs and trace adapters added 2026-12-17)
+### Go conformance pass (verified 2026-12-17; mail, jobs, trace and tenancy adapters included)
 
 | Card | Result | Evidence |
 |---|---|---|
-| GO-00 | Go conformance runner in `go/conformance` and `go/cmd/conformance`: schema-1 loader/validator, canonical hash, matchers, captures, HTTP/model host, fixture spawn and report/exit codes. Shared `cases_hash` equals iron's | `go test ./...` (runner/case tests plus legacy tests passed); `go vet ./...`; real CLI `--filter auth.` 4/4, `--filter orm.` 20/20 core and 21/21 `--level all`, unfiltered `--level all` 35 passed, 0 failed, 0 skipped (exit 0), and `--level core` 34 passed; spawned fixture CLI tests cover refusal and listen failure exit 1 and bad-argument exit 2 |
-| GO-01 | Go fixture in `go/conformance/fixture` and `go/cmd/conformance-fixture`: fixture spec v3 handshake with `http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit` and `flags`, in-memory tables/models/seed/`given`/`/posts`, test clock, the `go/auth` router plus API-token routes, auth users synced with the `users` table, auth mail in `mails`, `/jobs/run`, trace middleware with a 50-entry ring, and in-memory audit and flags adapters; passes all 35 shared cases | same run: `go test ./...` (fixture auth/ORM/HTTP/auth-sync/mail/jobs/trace/audit/flags tests, runner synthetic mail/jobs/trace cases and spawned fixture CLI tests passed), real CLI reports 35 passed, 0 failed, 0 skipped (exit 0) with `cases_hash` `24b52e5cea3901b55ff844090fea95ca78339a85678b0b26bdda3e0c041d3c6a` matching the iron report |
+| GO-00 | Go conformance runner in `go/conformance` and `go/cmd/conformance`: schema-1 loader/validator, canonical hash, matchers, captures, HTTP/model host, fixture spawn and report/exit codes. Shared `cases_hash` equals iron's | `go test ./...` (runner/case tests plus legacy tests passed); `go vet ./...`; real CLI `--filter auth.` 4/4, `--filter orm.` 20/20 core and 21/21 `--level all`, `--filter tenancy.` 5/5, unfiltered `--level all` 40 passed, 0 failed, 0 skipped (exit 0), and `--level core` 39 passed; spawned fixture CLI tests cover refusal and listen failure exit 1 and bad-argument exit 2 |
+| GO-01 | Go fixture in `go/conformance/fixture` and `go/cmd/conformance-fixture`: fixture spec v4 handshake with `http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit`, `flags` and `tenancy`, in-memory tables/models/seed/`given`/`/posts`, test clock, the `go/auth` router plus API-token routes, auth users synced with the `users` table, auth mail in `mails`, `/jobs/run`, trace middleware with a 50-entry ring, and in-memory audit, flags and tenancy adapters; passes all 40 shared cases | same run: `go test ./...` (fixture auth/ORM/HTTP/auth-sync/mail/jobs/trace/audit/flags/tenancy tests, runner synthetic mail/jobs/trace cases and spawned fixture CLI tests passed), real CLI reports 40 passed, 0 failed, 0 skipped (exit 0) with `cases_hash` `9f638fe475bf879b1fa9c74aec9bca394816fafd1041d6745b58cc4313af20c4` matching the iron report |
 
 ### Next wave after this pass
 
@@ -198,10 +199,13 @@ in-process `cdylib` generation swap is measured in `HOT_RELOAD.md`. I-02 landed
 the shared schemas, fixture spec and core ORM/`/posts` HTTP cases; I-21 and I-22
 run them end to end on the iron host, including the four ported `vectors.json`
 auth cases under `conformance/cases/auth`. P-01 added the audit host adapter
-under fixture spec v2 and P-02 added the flags host adapter under fixture spec
-v3, with five shared cases each; the iron host now passes 34/34 core and 35/35
-with `--level all`. PR-02 (now unblocked by B-04) is the next proof-app card,
-and P-03..P-06 remain open for the battery hosts. GO-00 and GO-01 landed the Go runner and fixture for all 35 shared cases (35 pass on Go, including the mail, jobs, trace, audit and flags adapters), while GO-02, GO-03 and GO-AUTH-01 remain open.
+under fixture spec v2, P-02 added the flags host adapter under fixture spec v3
+and P-03 added the tenancy host adapter under fixture spec v4, with five shared
+cases each; the iron host now passes 39/39 core and 40/40 with `--level all`.
+PR-02 (now unblocked by B-04) is the next proof-app card, and P-04..P-06 remain
+open for the battery hosts. GO-00, GO-01 and GO-02 landed the Go runner and
+fixture for all 40 shared cases (40 pass on Go, including the mail, jobs, trace,
+audit, flags and tenancy adapters), while GO-03 and GO-AUTH-01 remain open.
 
 ---
 
@@ -295,7 +299,7 @@ not wait for the new conformance kit. They extend the existing
 copies first and make them fail in both ports (see
 [`CONFORMANCE.md`](CONFORMANCE.md) §2.3 and `GSC-02` in
 [`GO-PARITY.md`](GO-PARITY.md)). `GO-AUTH-01` remains the board gate once
-`GO-02`/`AUTH-01` are ready; GSC-00..GSC-30 execute in `Bindles/ironauth`.
+`GO-02` landed and `AUTH-01` is ready; GSC-00..GSC-30 execute in `Bindles/ironauth`.
 
 ### Ports
 
@@ -306,7 +310,7 @@ them. The open work is the host adapter and the full fixture.
 |---|---|---|---|---|
 | P-01 | Audit host adapter | `iron-audit` ● | I-21, I-22 | Audit cases pass in the fixture |
 | P-02 | Flags host adapter | `iron-flags` ● | I-21, I-22 | Flags cases pass; kill switch works |
-| P-03 | Tenancy host adapter | `iron-tenancy` ● | I-21, I-22 | Tenant isolation cases pass |
+| P-03 | Tenancy host adapter | `iron-tenancy` ● | I-21, I-22 | ● done 2026-12-17: tenancy cases pass on iron and Go |
 | P-04 | Webhooks host adapter | `iron-webhooks` ● | I-21, I-22 | Signed delivery, retry and replay pass |
 | P-05 | Media host adapter | `iron-media` ● | I-21, I-22 | Upload, variant and signed URL pass |
 | P-06 | Jobs conformance | `iron-jobs` ● | I-21, I-22 | Job and scheduler cases pass |
@@ -316,8 +320,8 @@ them. The open work is the host adapter and the full fixture.
 | ID | Card | Depends | Done when |
 |---|---|---|---|
 | GO-00 | Go conformance runner | I-12 | ● done 2026-12-16: loads the same case files; hash equals iron's (see Go conformance pass above) |
-| GO-01 | Go core | GO-00 | ● done 2026-12-16 (mail, jobs and trace adapters added 2026-12-17): Go fixture passes all 35 shared cases (4 auth, 20 core ORM plus extended SQL, 5 audit, 5 flags), implements all fixture spec v3 capabilities including mail, jobs and trace, keeps auth users synced with the `users` table, and its spawned CLI tests cover startup and exit codes 1 and 2 |
-| GO-02 | One battery in Go | GO-01 | One battery passes the same cases |
+| GO-01 | Go core | GO-00 | ● done 2026-12-16 (mail, jobs, trace and tenancy adapters added 2026-12-17): Go fixture passes all 40 shared cases (4 auth, 20 core ORM plus extended SQL, 5 audit, 5 flags, 5 tenancy), implements all fixture spec v4 capabilities, keeps auth users synced with the `users` table, and its spawned CLI tests cover startup and exit codes 1 and 2 |
+| GO-02 | One battery in Go | GO-01 | ● done 2026-12-17: Go runner and fixture pass the shared tenancy battery (5/5) and all 40 shared cases; `cases_hash` equals iron's |
 | GO-03 | Trace events in Go | GO-01, V-01 | Event names and order match |
 | GO-AUTH-01 | Scoped auth in Go | GO-02, AUTH-01; GSC-02 vectors first | User and Admin scopes pass shared `auth.scopes` vectors; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |
 
@@ -388,9 +392,9 @@ describe contracts, not status.
 
 The next six ports on the long-term plan are audit, flags, tenant, webhooks,
 media and job adapters. They were **gated** on the kit and fixture; P-01 (audit)
-landed under fixture spec v2 and P-02 (flags) landed under fixture spec v3.
-P-03..P-06 remain open in the order first the kit, then the fixture, then the
-ports.
+landed under fixture spec v2, P-02 (flags) landed under fixture spec v3 and P-03
+(tenancy) landed under fixture spec v4. P-04..P-06 remain open in the order
+first the kit, then the fixture, then the ports.
 
 ---
 

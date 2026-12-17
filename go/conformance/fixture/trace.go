@@ -183,6 +183,19 @@ func traceRoute(path string) *string {
 		return set("/flags/:name/evaluate")
 	case strings.HasPrefix(path, "/flags/"):
 		return set("/flags/:name")
+	case path == "/tenants":
+		return set("/tenants")
+	case strings.HasPrefix(path, "/tenants/"):
+		return set("/tenants/:id")
+	case path == "/tenancy/items":
+		return set("/tenancy/items")
+	case strings.HasPrefix(path, "/tenancy/items/"):
+		return set("/tenancy/items/:key")
+	case strings.HasPrefix(path, "/t/") && strings.Contains(path, "/tenancy/items"):
+		if strings.HasSuffix(path, "/tenancy/items") {
+			return set("/t/:tenant/tenancy/items")
+		}
+		return set("/t/:tenant/tenancy/items/:key")
 	case path == "/auth" || strings.HasPrefix(path, "/auth/"):
 		return set("/auth/*")
 	}
@@ -223,6 +236,21 @@ func traceController(method, path string) string {
 		return "FlagsController#upsert"
 	case method == "GET" && strings.HasPrefix(path, "/flags/") && strings.HasSuffix(path, "/evaluate"):
 		return "FlagsController#evaluate"
+	case method == "GET" && path == "/tenants":
+		return "TenancyController#index"
+	case method == "POST" && path == "/tenants":
+		return "TenancyController#create"
+	case method == "GET" && strings.HasPrefix(path, "/tenants/"):
+		return "TenancyController#show"
+	case method == "DELETE" && strings.HasPrefix(path, "/tenants/"):
+		return "TenancyController#destroy"
+	case method == "GET" && (path == "/tenancy/items" || strings.HasPrefix(path, "/tenancy/items/") || (strings.HasPrefix(path, "/t/") && strings.Contains(path, "/tenancy/items"))):
+		if strings.HasSuffix(path, "/tenancy/items") {
+			return "TenancyItemsController#index"
+		}
+		return "TenancyItemsController#show"
+	case method == "PUT" && (strings.HasPrefix(path, "/tenancy/items/") || (strings.HasPrefix(path, "/t/") && strings.Contains(path, "/tenancy/items"))):
+		return "TenancyItemsController#upsert"
 	case path == "/auth" || strings.HasPrefix(path, "/auth/"):
 		return "AuthController#dispatch"
 	}
@@ -259,6 +287,18 @@ func traceQuery(method, path string) string {
 		return "upsert flags"
 	case method == "GET" && strings.HasPrefix(path, "/flags/"):
 		return "select flags"
+	case method == "GET" && path == "/tenants":
+		return "select tenants"
+	case method == "POST" && path == "/tenants":
+		return "insert tenants"
+	case method == "GET" && strings.HasPrefix(path, "/tenants/"):
+		return "select tenants"
+	case method == "DELETE" && strings.HasPrefix(path, "/tenants/"):
+		return "delete tenants"
+	case method == "GET" && strings.Contains(path, "/tenancy/items"):
+		return "select tenant_items"
+	case method == "PUT" && strings.Contains(path, "/tenancy/items"):
+		return "upsert tenant_items"
 	}
 	return "select"
 }

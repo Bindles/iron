@@ -1,8 +1,9 @@
-//! Full fixture implementation for fixture spec v3.
+//! Full fixture implementation for fixture spec v4.
 //!
 //! The fixture keeps the eight spec tables in an in-memory SQLite database and
-//! exposes the `/posts` pipeline, the auth router, the audit and flags adapters,
-//! storage, webhooks, jobs and the test-only routes under `/__conformance`.
+//! exposes the `/posts` pipeline, the auth router, the audit, flags and tenancy
+//! adapters, storage, webhooks, jobs and the test-only routes under
+//! `/__conformance`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -89,6 +90,7 @@ pub struct Fixture {
     inner: Mutex<FixtureInner>,
     auth_router: tokio::sync::Mutex<Option<(u64, Router)>>,
     pub(crate) flags: Arc<RwLock<MemoryFlags>>,
+    pub(crate) tenancy: crate::tenancy::TenancyState,
     base_url: String,
 }
 
@@ -125,6 +127,7 @@ impl Fixture {
             inner: Mutex::new(inner),
             auth_router: tokio::sync::Mutex::new(None),
             flags,
+            tenancy: crate::tenancy::TenancyState::new(),
             base_url: base_url.trim_end_matches('/').to_string(),
         };
         fixture.clear_flags();
@@ -147,9 +150,10 @@ impl Fixture {
     }
 
     /// Reset all fixture state: tables, seed, clock, mail, jobs, trace,
-    /// audit, storage, files and flags.
+    /// audit, storage, files, flags and tenancy.
     pub fn reset(&self) -> Result<(), String> {
         self.clear_flags();
+        self.tenancy.clear();
         let mut guard = lock_fixture(self);
         reset_inner(&mut guard)
     }
@@ -1692,6 +1696,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/__conformance/trace/clear", post(conformance_trace_clear))
         .merge(crate::audit::routes())
         .merge(crate::flags::routes())
+        .merge(crate::tenancy::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             trace_middleware,
@@ -2242,6 +2247,20 @@ fn trace_route(_method: &str, path: &str) -> Option<String> {
         Some("/flags/:name/evaluate".to_string())
     } else if path.starts_with("/flags/") {
         Some("/flags/:name".to_string())
+    } else if path == "/tenants" {
+        Some("/tenants".to_string())
+    } else if path.starts_with("/tenants/") {
+        Some("/tenants/:id".to_string())
+    } else if path == "/tenancy/items" {
+        Some("/tenancy/items".to_string())
+    } else if path.starts_with("/tenancy/items/") {
+        Some("/tenancy/items/:key".to_string())
+    } else if path.starts_with("/t/") && path.contains("/tenancy/items") {
+        if path.ends_with("/tenancy/items") {
+            Some("/t/:tenant/tenancy/items".to_string())
+        } else {
+            Some("/t/:tenant/tenancy/items/:key".to_string())
+        }
     } else if path == "/auth" || path.starts_with("/auth/") {
         Some("/auth/*".to_string())
     } else {
@@ -2275,6 +2294,29 @@ fn trace_controller(method: &str, path: &str) -> String {
         ("GET", path) if path.starts_with("/flags/") && path.ends_with("/evaluate") => {
             "FlagsController#evaluate".to_string()
         }
+        ("GET", "/tenants") => "TenancyController#index".to_string(),
+        ("POST", "/tenants") => "TenancyController#create".to_string(),
+        ("GET", path) if path.starts_with("/tenants/") => "TenancyController#show".to_string(),
+        ("DELETE", path) if path.starts_with("/tenants/") => {
+            "TenancyController#destroy".to_string()
+        }
+        ("GET", path)
+            if path == "/tenancy/items"
+                || path.starts_with("/tenancy/items/")
+                || path.starts_with("/t/") && path.contains("/tenancy/items") =>
+        {
+            if path.ends_with("/tenancy/items") {
+                "TenancyItemsController#index".to_string()
+            } else {
+                "TenancyItemsController#show".to_string()
+            }
+        }
+        ("PUT", path)
+            if path.starts_with("/tenancy/items/")
+                || path.starts_with("/t/") && path.contains("/tenancy/items") =>
+        {
+            "TenancyItemsController#upsert".to_string()
+        }
         (_, path) if path == "/auth" || path.starts_with("/auth/") => {
             "AuthController#dispatch".to_string()
         }
@@ -2298,6 +2340,12 @@ fn trace_query(method: &str, path: &str) -> String {
         ("GET", "/flags") => "select flags".to_string(),
         ("PUT", path) if path.starts_with("/flags/") => "upsert flags".to_string(),
         ("GET", path) if path.starts_with("/flags/") => "select flags".to_string(),
+        ("GET", "/tenants") => "select tenants".to_string(),
+        ("POST", "/tenants") => "insert tenants".to_string(),
+        ("GET", path) if path.starts_with("/tenants/") => "select tenants".to_string(),
+        ("DELETE", path) if path.starts_with("/tenants/") => "delete tenants".to_string(),
+        ("GET", path) if path.contains("/tenancy/items") => "select tenant_items".to_string(),
+        ("PUT", path) if path.contains("/tenancy/items") => "upsert tenant_items".to_string(),
         _ => "select".to_string(),
     }
 }

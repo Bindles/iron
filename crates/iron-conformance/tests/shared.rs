@@ -435,6 +435,20 @@ fn shared_cases_match_the_case_schema_and_load() {
             "expected flags case `{id}` at core level"
         );
     }
+    for id in [
+        "tenancy.registry.crud_and_validation",
+        "tenancy.resolve.host_path_and_precedence",
+        "tenancy.isolation.private_items",
+        "tenancy.validation.rejects_bad_payloads",
+        "tenancy.resolve.path_and_errors",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected tenancy case `{id}` at core level"
+        );
+    }
     let sql = loaded
         .iter()
         .find(|case| case.id == "orm.sql.range_query")
@@ -649,7 +663,7 @@ fn report_schema_accepts_runner_reports_and_extension_fields() {
         schema: 1,
         host: "fixture".to_string(),
         host_version: "0.1.0".to_string(),
-        fixture_spec: 3,
+        fixture_spec: 4,
         runner: "iron-conformance 0.1.0".to_string(),
         started: "2026-12-15T12:00:00Z".to_string(),
         cases_hash: hash,
@@ -892,7 +906,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         .filter_map(Value::as_str)
         .collect();
     let expected_capabilities: BTreeSet<&str> = [
-        "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags",
+        "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy",
     ]
     .into_iter()
     .collect();

@@ -1,0 +1,193 @@
+{
+  "schema": 1,
+  "id": "tenancy.resolve.host_path_and_precedence",
+  "feature": "tenancy.resolve",
+  "level": "core",
+  "notes": "The fixed resolver reads one subdomain before example.test or the first segment after /t. The host wins when both exist; disabled tenants return 403, unknown tenants 404, missing tenants 400 and an invalid subdomain label 400.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "acme", "name": "Acme" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "globex", "name": "Globex" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "beta", "name": "Beta", "active": false }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/greeting",
+        "headers": { "Accept": "application/json", "Host": "acme.example.test:8080" },
+        "json": { "value": "hello acme" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "item": { "tenant": "acme", "key": "greeting", "value": "hello acme" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/tenancy/items/greeting",
+        "headers": { "Accept": "application/json", "Host": "GLOBEX.example.test" },
+        "json": { "value": "hello globex" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "item": { "tenant": "globex", "key": "greeting", "value": "hello globex" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/t/acme/tenancy/items/from-path",
+        "headers": { "Accept": "application/json" },
+        "json": { "value": "via path" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "item": { "tenant": "acme", "key": "from-path", "value": "via path" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/acme/tenancy/items/greeting",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "item": { "tenant": "acme", "key": "greeting", "value": "hello acme" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/acme/tenancy/items/greeting",
+        "headers": { "Accept": "application/json", "Host": "globex.example.test" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "item": { "tenant": "globex", "key": "greeting", "value": "hello globex" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/greeting",
+        "headers": { "Accept": "application/json", "Host": "beta.example.test" }
+      },
+      "then": {
+        "status": 403,
+        "body": { "json": { "error": "tenant `beta` is disabled" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/greeting",
+        "headers": { "Accept": "application/json", "Host": "ghost.example.test" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "tenant `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/greeting",
+        "headers": { "Accept": "application/json", "Host": "example.test" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "a tenant is required" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenancy/items/greeting",
+        "headers": { "Accept": "application/json", "Host": "bad_label.example.test" }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "a tenant id cannot contain '_'; use lowercase letters, digits or a single hyphen"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/acme/tenancy/items",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "items": [
+              { "tenant": "acme", "key": "from-path", "value": "via path" },
+              { "tenant": "acme", "key": "greeting", "value": "hello acme" }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

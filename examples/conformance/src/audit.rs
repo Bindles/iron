@@ -1,4 +1,4 @@
-//! Audit host adapter routes for fixture spec v2 and v3.
+//! Audit host adapter routes for fixture spec v2 through v4.
 //!
 //! The routes record into the host-owned audit store shared with
 //! `Application::audit` and expose the core `iron_audit` operations

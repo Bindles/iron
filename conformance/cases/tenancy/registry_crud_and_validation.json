@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "id": "tenancy.registry.crud_and_validation",
+  "feature": "tenancy.registry",
+  "level": "core",
+  "notes": "POST /tenants normalizes ids with iron_tenancy::TenantId::new and trims names; duplicates return 409 and leave the registry unchanged. GET /tenants lists ids ascending; GET and DELETE read or remove one tenant.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "tenants": [] } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": " Acme-Shop ", "name": " Acme Shop ", "active": true }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "tenant": { "id": "acme-shop", "name": "Acme Shop", "active": true }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "acme-shop", "name": "Duplicate" }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "tenant `acme-shop` already exists" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "beta", "name": "Beta", "active": false }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "tenant": { "id": "beta", "name": "Beta", "active": false }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "globex", "name": "Globex" }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "tenant": { "id": "globex", "name": "Globex", "active": true }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenants/beta",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "tenant": { "id": "beta", "name": "Beta", "active": false }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenants/ghost",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "tenant `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "tenants": [
+              { "id": "acme-shop", "name": "Acme Shop", "active": true },
+              { "id": "beta", "name": "Beta", "active": false },
+              { "id": "globex", "name": "Globex", "active": true }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/tenants/globex",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "removed": true } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/tenants/globex",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "removed": false } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/tenants/globex",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "tenant `globex` does not exist" } }
+      }
+    }
+  ]
+}
