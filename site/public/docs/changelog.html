@@ -197,6 +197,37 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Hot-reload pass 16 (<code>8b7d1d1</code>, code <code>1f57efe</code>..<code>8b7d1d1</code>): <code>WorkerSession</code>
+now owns worker start, warm compile, compile, failure fallback, prestarted
+replacement, disablement and idle expiry; PE export parsing moved to
+<code>rustc_worker_pe.rs</code>; a failed controller hot compile reports the real
+compiler error without retrying the full plugin while keeping the hot plan
+and prestarted replacement worker. Hot slices cover every simple controller
+under <code>src/controllers</code> with fixed shared action slots (up to 256), keep
+controllers outside the simple shape compiled in the base crate, and
+re-export app controllers so routes still name them; <code>pub use {app_crate}::*</code>
+makes crate-root items available in hot slices. The guarded literal path
+accepts decoded same-length plain, escaped and raw <code>str</code> literals and rejects
+byte/C strings, raw CR/LF, length changes and compile-time uses. Workers
+default to above-normal priority (<code>IRON_DEV_WORKER_PRIORITY</code> overrides) and
+stop after <code>IRON_DEV_WORKER_IDLE_MS</code> idle (default 300000 ms). A Windows E2E
+test runs two real compiles on one worker PID, checks the compile-error
+fallback and prestarted replacement recovery, and checks the missing-DLL
+exit. The soak now samples host and both workers, checks no full-plugin retry
+on failed controller edits, records worker idle stop/restart and priority,
+and passes all ten phases in <a href="benchmarks/reload/results/soak-8b7d1d1.json"><code>benchmarks/reload/results/soak-8b7d1d1.json</code></a>:
+15 unloaded controller reloads median 157 ms (rebuild 152.0 ms, compile
+149.8 ms), 15 literal patches median 6 ms, failed edit 884 ms with no full
+plugin retry and 241 ms recovery on the prestarted worker, route add/remove
+161/147 ms, 30 generations with combined host+worker memory +3.62 / +2.49 MiB
+and same worker PIDs, idle stop/restart at 10 s (8.8 s observed) with <code>GET /</code>
+still 200, and 3,095 concurrent requests (0 bad) through 8 hot compiles
+(201.8 ms loaded vs 149.8 ms unloaded, ratio 1.35) and 7 literal patches.
+Normal-priority clean comparison: 186.8 vs 131.8 ms (ratio 1.42), 3,562
+requests, 0 bad. Clean route run at <code>8b7d1d1</code>:
+<a href="benchmarks/reload/results/routes-8b7d1d1.json"><code>benchmarks/reload/results/routes-8b7d1d1.json</code></a>
+measured detect 3.0, rebuild 139.1 (compile 138.0), swap 1.4, request 4.0 ms,
+total 147.5 ms against 545.9 ms fallback, all 7 trials hot.</li>
 <li>Faster host activation and hot-reload pass 15 (<code>109abf9</code>): <code>pe_loader::manual_symbol</code>
 now binary-searches the sorted PE export name table instead of scanning
 every export for each hot-object import (interleaved probe: symbol phase

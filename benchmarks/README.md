@@ -51,24 +51,35 @@ payloads that omit unchanged action objects once action slots are current (the
 CLI confirms activation before setting the flag and resets it on error or
 fallback); compile-flag probes were measured and rejected, so hot-slice compile
 rebuild is unchanged. General non-literal controller compiles run warm on the
-worker at about 130-150 ms (soak unloaded controller rebuild median 133.0 ms at
-`1a95111`), down from the roughly 180-210 ms fresh-rustc floor. Method and raw
-trials: [`reload/README.md`](reload/README.md) and
-[`reload/results/109abf9.json`](reload/results/109abf9.json). The local soak
-harness [`reload/soak.mjs`](reload/soak.mjs) passed at `1a95111` (code
-`109abf9`) in nine phases (15 unloaded controller reloads median 150 ms, rebuild
-133.0 ms; 15 literal patches median 6 ms; 3,635 concurrent requests through 15
-mixed reloads with 0 bad responses; 30 generations +1.38 MiB working / +1.48
-MiB private; raw
-[`reload/results/soak-1a95111.json`](reload/results/soak-1a95111.json)). The
-route-edit benchmark [`reload/routes.mjs`](reload/routes.mjs) measured total
-148.0 ms median at `0511ae3` (code `109abf9`) against 531.8 ms for one full
-plugin fallback edit (detect 3.0, rebuild 137.6, swap 1.4, request 4.0 ms; all
-7 trials hot; raw
-[`reload/results/routes-0511ae3.json`](reload/results/routes-0511ae3.json);
-details in [`reload/ROUTES.md`](reload/ROUTES.md)). Earlier clean runs are in
-`reload/results/`. These are local Windows reference-host runs, not CI; the
-live CI job closes A2-08 on its first green run.
+worker at about 130-157 ms (soak unloaded compile median 149.8 ms at `8b7d1d1`,
+131.8 ms at normal priority; rebuild 133.0 ms at `1a95111`), down from the
+roughly 180-210 ms fresh-rustc floor. Pass 16 at `8b7d1d1` extends hot slices to
+every simple controller with shared slots, accepts decoded escaped and raw
+string literals on the literal path, reports failed controller compiles
+without a full-plugin retry, defaults workers to above-normal priority, and
+stops idle workers after five minutes. The clean ten-phase soak
+[`reload/results/soak-8b7d1d1.json`](reload/results/soak-8b7d1d1.json) passed:
+15 unloaded controller reloads median 157 ms (rebuild 152.0 ms, compile
+149.8 ms), 15 literal patches median 6 ms, failed controller edit 884 ms with
+no full-plugin retry and 241 ms recovery on the prestarted worker, route
+add/remove 161/147 ms, 30 generations with combined host+worker memory
++3.62 / +2.49 MiB and same worker PIDs, idle worker stop/restart at 10 s
+(8.8 s observed) with `GET /` still at 200, 3,095 concurrent requests and 0 bad
+responses through 8 hot compiles (201.8 ms loaded vs 149.8 ms unloaded, ratio
+1.35) and 7 literal patches. The normal-priority comparison
+([`reload/results/soak-normal-8b7d1d1.json`](reload/results/soak-normal-8b7d1d1.json))
+recorded 186.8 ms loaded vs 131.8 ms unloaded (ratio 1.42), 3,562 requests and
+0 bad. The route-edit benchmark [`reload/routes.mjs`](reload/routes.mjs) at
+`8b7d1d1` measured total 147.5 ms median (detect 3.0, rebuild 139.1, compile
+138.0, swap 1.4, request 4.0 ms) against 545.9 ms for one full plugin fallback
+edit, all 7 trials hot ([`reload/results/routes-8b7d1d1.json`](reload/results/routes-8b7d1d1.json);
+pass 15 at `0511ae3` measured 148.0 ms against 531.8 ms). Method and raw trials:
+[`reload/README.md`](reload/README.md),
+[`reload/ROUTES.md`](reload/ROUTES.md),
+[`reload/results/109abf9.json`](reload/results/109abf9.json) and
+[`reload/results/soak-1a95111.json`](reload/results/soak-1a95111.json). Earlier
+clean runs are in `reload/results/`. These are local Windows reference-host
+runs, not CI; the live CI job closes A2-08 on its first green run.
 
 ## Harness
 

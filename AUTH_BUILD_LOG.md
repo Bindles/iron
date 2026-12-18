@@ -686,6 +686,63 @@ throttles a shared store for more than one process.
   serves build `1218d47481fb` (16 December) until the site is deployed from an
   account that owns it.
 
+## 2026-12-18: reload pass 16 (worker lifecycle, multi-controller, memory and idle)
+
+**Status:** iron workspace at 1.0.0; 2.0 board still 3 shipped of 19; local
+Windows reference-host evidence updated to pass 16 (`8b7d1d1`).
+
+**Changed**
+
+- Worker policy moved into `WorkerSession` and PE parsing into
+  `rustc_worker_pe.rs`; a failed controller hot compile reports the real
+  compiler error without retrying the full plugin while keeping the hot plan
+  and prestarted replacement worker.
+- Hot slices cover every simple controller under `src/controllers` with fixed
+  shared action slots (up to 256), keep controllers outside the shape compiled
+  in the base crate, and re-export app controllers so routes still work.
+- The guarded literal fast path accepts decoded same-length plain, escaped and
+  raw `str` literals; byte/C strings, raw CR/LF, length changes and
+  compile-time uses still compile.
+- Worker priority defaults to above-normal (`IRON_DEV_WORKER_PRIORITY`
+  overrides) and idle workers stop after `IRON_DEV_WORKER_IDLE_MS` (default
+  300000 ms). The soak samples host and both workers, checks no full-plugin
+  retry on failed controller edits, and records idle stop/restart.
+- Windows E2E test runs two real compiles on one worker PID, checks
+  compile-error fallback and prestarted replacement recovery, and checks the
+  missing-driver-DLL exit.
+
+**Checks**
+
+- `cargo test -p iron-cli --bin iron dev::` — 106 passed (includes the Windows
+  E2E worker lifecycle test and hot-slice tests).
+- Clean ten-phase soak at `8b7d1d1` (default above-normal): 15 unloaded
+  controller reloads median 157 ms (rebuild 152.0 ms, compile 149.8 ms), 15
+  literal patches median 6 ms, failed controller edit 884 ms with no full
+  plugin retry and 241 ms recovery on the prestarted worker, route add/remove
+  161/147 ms, 3,095 concurrent requests with 0 bad responses through 8 hot
+  compiles (201.8 ms loaded vs 149.8 ms unloaded, ratio 1.35) and 7 literal
+  patches, 30-generation combined host+worker memory +3.62 / +2.49 MiB with
+  same worker PIDs, idle stop/restart at 10 s (8.8 s observed) with the page
+  still 200 and the next edit 225 ms on a new worker; raw
+  `benchmarks/reload/results/soak-8b7d1d1.json`.
+- Clean normal-priority comparison at `8b7d1d1`: 186.8 ms loaded vs 131.8 ms
+  unloaded (ratio 1.42), 3,562 requests, 0 bad; raw
+  `benchmarks/reload/results/soak-normal-8b7d1d1.json`.
+- Clean route run at `8b7d1d1`: detect 3.0, rebuild 139.1 (compile 138.0),
+  swap 1.4, request 4.0 ms, total 147.5 ms against 545.9 ms fallback, all 7
+  trials hot; raw `benchmarks/reload/results/routes-8b7d1d1.json`.
+- A temporary two-controller app verified controller edits on the hot slice
+  (~154 ms and ~145 ms), a same-length literal edit in 1.6 ms, and a route edit
+  in 142 ms; the temporary app was removed.
+- `bun run docs` and `bun run check:docs` pass on this tree.
+
+**Open**
+
+- Live reload CI job has landed but has not run; A2-08 closes on its first
+  green live run.
+- Canonical site deployment remains blocked in this workspace as recorded in
+  the pass 15 section.
+
 ---
 
 <!--

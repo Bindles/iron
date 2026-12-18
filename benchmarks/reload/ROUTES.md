@@ -7,7 +7,21 @@ hot-slice path instead of rebuilding the full plugin.
 
 ## Measured result
 
-Raw result: `results/routes-0511ae3.json`, recorded on
+Latest clean result: `results/routes-8b7d1d1.json`, recorded on
+2026-12-18 at commit `8b7d1d1` (clean tree, branch `auth/mail-templates`,
+Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1) with seven measured
+trials on `examples/reference` through `iron dev --refresh`. Route edits run
+on the persistent route worker: rebuild 139.1 ms median (hot compile 138.0,
+range 130.4-145.1; rebuild range 131.4-146.1), detect 3.0 ms, swap/warm/first
+request 1.4 ms, request 4.0 ms, total **147.5 ms** (range 139.8-156.6) against
+545.9 ms for the one full-plugin fallback edit (rebuild 532.5 ms) in the same
+run. All 7 trials took the routes hot slice and passed the page/status checks.
+The soak at `8b7d1d1` also measured route add/remove 161/147 ms (compile
+155.2/141.4 ms) and route edits after a controller edit 144/142 ms. The
+controller route slice now compiles every simple controller stub and
+re-exports controllers outside the simple shape from the base app crate.
+
+Pass 15 result: `results/routes-0511ae3.json`, recorded on
 2026-12-18 at commit `0511ae3` (code at `109abf9`, clean tree, branch
 `auth/mail-templates`, Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1)
 with seven measured trials on `examples/reference` through `iron dev
@@ -125,23 +139,29 @@ controller `EDITION` path through `measure.mjs`.
   old generation that has not reached its action yet can dispatch through the
   newest slots, while requests already inside an action finish on the mapped
   old code.
-- `routes.rs` must use only the aliased pub modules and `iron` items, like the
-  controller slice. A crate-root item such as `crate::APP_NAME` fails the
-  routes hot compile; the dev loop then falls back to the full plugin (valid
-  edit still serves) and the hot plan is retired for the session.
-- Other files (`models`, `lib.rs`, controllers other than the one simple
-  controller, manifest, templates) still use the full plugin fallback, and
-  that fallback also retires the hot plan for the session.
+- Every simple controller under `src/controllers` gets a fixed action-slot
+  range (up to 256 total actions) and all of them are compiled into the hot
+  controller slice, so an edit to any one controller or to `routes.rs` stays
+  hot while the other controllers stay live. Controllers outside the simple
+  `ctx` shape stay compiled in the base app crate and are re-exported; an edit
+  to one of those files, or to `models`, `lib.rs`, the manifest or templates,
+  uses the full plugin fallback and retires the hot plan for the session.
+  `routes.rs` can use the aliased pub modules, crate-root items through
+  `pub use {app_crate}::*` and `iron` items.
 - The route slice compiles the route table with rustc on every routes edit, on
   its persistent worker when available; it does not store the route table as
   runtime data. That alternative would not cover
   `app.get::<C>("/about", "index")` calls without a second parser. A route
   compile error aborts the worker, keeps the old generation serving while the
   fallback runs, and still retires the hot plan for the session (full-plugin
-  recovery, 533 ms in the `1a95111` soak at code `109abf9`; 481 ms in the
-  `7a2b60d` soak). Route failures skip spawning a
-  replacement worker because the route plan retires. The
-  controller and route workers are two resident child processes (the controller
-  worker prototype measured near 90-100 MB working set; route-worker memory
-  and the two-worker total were not separately measured); the soak host memory
-  sample excludes both. Both workers are Windows x86_64 only and best effort.
+  recovery, 505 ms in the `8b7d1d1` soak; 533 ms in the `1a95111` soak at code
+  `109abf9`). Route failures skip spawning a replacement worker because the
+  route plan retires. Controller and route workers are two resident child
+  processes: in the `8b7d1d1` soak they measured about 85 MB working set
+  (34 MB private) for the controller and 61 MB working set (9-10 MB private)
+  for routes, about 146-148 MB together; the soak now samples both workers by
+  PID and includes them in memory deltas (+2.42 MiB working / +0.97 MiB private
+  across 30 generations; combined host+workers +3.62 / +2.49 MiB). Workers stop
+  after `IRON_DEV_WORKER_IDLE_MS` idle (default 300000 ms; soak uses 10000 ms)
+  and a later edit starts a new worker. Both workers are Windows x86_64 only
+  and best effort.

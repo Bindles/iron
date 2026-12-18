@@ -816,27 +816,33 @@ new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. On
 frame's renderer paint, with the old two-frame probe as the diagnostic 25.0 ms;
 raw detect trials include shared-host outliers at 53 and 67 ms). Trial 1 was a
 length-changing controller edit on the controller worker (rebuild 180.3 ms);
-trials 2-7 were same-length plain string literal edits in a direct const
-initializer on the guarded literal fast path (rebuild 1.7-2.6 ms, literal patch
-0.2-0.4 ms). General non-literal controller compiles run warm on the worker at
-about 130-150 ms (soak unloaded controller rebuild median 133.0 ms at `1a95111`),
-down from the roughly 180-210 ms fresh-rustc floor. Hot-slice compile flags did
-not show a clean win in pass 15 and were not changed. Raw trials are in
-`benchmarks/reload/results/109abf9.json`. Controller and `routes.rs` edits use
-hot slices (pruned search path, host-owned slots, direct object mapping, cached
-scaffold image); pass 15 cut host activation with a binary-search PE export
-lookup and route payloads that omit unchanged action objects once action slots
-are current (the CLI confirms activation before setting the flag and resets it
-on failure or fallback). A route-edit run at `0511ae3` (code `109abf9`,
-`benchmarks/reload/routes.mjs`) measured total 148.0 ms (detect 3.0, rebuild
-137.6, swap 1.4, request 4.0) against 531.8 ms for a full plugin fallback edit.
-The local soak harness `benchmarks/reload/soak.mjs` passed at `1a95111` (code
-`109abf9`) in nine phases (15 unloaded controller reloads median 150 ms, rebuild
-133.0 ms; 3,635 concurrent requests through 15 mixed reloads with 0 bad
-responses; +1.38 MiB working / +1.48 MiB private); raw results are in
-`benchmarks/reload/results/soak-1a95111.json`. These are local Windows
-reference-host runs, not CI; the live CI job closes A2-08 on its first green
-run. The method is in
+trials 2-7 were same-length string literal edits in a direct const initializer
+on the guarded literal fast path (rebuild 1.7-2.6 ms, literal patch 0.2-0.4 ms).
+General non-literal controller compiles run warm on the persistent worker at
+about 130-157 ms (soak unloaded compile median 149.8 ms at `8b7d1d1`, 131.8 ms
+at normal priority), down from the roughly 180-210 ms fresh-rustc floor. Pass 16
+(`8b7d1d1`) covers every simple controller with shared slots, compiles routes on
+the persistent route worker, accepts decoded same-length plain, escaped and raw
+string literals on the literal path, reports a failed controller compile
+without a full-plugin retry while keeping a prestarted replacement worker,
+stops idle workers after five minutes, and samples both workers in the soak
+(memory delta +3.62 / +2.49 MiB combined in the default run; worker idle stop
+and restart passed). Raw controller trials are in
+`benchmarks/reload/results/109abf9.json`. A clean route-edit run at `8b7d1d1`
+(`benchmarks/reload/routes.mjs`) measured total 147.5 ms (detect 3.0, rebuild
+139.1, compile 138.0, swap 1.4, request 4.0) against 545.9 ms for a full plugin
+fallback edit; the pass 15 run at `0511ae3` measured 148.0 ms against 531.8 ms.
+The ten-phase local soak `benchmarks/reload/soak.mjs` passed at `8b7d1d1`
+(default above-normal worker priority): 15 unloaded controller reloads median
+157 ms (rebuild 152.0 ms), 15 literal patches median 6 ms, 3,095 concurrent
+requests through 15 mixed reloads with 0 bad responses and 14 editions,
+failed controller edit 884 ms with no full-plugin retry and 241 ms recovery on
+the prestarted worker, route add/remove 161/147 ms, worker idle stop and
+restart at 10 s (8.8 s observed) with the page still served; raw results are in
+`benchmarks/reload/results/soak-8b7d1d1.json` with the normal-priority
+comparison in `benchmarks/reload/results/soak-normal-8b7d1d1.json`. These are
+local Windows reference-host runs, not CI; the live CI job closes A2-08 on its
+first green run. The method is in
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md). A
 custom Axum host can use

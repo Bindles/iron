@@ -193,6 +193,7 @@
               <li><a href="#day-9--december-13-2026">Day 9 — December 13, 2026</a></li>
               <li><a href="#2026-12-14-the-generated-auth-setup-measured">2026-12-14: the generated auth setup, measured</a></li>
               <li><a href="#2026-12-18-100-closure-reload-pass-15-and-the-revised-20-plan">2026-12-18: 1.0.0 closure, reload pass 15 and the revised 2.0 plan</a></li>
+              <li><a href="#2026-12-18-reload-pass-16-worker-lifecycle-multi-controller-memory-and-idle">2026-12-18: reload pass 16 (worker lifecycle, multi-controller, memory and idle)</a></li>
             </ol>
           </details>
       </aside>
@@ -876,6 +877,61 @@ returned <code>environment_not_found</code> for site id
 <code>5baa04af-eb1e-4d83-899a-8e64fd23b6c4</code>, so <code>https://iron.freebuff.site</code> still
 serves build <code>1218d47481fb</code> (16 December) until the site is deployed from an
 account that owns it.</li>
+</ul>
+<h2 id="2026-12-18-reload-pass-16-worker-lifecycle-multi-controller-memory-and-idle">2026-12-18: reload pass 16 (worker lifecycle, multi-controller, memory and idle)</h2>
+<p><strong>Status:</strong> iron workspace at 1.0.0; 2.0 board still 3 shipped of 19; local
+Windows reference-host evidence updated to pass 16 (<code>8b7d1d1</code>).</p>
+<p><strong>Changed</strong></p>
+<ul>
+<li>Worker policy moved into <code>WorkerSession</code> and PE parsing into
+<code>rustc_worker_pe.rs</code>; a failed controller hot compile reports the real
+compiler error without retrying the full plugin while keeping the hot plan
+and prestarted replacement worker.</li>
+<li>Hot slices cover every simple controller under <code>src/controllers</code> with fixed
+shared action slots (up to 256), keep controllers outside the shape compiled
+in the base crate, and re-export app controllers so routes still work.</li>
+<li>The guarded literal fast path accepts decoded same-length plain, escaped and
+raw <code>str</code> literals; byte/C strings, raw CR/LF, length changes and
+compile-time uses still compile.</li>
+<li>Worker priority defaults to above-normal (<code>IRON_DEV_WORKER_PRIORITY</code>
+overrides) and idle workers stop after <code>IRON_DEV_WORKER_IDLE_MS</code> (default
+300000 ms). The soak samples host and both workers, checks no full-plugin
+retry on failed controller edits, and records idle stop/restart.</li>
+<li>Windows E2E test runs two real compiles on one worker PID, checks
+compile-error fallback and prestarted replacement recovery, and checks the
+missing-driver-DLL exit.</li>
+</ul>
+<p><strong>Checks</strong></p>
+<ul>
+<li><code>cargo test -p iron-cli --bin iron dev::</code> — 106 passed (includes the Windows
+E2E worker lifecycle test and hot-slice tests).</li>
+<li>Clean ten-phase soak at <code>8b7d1d1</code> (default above-normal): 15 unloaded
+controller reloads median 157 ms (rebuild 152.0 ms, compile 149.8 ms), 15
+literal patches median 6 ms, failed controller edit 884 ms with no full
+plugin retry and 241 ms recovery on the prestarted worker, route add/remove
+161/147 ms, 3,095 concurrent requests with 0 bad responses through 8 hot
+compiles (201.8 ms loaded vs 149.8 ms unloaded, ratio 1.35) and 7 literal
+patches, 30-generation combined host+worker memory +3.62 / +2.49 MiB with
+same worker PIDs, idle stop/restart at 10 s (8.8 s observed) with the page
+still 200 and the next edit 225 ms on a new worker; raw
+<code>benchmarks/reload/results/soak-8b7d1d1.json</code>.</li>
+<li>Clean normal-priority comparison at <code>8b7d1d1</code>: 186.8 ms loaded vs 131.8 ms
+unloaded (ratio 1.42), 3,562 requests, 0 bad; raw
+<code>benchmarks/reload/results/soak-normal-8b7d1d1.json</code>.</li>
+<li>Clean route run at <code>8b7d1d1</code>: detect 3.0, rebuild 139.1 (compile 138.0),
+swap 1.4, request 4.0 ms, total 147.5 ms against 545.9 ms fallback, all 7
+trials hot; raw <code>benchmarks/reload/results/routes-8b7d1d1.json</code>.</li>
+<li>A temporary two-controller app verified controller edits on the hot slice
+(~154 ms and ~145 ms), a same-length literal edit in 1.6 ms, and a route edit
+in 142 ms; the temporary app was removed.</li>
+<li><code>bun run docs</code> and <code>bun run check:docs</code> pass on this tree.</li>
+</ul>
+<p><strong>Open</strong></p>
+<ul>
+<li>Live reload CI job has landed but has not run; A2-08 closes on its first
+green live run.</li>
+<li>Canonical site deployment remains blocked in this workspace as recorded in
+the pass 15 section.</li>
 </ul>
 <hr>
 <!--

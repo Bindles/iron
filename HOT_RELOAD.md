@@ -236,11 +236,14 @@ two-animation-frame definition stays as a diagnostic (25.0 ms, raw 20-38 ms;
 Windows GNU use the persistent thin-plugin host.
 A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
 a scaffold DLL and an incremental cache, the edit is checked against a `src/`
-snapshot (only the single simple controller changed; same type, struct layout
-and action signatures), `#[iron::controller]` is expanded into action-wrapper
-functions (`__iron_hot_action_N`) plus an inherent impl, and compiled to objects
-with `opt-level=0` and `codegen-units=5`; a routes-only edit (`src/routes.rs`)
-compiles the route table as a second hot slice (`__iron_hot_routes`). The host
+snapshot (only simple controller files under `src/controllers` changed; each
+keeps its type, struct layout and action signatures and shares fixed action
+slots up to 256 across controllers; controllers outside the simple shape stay
+compiled in the base crate and are re-exported), `#[iron::controller]` is
+expanded into action-wrapper functions (`__iron_hot_action_N`) plus an
+inherent impl, and compiled to objects with `opt-level=0` and
+`codegen-units=5`; a routes-only edit (`src/routes.rs`) compiles the route table
+as a second hot slice (`__iron_hot_routes`) on the persistent route worker. The host
 owns the dispatch slot tables and exports `__iron_hot_slot` and
 `__iron_hot_routes_slot`; a routes activation carries the route objects and,
 only when action slots are not current, the cached action objects, so
@@ -283,13 +286,14 @@ files while rustc closes them; the CLI preflights them as COFF against host
 exports and runtime symbols, and the host maps them directly into executable
 memory (sections, relocations, import slots, jump thunks, `.pdata` registration)
 and patches the slots; hot edits no longer spawn `rust-lld`. Before invoking
-rustc on a controller edit, the literal guard accepts only same-length plain
-string-literal contents (no raw, byte, C or escaped strings and no raw CR/LF)
-inside a direct `const NAME: &str = "...";` initializer whose constant is
-passed only as a bare runtime argument; every other source byte, including
-comments and whitespace, must be identical. It rejects other const/static
-items, const functions/blocks, `match`/`if let`/`while let`, attributes, local
-macros and method/index uses so compile-time uses cannot freeze an old value.
+rustc on a controller edit, the literal guard accepts same-length decoded
+plain, escaped (`\n`, `\xNN`, `\u{...}`, line continuations) and raw `str`
+string literals inside a direct `const NAME: &str = "...";` initializer whose
+constant is passed only as a bare runtime argument; every other source byte,
+including comments and whitespace, must be identical. It rejects byte/C
+strings, raw source CR/LF, length changes, other const/static items, const
+functions/blocks, `match`/`if let`/`while let`, attributes, local macros and
+method/index uses so compile-time uses cannot freeze an old value.
 The CLI object patch then requires each old literal to occur exactly once
 across allocatable COFF section raw data, in `.rdata`, with exactly one
 matching `ADDR64` descriptor (zero-offset section-base symbol, addend equal to
@@ -305,11 +309,15 @@ validates and writes action slots only after build and prepare succeed,
 immediately before the generation swap.
 `Router::register_with<C>` is a small generic wrapper around the non-generic
 `register_handler` core, so route-slice compiles are not duplicated per
-controller type. Other edits use
-the full plugin path (`--emit=obj`,
-`codegen-units=11`, fast-isel, `opt-level=1`) with `rust-lld` writing bytes to
-a named pipe and the host manual PE loader (with a `LoadLibraryW` fallback). A
-hot compile failure retries the full plugin before reporting a build failure;
+controller type. Every simple controller under `src/controllers` gets a fixed
+slot range (up to 256 actions total) and hot compiles with the others;
+controllers outside the simple shape stay compiled in the base crate and are
+re-exported so routes still name them. Other edits use the full plugin path
+(`--emit=obj`, `codegen-units=11`, fast-isel, `opt-level=1`) with `rust-lld`
+writing bytes to a named pipe and the host manual PE loader (with a
+`LoadLibraryW` fallback). A route hot compile failure retries the full plugin;
+a failed controller hot compile reports the real compiler error without a
+full-plugin retry while keeping the hot plan and prestarted replacement worker;
 parse or preflight failures fall back to the full plugin as well. If the host
 rejects a hot activation after preflight (mapping, allocation or slot failure),
 the old generation stays serving while the CLI rebuilds and activates the full
@@ -337,17 +345,25 @@ measured with a 0 ms timer after the first animation frame following the
 `paint_two_frames_ms` (25.0 ms at `109abf9`, 32.0 ms at `7a2b60d`, 30.0 ms at `8584291`, 31.0 ms at `9665c00`, 31.0 ms at `0d491d0`, 30.0 ms at `58874fa`, 24.0 ms at `fcfd795`). The swap stage is a few milliseconds
 (1.6 ms median at `109abf9`; 3.5 ms at `7a2b60d`; 3.9 ms at `8584291`; 4.0 ms at `9665c00`; 3.9 ms at `0d491d0`; 4.1 ms at `58874fa`; 4.0 ms at `fcfd795`; 4.1 ms at `b2cb2bd`; 4.2 ms at `38125f3`; 3.5 ms at `0ed78dc`) because the DLL is loaded from
 pipe bytes without a fresh file scan and the hot slice skips `prepare`; supervising a child restart previously paid a ~230-250 ms
-first-execution scan of each linked executable. The hot slice handles one simple
-controller and `src/routes.rs`; an edit outside those guards falls back to the
-full plugin and disables the hot path for that session. Action and route slots
-are process-wide: a request already in flight on an old generation that has
-not reached its action yet can dispatch through the newest slots, while
-requests already inside an action finish on the mapped old code. A routes-only edit at
-`0511ae3` (code `109abf9`) measured total 148.0 ms median (detect 3.0,
-rebuild 137.6 with hot compile 136.4, swap 1.4, request 4.0 ms) against
-531.8 ms total for a full plugin fallback edit in the same run
-(`benchmarks/reload/results/routes-0511ae3.json`,
-[`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)); at `7a2b60d`
+first-execution scan of each linked executable. The hot slice handles every
+simple controller under `src/controllers` and `src/routes.rs`; an edit outside
+those guards (models, lib.rs, unsupported controllers, manifest or templates)
+falls back to the full plugin and disables the hot path for that session.
+Action and route slots are process-wide: a request already in flight on an old
+generation that has not reached its action yet can dispatch through the newest
+slots, while requests already inside an action finish on the mapped old code.
+Controller and route workers are persistent child processes; both stop after
+`IRON_DEV_WORKER_IDLE_MS` idle (default 300000 ms) and the next edit starts a
+new worker. The soak samples both workers and the host: at `8b7d1d1` workers
+held about 146 MB working set together, the 30-generation combined delta was
++3.62 MiB working / +2.49 MiB private, and with a 10 s idle timeout both
+workers stopped with `GET /` still at 200 and the next controller edit started
+a new worker in 225 ms. A routes-only edit at `8b7d1d1` measured total 147.5 ms
+median (detect 3.0, rebuild 139.1 with hot compile 138.0, swap 1.4, request
+4.0 ms) against 545.9 ms for the full plugin fallback
+(`benchmarks/reload/results/routes-8b7d1d1.json`,
+[`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)); the pass 15 run
+at `0511ae3` (code `109abf9`) measured 148.0 ms against 531.8 ms; at `7a2b60d`
 it measured 142.9 ms total (rebuild 130.2, swap 6.1) against 500.1 ms, so
 swap fell 6.1 -> 1.4 ms while rebuild stayed in the rustc range. The prior
 clean run at `8584291` measured 191.2 ms (rebuild 176.9) against 496.5 ms, at
@@ -420,12 +436,14 @@ rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
   (rebuild 125.5 ms). Clean route run at `7a2b60d` measured 142.9 ms total
   (rebuild 130.2, hot compile 129.1) against 500.1 ms fallback, down from
   191.2 ms (rebuild 176.9) at `8584291` and 199.5 ms at `9665c00`. The workers
-  are Windows x86_64 only, each keeps the driver resident in its own child
-  (the controller-worker prototype measured near 90-100 MB working set over
-  80 compiles; route-worker memory and the two-worker total were not
-  separately measured, and the soak host memory sample excludes both), and the
-  first compile after a worker restart is about the old rustc cost (194.0 ms
-  recovery rebuild in the `7a2b60d` soak).
+  are Windows x86_64 only, each keeps the driver resident in its own child,
+  and both stop after 300 s idle by default (`IRON_DEV_WORKER_IDLE_MS`). At
+  `8b7d1d1` the soak measured the controller worker at about 85 MB working /
+  34 MB private and the route worker at about 61 MB working / 9 MB private
+  (combined delta +3.62 / +2.49 MiB over 30 generations, same PIDs), with a
+  10 s idle timeout both stopped while `GET /` stayed 200, and the next edit
+  restarted a worker in 225 ms (compile 163.8 ms; 194.0 ms recovery rebuild at
+  `7a2b60d`).
 - **Same-length literal fast path (adopted in pass 10, hardened in pass 11).** A guarded
   literal-only source diff and cached-object `.rdata` patch avoid rustc for
   same-length plain string-literal controller edits in direct const declarations
@@ -981,8 +999,8 @@ iron has two models, and they answer different problems:
 * `iron dev` rebuilds and restarts the child process on manifest, config,
   `.env` and other Rust changes, loads `.env` into the child (an existing
   process variable wins), and reloads templates in place. On Windows GNU,
-  source-only edits to the single simple controller or `routes.rs` instead use
-  the persistent thin-plugin host: the guarded hot slice maps objects in the
+  source-only edits to simple controllers under `src/controllers` or `routes.rs`
+  instead use the persistent thin-plugin host: the guarded hot slice maps objects in the
   host, so those edits swap in-process without a child restart. With `--refresh`
   it also puts a loopback proxy in front, so a template edit or a successful
   reload refreshes the page, and a stylesheet edit swaps styles without
@@ -1250,10 +1268,12 @@ second, bidirectional call; they are not claimed here.
   use a second persistent worker at roughly 130 ms rebuild and fall back to
   fresh rustc when that worker cannot run; route compile errors abort the
   worker and still retire the hot plan for the session (full-plugin recovery).
-  Two resident workers keep two compiler DLL child processes alive (the
-  controller-worker prototype measured near 90-100 MB working set; route-
-  worker memory and the two-worker total were not separately measured, and
-  the soak host memory sample excludes both).
+  Two resident workers keep two compiler DLL child processes alive (soak at
+  `8b7d1d1`: controller about 85 MB working / 34 MB private, routes about
+  61 MB working / 9 MB private; combined 30-generation delta +3.62 / +2.49 MiB)
+  and stop after 300 s idle by default (`IRON_DEV_WORKER_IDLE_MS`), restarting
+  on the next edit; the soak at `8b7d1d1` recorded a 10 s idle stop/restart
+  with the page still served.
 * **Development only.** The loader trusts the worker. The ABI guard prevents
   mistakes between compatible builds; it is not a sandbox and does not stop a
   malicious library.

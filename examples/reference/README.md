@@ -93,22 +93,33 @@ controller edit on the persistent controller worker (rebuild 180.3 ms, total
 195.9 ms); trials 2-7 were same-length plain string literal edits on the guarded
 literal fast path inside a direct const initializer (rebuild 1.7-2.6 ms,
 literal patch 0.2-0.4 ms). General non-literal controller compiles run warm on
-the worker at about 130-150 ms (soak unloaded controller rebuild median 133.0 ms
-at `1a95111`), down from the roughly 180-210 ms fresh-rustc floor. Raw detect
-trials include shared-host outliers at 53 and 67 ms; the median is 4.0 ms. Paint
-is measured with a 0 ms timer after the first animation frame following the DOM
-change (after that frame's renderer paint; display presentation is not
-observable from the page). Pass 15 cut host activation with binary-search PE
-export lookup and route payloads that omit unchanged action objects once action
-slots are current; compile-flag probes were rejected. The local soak
-(`benchmarks/reload/soak.mjs`) passed at `1a95111` (code `109abf9`) in nine
-phases (3,635 concurrent requests, 0 bad responses, +1.38 MiB working / +1.48
-MiB private); raw result `benchmarks/reload/results/soak-1a95111.json`. A
-route-edit benchmark (`benchmarks/reload/routes.mjs`) at `0511ae3` (code
-`109abf9`) measured detect 3.0, rebuild 137.6, swap 1.4, request 4.0 ms, total
-148.0 ms median, against 531.8 ms total for a full plugin fallback edit in the
-same run; raw trials are in `benchmarks/reload/results/routes-0511ae3.json`.
-These are local Windows reference-host runs, not CI; earlier clean runs are in
+the worker at about 130-157 ms (soak unloaded compile median 149.8 ms at
+`8b7d1d1`, 131.8 ms at normal priority; rebuild 133.0 ms at `1a95111`), down
+from the roughly 180-210 ms fresh-rustc floor. Raw detect trials include
+shared-host outliers at 53 and 67 ms; the median is 4.0 ms. Paint is measured
+with a 0 ms timer after the first animation frame following the DOM change
+(after that frame's renderer paint; display presentation is not observable from
+the page). Pass 15 cut host activation with binary-search PE export lookup and
+route payloads that omit unchanged action objects once action slots are
+current; compile-flag probes were rejected. Pass 16 (`8b7d1d1`) extends hot
+slices to every simple controller with shared slots, accepts decoded escaped
+and raw string literals on the literal path, reports failed controller compiles
+without a full-plugin retry, defaults workers to above-normal priority, and
+stops idle workers after five minutes. The ten-phase local soak
+(`benchmarks/reload/soak.mjs`) passed at `8b7d1d1` (default above-normal
+priority): 15 unloaded controller reloads median 157 ms (rebuild 152.0 ms), 15
+literal patches median 6 ms, failed controller edit 884 ms with no full-plugin
+retry and 241 ms recovery on the prestarted worker, 3,095 concurrent requests
+with 0 bad responses, 30 generations with host+worker combined +3.62 / +2.49
+MiB and same worker PIDs, worker idle stop/restart at 10 s (8.8 s observed)
+with `GET /` still 200; raw result
+`benchmarks/reload/results/soak-8b7d1d1.json`, normal-priority comparison in
+`soak-normal-8b7d1d1.json`. A route-edit benchmark at `8b7d1d1` measured detect
+3.0, rebuild 139.1 (compile 138.0), swap 1.4, request 4.0 ms, total 147.5 ms
+median against 545.9 ms total for a full plugin fallback edit in the same run;
+raw trials are in `benchmarks/reload/results/routes-8b7d1d1.json` (pass 15 at
+`0511ae3` measured 148.0 ms against 531.8 ms). These are local Windows
+reference-host runs, not CI; earlier clean runs are in
 `benchmarks/reload/results/`.
 `benchmarks/reload/README.md`, `benchmarks/reload/ROUTES.md` and
 `PERFORMANCE_BUDGET.md` record the method and history. The harness is `benchmarks/reload/measure.mjs`; the baseline at commit

@@ -110,7 +110,7 @@
       "title": "iron dev --refresh",
       "desc": "An optional loopback proxy in front of the persistent host. Templates refresh; supported source-only controller and routes.rs edits swap without a restart, and other Rust edits use the supervised child restart fallback.",
       "done": "The flag refreshes the page, and no flag leaves responses untouched.",
-      "evidence": "The refresh proxy refreshes after a successful swap or refresh change, swaps stylesheet-only edits, and leaves responses untouched without the flag. Proxy, hot-slice and restart-fallback tests pass; clean pass 15 reference-host runs at 109abf9 and 0511ae3 are recorded in benchmarks/reload/."
+      "evidence": "The refresh proxy refreshes after a successful swap or refresh change, swaps stylesheet-only edits, and leaves responses untouched without the flag. Proxy, hot-slice and restart-fallback tests pass; clean pass 15/16 reference-host runs at 109abf9, 0511ae3 and 8b7d1d1 are recorded in benchmarks/reload/."
     },
     {
       "id": "H5",

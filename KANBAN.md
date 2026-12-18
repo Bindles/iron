@@ -14,12 +14,14 @@ next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its 19-card board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
 (3 shipped — A2-01, A2-02, A2-16 — in three capped waves: Now 4, Next 5, Later
 5 active, plus 2 blocked; A2-14 merged into A2-11 and A2-18 deferred out of
-2.0). Pass 15 local Windows reference-host runs pass at `109abf9` (controller
-gate 4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms), `0511ae3` (route 148.0 ms vs
-531.8 ms fallback) and `1a95111` (soak: nine phases, 3,635 requests, 0 bad).
-The `reload` CI job in `.github/workflows/ci.yml` has landed and A2-08 closes on
-its first green live run; the local branch is not pushed as the remote default
-branch yet.
+2.0). Pass 15/16 local Windows reference-host runs pass at `109abf9`
+(controller gate 4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms), `8b7d1d1` (route
+147.5 ms vs 545.9 ms fallback; ten-phase soak: 15 unloaded controller reloads
+median 157 ms, 3,095 requests, 0 bad, host+worker memory +3.62 / +2.49 MiB,
+idle stop/restart passed) and `1a95111` (pass 15 soak 148.0 ms route run and
+nine-phase soak). The `reload` CI job in `.github/workflows/ci.yml` has landed
+and A2-08 closes on its first green live run; the local branch is not pushed as
+the remote default branch yet.
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in

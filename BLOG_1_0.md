@@ -41,15 +41,23 @@ Windows reference host, all local and not CI:
 | Controller gate, `109abf9` | detect 4.0, rebuild 2.1, swap/warm 1.6, paint 10.0 ms; **total 30.3 ms** |
 | Route edit, `0511ae3` (code `109abf9`) | detect 3.0, rebuild 137.6, swap 1.4, request 4.0 ms; **total 148.0 ms** against 531.8 ms full-plugin fallback |
 | Soak, `1a95111` (code `109abf9`) | nine phases pass; 15 unloaded controller reloads median 150 ms (rebuild 133.0 ms); 3,635 concurrent requests through 15 mixed reloads with 0 bad responses; +1.38 MiB working / +1.48 MiB private |
+| Pass 16 soak, `8b7d1d1` | ten phases pass; 15 unloaded controller reloads median 157 ms (rebuild 152.0 ms, compile 149.8 ms); failed edit 884 ms with no full-plugin retry and 241 ms recovery on the prestarted worker; route add/remove 161/147 ms; 3,095 concurrent requests (0 bad) through 8 hot compiles (201.8 ms loaded vs 149.8 ms unloaded) and 7 literal patches; host+worker memory +3.62 / +2.49 MiB; idle stop/restart passed with the page still 200 |
+| Pass 16 route edit, `8b7d1d1` | detect 3.0, rebuild 139.1 (compile 138.0), swap 1.4, request 4.0 ms; **total 147.5 ms** against 545.9 ms full-plugin fallback |
 
 The controller median is a literal-patch median. Trial 1 is a length-changing
 controller edit on the persistent rustc worker (180.3 ms rebuild in this run);
 trials 2-7 are same-length string literal edits on the guarded literal fast
 path (1.7-2.6 ms rebuild, 0.2-0.4 ms patch). General controller compiles run
-warm on the worker at about 130-150 ms, down from the earlier 180-210 ms
-fresh-rustc floor. Raw trial rows and outliers are in
-`benchmarks/reload/results/109abf9.json`, `routes-0511ae3.json` and
-`soak-1a95111.json`.
+warm on the worker at about 130-157 ms, down from the earlier 180-210 ms
+fresh-rustc floor. Pass 16 (`8b7d1d1`) extends hot slices to every simple
+controller with shared slots, accepts decoded escaped and raw `str` literals,
+reports failed controller compiles without a full-plugin retry, defaults
+workers to above-normal priority (loaded/unloaded compile ratio 1.35 versus
+1.42 at normal in the clean comparison), stops idle workers after five minutes,
+and samples host plus both workers. Raw trial rows and outliers are in
+`benchmarks/reload/results/109abf9.json`, `routes-0511ae3.json`,
+`soak-1a95111.json`, `soak-8b7d1d1.json`, `soak-normal-8b7d1d1.json` and
+`routes-8b7d1d1.json`.
 
 Pass 15 cut host activation, not the compiler: the PE loader binary-searches
 the sorted export table, and route payloads omit unchanged action objects once

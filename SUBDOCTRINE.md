@@ -208,10 +208,15 @@ initializer on the guarded literal fast path (rebuild 1.7-2.6 ms, literal patch
 0.2-0.4 ms). The median rebuild is the literal-patch median; the guard accepts
 only direct const initializers whose constant is passed as a bare runtime
 argument and rejects raw CR/LF, other const/static items, patterns, attributes,
-local macros and method/index uses. General non-literal controller compiles run
-warm on the worker at about 130-150 ms (soak unloaded controller rebuild median
-133.0 ms at `1a95111`), down from the roughly 180-210 ms fresh-rustc floor.
-Hot-slice compile flags did not show a clean win in pass 15 and were not changed.
+local macros and method/index uses. Pass 16 (`8b7d1d1`) accepts decoded
+same-length plain, escaped and raw `str` literals, covers every simple
+controller with shared slots, compiles routes on the persistent route worker,
+reports failed controller compiles without a full-plugin retry, and stops idle
+workers after five minutes. General non-literal controller compiles run warm
+on the worker at about 130-157 ms (soak unloaded compile median 149.8 ms at
+`8b7d1d1`, 131.8 ms at normal priority; rebuild 133.0 ms at `1a95111`), down
+from the roughly 180-210 ms fresh-rustc floor. Hot-slice compile flags did not
+show a clean win in pass 15 and were not changed.
 All four stages and the total meet their budgets. Paint is a 0 ms timer after the
 first animation frame following the DOM change (after that frame's renderer
 paint; display presentation is not observable from the page; the earlier
@@ -229,10 +234,19 @@ resets it on any error or fallback. The local soak (`benchmarks/reload/soak.mjs`
 patches median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent requests
 through 15 mixed reloads with 0 bad responses, failed-build, rapid-save and
 duplicate-route recovery, and 30 generations with same host pid/all-hot-slot
-indirect evidence and +1.38 MiB working / +1.48 MiB private memory. A route-table
-edit benchmark (`benchmarks/reload/routes.mjs`, `results/routes-0511ae3.json`,
-spike note `benchmarks/reload/ROUTES.md`) measured 148.0 ms total median for a
-`routes.rs` edit against 531.8 ms for one full plugin fallback edit in the same
+indirect evidence and +1.38 MiB working / +1.48 MiB private memory. Pass 16
+(`benchmarks/reload/soak.mjs`, `results/soak-8b7d1d1.json`) added host+worker
+memory sampling, idle stop/restart, no full-plugin retry on failed controller
+edits, and priority comparison: 15 unloaded controller reloads median 157 ms
+(rebuild 152.0 ms), 15 literal patches median 6 ms, failed edit 884 ms with no
+full retry and 241 ms recovery on the prestarted worker, route add/remove
+161/147 ms, 3,095 concurrent requests with 0 bad responses, host+worker
+combined memory +3.62 / +2.49 MiB, both workers stopped after 10 s idle while
+`GET /` stayed 200, and the next edit restarted a worker in 225 ms. A route-table
+edit benchmark (`benchmarks/reload/routes.mjs`, `results/routes-8b7d1d1.json`,
+spike note `benchmarks/reload/ROUTES.md`) measured 147.5 ms total median for a
+`routes.rs` edit against 545.9 ms for one full plugin fallback edit; pass 15 at
+`0511ae3` measured 148.0 ms against 531.8 ms in the same
 run. These are local Windows reference-host runs, not CI; the live reload CI job
 closes A2-08 on its first green run. The earliest baseline at `9f6ef8f` measured
 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect inside
@@ -335,10 +349,10 @@ Four more that follow from the engineering doctrine:
 The dev poll dropped from 250 ms to 40 ms. It is a setting, not a rewrite, and it
 removed most of the 540 → 270 detect gap. H-01/H-02 measured the bar on
 `examples/reference` at commit `9f6ef8f`: 22.0 / 2,528.7 / 333.9 / 51.0 ms
-(total 2,927.3 ms). Reload work through pass 15 brought the same harness to
+(total 2,927.3 ms). Reload work through pass 16 brought the same harness to
 4.0 / 2.1 / 1.6 / 10.0 ms at commit `109abf9` (total 30.3 ms), with every stage
-and the total inside budget, the route run at `0511ae3` at 148.0 ms against
-531.8 ms fallback, and the nine-phase soak at `1a95111` passing, as the reload
+and the total inside budget, the route run at `8b7d1d1` at 147.5 ms against
+545.9 ms fallback, and the ten-phase soak at `8b7d1d1` passing, as the reload
 bar above records. These are local Windows reference-host runs, not CI. The
 machine, commits and raw trials are in `PERFORMANCE_BUDGET.md`,
 `benchmarks/reload/README.md` and `benchmarks/reload/results/109abf9.json`.

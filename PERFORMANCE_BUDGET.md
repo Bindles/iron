@@ -19,9 +19,33 @@ host. The numbers are machine-dependent.
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
 | Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 4.0 ms at `109abf9` (seven trials, clean tree; raw 3-10 ms plus shared-host outliers at 53 and 67 ms; median 4.0 ms; previous: 8.0 ms at `7a2b60d`, 8.0 ms at `8584291`, 8.0 ms at `9665c00`, 8.0 ms at `0d491d0`, 2.0 ms at `58874fa`, 2.0 ms at `fcfd795`, 8.0 ms at `b2cb2bd`, 9.0 ms at `38125f3`, 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 2.1 ms at `109abf9` (raw 1.7-180.3 ms: trial 1 was a shared-host outlier at 180.3 ms on the persistent rustc worker because the literal length changed; trials 2-7 were 1.7-2.6 ms on the guarded literal fast path with 0.2-0.4 ms literal patch), within budget; the general non-literal controller compile runs warm on the worker at about 130-150 ms (soak unloaded controller rebuild median 133.0 ms at `1a95111`), down from the roughly 180-210 ms fresh-rustc floor (trial 1 120.6 ms / soak 125.5 ms at `7a2b60d`, 125.7 ms / soak 126.1 ms at `8584291`, 176.1 ms at `9665c00`, soak 181.4 ms there, 207.6 ms in the prior soak pass; 187.1 ms at `58874fa`, 181.0 ms at `fcfd795`, 182.2 ms at `b2cb2bd`, 182.1 ms at `38125f3`, 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`); hot-slice compile flags did not show a clean win in pass 15 and were not changed. |
+| Reload rebuild | same harness | 200 ms | Reference-app median 2.1 ms at `109abf9` (raw 1.7-180.3 ms: trial 1 was a shared-host outlier at 180.3 ms on the persistent rustc worker because the literal length changed; trials 2-7 were 1.7-2.6 ms on the guarded literal fast path with 0.2-0.4 ms literal patch), within budget; the general non-literal controller compile runs warm on the worker at about 130-157 ms (soak unloaded compile median 149.8 ms at `8b7d1d1`, 131.8 ms at normal priority; 133.0 ms rebuild at `1a95111`), down from the roughly 180-210 ms fresh-rustc floor (trial 1 120.6 ms / soak 125.5 ms at `7a2b60d`, 125.7 ms / soak 126.1 ms at `8584291`, 176.1 ms at `9665c00`, soak 181.4 ms there, 207.6 ms in the prior soak pass; 187.1 ms at `58874fa`, 181.0 ms at `fcfd795`, 182.2 ms at `b2cb2bd`, 182.1 ms at `38125f3`, 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`); hot-slice compile flags did not show a clean win in pass 15 and were not changed. |
 | Reload swap, warm, first request | same harness | 10 ms | Reference-app median 1.6 ms at `109abf9` (raw 1.5-2.2 ms; 3.5 ms at `7a2b60d`, 3.9 ms at `8584291`, 4.0 ms at `9665c00`, 3.9 ms at `0d491d0`, 4.1 ms at `58874fa`, 4.0 ms at `fcfd795`, 4.1 ms at `b2cb2bd`, 4.2 ms at `38125f3`, 4.4 ms at `d967367`, 3.5 ms at `0ed78dc`); cached scaffold image + host slot activation, binary-search PE export lookup and route payload action omission, within budget. |
 | Reload paint | same harness | 20 ms | Reference-app median 10.0 ms at `109abf9` (raw 6-21 ms; first-frame probe: 0 ms timer after the first animation frame following the DOM change, after that frame's renderer paint; display presentation is not observable from the page; DOM update 4.0 ms; two-frame diagnostic 25.0 ms), within budget; 15.0 ms at `7a2b60d` (two-frame diagnostic 32.0 ms), 15.0 ms at `8584291`, 15.0 ms at `9665c00`, 17.0 ms at `0d491d0` (raw 5-19 ms; DOM update 4.0 ms), 14.0 ms at `58874fa` (two-frame diagnostic 30.0 ms), 9.0 ms at `fcfd795` (two-frame diagnostic 24.0 ms). Earlier runs used the two-frame definition (11.0 ms at `b2cb2bd` on the first-frame probe with two-frame diagnostic 26.0 ms; 32.0 ms at `38125f3`, best 23.0 ms; over budget). |
+
+Pass 16 (`8b7d1d1`) keeps the hardened guarded literal fast path (now also
+accepting decoded same-length escaped and raw `str` literals), covers every
+simple controller plus `routes.rs` on persistent controller and route workers,
+stops idle workers after five minutes, reports a failed controller compile
+without a full-plugin retry, and samples host plus both workers in the soak.
+The clean ten-phase soak at `8b7d1d1` recorded 15 unloaded controller reloads at
+157 ms median (rebuild 152.0 ms, compile 149.8 ms), 15 literal patches at 6 ms
+(rebuild 1.8 ms, patch 0.2 ms), failed controller edit 884 ms with no full
+plugin retry and 241 ms recovery on the prestarted worker, route add/remove
+161/147 ms, worker idle stop/restart at 10 s (8.8 s observed) with `GET /`
+still 200, 30-generation combined host+worker memory delta +3.62 / +2.49 MiB
+(workers +2.42 / +0.97 MiB; ~85 MB working/34 MB private controller and ~61 MB
+working/9 MB private routes), and 3,095 concurrent requests with 0 bad
+responses through 8 hot compiles (201.8 ms loaded vs 149.8 ms unloaded, ratio
+1.35) and 7 literal patches; the normal-priority clean comparison recorded
+186.8 ms loaded vs 131.8 ms unloaded (ratio 1.42) with 3,562 requests and 0
+bad, and across paired runs above-normal held ratio 1.35-1.41 against
+1.44-1.61 at normal, so above-normal is the default
+(`IRON_DEV_WORKER_PRIORITY` overrides). A clean route run at `8b7d1d1`
+measured detect 3.0, rebuild 139.1 (compile 138.0), swap 1.4, request 4.0 ms,
+total 147.5 ms against 545.9 ms fallback, all 7 trials hot. Raw results:
+`benchmarks/reload/results/soak-8b7d1d1.json`,
+`soak-normal-8b7d1d1.json`, `routes-8b7d1d1.json`.
 
 The `109abf9` clean run keeps the hardened guarded literal fast path and the
 persistent rustc workers for both controller and route hot slices. Host

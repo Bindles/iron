@@ -22,9 +22,10 @@ The first draft had 21 cards in four weekly lanes. This revision cuts it to
 - **Dependencies are corrected.** A2-01 and A2-02 no longer depend on later
   cards; A2-10 follows A2-04; A2-21 follows A2-13; shipped prerequisites are
   marked `(shipped)`.
-- **Evidence is current to reload pass 15.** Local Windows reference-host runs
-  pass at `109abf9` (controller gate), `0511ae3` (route edit) and `1a95111`
-  (soak). The live reload-budget CI job has landed but has not run in CI yet.
+- **Evidence is current to reload pass 16.** Local Windows reference-host runs
+  pass at `109abf9` (controller gate), `8b7d1d1` (route edit 147.5 ms and
+ten-phase soak) and `1a95111` (prior nine-phase soak). The live reload-budget CI
+job has landed but has not run in CI yet.
 
 ## The 2.0 goal
 
@@ -80,12 +81,20 @@ of the lifecycle meet its standard.
     paint 10.0 ms, total **30.3 ms** (trial 1 shared-host outlier 180.3 ms;
     trials 2-7 literal patches 1.7-2.6 ms; detect outliers 53 and 67 ms); all
     five gate rows and both safety checks pass;
-  - route hot slice at `0511ae3` (code `109abf9`): rebuild 137.6, swap 1.4,
-    request 4.0 ms, total **148.0 ms** against 531.8 ms full-plugin fallback;
-  - soak at `1a95111` (code `109abf9`): nine phases pass, 15 unloaded
-    controller reloads median 150 ms (rebuild 133.0 ms), 3,635 concurrent
-    requests through 15 mixed reloads with 0 bad responses, +1.38 MiB working
-    / +1.48 MiB private.
+  - route hot slice at `8b7d1d1`: rebuild 139.1 (compile 138.0), swap 1.4,
+    request 4.0 ms, total **147.5 ms** against 545.9 ms full-plugin fallback;
+    pass 15 at `0511ae3` measured 148.0 ms against 531.8 ms;
+  - ten-phase soak at `8b7d1d1` (default above-normal worker priority): 15
+    unloaded controller reloads median 157 ms (rebuild 152.0 ms, compile
+    149.8 ms), 15 literal patches median 6 ms, failed controller edit 884 ms
+    with no full-plugin retry and 241 ms recovery on the prestarted worker,
+    route add/remove 161/147 ms, 3,095 concurrent requests through 15 mixed
+    reloads with 0 bad responses, host+worker combined memory delta +3.62 /
+    +2.49 MiB with both workers sampled, idle workers stopped and restarted at
+    10 s while the page stayed up; normal-priority clean comparison in
+    `soak-normal-8b7d1d1.json`; prior nine-phase soak at `1a95111` (code
+    `109abf9`) recorded 15 unloaded reloads median 150 ms (rebuild 133.0 ms),
+    3,635 concurrent requests and +1.38 / +1.48 MiB host memory.
   - The earlier generated-project browser gate is green in CI (run 42, id
     `50109386153`, commit `34cf2eb`). The new live reload-budget job (`reload`
     in `.github/workflows/ci.yml`) is in this tree and has not run in CI yet;
@@ -183,7 +192,7 @@ Used to frame the waves; re-check before committing to a card.
 |---|---:|---|
 | A2-01 `iron describe --json` | M | `iron describe --json` validates against the schema, matches the reference snapshot and lists all 9 routes of a generated app; landed in commit `d41b6ce`. |
 | A2-02 Stable CLI error envelope | S | Schema-1 envelope for usage, runtime, delegated cargo, doctor and trace failures; unit and integration tests pass in `crates/iron-cli`. |
-| A2-16 Route table as data | L | Route hot slice and `benchmarks/reload/routes.mjs`; pass 15 route run at `0511ae3` (code `109abf9`) measured 148.0 ms total against 531.8 ms fallback, all 7 trials hot; local Windows run, not CI. Details in `benchmarks/reload/ROUTES.md`. |
+| A2-16 Route table as data | L | Route hot slice and `benchmarks/reload/routes.mjs`; clean pass 16 route run at `8b7d1d1` measured 147.5 ms total (rebuild 139.1, compile 138.0) against 545.9 ms fallback, all 7 trials hot; pass 15 at `0511ae3` (code `109abf9`) measured 148.0 ms against 531.8 ms; local Windows run, not CI. Details in `benchmarks/reload/ROUTES.md`. |
 
 ### Outside 2.0 (explicitly deferred)
 

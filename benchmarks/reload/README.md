@@ -9,7 +9,7 @@ in-process `cdylib` generation swap in `crates/hotreload`.
 | Stage | Budget | Start | End |
 |---|---:|---|---|
 | Detect the save | 40 ms | start of the atomic save of the `EDITION` marker | `Restarting: Rust source changed` |
-| Rebuild | 200 ms | watcher detects the save | `Built in <n> ms` after the rebuild succeeds (same-length plain string literal controller edits patch cached hot objects without rustc; other source-only hot slices run captured rustc replay, with controller and route hot slices reusing persistent driver workers on Windows x86_64; otherwise cargo exits) |
+| Rebuild | 200 ms | watcher detects the save | `Built in <n> ms` after the rebuild succeeds (same-length string literal controller edits in a direct const, including escaped and raw `str` literals, patch cached hot objects without rustc; other source-only hot slices compile through persistent controller and route rustc workers on Windows x86_64, covering every simple controller and `routes.rs`; otherwise cargo exits) |
 | Swap, warm, first request | 10 ms | build finished | `Ready in <n> ms` after the new generation answers its first `GET /` on loopback (persistent thin host, or the new child on the restart fallback) |
 | Paint the change | 20 ms | new generation is ready and the proxy pushes the swap | `Date.now()` in a 0 ms timer after the first animation-frame callback that follows `#edition` showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page body swap for script-free pages, otherwise a full reload) |
 
@@ -86,6 +86,84 @@ budgets apply. Card A2-08 closes on the first green live CI run. Local live
 runs use `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` (or
 `bun benchmarks/reload/measure.mjs --playwright-dir DIR`); the published
 numbers above remain the Windows reference-host run.
+
+## Pass 16 status (2026-12-18)
+
+Latest clean runs at commit `8b7d1d1` (code commits `1f57efe`, `1e2fe7a`,
+`8b7d1d1`; clean tree, branch `auth/mail-templates`, Windows 11, i5-11400,
+15.7 GiB, rustc/cargo 1.100.1):
+
+- **Ten-phase soak at `8b7d1d1`** (default above-normal worker priority,
+  `worker_idle_ms: 10000`) passed all checks; raw result
+  [`results/soak-8b7d1d1.json`](results/soak-8b7d1d1.json). 15 unloaded
+  length-changing controller reloads: median 157 ms (rebuild 152.0 ms, compile
+  median 149.8 ms, range 134.9-194.7); 15 literal patches: median 6 ms (rebuild
+  1.8 ms, patch 0.2 ms; one 70 ms detect outlier); 30-generation memory soak:
+  host +1.20 MiB working / +1.52 MiB private, workers +2.42 / +0.97 MiB,
+  combined +3.62 / +2.49 MiB, same host and worker PIDs. The two resident
+  workers measured about 84.8 MB working set / 33.8 MB private (controller)
+  and 61.1 MB / 8.8 MB (routes), about 146 MB together.
+
+- **Failed controller edit and recovery on the prestarted worker.** The broken
+  `compile_error!` edit failed in 884 ms with `full_plugin_retry: false`; the
+  controller worker was replaced before the error returned
+  (`replacement_prestarted: true`), and the next valid edit recovered in
+  241 ms on that prestarted worker (hot compile 163.8-178 ms range across
+  runs). Unit and Windows E2E coverage now runs a real compile twice on one
+  worker PID, checks the compile-error fallback and replacement recovery, and
+  checks the missing-driver-DLL exit.
+
+- **Concurrent GET load and priority.** Under 16 concurrent `GET /` workers the
+  soak sent 3,095 requests with 0 bad responses and 14 editions through 8 hot
+  compiles and 7 literal patches; hot-compile loaded median was 201.8 ms
+  against 149.8 ms unloaded (loaded/unloaded ratio 1.35). A clean comparison
+  run with `--worker-priority normal`
+  ([`results/soak-normal-8b7d1d1.json`](results/soak-normal-8b7d1d1.json), clean
+  tree) recorded 186.8 ms loaded against 131.8 ms unloaded (ratio 1.42), 3,562
+  requests, 0 bad responses. Across four paired soak runs, above-normal held
+  the loaded/unloaded compile ratio at 1.35-1.41 versus 1.44-1.61 at normal
+  (one clean normal run was 1.40); `high` was similar to above (1.34) and
+  `below` worsened it (1.60). Absolute timings move with shared-host noise, so
+  the ratio is the stable signal; workers now default to above-normal
+  (`IRON_DEV_WORKER_PRIORITY` overrides with `idle|below|normal|above|high`).
+
+- **Routes on the persistent route worker.** Soak route add/remove took
+  161/147 ms (compile 155.2/141.4 ms) and route edits after a controller edit
+  144/142 ms; the clean route benchmark at `8b7d1d1`
+  ([`results/routes-8b7d1d1.json`](results/routes-8b7d1d1.json)) measured
+  detect 3.0, rebuild 139.1 (hot compile 138.0), swap 1.4, request 4.0 ms,
+  total **147.5 ms** against 545.9 ms full-plugin fallback, all 7 trials hot.
+
+- **Idle lifetime.** With a 10 s idle timeout both workers stopped after
+  8.8 s from the start of the idle phase (same host PID), `GET /` still
+  served the old edition with HTTP 200, and the next controller edit took
+  225 ms (compile 163.8 ms) on a new controller worker PID; the stopped route
+  worker stayed absent until a route edit. Production default is 300000 ms
+  (`IRON_DEV_WORKER_IDLE_MS` overrides).
+
+- **Multi-controller and literal coverage.** Discovery now includes every
+  simple controller under `src/controllers` with fixed shared slot ranges
+  (up to 256 actions); controllers outside the shape remain compiled in the
+  base crate and routes can still name them. A temporary two-controller app
+  verified controller edits hot compile (~154 ms and ~145 ms), a same-length
+  escaped/raw literal edit patch in 1.6 ms, and a route edit on the two-stub
+  table in 142 ms. The guarded literal path accepts decoded same-length plain,
+  escaped (`\n`, `\xNN`, `\u{...}`, line continuations) and raw `str` strings;
+  length changes, byte/C strings, const/static shapes and compile-time uses
+  still compile.
+
+- **Worker policy cleanup.** `WorkerSession` now owns start, warm, compile,
+  prestart replacement, disable and idle expiry for both controller and route
+  workers; PE export parsing moved to `rustc_worker_pe.rs`; a failed controller
+  slice compile reports the real compiler error without retrying the full
+  plugin, while route failures keep the full-plugin recovery path.
+
+`bun benchmarks/reload/soak.mjs` runs this ten-phase soak. `--workers N` sets
+concurrent GET workers (default 16), `--worker-priority` sets
+`IRON_DEV_WORKER_PRIORITY` (default `above`), `--worker-idle-ms` sets
+`IRON_DEV_WORKER_IDLE_MS` for the soak (default 10000), and `--skip-prebuild`
+reuses `target/debug`. The previous nine-phase soak evidence remains at
+`results/soak-1a95111.json`.
 
 ## Published result
 
@@ -819,14 +897,18 @@ The local stability soak is separate from the budget harness:
 bun benchmarks/reload/soak.mjs --out target/soak.json
 ```
 
-It runs failed-build recovery, unloaded controller and literal reloads,
-concurrent `GET /` traffic through mixed rustc and literal reloads, rapid saves, route add/remove and
-route edits after controller edits, a 30-generation memory run, and the
-duplicate-route failure and recovery. It checks that all hot timing paths are
-seen, records raw timings and host memory, uses a fresh temporary SQLite file,
-and restores `examples/reference/src/controllers/home.rs` and `src/routes.rs`
-in `finally`. `--workers N` changes the concurrent workers (default 16) and
-`--skip-prebuild` reuses `target/debug`. It is a local soak, not a CI gate.
+It runs failed-build recovery without a full-plugin retry, unloaded controller
+and literal reloads, concurrent `GET /` traffic through mixed rustc and
+literal reloads, rapid saves, route add/remove, route edits after controller
+edits, a 30-generation memory run covering the host and both worker child
+processes, an idle-timeout stop/restart check, and the duplicate-route failure
+and recovery. It checks that all hot timing paths are seen, records raw timings
+and host/worker memory, uses a fresh temporary SQLite file, and restores
+`examples/reference/src/controllers/home.rs` and `src/routes.rs` in `finally`.
+`--workers N` changes the concurrent workers (default 16), `--worker-priority`
+sets worker priority (default `above`), `--worker-idle-ms` sets the soak idle
+timeout (default 10000 ms), and `--skip-prebuild` reuses `target/debug`. It is
+a local soak, not a CI gate.
 
 `iron dev` emits `Built in <n> ms` and `Ready in <n> ms` as stage markers;
 `benchmarks/reload/measure.mjs` parses them as a benchmark contract, so keep
