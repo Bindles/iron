@@ -1,12 +1,13 @@
-//! A persistent rustc worker for hot controller slices.
+//! A persistent rustc worker for hot slices (controller and route).
 //!
 //! On Windows x86_64 the `rustc` launcher is a small executable that loads
 //! `rustc_driver-<hash>.dll` once and calls its `run_compiler` entry. A fresh
 //! process pays that startup cost (and the first-call page-in of the compiler
-//! DLL) on every hot edit. The worker keeps one child process alive, loads the
+//! DLL) on every hot edit. Each worker keeps one child process alive, loads the
 //! driver DLL once, and calls the exported `run_compiler` symbol again for
 //! each edit; the hot-slice arguments, source path, output directory and
-//! incremental directory stay fixed for the whole session.
+//! incremental directory stay fixed for the whole session. Controller edits and
+//! route edits use separate workers with separate fixed arguments.
 //!
 //! The worker is deliberately best effort and isolated in a child process:
 //! if the driver DLL or its entry point is missing, the arguments are not

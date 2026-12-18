@@ -9,6 +9,45 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Persistent rustc worker for route hot slices (`7a2b60d`): the route slice
+  now keeps a second isolated `iron` child in rustc worker mode, warmed during
+  setup alongside the controller worker. Profiling real `/about` add/remove
+  route edits showed compile at 178.6/179.5 ms of a 179.8/180.5 ms rebuild
+  (guard 0.6, read 0.0, preflight 0.2-0.3, pack 0.1 ms), and the clean
+  seven-trial baseline route rebuild was 176.8 ms (hot compile 175.7 ms).
+  Both workers share the warm/start/fallback/replacement helpers, fixed
+  args/cwd/environment check, normal rustc fallback and warm self-test object
+  validation; a route compile error aborts the route worker, falls back to
+  normal rustc, keeps the old generation serving (manual check: `GET /` stayed
+  200), and the existing route failure path still retires the hot plan and
+  rebuilds the full plugin. Clean route run at `7a2b60d`
+  (`benchmarks/reload/results/routes-7a2b60d.json`): detect 3.0, rebuild
+  130.2 (hot compile 129.1), swap 6.1, request 3.0 ms, total 142.9 ms against
+  500.1 ms full-plugin fallback (rebuild 493.0 ms); all 7 trials hot and all
+  checks pass. Route rebuild fell about 26% and total about 25% from
+  `8584291` (rebuild 176.9, total 191.2 ms against 496.5 ms fallback). Clean
+  controller run at `7a2b60d` (`benchmarks/reload/results/7a2b60d.json`):
+  detect 8.0 (raw 7-9 plus one 65 ms outlier), rebuild 1.6, swap/warm 3.5,
+  paint 15.0 ms (two-frame diagnostic 32.0), total 29.0 ms; trial 1 was
+  120.6 ms rebuild on the controller worker (compile 118.9 ms) and trials 2-7
+  were 1.5-1.7 ms literal patches (patch 0.2-0.3 ms); all five gate rows and
+  both safety checks pass. Clean nine-phase soak at `7a2b60d`
+  (`benchmarks/reload/results/soak-7a2b60d.json`): 15 unloaded controller
+  reloads median 137 ms (rebuild 125.5 ms), 15 literal patches median 8 ms
+  (rebuild 1.6 ms, patch 0.2 ms), 3,926 concurrent requests through 15 mixed
+  reloads (8 hot compiles, 7 literal patches) with 0 bad responses and 14
+  editions seen; failed build kept generation 1 and recovered in 206 ms
+  (rebuild 194.0 ms), route add/remove 144/142 ms (rebuild 131.0/132.6 ms),
+  controller edit then route add/remove 146/140/141 ms, rapid saves converged
+  in 232 ms, 30 generations on one host pid with same-host/all-hot-slot
+  indirect evidence and +1.58 MiB working / +2.10 MiB private host memory,
+  and duplicate-route failure kept generation 84 serving with `/about` 404 and
+  recovered through the full plugin in 481 ms (post-recovery route add
+  486 ms). Keeping both workers resident costs two compiler DLL child
+  processes (prototype working set near 90-100 MB each; the soak host memory
+  sample excludes both). Both workers are Windows x86_64 only, best effort,
+  and their first compile after a restart is about the old rustc cost
+  (194.0 ms recovery rebuild). Routes still have no literal fast path.
 - Persistent rustc worker for hot controller slices (`8584291`): on Windows
   x86_64 the controller slice keeps one isolated `iron` child in worker mode.
   The child loads the toolchain's `rustc_driver-<hash>.dll` once, walks the PE
@@ -47,7 +86,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   (`benchmarks/reload/results/routes-8584291.json`): detect 3.0, rebuild 176.9
   (hot compile 175.8), swap 6.2, request 4.0 ms, total 191.2 ms against
   496.5 ms full-plugin fallback; all 7 trials hot and all checks pass. Routes
-  are unchanged and still compile on normal captured rustc. The worker is
+  were unchanged then and compiled on normal captured rustc (the route worker
+  is added at `7a2b60d` above). The worker is
   Windows x86_64 only, keeps the driver resident in its own child (prototype
   working set near 90-100 MB over 80 compiles; not included in the soak host
   memory sample), and its first compile after a restart is about the old cost

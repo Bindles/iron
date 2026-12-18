@@ -8,8 +8,8 @@ hot-slice path instead of rebuilding the full plugin.
 ## Measured result
 
 Raw result:
-[`results/routes-8584291.json`](results/routes-8584291.json), recorded on
-2026-12-18 at commit `8584291` (clean tree, branch `auth/mail-templates`,
+[`results/routes-7a2b60d.json`](results/routes-7a2b60d.json), recorded on
+2026-12-18 at commit `7a2b60d` (clean tree, branch `auth/mail-templates`,
 Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1) with seven measured
 trials on `examples/reference` through `iron dev --refresh`.
 
@@ -21,38 +21,42 @@ the route table. `GET /about` returns 404 before the add and 200 after it;
 | Stage | Route hot slice (median) | Full plugin fallback (one edit, same run) |
 |---|---:|---:|
 | Detect the save | 3.0 ms | 8.0 ms |
-| Rebuild (`Built in`) | 176.9 ms | 484.1 ms |
-| Swap, warm, first request (`Ready in`) | 6.2 ms | 4.4 ms |
-| First `GET /about` with the new status (`request`) | 4.0 ms | — |
-| **Total** | **191.2 ms** | **496.5 ms** |
+| Rebuild (`Built in`) | 130.2 ms | 493.0 ms |
+| Swap, warm, first request (`Ready in`) | 6.1 ms | 4.4 ms |
+| First `GET /about` with the new status (`request`) | 3.0 ms | — |
+| **Total** | **142.9 ms** | **500.1 ms** |
 
-Route hot raw medians: rebuild trials 171.5-179.2 ms (hot compile 175.8 ms
-median), swap 5.6-7.2 ms, request 2-5 ms, total 188.4-193.2 ms. The full
+Route hot raw medians: rebuild trials 127.0-133.1 ms (hot compile 129.1 ms
+median), swap 5.6-6.8 ms, request 2-5 ms, total 140.6-144.9 ms. The full
 plugin fallback is one `src/models/mod.rs` comment edit at the end of the same
 run (it runs last because it retires the hot plan for the session). It is
-about 2.6x slower than the route hot slice on this host. The previous clean
-run at `9665c00` measured rebuild 184.1 ms (hot compile 183.0) and total
-199.5 ms against 481.3 ms for the fallback (`results/routes-9665c00.json`);
-the run at `0d491d0` measured rebuild 187.3 ms (hot compile 186.2) and total
-201.6 ms against 501.6 ms for the fallback (`results/routes-0d491d0.json`);
-the run at `b75d0ca` measured rebuild 188.8 ms (hot compile 187.5) and total
-206.1 ms against 505.9 ms (`results/routes-b75d0ca.json`); the run at
-`3d6be46` measured rebuild 189.9 ms (hot compile 188.5) and total
-202.8 ms against 500.1 ms (`results/routes-3d6be46.json`); the run at
-`9998387` measured rebuild 238.3 ms and total 253.7 ms against 554.2 ms
-(`results/routes-9998387.json`). The router registration split, cached
-scaffold image and host-owned slots keep the route slice near 177 ms; it
-compiles through rustc on every route edit.
+about 3.5x slower than the route hot slice on this host. The previous clean
+run at `8584291` measured rebuild 176.9 ms (hot compile 175.8) and total
+191.2 ms against 496.5 ms for the fallback
+(`results/routes-8584291.json`); at `9665c00` rebuild was 184.1 ms (hot
+compile 183.0) and total 199.5 ms against 481.3 ms
+(`results/routes-9665c00.json`); the run at `0d491d0` measured rebuild
+187.3 ms (hot compile 186.2) and total 201.6 ms against 501.6 ms for the
+fallback (`results/routes-0d491d0.json`); the run at `b75d0ca` measured
+rebuild 188.8 ms (hot compile 187.5) and total 206.1 ms against 505.9 ms
+(`results/routes-b75d0ca.json`); the run at `3d6be46` measured rebuild
+189.9 ms (hot compile 188.5) and total 202.8 ms against 500.1 ms
+(`results/routes-3d6be46.json`); the run at `9998387` measured rebuild
+238.3 ms and total 253.7 ms against 554.2 ms (`results/routes-9998387.json`).
+The router registration split, cached scaffold image, host-owned slots and
+the route slice's persistent rustc worker keep route rebuild near 130 ms;
+the route slice still compiles `routes.rs` on every route edit, but on the
+warm worker instead of a fresh rustc startup.
 
 All seven trials used the hot path (`[iron dev timing] routes hot rebuild:`
 seen from the detect line onward) and passed the page and status checks.
 The benchmark reads that stderr timing line through the first request with a
 short grace window after the request timing is recorded, so separate stdout
 and stderr pipe delivery cannot mark a hot rebuild as a fallback and cannot
-inflate `request_ms` or `total_ms`. The controller benchmark at `8584291`
-passes its own two safety checks (`results/8584291.json`); its median rebuild
-is 1.7 ms because trials 2-7 are same-length literal patches inside a direct
-const initializer (hardened guard), while trial 1 is a 125.7 ms compile on the
+inflate `request_ms` or `total_ms`. The controller benchmark at `7a2b60d`
+passes its own two safety checks (`results/7a2b60d.json`); its median rebuild
+is 1.6 ms because trials 2-7 are same-length literal patches inside a direct
+const initializer (hardened guard), while trial 1 is a 120.6 ms compile on the
 persistent rustc worker. The reload bar gate passes all five rows.
 
 Run it from the repository root:
@@ -81,7 +85,10 @@ controller `EDITION` path through `measure.mjs`.
   the same pub modules as the controller slice, `#[path] pub mod routes;` and
   `__iron_hot_routes(&mut Application)` which calls `routes::draw`. The routes
   slice compiles `routes.rs` to objects with the same hot compile flags and
-  pruned search path as the controller slice. `Router::register_with<C>` is a
+  pruned search path as the controller slice, and reuses its own persistent
+  rustc worker warmed during setup (same fixed arguments/cwd/environment check,
+  normal rustc fallback, replacement after failure and self-test validation as
+  the controller worker). `Router::register_with<C>` is a
   small generic wrapper that builds the erased handler and calls the
   non-generic `register_handler` core, so route setup is not monomorphized per
   controller type; the route-slice scratch probe dropped from 236.2 to
@@ -108,6 +115,13 @@ controller `EDITION` path through `measure.mjs`.
 - Other files (`models`, `lib.rs`, controllers other than the one simple
   controller, manifest, templates) still use the full plugin fallback, and
   that fallback also retires the hot plan for the session.
-- The route slice compiles the route table through rustc on every routes edit;
-  it does not store the route table as runtime data. That alternative would
-  not cover `app.get::<C>("/about", "index")` calls without a second parser.
+- The route slice compiles the route table with rustc on every routes edit, on
+  its persistent worker when available; it does not store the route table as
+  runtime data. That alternative would not cover
+  `app.get::<C>("/about", "index")` calls without a second parser. A route
+  compile error aborts the worker, keeps the old generation serving while the
+  fallback runs, and still retires the hot plan for the session (full-plugin
+  recovery, 481 ms in the `7a2b60d` soak). The controller and route workers are
+  two resident child processes (prototype working set near 90-100 MB each); the
+  soak host memory sample excludes both. Both workers are Windows x86_64 only
+  and best effort.
