@@ -17,7 +17,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   the trial rows, the recorded budgets and the document must agree with
   `budgets.mjs`, the tree must be clean and both safety checks must pass.
   `--run` measures first and gates the fresh result; `--json PATH` writes the
-  report.   Nine tests in `benchmarks/reload/gate.test.mjs` cover a passing
+  report. Nine tests in `benchmarks/reload/gate.test.mjs` cover a passing
   result and deliberately slow, edited, dirty and incomplete results. On the
   first recorded run at `d967367` (3.0 / 203.9 / 4.4 / 26.0 ms, total
   244.6 ms) the gate fails rebuild (203.9 > 200 ms) and paint (26.0 > 20 ms);

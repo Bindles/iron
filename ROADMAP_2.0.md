@@ -104,7 +104,7 @@ Status on 18 December 2026: A2-01 shipped (`iron describe --json` with the
 schema-1 document, reference snapshot and generated-app route check); A2-02
 shipped (envelope on every CLI failure: usage, runtime, delegated cargo
 commands, doctor and trace); A2-06 README truth-up landed (the browser test is
-open); A2-08 gate landed (`benchmarks/reload/gate.mjs`, nine tests) but stays
+open); A2-08 gate landed (`benchmarks/reload/gate.mjs`, ten tests) but stays
 open: the recorded run at `d967367` fails rebuild (203.9 > 200 ms) and paint
 (26.0 > 20 ms at the double-rAF floor), while detect, swap/warm and total pass;
 the gate is not wired into blocking CI yet; all other cards are open.

@@ -359,7 +359,8 @@ bun benchmarks/reload/gate.mjs --run --playwright-dir /path/to/dir-with-node_mod
 A result passes only when it comes from a clean `examples/reference` tree, the
 recorded `budgets_ms` match the document, every reported `median_ms`, `min_ms`
 and `max_ms` equals the value computed from the raw `trials` rows and
-`trials_ms`, both safety checks passed, and each median is within budget.
+`trials_ms`, each trial `total_ms` equals the sum of its stage values, both
+safety checks passed, and each median is within budget.
 `--run` executes `measure.mjs` (forwarding `--trials`, `--playwright-dir`,
 `--out`, `--skip-prebuild`, `--skip-checks`, `--skip-paint`, `--no-warmup` and
 `--timeout-ms`) and gates the fresh result; a skipped paint or safety check

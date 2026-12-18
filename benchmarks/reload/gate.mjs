@@ -144,9 +144,16 @@ export function documentedBudgets(markdown) {
     }
     budgets[stage] = Number(match[1]);
   }
-  // The reload bar table carries the total: | **Total** | **270 ms** | ...
+  // The reload bar section carries the total: | **Total** | **270 ms** | ...
   const totalPattern = /^\|\s*\*\*Total\*\*\s*\|\s*\*\*(\d+(?:\.\d+)?)\s*ms\*\*\s*\|/;
-  const totalRow = lines.find((line) => totalPattern.test(line));
+  const barStart = lines.findIndex((line) => line.startsWith("## Reload bar"));
+  const barEnd =
+    barStart < 0
+      ? -1
+      : lines.findIndex((line, index) => index > barStart && line.startsWith("## "));
+  const barLines =
+    barStart < 0 ? [] : lines.slice(barStart + 1, barEnd < 0 ? undefined : barEnd);
+  const totalRow = barLines.find((line) => totalPattern.test(line));
   const totalMatch = totalRow ? totalPattern.exec(totalRow) : null;
   if (totalMatch) {
     budgets.total_ms = Number(totalMatch[1]);
@@ -208,10 +215,19 @@ function checkStage(result, stage, failures) {
       continue;
     }
     raw.push(value);
-    if (Math.abs(recorded[index] - round1(value)) > 0.051) {
+    const recordedValue = recorded[index];
+    if (typeof recordedValue !== "number" || !Number.isFinite(recordedValue)) {
       failures.push({
         code: "invalid",
-        message: `${stage} trials_ms[${index}]=${recorded[index]} does not match trials[${index}].${stage}=${value}`,
+        message: `${stage} trials_ms[${index}] is missing or not a number`,
+      });
+      complete = false;
+      continue;
+    }
+    if (Math.abs(recordedValue - round1(value)) > 0.051) {
+      failures.push({
+        code: "invalid",
+        message: `${stage} trials_ms[${index}]=${recordedValue} does not match trials[${index}].${stage}=${value}`,
       });
       complete = false;
     }
@@ -250,7 +266,7 @@ function checkStage(result, stage, failures) {
   if (!within) {
     failures.push({
       code: "over_budget",
-      message: `${stage} ${measurement.median_ms} ms > ${budget} ms`,
+      message: `${stage} ${measurement.median_ms.toFixed(1)} ms > ${budget} ms`,
     });
   }
   return {
@@ -265,7 +281,7 @@ function checkStage(result, stage, failures) {
 /// Validate one recorded result against the docs and the budget.
 export function validateResult(
   result,
-  { markdown, allowDirty = false, requireChecks = true } = {},
+  { markdown, allowDirty = false, requireChecks = true, docCheck = null } = {},
 ) {
   const failures = [];
   const rows = [];
@@ -290,8 +306,8 @@ export function validateResult(
       message: "result was recorded from a dirty tree",
     });
   }
-  const docCheck = checkBudgets(markdown);
-  failures.push(...docCheck.failures);
+  const resolvedDocCheck = docCheck ?? checkBudgets(markdown);
+  failures.push(...resolvedDocCheck.failures);
   if (result.budgets_ms && typeof result.budgets_ms === "object") {
     for (const stage of BUDGETED_STAGES) {
       if (result.budgets_ms[stage] !== BUDGETS[stage]) {
@@ -301,6 +317,8 @@ export function validateResult(
         });
       }
     }
+  } else {
+    failures.push({ code: "invalid", message: "result has no budgets_ms object" });
   }
   if (!Array.isArray(result.trials) || result.trials.length === 0) {
     failures.push({ code: "invalid", message: "result has no trials" });
@@ -311,6 +329,38 @@ export function validateResult(
   for (const stage of BUDGETED_STAGES) {
     const row = checkStage(result, stage, failures);
     if (row) rows.push(row);
+  }
+  // The total is the sum of the four stage trials (paint counts as 0 when it
+  // was skipped). Allow 0.26 ms for the one-decimal rounding of four parts.
+  if (Array.isArray(result.trials)) {
+    for (let index = 0; index < result.trials.length; index += 1) {
+      const trial = result.trials[index];
+      if (!trial || typeof trial !== "object") continue;
+      if (typeof trial.total_ms !== "number" || !Number.isFinite(trial.total_ms)) {
+        failures.push({
+          code: "invalid",
+          message: `trials[${index}].total_ms is missing or not a number`,
+        });
+        continue;
+      }
+      const parts = ["detect_ms", "rebuild_ms", "swap_warm_first_request_ms"];
+      const partsValid = parts.every(
+        (stage) => typeof trial[stage] === "number" && Number.isFinite(trial[stage]),
+      );
+      const paintValid =
+        trial.paint_ms === null ||
+        (typeof trial.paint_ms === "number" && Number.isFinite(trial.paint_ms));
+      if (!partsValid || !paintValid) continue;
+      const expectedTotal = round1(
+        parts.reduce((sum, stage) => sum + trial[stage], 0) + (trial.paint_ms ?? 0),
+      );
+      if (Math.abs(trial.total_ms - expectedTotal) > 0.26) {
+        failures.push({
+          code: "invalid",
+          message: `trials[${index}].total_ms=${trial.total_ms} does not match the stage sum ${expectedTotal}`,
+        });
+      }
+    }
   }
   if (result.checks && typeof result.checks === "object") {
     for (const check of ["old_generation_serves", "failed_build_keeps_old"]) {
@@ -336,9 +386,10 @@ function runBenchmark(measureArgs) {
     cwd: repoRoot,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    // Stream the harness progress to stderr while keeping stdout for JSON.
+    stdio: ["ignore", "pipe", "inherit"],
     windowsHide: true,
   });
-  if (result.stderr) process.stderr.write(result.stderr);
   if (result.error) throw new Error(`could not run measure.mjs: ${result.error.message}`);
   if (result.status !== 0) {
     throw new Error(`measure.mjs exited with status ${result.status}`);
@@ -382,10 +433,26 @@ function printReport(report, source) {
     const invalid = report.results.flatMap((entry) =>
       entry.failures.filter((item) => item.code === "invalid").map((item) => item.message),
     );
-    const reasons = [...invalid, ...over];
+    const reasons = [...new Set([...invalid, ...over])];
     console.log(`reload budget FAILED: ${reasons.join("; ")}`);
   }
   if (source) console.log(`gate report written to ${source}`);
+}
+
+function checkOne(source, result, markdown, allowDirty, docCheck) {
+  const check = validateResult(result, { markdown, allowDirty, docCheck });
+  return {
+    source,
+    commit: result?.commit ?? null,
+    dirty: result?.dirty ?? null,
+    trials: Array.isArray(result?.trials) ? result.trials.length : 0,
+    rows: check.rows,
+    failures: check.failures,
+    checks: result?.checks
+      ? `old generation serves ${result.checks.old_generation_serves?.passed === true ? "ok" : "FAIL"}; failed build keeps old ${result.checks.failed_build_keeps_old?.passed === true ? "ok" : "FAIL"}`
+      : null,
+    ok: check.ok,
+  };
 }
 
 function main(argv) {
@@ -395,43 +462,15 @@ function main(argv) {
   }
   const markdown = readFileSync(budgetDocPath, "utf8");
   const docCheck = checkBudgets(markdown);
-  if (docCheck.failures.length > 0 && options.results.length === 0 && !options.run) {
-    for (const failure of docCheck.failures) console.error(`reload-gate: ${failure.message}`);
-    return 2;
-  }
   const entries = [];
   for (const path of options.results) {
     if (!existsSync(path)) throw new Error(`result file not found: ${path}`);
     const result = JSON.parse(readFileSync(path, "utf8"));
-    const check = validateResult(result, { markdown, allowDirty: options.allowDirty });
-    entries.push({
-      source: path,
-      commit: result.commit ?? null,
-      dirty: result.dirty ?? null,
-      trials: Array.isArray(result.trials) ? result.trials.length : 0,
-      rows: check.rows,
-      failures: check.failures,
-      checks: result.checks
-        ? `old generation serves ${result.checks.old_generation_serves?.passed === true ? "ok" : "FAIL"}; failed build keeps old ${result.checks.failed_build_keeps_old?.passed === true ? "ok" : "FAIL"}`
-        : null,
-      ok: check.ok,
-    });
+    entries.push(checkOne(path, result, markdown, options.allowDirty, docCheck));
   }
   if (options.run) {
     const result = runBenchmark(options.measureArgs);
-    const check = validateResult(result, { markdown, allowDirty: options.allowDirty });
-    entries.push({
-      source: "live run",
-      commit: result.commit ?? null,
-      dirty: result.dirty ?? null,
-      trials: Array.isArray(result.trials) ? result.trials.length : 0,
-      rows: check.rows,
-      failures: check.failures,
-      checks: result.checks
-        ? `old generation serves ${result.checks.old_generation_serves?.passed === true ? "ok" : "FAIL"}; failed build keeps old ${result.checks.failed_build_keeps_old?.passed === true ? "ok" : "FAIL"}`
-        : null,
-      ok: check.ok,
-    });
+    entries.push(checkOne("live run", result, markdown, options.allowDirty, docCheck));
   }
   const report = {
     schema: 1,

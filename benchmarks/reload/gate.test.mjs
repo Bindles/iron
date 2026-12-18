@@ -115,7 +115,7 @@ describe("reload budget gate", () => {
     const check = validateResult(slow, { markdown });
     expect(check.ok).toBe(false);
     const over = check.failures.filter((item) => item.code === "over_budget").map((item) => item.message);
-    expect(over).toContain("rebuild_ms 420 ms > 200 ms");
+    expect(over).toContain("rebuild_ms 420.0 ms > 200 ms");
     expect(over.some((message) => message.startsWith("total_ms "))).toBe(true);
     expect(check.rows.find((row) => row.stage === "paint_ms").ok).toBe(true);
   });
@@ -133,7 +133,7 @@ describe("reload budget gate", () => {
     }
     const check = validateResult(slow, { markdown });
     expect(check.ok).toBe(false);
-    expect(check.failures.some((item) => item.message === "paint_ms 27 ms > 20 ms")).toBe(true);
+    expect(check.failures.some((item) => item.message === "paint_ms 27.0 ms > 20 ms")).toBe(true);
   });
 
   test("an estimated median that differs from the raw trials is rejected", () => {
@@ -158,6 +158,33 @@ describe("reload budget gate", () => {
       check.failures.some(
         (item) => item.code === "invalid" && item.message.includes("rebuild_ms trials_ms[0]"),
       ),
+    ).toBe(true);
+  });
+
+  test("a missing budgets object, string trials and a tampered total are rejected", () => {
+    const noBudgets = makeResult();
+    delete noBudgets.budgets_ms;
+    expect(
+      validateResult(noBudgets, { markdown }).failures.some((item) =>
+        item.message.includes("no budgets_ms object"),
+      ),
+    ).toBe(true);
+
+    const stringTrial = makeResult();
+    stringTrial.measurements.rebuild_ms.trials_ms[0] = "172";
+    expect(
+      validateResult(stringTrial, { markdown }).failures.some((item) =>
+        item.message.includes("rebuild_ms trials_ms[0] is missing or not a number"),
+      ),
+    ).toBe(true);
+
+    const tampered = makeResult();
+    for (const trial of tampered.trials) trial.total_ms = 42;
+    tampered.measurements.total_ms = summarize("total_ms", tampered.trials);
+    const check = validateResult(tampered, { markdown });
+    expect(check.ok).toBe(false);
+    expect(
+      check.failures.some((item) => item.message.includes("total_ms=42 does not match the stage sum")),
     ).toBe(true);
   });
 
@@ -238,11 +265,14 @@ describe("reload budget gate", () => {
       const fail = runGate(["--result", slowPath]);
       expect(fail.status).toBe(1);
       expect(fail.stdout).toContain("reload budget FAILED");
-      expect(fail.stdout).toContain("paint_ms 31 ms > 20 ms");
+      expect(fail.stdout).toContain("paint_ms 31.0 ms > 20 ms");
       expect(fail.stdout).toContain("OVER");
 
       const usage = runGate([]);
       expect(usage.status).toBe(2);
+
+      const failedRun = runGate(["--run", "--trials", "0"]);
+      expect(failedRun.status).toBe(2);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
