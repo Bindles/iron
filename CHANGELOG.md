@@ -16,7 +16,12 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   0.6-0.9 ms), and routes-only `IRONRT01` payloads omit cached action objects
   once host action slots are current, leaving the active action slots in place
   and mapping only the route image (route host load+build probe 1.2-1.4 ->
-  0.6-0.8 ms; reset on controller fallback/preflight failure). Hot-slice
+  0.6-0.8 ms). The CLI marks action slots current only after the activation
+  reply confirms success and resets the flag on any activation error,
+  controller fallback or preflight failure; the host rejects a zero-action
+  route payload until it has written an action image, and tests cover the
+  zero-action `IRONRT01` round-trip, host rejection and flag transitions.
+  Hot-slice
   compile flag probes were measured and rejected: `codegen-units=3` lost to
   `cgu5` on real route edits (135.1 vs 133.8 ms) and controller edits (132.2
   vs 131.0 ms); `cgu11`, `cgu1`, `-C mir-opt-level=0` and incremental off
@@ -32,8 +37,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `7a2b60d`), request 4.0 ms, total 148.0 ms against 531.8 ms full-plugin
   fallback; all 7 trials hot and checks pass. Clean nine-phase soak at
   `1a95111` (code `109abf9`, `results/soak-1a95111.json`) passes: 15 unloaded
-  controller reloads median 150 ms (rebuild 133.0 ms), 15 literal patches
-  median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent requests
+  controller reloads median 150 ms (reload raw 132-209; rebuild 133.0 ms, raw
+  127.2-150.7), 15 literal patches median 6 ms (reload raw 5-63; rebuild
+  1.7 ms, patch 0.2 ms), 3,635 concurrent requests
   through 15 mixed reloads with 0 bad responses and 14 editions, failed-build
   recovery 240 ms, rapid saves converged in 245 ms, route add/remove 153/161
   ms, controller then route add/remove 130/144/144 ms with

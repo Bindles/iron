@@ -113,9 +113,12 @@ controller `EDITION` path through `measure.mjs`.
   alive. Once action slots are current, a route payload sends zero action
   objects and the host keeps the active slots. Setup caches the action objects
   from the warm controller compile; each successful controller hot edit
-  updates the cache. An empty cache, a routes compile/read/parse/preflight
-  failure, or a controller fallback resets the current flag, falls back to
-  the full plugin and retires the hot plan.
+  updates the cache. The CLI marks action slots current only after the
+  activation reply succeeds and resets the flag on any activation error,
+  controller fallback or routes compile/read/parse/preflight failure; the
+  host rejects a zero-action route payload until it has written an action
+  image. An empty cache or those failures fall back to the full plugin; route
+  failures retire the hot plan.
 
 ## Limits
 

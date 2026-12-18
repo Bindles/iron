@@ -11,7 +11,7 @@
 
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
@@ -122,6 +122,7 @@ fn plan_hot_patch(
     kind: &HotPayloadKind,
     action_count: usize,
     has_action_image: bool,
+    actions_installed: bool,
     route_symbol: impl FnOnce() -> Option<usize>,
     mut action_symbol: impl FnMut(usize) -> Option<usize>,
 ) -> Result<HotPatchPlan, String> {
@@ -142,6 +143,10 @@ fn plan_hot_patch(
         }
     } else if matches!(kind, HotPayloadKind::Actions { .. }) {
         return Err("hot payload has no action objects".to_string());
+    } else if !actions_installed {
+        return Err(
+            "routes hot payload has no action objects and no installed action slots".to_string(),
+        );
     }
     Ok(plan)
 }
@@ -275,6 +280,8 @@ struct Host {
     /// Hot images stay mapped for the same reason as plugins. The module
     /// tables registered with `RtlAddFunctionTable` point into these images.
     hot_images: Mutex<Vec<usize>>,
+    /// True only after a hot payload wrote an action image into the slots.
+    action_slots_installed: AtomicBool,
 }
 
 impl Host {
@@ -287,6 +294,7 @@ impl Host {
             libraries: Mutex::new(Vec::new()),
             hot_scaffold: Mutex::new(None),
             hot_images: Mutex::new(Vec::new()),
+            action_slots_installed: AtomicBool::new(false),
         }
     }
 }
@@ -429,6 +437,7 @@ async fn activate_common(
                 &parsed.kind,
                 parsed.action_count,
                 action_image.is_some(),
+                state.action_slots_installed.load(Ordering::Acquire),
                 || {
                     route_image
                         .as_ref()
@@ -529,6 +538,11 @@ async fn activate_common(
     // current-generation swap, so a failed activation leaves them untouched.
     if let Some(patch) = hot_patch {
         write_hot_action_slots(&patch.actions)?;
+        if !patch.actions.is_empty() {
+            state.action_slots_installed.store(true, Ordering::Release);
+        }
+    } else {
+        state.action_slots_installed.store(false, Ordering::Release);
     }
     if let Some(mut rollback) = route_rollback {
         rollback.disarm();
@@ -975,6 +989,17 @@ mod tests {
         assert_eq!(parsed.scaffold, b"S");
         assert_eq!(parsed.action_objects, vec![b"A".to_vec()]);
         assert_eq!(parsed.route_objects, vec![b"R".to_vec()]);
+        let mut no_actions = b"IRONRT01".to_vec();
+        no_actions.extend_from_slice(&1u32.to_le_bytes());
+        no_actions.extend_from_slice(&1u32.to_le_bytes());
+        no_actions.push(b'S');
+        no_actions.extend_from_slice(&0u32.to_le_bytes());
+        no_actions.extend_from_slice(&1u32.to_le_bytes());
+        no_actions.extend_from_slice(&1u32.to_le_bytes());
+        no_actions.push(b'R');
+        let parsed = parse_hot_payload(&no_actions).unwrap();
+        assert_eq!(parsed.action_objects, Vec::<Vec<u8>>::new());
+        assert_eq!(parsed.route_objects, vec![b"R".to_vec()]);
         let mut missing_routes = b"IRONRT01".to_vec();
         missing_routes.extend_from_slice(&0u32.to_le_bytes());
         missing_routes.extend_from_slice(&1u32.to_le_bytes());
@@ -992,6 +1017,7 @@ mod tests {
             &super::HotPayloadKind::Routes,
             2,
             true,
+            true,
             || Some(0x1000),
             |index| Some(0x2000 + index),
         )
@@ -1002,6 +1028,7 @@ mod tests {
             &super::HotPayloadKind::Routes,
             2,
             true,
+            true,
             || Some(0x1000),
             |index| (index == 0).then_some(0x2000),
         );
@@ -1009,6 +1036,7 @@ mod tests {
         let no_actions = super::plan_hot_patch(
             &super::HotPayloadKind::Actions { action_count: 1 },
             1,
+            false,
             false,
             || None,
             |_| Some(1),
@@ -1018,17 +1046,30 @@ mod tests {
             &super::HotPayloadKind::Routes,
             1,
             false,
+            true,
             || Some(0x1000),
             |_| Some(1),
         )
         .unwrap();
         assert_eq!(route_only.route, Some(0x1000));
         assert!(route_only.actions.is_empty());
+        let route_without_installed_slots = super::plan_hot_patch(
+            &super::HotPayloadKind::Routes,
+            1,
+            false,
+            false,
+            || Some(0x1000),
+            |_| Some(1),
+        );
+        assert!(route_without_installed_slots
+            .unwrap_err()
+            .contains("no installed action slots"));
         let too_many = super::plan_hot_patch(
             &super::HotPayloadKind::Actions {
                 action_count: super::HOT_ACTION_SLOT_COUNT + 1,
             },
             super::HOT_ACTION_SLOT_COUNT + 1,
+            true,
             true,
             || None,
             |_| Some(1),

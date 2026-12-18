@@ -127,9 +127,14 @@ Host activation changed in pass 15: the thin host binary-searches sorted PE
 export tables when resolving hot-object symbols, and a routes-only payload
 omits cached action objects when the host action slots already hold the
 current actions. Swap/warm median fell from 3.5 ms at `7a2b60d` to 1.6 ms;
-route swap fell from 6.1 ms at `7a2b60d` to 1.4 ms at `0511ae3`. Hot-slice
-compile rebuild is unchanged: codegen-unit, incremental-off and
-`mir-opt-level` probes are recorded below and were not adopted.
+route swap fell from 6.1 ms at `7a2b60d` to 1.4 ms at `0511ae3`. The measured
+win is host activation, not hot-slice compile rebuild or total:
+
+- Hot-slice compile rebuild is unchanged: codegen-unit, incremental-off and
+  `mir-opt-level` probes are recorded below and were not adopted.
+- The median total rose from 29.0 ms at `7a2b60d` to 30.3 ms because trial 1
+  compile (180.3 vs 120.6 ms) and detect/paint vary with shared-host load; the
+  soak controller rebuild median (133.0 ms) is unchanged within noise.
 
 The previous clean run at `7a2b60d` measured 8.0 / 1.6 / 3.5 / 15.0 ms,
 total 29.0 ms in [`results/7a2b60d.json`](results/7a2b60d.json); before it
@@ -188,7 +193,9 @@ What changed in pass 15 (host activation and hot-slice probes):
   binary-searches the sorted export name table; a sorted multi-export unit
   test covers it. An interleaved scratch probe dropped the symbol phase from
   2.4-3.8 ms to 0.2-0.3 ms per image and controller host load+build from
-  2.7-3.9 ms to 0.6-0.9 ms; the clean controller run's swap/warm median fell
+  2.7-3.9 ms to 0.6-0.9 ms (the temporary scratch probe logs were not
+  committed; the clean gate, route and soak JSON results below are the
+  archived evidence); the clean controller run's swap/warm median fell
   from 3.5 ms at `7a2b60d` to 1.6 ms, and route swap fell from 6.1 ms at
   `7a2b60d` to 1.4 ms at `0511ae3`.
 - **Route payload omits unchanged action objects (adopted, `109abf9`).** Once
@@ -216,15 +223,17 @@ What changed in pass 15 (host activation and hot-slice probes):
   total 195.9, 80.1, 30.3, 27.5, 27.6, 62.5, 14.5 ms; both safety checks
   pass. Raw result: [`results/109abf9.json`](results/109abf9.json).
 - **Clean route run at `0511ae3` (code `109abf9`).** detect 3.0, rebuild
-  137.6 (hot compile 136.4, raw 131.5-138.9), swap 1.4 (1.3-1.6), request
+  137.6 (raw 132.5-139.9; hot compile 136.4, raw 131.5-138.9), swap 1.4
+  (1.3-1.6), request
   4.0, total 148.0 ms (raw 141.9-149.3) against 531.8 ms full-plugin fallback
   (rebuild 524.5 ms); all 7 trials used the hot path and all page/route
   checks passed. Raw result:
   [`results/routes-0511ae3.json`](results/routes-0511ae3.json); details in
   [`ROUTES.md`](ROUTES.md).
 - **Clean nine-phase soak at `1a95111` (code `109abf9`).** Passed: 15 unloaded
-  controller reloads median 150 ms (rebuild 133.0 ms, raw 127.2-150.7), 15
-  literal reloads median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 15 mixed reloads
+  controller reloads median 150 ms (reload raw 132-209; rebuild 133.0 ms, raw
+  127.2-150.7), 15 literal reloads median 6 ms (reload raw 5-63; rebuild
+  1.7 ms, patch 0.2 ms), 15 mixed reloads
   under 16 concurrent `GET /` workers (8 hot compiles, 7 literal patches)
   with 3,635 requests, 0 bad responses and 14 editions, failed build kept
   generation 1 and recovered in 240 ms (rebuild 223.5 ms), rapid saves
@@ -236,6 +245,12 @@ What changed in pass 15 (host activation and hot-slice probes):
   plugin in 533 ms (post-recovery route add 530 ms). Raw result:
   [`results/soak-1a95111.json`](results/soak-1a95111.json). The soak and
   route runs were local runs on the Windows reference host, not CI.
+- **Post-run hardening (not re-benchmarked).** An audit follow-up sets the
+  current-slot flag only after a confirmed activation reply, resets it on any
+  activation error, and makes the host reject a zero-action route payload
+  until it has written an action image, with unit tests for the flag and
+  zero-action round-trip. The recorded results above remain the `109abf9` /
+  `0511ae3` / `1a95111` runs; they were not re-run after this hardening.
 
 What changed in pass 14 (live CI gate):
 

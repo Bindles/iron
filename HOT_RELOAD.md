@@ -382,8 +382,9 @@ rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
   Clean route run at `0511ae3` (code `109abf9`): detect 3.0, rebuild 137.6,
   swap 1.4, request 4.0, total 148.0 ms against 531.8 ms fallback; swap fell
   from 6.1 ms at `7a2b60d`. Clean soak at `1a95111` passed all nine phases:
-  15 unloaded controller reloads median 150 ms (rebuild 133.0 ms), 15 literal
-  reloads median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent
+  15 unloaded controller reloads median 150 ms (reload raw 132-209; rebuild
+  133.0 ms, raw 127.2-150.7), 15 literal reloads median 6 ms (reload raw
+  5-63; rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent
   requests through 15 mixed reloads with 0 bad responses and 14 editions,
   failed-build recovery 240 ms, rapid saves converged in 245 ms, route
   add/remove 153/161 ms, controller then route add/remove 130/144/144 ms with

@@ -236,8 +236,13 @@ table (a sorted multi-export unit test covers it); an interleaved scratch probe
 dropped the symbol phase from 2.4-3.8 ms to 0.2-0.3 ms per image and controller
 host load+build from 2.7-3.9 ms to 0.6-0.9 ms. Routes payloads now omit cached
 action objects once host action slots are current (route host load+build probe
-1.2-1.4 ms -> 0.6-0.8 ms; reset on controller fallback/preflight failure), so a
-route edit after a controller hot edit keeps the active action slots. Clean
+1.2-1.4 ms -> 0.6-0.8 ms); the flag becomes true only after the activation
+reply confirms success, resets on any activation error, controller fallback or
+preflight failure, and the host rejects a zero-action route payload until an
+action image was written into its slots. Tests cover zero-action `IRONRT01`
+round-trip, host plan rejection without installed slots and the flag
+transitions. A route edit after a controller hot edit keeps the active slots.
+Clean
 controller gate run at `109abf9` (`benchmarks/reload/results/109abf9.json`):
 detect 4.0 (raw 3-10 plus shared-host outliers 53 and 67 ms), rebuild 2.1 (trial
 1 shared-host outlier 180.3 ms, compile 178.4 ms; trials 2-7 1.7-2.6 ms literal
@@ -251,8 +256,9 @@ from 6.1 ms at `7a2b60d`), request 4.0 ms, total 148.0 ms (raw 141.9-149.3)
 against 531.8 ms full-plugin fallback; all 7 trials hot and all checks pass.
 Clean nine-phase soak at `1a95111` (code `109abf9`,
 `benchmarks/reload/results/soak-1a95111.json`): 15 unloaded controller reloads
-median 150 ms (rebuild 133.0 ms, raw 127.2-150.7), 15 literal reloads median
-6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent requests through 15 mixed
+median 150 ms (reload raw 132-209; rebuild 133.0 ms, raw 127.2-150.7), 15
+literal reloads median 6 ms (reload raw 5-63; rebuild 1.7 ms, patch 0.2 ms),
+3,635 concurrent requests through 15 mixed
 reloads (8 hot compiles, 7 literal patches) with 0 bad responses and 14
 editions, failed-build recovery 240 ms (rebuild 223.5 ms), rapid saves
 converged in 245 ms, route add/remove 153/161 ms, controller then route
@@ -266,11 +272,12 @@ so cgu5 stays; `cgu2` was mixed; `cgu11` measured 181.0 vs 137.8 ms controller
 and 199.4 vs 103.4 ms route; `cgu1` and `-C mir-opt-level=0` failed the hot
 path; incremental off measured 142.6 vs 137.8 ms controller and 198.9 vs
 103.4 ms route. Hot-slice compile rebuild is unchanged. `cargo fmt --all --
---check`, `cargo test --locked -p iron-cli --bin iron dev::` (100 passed),
+--check`, `cargo test --locked -p iron-cli --bin iron dev::` (101 passed),
 `cargo build --locked -p iron-cli -p reference`, `bun test
 benchmarks/reload/gate.test.mjs` and `bun benchmarks/reload/gate.mjs --latest`
-passed. Runs were local on the Windows reference host; GitHub Actions CI has
-not run.
+passed; after the audit fixes, `cargo test --locked -p iron-cli --bin iron
+dev::` passed (101 tests) and `cargo fmt --all -- --check` passed. Runs were
+local on the Windows reference host; GitHub Actions CI has not run.
 
 ### Reload speed passes 10-11 (verified 2026-12-18)
 

@@ -84,6 +84,7 @@ pub(super) struct Host {
     hot: Option<HotRuntime>,
     pending_bytes: Option<Vec<u8>>,
     pending_hot: Option<Vec<u8>>,
+    pending_hot_installs_actions: bool,
     hot_activation: bool,
     last_activation_hot: bool,
 }
@@ -194,8 +195,28 @@ impl Host {
             self.hot = None;
             self.pending_hot = None;
             self.pending_bytes = None;
+            self.pending_hot_installs_actions = false;
             self.rebuild_full()
         }
+    }
+}
+
+/// Track whether the host's action slots hold the current action image. The
+/// flag changes only after the activation POST reply is known, so a rejected
+/// or lost activation never lets a later route payload omit the action objects
+/// while the host still has older slots.
+fn action_slots_after_activation(
+    current: bool,
+    hot: bool,
+    installs_actions: bool,
+    ok: bool,
+) -> bool {
+    if !hot {
+        current
+    } else if ok {
+        current || installs_actions
+    } else {
+        false
     }
 }
 
@@ -204,6 +225,21 @@ pub(super) fn activate(host: &mut Host, dll: &Path) -> Result<(), String> {
     let hot = host.hot_activation;
     host.hot_activation = false;
     host.last_activation_hot = hot;
+    let installs_actions = std::mem::take(&mut host.pending_hot_installs_actions);
+    let result = activate_request(host, dll, hot);
+    if let Some(runtime) = host.hot.as_mut() {
+        runtime.action_slots_current = action_slots_after_activation(
+            runtime.action_slots_current,
+            hot,
+            installs_actions,
+            result.is_ok(),
+        );
+    }
+    result
+}
+
+#[cfg(windows)]
+fn activate_request(host: &mut Host, dll: &Path, hot: bool) -> Result<(), String> {
     let address = SocketAddr::from(([127, 0, 0, 1], host.port));
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))
         .map_err(|error| format!("could not reach the thin host: {error}"))?;
@@ -476,6 +512,7 @@ fn setup_windows(root: &Path, package: &str) -> Result<Host, String> {
         hot: None,
         pending_bytes: None,
         pending_hot: None,
+        pending_hot_installs_actions: false,
         hot_activation: false,
         last_activation_hot: false,
     };
@@ -683,6 +720,7 @@ impl Host {
             Ok(bytes) => {
                 self.pending_bytes = bytes;
                 self.pending_hot = None;
+                self.pending_hot_installs_actions = false;
                 self.hot_activation = false;
                 BuildOutcome::Built(dll)
             }
@@ -701,6 +739,7 @@ impl Host {
         mut runtime: HotRuntime,
         snapshot: std::collections::BTreeMap<String, Vec<u8>>,
     ) -> HotAttempt {
+        self.pending_hot_installs_actions = false;
         if routes {
             self.hot = None;
         } else {
@@ -936,6 +975,7 @@ impl Host {
         }
         let preflight_ms = preflight_started.elapsed().as_secs_f64() * 1000.0;
         let pack_started = std::time::Instant::now();
+        let installs_actions = !routes || !runtime.action_slots_current;
         let payload = if routes {
             // After a controller payload the host already holds an action
             // image for the current controller, so a route-only payload sends
@@ -968,10 +1008,10 @@ impl Host {
         if !routes {
             runtime.action_objects = object_bytes.clone();
         }
-        runtime.action_slots_current = true;
         self.hot = Some(runtime);
         self.pending_bytes = None;
         self.pending_hot = Some(payload);
+        self.pending_hot_installs_actions = installs_actions;
         self.hot_activation = true;
         if super::timing_enabled() {
             let total_ms = rebuild_started.elapsed().as_secs_f64() * 1000.0;
@@ -1741,5 +1781,37 @@ mod tests {
             cursor += len;
         }
         assert_eq!(cursor, payload.len());
+
+        let no_actions = pack_routes_payload(b"scaffold", 1, &[], &[b"route-one".to_vec()]);
+        assert_eq!(&no_actions[..8], b"IRONRT01");
+        assert_eq!(u32::from_le_bytes(no_actions[8..12].try_into().unwrap()), 1);
+        let scaffold_len = u32::from_le_bytes(no_actions[12..16].try_into().unwrap()) as usize;
+        let after_scaffold = 16 + scaffold_len;
+        assert_eq!(
+            u32::from_le_bytes(
+                no_actions[after_scaffold..after_scaffold + 4]
+                    .try_into()
+                    .unwrap()
+            ),
+            0
+        );
+        assert_eq!(
+            u32::from_le_bytes(
+                no_actions[after_scaffold + 4..after_scaffold + 8]
+                    .try_into()
+                    .unwrap()
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn action_slots_flag_changes_only_after_confirmed_hot_activation() {
+        assert!(action_slots_after_activation(false, true, true, true));
+        assert!(action_slots_after_activation(true, true, false, true));
+        assert!(!action_slots_after_activation(false, true, false, true));
+        assert!(!action_slots_after_activation(true, true, false, false));
+        assert!(!action_slots_after_activation(false, true, true, false));
+        assert!(action_slots_after_activation(true, false, false, false));
     }
 }

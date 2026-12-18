@@ -214,7 +214,8 @@ The median is the literal-patch median; general non-literal controller
 compiles run warm on the worker at about 130-150 ms (soak unloaded controller
 rebuild median 133.0 ms at `1a95111`), down from the roughly 180-210 ms
 fresh-rustc floor. Trial 1's 180.3 ms was a shared-host outlier, not a code
-regression; the soak at the same code measured 127.2-150.7 ms. Each trial
+regression; the soak at the same code measured controller rebuild
+127.2-150.7 ms (reload 132-209 ms). Each trial
 records `rebuild_path`, `hot_compile_ms` and `literal_patch_ms` from the stderr
 timing line.
 
@@ -390,15 +391,21 @@ flags:
   export name for each imported symbol. Interleaved scratch probe: symbol
   phase 2.4-3.8 ms -> 0.2-0.3 ms per image; controller host load+build
   2.7-3.9 ms -> 0.6-0.9 ms; route host load+build 1.2-1.4 ms -> 0.6-0.8 ms.
-  Clean controller swap/warm 3.5 ms at `7a2b60d` -> 1.6 ms; clean route swap
+  These scratch probe logs were temporary and are not archived; the clean
+  gate, route and soak JSON results are the committed evidence. Clean
+  controller swap/warm 3.5 ms at `7a2b60d` -> 1.6 ms; clean route swap
   6.1 ms at `7a2b60d` -> 1.4 ms at `0511ae3`. A sorted multi-export unit test
   covers the binary search.
 - **Route payload omits unchanged action objects (adopted).** When the host
   action slots are already current (after a controller hot activation or first
   route activation), a routes-only payload sends zero action objects and the
   host keeps its active slots; a route edit before any controller hot
-  activation still carries the cached action objects. Fallback and preflight
-  failures reset the flag. The soak controller-then-route phase (130/144/144 ms)
+  activation still carries the cached action objects. The CLI sets the flag
+  only after the activation reply confirms success and resets it on any
+  activation error, controller fallback or preflight failure; the host rejects
+  a zero-action route payload until it has written an action image. Tests
+  cover the flag transitions, host rejection and the zero-action round-trip.
+  The soak controller-then-route phase (130/144/144 ms)
   verified `about_served_edition: true`, so the route served the new action
   with no action objects in the route payload.
 - **Hot-slice compile flag experiments (not adopted).** `codegen-units=3`
@@ -420,8 +427,9 @@ flags:
   total 148.0 ms (raw 141.9-149.3) against 531.8 ms fallback (rebuild
   524.5 ms); all 7 trials used the hot path and all page/route checks passed.
 - **Clean nine-phase soak at `1a95111` (code `109abf9`).** 15 unloaded
-  controller reloads median 150 ms (rebuild 133.0 ms, raw 127.2-150.7), 15
-  literal reloads median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 15 mixed reloads
+  controller reloads median 150 ms (reload raw 132-209; rebuild 133.0 ms, raw
+  127.2-150.7), 15 literal reloads median 6 ms (reload raw 5-63; rebuild
+  1.7 ms, patch 0.2 ms), 15 mixed reloads
   under 16 concurrent `GET /` workers (8 hot compiles, 7 literal patches) with
   3,635 requests, 0 bad responses and 14 editions, failed build kept
   generation 1 and recovered in 240 ms (rebuild 223.5 ms), rapid saves
