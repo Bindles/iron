@@ -105,12 +105,13 @@ schema-1 document, reference snapshot and generated-app route check); A2-02
 shipped (envelope on every CLI failure: usage, runtime, delegated cargo
 commands, doctor and trace); A2-06 README truth-up landed (the browser test is
 open); A2-16 shipped (route-table hot slice and `benchmarks/reload/routes.mjs`
-with clean result `routes-9998387.json`); A2-08 shipped
-(`benchmarks/reload/gate.mjs`, ten tests; the clean run at `b2cb2bd` passes
-every row: 8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms, with the first-frame
-paint probe and the old two-frame value as a diagnostic; the CI job `reload`
-runs the gate tests and gates the recorded clean run); all other cards are
-open.
+with clean result `routes-9998387.json`); A2-08 gate passes at `fcfd795`
+(`benchmarks/reload/gate.mjs`, ten tests; clean run 2.0 / 181.0 / 4.0 / 9.0 ms,
+total 195.7 ms, with the first-frame paint probe and the old two-frame value
+as a diagnostic; the CI job `reload` runs the gate tests and gates the latest
+recorded clean run via `--latest`, but it does not run the live benchmark, so
+the card stays open until a live benchmark runs in CI on the Windows reference
+host); all other cards are open.
 
 ### Week 1 — Close the 1.0 seams and open the agent door
 
@@ -128,7 +129,7 @@ open.
 | Card | Effort | What ships | Done when |
 |---|---|---|---|
 | A2-07 Bounded shutdown and drain | M | A configurable drain budget (default 30 s) on the server; on SIGTERM `/ready` answers 503 while in-flight requests finish; `/health` stays up; forced exit when the budget expires. | Test with a slow handler shows 503 on `/ready`, completion of the in-flight request, and exit at the budget; config docs added. |
-| A2-08 Reload budget CI gate — **shipped** | S | Turn the measured budget in `PERFORMANCE_BUDGET.md` into a CI check on the reload benchmark: paint ≤ 20 ms, total ≤ 270 ms (medians over the recorded runs). | A deliberately slow run fails the gate; the current tree passes; numbers recorded from the run, never estimated. |
+| A2-08 Reload budget CI gate — **gate passes; recorded-result CI check landed; live CI benchmark open** | S | Turn the measured budget in `PERFORMANCE_BUDGET.md` into a CI check on the reload benchmark: paint ≤ 20 ms, total ≤ 270 ms (medians over the recorded runs). | A deliberately slow run fails the gate; the current tree passes; numbers recorded from the run, never estimated. |
 | A2-09 HTTP metrics seam | M | A stable, dependency-free metrics/tracing seam for request count, duration, status and route name; an optional feature wires OTel; no OTel dependency by default. | Unit test with an in-memory recorder; feature-off build compiles; docs say which OTel signals are stable vs beta. |
 | A2-10 Shared storage cases | M | Storage cases for put/get/delete, signed URL verify/expiry and local adapter round trip in the shared kit with a storage adapter on both fixtures. | Both hosts pass the new cases with one `cases_hash`; fixture spec bumped only if needed. |
 | A2-11 ORM uniqueness and validation contexts | L | Uniqueness validation (scoped by column/tenant), validation contexts, and the matching direct `iron::orm` tests. | Shared ORM case plus direct tests on memory and SQLite; O-02 notes updated. |

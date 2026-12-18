@@ -10,84 +10,89 @@ in-process `cdylib` generation swap in `crates/hotreload`.
 |---|---:|---|---|
 | Detect the save | 40 ms | start of the atomic save of the `EDITION` marker | `Restarting: Rust source changed` |
 | Rebuild | 200 ms | watcher detects the save | `Built in <n> ms` after the rebuild succeeds (captured rustc replay for source-only edits, otherwise cargo exits) |
-| Swap, warm, first request | 10 ms | build finished | `Ready in <n> ms` after the new child answers its first `GET /` on loopback |
-| Paint the change | 20 ms | new generation is ready and the proxy pushes the swap | `Date.now()` in a 0 ms timer after the first animation-frame callback that follows `#edition` showing the new text in headless Chromium (after that frame's paint; in-page body swap for script-free pages, otherwise a full reload) |
+| Swap, warm, first request | 10 ms | build finished | `Ready in <n> ms` after the new generation answers its first `GET /` on loopback (persistent thin host, or the new child on the restart fallback) |
+| Paint the change | 20 ms | new generation is ready and the proxy pushes the swap | `Date.now()` in a 0 ms timer after the first animation-frame callback that follows `#edition` showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page body swap for script-free pages, otherwise a full reload) |
 
 The harness also records two diagnostics with no budget and no part in the
 total: `dom_update_ms`, the first time a `MutationObserver` sees `#edition`
 with the new text, and `paint_two_frames_ms`, `Date.now()` two animation
-frames after `#edition` changes (the paint definition used by runs before
-`b2cb2bd`, kept for comparison).
+frames after `#edition` changes (the paint definition used by earlier runs,
+kept for comparison). The official paint wait does not depend on the
+diagnostic; the diagnostic is read best-effort after paint and each probe
+stamp carries its expected edition so a delayed frame cannot leak forward.
 
 The published run uses the median of seven measured reloads, records the
 machine, toolchain, commit and raw trials, and is saved under `results/`.
 
 ## Gate status (2026-12-18)
 
-The latest clean run at commit `b2cb2bd` (seven trials, clean tree, branch
-`auth/mail-templates`) recorded 8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms,
+The latest clean run at commit `fcfd795` (seven trials, clean tree, branch
+`auth/mail-templates`) recorded 2.0 / 181.0 / 4.0 / 9.0 ms, total 195.7 ms,
 and passed both safety checks. Raw trials, machine and toolchain are in
-[`results/b2cb2bd.json`](results/b2cb2bd.json).
+[`results/fcfd795.json`](results/fcfd795.json).
 
-`bun benchmarks/reload/gate.mjs --result benchmarks/reload/results/b2cb2bd.json`
-passes every stage:
+`bun benchmarks/reload/gate.mjs --latest` passes every stage:
 
 | Stage | Budget | Median | Result |
 |---|---:|---:|---|
-| Detect the save | 40 ms | 8.0 ms | ok (raw trials 2-67 ms) |
-| Rebuild | 200 ms | 182.2 ms | ok (raw trials 178.6-187.8 ms) |
-| Swap, warm, first request | 10 ms | 4.1 ms | ok (raw trials 3.9-4.3 ms) |
-| Paint the change | 20 ms | 11.0 ms | ok (raw trials 5-16 ms) |
-| **Total** | **270 ms** | **211.5 ms** | ok (raw trials 195.2-264.2 ms) |
+| Detect the save | 40 ms | 2.0 ms | ok (raw trials 2-4 ms) |
+| Rebuild | 200 ms | 181.0 ms | ok (raw trials 174.5-193.7 ms) |
+| Swap, warm, first request | 10 ms | 4.0 ms | ok (raw trials 3.9-4.7 ms) |
+| Paint the change | 20 ms | 9.0 ms | ok (raw trials 5-16 ms) |
+| **Total** | **270 ms** | **195.7 ms** | ok (raw trials 192.4-213.2 ms) |
 
-This pass changed the paint definition after a probe review: `paint_ms` now
-records a 0 ms timer after the first animation-frame callback following the
-DOM change, the first point observable after that frame's paint. The previous
-two-animation-frame timestamp stays as the diagnostic `paint_two_frames_ms`
-(median 26.0 ms, raw 21-31 ms, in the same run). The budgets, the total
-formula and the gate logic are unchanged. Earlier runs used the two-frame
-definition, so their paint medians (23.0-51.0 ms) are comparable to the
-`paint_two_frames_ms` diagnostic, not to the new `paint_ms`. The first run at
-`38125f3` (two-frame definition) recorded 9.0 / 182.1 / 4.2 / 32.0 ms, total
-228.6 ms, and failed paint only. The CI job `reload`
-(`.github/workflows/ci.yml`) runs `gate.test.mjs` and gates the recorded clean
-run. The live benchmark and gate run on the Windows reference host:
+The paint definition changed after a probe review: `paint_ms` records a 0 ms
+timer after the first animation-frame callback following the DOM change, the
+first point observable after that frame's renderer paint (display
+presentation is not observable from the page). The previous two-animation-
+frame timestamp stays as the diagnostic `paint_two_frames_ms` (median 24.0 ms,
+raw 20-33 ms, in the same run). The budgets, the total formula and the gate
+logic are unchanged. Earlier runs used the two-frame definition, so their
+paint medians (23.0-51.0 ms) compare with the `paint_two_frames_ms`
+diagnostic, not with the new `paint_ms`. The clean run at `38125f3`
+(two-frame definition) recorded 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms,
+and failed paint only. The CI job `reload` (`.github/workflows/ci.yml`) runs
+`gate.test.mjs` and gates the latest recorded clean run via
+`gate.mjs --latest`; it does not run the live benchmark. The live benchmark
+and gate run on the Windows reference host:
 `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` (or
-`bun benchmarks/reload/measure.mjs --playwright-dir DIR`). Card A2-08 is
-shipped.
+`bun benchmarks/reload/measure.mjs --playwright-dir DIR`). Card A2-08 stays
+open until a live benchmark runs in CI on the Windows reference host.
 
 ## Published result
 
 Measured on **2026-12-18** at commit
-[`b2cb2bd0f26331c28304a82b3516ed4c5286a2c9`](https://github.com/Bindles/iron/commit/b2cb2bd0f26331c28304a82b3516ed4c5286a2c9)
-(`b2cb2bd`, clean tree, branch `auth/mail-templates`):
+[`fcfd7955a7790594d88a61f97fdf4ceca40f714d`](https://github.com/Bindles/iron/commit/fcfd7955a7790594d88a61f97fdf4ceca40f714d)
+(`fcfd795`, clean tree, branch `auth/mail-templates`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** | yes | 3, 2, 2, 67, 61, 56, 8 |
-| Rebuild | 200 ms | **182.2 ms** | yes | 178.6, 187.8, 179.3, 182.2, 184.5, 180.1, 184.6 |
-| Swap, warm, first request | 10 ms | **4.1 ms** | yes | 4.2, 4.1, 3.9, 4, 4.3, 4.3, 3.9 |
-| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 3, 4, 4, 3, 4, 4 |
-| Paint the change (first frame) | 20 ms | **11.0 ms** | yes | 10, 16, 10, 11, 12, 5, 15 |
-| Two-frame paint (diagnostic) | — | **26.0 ms** | — | 25, 31, 25, 26, 27, 21, 31 |
-| **Total** | **270 ms** | **211.5 ms** | yes | 195.8, 209.9, 195.2, 264.2, 261.8, 245.4, 211.5 |
+| Detect the save | 40 ms | **2.0 ms** | yes | 2, 3, 2, 4, 2, 3, 2 |
+| Rebuild | 200 ms | **181.0 ms** | yes | 193.7, 178.6, 179.4, 182, 174.5, 181, 191.5 |
+| Swap, warm, first request | 10 ms | **4.0 ms** | yes | 3.9, 4.5, 4, 4.7, 3.9, 4, 4.7 |
+| DOM update (diagnostic) | — | **3.0 ms** | — | 4, 3, 3, 4, 3, 3, 4 |
+| Paint the change (first frame) | 20 ms | **9.0 ms** | yes | 12, 9, 7, 5, 16, 6, 15 |
+| Two-frame paint (diagnostic) | — | **24.0 ms** | — | 29, 24, 24, 20, 33, 22, 32 |
+| **Total** | **270 ms** | **195.7 ms** | yes | 211.6, 195.1, 192.4, 195.7, 196.4, 194, 213.2 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/b2cb2bd.json`](results/b2cb2bd.json).
+[`results/fcfd795.json`](results/fcfd795.json).
 
-The safety checks passed in the same run: 30 old-generation HTTP 200 responses
-during the build (39 requests during the check), 0 failures, and 6 new-generation
+The safety checks passed in the same run: 32 old-generation HTTP 200 responses
+during the build (41 requests during the check), 0 failures, and 6 new-generation
 200 responses after ready; the failed build kept the old generation at HTTP 200
 with the compiler error in `/__hotreload/status` and an unchanged generation
 counter (generation 2).
 
-The previous clean run at `38125f3` (two-frame paint definition) measured
-9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms, in
-[`results/38125f3.json`](results/38125f3.json); the gate failed paint only.
+The previous clean run at `b2cb2bd` (first-frame probe, earlier metadata text)
+measured 8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms (two-frame diagnostic
+26.0 ms) in [`results/b2cb2bd.json`](results/b2cb2bd.json); the clean run at
+`38125f3` (two-frame paint definition) measured 9.0 / 182.1 / 4.2 / 32.0 ms,
+total 228.6 ms, in [`results/38125f3.json`](results/38125f3.json).
 
-The clean run before it at `d967367` measured 3.0 / 203.9 / 4.4 / 26.0 ms
+The clean run before them at `d967367` measured 3.0 / 203.9 / 4.4 / 26.0 ms
 (total 244.6 ms) in [`results/d967367.json`](results/d967367.json); the clean
 run at `0ed78dc` measured 8.0 / 173.7 / 3.5 / 27.0 ms
 (total 211.3 ms) in [`results/0ed78dc.json`](results/0ed78dc.json); the clean
@@ -115,24 +120,35 @@ same-session control at `d6871ab` measured 14.0 / 3,495.0 / 383.3 / 30.0 ms
 Shared-host run variation is visible in the raw trials; compare medians and the
 control together.
 
-What changed in this pass (`b2cb2bd`):
+What changed in this pass (`fcfd795`, with the probe change from `b2cb2bd`):
 
-- **First-frame paint probe.** `paint_ms` now uses a 0 ms timer after the first
+- **First-frame paint probe.** `paint_ms` is a 0 ms timer after the first
   `requestAnimationFrame` callback following the DOM change (after that frame's
-  paint); the old two-animation-frame timestamp stays as the diagnostic
-  `paint_two_frames_ms`. Budgets, the total formula and gate logic are
-  unchanged. Clean run at `b2cb2bd`: 8.0 / 182.2 / 4.1 / 11.0 ms, total
-  211.5 ms (two-frame diagnostic 26.0 ms); all five gate rows and both safety
-  checks pass.
-- **CI gate.** New `reload` job in `.github/workflows/ci.yml` runs
-  `gate.test.mjs` and gates the recorded clean run `results/b2cb2bd.json`.
+  renderer paint; display presentation is not observable from the page). The
+  old two-animation-frame timestamp stays as the diagnostic
+  `paint_two_frames_ms`; the official paint wait no longer waits for the
+  diagnostic, the diagnostic is read best-effort after paint, and probe stamps
+  carry their expected edition so a delayed frame cannot leak into the next
+  trial. Budgets, the total formula and gate logic are unchanged. Clean run at
+  `fcfd795`: 2.0 / 181.0 / 4.0 / 9.0 ms, total 195.7 ms (two-frame diagnostic
+  24.0 ms); all five gate rows and both safety checks pass.
+- **Recorded-results gate.** `gate.mjs --latest` checks the newest recorded
+  `results/<commit>.json`; the new `reload` job in `.github/workflows/ci.yml`
+  runs `gate.test.mjs` and gates the latest recorded clean run. It does not
+  run the live benchmark, so card A2-08 stays open until a live benchmark runs
+  in CI on the Windows reference host.
+- **Result metadata and legacy label.** `workload.reload_model` and
+  `methodology.swap_warm_first_request_end` now describe the persistent thin
+  host (with the supervised child restart fallback);
+  `examples/reference/bench/measure.mjs` keeps the historical two-frame
+  definition and is labelled as such.
 - **Not adopted.** A changed-source compile probe showed `codegen-units=1` is
   slower for real edits (controller slice 221.1 vs 189.4 ms median with cgu 5;
   routes slice 278.1 vs 239.8 ms; 7 samples each) because the single unit
   invalidates everything; cgu 6/8/11/16 gave no controller-slice win
-  (187.2-280.9 ms vs 190.3 ms). Incremental stays required (without it: 210.9
-  vs 163.7 ms controller, 319.8 vs 181.5 ms routes). Removed an unused `mut`
-  warning in the embedded host source.
+  (187.2-280.9 ms vs 190.3 ms). Incremental helped routes (239.8 vs 272.0 ms)
+  and was near neutral on the controller slice (189.4 vs 192.6 ms), so it
+  stays. Removed an unused `mut` warning in the embedded host source.
 
 What changed in this pass (`38125f3`):
 

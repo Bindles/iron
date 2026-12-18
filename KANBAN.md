@@ -12,7 +12,7 @@ cards shipped (H17 blocked on external adopters, D10 open on an external
 review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
 next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(A2-01, A2-02, A2-08 and A2-16 shipped; the other cards are open or blocked).
+(A2-01, A2-02 and A2-16 shipped; A2-08 gate passes at `fcfd795` and the CI `reload` job gates the latest recorded run, but a live benchmark is not in CI yet; the other cards are open or blocked).
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
@@ -230,19 +230,28 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 
 ### Reload speed pass 8 (verified 2026-12-18)
 
-The eighth pass changed the harness paint probe to the first painted frame: a
-0 ms timer after the first `requestAnimationFrame` callback following the DOM
-change replaces the two-animation-frame timestamp, which stays as the
-diagnostic `paint_two_frames_ms`. Budgets, the total formula and the gate logic
-are unchanged. A changed-source compile probe rejected `codegen-units=1` for
-hot slices (221.1 vs 189.4 ms controller, 278.1 vs 239.8 ms routes, 7 samples
-each; cgu 6/8/11/16 gave no controller-slice win), so cgu 5 and incremental
-stay; the embedded host source lost an unused `mut` warning. Clean run at
-`b2cb2bd`: detect 8.0 ms, rebuild 182.2 ms, swap/warm 4.1 ms, paint 11.0 ms
-(two-frame diagnostic 26.0 ms), total 211.5 ms; all five gate rows and both
-safety checks pass. New CI job `reload` runs `gate.test.mjs` and gates the
-recorded clean run; A2-08 is shipped. Raw trials:
-`benchmarks/reload/results/b2cb2bd.json`.
+The eighth pass measures paint with a 0 ms timer after the first
+`requestAnimationFrame` callback following the DOM change (after that frame's
+renderer paint; display presentation is not observable from the page); the
+two-animation-frame timestamp stays as the diagnostic `paint_two_frames_ms`.
+The official paint wait no longer waits for the diagnostic, the diagnostic is
+read best-effort after paint, and probe stamps carry their expected edition.
+Budgets, the total formula and the gate logic are unchanged. `gate.mjs
+--latest` checks the newest recorded result; the new CI job `reload` runs
+`gate.test.mjs` and gates the latest recorded clean run, but it does not run
+the live benchmark, so A2-08 stays open until a live benchmark runs in CI on
+the Windows reference host. Result metadata now describes the persistent thin
+host and the supervised restart fallback; the `examples/reference/bench`
+script keeps the historical two-frame definition and is labelled as such. A
+changed-source compile probe rejected `codegen-units=1` for hot slices (221.1
+vs 189.4 ms controller, 278.1 vs 239.8 ms routes, 7 samples each; cgu
+6/8/11/16 gave no controller-slice win); incremental helped routes (239.8 vs
+272.0 ms) and was near neutral on the controller slice (189.4 vs 192.6 ms), so
+cgu 5 and incremental stay; the embedded host source lost an unused `mut`
+warning. Clean run at `fcfd795`: detect 2.0 ms, rebuild 181.0 ms, swap/warm
+4.0 ms, paint 9.0 ms (two-frame diagnostic 24.0 ms), total 195.7 ms; all five
+gate rows and both safety checks pass. Raw trials:
+`benchmarks/reload/results/fcfd795.json`.
 
 ### Reload speed pass 7 (verified 2026-12-18)
 

@@ -192,25 +192,26 @@ choose well between two ways to do the same thing.
 The budget is **270 ms** from save to screen. It is split so each part can be
 measured and improved alone.
 
-| Stage | Budget | Measured on `examples/reference` (2026-12-18, `b2cb2bd`) | Where it lives |
+| Stage | Budget | Measured on `examples/reference` (2026-12-18, `fcfd795`) | Where it lives |
 |---|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** median (within budget) | `crates/iron-cli/src/dev.rs` watcher |
-| Rebuild | 200 ms | **182.2 ms** median (within budget) | `crates/iron-cli/src/dev/thin.rs`, `dev/thin/args.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
-| Swap, warm, first request | 10 ms | **4.1 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
-| Paint the change | 20 ms | **11.0 ms** median (within budget) | in-page refresh client, first-frame probe |
-| **Total** | **270 ms** | **211.5 ms** median (within budget) | |
+| Detect the save | 40 ms | **2.0 ms** median (within budget) | `crates/iron-cli/src/dev.rs` watcher |
+| Rebuild | 200 ms | **181.0 ms** median (within budget) | `crates/iron-cli/src/dev/thin.rs`, `dev/thin/args.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
+| Swap, warm, first request | 10 ms | **4.0 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
+| Paint the change | 20 ms | **9.0 ms** median (within budget) | in-page refresh client, first-frame probe |
+| **Total** | **270 ms** | **195.7 ms** median (within budget) | |
 
-Measured on Windows 11, i5-11400, 15.7 GiB at commit `b2cb2bd` (clean tree):
+Measured on Windows 11, i5-11400, 15.7 GiB at commit `fcfd795` (clean tree):
 seven trials through `iron dev --refresh` on `examples/reference`. All four
 stages and the total meet their budgets. Paint is a 0 ms timer after the first
-animation frame following the DOM change (the earlier two-animation-frame
-definition stays as the diagnostic `paint_two_frames_ms`, 26.0 ms in this run);
-the text reached the DOM in a median 4.0 ms. The
-old generation served 30 HTTP 200 responses through a build with 0 failures and
+animation frame following the DOM change (after that frame's renderer paint;
+display presentation is not observable from the page; the earlier
+two-animation-frame definition stays as the diagnostic `paint_two_frames_ms`,
+24.0 ms in this run); the text reached the DOM in a median 3.0 ms. The
+old generation served 32 HTTP 200 responses through a build with 0 failures and
 6 new-generation 200 responses after ready; a failed build kept generation 2
 serving with the compiler error in `/__hotreload/status` and an unchanged
 generation counter. The harness is `benchmarks/reload/measure.mjs`; raw trials
-and machine data are in `benchmarks/reload/results/b2cb2bd.json` and the method
+and machine data are in `benchmarks/reload/results/fcfd795.json` and the method
 is in `benchmarks/reload/README.md`. A route-table edit benchmark
 (`benchmarks/reload/routes.mjs`, `results/routes-9998387.json`, spike note
 `benchmarks/reload/ROUTES.md`) measured 253.7 ms total median for a `routes.rs`

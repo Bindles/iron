@@ -64,7 +64,10 @@ The raw JSON with every trial and phase is
 - **Save-to-screen** — run `iron dev --refresh` with the workspace debug target,
   load the page in headless Chromium, then save an edit to the `EDITION` literal
   in `src/controllers/home.rs`. The timer starts with the atomic save and ends
-  two animation frames after `#edition` shows the new text. One unmeasured
+  two animation frames after `#edition` shows the new text (the historical
+  two-frame definition; the current reload bar harness in
+  `benchmarks/reload/measure.mjs` ends after the first rendered frame, see
+  below). One unmeasured
   warmup cycle (3,883.1 ms) runs first; the five measured trials are listed
   above. The script restores the source file in `finally` and exits non-zero if
   the restore fails.
@@ -81,14 +84,17 @@ differences as noise.
 PR-01 provides the fixed app, the committed baseline and the raw trials.
 **Save-to-screen here is the supervised `iron dev --refresh` path:** save →
 rebuild → swap → browser reload → paint. The latest clean seven-trial run at
-commit `b2cb2bd` measured detect 8.0 ms, rebuild 182.2 ms, swap/warm/first
-request 4.1 ms and paint 11.0 ms (total 211.5 ms; all four stages and the total
-are inside the budgets), with the text reaching the DOM in 4.0 ms and the old
-two-frame paint diagnostic at 26.0 ms; raw trials are in
-`benchmarks/reload/results/b2cb2bd.json`. Paint is measured with a 0 ms timer
-after the first animation frame following the DOM change. The previous clean run
-at `38125f3` measured 9.0 / 182.1 / 4.2 / 32.0 ms (total 228.6 ms; paint over
-20 ms under the two-frame probe; `benchmarks/reload/results/38125f3.json`).
+commit `fcfd795` measured detect 2.0 ms, rebuild 181.0 ms, swap/warm/first
+request 4.0 ms and paint 9.0 ms (total 195.7 ms; all four stages and the total
+are inside the budgets), with the text reaching the DOM in 3.0 ms and the old
+two-frame paint diagnostic at 24.0 ms; raw trials are in
+`benchmarks/reload/results/fcfd795.json`. Paint is measured with a 0 ms timer
+after the first animation frame following the DOM change (after that frame's
+renderer paint; display presentation is not observable from the page). The
+clean run at `b2cb2bd` measured 8.0 / 182.2 / 4.1 / 11.0 ms (total 211.5 ms;
+two-frame diagnostic 26.0 ms; `benchmarks/reload/results/b2cb2bd.json`), and
+`38125f3` (two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms (total
+228.6 ms; `benchmarks/reload/results/38125f3.json`).
 A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `9998387` measured
 detect 3.0, rebuild 238.3, swap 9.0, request 4.0 ms, total 253.7 ms median,
 against 554.2 ms total for a full plugin fallback edit in the same run; raw

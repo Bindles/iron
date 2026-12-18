@@ -25,10 +25,12 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   detect, swap/warm and total pass. A second clean run at `38125f3` (9.0 /
   182.1 / 4.2 / 32.0 ms, total 228.6 ms) passes rebuild, swap/warm and total
   and fails paint only (32.0 > 20 ms). After the first-frame paint probe
-  change, the clean run at `b2cb2bd` (8.0 / 182.2 / 4.1 / 11.0 ms, total
-  211.5 ms; two-frame diagnostic 26.0 ms) passes every row and both safety
-  checks; the new CI job `reload` runs the gate tests and gates the recorded
-  clean run. Card A2-08 is shipped.
+  change and the probe decoupling, the clean run at `fcfd795` (2.0 / 181.0 /
+  4.0 / 9.0 ms, total 195.7 ms; two-frame diagnostic 24.0 ms) passes every row
+  and both safety checks; the new CI job `reload` runs the gate tests and gates
+  the latest recorded clean run via `--latest`. It does not run the live
+  benchmark, so card A2-08 stays open until a live benchmark runs in CI on the
+  Windows reference host.
 - 2.0 card A2-02 (CLI error envelope): `iron` accepts `--json` on every
   command. A failure prints one JSON object to stdout with the keys
   `schemaVersion` (1), `ok` (`false`), `exitCode` and `error` (`code`,
@@ -74,18 +76,29 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 ### Changed
 
 - Reload paint probe and gate (2.0 card A2-08): `benchmarks/reload/measure.mjs`
-  now records `paint_ms` in a 0 ms timer after the first animation-frame
-  callback following the DOM change (after that frame's paint); the previous
-  two-animation-frame timestamp stays as the diagnostic `paint_two_frames_ms`.
-  Budgets, the total formula and the gate logic are unchanged. Clean run at
-  `b2cb2bd` (`benchmarks/reload/results/b2cb2bd.json`): detect 8.0, rebuild
-  182.2, swap/warm 4.1, paint 11.0 ms (two-frame diagnostic 26.0), total
-  211.5 ms; gate passes every row and both safety checks. New `reload` job in
-  `.github/workflows/ci.yml` runs `gate.test.mjs` and gates the recorded run.
-  A changed-source compile probe rejected `codegen-units=1` for hot slices
-  (221.1 vs 189.4 ms controller, 278.1 vs 239.8 ms routes, 7 samples each) and
-  cgu 6/8/11/16 gave no controller-slice win; cgu 5 and incremental stay. The
-  embedded host source no longer has an unused `mut` warning.
+  records `paint_ms` in a 0 ms timer after the first animation-frame callback
+  following the DOM change (after that frame's renderer paint; display
+  presentation is not observable from the page); the previous two-animation-
+  frame timestamp stays as the diagnostic `paint_two_frames_ms`. The official
+  paint wait no longer waits for the diagnostic, the diagnostic is read
+  best-effort after paint, and probe stamps carry their expected edition so a
+  delayed frame cannot leak into the next trial. Result metadata now describes
+  the persistent thin host and the supervised restart fallback; the
+  `examples/reference/bench/measure.mjs` script keeps the historical two-frame
+  definition and is labelled as such. Budgets, the total formula and the gate
+  logic are unchanged. Clean run at `fcfd795`
+  (`benchmarks/reload/results/fcfd795.json`): detect 2.0, rebuild 181.0,
+  swap/warm 4.0, paint 9.0 ms (two-frame diagnostic 24.0), total 195.7 ms; gate
+  passes every row and both safety checks. `gate.mjs --latest` checks the
+  newest recorded result; the new `reload` job in `.github/workflows/ci.yml`
+  runs `gate.test.mjs` and gates the latest recorded clean run (it does not run
+  the live benchmark; A2-08 stays open). A changed-source compile probe
+  rejected `codegen-units=1` for hot slices (221.1 vs 189.4 ms controller,
+  278.1 vs 239.8 ms routes, 7 samples each) and cgu 6/8/11/16 gave no
+  controller-slice win; incremental helped routes (239.8 vs 272.0 ms) and was
+  near neutral on the controller slice (189.4 vs 192.6 ms), so cgu 5 and
+  incremental stay. The embedded host source no longer has an unused `mut`
+  warning.
 - Hot reload hot-slice speed and scope (2.0 card A2-16): hot compiles now use
   a pruned `-L` search path (one flat hard-link directory of dependency
   metadata plus the direct extern, proc-macro and native directories; scratch

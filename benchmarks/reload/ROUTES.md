@@ -34,8 +34,8 @@ about 2.2x slower than the route hot slice on this host.
 
 All seven trials used the hot path (`[iron dev timing] routes hot rebuild:`
 between the detect and `Built in` lines) and passed the page and status checks.
-The controller benchmark at `b2cb2bd` passes its own two safety checks
-(`results/b2cb2bd.json`); the reload bar gate passes all five rows.
+The controller benchmark at `fcfd795` passes its own two safety checks
+(`results/fcfd795.json`); the reload bar gate passes all five rows.
 
 Run it from the repository root:
 
