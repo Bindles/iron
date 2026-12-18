@@ -431,19 +431,19 @@ fn parse_string_literals(input: &str) -> Vec<String> {
 }
 
 /// `iron db:migrate` — run the application's `migrate` entry point.
-pub fn db_migrate() -> Result<u8, String> {
-    run_in_application(&["migrate"], "db:migrate")
+pub fn db_migrate(json: bool) -> Result<u8, String> {
+    run_in_application(&["migrate"], "db:migrate", json)
 }
 
 /// `iron db:rollback` — undo the last `steps` applied migrations.
-pub fn db_rollback(steps: usize) -> Result<u8, String> {
+pub fn db_rollback(steps: usize, json: bool) -> Result<u8, String> {
     let steps = steps.to_string();
-    run_in_application(&["rollback", &steps], "db:rollback")
+    run_in_application(&["rollback", &steps], "db:rollback", json)
 }
 
 /// `iron db:status` — print the migrations an application has applied.
-pub fn db_status() -> Result<u8, String> {
-    run_in_application(&["status"], "db:status")
+pub fn db_status(json: bool) -> Result<u8, String> {
+    run_in_application(&["status"], "db:status", json)
 }
 
 /// `iron console` — run the application's console.
@@ -456,7 +456,7 @@ pub fn db_status() -> Result<u8, String> {
 /// An application generated before the console existed is refused with a
 /// message rather than served: its `main` would ignore the argument and start
 /// the HTTP server, which is not a console.
-pub fn console() -> Result<u8, String> {
+pub fn console(json: bool) -> Result<u8, String> {
     let main = Path::new("src/main.rs");
     if main.exists() {
         let source = std::fs::read_to_string(main)
@@ -469,7 +469,7 @@ pub fn console() -> Result<u8, String> {
             );
         }
     }
-    run_in_application(&["console"], "console")
+    run_in_application(&["console"], "console", json)
 }
 
 /// Whether `main` wires the generated console.
@@ -478,16 +478,30 @@ fn has_console_entry(source: &str) -> bool {
 }
 
 /// Run `cargo run -- <arguments>` in the application this directory holds.
-fn run_in_application(arguments: &[&str], command: &str) -> Result<u8, String> {
+///
+/// With `json` set, the progress line is suppressed and the child's output is
+/// forwarded to stderr, so stdout carries only the error envelope on failure.
+fn run_in_application(arguments: &[&str], command: &str, json: bool) -> Result<u8, String> {
     if !Path::new("src/main.rs").exists() {
         return Err(format!(
             "no src/main.rs here; run `iron {command}` inside an application"
         ));
     }
-    println!("Running `cargo run -- {}`", arguments.join(" "));
-    let status = std::process::Command::new("cargo")
-        .args(["run", "--quiet", "--"])
-        .args(arguments)
+    if !json {
+        println!("Running `cargo run -- {}`", arguments.join(" "));
+    }
+    let mut child = std::process::Command::new("cargo");
+    child.args(["run", "--quiet", "--"]).args(arguments);
+    if json {
+        use std::io::Write;
+        let output = child
+            .output()
+            .map_err(|error| format!("could not run cargo: {error}"))?;
+        let _ = std::io::stderr().write_all(&output.stdout);
+        let _ = std::io::stderr().write_all(&output.stderr);
+        return Ok(output.status.code().unwrap_or(1).clamp(0, 255) as u8);
+    }
+    let status = child
         .status()
         .map_err(|error| format!("could not run cargo: {error}"))?;
     Ok(status.code().unwrap_or(1).clamp(0, 255) as u8)

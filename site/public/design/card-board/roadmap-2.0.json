@@ -131,7 +131,7 @@
       "desc": "Every CLI failure prints one JSON object when --json is set: {schemaVersion, ok, exitCode, error: {code, summary, where, nextActions}}; human output stays unchanged.",
       "done": "Unit tests cover exit codes 1 and 2 and one unknown-route error; existing CLI tests stay green.",
       "dep": "A2-13",
-      "evidence": "Landed in crates/iron-cli: envelope.rs Failure with schemaVersion 1, ok, exitCode and error {code, summary, where, nextActions}; global --json switch while trace keeps its own --json document; usage and unknown-command errors exit 2, runtime failures exit 1, trace --json failures use not_found/unavailable/malformed_trace; human output unchanged. Focused tests pass (envelope 3, trace 18, cli 36, main tests for exit codes 1 and 2 and unknown command)."
+      "evidence": "Landed in crates/iron-cli: envelope.rs Failure with schemaVersion 1, ok, exitCode and error {code, summary, where, nextActions}; global --json switch while trace keeps its own --json document; usage and unknown-command errors exit 2, runtime failures exit 1, delegated cargo commands that exit non-zero keep their code as command_failed with child output on stderr, doctor --json reports a failing report as failed, trace --json failures use not_found/unavailable/usage/malformed_trace; human output unchanged apart from usage exit code 2. Unit tests cover exit codes 1 and 2 and missing trace route; integration test crates/iron-cli/tests/json_envelope.rs covers unknown command, delegated failure and failed doctor. All 221 iron-cli bin unit tests and the 3 integration tests pass on 2026-12-18."
     },
     {
       "id": "A2-03",

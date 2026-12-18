@@ -1394,6 +1394,6 @@ mod tests {
     #[test]
     fn help_mentions_the_json_switch() {
         assert!(HELP.contains("--json"));
-        assert!(HELP.contains("JSON error") || HELP.contains("JSON object"));
+        assert!(HELP.contains("Print failures as one JSON object"));
     }
 }

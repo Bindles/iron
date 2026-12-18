@@ -21,6 +21,7 @@
 //! additive and existing keys keep their meaning.
 
 use serde_json::{json, Value};
+use std::io::Write;
 
 /// The error-envelope schema version.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -78,6 +79,25 @@ impl Failure {
         }
     }
 
+    /// A delegated application command that exited non-zero: keeps the child
+    /// exit code.
+    pub fn command_failed(
+        exit_code: u8,
+        summary: impl Into<String>,
+        where_: impl Into<String>,
+    ) -> Self {
+        Self {
+            exit_code,
+            code: "command_failed",
+            summary: summary.into(),
+            where_: where_.into(),
+            next_actions: vec![
+                "Read the diagnostic output on stderr, fix the cause, then run the command again."
+                    .to_string(),
+            ],
+        }
+    }
+
     /// A trace failure with its own exit code, code and next actions.
     pub fn trace(
         exit_code: u8,
@@ -112,6 +132,18 @@ impl Failure {
     /// One compact JSON line, as printed to stdout with `--json`.
     pub fn envelope(&self) -> String {
         self.document().to_string()
+    }
+
+    /// Print this failure and return the exit code: one JSON line to stdout
+    /// with `--json`, or `error: <summary>` to stderr without it.
+    pub fn report(&self, json: bool) -> u8 {
+        if json {
+            println!("{}", self.envelope());
+            let _ = std::io::stdout().flush();
+        } else {
+            eprintln!("error: {}", self.summary);
+        }
+        self.exit_code
     }
 }
 
@@ -171,5 +203,15 @@ mod tests {
         );
         assert_eq!(trace.where_, "iron trace");
         assert_eq!(trace.document()["error"]["nextActions"][0], "run a request");
+
+        let child = Failure::command_failed(
+            3,
+            "the application command exited with code 3",
+            "iron db:status",
+        );
+        assert_eq!(child.exit_code, 3);
+        assert_eq!(child.code, "command_failed");
+        assert_eq!(child.document()["exitCode"], 3);
+        assert_eq!(child.document()["error"]["where"], "iron db:status");
     }
 }

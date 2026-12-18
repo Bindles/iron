@@ -42,14 +42,7 @@ fn main() -> ExitCode {
     let (args, json) = prepare_args(&raw_args);
     match run(&args, json) {
         Ok(code) => ExitCode::from(code),
-        Err(failure) => {
-            if json {
-                println!("{}", failure.envelope());
-            } else {
-                eprintln!("error: {}", failure.summary);
-            }
-            ExitCode::from(failure.exit_code)
-        }
+        Err(failure) => ExitCode::from(failure.report(json)),
     }
 }
 
@@ -85,7 +78,29 @@ fn run(args: &[String], json: bool) -> Result<u8, Failure> {
         .first()
         .map(|command| format!("iron {command}"))
         .unwrap_or_else(|| "iron".to_string());
-    execute(command, json).map_err(|message| Failure::failed(message, where_))
+    let delegated = is_delegated(&command);
+    let code =
+        execute(command, json).map_err(|message| Failure::failed(message, where_.clone()))?;
+    if json && delegated && code != 0 {
+        return Err(Failure::command_failed(
+            code,
+            format!("the application command exited with code {code}; read the diagnostic output on stderr"),
+            where_,
+        ));
+    }
+    Ok(code)
+}
+
+/// Commands that run the application's own entry point through cargo.
+fn is_delegated(command: &cli::Command) -> bool {
+    matches!(
+        command,
+        cli::Command::Console
+            | cli::Command::DbMigrate
+            | cli::Command::DbRollback { .. }
+            | cli::Command::DbStatus
+            | cli::Command::DbSeed
+    )
 }
 
 fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
@@ -199,8 +214,8 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
             destroy::destroy_migration(Path::new("."), &name, &fields, pretend)?.print();
             Ok(0)
         }
-        cli::Command::Console => project::console(),
-        cli::Command::Doctor => doctor::run(),
+        cli::Command::Console => project::console(json),
+        cli::Command::Doctor => doctor::run(json),
         cli::Command::Dev { refresh } => dev::run(refresh),
         cli::Command::Trace {
             json: trace_json,
@@ -212,10 +227,10 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
             print!("{}", project::routes_report(Path::new("."))?);
             Ok(0)
         }
-        cli::Command::DbMigrate => project::db_migrate(),
-        cli::Command::DbRollback { steps } => project::db_rollback(steps),
-        cli::Command::DbStatus => project::db_status(),
-        cli::Command::DbSeed => seed::db_seed(),
+        cli::Command::DbMigrate => project::db_migrate(json),
+        cli::Command::DbRollback { steps } => project::db_rollback(steps, json),
+        cli::Command::DbStatus => project::db_status(json),
+        cli::Command::DbSeed => seed::db_seed(json),
     }
 }
 
@@ -293,5 +308,16 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("src/routes.rs"));
+    }
+
+    #[test]
+    fn delegated_commands_are_the_five_cargo_entry_points() {
+        assert!(is_delegated(&cli::Command::Console));
+        assert!(is_delegated(&cli::Command::DbMigrate));
+        assert!(is_delegated(&cli::Command::DbRollback { steps: 1 }));
+        assert!(is_delegated(&cli::Command::DbStatus));
+        assert!(is_delegated(&cli::Command::DbSeed));
+        assert!(!is_delegated(&cli::Command::Routes));
+        assert!(!is_delegated(&cli::Command::Doctor));
     }
 }

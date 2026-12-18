@@ -34,15 +34,7 @@ pub fn run(base_url: &str, request_id: Option<&str>, json: bool) -> u8 {
             let _ = io::stdout().flush();
             0
         }
-        Err(failure) => {
-            if json {
-                println!("{}", failure.envelope());
-                let _ = io::stdout().flush();
-            } else {
-                eprintln!("error: {}", failure.summary);
-            }
-            failure.exit_code
-        }
+        Err(failure) => failure.report(json),
     }
 }
 
@@ -64,8 +56,9 @@ pub(crate) fn execute(
     }
 }
 
-/// Map a fetch error to the envelope: a missing trace is `not_found`; an
-/// unreachable endpoint or other HTTP status is `unavailable`. Both exit 1.
+/// Map a fetch error to the envelope: a missing trace is `not_found`;
+/// an invalid `--url` is `usage` (exit 2); an unreachable endpoint or other
+/// HTTP status is `unavailable` (exit 1).
 fn trace_fetch_failure(message: String) -> Failure {
     if message.starts_with("no trace found") {
         Failure::trace(
@@ -76,6 +69,17 @@ fn trace_fetch_failure(message: String) -> Failure {
                 "Run a request against the app in development, then run `iron trace` again."
                     .to_string(),
             ],
+        )
+    } else if message.starts_with("--url")
+        || message.starts_with("unsupported URL")
+        || message.starts_with("https is not supported")
+        || message.starts_with("the base URL")
+    {
+        Failure::trace(
+            2,
+            "usage",
+            message,
+            vec!["Pass an http:// dev URL, e.g. --url http://127.0.0.1:3000.".to_string()],
         )
     } else {
         Failure::trace(
@@ -932,6 +936,15 @@ mod tests {
         assert_eq!(failure.code, "unavailable");
         assert!(failure.summary.contains("HTTP 500"), "{}", failure.summary);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn an_invalid_url_is_a_usage_error() {
+        let failure = execute("ftp://127.0.0.1:3000", None, true).unwrap_err();
+        assert_eq!(failure.exit_code, 2);
+        assert_eq!(failure.code, "usage");
+        assert_eq!(failure.where_, "iron trace");
+        assert_eq!(run("https://127.0.0.1:3000", None, true), 2);
     }
 
     #[test]

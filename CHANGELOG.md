@@ -12,11 +12,16 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 - 2.0 card A2-02 (CLI error envelope): `iron` accepts `--json` on every
   command. A failure prints one JSON object to stdout with the keys
   `schemaVersion` (1), `ok` (`false`), `exitCode` and `error` (`code`,
-  `summary`, `where`, `nextActions`); human output stays unchanged. Usage
-  errors and unknown commands exit 2, runtime failures exit 1, and
-  `iron trace --json` failures use the codes `not_found`, `unavailable` and
-  `malformed_trace`. `trace --json` still prints the trace document on
-  success.
+  `summary`, `where`, `nextActions`); human output stays unchanged, except
+  that usage errors and unknown commands now exit 2 instead of 1. Runtime
+  failures exit 1. A delegated `cargo run` command (`db:migrate`,
+  `db:rollback`, `db:status`, `db:seed`, `console`) that exits non-zero
+  keeps its exit code, suppresses the progress line in JSON mode, forwards
+  child output to stderr and reports code `command_failed`; `iron doctor
+  --json` reports a failing report as code `failed` with exit 1; `iron
+  trace --json` failures use `not_found`, `unavailable`, `usage` (invalid
+  `--url`, exit 2) and `malformed_trace`. `trace --json` still prints the
+  trace document on success.
 
 ## 1.0.0 — 2026-12-18
 

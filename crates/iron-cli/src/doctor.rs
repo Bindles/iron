@@ -83,8 +83,17 @@ impl Report {
 }
 
 /// Run `iron doctor` in the current directory.
-pub fn run() -> Result<u8, String> {
+///
+/// With `json` set and at least one failed check, the human report is replaced
+/// by an error so the CLI prints the JSON error envelope on stdout.
+pub fn run(json: bool) -> Result<u8, String> {
     let report = inspect(Path::new("."), |key| std::env::var(key).ok());
+    if json && report.exit_code() != 0 {
+        return Err(format!(
+            "doctor found {} failed check(s); run `iron doctor` without --json for the full report",
+            report.fail
+        ));
+    }
     print!("{}", report.render());
     Ok(report.exit_code())
 }
