@@ -4,7 +4,7 @@
     "titleEm": "to 2.0",
     "kicker": "Next horizon",
     "date": "18 December 2026",
-    "lede": "One executable contract, two certified runtimes, agent-native by default. 19 cards in three capped waves (Now 4, Next 5, Later 5 active) plus 2 blocked and 3 shipped. Each card names the check that closes it; blocked cards do not consume wave slots."
+    "lede": "One executable contract, two certified runtimes, agent-native by default. 19 cards in five board lanes: Now 4, Next 5, Later 5 active, Blocked 2, Shipped 3. The three capped waves are Now, Next and Later; blocked cards do not consume a wave slot."
   },
   "northstars": [
     {
@@ -79,8 +79,13 @@
     },
     {
       "key": "later",
-      "label": "Later & blocked",
-      "note": "Five queued cards for storage, ORM depth, production shape, Go spike and 2.0 docs; two blocked cards wait outside this repository."
+      "label": "Later",
+      "note": "Five queued cards for storage, ORM depth, production shape, Go spike and 2.0 docs; starts after Next."
+    },
+    {
+      "key": "blocked",
+      "label": "Blocked",
+      "note": "Waiting on another repository or an upstream card; not counted in active wave slots."
     },
     {
       "key": "shipped",
@@ -153,7 +158,7 @@
     {
       "id": "A2-05",
       "stream": "auth",
-      "status": "later",
+      "status": "blocked",
       "effort": "L",
       "title": "Go scopes in canonical ironauth",
       "desc": "Port the landed in-repo Go scoped auth to Bindles/ironauth (GSC-00..GSC-30), run its suite and tag go/v1.0.0 when parity holds.",
@@ -283,7 +288,7 @@
     {
       "id": "A2-20",
       "stream": "auth",
-      "status": "later",
+      "status": "blocked",
       "effort": "L",
       "title": "Go passkeys parity",
       "desc": "Bring passkey enroll/sign-in ceremony parity to the canonical Go module behind the same case files as Rust.",
@@ -303,7 +308,7 @@
     }
   ],
   "footer": {
-    "note": "Status is a plan, not a promise. A card ships only when its named check passes on the integrated tree; blocked items stay open and do not consume a wave slot.",
+    "note": "Status is a plan, not a promise. A card ships only when its named check passes on the integrated tree; blocked items stay open in their own lane and do not consume a wave slot.",
     "legend": "A2 = 2.0 wave (A2-14 merged into A2-11; A2-18 deferred) · S / M / L / XL = effort · five streams: contract, runtime, agent, lifecycle, auth",
     "links": [
       {

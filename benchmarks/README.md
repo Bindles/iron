@@ -37,49 +37,38 @@ These are local diagnostic numbers, not a production capacity claim.
 
 [`reload/measure.mjs`](reload/measure.mjs) measures the four stages of the
 270 ms reload bar on `examples/reference` through `iron dev --refresh`.
-At commit `9665c00` the seven-trial medians were 8.0 ms detect (within the
-40 ms budget; raw 2-68 ms with one 68 ms outlier), 1.6 ms rebuild (within the
-200 ms budget; trial 1 was 176.1 ms on captured rustc because the literal
-length changed, and trials 2-7 were 1.5-2.1 ms on the hardened guarded literal
-fast path inside a direct const initializer with 0.2-0.3 ms literal patch),
-4.0 ms swap/warm/first request (within the 10 ms budget) and 15.0 ms paint
-(within the 20 ms budget; first-frame probe after the frame's renderer paint,
-with the old two-frame value as the diagnostic 31.0 ms), total 29.1 ms (within
-the 270 ms total budget); the guarded controller and `routes.rs` hot slices
-(pruned search path, host-owned slots, cached scaffold image, objects mapped
-directly in the host without `rust-lld`), manual PE loader and pipe bytes served
-the old generation through builds and failed builds, and the gate passes every
-row. Method and raw trials: [`reload/README.md`](reload/README.md) and
-[`reload/results/9665c00.json`](reload/results/9665c00.json). The local soak
-harness [`reload/soak.mjs`](reload/soak.mjs) passed at `9665c00` in nine phases
-(5,189 concurrent requests through 15 mixed reloads with 8 hot compiles and 7
-literal patches, 0 bad, failed-build and duplicate-route recovery, 30
-generations +1.66 MiB working / +2.21 MiB private; raw
-[`reload/results/soak-9665c00.json`](reload/results/soak-9665c00.json)). The
-previous clean run at `0d491d0` measured 8.0 / 1.6 / 3.9 / 17.0 ms, total
-30.5 ms ([`reload/results/0d491d0.json`](reload/results/0d491d0.json)); before
-it `58874fa` measured 2.0 / 187.1 / 4.1 / 14.0 ms, total 210.8 ms
-([`reload/results/58874fa.json`](reload/results/58874fa.json)); `fcfd795`
-measured 2.0 / 181.0 / 4.0 / 9.0 ms, total 195.7 ms
-([`reload/results/fcfd795.json`](reload/results/fcfd795.json)); `b2cb2bd`
-measured 8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms
-([`reload/results/b2cb2bd.json`](reload/results/b2cb2bd.json)); `38125f3`
-(two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms
-([`reload/results/38125f3.json`](reload/results/38125f3.json)). The route-edit
-benchmark [`reload/routes.mjs`](reload/routes.mjs) measured total 199.5 ms
-median at `9665c00` against 481.3 ms for one full plugin fallback edit
-([`reload/ROUTES.md`](reload/ROUTES.md),
-[`reload/results/routes-9665c00.json`](reload/results/routes-9665c00.json));
-the previous clean run at `0d491d0` measured 201.6 ms against 501.6 ms
-([`reload/results/routes-0d491d0.json`](reload/results/routes-0d491d0.json));
-before it `b75d0ca` measured 206.1 ms against 505.9 ms
-([`reload/results/routes-b75d0ca.json`](reload/results/routes-b75d0ca.json));
-at `3d6be46` 202.8 ms against 500.1 ms
-([`reload/results/routes-3d6be46.json`](reload/results/routes-3d6be46.json));
-at `9998387` 253.7 ms against 554.2 ms
-([`reload/results/routes-9998387.json`](reload/results/routes-9998387.json)).
-General non-literal controller compiles remain roughly 180-210 ms depending on
-host noise.
+At commit `109abf9` the clean seven-trial medians were 4.0 ms detect (within
+the 40 ms budget; raw 3-10 ms plus shared-host outliers at 53 and 67 ms),
+2.1 ms rebuild (within the 200 ms budget; trial 1 was 180.3 ms on the persistent
+controller worker because the literal length changed, and trials 2-7 were
+1.7-2.6 ms on the hardened guarded literal fast path with 0.2-0.4 ms literal
+patch), 1.6 ms swap/warm/first request (within the 10 ms budget) and 10.0 ms
+paint (within the 20 ms budget; first-frame probe after the frame's renderer
+paint, with the old two-frame value as the diagnostic 25.0 ms), total 30.3 ms
+(within the 270 ms total budget); all five gate rows and both safety checks
+pass. Pass 15 cut host activation with binary-search PE export lookup and route
+payloads that omit unchanged action objects once action slots are current (the
+CLI confirms activation before setting the flag and resets it on error or
+fallback); compile-flag probes were measured and rejected, so hot-slice compile
+rebuild is unchanged. General non-literal controller compiles run warm on the
+worker at about 130-150 ms (soak unloaded controller rebuild median 133.0 ms at
+`1a95111`), down from the roughly 180-210 ms fresh-rustc floor. Method and raw
+trials: [`reload/README.md`](reload/README.md) and
+[`reload/results/109abf9.json`](reload/results/109abf9.json). The local soak
+harness [`reload/soak.mjs`](reload/soak.mjs) passed at `1a95111` (code
+`109abf9`) in nine phases (15 unloaded controller reloads median 150 ms, rebuild
+133.0 ms; 15 literal patches median 6 ms; 3,635 concurrent requests through 15
+mixed reloads with 0 bad responses; 30 generations +1.38 MiB working / +1.48
+MiB private; raw
+[`reload/results/soak-1a95111.json`](reload/results/soak-1a95111.json)). The
+route-edit benchmark [`reload/routes.mjs`](reload/routes.mjs) measured total
+148.0 ms median at `0511ae3` (code `109abf9`) against 531.8 ms for one full
+plugin fallback edit (detect 3.0, rebuild 137.6, swap 1.4, request 4.0 ms; all
+7 trials hot; raw
+[`reload/results/routes-0511ae3.json`](reload/results/routes-0511ae3.json);
+details in [`reload/ROUTES.md`](reload/ROUTES.md)). Earlier clean runs are in
+`reload/results/`. These are local Windows reference-host runs, not CI; the
+live CI job closes A2-08 on its first green run.
 
 ## Harness
 

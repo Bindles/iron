@@ -31,6 +31,7 @@
   --cb-accent-2: #f0a15f;
   --cb-ok: #8fc9a8;
   --cb-later: #6d7480;
+  --cb-blocked: #c98174;
 
   /* Alpha helpers. They keep the dark glass layers consistent. */
   --cb-selection: rgba(232, 98, 58, 0.32);
@@ -44,6 +45,8 @@
   --cb-border-accent-2: rgba(240, 161, 95, 0.28);
   --cb-tint-ok: rgba(143, 201, 168, 0.06);
   --cb-border-ok: rgba(143, 201, 168, 0.26);
+  --cb-ring-blocked: rgba(201, 129, 116, 0.10);
+  --cb-blocked-border: rgba(201, 129, 116, 0.26);
 
   /* Type */
   --cb-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;

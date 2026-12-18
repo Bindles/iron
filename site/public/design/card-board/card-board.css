@@ -334,7 +334,7 @@
 /* Lanes */
 .cb-lanes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 13px;
   align-items: start;
   padding: 16px 0 60px;
@@ -373,6 +373,10 @@
 }
 .cb-lane[data-status="later"] .cb-lane-dot {
   background: var(--cb-later);
+}
+.cb-lane[data-status="blocked"] .cb-lane-dot {
+  background: var(--cb-blocked);
+  box-shadow: 0 0 0 4px var(--cb-ring-blocked);
 }
 .cb-lane[data-status="shipped"] .cb-lane-dot {
   background: var(--cb-ok);
@@ -433,6 +437,9 @@
 }
 .cb-lane[data-status="now"] .cb-card {
   border-color: var(--cb-now-border);
+}
+.cb-lane[data-status="blocked"] .cb-card {
+  border-color: var(--cb-blocked-border);
 }
 
 .cb-card-top {

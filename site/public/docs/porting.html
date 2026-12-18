@@ -1109,8 +1109,11 @@ CLI&#39;s generated-project compile test builds the result.</p>
 <code>a_generated_project_compiles_a_typed_migration</code> runs <code>cargo check</code> on the
 result. The model-diff generator was removed: removing or retyping a field left
 the struct stale, and the generated migration then broke the running app.
-<code>iron dev</code> rebuilds and restarts on Rust, manifest, config and <code>.env</code> changes,
-loads <code>.env</code> into the child, and leaves template reloading to the view engine. The console bullet stays at the
+<code>iron dev</code> rebuilds and restarts on manifest, config, <code>.env</code> and other Rust
+changes, loads <code>.env</code> into the child, and reloads templates and assets in
+place. On Windows GNU, supported source-only controller and <code>routes.rs</code> edits
+use the persistent thin-plugin host and swap without a child restart; other
+edits keep the supervised restart fallback. The console bullet stays at the
 written limit: a typed command language, not a Rust REPL.</p>
 <h3 id="stage-7--the-10-criteria">Stage 7 — the 1.0 criteria</h3>
 <ol>

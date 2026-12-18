@@ -871,6 +871,11 @@ on the 1.0 board.</li>
 green live run.</li>
 <li>The full workspace suite was not re-run on the 1.0.0 tree; the last full run
 was 3,971 tests in 145 suites on 2026-12-14.</li>
+<li>Canonical site deployment is blocked in this workspace: the Sites backend
+returned <code>environment_not_found</code> for site id
+<code>5baa04af-eb1e-4d83-899a-8e64fd23b6c4</code>, so <code>https://iron.freebuff.site</code> still
+serves build <code>1218d47481fb</code> (16 December) until the site is deployed from an
+account that owns it.</li>
 </ul>
 <hr>
 <!--

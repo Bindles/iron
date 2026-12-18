@@ -14,7 +14,7 @@ Live demo: [`index.html`](./index.html) · 2.0 board: [`/roadmap-2.0`](/roadmap-
 | Colors / tokens only | `tokens.css`, `tokens.json` | You only want the look, or you need to feed a design tool. |
 | Visual reference | `palette.html` | You need swatches, type specimens, spacing, card states, and filter states on one page. |
 | Data | `roadmap-1.0.json` | The 1.0 close board: 38 cards, three streams, four lanes. |
-| Data | `roadmap-2.0.json` | The revised 2.0 board: 19 cards over five streams in three capped waves (Now 4, Next 5, Later 5 active) plus 2 blocked and 3 shipped. |
+| Data | `roadmap-2.0.json` | The revised 2.0 board: 19 cards over five streams in three capped waves (Now 4, Next 5, Later 5 active) plus a Blocked lane (2) and Shipped (3). |
 | Small schema example | `cards.json` | A four-card starter with every field and every state. |
 | TypeScript | `card-board.d.ts` | Your host app is TypeScript. |
 | Prompt / spec | `PROMPT.md` | You want an LLM to reproduce or adapt this extraction. |
@@ -166,8 +166,8 @@ Built-in stream colors cover `hot` (warm), `devise` (green) and the five 2.0
 streams: `contract`, `runtime`, `agent`, `life` and `auth`.
 
 **Lanes.** Change `lanes` in the data. Lane colors come from
-`data-status`; the four built-ins are `now`, `next`, `later`, `shipped`. Add a
-dot/border rule for a new status in `card-board.css`.
+`data-status`; the five built-ins are `now`, `next`, `later`, `blocked`,
+`shipped`. Add a dot/border rule for a new status in `card-board.css`.
 
 **Type.** The source uses Inter with Segoe UI and system-ui fallbacks, Iowan
 Old Style with Palatino/Georgia, and JetBrains Mono with Consolas. If the host

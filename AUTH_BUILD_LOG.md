@@ -680,6 +680,11 @@ throttles a shared store for more than one process.
   green live run.
 - The full workspace suite was not re-run on the 1.0.0 tree; the last full run
   was 3,971 tests in 145 suites on 2026-12-14.
+- Canonical site deployment is blocked in this workspace: the Sites backend
+  returned `environment_not_found` for site id
+  `5baa04af-eb1e-4d83-899a-8e64fd23b6c4`, so `https://iron.freebuff.site` still
+  serves build `1218d47481fb` (16 December) until the site is deployed from an
+  account that owns it.
 
 ---
 

@@ -536,11 +536,19 @@
   <script type="module">
     "use strict";
 
-    const response = await fetch("/design/card-board/roadmap-1.0.json");
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const data = await response.json();
-    const CARDS = data.cards;
-    const LANES = data.lanes;
+    async function start() {
+      let data;
+      try {
+        const response = await fetch("/design/card-board/roadmap-1.0.json");
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        data = await response.json();
+      } catch (error) {
+        const boardSlot = document.getElementById("board");
+        boardSlot.replaceChildren(element("p", "empty", "Could not load the roadmap data (" + error.message + "). Open /docs/readme for the manual, /roadmap-2.0 for the next horizon, or /docs/roadmap-2 for the plan."));
+        return;
+      }
+      const CARDS = data.cards;
+      const LANES = data.lanes;
 
     const STREAM_LABEL = { hot: "Hot reload", devise: "Devise", doctrine: "Doctrine" };
     const board = document.getElementById("board");
@@ -662,7 +670,9 @@
       if (slot) slot.textContent = String(count);
     }
 
-    render();
+      render();
+    }
+    start();
   </script>
 </body>
 </html>

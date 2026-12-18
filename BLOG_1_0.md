@@ -22,8 +22,8 @@ The two open cards are not implementation work:
 D8, the 1.0 freeze, is shipped: workspace version `1.0.0`, `VERSIONING.md`,
 `CHANGELOG.md`, `UPGRADING.md`, regenerated docs, and 83 of 83 shared
 conformance cases passing on iron and the Go host with the same `cases_hash`.
-The board at `/tasks` is generated from the same JSON as the card-board demo,
-so the counts and the card evidence cannot drift apart.
+The board at `/tasks` loads the same `roadmap-1.0.json` as the card-board demo,
+and the displayed counts and progress are computed from the card list.
 
 The full workspace test count (3,971 passing tests and doc examples in 145
 suites) is from 14 December 2026. The 1.0.0 freeze did not re-run that full
