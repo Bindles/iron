@@ -16,7 +16,7 @@ The Go runner loads the same files as the iron runner and computes the same
 | `matcher.go` | Subset and exact value matchers, including `$any`, `$not_null` and `$contains:text`. |
 | `runner.go` | CLI, fixture spawning or URL connection, HTTP/model execution, cookie jars, state capture, assertions, captures, report writing. |
 | `../trace/` | Schema-1 trace document types, validation and parsing from `TRACE.md` (`go/trace`). |
-| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*`, `/media/*`, `/jobs/queue/*` and `/scheduler/*` adapter routes, test clock, `go/auth` router with users rebuilt from the `users` table, `/auth/api-tokens`, the in-memory audit, flags, tenancy, webhooks, media and jobs adapters, and a 50-entry schema-1 trace ring at `/__conformance/trace`. |
+| `fixture/` | In-memory fixture: tables, seed, `given`, model operations, `/posts`, `/files`, `/webhooks/test`, `/webhooks/*`, `/media/*`, `/jobs/queue/*` and `/scheduler/*` adapter routes, test clock, `go/auth` router with users rebuilt from the `users` table, `/auth/api-tokens`, mailbox routes at `/__conformance/mail` and `/__conformance/mail/clear`, the in-memory audit, flags, tenancy, webhooks, media and jobs adapters, and a 50-entry schema-1 trace ring at `/__conformance/trace`. |
 | `../cmd/conformance/` | Runner CLI. |
 | `../cmd/conformance-fixture/` | Fixture CLI. |
 | `conformance_test.go` | Legacy runner for the vendored `conformance/vectors.json`; remove it with that file in one cleanup card (see `../../CONFORMANCE.md`). |
@@ -89,7 +89,7 @@ failure exit 1 and bad-argument exit 2.
 
 The handshake at `GET /__conformance/ready` reports `fixture_spec: 7`,
 `protocol_version: 1`, `host: "go"`, `host_version: "0.1.0"`, `seed: 1` and
-capabilities `["http", "model", "clock", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"]`.
+capabilities `["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"]`.
 
 Implemented routes and behavior:
 
@@ -103,8 +103,11 @@ Implemented routes and behavior:
   deletes.
 - `/files` upload, `/files/:id` download (in memory, cleared by reset) and
   `/webhooks/test`.
-- `/auth/*` through the in-repo `go/auth` package, including the four shared
-  auth vectors, plus `/auth/api-tokens` list, create and revoke. Issued tokens
+- `/auth/*` through the in-repo `go/auth` package, including the 17 shared
+  auth cases (four core vectors plus 13 Devise-sourced cases), plus
+  `/auth/api-tokens` list, create and revoke. The fixture session cookie uses
+  the shared `conformance_session` name so remember-cookie assertions match the
+  iron fixture. Issued tokens
   are stored in the `api_tokens` table as SHA-256 digests; the seed bearer
   token `iron_api_conformance_seed` and issued bearer tokens authenticate
   `GET /auth/session` until they expire on the test clock. Auth users are
@@ -148,6 +151,10 @@ Implemented routes and behavior:
   explicit missed-run policies, hook failure retry and leader lease fencing.
   Reset clears queue records, job definitions, cursors, leader config and lease
   state and restarts ids at 1.
+- `/__conformance/mail` and `/__conformance/mail/clear` expose and clear the
+  fixture mailbox. The auth mailer records reset, confirmation and unlock mail
+  in the `mails` table with `from_address`, `to_address`, `subject`, `body` and
+  `created_at`; reset clears mail with the other tables.
 - `/__conformance/trace` and `/__conformance/trace/clear` expose and clear the
   schema-1 trace ring, bounded to 50 documents. Every non-conformance request
   records the route match, controller, query, render and response events in the
@@ -158,41 +165,43 @@ Implemented routes and behavior:
   trace with its status. Conformance calls are not traced; reset clears the
   ring and restarts request ids.
 
-The fixture does not implement the `mail` capability.
+The fixture implements the `mail` capability.
 Cases that need a missing capability are skipped with a reason and never count
-as passed.
+as passed; a case that captures from `mail.*` also requires the capability.
 
 ## Current results
 
-Verified on 2026-12-17 with Go 1.25.0 against fixture spec v7:
+Verified on 2026-12-18 with Go 1.25.0 against fixture spec v7:
 
 | Run | Result |
 |---|---|
-| `--filter auth.` | 4 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter auth.` | 17 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter orm.` | 20 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter orm. --level all` | 21 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter tenancy.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter webhooks.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter media.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter jobs.` | 5 passed, 0 failed, 0 skipped; exit 0 |
-| `--level core` (no filter) | 54 passed, 0 failed, 0 skipped; exit 0 |
-| `--level all` (no filter) | 55 passed, 0 failed, 0 skipped; exit 0 |
+| `--level core` (no filter) | 67 passed, 0 failed, 0 skipped; exit 0 |
+| `--level all` (no filter) | 68 passed, 0 failed, 0 skipped; exit 0 |
 
 The shared `cases_hash` is
-`8fcb8af4fadb761e0dc79a7698d4d1f96c7938698762ae74a9166afa9fb5b567`, equal to
+`4b427781b08961b5b34754d5d2c422c93419d3d90a61295381755f58dbc63b5c`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
-covers all 55 shared cases, including the five audit, five flags, five tenancy,
-five webhooks, five media and five jobs cases.
+covers all 68 shared cases, including 17 auth cases (13 Devise-sourced), five
+audit, five flags, five tenancy, five webhooks, five media and five jobs cases.
 
-`go test ./conformance ./conformance/fixture ./cmd/conformance-fixture` runs
-the runner unit tests (case parsing, canonical hash, matchers, cookies, state
-captures, reports, full 55-case fixture pass and missing-capability skips), the
+`go test ./conformance ./conformance/fixture ./cmd/conformance-fixture -skip TestSharedVectors`
+runs the runner unit tests (case parsing, canonical hash, matchers, cookies, state
+captures, reports, full 68-case fixture pass and missing-capability skips), the
 fixture tests (handshake, seed login, bearer session, API-token table sync,
-auth sync with the `users` table, validation, `given` constraints, `/posts`,
-SQL, `/files`, audit, flags, tenancy, webhooks, media, jobs and trace) and the spawned
+auth sync with the `users` table, mailbox capture and clear, validation, `given`
+constraints, `/posts`, SQL, `/files`, audit, flags, tenancy, webhooks, media,
+jobs and trace) and the spawned
 fixture CLI tests in `go/cmd/conformance-fixture/main_test.go` (startup line,
 ready handshake, refusal and listen failure exit 1 and bad-argument exit 2).
-`go test ./...` also runs the legacy auth vectors, where
+`go test ./conformance` and `go test ./...` also run the legacy auth vectors,
+where
 `TestSharedVectors/scopes-sign-in-and-logout-isolation` still fails with 404
 until Go `auth.scopes` parity lands under GO-AUTH-01. `go vet ./...` passes.
 
@@ -200,7 +209,10 @@ until Go `auth.scopes` parity lands under GO-AUTH-01. `go vet ./...` passes.
 
 `GO-00` (Go runner), `GO-01` (Go fixture), `GO-02` (one battery in Go) and
 `GO-03` (trace events in Go, event names and order matching the iron fixture)
-are complete for all 55 shared cases (auth, ORM, audit, flags, tenancy,
-webhooks, media and jobs) and the schema-1 trace contract. `GO-AUTH-01` (scoped
-auth) and the mail adapter remain open. See [`../../KANBAN.md`](../../KANBAN.md)
-and [`../../GO-PARITY.md`](../../GO-PARITY.md).
+are complete for all 68 shared cases (auth, ORM, audit, flags, tenancy,
+webhooks, media and jobs) and the schema-1 trace contract. The `mail` adapter
+landed with the AUTH-14 Devise test wave. `GO-AUTH-01` (scoped auth), the open
+AUTH-14 parts (`devise_for :admins`, timeoutable, positive confirm/unlock
+flows, Go remember-token rotation) and shared storage/trace cases remain open.
+See [`../../KANBAN.md`](../../KANBAN.md) and
+[`../../GO-PARITY.md`](../../GO-PARITY.md).

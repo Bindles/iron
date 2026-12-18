@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "id": "auth.trackable.sign_in_counters",
+  "feature": "auth.trackable",
+  "level": "core",
+  "source": "devise:test/integration/trackable_test.rb#current and last sign in remote ip are updated on each sign in",
+  "notes": "Ported from the Devise trackable sign-in counter tests. The fixture trusts X-Forwarded-For, so a first JSON sign-in records the forwarded address, the second sign-in increments sign_in_count and moves the first address into last_sign_in_ip while the session user exposes both.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}",
+          "X-Forwarded-For": "198.51.100.9"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "correct horse battery staple"
+        }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": {
+              "email": "ada@example.com",
+              "sign_in_count": 1,
+              "current_sign_in_ip": "198.51.100.9"
+            }
+          }
+        }
+      },
+      "capture": {
+        "csrf2": {
+          "from": "body.json.csrf_token",
+          "match": "(.+)"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf2}",
+          "X-Forwarded-For": "198.51.100.10"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "correct horse battery staple"
+        }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": {
+              "email": "ada@example.com",
+              "sign_in_count": 2,
+              "current_sign_in_ip": "198.51.100.10",
+              "last_sign_in_ip": "198.51.100.9"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "auth.register.json_signs_in",
+  "feature": "auth.register",
+  "level": "core",
+  "source": "devise:test/integration/registerable_test.rb#a user sign up with valid information in JSON format should return valid response",
+  "notes": "Ported from the Devise registerable JSON signup test. A confirmed signup answers 201 with the user and starts a session that the session endpoint reads back.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/register",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "devise-user@example.com",
+          "password": "correct horse battery staple",
+          "password_confirmation": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "user": {
+              "email": "devise-user@example.com",
+              "confirmed": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "devise-user@example.com" }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -975,6 +975,11 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 		if step.Then.HasMail {
 			add("mail")
 		}
+		for _, capture := range step.Capture {
+			if strings.HasPrefix(capture.From, "mail.") {
+				add("mail")
+			}
+		}
 		if step.Then.HasJobs {
 			add("jobs")
 		}

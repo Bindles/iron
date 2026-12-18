@@ -248,6 +248,18 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok": true, "seed": Seed, "clock": DefaultClockAt,
 		})
+	case "/__conformance/mail":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.mailRows())
+	case "/__conformance/mail/clear":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.clearMail()})
 	case "/__conformance/clock":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusNotFound, "not found")

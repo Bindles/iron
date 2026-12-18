@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "id": "auth.register.duplicate_email",
+  "feature": "auth.register",
+  "level": "core",
+  "source": "devise:test/integration/registerable_test.rb#a guest should not sign up with email/password that already exists",
+  "notes": "Ported from the Devise registerable duplicate-account test. A signup with a seeded email answers 422 with the email taken error and leaves the visitor signed out.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/register",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/register",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "correct horse battery staple",
+          "password_confirmation": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 422,
+        "body": {
+          "json": {
+            "error": {
+              "message": "Check the form.",
+              "fields": { "email": "has already been taken" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "user": null } }
+      }
+    }
+  ]
+}

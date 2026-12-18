@@ -108,7 +108,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	wantCapabilities := []any{"http", "model", "clock", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"}
+	wantCapabilities := []any{"http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"}
 	if !reflect.DeepEqual(capabilities, wantCapabilities) {
 		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
@@ -321,6 +321,50 @@ func TestSeedBearerSessionAndExpiry(t *testing.T) {
 	})
 	if status != 200 || decodeObject(t, raw)["user"] != nil {
 		t.Fatalf("expired bearer session = %d %s", status, raw)
+	}
+}
+
+func TestAuthMailRecordedInFixtureMailbox(t *testing.T) {
+	_, server, client := newTestServer(t)
+	csrf := loginCSRF(t, client, server)
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/auth/password/forgot", map[string]any{"email": "ada@example.com"}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 200 {
+		t.Fatalf("POST /auth/password/forgot = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 {
+		t.Fatalf("GET /__conformance/mail = %d %s", status, raw)
+	}
+	decoded, err := decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode mail: %v", err)
+	}
+	mails, ok := decoded.([]any)
+	if !ok || len(mails) != 1 {
+		t.Fatalf("mail rows = %s, want one reset mail", raw)
+	}
+	mail, _ := mails[0].(map[string]any)
+	if mail["from_address"] != "noreply@example.com" || mail["to_address"] != "ada@example.com" || mail["subject"] != "Reset your password" {
+		t.Fatalf("mail headers = %v", mail)
+	}
+	body, _ := mail["body"].(string)
+	if !strings.Contains(body, "/auth/password/reset?token=") || mail["created_at"] == nil {
+		t.Fatalf("mail body/time = %v", mail)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/mail/clear", map[string]any{}, nil)
+	if status != 200 || decodeObject(t, raw)["cleared"].(json.Number).String() != "1" {
+		t.Fatalf("POST /__conformance/mail/clear = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 {
+		t.Fatalf("GET /__conformance/mail after clear = %d %s", status, raw)
+	}
+	decoded, err = decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode cleared mail: %v", err)
+	}
+	if cleared, ok := decoded.([]any); !ok || len(cleared) != 0 {
+		t.Fatalf("mail rows after clear = %s", raw)
 	}
 }
 

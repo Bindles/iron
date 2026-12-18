@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "id": "auth.recoverable.invalid_token",
+  "feature": "auth.recoverable",
+  "level": "core",
+  "source": "devise:test/integration/recoverable_test.rb#not authenticated user with invalid reset password token should not be able to change their password",
+  "notes": "Ported from the Devise recoverable invalid-token test. A reset with an unknown token answers 422, does not install the candidate password and leaves the original password usable.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/password/reset",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "token": "invalid_reset_password_token",
+          "password": "a new long password 123",
+          "password_confirmation": "a new long password 123"
+        }
+      },
+      "then": {
+        "status": 422,
+        "body": {
+          "json": {
+            "error": {
+              "message": "That link is invalid or has expired.",
+              "fields": { "token": "is invalid or has expired" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "a new long password 123"
+        }
+      },
+      "then": { "status": 401 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "ada@example.com" }
+          }
+        }
+      }
+    }
+  ]
+}

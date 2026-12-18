@@ -408,6 +408,28 @@ fn shared_cases_match_the_case_schema_and_load() {
         );
     }
     for id in [
+        "auth.register.validation_errors",
+        "auth.register.duplicate_email",
+        "auth.register.json_signs_in",
+        "auth.recoverable.unknown_email_no_mail",
+        "auth.recoverable.reset_password",
+        "auth.recoverable.invalid_token",
+        "auth.confirmable.confirmed_email_no_mail",
+        "auth.confirmable.invalid_token",
+        "auth.lockable.unlocked_email_no_mail",
+        "auth.lockable.invalid_token",
+        "auth.rememberable.remember_flag",
+        "auth.rememberable.unchecked_no_flag",
+        "auth.trackable.sign_in_counters",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected Devise auth case `{id}` at core level"
+        );
+    }
+    for id in [
         "audit.record.fields_and_request_id",
         "audit.diff.top_level_field_changes",
         "audit.validation.rejects_empty_labels_and_fields",

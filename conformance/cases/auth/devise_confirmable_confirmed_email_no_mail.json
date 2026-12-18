@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id": "auth.confirmable.confirmed_email_no_mail",
+  "feature": "auth.confirmable",
+  "level": "core",
+  "source": "devise:test/integration/confirmable_test.rb#already confirmed user should not be able to confirm the account again neither request confirmation",
+  "notes": "Ported from the Devise confirmable already-confirmed test. A confirmation resend for a confirmed seeded account answers with the generic message and sends no mail.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/confirmation",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": { "email": "ada@example.com" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "message": "If that address needs confirming, a new link is on its way."
+          }
+        },
+        "mail": []
+      }
+    }
+  ]
+}

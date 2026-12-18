@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "auth.rememberable.unchecked_no_flag",
+  "feature": "auth.rememberable",
+  "level": "core",
+  "source": "devise:test/integration/rememberable_test.rb#do not remember the user if they have not checked remember me option",
+  "notes": "Ported from the Devise rememberable unchecked-option test. A sign-in without remember_me reports remember false.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "ada@example.com" },
+            "remember": false
+          }
+        }
+      }
+    }
+  ]
+}

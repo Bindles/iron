@@ -176,9 +176,13 @@ and shared-library backends, default by measurement, same 270 ms reload bar) are
 recorded in [`SUBDOCTRINE.md`](SUBDOCTRINE.md) and [`KANBAN.md`](KANBAN.md).
 GO-00 (Go runner) and GO-01 (Go fixture) landed on 2026-12-16, GO-02 (one
 battery in Go) landed on 2026-12-17 and GO-03 (trace events and the fixture
-`trace` capability) landed on 2026-12-17. The shared fixture now covers 55
-cases (auth, ORM, audit, flags, tenancy, webhooks, media and jobs) and all pass
-on Go; Go `auth.scopes` parity remains open, and the legacy
+`trace` capability) landed on 2026-12-17, and the AUTH-14 Devise test wave
+added 13 Devise-sourced auth cases with Go `mail` capability support on
+2026-12-18. The shared fixture now covers 68 cases (auth, ORM, audit, flags,
+tenancy, webhooks, media and jobs) and all 68 pass on Go. AUTH-14 stays partial
+because its `devise_for :admins` cases wait on Go scopes, and Go remember
+resume does not rotate the token like Rust. Go `auth.scopes` parity remains
+open, and the legacy
 `TestSharedVectors/scopes-sign-in-and-logout-isolation` vector still fails
 with 404; see [`go/conformance/README.md`](go/conformance/README.md).
 GSC-00..GSC-30 cover auth parity only. GSC-29 covers cross-repo cleanup of the

@@ -9,6 +9,21 @@ or release number is claimed until an owner cuts the tag.
 
 ### Added
 
+- AUTH-14 Devise test wave (partial): 13 shared auth cases under
+  `conformance/cases/auth/` port the Devise integration tests for registerable,
+  recoverable, confirmable, lockable, rememberable and trackable. The
+  rememberable case checks the remember cookie and resume with only that
+  cookie; the trackable case checks a second sign-in and `last_sign_in_ip`.
+  The Go conformance fixture adds the `mail` capability and records auth mail
+  in the `mails` table behind `/__conformance/mail` and
+  `/__conformance/mail/clear`, and its session cookie matches the shared
+  `conformance_session` name. The shared kit now has 68 cases (67 core, 68 with
+  `--level all`), all passing on iron and Go with `cases_hash`
+  `4b427781b08961b5b34754d5d2c422c93419d3d90a61295381755f58dbc63b5c`. AUTH-14
+  stays partial: `devise_for :admins` waits on Go scopes, timeoutable is not
+  ported because the Rust auth core uses the system clock, positive
+  confirm/unlock token flows are not reachable in the shared fixture, and Go
+  remember resume does not rotate the token like Rust.
 - Auth 1.0 wave: auth view overrides and `iron generate auth:views`
   (AUTH-10), per-scope module selection (AUTH-02), configurable email presence
   and format rules (AUTH-15), account deletion with password check and full
