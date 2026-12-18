@@ -239,12 +239,18 @@ build and prepare success just before the generation swap. Clean controller
 run at `58874fa`: detect 2.0 ms, rebuild 187.1 ms, swap/warm 4.1 ms, paint
 14.0 ms (two-frame diagnostic 30.0 ms), total 210.8 ms; all five gate rows and
 both safety checks pass (`benchmarks/reload/results/58874fa.json`). Clean route
-run at `3d6be46`: detect 3.0, rebuild 189.9 (hot compile 188.5), swap 6.6,
-request 4.0 ms, total 202.8 ms over seven hot-path trials against 500.1 ms for
-one full plugin fallback edit (`benchmarks/reload/results/routes-3d6be46.json`,
-`benchmarks/reload/ROUTES.md`; previous run at `9998387`: 253.7 ms against
-554.2 ms). The route benchmark now tolerates stdout/stderr pipe order when it
-reads the stderr timing line (`3d6be46`). Local soak (not CI): 15 controller
+run at `b75d0ca`: detect 3.0, rebuild 188.8 (hot compile 187.5), swap 6.3,
+request 4.0 ms, total 206.1 ms over seven hot-path trials against 505.9 ms for
+one full plugin fallback edit (`benchmarks/reload/results/routes-b75d0ca.json`,
+`benchmarks/reload/ROUTES.md`; previous clean run at `3d6be46`: 202.8 ms
+against 500.1 ms; at `9998387`: 253.7 ms against 554.2 ms). The route
+benchmark tolerates stdout/stderr pipe order without inflating request timing
+(`3d6be46`, `b75d0ca`); `cargo test -p iron-cli --bin iron dev::` passed (89
+tests, two new slot rollback/no-partial-write tests) after the follow-up moved
+the cached scaffold library into `Host.libraries`, replaced repeated route
+restores with a drop guard, validated action slots before writing, and
+documented that slots are process-wide for in-flight old-generation requests.
+Local soak (not CI): 15 controller
 reloads median 208 ms, 4,258 concurrent requests through swaps with 0 bad
 responses, failed build keeps generation 21 and its edition with the error
 reported and recovers in 191 ms, route add/remove 200/208 ms with `/about`

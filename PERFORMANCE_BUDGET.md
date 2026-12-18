@@ -180,13 +180,16 @@ host.
 
 The route-edit benchmark (`bun benchmarks/reload/routes.mjs`, spike note
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)) measured a
-`routes.rs` edit at commit `3d6be46`
-([`benchmarks/reload/results/routes-3d6be46.json`](benchmarks/reload/results/routes-3d6be46.json)):
-detect 3.0, rebuild 189.9 (hot compile 188.5), swap 6.6, request 4.0 ms, total
-202.8 ms median over seven hot-path trials, against 500.1 ms total (rebuild
-492.8 ms) for one full plugin fallback edit in the same run. The previous run
-at `9998387` measured total 253.7 ms (rebuild 238.3, hot compile 236.2)
-against 554.2 ms for the fallback
+`routes.rs` edit at commit `b75d0ca`
+([`benchmarks/reload/results/routes-b75d0ca.json`](benchmarks/reload/results/routes-b75d0ca.json)):
+detect 3.0, rebuild 188.8 (hot compile 187.5), swap 6.3, request 4.0 ms, total
+206.1 ms median over seven hot-path trials (raw 201.3-210.9 ms), against
+505.9 ms total (rebuild 493.3 ms) for one full plugin fallback edit in the
+same run. The previous clean run at `3d6be46` measured total 202.8 ms (rebuild
+189.9, hot compile 188.5) against 500.1 ms for the fallback
+([`benchmarks/reload/results/routes-3d6be46.json`](benchmarks/reload/results/routes-3d6be46.json));
+the run at `9998387` measured total 253.7 ms (rebuild 238.3, hot compile 236.2)
+against 554.2 ms
 ([`benchmarks/reload/results/routes-9998387.json`](benchmarks/reload/results/routes-9998387.json)).
 It has no budget row.
 
@@ -220,22 +223,27 @@ baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms),
 and a same-session control at `d6871ab` was 14.0 / 3,495.0 / 383.3 / 30.0 ms
 (total 3,957.4 ms) in
 [`benchmarks/reload/results/d6871ab.json`](benchmarks/reload/results/d6871ab.json).
-The `58874fa` pass adds (with the route benchmark fix in `3d6be46`):
+The `58874fa` pass adds (with follow-up fixes in `3d6be46` and `b75d0ca`):
 
 - **Router registration split.** `Router::register_with<C>` is a small generic
   wrapper around the non-generic `register_handler` core, so route setup is
   not monomorphized per controller type. Route-slice scratch probe: 194.3 ms
-  median, down from 236.2 ms; clean route benchmark at `3d6be46`: rebuild
-  189.9 ms (hot compile 188.5), total 202.8 ms, down from 238.3 and 253.7 ms
-  at `9998387`; full plugin fallback 500.1 ms, down from 554.2 ms. Controller
-  compile time is unchanged.
+  median, down from 236.2 ms; clean route benchmark at `b75d0ca`: rebuild
+  188.8 ms (hot compile 187.5), total 206.1 ms, down from 238.3 and 253.7 ms
+  at `9998387`; full plugin fallback 505.9 ms, down from 554.2 ms (earlier
+  clean run at `3d6be46`: 202.8 ms against 500.1 ms). Controller compile time
+  is unchanged.
 - **Thin-host scaffold cache and slot ordering.** The host caches the mapped
   scaffold image after the first hot activation (24 cached reloads across 30
-  generations in a local soak) and reuses it; it sets the route slot before the
-  scaffold build, restores the previous route slot if build or prepare fails,
-  and writes action slots only after build and prepare succeed, immediately
-  before the generation swap. Failed activations leave the old generation and
-  slots untouched.
+  generations in a local soak) and reuses it; the library stays in
+  `Host.libraries` for the host lifetime. It sets the route slot before the
+  scaffold build, restores the previous route slot through a drop guard on any
+  build or prepare failure, and validates and writes action slots only after
+  build and prepare succeed, immediately before the generation swap. Failed
+  activations leave the old generation and action slots untouched; unit tests
+  cover the rollback guard and no-partial-write validation. Action and route
+  slots are process-wide, so an in-flight old-generation request that has not
+  reached its action yet can dispatch through the newest slots.
 - **Soak stability (local, not in CI).** 15 controller reloads median 208 ms
   (min 189, max 242, including the poll), 4,258 concurrent requests through
   swaps with 0 bad responses, a failed build keeping old generation 21 and its
@@ -249,9 +257,11 @@ The `58874fa` pass adds (with the route benchmark fix in `3d6be46`):
   210.8 ms (two-frame diagnostic 30.0 ms); all five gate rows and both safety
   checks pass. Host variation moves rebuild and paint by several milliseconds
   between runs.
-- **Route benchmark fix (`3d6be46`).** `routes.mjs` scans the stderr timing
-  line through `Ready in` with a 50 ms grace window, so separate stdout and
-  stderr delivery cannot mark a hot rebuild as a fallback.
+- **Route benchmark fix (`3d6be46`, `b75d0ca`).** `routes.mjs` scans the stderr
+  timing line from the detect line onward and checks again after the measured
+  request with a 50 ms grace window, so separate stdout and stderr delivery
+  cannot mark a hot rebuild as a fallback and cannot inflate `request_ms` or
+  `total_ms`.
 - **Not adopted.** Controller type erasure, `opt-level=1`, frontend job tuning
   and unstable rustc flags gave no stable controller-slice win; loading `iron`
   metadata (~40 ms) plus frontend, MIR, mono and codegen keep the controller

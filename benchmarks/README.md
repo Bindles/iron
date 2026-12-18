@@ -54,11 +54,13 @@ measured 8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms
 ([`reload/results/b2cb2bd.json`](reload/results/b2cb2bd.json)); `38125f3`
 (two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms
 ([`reload/results/38125f3.json`](reload/results/38125f3.json)). The route-edit
-benchmark [`reload/routes.mjs`](reload/routes.mjs) measured total 202.8 ms
-median at `3d6be46` against 500.1 ms for one full plugin fallback edit
+benchmark [`reload/routes.mjs`](reload/routes.mjs) measured total 206.1 ms
+median at `b75d0ca` against 505.9 ms for one full plugin fallback edit
 ([`reload/ROUTES.md`](reload/ROUTES.md),
-[`reload/results/routes-3d6be46.json`](reload/results/routes-3d6be46.json));
-the previous run at `9998387` measured 253.7 ms against 554.2 ms
+[`reload/results/routes-b75d0ca.json`](reload/results/routes-b75d0ca.json));
+the previous clean run at `3d6be46` measured 202.8 ms against 500.1 ms
+([`reload/results/routes-3d6be46.json`](reload/results/routes-3d6be46.json));
+at `9998387` it measured 253.7 ms against 554.2 ms
 ([`reload/results/routes-9998387.json`](reload/results/routes-9998387.json)).
 
 ## Harness

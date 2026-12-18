@@ -64,10 +64,17 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Fixed
 
-- `benchmarks/reload/routes.mjs`: hot-path evidence now scans the stderr
-  timing line through the `Ready in` line with a 50 ms grace window, so
-  separate stdout/stderr delivery order cannot mark a real hot route rebuild
-  as a fallback (`3d6be46`).
+- `benchmarks/reload/routes.mjs`: hot-path evidence scans the stderr timing
+  line from the detect line onward and is rechecked after the measured request
+  with a 50 ms grace window (`3d6be46`, `b75d0ca`), so separate stdout/stderr
+  delivery order cannot mark a real hot route rebuild as a fallback and cannot
+  inflate `request_ms` or `total_ms`.
+- Thin-host hot activation hardening (`b75d0ca`): the cached scaffold library
+  is owned by `Host.libraries` for the host lifetime, route-slot rollback uses
+  a drop guard that restores on any error or panic before commit, action slots
+  are validated before the first write, and unit tests cover rollback and
+  no-partial-write behavior. Docs state that action and route slots are
+  process-wide for in-flight old-generation requests.
 - Go scoped auth defaults: `New` and `NewRegistry` now share one resolver
   matching Rust `resolve_scope_fields`. Setting `Scope` on `DefaultConfig()`
   for a named scope derives `/<scope>/auth` and the scoped session cookie
@@ -82,8 +89,10 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 - Reload speed and stability (2.0 cards A2-16 and A2-08): `Router::register_with<C>`
   is now a small generic wrapper around a non-generic `register_handler` core,
   cutting the route-slice compile median from 236.2 to 194.3 ms in the scratch
-  probe and the clean route benchmark rebuild from 238.3 to 189.9 ms (total
-  202.8 ms against 500.1 ms full-plugin fallback at `3d6be46`; all 7 trials hot;
+  probe and the clean route benchmark rebuild from 238.3 to 188.8 ms (total
+  206.1 ms against 505.9 ms full-plugin fallback at `b75d0ca`; all 7 trials
+  hot; `benchmarks/reload/results/routes-b75d0ca.json`; previous clean run at
+  `3d6be46`: 202.8 ms against 500.1 ms,
   `benchmarks/reload/results/routes-3d6be46.json`). The thin host caches the
   mapped scaffold image across hot reloads, sets the route slot before the
   scaffold build and restores the previous route slot if build or prepare fails,

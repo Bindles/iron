@@ -125,33 +125,43 @@ same-session control at `d6871ab` measured 14.0 / 3,495.0 / 383.3 / 30.0 ms
 Shared-host run variation is visible in the raw trials; compare medians and the
 control together.
 
-What changed in this pass (`58874fa`, with the route benchmark fix in `3d6be46`):
+What changed in this pass (`58874fa`, with follow-up fixes in `3d6be46` and `b75d0ca`):
 
 - **Router registration split.** `Router::register_with<C>` is now a small
   generic wrapper that builds the erased handler and calls the non-generic
   `register_handler` core. The route-slice scratch probe dropped from 236.2
   to 194.3 ms median; the clean route benchmark rebuild dropped from 238.3 ms
-  at `9998387` to 189.9 ms (hot compile 188.5 ms) and total from 253.7 to
-  202.8 ms against 500.1 ms for one full plugin fallback edit
-  ([`results/routes-3d6be46.json`](results/routes-3d6be46.json),
-  [`ROUTES.md`](ROUTES.md)). Controller compile time is unchanged.
+  at `9998387` to 188.8 ms (hot compile 187.5 ms) and total from 253.7 to
+  206.1 ms against 505.9 ms for one full plugin fallback edit
+  ([`results/routes-b75d0ca.json`](results/routes-b75d0ca.json),
+  [`ROUTES.md`](ROUTES.md)); the previous clean run at `3d6be46` measured
+  202.8 ms against 500.1 ms (`results/routes-3d6be46.json`). Controller
+  compile time is unchanged.
 - **Thin-host scaffold cache and slot ordering.** The host caches the mapped
   scaffold image after the first hot activation and reuses it for later hot
-  reloads; it sets the route slot before the scaffold build, restores the
-  previous route slot if build or prepare fails, and writes action slots only
-  after build and prepare succeed, immediately before the generation swap.
-  A failed activation leaves the old generation and action slots untouched.
-  Clean controller run at `58874fa`: 2.0 / 187.1 / 4.1 / 14.0 ms, total
-  210.8 ms (two-frame diagnostic 30.0 ms); all five gate rows and both safety
-  checks pass. A local soak (not in CI) passed 15 controller reloads (median
-  208 ms), 4,258 concurrent requests through swaps with 0 bad responses,
-  failed-build and duplicate-route recovery with the old generation serving,
-  rapid saves converging on the last edit, route edits after controller edits,
-  and 24 cached scaffold reloads across 30 generations.
-- **Route benchmark timing-line race.** `routes.mjs` now scans the stderr
-  timing line through the `Ready in` line with a short grace window, so
-  separate stdout/stderr pipe delivery cannot mark a hot rebuild as a fallback
-  (`3d6be46`).
+  reloads; the library stays in `Host.libraries` for the host lifetime, so
+  cached function pointers stay valid even if scaffold bytes change. The host
+  sets the route slot before the scaffold build, restores the previous route
+  slot through a drop guard on any build or prepare failure, and validates and
+  writes action slots only after build and prepare succeed, immediately before
+  the generation swap. Failed activations leave the old generation and action
+  slots untouched; unit tests cover the rollback guard and no-partial-write
+  validation. Action and route slots are process-wide: an in-flight
+  old-generation request that has not reached its action yet can dispatch
+  through the newest slots. Clean controller run at `58874fa`: 2.0 / 187.1 /
+  4.1 / 14.0 ms, total 210.8 ms (two-frame diagnostic 30.0 ms); all five gate
+  rows and both safety checks pass. A local soak (not in CI) passed 15
+  controller reloads (median 208 ms), 4,258 concurrent requests through swaps
+  with 0 bad responses, failed-build and duplicate-route recovery with the old
+  generation serving, rapid saves converging on the last edit, route edits
+  after controller edits, and 24 cached scaffold reloads across 30 generations.
+- **Route benchmark timing-line race.** `routes.mjs` scans the stderr timing
+  line from the detect line onward and checks again after the measured request
+  with a short grace window (`3d6be46`, `b75d0ca`), so separate stdout/stderr
+  pipe delivery cannot mark a hot rebuild as a fallback and cannot inflate
+  `request_ms` or `total_ms`. Clean route run at `b75d0ca`: detect 3.0, rebuild
+  188.8 (hot compile 187.5), swap 6.3, request 4.0, total 206.1 ms against
+  505.9 ms fallback.
 - **Not adopted.** Controller type erasure (`ErasedController`), `opt-level=1`,
   frontend job tuning and unstable rustc flags gave no stable controller-slice
   win; loading `iron` metadata (~40 ms) plus frontend, MIR, mono and codegen
@@ -210,8 +220,9 @@ What changed in this pass (`38125f3`):
   554.2 ms. All trials used the hot path, `GET /about` flipped 404/200 as
   expected and `GET /` kept serving the reference page. Raw result:
   [`results/routes-9998387.json`](results/routes-9998387.json); details in
-  [`ROUTES.md`](ROUTES.md). The current clean route run at `3d6be46` is
-  202.8 ms total (rebuild 189.9, hot compile 188.5) against 500.1 ms fallback.
+  [`ROUTES.md`](ROUTES.md). The current clean route run at `b75d0ca` is
+  206.1 ms total (rebuild 188.8, hot compile 187.5) against 505.9 ms fallback
+  (earlier at `3d6be46`: 202.8 ms against 500.1 ms).
 - **Fallback and limits.** Controller and routes slices share the same guards
   and fallbacks; routes compile/read/parse/preflight failures and an empty
   action cache fall back to the full plugin, and other edits still disable the

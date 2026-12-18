@@ -97,11 +97,12 @@ previous clean run at `fcfd795` measured 2.0 / 181.0 / 4.0 / 9.0 ms (total
 two-frame diagnostic 26.0 ms; `benchmarks/reload/results/b2cb2bd.json`), and
 `38125f3` (two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms (total
 228.6 ms; `benchmarks/reload/results/38125f3.json`).
-A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `3d6be46` measured
-detect 3.0, rebuild 189.9 (hot compile 188.5), swap 6.6, request 4.0 ms, total
-202.8 ms median, against 500.1 ms total for a full plugin fallback edit in the
-same run; raw trials are in `benchmarks/reload/results/routes-3d6be46.json`.
-The earlier route run at `9998387` measured total 253.7 ms against 554.2 ms.
+A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `b75d0ca` measured
+detect 3.0, rebuild 188.8 (hot compile 187.5), swap 6.3, request 4.0 ms, total
+206.1 ms median, against 505.9 ms total for a full plugin fallback edit in the
+same run; raw trials are in `benchmarks/reload/results/routes-b75d0ca.json`.
+The earlier clean route run at `3d6be46` measured total 202.8 ms against
+500.1 ms; at `9998387` total 253.7 ms against 554.2 ms.
 `benchmarks/reload/README.md`, `benchmarks/reload/ROUTES.md` and
 `PERFORMANCE_BUDGET.md` record the method and history. The harness is `benchmarks/reload/measure.mjs`; the baseline at commit
 `9f6ef8f` measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms) in

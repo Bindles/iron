@@ -608,7 +608,7 @@ retry of failed occurrences and timezone-rule fingerprints.</p>
 <tr>
 <td>Hot reload</td>
 <td>●</td>
-<td>Generation swap; reload bar measured on <code>examples/reference</code> at <code>58874fa</code> (detect 2.0, rebuild 187.1, swap/warm 4.1, paint 14.0 with the first-frame probe, two-frame diagnostic 30.0; total 210.8 ms; all stages and total meet the 270 ms budget and the gate passes); route hot slice at <code>3d6be46</code> (202.8 ms total vs 500.1 ms full-plugin fallback)</td>
+<td>Generation swap; reload bar measured on <code>examples/reference</code> at <code>58874fa</code> (detect 2.0, rebuild 187.1, swap/warm 4.1, paint 14.0 with the first-frame probe, two-frame diagnostic 30.0; total 210.8 ms; all stages and total meet the 270 ms budget and the gate passes); route hot slice at <code>b75d0ca</code> (206.1 ms total vs 505.9 ms full-plugin fallback)</td>
 </tr>
 <tr>
 <td>Trace and viewer</td>
@@ -691,9 +691,10 @@ stages and total meet the budget, the gate passes every row, and the old
 generation serves through builds and failed builds under <code>iron dev --refresh</code>.
 Raw trials are in <code>benchmarks/reload/results/58874fa.json</code>; the previous clean
 run at <code>fcfd795</code> measured total 195.7 ms. The route-edit benchmark at
-<code>3d6be46</code> measured 202.8 ms total against 500.1 ms for a full plugin fallback
-edit (<code>benchmarks/reload/ROUTES.md</code>, <code>results/routes-3d6be46.json</code>; previous
-<code>9998387</code>: 253.7 ms against 554.2 ms).
+<code>b75d0ca</code> measured 206.1 ms total against 505.9 ms for a full plugin fallback
+edit (<code>benchmarks/reload/ROUTES.md</code>, <code>results/routes-b75d0ca.json</code>; previous
+clean run at <code>3d6be46</code>: 202.8 ms against 500.1 ms; at <code>9998387</code>: 253.7 ms
+against 554.2 ms).
 <code>benchmarks/reload/README.md</code> and <code>PERFORMANCE_BUDGET.md</code> record the method and
 history. The baseline at
 <code>9f6ef8f</code> was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).

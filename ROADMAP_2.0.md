@@ -105,8 +105,9 @@ schema-1 document, reference snapshot and generated-app route check); A2-02
 shipped (envelope on every CLI failure: usage, runtime, delegated cargo
 commands, doctor and trace); A2-06 README truth-up landed (the browser test is
 open); A2-16 shipped (route-table hot slice and `benchmarks/reload/routes.mjs`
-with clean result `routes-3d6be46.json`: 202.8 ms total against 500.1 ms
-fallback, previous `routes-9998387.json`); A2-08 gate passes at `58874fa`
+with clean result `routes-b75d0ca.json`: 206.1 ms total against 505.9 ms
+fallback, previous `routes-3d6be46.json` 202.8 ms against 500.1 ms and
+`routes-9998387.json`); A2-08 gate passes at `58874fa`
 (`benchmarks/reload/gate.mjs`, ten tests; clean run 2.0 / 187.1 / 4.1 / 14.0 ms,
 total 210.8 ms, with the first-frame paint probe and the old two-frame value
 as a diagnostic; the CI job `reload` runs the gate tests and gates the latest

@@ -215,10 +215,10 @@ ready; a failed build kept generation 2 serving with the compiler error in
 `benchmarks/reload/results/58874fa.json` and the method is in
 `benchmarks/reload/README.md`. The previous clean run at `fcfd795` measured
 195.7 ms total. A route-table edit benchmark (`benchmarks/reload/routes.mjs`,
-`results/routes-3d6be46.json`, spike note `benchmarks/reload/ROUTES.md`)
-measured 202.8 ms total median for a `routes.rs` edit against 500.1 ms for one
-full plugin fallback edit in the same run (previous run at `9998387`: 253.7 ms
-against 554.2 ms). The
+`results/routes-b75d0ca.json`, spike note `benchmarks/reload/ROUTES.md`)
+measured 206.1 ms total median for a `routes.rs` edit against 505.9 ms for one
+full plugin fallback edit in the same run (previous clean run at `3d6be46`:
+202.8 ms against 500.1 ms; at `9998387`: 253.7 ms against 554.2 ms). The
 earliest baseline at `9f6ef8f`
 measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect
 inside budget. The budget numbers are unchanged. The 2026-12-12 handoff

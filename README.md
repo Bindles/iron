@@ -818,9 +818,10 @@ previous clean run at `fcfd795`: 2.0 / 181.0 / 4.0 / 9.0 ms, total 195.7 ms);
 raw trials are in `benchmarks/reload/results/58874fa.json`. Controller and
 `routes.rs` edits use
 hot slices (pruned search path, host-owned slots, direct object mapping, cached
-scaffold image); a route-edit run at `3d6be46` (`benchmarks/reload/routes.mjs`)
-measured total 202.8 ms against 500.1 ms for a full plugin fallback edit
-(previous run at `9998387`: 253.7 ms against 554.2 ms). The method is in
+scaffold image); a route-edit run at `b75d0ca` (`benchmarks/reload/routes.mjs`)
+measured total 206.1 ms against 505.9 ms for a full plugin fallback edit
+(previous clean run at `3d6be46`: 202.8 ms against 500.1 ms; earlier at
+`9998387`: 253.7 ms against 554.2 ms). The method is in
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md). A
 custom Axum host can use

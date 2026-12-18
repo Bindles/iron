@@ -8,8 +8,8 @@ hot-slice path instead of rebuilding the full plugin.
 ## Measured result
 
 Raw result:
-[`results/routes-3d6be46.json`](results/routes-3d6be46.json), recorded on
-2026-12-18 at commit `3d6be46` (clean tree, branch `auth/mail-templates`,
+[`results/routes-b75d0ca.json`](results/routes-b75d0ca.json), recorded on
+2026-12-18 at commit `b75d0ca` (clean tree, branch `auth/mail-templates`,
 Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1) with seven measured
 trials on `examples/reference` through `iron dev --refresh`.
 
@@ -20,20 +20,22 @@ the route table. `GET /about` returns 404 before the add and 200 after it;
 
 | Stage | Route hot slice (median) | Full plugin fallback (one edit, same run) |
 |---|---:|---:|
-| Detect the save | 3.0 ms | 3.0 ms |
-| Rebuild (`Built in`) | 189.9 ms | 492.8 ms |
-| Swap, warm, first request (`Ready in`) | 6.6 ms | 4.3 ms |
+| Detect the save | 3.0 ms | 8.0 ms |
+| Rebuild (`Built in`) | 188.8 ms | 493.3 ms |
+| Swap, warm, first request (`Ready in`) | 6.3 ms | 4.6 ms |
 | First `GET /about` with the new status (`request`) | 4.0 ms | — |
-| **Total** | **202.8 ms** | **500.1 ms** |
+| **Total** | **206.1 ms** | **505.9 ms** |
 
-Route hot raw medians: rebuild trials 182.8-205.0 ms (hot compile 188.5 ms
-median), swap 5.8-8.7 ms, request 3-5 ms, total 196.1-218.6 ms. The full
+Route hot raw medians: rebuild trials 188.3-194.0 ms (hot compile 187.5 ms
+median), swap 5.5-6.8 ms, request 3-5 ms, total 201.3-210.9 ms. The full
 plugin fallback is one `src/models/mod.rs` comment edit at the end of the same
 run (it runs last because it retires the hot plan for the session). It is
 about 2.5x slower than the route hot slice on this host. The earlier clean run
-at `9998387` measured rebuild 238.3 ms and total 253.7 ms against 554.2 ms
-for the fallback (`results/routes-9998387.json`); the router registration
-split and cached scaffold image lower the current numbers.
+at `3d6be46` measured rebuild 189.9 ms (hot compile 188.5) and total 202.8 ms
+against 500.1 ms for the fallback (`results/routes-3d6be46.json`); the run at
+`9998387` measured rebuild 238.3 ms and total 253.7 ms against 554.2 ms
+(`results/routes-9998387.json`). The router registration split and cached
+scaffold image lower the current numbers.
 
 All seven trials used the hot path (`[iron dev timing] routes hot rebuild:`
 seen from the detect line onward) and passed the page and status checks.
@@ -61,10 +63,11 @@ controller `EDITION` path through `measure.mjs`.
   `__iron_hot_slot`; the scaffold's `iron_thin_build` calls the routes slot when
   it is non-zero and otherwise calls `routes::draw`. The host caches the mapped
   scaffold image after the first hot activation and reuses it for later hot
-  reloads. It sets the route slot before the scaffold build, saves the previous
-  route slot and restores it if the build or prepare fails, and writes action
-  slots only after build and prepare succeed, immediately before the generation
-  swap.
+  reloads; the library stays in `Host.libraries` for the host lifetime. It sets
+  the route slot before the scaffold build, restores the previous route slot
+  through a drop guard on any build or prepare failure, and validates and writes
+  action slots only after build and prepare succeed, immediately before the
+  generation swap.
 - **Routes slice.** Setup writes `routes_lib.rs`: the action stub, aliases for
   the same pub modules as the controller slice, `#[path] pub mod routes;` and
   `__iron_hot_routes(&mut Application)` which calls `routes::draw`. The routes

@@ -234,9 +234,11 @@ exports and runtime symbols, and the host maps them directly into executable
 memory (sections, relocations, import slots, jump thunks, `.pdata` registration)
 and patches the slots; hot edits no longer spawn `rust-lld`. The host caches
 the mapped scaffold image after the first hot activation and reuses it for
-later hot reloads; it sets the route slot before the scaffold build, restores
-the previous route slot if build or prepare fails, and writes action slots only
-after build and prepare succeed, immediately before the generation swap.
+later hot reloads; the library stays in `Host.libraries` for the host
+lifetime. It sets the route slot before the scaffold build, restores the
+previous route slot through a drop guard on any build or prepare failure, and
+validates and writes action slots only after build and prepare succeed,
+immediately before the generation swap.
 `Router::register_with<C>` is a small generic wrapper around the non-generic
 `register_handler` core, so route-slice compiles are not duplicated per
 controller type. Other edits use
@@ -277,13 +279,14 @@ full plugin and disables the hot path for that session. Action and route slots
 are process-wide: a request already in flight on an old generation that has
 not reached its action yet can dispatch through the newest slots, while
 requests already inside an action finish on the mapped old code. A routes-only edit at
-`3d6be46` measured total 202.8 ms median (detect 3.0, rebuild 189.9 with hot
-compile 188.5, swap 6.6, request 4.0 ms) against 500.1 ms total for a full
-plugin fallback edit in the same run (`benchmarks/reload/results/routes-3d6be46.json`,
-[`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)); the earlier run
-at `9998387` measured 253.7 ms against 554.2 ms. The route benchmark tolerates
+`b75d0ca` measured total 206.1 ms median (detect 3.0, rebuild 188.8 with hot
+compile 187.5, swap 6.3, request 4.0 ms) against 505.9 ms total for a full
+plugin fallback edit in the same run (`benchmarks/reload/results/routes-b75d0ca.json`,
+[`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)); the previous
+clean run at `3d6be46` measured 202.8 ms against 500.1 ms and the run at
+`9998387` measured 253.7 ms against 554.2 ms. The route benchmark tolerates
 separate stdout/stderr pipe delivery order when it reads the stderr hot timing
-line. Later generations reuse the host's
+line without inflating request timing. Later generations reuse the host's
 `AppServices` and run `routes::draw` plus `migrations::all`, so setup done
 directly in `build()` beyond those services is not re-run; the host's
 hand-rolled HTTP parser still returns 501 for chunked request bodies.
