@@ -9,6 +9,37 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Faster host activation and hot-reload pass 15 (`109abf9`): `pe_loader::manual_symbol`
+  now binary-searches the sorted PE export name table instead of scanning
+  every export for each hot-object import (interleaved probe: symbol phase
+  2.4-3.8 -> 0.2-0.3 ms per image; controller host load+build 2.7-3.9 ->
+  0.6-0.9 ms), and routes-only `IRONRT01` payloads omit cached action objects
+  once host action slots are current, leaving the active action slots in place
+  and mapping only the route image (route host load+build probe 1.2-1.4 ->
+  0.6-0.8 ms; reset on controller fallback/preflight failure). Hot-slice
+  compile flag probes were measured and rejected: `codegen-units=3` lost to
+  `cgu5` on real route edits (135.1 vs 133.8 ms) and controller edits (132.2
+  vs 131.0 ms); `cgu11`, `cgu1`, `-C mir-opt-level=0` and incremental off
+  showed no clean win (details in `PERFORMANCE_BUDGET.md`), so the tree keeps
+  five codegen units and compile rebuild is unchanged. Clean controller gate
+  run at `109abf9` (`benchmarks/reload/results/109abf9.json`): detect 4.0
+  (raw 3-10 plus outliers 53 and 67), rebuild 2.1 (trial 1 shared-host outlier
+  180.3 ms; trials 2-7 1.7-2.6 ms literal patch), swap/warm 1.6 (raw 1.5-2.2),
+  paint 10.0 ms (two-frame diagnostic 25.0), total 30.3 ms; all five gate rows
+  and both safety checks pass. Swap/warm fell from 3.5 ms at `7a2b60d`. Clean
+  route run at `0511ae3` (code `109abf9`, `results/routes-0511ae3.json`):
+  detect 3.0, rebuild 137.6 (hot compile 136.4), swap 1.4 (down from 6.1 ms at
+  `7a2b60d`), request 4.0 ms, total 148.0 ms against 531.8 ms full-plugin
+  fallback; all 7 trials hot and checks pass. Clean nine-phase soak at
+  `1a95111` (code `109abf9`, `results/soak-1a95111.json`) passes: 15 unloaded
+  controller reloads median 150 ms (rebuild 133.0 ms), 15 literal patches
+  median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent requests
+  through 15 mixed reloads with 0 bad responses and 14 editions, failed-build
+  recovery 240 ms, rapid saves converged in 245 ms, route add/remove 153/161
+  ms, controller then route add/remove 130/144/144 ms with
+  `about_served_edition` true, 30 generations on one host pid with +1.38 MiB
+  working / +1.48 MiB private, and duplicate-route recovery 533 ms. These are
+  local Windows reference-host runs, not CI.
 - Live reload benchmark in CI (2.0 card A2-08): the `reload` job in
   `.github/workflows/ci.yml` runs on `windows-latest` with the Windows GNU Rust
   host toolchain, MinGW, Bun and Playwright 1.55.0 Chromium. It runs
@@ -20,7 +51,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   documented 40/200/10/20/270 ms medians and both safety checks. The CI runner
   is GitHub's `windows-latest` host, so hardware differs from the Windows
   reference host; the same absolute budgets apply. Card A2-08 closes on its
-  first green live CI run; the reference-host run at `7a2b60d` remains in
+  first green live CI run; clean reference-host results at `109abf9`
+  (controller gate), `0511ae3` (routes) and `1a95111` (soak) are in
+  `benchmarks/reload/results/`, and `7a2b60d` remains in
   `benchmarks/reload/results/7a2b60d.json`.
 - Persistent rustc worker for route hot slices (`7a2b60d`): the route slice
   now keeps a second isolated `iron` child in rustc worker mode, warmed during

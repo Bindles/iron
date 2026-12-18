@@ -26,44 +26,50 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 
 ## Gate status (2026-12-18)
 
-The latest clean run at commit `7a2b60d` (seven trials, clean tree, branch
-`auth/mail-templates`) recorded 8.0 / 1.6 / 3.5 / 15.0 ms, total 29.0 ms,
+The latest clean run at commit `109abf9` (seven trials, clean tree, branch
+`auth/mail-templates`) recorded 4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms,
 and passed both safety checks. Raw trials, machine and toolchain are in
-[`results/7a2b60d.json`](results/7a2b60d.json).
+[`results/109abf9.json`](results/109abf9.json).
 
 Trial 1 was a length-changing controller edit on the persistent rustc worker
-(`rebuild_path: hot-compile`, rebuild 120.6 ms, hot compile 118.9 ms); trials
+(`rebuild_path: hot-compile`, rebuild 180.3 ms, hot compile 178.4 ms); trials
 2-7 changed only the same-length `EDITION` literal and took the guarded
-literal fast path (`rebuild_path: literal-patch`, rebuild 1.5-1.7 ms, literal
-patch 0.2-0.3 ms). Each trial records `rebuild_path`, `hot_compile_ms` and
+literal fast path (`rebuild_path: literal-patch`, rebuild 1.7-2.6 ms, literal
+patch 0.2-0.4 ms). Each trial records `rebuild_path`, `hot_compile_ms` and
 `literal_patch_ms`, read from the stderr hot timing line and settled after the
 measured request with a 50 ms grace window. The seven-trial median rebuild is
-the literal-patch median; the general non-literal controller compile now runs
-on the warm worker at about 120-130 ms (trial 1 120.6 ms here; soak unloaded
-controller rebuild median 125.5 ms), down from the roughly 180-210 ms
-fresh-rustc floor (soak 181.4 ms at `9665c00`; 207.6 ms in the prior soak
-pass). The literal guard accepts only direct
+the literal-patch median; the general non-literal controller compile runs warm
+on the worker at about 130-150 ms (trial 1 was a shared-host outlier at
+180.3 ms here; soak unloaded controller rebuild median 133.0 ms). The literal
+guard accepts only direct
 `const NAME: &str = "...";` initializers whose constant is passed as a bare
 runtime argument and rejects raw CR/LF, other const/static items, const
 functions/blocks, patterns, attributes, local macros and method/index uses.
-Detect raw trials were 7-9 ms plus one 65 ms outlier; the median is 8.0 ms.
+Detect raw trials were 3-10 ms plus two shared-host outliers at 53 and 67 ms;
+the median is 4.0 ms. Host activation fell from the `7a2b60d` run: swap/warm
+3.5 -> 1.6 ms (raw 1.5-2.2). The host's PE export lookup now binary-searches
+the sorted export table, and route payloads omit cached action objects once
+action slots are current (route swap 6.1 -> 1.4 ms at `0511ae3`). Rebuild
+flag probes (codegen units, incremental off, mir-opt-level) did not show a
+clean win on real edits and were not adopted; general hot compile time is
+unchanged.
 
 `bun benchmarks/reload/gate.mjs --latest` passes every stage:
 
 | Stage | Budget | Median | Result |
 |---|---:|---:|---|
-| Detect the save | 40 ms | 8.0 ms | ok (raw trials 7-65 ms; one 65 ms outlier) |
-| Rebuild | 200 ms | 1.6 ms | ok (raw trials 1.5-120.6 ms; trial 1 rustc worker, trials 2-7 literal patch) |
-| Swap, warm, first request | 10 ms | 3.5 ms | ok (raw trials 3.4-4.2 ms) |
-| Paint the change | 20 ms | 15.0 ms | ok (raw trials 10-18 ms) |
-| **Total** | **270 ms** | **29.0 ms** | ok (raw trials 27.3-199.0 ms; trial 1 includes the 120.6 ms worker rebuild) |
+| Detect the save | 40 ms | 4.0 ms | ok (raw trials 3-67 ms; outliers 53 and 67 ms) |
+| Rebuild | 200 ms | 2.1 ms | ok (raw trials 1.7-180.3 ms; trial 1 rustc worker outlier, trials 2-7 literal patch) |
+| Swap, warm, first request | 10 ms | 1.6 ms | ok (raw trials 1.5-2.2 ms) |
+| Paint the change | 20 ms | 10.0 ms | ok (raw trials 6-21 ms) |
+| **Total** | **270 ms** | **30.3 ms** | ok (raw trials 14.5-195.9 ms; includes shared-host detect outliers and trial 1 worker rebuild) |
 
 The paint definition changed after a probe review: `paint_ms` records a 0 ms
 timer after the first animation-frame callback following the DOM change, the
 first point observable after that frame's renderer paint (display
 presentation is not observable from the page). The previous two-animation-
-frame timestamp stays as the diagnostic `paint_two_frames_ms` (median 31.0 ms,
-raw 22-33 ms, in the same run). The budgets, the total formula and the gate
+frame timestamp stays as the diagnostic `paint_two_frames_ms` (median 25.0 ms,
+raw 20-38 ms, in the same run). The budgets, the total formula and the gate
 logic are unchanged. Earlier runs used the two-frame definition, so their
 paint medians (23.0-51.0 ms) compare with the `paint_two_frames_ms`
 diagnostic, not with the new `paint_ms`. The clean run at `38125f3`
@@ -84,39 +90,50 @@ numbers above remain the Windows reference-host run.
 ## Published result
 
 Measured on **2026-12-18** at commit
-[`7a2b60d3a1acff12d040548a7976cc835f842c1a`](https://github.com/Bindles/iron/commit/7a2b60d3a1acff12d040548a7976cc835f842c1a)
-(`7a2b60d`, clean tree, branch `auth/mail-templates`):
+[`109abf980e220ee0d439946a023de6310c2cc521`](https://github.com/Bindles/iron/commit/109abf980e220ee0d439946a023de6310c2cc521)
+(`109abf9`, clean tree, branch `auth/mail-templates`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** | yes | 65, 8, 7, 8, 9, 8, 7 |
-| Rebuild | 200 ms | **1.6 ms** | yes | 120.6, 1.7, 1.6, 1.6, 1.7, 1.5, 1.5 |
-| Swap, warm, first request | 10 ms | **3.5 ms** | yes | 3.4, 3.6, 3.5, 3.4, 4.2, 3.5, 3.8 |
-| DOM update (diagnostic) | — | **3.0 ms** | — | 4, 3, 4, 3, 3, 3, 3 |
-| Paint the change (first frame) | 20 ms | **15.0 ms** | yes | 10, 15, 17, 18, 13, 16, 15 |
-| Two-frame paint (diagnostic) | — | **32.0 ms** | — | 26, 32, 33, 33, 29, 32, 30 |
-| **Total** | **270 ms** | **29.0 ms** | yes | 199.0, 28.3, 29.1, 31.0, 27.9, 29.0, 27.3 |
+| Detect the save | 40 ms | **4.0 ms** | yes | 4, 67, 10, 3, 3, 53, 4 |
+| Rebuild | 200 ms | **2.1 ms** | yes | 180.3, 2.6, 2.1, 1.9, 2.1, 1.8, 1.7 |
+| Swap, warm, first request | 10 ms | **1.6 ms** | yes | 1.6, 1.5, 2.2, 1.6, 1.5, 1.7, 1.8 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 4, 5, 5, 5, 4, 4 |
+| Paint the change (first frame) | 20 ms | **10.0 ms** | yes | 10, 9, 16, 21, 21, 6, 7 |
+| Two-frame paint (diagnostic) | — | **25.0 ms** | — | 24, 25, 32, 38, 35, 20, 23 |
+| **Total** | **270 ms** | **30.3 ms** | yes | 195.9, 80.1, 30.3, 27.5, 27.6, 62.5, 14.5 |
 
-Rebuild paths: trial 1 was `hot-compile` (compile 118.9 ms, rebuild 120.6 ms);
-trials 2-7 were `literal-patch` (compile 0 ms, literal patch 0.2-0.3 ms each,
-rebuild 1.5-1.7 ms). Trial 1 changes the literal length from the warmup
+Rebuild paths: trial 1 was `hot-compile` (compile 178.4 ms, rebuild 180.3 ms);
+trials 2-7 were `literal-patch` (compile 0 ms, literal patch 0.2-0.4 ms each,
+rebuild 1.7-2.6 ms). Trial 1 changes the literal length from the warmup
 value, so it exercises the persistent rustc worker; trials 2-7 keep the
 length and exercise the literal fast path. The median is therefore the
-literal-patch median, while the general non-literal controller compile now
-uses the warm worker at about 120-130 ms.
+literal-patch median, while the general non-literal controller compile runs on
+the warm worker at about 130-150 ms. The shared host was noisy during this
+run: trial 1 compile was 180.3 ms (soak controller rebuild median 133.0 ms)
+and detect had outliers at 53 and 67 ms.
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/7a2b60d.json`](results/7a2b60d.json).
+[`results/109abf9.json`](results/109abf9.json).
 
-The safety checks passed in the same run: 21 old-generation HTTP 200 responses
-during the build (30 requests during the check), 0 failures, and 6 new-generation
-200 responses after ready; the failed build kept the old generation at HTTP 200
-with the compiler error in `/__hotreload/status` and an unchanged generation
-counter (generation 2).
+The safety checks passed in the same run: 27 old-generation HTTP 200 responses
+during the build (35 requests during the check), 0 failures; the failed build
+kept the old generation at HTTP 200 with the compiler error in
+`/__hotreload/status` and an unchanged generation counter (generation 2).
 
-The previous clean run at `8584291` measured 8.0 / 1.7 / 3.9 / 15.0 ms,
+Host activation changed in pass 15: the thin host binary-searches sorted PE
+export tables when resolving hot-object symbols, and a routes-only payload
+omits cached action objects when the host action slots already hold the
+current actions. Swap/warm median fell from 3.5 ms at `7a2b60d` to 1.6 ms;
+route swap fell from 6.1 ms at `7a2b60d` to 1.4 ms at `0511ae3`. Hot-slice
+compile rebuild is unchanged: codegen-unit, incremental-off and
+`mir-opt-level` probes are recorded below and were not adopted.
+
+The previous clean run at `7a2b60d` measured 8.0 / 1.6 / 3.5 / 15.0 ms,
+total 29.0 ms in [`results/7a2b60d.json`](results/7a2b60d.json); before it
+`8584291` measured 8.0 / 1.7 / 3.9 / 15.0 ms,
 total 29.4 ms in [`results/8584291.json`](results/8584291.json); before it
 `9665c00` measured 8.0 / 1.6 / 4.0 / 15.0 ms,
 total 29.1 ms (two-frame diagnostic 31.0 ms), in
@@ -162,6 +179,63 @@ same-session control at `d6871ab` measured 14.0 / 3,495.0 / 383.3 / 30.0 ms
 (total 3,957.4 ms) in [`results/d6871ab.json`](results/d6871ab.json).
 Shared-host run variation is visible in the raw trials; compare medians and the
 control together.
+
+What changed in pass 15 (host activation and hot-slice probes):
+
+- **Binary-search PE export lookup (adopted, `109abf9`).** The host's manual
+  PE loader resolved each imported hot-object symbol with a linear scan over
+  every export name in each loaded image. `pe_loader::manual_symbol` now
+  binary-searches the sorted export name table; a sorted multi-export unit
+  test covers it. An interleaved scratch probe dropped the symbol phase from
+  2.4-3.8 ms to 0.2-0.3 ms per image and controller host load+build from
+  2.7-3.9 ms to 0.6-0.9 ms; the clean controller run's swap/warm median fell
+  from 3.5 ms at `7a2b60d` to 1.6 ms, and route swap fell from 6.1 ms at
+  `7a2b60d` to 1.4 ms at `0511ae3`.
+- **Route payload omits unchanged action objects (adopted, `109abf9`).** Once
+  a controller hot activation (or first route activation) has installed the
+  current action slots, a routes-only payload sends zero action objects and
+  the host keeps its active action slots; the first route activation before
+  any controller activation still carries the cached action objects. Fallback
+  and preflight failures reset the flag. The host route load+build probe fell
+  from 1.2-1.4 ms to 0.6-0.8 ms; the route clean run at `0511ae3` verified
+  routes after a controller hot edit still dispatch the new action
+  (`about_served_edition: true` in the soak).
+- **Hot-slice compile flag probes (not adopted).** `codegen-units=3` looked
+  faster only on comment-only route edits; on real `/about` add/remove edits
+  it measured 135.1 ms median against 133.8 ms for `codegen-units=5`, and
+  controller edits 132.2 ms against 131.0 ms, so it was reverted. `cgu2`,
+  `cgu11` (controller 181.0 ms, route 199.4 ms), `cgu1` (failed hot path),
+  `-C mir-opt-level=0` (failed hot path) and incremental off (controller
+  142.6 ms, route 198.9 ms against 137.8 / 103.4 ms) showed no clean win and
+  were rejected. The tree keeps five codegen units; general controller and
+  route hot compile rebuild is unchanged. The gate still passes because the
+  literal patch trials 2-7 are 1.7-2.6 ms; trial 1 was 180.3 ms in this
+  shared-host run.
+- **Clean gate result at `109abf9`.** 4.0 / 2.1 / 1.6 / 10.0 ms, total
+  30.3 ms; raw detect 4, 67, 10, 3, 3, 53, 4 ms (outliers 53 and 67), raw
+  total 195.9, 80.1, 30.3, 27.5, 27.6, 62.5, 14.5 ms; both safety checks
+  pass. Raw result: [`results/109abf9.json`](results/109abf9.json).
+- **Clean route run at `0511ae3` (code `109abf9`).** detect 3.0, rebuild
+  137.6 (hot compile 136.4, raw 131.5-138.9), swap 1.4 (1.3-1.6), request
+  4.0, total 148.0 ms (raw 141.9-149.3) against 531.8 ms full-plugin fallback
+  (rebuild 524.5 ms); all 7 trials used the hot path and all page/route
+  checks passed. Raw result:
+  [`results/routes-0511ae3.json`](results/routes-0511ae3.json); details in
+  [`ROUTES.md`](ROUTES.md).
+- **Clean nine-phase soak at `1a95111` (code `109abf9`).** Passed: 15 unloaded
+  controller reloads median 150 ms (rebuild 133.0 ms, raw 127.2-150.7), 15
+  literal reloads median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 15 mixed reloads
+  under 16 concurrent `GET /` workers (8 hot compiles, 7 literal patches)
+  with 3,635 requests, 0 bad responses and 14 editions, failed build kept
+  generation 1 and recovered in 240 ms (rebuild 223.5 ms), rapid saves
+  converged in 245 ms, route add/remove 153/161 ms (rebuild 149.2/156.3),
+  controller edit then route add/remove 130/144/144 ms (`about_served_edition`
+  true), 30 generations on one host pid with +1.38 MiB working / +1.48 MiB
+  private host memory (excludes workers), and duplicate-route failure kept
+  generation 84 serving with `/about` 404 and recovered through the full
+  plugin in 533 ms (post-recovery route add 530 ms). Raw result:
+  [`results/soak-1a95111.json`](results/soak-1a95111.json). The soak and
+  route runs were local runs on the Windows reference host, not CI.
 
 What changed in pass 14 (live CI gate):
 
@@ -472,10 +546,13 @@ What changed in this pass (`38125f3`):
   owns the slot tables and exports `__iron_hot_slot` and
   `__iron_hot_routes_slot`; the scaffold stub and mapped objects share them.
   Setup also compiles `routes.rs` as a hot slice (`__iron_hot_routes`). A
-  routes-only edit sends an `IRONRT01` payload with the route objects and the
-  cached hot action objects; the host maps the route image into the routes slot
-  and remaps the action objects into the action slots, so controller actions
-  stay alive after a route edit. Controller edits still send `IRONHOT1`.
+  routes-only edit sends an `IRONRT01` payload with the route objects and, when
+  the host action slots are not yet current, the cached hot action objects; the
+  host maps the route image into the routes slot and remaps the action objects
+  into the action slots, so controller actions stay alive after a route edit.
+  Once an action activation has filled the slots, route payloads send zero
+  action objects and the host keeps the active slots. Controller edits still
+  send `IRONHOT1`.
 - **Route edit benchmark (`benchmarks/reload/routes.mjs`).** Seven clean
   trials at commit `9998387` toggled `/about` in `src/routes.rs`: detect 3.0,
   rebuild 238.3, swap 9.0, request 4.0 ms, total 253.7 ms; the same-run full
@@ -483,8 +560,9 @@ What changed in this pass (`38125f3`):
   554.2 ms. All trials used the hot path, `GET /about` flipped 404/200 as
   expected and `GET /` kept serving the reference page. Raw result:
   [`results/routes-9998387.json`](results/routes-9998387.json); details in
-  [`ROUTES.md`](ROUTES.md). The latest clean route run at `7a2b60d` is 142.9 ms
-  total (rebuild 130.2, hot compile 129.1) against 500.1 ms fallback; at
+  [`ROUTES.md`](ROUTES.md). The latest clean route run at `0511ae3` is 148.0 ms
+  total (rebuild 137.6, hot compile 136.4, swap 1.4) against 531.8 ms
+  fallback; at `7a2b60d` it was 142.9 ms against 500.1 ms; at
   `8584291` it was 191.2 ms against 496.5 ms; at
   `9665c00` it was 199.5 ms against 481.3 ms; at
   `0d491d0` it was 201.6 ms against 501.6 ms; at `b75d0ca` it was 206.1 ms against

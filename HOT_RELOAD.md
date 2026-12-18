@@ -207,26 +207,32 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `7a2b60d` (clean seven-trial run) the median stages
-were detect 8.0 ms, rebuild 1.6 ms, swap/warm 3.5 ms and paint 15.0 ms
-(total 29.0 ms; all four stages and the total are inside budget, and the gate
+On the reference app at `109abf9` (clean seven-trial run) the median stages
+were detect 4.0 ms, rebuild 2.1 ms, swap/warm 1.6 ms and paint 10.0 ms
+(total 30.3 ms; all four stages and the total are inside budget, and the gate
 passes). Trial 1 was a length-changing controller edit on the persistent rustc
-worker (rebuild 120.6 ms, compile 118.9 ms); trials 2-7 were same-length
-literal edits on the guarded literal fast path (rebuild 1.5-1.7 ms, literal
-patch 0.2-0.3 ms each). Detect raw trials were 7-9 ms plus one 65 ms outlier;
-the median is 8.0 ms. The previous clean run at `8584291` measured
+worker (rebuild 180.3 ms, compile 178.4 ms; shared-host outlier); trials 2-7
+were same-length literal edits on the guarded literal fast path (rebuild
+1.7-2.6 ms, literal patch 0.2-0.4 ms each). Detect raw trials were 3-10 ms
+plus two shared-host outliers at 53 and 67 ms; the median is 4.0 ms. Host
+activation fell in pass 15: binary-search PE export lookup cut controller
+swap/warm from 3.5 ms at `7a2b60d` to 1.6 ms, and route payload action
+omission cut route swap from 6.1 ms to 1.4 ms at `0511ae3`. Hot-slice compile
+rebuild is unchanged after rejected codegen-unit, incremental-off and
+`mir-opt-level` probes. The previous clean run at `7a2b60d` measured
+8.0 / 1.6 / 3.5 / 15.0 ms (total 29.0 ms); before it `8584291` measured
 8.0 / 1.7 / 3.9 / 15.0 ms (total 29.4 ms); before it `9665c00` measured
 8.0 / 1.6 / 4.0 / 15.0 ms (total 29.1 ms; trial 1 176.1 ms rustc rebuild);
 before it `0d491d0` measured 8.0 / 1.6 / 3.9 / 17.0 ms (total 30.5 ms);
 `58874fa` measured 2.0 / 187.1 / 4.1 / 14.0 ms (total 210.8 ms); `fcfd795`
 measured 195.7 ms. The median rebuild is the literal-patch median; non-literal
-controller edits now run warm on the worker at about 120-130 ms (soak unloaded
-controller rebuild median 125.5 ms), down from the roughly 180-210 ms
-fresh-rustc floor (soak 181.4 ms at `9665c00`). Paint is measured with a 0 ms timer after the first animation-frame
+controller edits run warm on the worker at about 130-150 ms (soak unloaded
+controller rebuild median 133.0 ms at `1a95111`), down from the roughly
+180-210 ms fresh-rustc floor (soak 181.4 ms at `9665c00`). Paint is measured with a 0 ms timer after the first animation-frame
 callback following the `#edition` change (after that frame's renderer paint;
 display presentation is not observable from the page); the previous
-two-animation-frame definition stays as a diagnostic (32.0 ms, raw 26-33 ms;
-30.0 ms at `8584291`; 31.0 ms at `9665c00`; 31.0 ms at `0d491d0`; 30.0 ms at `58874fa`; 24.0 ms at `fcfd795`). The text reached the DOM in a median 3.0 ms (raw 3-4). Source-only edits on
+two-animation-frame definition stays as a diagnostic (25.0 ms, raw 20-38 ms;
+32.0 ms at `7a2b60d`; 30.0 ms at `8584291`; 31.0 ms at `9665c00`; 31.0 ms at `0d491d0`; 30.0 ms at `58874fa`; 24.0 ms at `fcfd795`). The text reached the DOM in a median 4.0 ms (raw 4-5). Source-only edits on
 Windows GNU use the persistent thin-plugin host.
 A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
 a scaffold DLL and an incremental cache, the edit is checked against a `src/`
@@ -236,8 +242,10 @@ functions (`__iron_hot_action_N`) plus an inherent impl, and compiled to objects
 with `opt-level=0` and `codegen-units=5`; a routes-only edit (`src/routes.rs`)
 compiles the route table as a second hot slice (`__iron_hot_routes`). The host
 owns the dispatch slot tables and exports `__iron_hot_slot` and
-`__iron_hot_routes_slot`; a routes activation carries the route objects and
-the cached action objects so controller actions survive the route swap. Hot
+`__iron_hot_routes_slot`; a routes activation carries the route objects and,
+only when action slots are not current, the cached action objects, so
+controller actions survive the route swap. Once action slots are current, a
+routes payload omits action objects and the host keeps the active slots. Hot
 compiles use a pruned `-L` search path (one flat hard-link directory of
 dependency metadata plus the direct, proc-macro and native directories;
 scratch probe 142.7 vs 171.5 ms median). On Windows x86_64 controller and
@@ -262,8 +270,13 @@ steady controller compiles drop from ~180-200 ms to ~120-130 ms (soak rebuild
 median 125.5 ms, reload median 137 ms; clean run trial 1 rebuild 120.6 ms), and
 the route slice uses its own worker (clean baseline at `8584291`: rebuild
 176.9 ms, hot compile 175.8 ms) to reach rebuild 130.2 ms / reload 142.9 ms
-median in the clean route run (soak route rebuild 131.0/132.6 ms).
-Keeping both workers resident means two compiler DLL child processes; the
+median at `7a2b60d`; the clean route run at `0511ae3` (code `109abf9`)
+measured rebuild 137.6 ms / reload 148.0 ms with swap 1.4 ms (soak route
+rebuild 149.2/156.3 ms at `1a95111`).
+The host resolves imported hot-object symbols by binary-searching the sorted
+PE export name table, which cut the symbol phase from 2.4-3.8 ms to
+0.2-0.3 ms per image in the interleaved scratch probe. Keeping both workers
+resident means two compiler DLL child processes; the
 route and controller workers are separate children and are not included in
 the soak host memory sample. A watcher thread reads the object
 files while rustc closes them; the CLI preflights them as COFF against host
@@ -308,7 +321,7 @@ hot/full plugin builds. Hot-slice activation sends `skip-prepare|` and skips
 `prepare` (services stay alive); full/initial activations run `prepare` on a
 fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
 link or setup failures fall back to the full plugin or replay/restart. Previous
-clean runs: `7a2b60d` 29.0 ms (literal-patch median; trial 1 worker total 199.0 ms, max 199.0 ms), `8584291` 29.4 ms (literal-patch median; trial 1 worker total 145.1 ms, max 145.1 ms), `9665c00` 29.1 ms (literal-patch median; trial 1 rustc total 263.0 ms, max 263.0 ms), `0d491d0` 30.5 ms (trial 1 rustc total 198.1 ms), `58874fa` 210.8 ms, `fcfd795` 195.7 ms, `b2cb2bd` 211.5 ms, `38125f3` 228.6 ms (two-frame paint), `d967367` 244.6 ms, `53309e0` 228.6 ms,
+clean runs: `109abf9` 30.3 ms (literal-patch median; trial 1 worker total 195.9 ms, max 195.9 ms), `7a2b60d` 29.0 ms (literal-patch median; trial 1 worker total 199.0 ms, max 199.0 ms), `8584291` 29.4 ms (literal-patch median; trial 1 worker total 145.1 ms, max 145.1 ms), `9665c00` 29.1 ms (literal-patch median; trial 1 rustc total 263.0 ms, max 263.0 ms), `0d491d0` 30.5 ms (trial 1 rustc total 198.1 ms), `58874fa` 210.8 ms, `fcfd795` 195.7 ms, `b2cb2bd` 211.5 ms, `38125f3` 228.6 ms (two-frame paint), `d967367` 244.6 ms, `53309e0` 228.6 ms,
 `77b751f` 245.0 ms, `895e6b2` 260.7 ms,
 `0a9f515` 462.7 ms,
 `6d73d5a` 479.9 ms, `cf6cbc4` 1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a`
@@ -318,11 +331,11 @@ script-free page in place (so the EventSource stays open and the page keeps its
 scroll) and falls back to a full reload for pages with application scripts, a
 changed `<head>`, a redirected or non-HTML response, or a failed fetch. Paint is
 measured with a 0 ms timer after the first animation frame following the
-`#edition` change (after that frame's renderer paint; 15.0 ms median at
-`7a2b60d`, 15.0 ms at `8584291`, 15.0 ms at `9665c00`, 17.0 ms at `0d491d0`, 14.0 ms at `58874fa`, 9.0 ms at `fcfd795`); the earlier two-animation-frame definition, a 17-33 ms floor at
+`#edition` change (after that frame's renderer paint; 10.0 ms median at
+`109abf9`, 15.0 ms at `7a2b60d`, 15.0 ms at `8584291`, 15.0 ms at `9665c00`, 17.0 ms at `0d491d0`, 14.0 ms at `58874fa`, 9.0 ms at `fcfd795`); the earlier two-animation-frame definition, a 17-33 ms floor at
 60 Hz even when the DOM update takes 5 ms, stays as the diagnostic
-`paint_two_frames_ms` (32.0 ms at `7a2b60d`, 30.0 ms at `8584291`, 31.0 ms at `9665c00`, 31.0 ms at `0d491d0`, 30.0 ms at `58874fa`, 24.0 ms at `fcfd795`). The swap stage is a few milliseconds
-(3.5 ms median at `7a2b60d`; 3.9 ms at `8584291`; 4.0 ms at `9665c00`; 3.9 ms at `0d491d0`; 4.1 ms at `58874fa`; 4.0 ms at `fcfd795`; 4.1 ms at `b2cb2bd`; 4.2 ms at `38125f3`; 3.5 ms at `0ed78dc`) because the DLL is loaded from
+`paint_two_frames_ms` (25.0 ms at `109abf9`, 32.0 ms at `7a2b60d`, 30.0 ms at `8584291`, 31.0 ms at `9665c00`, 31.0 ms at `0d491d0`, 30.0 ms at `58874fa`, 24.0 ms at `fcfd795`). The swap stage is a few milliseconds
+(1.6 ms median at `109abf9`; 3.5 ms at `7a2b60d`; 3.9 ms at `8584291`; 4.0 ms at `9665c00`; 3.9 ms at `0d491d0`; 4.1 ms at `58874fa`; 4.0 ms at `fcfd795`; 4.1 ms at `b2cb2bd`; 4.2 ms at `38125f3`; 3.5 ms at `0ed78dc`) because the DLL is loaded from
 pipe bytes without a fresh file scan and the hot slice skips `prepare`; supervising a child restart previously paid a ~230-250 ms
 first-execution scan of each linked executable. The hot slice handles one simple
 controller and `src/routes.rs`; an edit outside those guards falls back to the
@@ -330,11 +343,14 @@ full plugin and disables the hot path for that session. Action and route slots
 are process-wide: a request already in flight on an old generation that has
 not reached its action yet can dispatch through the newest slots, while
 requests already inside an action finish on the mapped old code. A routes-only edit at
-`7a2b60d` measured total 142.9 ms median (detect 3.0, rebuild 130.2 with hot
-compile 129.1, swap 6.1, request 3.0 ms) against 500.1 ms total for a full
-plugin fallback edit in the same run (`benchmarks/reload/results/routes-7a2b60d.json`,
-[`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)); the prior clean
-run at `8584291` measured 191.2 ms (rebuild 176.9) against 496.5 ms, at
+`0511ae3` (code `109abf9`) measured total 148.0 ms median (detect 3.0,
+rebuild 137.6 with hot compile 136.4, swap 1.4, request 4.0 ms) against
+531.8 ms total for a full plugin fallback edit in the same run
+(`benchmarks/reload/results/routes-0511ae3.json`,
+[`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)); at `7a2b60d`
+it measured 142.9 ms total (rebuild 130.2, swap 6.1) against 500.1 ms, so
+swap fell 6.1 -> 1.4 ms while rebuild stayed in the rustc range. The prior
+clean run at `8584291` measured 191.2 ms (rebuild 176.9) against 496.5 ms, at
 `9665c00` it measured 199.5 ms against 481.3 ms, the run at
 `0d491d0` measured 201.6 ms against 501.6 ms, the run at
 `b75d0ca` measured 206.1 ms against 505.9 ms, the run at
@@ -346,10 +362,43 @@ line without inflating request timing. Later generations reuse the host's
 directly in `build()` beyond those services is not re-run; the host's
 hand-rolled HTTP parser still returns 501 for chunked request bodies.
 
-#### Reload speed experiments (2026-12-16)
+#### Reload speed experiments (2026-12-16, updated 2026-12-18)
 
 Several faster-sounding paths were measured on this Windows host; direct
 rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
+
+- **Host activation export search and route payload trim (adopted in pass
+  15).** The PE loader's manual symbol lookup scanned every export name of
+  each loaded image. `pe_loader::manual_symbol` now binary-searches the
+  sorted export name table; an interleaved scratch probe dropped the symbol
+  phase from 2.4-3.8 ms to 0.2-0.3 ms per image and controller host load+build
+  from 2.7-3.9 ms to 0.6-0.9 ms. Route payloads also omit cached action
+  objects when the host action slots already hold the current actions, so a
+  routes edit maps only the route image; the route host load+build probe fell
+  from 1.2-1.4 ms to 0.6-0.8 ms. Clean controller run at `109abf9`:
+  4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms (trial 1 180.3 ms worker rebuild
+  was a shared-host outlier; soak controller rebuild median 133.0 ms; detect
+  outliers 53 and 67 ms); swap/warm fell from 3.5 ms at `7a2b60d` to 1.6 ms.
+  Clean route run at `0511ae3` (code `109abf9`): detect 3.0, rebuild 137.6,
+  swap 1.4, request 4.0, total 148.0 ms against 531.8 ms fallback; swap fell
+  from 6.1 ms at `7a2b60d`. Clean soak at `1a95111` passed all nine phases:
+  15 unloaded controller reloads median 150 ms (rebuild 133.0 ms), 15 literal
+  reloads median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent
+  requests through 15 mixed reloads with 0 bad responses and 14 editions,
+  failed-build recovery 240 ms, rapid saves converged in 245 ms, route
+  add/remove 153/161 ms, controller then route add/remove 130/144/144 ms with
+  `about_served_edition` true, 30 generations on one host pid with +1.38 MiB
+  working / +1.48 MiB private, and duplicate-route recovery 533 ms.
+- **Hot-slice compile flag probes (not adopted in pass 15).**
+  `codegen-units=3` beat `cgu5` only on comment-only route edits (79-89 vs
+  103-107 ms); on real `/about` add/remove edits it measured 135.1 ms median
+  against 133.8 ms for `cgu5`, and controller edits 132.2 ms against 131.0 ms,
+  so the tree keeps five units. `cgu2` was mixed; `cgu11` measured controller
+  181.0 vs 137.8 ms and route 199.4 vs 103.4 ms; `cgu1` and
+  `-C mir-opt-level=0` failed the hot path and fell back; incremental off
+  measured controller 142.6 vs 137.8 ms and route 198.9 vs 103.4 ms. General
+  hot-slice compile rebuild is unchanged; the gate passes via literal patch
+  trials 2-7 (1.7-2.6 ms).
 
 - **Persistent rustc workers (adopted in pass 12 for controllers, pass 13
   for routes).** The controller hot slice and route hot slice each reuse an

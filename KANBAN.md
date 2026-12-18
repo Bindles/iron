@@ -228,6 +228,50 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 | S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()` and extracted into a tested `child_exited` helper; re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (36 passed) |
 | S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
 
+### Reload speed pass 15 (verified 2026-12-18)
+
+Pass 15 at `109abf9` cut host activation without changing hot-slice compile
+rebuild. `pe_loader::manual_symbol` binary-searches the sorted PE export name
+table (a sorted multi-export unit test covers it); an interleaved scratch probe
+dropped the symbol phase from 2.4-3.8 ms to 0.2-0.3 ms per image and controller
+host load+build from 2.7-3.9 ms to 0.6-0.9 ms. Routes payloads now omit cached
+action objects once host action slots are current (route host load+build probe
+1.2-1.4 ms -> 0.6-0.8 ms; reset on controller fallback/preflight failure), so a
+route edit after a controller hot edit keeps the active action slots. Clean
+controller gate run at `109abf9` (`benchmarks/reload/results/109abf9.json`):
+detect 4.0 (raw 3-10 plus shared-host outliers 53 and 67 ms), rebuild 2.1 (trial
+1 shared-host outlier 180.3 ms, compile 178.4 ms; trials 2-7 1.7-2.6 ms literal
+patch, patch 0.2-0.4 ms), swap/warm 1.6 (raw 1.5-2.2; down from 3.5 ms at
+`7a2b60d`), paint 10.0 ms (two-frame diagnostic 25.0), total 30.3 ms; all five
+gate rows and both safety checks pass (27 old-generation 200 responses over 35
+requests with 0 failures; failed build kept generation 2). Clean route run at
+`0511ae3` (code `109abf9`, `benchmarks/reload/results/routes-0511ae3.json`):
+detect 3.0, rebuild 137.6 (hot compile 136.4, raw 132.5-139.9), swap 1.4 (down
+from 6.1 ms at `7a2b60d`), request 4.0 ms, total 148.0 ms (raw 141.9-149.3)
+against 531.8 ms full-plugin fallback; all 7 trials hot and all checks pass.
+Clean nine-phase soak at `1a95111` (code `109abf9`,
+`benchmarks/reload/results/soak-1a95111.json`): 15 unloaded controller reloads
+median 150 ms (rebuild 133.0 ms, raw 127.2-150.7), 15 literal reloads median
+6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent requests through 15 mixed
+reloads (8 hot compiles, 7 literal patches) with 0 bad responses and 14
+editions, failed-build recovery 240 ms (rebuild 223.5 ms), rapid saves
+converged in 245 ms, route add/remove 153/161 ms, controller then route
+add/remove 130/144/144 ms (`about_served_edition` true), 30 generations on one
+host pid with +1.38 MiB working / +1.48 MiB private, duplicate-route failure
+kept generation 84 serving with `/about` 404 and recovered through the full
+plugin in 533 ms (post-recovery route add 530 ms). Not adopted: `codegen-units=3`
+beat `cgu5` only on comment-only route edits (79-89 vs 103-107 ms) and lost on
+real route edits (135.1 vs 133.8 ms) and controller edits (132.2 vs 131.0 ms),
+so cgu5 stays; `cgu2` was mixed; `cgu11` measured 181.0 vs 137.8 ms controller
+and 199.4 vs 103.4 ms route; `cgu1` and `-C mir-opt-level=0` failed the hot
+path; incremental off measured 142.6 vs 137.8 ms controller and 198.9 vs
+103.4 ms route. Hot-slice compile rebuild is unchanged. `cargo fmt --all --
+--check`, `cargo test --locked -p iron-cli --bin iron dev::` (100 passed),
+`cargo build --locked -p iron-cli -p reference`, `bun test
+benchmarks/reload/gate.test.mjs` and `bun benchmarks/reload/gate.mjs --latest`
+passed. Runs were local on the Windows reference host; GitHub Actions CI has
+not run.
+
 ### Reload speed passes 10-11 (verified 2026-12-18)
 
 The tenth pass added a guarded same-length plain string-literal fast path to

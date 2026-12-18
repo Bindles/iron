@@ -8,10 +8,11 @@ hot-slice path instead of rebuilding the full plugin.
 ## Measured result
 
 Raw result:
-[`results/routes-7a2b60d.json`](results/routes-7a2b60d.json), recorded on
-2026-12-18 at commit `7a2b60d` (clean tree, branch `auth/mail-templates`,
-Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1) with seven measured
-trials on `examples/reference` through `iron dev --refresh`.
+[`results/routes-0511ae3.json`](results/routes-0511ae3.json), recorded on
+2026-12-18 at commit `0511ae3` (code at `109abf9`, clean tree, branch
+`auth/mail-templates`, Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1)
+with seven measured trials on `examples/reference` through `iron dev
+--refresh`.
 
 The script toggles `app.get::<HomeController>("/about", "index");` in
 `src/routes.rs` on every trial (add, remove, add, ...), so each save changes
@@ -20,18 +21,26 @@ the route table. `GET /about` returns 404 before the add and 200 after it;
 
 | Stage | Route hot slice (median) | Full plugin fallback (one edit, same run) |
 |---|---:|---:|
-| Detect the save | 3.0 ms | 8.0 ms |
-| Rebuild (`Built in`) | 130.2 ms | 493.0 ms |
-| Swap, warm, first request (`Ready in`) | 6.1 ms | 4.4 ms |
-| First `GET /about` with the new status (`request`) | 3.0 ms | — |
-| **Total** | **142.9 ms** | **500.1 ms** |
+| Detect the save | 3.0 ms | 3.0 ms |
+| Rebuild (`Built in`) | 137.6 ms | 524.5 ms |
+| Swap, warm, first request (`Ready in`) | 1.4 ms | 4.3 ms |
+| First `GET /about` with the new status (`request`) | 4.0 ms | — |
+| **Total** | **148.0 ms** | **531.8 ms** |
 
-Route hot raw medians: rebuild trials 127.0-133.1 ms (hot compile 129.1 ms
-median), swap 5.6-6.8 ms, request 2-5 ms, total 140.6-144.9 ms. The full
+Route hot raw ranges: rebuild trials 132.5-139.9 ms (hot compile 136.4 ms
+median), swap 1.3-1.6 ms, request 2-5 ms, total 141.9-149.3 ms. The full
 plugin fallback is one `src/models/mod.rs` comment edit at the end of the same
 run (it runs last because it retires the hot plan for the session). It is
-about 3.5x slower than the route hot slice on this host. The previous clean
-run at `8584291` measured rebuild 176.9 ms (hot compile 175.8) and total
+about 3.6x slower than the route hot slice on this host. Host activation was
+cut in pass 15 (`109abf9`): the host binary-searches sorted PE export tables
+when resolving symbols, and after a controller activation the route payload
+omits unchanged action objects. Swap fell from 6.1 ms at `7a2b60d` to 1.4 ms;
+route rebuild is still rustc compile on the warm route worker and stayed in
+the same range (137.6 ms here against 130.2 ms at `7a2b60d`). The previous clean
+run at `7a2b60d` measured rebuild 130.2 ms (hot compile 129.1), swap 6.1 ms and
+total 142.9 ms against 500.1 ms for the fallback
+(`results/routes-7a2b60d.json`); before it, the clean run at `8584291` measured
+rebuild 176.9 ms (hot compile 175.8) and total
 191.2 ms against 496.5 ms for the fallback
 (`results/routes-8584291.json`); at `9665c00` rebuild was 184.1 ms (hot
 compile 183.0) and total 199.5 ms against 481.3 ms
@@ -44,7 +53,7 @@ rebuild 188.8 ms (hot compile 187.5) and total 206.1 ms against 505.9 ms
 (`results/routes-3d6be46.json`); the run at `9998387` measured rebuild
 238.3 ms and total 253.7 ms against 554.2 ms (`results/routes-9998387.json`).
 The router registration split, cached scaffold image, host-owned slots and
-the route slice's persistent rustc worker keep route rebuild near 130 ms;
+the route slice's persistent rustc worker keep route rebuild near 130-138 ms;
 the route slice still compiles `routes.rs` on every route edit, but on the
 warm worker instead of a fresh rustc startup.
 
@@ -53,11 +62,12 @@ seen from the detect line onward) and passed the page and status checks.
 The benchmark reads that stderr timing line through the first request with a
 short grace window after the request timing is recorded, so separate stdout
 and stderr pipe delivery cannot mark a hot rebuild as a fallback and cannot
-inflate `request_ms` or `total_ms`. The controller benchmark at `7a2b60d`
-passes its own two safety checks (`results/7a2b60d.json`); its median rebuild
-is 1.6 ms because trials 2-7 are same-length literal patches inside a direct
-const initializer (hardened guard), while trial 1 is a 120.6 ms compile on the
-persistent rustc worker. The reload bar gate passes all five rows.
+inflate `request_ms` or `total_ms`. The controller benchmark at `109abf9`
+passes its own two safety checks (`results/109abf9.json`): detect 4.0, rebuild
+2.1, swap/warm 1.6, paint 10.0 ms, total 30.3 ms; trials 2-7 are same-length
+literal patches inside a direct const initializer (hardened guard), while
+trial 1 is a 180.3 ms compile outlier on the persistent rustc worker (soak
+controller rebuild median 133.0 ms). The reload bar gate passes all five rows.
 
 Run it from the repository root:
 
@@ -76,7 +86,8 @@ controller `EDITION` path through `measure.mjs`.
   `__iron_hot_slot`; the scaffold's `iron_thin_build` calls the routes slot when
   it is non-zero and otherwise calls `routes::draw`. The host caches the mapped
   scaffold image after the first hot activation and reuses it for later hot
-  reloads; the library stays in `Host.libraries` for the host lifetime. It sets
+  reloads; the library stays in `Host.libraries` for the host lifetime. Hot-object
+  import resolution binary-searches the sorted PE export name table. It sets
   the route slot before the scaffold build, restores the previous route slot
   through a drop guard on any build or prepare failure, and validates and writes
   action slots only after build and prepare succeed, immediately before the
@@ -95,12 +106,16 @@ controller `EDITION` path through `measure.mjs`.
   194.3 ms median.
 - **Payloads.** Controller edits send `IRONHOT1` (action count, scaffold,
   action objects). Routes edits send `IRONRT01` (action count, scaffold,
-  cached action objects, route objects). The host maps the route image into
-  the routes slot and remaps the cached action objects into the action slots,
-  so a route edit keeps the last hot controller action alive. Setup caches the
-  action objects from the warm controller compile; each successful controller
-  hot edit updates the cache. An empty cache, or a routes compile/read/parse/
-  preflight failure, falls back to the full plugin and retires the hot plan.
+  action objects or none, route objects). When the host action slots are not
+  current (before any controller hot activation or first route activation),
+  the route payload carries the cached action objects and the host remaps them
+  into the action slots, so a route edit keeps the last hot controller action
+  alive. Once action slots are current, a route payload sends zero action
+  objects and the host keeps the active slots. Setup caches the action objects
+  from the warm controller compile; each successful controller hot edit
+  updates the cache. An empty cache, a routes compile/read/parse/preflight
+  failure, or a controller fallback resets the current flag, falls back to
+  the full plugin and retires the hot plan.
 
 ## Limits
 
@@ -121,7 +136,8 @@ controller `EDITION` path through `measure.mjs`.
   `app.get::<C>("/about", "index")` calls without a second parser. A route
   compile error aborts the worker, keeps the old generation serving while the
   fallback runs, and still retires the hot plan for the session (full-plugin
-  recovery, 481 ms in the `7a2b60d` soak). Route failures skip spawning a
+  recovery, 533 ms in the `1a95111` soak at code `109abf9`; 481 ms in the
+  `7a2b60d` soak). Route failures skip spawning a
   replacement worker because the route plan retires. The
   controller and route workers are two resident child processes (the controller
   worker prototype measured near 90-100 MB working set; route-worker memory

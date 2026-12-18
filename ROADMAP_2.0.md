@@ -114,10 +114,20 @@ A2-08 live CI gate landed (the `reload` job in `.github/workflows/ci.yml` runs
 benchmark through `gate.mjs --run` on GitHub's `windows-latest` host with the
 Windows GNU Rust toolchain, MinGW, Bun and Playwright 1.55.0 Chromium, uploading
 the raw result and gate report as `reload-live`; clean reference-host run at
-`7a2b60d`: 8.0 / 1.6 / 3.5 / 15.0 ms, total 29.0 ms, all five gate rows and
-both safety checks pass; the card closes on the first green live CI run); the
-local soak harness `benchmarks/reload/soak.mjs` passes at `7a2b60d` in nine
-phases; all other cards are open.
+`109abf9`: 4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms (trial 1 shared-host
+outlier 180.3 ms; soak controller rebuild median 133.0 ms; detect outliers 53
+and 67 ms), all five gate rows and both safety checks pass, and all earlier
+clean runs (including `7a2b60d`: 8.0 / 1.6 / 3.5 / 15.0 ms, total 29.0 ms) are
+recorded in `benchmarks/reload/results/`; host activation fell in pass 15
+(binary-search PE export lookup and route payload action omission; swap/warm
+3.5 -> 1.6 ms, route swap 6.1 -> 1.4 ms), while hot-slice compile rebuild is
+unchanged after rejected flag probes; the card closes on the first green live
+CI run); the local soak harness `benchmarks/reload/soak.mjs` passes at
+`1a95111` (code `109abf9`) in nine phases (15 unloaded controller reloads
+median 150 ms, rebuild 133.0 ms; 3,635 concurrent requests with 0 bad
+responses; +1.38 MiB working / +1.48 MiB private), and the route benchmark at
+`0511ae3` (code `109abf9`) measures 148.0 ms total against 531.8 ms fallback;
+all other cards are open.
 
 ### Week 1 — Close the 1.0 seams and open the agent door
 
