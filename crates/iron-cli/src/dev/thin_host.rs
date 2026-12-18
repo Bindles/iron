@@ -213,6 +213,17 @@ struct Generation {
     app: Box<Application>,
 }
 
+/// The scaffold DLL is built once per host and every hot payload carries the
+/// same bytes. Keep the first mapped image alive and reuse it, so a hot reload
+/// maps only its small action and route objects.
+struct HotScaffold {
+    #[allow(dead_code)]
+    library: LoadedLibrary,
+    bytes: Vec<u8>,
+    build_ptr: usize,
+    prepare_ptr: Option<usize>,
+}
+
 struct Host {
     current: RwLock<Option<Arc<Generation>>>,
     services: Mutex<Option<AppServices>>,
@@ -223,6 +234,7 @@ struct Host {
     // previous generation; keeping the image alive is cheaper than an unload
     // race.
     libraries: Mutex<Vec<LoadedLibrary>>,
+    hot_scaffold: Mutex<Option<HotScaffold>>,
     /// Hot images stay mapped for the same reason as plugins. The module
     /// tables registered with `RtlAddFunctionTable` point into these images.
     hot_images: Mutex<Vec<usize>>,
@@ -236,6 +248,7 @@ impl Host {
             activate_lock: tokio::sync::Mutex::new(()),
             generation: AtomicUsize::new(0),
             libraries: Mutex::new(Vec::new()),
+            hot_scaffold: Mutex::new(None),
             hot_images: Mutex::new(Vec::new()),
         }
     }
@@ -309,25 +322,47 @@ async fn activate_common(
         return Err(format!("plugin file does not exist: {path}"));
     }
     let load_start = Instant::now();
-    let (app, prepare, first_services, loader_mode) = {
+    let (app, prepare, first_services, loader_mode, hot_patch, route_previous) = {
         let services_guard = state.services.lock().unwrap();
         let pointer = services_guard
             .as_ref()
             .map_or(std::ptr::null(), |services| services as *const AppServices);
-        let (library, build_ptr, prepare_ptr, loader_mode) = if let Some(payload) = hot_payload {
+        let mut route_previous: Option<usize> = None;
+        let (build_ptr, prepare_ptr, loader_mode, hot_patch) = if let Some(payload) = hot_payload {
             let parsed = parse_hot_payload(&payload)?;
-            let library = LoadedLibrary::load(path, Some(parsed.scaffold))?;
-            let loader_mode = if library.manual {
-                "manual"
-            } else {
-                "loadlibrary"
+            let cached = {
+                let cache = state.hot_scaffold.lock().unwrap();
+                cache
+                    .as_ref()
+                    .filter(|cached| cached.bytes == parsed.scaffold)
+                    .map(|cached| (cached.build_ptr, cached.prepare_ptr, "cached"))
             };
-            let build_ptr = match library.symbol(b"iron_thin_build\0") {
-                Ok(pointer) => pointer,
-                Err(error) => {
-                    state.libraries.lock().unwrap().push(library);
-                    return Err(error);
-                }
+            let (build_ptr, prepare_ptr, loader_mode) = if let Some(hit) = cached {
+                hit
+            } else {
+                let bytes = parsed.scaffold.clone();
+                let library = LoadedLibrary::load(path, Some(parsed.scaffold))?;
+                let mode = if library.manual {
+                    "manual"
+                } else {
+                    "loadlibrary"
+                };
+                let build_ptr = match library.symbol(b"iron_thin_build\0") {
+                    Ok(pointer) => pointer as usize,
+                    Err(error) => {
+                        state.libraries.lock().unwrap().push(library);
+                        return Err(error);
+                    }
+                };
+                let prepare_ptr = library.symbol_opt(b"iron_thin_prepare\0").map(|p| p as usize);
+                let mut cache = state.hot_scaffold.lock().unwrap();
+                *cache = Some(HotScaffold {
+                    library,
+                    bytes,
+                    build_ptr,
+                    prepare_ptr,
+                });
+                (build_ptr, prepare_ptr, mode)
             };
             let map = |objects: &[Vec<u8>]| -> Result<hot_mapper::HotImage, String> {
                 hot_mapper::map_hot_image(objects)
@@ -335,24 +370,12 @@ async fn activate_common(
             let route_image = if parsed.route_objects.is_empty() {
                 None
             } else {
-                match map(&parsed.route_objects) {
-                    Ok(image) => Some(image),
-                    Err(error) => {
-                        state.libraries.lock().unwrap().push(library);
-                        return Err(error);
-                    }
-                }
+                Some(map(&parsed.route_objects)?)
             };
             let action_image = if parsed.action_objects.is_empty() {
                 None
             } else {
-                match map(&parsed.action_objects) {
-                    Ok(image) => Some(image),
-                    Err(error) => {
-                        state.libraries.lock().unwrap().push(library);
-                        return Err(error);
-                    }
-                }
+                Some(map(&parsed.action_objects)?)
             };
             {
                 let mut hot_images = state.hot_images.lock().unwrap();
@@ -363,7 +386,7 @@ async fn activate_common(
                     hot_images.push(image.base() as usize);
                 }
             }
-            let patch = match plan_hot_patch(
+            let patch = plan_hot_patch(
                 &parsed.kind,
                 parsed.action_count,
                 action_image.is_some(),
@@ -379,24 +402,15 @@ async fn activate_common(
                         .and_then(|image| image.symbol(&format!("__iron_hot_action_{index}")))
                         .map(|address| address as usize)
                 },
-            ) {
-                Ok(patch) => patch,
-                Err(error) => {
-                    state.libraries.lock().unwrap().push(library);
-                    return Err(error);
-                }
-            };
+            )?;
+            // The scaffold's iron_thin_build reads the route slot to build the
+            // new generation, so the route slot switches before build. Keep the
+            // previous value and restore it if build or prepare fails.
             if let Some(routes) = patch.route {
+                route_previous = Some(HOT_ROUTES_SLOT.load(Ordering::Acquire));
                 set_hot_routes_slot(routes);
             }
-            for (index, action) in patch.actions {
-                if let Err(error) = set_hot_action_slot(index, action) {
-                    state.libraries.lock().unwrap().push(library);
-                    return Err(error);
-                }
-            }
-            let prepare_ptr = library.symbol_opt(b"iron_thin_prepare\0");
-            (library, build_ptr, prepare_ptr, loader_mode)
+            (build_ptr, prepare_ptr, loader_mode, Some(patch))
         } else {
             let library = LoadedLibrary::load(path, bytes)?;
             let loader_mode = if library.manual {
@@ -405,19 +419,22 @@ async fn activate_common(
                 "loadlibrary"
             };
             let build_ptr = match library.symbol(b"iron_thin_build\0") {
-                Ok(pointer) => pointer,
+                Ok(pointer) => pointer as usize,
                 Err(error) => {
                     state.libraries.lock().unwrap().push(library);
                     return Err(error);
                 }
             };
-            let prepare_ptr = library.symbol_opt(b"iron_thin_prepare\0");
-            (library, build_ptr, prepare_ptr, loader_mode)
+            let prepare_ptr = library.symbol_opt(b"iron_thin_prepare\0").map(|p| p as usize);
+            state.libraries.lock().unwrap().push(library);
+            (build_ptr, prepare_ptr, loader_mode, None)
         };
-        state.libraries.lock().unwrap().push(library);
         let build: BuildFn = unsafe { std::mem::transmute(build_ptr) };
         let raw = unsafe { build(pointer) };
         if raw.is_null() {
+            if let Some(previous) = route_previous {
+                set_hot_routes_slot(previous);
+            }
             return Err("plugin build returned null".to_string());
         }
         let app = unsafe { Box::from_raw(raw) };
@@ -426,35 +443,56 @@ async fn activate_common(
         } else {
             None
         };
-        (app, prepare_ptr, first, loader_mode)
+        (app, prepare_ptr, first, loader_mode, hot_patch, route_previous)
     };
     let load_ms = load_start.elapsed().as_secs_f64() * 1000.0;
 
     let prepare_start = Instant::now();
     if !skip_prepare {
-        if let Some(pointer) = prepare {
+        let prepare_result: Result<(), String> = if let Some(pointer) = prepare {
             let app_address = app.as_ref() as *const Application as usize;
             let prepare_fn: PrepareFn = unsafe { std::mem::transmute(pointer) };
-            let thread_result = std::thread::Builder::new()
+            match std::thread::Builder::new()
                 .name("iron-thin-prepare".to_string())
                 .spawn(move || unsafe { prepare_fn(app_address as *const Application) })
-                .map_err(|error| format!("could not start plugin prepare: {error}"))?
-                .join();
-            match thread_result {
-                Ok(0) => {}
-                Ok(code) => return Err(format!("plugin prepare failed with status {code}")),
-                Err(_) => return Err("plugin prepare panicked".to_string()),
+            {
+                Ok(handle) => match handle.join() {
+                    Ok(0) => Ok(()),
+                    Ok(code) => Err(format!("plugin prepare failed with status {code}")),
+                    Err(_) => Err("plugin prepare panicked".to_string()),
+                },
+                Err(error) => Err(format!("could not start plugin prepare: {error}")),
             }
         } else {
             app.migrate()
                 .await
-                .map_err(|error| format!("migration failed: {error}"))?;
+                .map(|_| ())
+                .map_err(|error| format!("migration failed: {error}"))
+        };
+        if let Err(error) = prepare_result {
+            if let Some(previous) = route_previous {
+                set_hot_routes_slot(previous);
+            }
+            return Err(error);
         }
     }
     let prepare_ms = prepare_start.elapsed().as_secs_f64() * 1000.0;
 
     if let Some(services) = first_services {
         *state.services.lock().unwrap() = Some(services);
+    }
+    // The route slot is already active for the new scaffold. Switch the
+    // action slots only after build and prepare succeeded, just before the
+    // current-generation swap, so a failed activation leaves them untouched.
+    if let Some(patch) = hot_patch {
+        for (index, action) in patch.actions {
+            if let Err(error) = set_hot_action_slot(index, action) {
+                if let Some(previous) = route_previous {
+                    set_hot_routes_slot(previous);
+                }
+                return Err(error);
+            }
+        }
     }
     let generation_number = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
     let new_generation = Arc::new(Generation { app });

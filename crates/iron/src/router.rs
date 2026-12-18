@@ -1417,6 +1417,25 @@ impl Router {
         controller: &str,
         defaults: &[(&str, &str)],
     ) -> &mut Self {
+        let handler: Handler = Arc::new(|context: Context| Box::pin(dispatch::<C>(context)));
+        self.register_handler(
+            method, pattern, action, helper, controller, defaults, handler,
+        )
+    }
+
+    /// The non-generic core of one route registration. Only the handler
+    /// closure depends on the controller type, so route-table setup compiles
+    /// once in this crate instead of once per controller type.
+    fn register_handler(
+        &mut self,
+        method: Method,
+        pattern: &str,
+        action: &str,
+        helper: Option<&str>,
+        controller: &str,
+        defaults: &[(&str, &str)],
+        handler: Handler,
+    ) -> &mut Self {
         let pattern = normalize_pattern(pattern);
         let pattern = if self.path_prefixes.is_empty() {
             pattern
@@ -1472,10 +1491,7 @@ impl Router {
             );
         }
 
-        self.handlers.insert(
-            controller.clone(),
-            Arc::new(move |context: Context| Box::pin(dispatch::<C>(context))),
-        );
+        self.handlers.insert(controller.clone(), handler);
 
         self.table.routes.push(Route {
             method,
