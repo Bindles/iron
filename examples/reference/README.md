@@ -102,7 +102,7 @@ with a 0 ms timer after the first animation frame following the DOM change
 the page). Pass 15 cut host activation with binary-search PE export lookup and
 route payloads that omit unchanged action objects once action slots are
 current; compile-flag probes were rejected. Pass 16 (`8b7d1d1`) extends hot
-slices to every simple controller with shared slots, accepts decoded escaped
+slices to every simple controller listed in `src/controllers/mod.rs` with shared slots, accepts decoded escaped
 and raw string literals on the literal path, reports failed controller compiles
 without a full-plugin retry, defaults workers to above-normal priority, and
 stops idle workers after five minutes. The ten-phase local soak

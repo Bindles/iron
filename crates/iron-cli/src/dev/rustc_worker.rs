@@ -920,6 +920,54 @@ mod imp {
             assert!(missing_session.unavailable);
             assert!(missing_session.worker.is_none());
 
+            // A corrupt driver DLL next to rustc passes discovery, so the
+            // worker process spawns and then exits 2 on LoadLibraryW. The
+            // session must fall back to normal rustc and disable the worker.
+            let bad_toolchain = root.join("bad-toolchain");
+            std::fs::create_dir_all(&bad_toolchain).expect("create bad toolchain dir");
+            let real_rustc = Path::new(&invocation.rustc).to_path_buf();
+            let fake_rustc = bad_toolchain.join(format!("rustc{}", std::env::consts::EXE_SUFFIX));
+            if std::fs::hard_link(&real_rustc, &fake_rustc).is_err() {
+                std::fs::copy(&real_rustc, &fake_rustc).expect("copy rustc for DLL test");
+            }
+            std::fs::write(
+                bad_toolchain.join("rustc_driver-corrupt.dll"),
+                b"not a PE image",
+            )
+            .expect("write corrupt driver DLL");
+            let sysroot = real_rustc
+                .parent()
+                .and_then(Path::parent)
+                .expect("toolchain sysroot")
+                .to_path_buf();
+            let mut bad_args = invocation.args.clone();
+            bad_args.push(OsString::from("--sysroot"));
+            bad_args.push(sysroot.into_os_string());
+            let bad_invocation = replay::Invocation {
+                rustc: fake_rustc.into_os_string(),
+                args: bad_args,
+                ..invocation.clone()
+            };
+            let mut dll_session = WorkerSession::with_executable(
+                bad_invocation,
+                true,
+                Duration::from_secs(60),
+                Some(iron.clone()),
+            );
+            write_probe(&source, "worker-dll-fallback");
+            match dll_session
+                .compile()
+                .expect("corrupt-DLL worker fallback compile")
+            {
+                replay::InvocationResult::Success { .. } => {}
+                replay::InvocationResult::Failed { message } => {
+                    panic!("corrupt-DLL fallback compile failed: {message}")
+                }
+            }
+            assert!(dll_session.unavailable);
+            assert!(dll_session.worker.is_none());
+            assert_eq!(run_probe(&out_dir), "worker-dll-fallback");
+
             let output = Command::new(&iron)
                 .arg("--version")
                 .env(WORKER_ENV, "1")

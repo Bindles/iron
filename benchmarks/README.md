@@ -54,7 +54,7 @@ rebuild is unchanged. General non-literal controller compiles run warm on the
 worker at about 130-157 ms (soak unloaded compile median 149.8 ms at `8b7d1d1`,
 131.8 ms at normal priority; rebuild 133.0 ms at `1a95111`), down from the
 roughly 180-210 ms fresh-rustc floor. Pass 16 at `8b7d1d1` extends hot slices to
-every simple controller with shared slots, accepts decoded escaped and raw
+every simple controller listed in `src/controllers/mod.rs` with shared slots, accepts decoded escaped and raw
 string literals on the literal path, reports failed controller compiles
 without a full-plugin retry, defaults workers to above-normal priority, and
 stops idle workers after five minutes. The clean ten-phase soak

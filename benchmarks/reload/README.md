@@ -108,10 +108,15 @@ Latest clean runs at commit `8b7d1d1` (code commits `1f57efe`, `1e2fe7a`,
   `compile_error!` edit failed in 884 ms with `full_plugin_retry: false`; the
   controller worker was replaced before the error returned
   (`replacement_prestarted: true`), and the next valid edit recovered in
-  241 ms on that prestarted worker (hot compile 163.8-178 ms range across
-  runs). Unit and Windows E2E coverage now runs a real compile twice on one
-  worker PID, checks the compile-error fallback and replacement recovery, and
-  checks the missing-driver-DLL exit.
+  241 ms on that prestarted worker (rebuild 228.1 ms). Unit
+  and Windows E2E coverage now runs a real compile twice on one worker PID,
+  checks the compile-error fallback and replacement recovery, and checks the
+  missing/corrupt-driver-DLL fallback (including a corrupt DLL that passes
+  discovery, spawns, then exits 2 on `LoadLibraryW`, with the session falling
+  back to normal rustc). A failed controller compile restores its generated
+  file from the last good baseline, and a source revert to that baseline is
+  treated as unchanged (keeps the hot plan and worker) rather than a full
+  plugin fallback.
 
 - **Concurrent GET load and priority.** Under 16 concurrent `GET /` workers the
   soak sent 3,095 requests with 0 bad responses and 14 editions through 8 hot
@@ -124,8 +129,10 @@ Latest clean runs at commit `8b7d1d1` (code commits `1f57efe`, `1e2fe7a`,
   the loaded/unloaded compile ratio at 1.35-1.41 versus 1.44-1.61 at normal
   (one clean normal run was 1.40); `high` was similar to above (1.34) and
   `below` worsened it (1.60). Absolute timings move with shared-host noise, so
-  the ratio is the stable signal; workers now default to above-normal
-  (`IRON_DEV_WORKER_PRIORITY` overrides with `idle|below|normal|above|high`).
+  the ratio is the stable signal; absolute times were slower in the clean
+  above-normal run, so this is not an absolute speedup claim. Workers now
+  default to above-normal (`IRON_DEV_WORKER_PRIORITY` overrides with
+  `idle|below|normal|above|high`).
 
 - **Routes on the persistent route worker.** Soak route add/remove took
   161/147 ms (compile 155.2/141.4 ms) and route edits after a controller edit
@@ -142,13 +149,13 @@ Latest clean runs at commit `8b7d1d1` (code commits `1f57efe`, `1e2fe7a`,
   (`IRON_DEV_WORKER_IDLE_MS` overrides).
 
 - **Multi-controller and literal coverage.** Discovery now includes every
-  simple controller under `src/controllers` with fixed shared slot ranges
-  (up to 256 actions); controllers outside the shape remain compiled in the
-  base crate and routes can still name them. A temporary two-controller app
+  simple controller listed in `src/controllers/mod.rs` with fixed shared slot
+  ranges (up to 256 actions); controllers outside the shape remain compiled in
+  the base crate and routes can still name them. A temporary two-controller app
   verified controller edits hot compile (~154 ms and ~145 ms), a same-length
   escaped/raw literal edit patch in 1.6 ms, and a route edit on the two-stub
   table in 142 ms. The guarded literal path accepts decoded same-length plain,
-  escaped (`\n`, `\xNN`, `\u{...}`, line continuations) and raw `str` strings;
+  escaped (`\n`, `\xNN`, `\u{...}`) and raw `str` strings;
   length changes, byte/C strings, const/static shapes and compile-time uses
   still compile.
 

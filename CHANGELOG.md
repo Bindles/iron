@@ -14,8 +14,10 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   replacement, disablement and idle expiry; PE export parsing moved to
   `rustc_worker_pe.rs`; a failed controller hot compile reports the real
   compiler error without retrying the full plugin while keeping the hot plan
-  and prestarted replacement worker. Hot slices cover every simple controller
-  under `src/controllers` with fixed shared action slots (up to 256), keep
+  and prestarted replacement worker, and restores the generated controller
+  from the baseline on failure so a source revert is treated as unchanged
+  (keeps the hot plan and worker). Hot slices cover every simple controller
+  listed in `src/controllers/mod.rs` with fixed shared action slots (up to 256), keep
   controllers outside the simple shape compiled in the base crate, and
   re-export app controllers so routes still name them; `pub use {app_crate}::*`
   makes crate-root items available in hot slices. The guarded literal path

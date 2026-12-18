@@ -279,15 +279,15 @@ rebuild 149.2/156.3 ms at `1a95111`).
 The host resolves imported hot-object symbols by binary-searching the sorted
 PE export name table, which cut the symbol phase from 2.4-3.8 ms to
 0.2-0.3 ms per image in the interleaved scratch probe. Keeping both workers
-resident means two compiler DLL child processes; the
-route and controller workers are separate children and are not included in
-the soak host memory sample. A watcher thread reads the object
+resident means two compiler DLL child processes; the soak at `8b7d1d1`
+sampled host and both workers (controller +2.42 / +0.97 MiB, routes and host
+in the combined +3.62 / +2.49 MiB over 30 generations) and idle workers stop
+after 300 s by default (`IRON_DEV_WORKER_IDLE_MS`). A watcher thread reads the object
 files while rustc closes them; the CLI preflights them as COFF against host
 exports and runtime symbols, and the host maps them directly into executable
 memory (sections, relocations, import slots, jump thunks, `.pdata` registration)
 and patches the slots; hot edits no longer spawn `rust-lld`. Before invoking
 rustc on a controller edit, the literal guard accepts same-length decoded
-plain, escaped (`\n`, `\xNN`, `\u{...}`, line continuations) and raw `str`
 string literals inside a direct `const NAME: &str = "...";` initializer whose
 constant is passed only as a bare runtime argument; every other source byte,
 including comments and whitespace, must be identical. It rejects byte/C
@@ -309,15 +309,18 @@ validates and writes action slots only after build and prepare succeed,
 immediately before the generation swap.
 `Router::register_with<C>` is a small generic wrapper around the non-generic
 `register_handler` core, so route-slice compiles are not duplicated per
-controller type. Every simple controller under `src/controllers` gets a fixed
-slot range (up to 256 actions total) and hot compiles with the others;
+controller type. Every simple controller listed in `src/controllers/mod.rs`
+gets a fixed slot range (up to 256 actions total) and hot compiles with the
+others;
 controllers outside the simple shape stay compiled in the base crate and are
 re-exported so routes still name them. Other edits use the full plugin path
 (`--emit=obj`, `codegen-units=11`, fast-isel, `opt-level=1`) with `rust-lld`
 writing bytes to a named pipe and the host manual PE loader (with a
 `LoadLibraryW` fallback). A route hot compile failure retries the full plugin;
 a failed controller hot compile reports the real compiler error without a
-full-plugin retry while keeping the hot plan and prestarted replacement worker;
+full-plugin retry while keeping the hot plan and prestarted replacement worker,
+restores the generated controller file from the last good baseline, and treats
+a source revert to that baseline as unchanged;
 parse or preflight failures fall back to the full plugin as well. If the host
 rejects a hot activation after preflight (mapping, allocation or slot failure),
 the old generation stays serving while the CLI rebuilds and activates the full

@@ -821,7 +821,8 @@ on the guarded literal fast path (rebuild 1.7-2.6 ms, literal patch 0.2-0.4 ms).
 General non-literal controller compiles run warm on the persistent worker at
 about 130-157 ms (soak unloaded compile median 149.8 ms at `8b7d1d1`, 131.8 ms
 at normal priority), down from the roughly 180-210 ms fresh-rustc floor. Pass 16
-(`8b7d1d1`) covers every simple controller with shared slots, compiles routes on
+(`8b7d1d1`) covers every simple controller listed in `src/controllers/mod.rs`
+with shared slots, compiles routes on
 the persistent route worker, accepts decoded same-length plain, escaped and raw
 string literals on the literal path, reports a failed controller compile
 without a full-plugin retry while keeping a prestarted replacement worker,

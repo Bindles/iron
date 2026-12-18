@@ -202,8 +202,10 @@ now owns worker start, warm compile, compile, failure fallback, prestarted
 replacement, disablement and idle expiry; PE export parsing moved to
 <code>rustc_worker_pe.rs</code>; a failed controller hot compile reports the real
 compiler error without retrying the full plugin while keeping the hot plan
-and prestarted replacement worker. Hot slices cover every simple controller
-under <code>src/controllers</code> with fixed shared action slots (up to 256), keep
+and prestarted replacement worker, and restores the generated controller
+from the baseline on failure so a source revert is treated as unchanged
+(keeps the hot plan and worker). Hot slices cover every simple controller
+listed in <code>src/controllers/mod.rs</code> with fixed shared action slots (up to 256), keep
 controllers outside the simple shape compiled in the base crate, and
 re-export app controllers so routes still name them; <code>pub use {app_crate}::*</code>
 makes crate-root items available in hot slices. The guarded literal path

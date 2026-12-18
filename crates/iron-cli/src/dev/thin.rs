@@ -114,6 +114,9 @@ pub(super) enum BuildOutcome {
     Failed(String),
     /// The thin path is not usable for this edit; use the normal path.
     Unavailable,
+    /// The source matches the serving baseline (for example a revert after a
+    /// failed edit); clear the error and keep serving without a rebuild.
+    Unchanged,
 }
 
 /// Prepare the thin host and its first plugin from the captured snapshot.
@@ -777,6 +780,18 @@ impl Host {
         let (snapshot, routes, changed_controller) = match change {
             hot_slice::HotChange::Controller { rel, snapshot } => (snapshot, false, Some(rel)),
             hot_slice::HotChange::Routes(snapshot) => (snapshot, true, None),
+            hot_slice::HotChange::Unchanged => {
+                if runtime
+                    .plan
+                    .restore_generated_controllers(&runtime.generated_dir)
+                    .is_err()
+                {
+                    self.hot = None;
+                    return HotAttempt::Fallback;
+                }
+                self.hot = Some(runtime);
+                return HotAttempt::Done(BuildOutcome::Unchanged);
+            }
         };
         if routes && runtime.action_objects.is_empty() {
             if super::timing_enabled() {
@@ -865,6 +880,15 @@ impl Host {
                             "[iron dev timing] controller hot slice compile failed without full plugin retry: {}",
                             message.lines().next().unwrap_or("build failed")
                         );
+                    }
+                    // Revert the generated file to the last good baseline so a
+                    // later edit to another controller does not compile the
+                    // broken source, and a source revert is recognized as
+                    // unchanged on the next watcher pass.
+                    if let Some(rel) = changed_controller.as_deref() {
+                        let _ = runtime
+                            .plan
+                            .restore_generated_controller(rel, &runtime.generated_dir);
                     }
                     self.hot = Some(runtime);
                     return HotAttempt::Done(BuildOutcome::Failed(message));

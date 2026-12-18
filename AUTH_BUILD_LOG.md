@@ -697,8 +697,8 @@ Windows reference-host evidence updated to pass 16 (`8b7d1d1`).
   `rustc_worker_pe.rs`; a failed controller hot compile reports the real
   compiler error without retrying the full plugin while keeping the hot plan
   and prestarted replacement worker.
-- Hot slices cover every simple controller under `src/controllers` with fixed
-  shared action slots (up to 256), keep controllers outside the shape compiled
+- Hot slices cover every simple controller listed in `src/controllers/mod.rs`
+  with fixed shared action slots (up to 256), keep controllers outside the shape compiled
   in the base crate, and re-export app controllers so routes still work.
 - The guarded literal fast path accepts decoded same-length plain, escaped and
   raw `str` literals; byte/C strings, raw CR/LF, length changes and
@@ -709,7 +709,8 @@ Windows reference-host evidence updated to pass 16 (`8b7d1d1`).
   retry on failed controller edits, and records idle stop/restart.
 - Windows E2E test runs two real compiles on one worker PID, checks
   compile-error fallback and prestarted replacement recovery, and checks the
-  missing-driver-DLL exit.
+  missing/corrupt-driver-DLL fallback (a corrupt DLL that spawns then exits 2
+  on `LoadLibraryW` falls back to normal rustc through the session).
 
 **Checks**
 

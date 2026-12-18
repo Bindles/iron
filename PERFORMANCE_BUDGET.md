@@ -40,7 +40,8 @@ responses through 8 hot compiles (201.8 ms loaded vs 149.8 ms unloaded, ratio
 1.35) and 7 literal patches; the normal-priority clean comparison recorded
 186.8 ms loaded vs 131.8 ms unloaded (ratio 1.42) with 3,562 requests and 0
 bad, and across paired runs above-normal held ratio 1.35-1.41 against
-1.44-1.61 at normal, so above-normal is the default
+1.44-1.61 at normal. Absolute times were slower in the clean above-normal run,
+so no absolute speedup is claimed; the default is above-normal
 (`IRON_DEV_WORKER_PRIORITY` overrides). A clean route run at `8b7d1d1`
 measured detect 3.0, rebuild 139.1 (compile 138.0), swap 1.4, request 4.0 ms,
 total 147.5 ms against 545.9 ms fallback, all 7 trials hot. Raw results:
@@ -78,33 +79,42 @@ baseline route rebuild at `8584291` (hot compile 175.8 ms) to 130.2 ms
 rebuild median on the route worker at `7a2b60d`; the clean route run at
 `0511ae3` (code `109abf9`) measured rebuild 137.6 ms on the route worker.
 
-When a controller edit changes only plain string-literal contents inside a
-direct `const NAME: &str = "...";` initializer (no raw/byte/C strings, escapes
-or raw CR/LF), keeps UTF-8 byte length, stays byte-identical outside literals,
-and the constant is passed only as a bare runtime argument (no other
-const/static items, const functions/blocks, `match`/`if let`/`while let`,
-attributes, local macros or method/index uses), the hot slice patches cached
-action-object `.rdata` bytes. The CLI object patch requires one unique
-occurrence in `.rdata`, exactly one matching section-relative `ADDR64`
-descriptor (zero-offset section-base symbol, addend at the hit and equal
-descriptor length) and rejects overlap between payload and descriptor spans;
-any failed check falls back to captured rustc. The reported rebuild median is
-the literal-patch median; trial 1 and all code, length, escape, raw-string,
-compile-time-sensitive or comment/whitespace edits still compile, now warm on
-the worker at roughly 130-150 ms. The local soak (`benchmarks/reload/soak.mjs`,
-not CI) at `1a95111` (code `109abf9`) recorded 15 unloaded length-changing
-controller reloads at 150 ms median (rebuild 133.0 ms), 15 literal patches at
-6 ms reload median (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent requests
-through 15 mixed reloads (8 hot compiles, 7 literal patches) with 0 bad
-responses and 14 editions, failed build kept generation 1 and recovered in
-240 ms (rebuild 223.5 ms), rapid saves converged in 245 ms, route add/remove
-153/161 ms, controller then route add/remove 130/144/144 ms with
-`about_served_edition` true, and 30 generations on one host pid with +1.38 MiB
-working / +1.48 MiB private host memory; the controller and route workers are
-separate children and are not part of that host memory sample. Duplicate-route
+When a controller edit changes only string-literal contents inside a direct
+`const NAME: &str = "...";` initializer (plain, escaped `\n`/`\xNN`/`\u{...}`
+and raw `str` literals; no byte/C strings or raw source CR/LF), keeps decoded
+byte length, stays byte-identical outside literals, and the constant is passed
+only as a bare runtime argument (no other const/static items, const
+functions/blocks, `match`/`if let`/`while let`, attributes, local macros or
+method/index uses), the hot slice patches cached action-object `.rdata` bytes.
+The CLI object patch requires one unique occurrence in `.rdata`, exactly one
+matching section-relative `ADDR64` descriptor (zero-offset section-base symbol,
+addend at the hit and equal descriptor length) and rejects overlap between
+payload and descriptor spans; any failed check falls back to captured rustc.
+The reported rebuild median is the literal-patch median; trial 1 and all code,
+length, byte/C-string, compile-time-sensitive or comment/whitespace edits still
+compile, now warm on the worker at roughly 130-157 ms. Pass 16 clean soak at
+`8b7d1d1` (`benchmarks/reload/results/soak-8b7d1d1.json`) recorded 15 unloaded
+controller reloads at 157 ms median (rebuild 152.0 ms, compile 149.8 ms), 15
+literal patches at 6 ms reload median (rebuild 1.8 ms, patch 0.2 ms), failed
+controller edit 884 ms with no full-plugin retry and 241 ms recovery (rebuild
+228.1 ms) on the prestarted worker, route add/remove 161/147 ms, 3,095
+concurrent requests through 8 hot compiles (201.8 ms loaded vs 149.8 ms
+unloaded, ratio 1.35) and 7 literal patches with 0 bad responses and 14
+editions, 30 generations with combined host+worker memory +3.62 / +2.49 MiB
+(workers +2.42 / +0.97 MiB; ~85 MB working/34 MB private controller and
+~61 MB/9 MB routes), and worker idle stop/restart at 10 s (8.8 s observed)
+with the page still at 200 and 225 ms restart. Normal-priority comparison
+`soak-normal-8b7d1d1.json`: 186.8 ms loaded vs 131.8 ms unloaded (ratio 1.42),
+3,562 requests, 0 bad. Pass 15 soak at `1a95111` (code `109abf9`) recorded 15
+unloaded length-changing controller reloads at 150 ms median (rebuild
+133.0 ms), 15 literal patches at 6 ms reload median, 3,635 concurrent requests
+with 0 bad responses and 14 editions, failed build recovery in 240 ms (rebuild
+223.5 ms), rapid saves converged in 245 ms, route add/remove 153/161 ms,
+controller then route add/remove 130/144/144 ms with `about_served_edition`
+true, and 30 generations on one host pid with +1.38 MiB working / +1.48 MiB
+private host memory; workers were not sampled in that run. Duplicate-route
 failure kept generation 84 serving with `/about` 404 and recovered in 533 ms
-(post-recovery route add 530 ms). Raw result
-`benchmarks/reload/results/soak-1a95111.json`; previous soak
+(post-recovery route add 530 ms). Previous soak
 `benchmarks/reload/results/soak-7a2b60d.json` recorded 15 unloaded controller
 reloads at 137 ms median (rebuild 125.5 ms), 15 literal patches at 8 ms
 median, 3,926 concurrent requests with 0 bad responses, route add/remove

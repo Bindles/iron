@@ -254,7 +254,8 @@ fn build_and_start(
                                     eprintln!("{error}");
                                     return;
                                 }
-                                thin::BuildOutcome::Unavailable => {}
+                                thin::BuildOutcome::Unavailable
+                                | thin::BuildOutcome::Unchanged => {}
                             }
                         }
                         match activation {
@@ -272,6 +273,10 @@ fn build_and_start(
                     thin::BuildOutcome::Failed(error) => {
                         proxy.status.failure(error.clone());
                         eprintln!("{error}");
+                        return;
+                    }
+                    thin::BuildOutcome::Unchanged => {
+                        proxy.status.success(std::time::Duration::ZERO);
                         return;
                     }
                     thin::BuildOutcome::Unavailable => {}

@@ -1,6 +1,7 @@
 //! Guarded hot slices for fast dev reloads.
 //!
-//! The hot plan discovers every simple controller under `src/controllers` and
+//! The hot plan discovers every simple controller listed in
+//! `src/controllers/mod.rs` and
 //! `routes.rs`. A controller edit is expanded from `#[iron::controller]` into
 //! action wrappers (`__iron_hot_action_N`) that read the host-owned dispatch
 //! slots; a routes edit compiles `routes::draw` as `__iron_hot_routes`. Both
@@ -43,6 +44,9 @@ pub(super) enum HotChange {
         snapshot: BTreeMap<String, Vec<u8>>,
     },
     Routes(BTreeMap<String, Vec<u8>>),
+    /// The source tree matches the last successful baseline (for example a
+    /// revert after a failed edit). Restore generated files and keep serving.
+    Unchanged,
 }
 
 #[derive(Debug, Clone)]
@@ -96,23 +100,55 @@ impl HotPlan {
 
     pub(super) fn write_generated_controllers(&self, generated_dir: &Path) -> Result<(), String> {
         std::fs::create_dir_all(generated_dir).map_err(|error| error.to_string())?;
-        for (index, controller) in self.controllers.iter().enumerate() {
-            let source = self
-                .baseline
-                .get(&controller.rel)
-                .ok_or_else(|| {
-                    format!("controller {} is missing from the baseline", controller.rel)
-                })
-                .and_then(|bytes| {
-                    std::str::from_utf8(bytes)
-                        .map(str::to_string)
-                        .map_err(|error| format!("controller source is not UTF-8: {error}"))
-                })?;
-            let expanded = self.expanded_controller(index, &source)?;
-            std::fs::write(self.generated_path(index, generated_dir), expanded)
-                .map_err(|error| error.to_string())?;
+        for index in 0..self.controllers.len() {
+            self.write_generated_controller(index, generated_dir)?;
         }
         Ok(())
+    }
+
+    fn write_generated_controller(&self, index: usize, generated_dir: &Path) -> Result<(), String> {
+        let controller = self
+            .controllers
+            .get(index)
+            .ok_or_else(|| "controller index is out of range".to_string())?;
+        let source = self
+            .baseline
+            .get(&controller.rel)
+            .ok_or_else(|| format!("controller {} is missing from the baseline", controller.rel))
+            .and_then(|bytes| {
+                std::str::from_utf8(bytes)
+                    .map(str::to_string)
+                    .map_err(|error| format!("controller source is not UTF-8: {error}"))
+            })?;
+        let expanded = self.expanded_controller(index, &source)?;
+        std::fs::create_dir_all(generated_dir).map_err(|error| error.to_string())?;
+        std::fs::write(self.generated_path(index, generated_dir), expanded)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Rewrite one generated controller from the last successful baseline so a
+    /// failed compile cannot leave a broken file behind for a later edit.
+    pub(super) fn restore_generated_controller(
+        &self,
+        rel: &str,
+        generated_dir: &Path,
+    ) -> Result<(), String> {
+        if let Some(index) = self
+            .controllers
+            .iter()
+            .position(|controller| controller.rel == rel)
+        {
+            self.write_generated_controller(index, generated_dir)?;
+        }
+        Ok(())
+    }
+
+    /// Rewrite every generated controller from the baseline (revert path).
+    pub(super) fn restore_generated_controllers(
+        &self,
+        generated_dir: &Path,
+    ) -> Result<(), String> {
+        self.write_generated_controllers(generated_dir)
     }
 
     fn expanded_controller(&self, index: usize, source: &str) -> Result<String, String> {
@@ -155,6 +191,9 @@ impl HotPlan {
             .into_iter()
             .filter(|rel| self.baseline.get(*rel) != current.get(*rel))
             .collect();
+        if changed.is_empty() {
+            return Ok(HotChange::Unchanged);
+        }
         if changed.len() == 1 && changed[0].as_str() == ROUTES_REL {
             return Ok(HotChange::Routes(current));
         }
@@ -1923,9 +1962,18 @@ impl HomeController {
                 snapshot
             }
             HotChange::Routes(_) => panic!("controller edit reported as routes"),
+            HotChange::Unchanged => panic!("edited controller reported unchanged"),
         };
         let written = std::fs::read_to_string(&generated).unwrap();
         assert!(written.contains("\"v2\""));
+        // A revert to the last good baseline before that baseline is updated
+        // (the failed-edit path) is unchanged, not a fallback.
+        std::fs::write(&controller.abs, CONTROLLER).unwrap();
+        assert!(matches!(
+            plan.guard_change(&root, &generated_dir).expect("revert guard"),
+            HotChange::Unchanged
+        ));
+        std::fs::write(&controller.abs, &edited).unwrap();
         plan.baseline = snapshot;
         let layout = edited.replace("ctx: Context,", "ctx: Context,\n    extra: i32,");
         std::fs::write(&controller.abs, &layout).unwrap();
@@ -1940,6 +1988,7 @@ impl HomeController {
         let routes_snapshot = match plan.guard_change(&root, &generated_dir).expect("routes guard") {
             HotChange::Routes(snapshot) => snapshot,
             HotChange::Controller { .. } => panic!("routes edit reported as controller"),
+            HotChange::Unchanged => panic!("routes edit reported unchanged"),
         };
         assert_ne!(
             routes_snapshot.get(ROUTES_REL),
@@ -2042,13 +2091,25 @@ impl PostsController {
                 snapshot
             }
             HotChange::Routes(_) => panic!("home edit reported as routes"),
+            HotChange::Unchanged => panic!("home edit reported unchanged"),
         };
         plan.baseline = snapshot;
+        std::fs::write(
+            generated_dir.join("generated-home.rs"),
+            "pub struct Broken;\n",
+        )
+        .unwrap();
+        plan.restore_generated_controller("controllers/home.rs", &generated_dir)
+            .expect("restore generated controller");
+        let restored = std::fs::read_to_string(generated_dir.join("generated-home.rs")).unwrap();
+        assert!(restored.contains("\"v2\""));
+        assert!(!restored.contains("Broken"));
         let edited_posts = POSTS.replace("self.ctx.render()", "let _ = 1;\n        self.ctx.render()");
         std::fs::write(&plan.controllers[1].abs, &edited_posts).unwrap();
         match plan.guard_change(&root, &generated_dir).expect("posts guard") {
             HotChange::Controller { rel, .. } => assert_eq!(rel, "controllers/posts.rs"),
             HotChange::Routes(_) => panic!("posts edit reported as routes"),
+            HotChange::Unchanged => panic!("posts edit reported unchanged"),
         }
         let hot_source = plan.hot_lib_source("reference", &generated_dir);
         assert!(hot_source.contains("generated-home.rs"));
