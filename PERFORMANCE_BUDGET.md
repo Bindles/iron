@@ -33,15 +33,17 @@ again for each edit through a handcrafted no-op `Callbacks` vtable. Warm args,
 cwd and environment are fixed per worker and checked before each compile; the
 worker control variables are removed before rustc sees the environment. Any
 compile error aborts the worker process (rustc unwinds across the driver DLL),
-so that edit falls back to normal captured rustc replay; a replacement worker
-starts while the fallback runs and is kept after a failed build so the next
-edit is warm. Missing DLL/export, unsupported platform, non-Unicode args,
-worker crash or a 30 s timeout fall back to normal rustc; a spurious worker
-failure whose normal compile succeeds disables that worker for the session.
-The driver callback vtable and symbol shape are compiler internals, so the
-workers are best effort and each warm self-test must produce objects before it
-is trusted. A route edit dropped from the 176.8 ms baseline route rebuild
-(profile: compile 178.6/179.5 ms of a 179.8/180.5 ms rebuild) to 130.2 ms
+so that edit falls back to normal captured rustc replay. For a controller
+edit a replacement worker starts while the fallback runs and is kept after a
+failed build so the next edit is warm; a route compile failure retires the hot
+plan and recovers through the full plugin, and skips spawning a replacement.
+Missing DLL/export, unsupported platform,
+non-Unicode args, worker crash or a 30 s timeout fall back to normal rustc; a
+spurious worker failure whose normal compile succeeds disables that worker for
+the session. The driver callback vtable and symbol shape are compiler
+internals, so the workers are best effort and each warm self-test must
+produce objects before it is trusted. A route edit dropped from the 176.9 ms
+baseline route rebuild at `8584291` (hot compile 175.8 ms) to 130.2 ms
 rebuild median on the route worker.
 
 When a controller edit changes only plain string-literal contents inside a
@@ -253,8 +255,8 @@ detect 3.0, rebuild 130.2 (hot compile 129.1), swap 6.1, request 3.0 ms, total
 142.9 ms median over seven hot-path trials (raw 140.6-144.9 ms), against
 500.1 ms total (rebuild 493.0 ms) for one full plugin fallback edit in the
 same run. The route slice now uses its own persistent worker (baseline rebuild
-176.8 ms, hot compile 175.7 ms; profile compile 178.6/179.5 ms of a
-179.8/180.5 ms rebuild). The previous clean run at `8584291` measured total
+176.9 ms, hot compile 175.8 ms at `8584291`). The previous clean run at
+`8584291` measured total
 191.2 ms (rebuild 176.9) against 496.5 ms for the fallback; at `9665c00` total
 was 199.5 ms against 481.3 ms for the fallback; the run at `0d491d0` measured
 total 201.6 ms against
@@ -305,14 +307,16 @@ The `7a2b60d` pass adds the route-slice worker:
 
 - **Persistent rustc worker for route hot slices.** A route edit paid fresh
   rustc startup on every save: profiling real `/about` add/remove edits showed
-  rebuild 179.8/180.5 ms with compile 178.6/179.5 ms, guard 0.6 ms, read 0.0 ms,
-  preflight 0.2-0.3 ms and pack 0.1 ms, so compile was almost the whole rebuild.
-  A second isolated worker is now warmed for the route slice during setup;
-  controller and route workers share the same warm/start/fallback/replacement
-  helpers, fixed args/cwd/env check and normal rustc fallback. A route compile
-  error aborts the worker, falls back to normal rustc and keeps the old
-  generation serving (manual check: `GET /` stayed 200); the existing route
-  failure path still retires the hot plan and rebuilds the full plugin. Clean
+  rustc compile was almost the whole rebuild, and the committed clean
+  seven-trial baseline at `8584291` measured route rebuild median 176.9 ms
+  (hot compile 175.8 ms). A second isolated worker is now warmed for the route
+  slice during setup; controller and route workers share the same
+  warm/start/fallback helpers, fixed args/cwd/env check and normal rustc
+  fallback. A route compile error aborts the worker, falls back to normal
+  rustc and keeps the old generation serving (manual check: `GET /` stayed
+  200); the existing route failure path still retires the hot plan and
+  rebuilds the full plugin (route failures skip spawning a replacement
+  worker). Clean
   route run at `7a2b60d`: detect 3.0, rebuild 130.2 (hot compile 129.1, raw
   127.0-133.1), swap 6.1, request 3.0 ms, total 142.9 ms (raw 140.6-144.9)
   against 500.1 ms fallback; route rebuild fell about 26% and total about 25%
@@ -336,8 +340,10 @@ The `7a2b60d` pass adds the route-slice worker:
   in 481 ms (post-recovery route add 486 ms). The host memory sample excludes
   both worker children.
 - **Limits.** Keeping a controller worker and a route worker resident costs two
-  compiler DLL child processes (prototype working set near 90-100 MB each over
-  80 compiles); the soak memory sample covers only the thin host. Both workers
+  compiler DLL child processes (the controller-worker prototype measured near
+  90-100 MB working set over 80 compiles; route-worker memory and the
+  two-worker total were not separately measured, and the soak memory sample
+  covers only the thin host). Both workers
   are Windows x86_64 only and rely on rustc driver internals, so they are best
   effort with normal rustc fallback. The first compile after a worker restart
   is about the old rustc cost (194.0 ms recovery rebuild), route compile errors

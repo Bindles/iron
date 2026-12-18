@@ -162,17 +162,16 @@ What changed in pass 13 (`7a2b60d`):
 
 - **Persistent worker for route hot slices.** A route edit still paid a fresh
   rustc startup: profiling real `/about` add/remove edits on the route slice
-  showed rebuild 179.8/180.5 ms with compile 178.6/179.5 ms, guard 0.6 ms,
-  read 0.0 ms, preflight 0.2-0.3 ms and pack 0.1 ms, so rustc compile was
-  almost the whole rebuild; the seven-trial baseline route rebuild median was
-  176.8 ms (hot compile 175.7 ms). The hot runtime now keeps a second isolated
+  showed rustc compile was almost the whole rebuild, and the committed clean
+  seven-trial baseline at `8584291` measured route rebuild median 176.9 ms
+  (hot compile 175.8 ms). The hot runtime now keeps a second isolated
   worker warmed for the route slice during setup; controller and route workers
-  share the warm/start/fallback/replacement helpers. It uses the same fixed
+  share the warm/start/fallback helpers. It uses the same fixed
   args/cwd/environment check and normal rustc fallback as the controller
   worker; a route compile error aborts the worker, falls back to normal rustc,
   keeps the old generation serving (manual check: `GET /` stayed 200), and the
-  existing route failure path still retires the hot plan and uses the full
-  plugin. Controller handling is unchanged.
+  existing route failure path retires the hot plan and uses the full plugin
+  (no replacement worker is spawned for route failures). Controller handling is unchanged.
 - **Clean route run at `7a2b60d`.** Detect 3.0, rebuild 130.2 ms (hot compile
   129.1, raw 127.0-133.1), swap 6.1, request 3.0 ms, total 142.9 ms over seven
   hot-path trials (raw 140.6-144.9 ms), against rebuild 493.0 ms / total
@@ -206,8 +205,9 @@ What changed in pass 13 (`7a2b60d`):
 - **Limits.** Both workers are Windows x86_64 only and rely on rustc driver
   internals, so use is best effort with normal rustc fallback. Keeping a
   controller worker and a route worker resident costs two compiler DLL child
-  processes (prototype working set near 90-100 MB each over 80 compiles); the
-  soak memory metric covers only the thin host. The first compile after a
+  processes (the controller-worker prototype measured near 90-100 MB working
+  set over 80 compiles; route-worker memory and the two-worker total were not
+  separately measured, and the soak memory metric covers only the thin host). The first compile after a
   worker restart is about the old rustc cost (194.0 ms recovery rebuild), route
   compile errors still retire the hot plan for the session and recover via the
   full plugin (481 ms), and concurrency slows hot compiles (mix rebuild median

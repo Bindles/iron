@@ -430,19 +430,21 @@ each edit through a handcrafted no-op <code>Callbacks</code> vtable. The warm ar
 and environment are fixed per worker and checked before each compile, and
 worker control variables are removed before rustc sees the environment. A
 compile error aborts that worker (rustc unwinds across the driver DLL), so
-that edit uses normal captured rustc replay; a replacement worker starts
-during the fallback and is kept after a failed build so the next edit is warm.
-Missing DLL/export, unsupported platforms, non-Unicode arguments, worker
-crashes or a 30 s timeout fall back to normal rustc, and a spurious worker
-failure whose normal compile succeeds disables that worker for the session.
-The driver vtable and symbol shape are compiler internals, so the workers are
-best effort and each warm self-test compile must produce objects before it is
-trusted. This removes repeated rustc startup and driver page-in: steady
-controller compiles drop from ~180-200 ms to ~120-130 ms (soak rebuild median
-125.5 ms, reload median 137 ms; clean run trial 1 rebuild 120.6 ms), and the
-route slice uses its own worker (baseline rebuild 176.8 ms, profile compile
-178.6/179.5 ms of a 179.8/180.5 ms rebuild) to reach rebuild 130.2 ms / reload
-142.9 ms median in the clean route run (soak route rebuild 131.0/132.6 ms).
+that edit uses normal captured rustc replay. For a controller edit a
+replacement worker starts during the fallback and is kept if the build failed
+so the next controller edit is warm; a route compile failure retires the hot
+plan and recovers via the full plugin, and skips spawning a replacement.
+Missing DLL/export, unsupported platforms, non-Unicode
+arguments, worker crashes or a 30 s timeout fall back to normal rustc, and a
+spurious worker failure whose normal compile succeeds disables that worker for
+the session. The driver vtable and symbol shape are compiler internals, so the
+workers are best effort and each warm self-test compile must produce objects
+before it is trusted. This removes repeated rustc startup and driver page-in:
+steady controller compiles drop from ~180-200 ms to ~120-130 ms (soak rebuild
+median 125.5 ms, reload median 137 ms; clean run trial 1 rebuild 120.6 ms), and
+the route slice uses its own worker (clean baseline at <code>8584291</code>: rebuild
+176.9 ms, hot compile 175.8 ms) to reach rebuild 130.2 ms / reload 142.9 ms
+median in the clean route run (soak route rebuild 131.0/132.6 ms).
 Keeping both workers resident means two compiler DLL child processes; the
 route and controller workers are separate children and are not included in
 the soak host memory sample. A watcher thread reads the object
@@ -534,11 +536,14 @@ for routes).</strong> The controller hot slice and route hot slice each reuse an
 isolated <code>iron</code> child that loads <code>rustc_driver-&lt;hash&gt;.dll</code> once and calls its
 exported <code>run_compiler</code> again for each edit through a handcrafted no-op
 <code>Callbacks</code> vtable. Compile errors abort that worker, so that edit falls back
-to normal captured rustc while a replacement worker starts; missing or
-unsupported worker setups fall back to normal rustc. Profiling real route
-edits on the route slice showed compile 178.6/179.5 ms of a 179.8/180.5 ms
-rebuild (baseline seven-trial rebuild median 176.8 ms), so a second worker
-now serves routes. Clean controller run at <code>7a2b60d</code> measured
+to normal captured rustc while a controller replacement worker starts;
+missing or unsupported worker setups fall back to normal rustc. Profiling
+real route edits on the route slice showed rustc compile was almost the whole
+rebuild (committed clean baseline at <code>8584291</code>: seven-trial route rebuild
+median 176.9 ms, hot compile 175.8 ms), so a second worker now serves
+routes. Route compile errors retire the hot plan for the session and recover
+via the full plugin (481 ms in the <code>7a2b60d</code> soak) and skip spawning a
+replacement worker. Clean controller run at <code>7a2b60d</code> measured
 8.0 / 1.6 / 3.5 / 15.0 ms medians, total 29.0 ms (trial 1 120.6 ms rebuild
 on the worker, compile 118.9 ms; trials 2-7 1.5-1.7 ms literal patches); the
 7a2b60d soak recorded 15 unloaded controller reloads at 137 ms median
@@ -546,11 +551,11 @@ on the worker, compile 118.9 ms; trials 2-7 1.5-1.7 ms literal patches); the
 (rebuild 130.2, hot compile 129.1) against 500.1 ms fallback, down from
 191.2 ms (rebuild 176.9) at <code>8584291</code> and 199.5 ms at <code>9665c00</code>. The workers
 are Windows x86_64 only, each keeps the driver resident in its own child
-(prototype working set near 90-100 MB per worker over 80 compiles, not
-included in the soak host memory sample), and the first compile after a
-worker restart is about the old rustc cost (194.0 ms recovery rebuild in the
-<code>7a2b60d</code> soak). Route compile errors still retire the hot plan for the
-session and recover via the full plugin (481 ms in the <code>7a2b60d</code> soak).</li>
+(the controller-worker prototype measured near 90-100 MB working set over
+80 compiles; route-worker memory and the two-worker total were not
+separately measured, and the soak host memory sample excludes both), and the
+first compile after a worker restart is about the old rustc cost (194.0 ms
+recovery rebuild in the <code>7a2b60d</code> soak).</li>
 <li><strong>Same-length literal fast path (adopted in pass 10, hardened in pass 11).</strong> A guarded
 literal-only source diff and cached-object <code>.rdata</code> patch avoid rustc for
 same-length plain string-literal controller edits in direct const declarations
@@ -1502,8 +1507,10 @@ back to fresh rustc at roughly 180-210 ms if the worker cannot run. Routes
 use a second persistent worker at roughly 130 ms rebuild and fall back to
 fresh rustc when that worker cannot run; route compile errors abort the
 worker and still retire the hot plan for the session (full-plugin recovery).
-Two resident workers keep two compiler DLL child processes alive (prototype
-working set near 90-100 MB each, not in the soak host memory sample).</li>
+Two resident workers keep two compiler DLL child processes alive (the
+controller-worker prototype measured near 90-100 MB working set; route-
+worker memory and the two-worker total were not separately measured, and
+the soak host memory sample excludes both).</li>
 <li><strong>Development only.</strong> The loader trusts the worker. The ABI guard prevents
 mistakes between compatible builds; it is not a sandbox and does not stop a
 malicious library.</li>

@@ -87,8 +87,8 @@ controller `EDITION` path through `measure.mjs`.
   slice compiles `routes.rs` to objects with the same hot compile flags and
   pruned search path as the controller slice, and reuses its own persistent
   rustc worker warmed during setup (same fixed arguments/cwd/environment check,
-  normal rustc fallback, replacement after failure and self-test validation as
-  the controller worker). `Router::register_with<C>` is a
+  normal rustc fallback and warm self-test validation as the controller
+  worker). `Router::register_with<C>` is a
   small generic wrapper that builds the erased handler and calls the
   non-generic `register_handler` core, so route setup is not monomorphized per
   controller type; the route-slice scratch probe dropped from 236.2 to
@@ -121,7 +121,9 @@ controller `EDITION` path through `measure.mjs`.
   `app.get::<C>("/about", "index")` calls without a second parser. A route
   compile error aborts the worker, keeps the old generation serving while the
   fallback runs, and still retires the hot plan for the session (full-plugin
-  recovery, 481 ms in the `7a2b60d` soak). The controller and route workers are
-  two resident child processes (prototype working set near 90-100 MB each); the
-  soak host memory sample excludes both. Both workers are Windows x86_64 only
-  and best effort.
+  recovery, 481 ms in the `7a2b60d` soak). Route failures skip spawning a
+  replacement worker because the route plan retires. The
+  controller and route workers are two resident child processes (the controller
+  worker prototype measured near 90-100 MB working set; route-worker memory
+  and the two-worker total were not separately measured); the soak host memory
+  sample excludes both. Both workers are Windows x86_64 only and best effort.

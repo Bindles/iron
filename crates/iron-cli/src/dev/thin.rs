@@ -832,7 +832,8 @@ impl Host {
             } else {
                 (&mut runtime.worker, &mut runtime.worker_unavailable)
             };
-            let compile_result = compile_hot_slice(&invocation, worker, worker_unavailable);
+            let compile_result =
+                compile_hot_slice(&invocation, worker, worker_unavailable, !routes);
             let pre_read = reader.finish();
             match compile_result {
                 Ok(replay::InvocationResult::Success { .. }) => {}
@@ -1177,6 +1178,7 @@ fn compile_hot_slice(
     invocation: &replay::Invocation,
     worker: &mut Option<super::rustc_worker::Worker>,
     unavailable: &mut bool,
+    keep_replacement: bool,
 ) -> std::io::Result<replay::InvocationResult> {
     if worker.is_none() && !*unavailable {
         match super::rustc_worker::Worker::start(invocation) {
@@ -1200,7 +1202,9 @@ fn compile_hot_slice(
                 // Start a replacement now so its DLL page-in overlaps the
                 // normal rustc fallback. Keep it only if the edit failed to
                 // build; then the next edit can use the warm worker again.
-                let replacement = if *unavailable {
+                // Route compile failures retire the hot plan, so they skip
+                // this spawn.
+                let replacement = if *unavailable || !keep_replacement {
                     None
                 } else {
                     match super::rustc_worker::Worker::start(invocation) {
