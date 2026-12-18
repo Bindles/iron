@@ -642,6 +642,45 @@ first boot applied all five auth migrations to `db/development.json`, including
 (the default discards mail), decide `confirmable`, and give sessions and
 throttles a shared store for more than one process.
 
+## 2026-12-18: 1.0.0 closure, reload pass 15 and the revised 2.0 plan
+
+**Status:** iron workspace at 1.0.0 with a local annotated tag; 1.0 board at
+36 of 38 cards shipped.
+
+**Changed**
+
+- 1.0.0 freeze (D8): version 1.0.0 across the workspace, `VERSIONING.md`,
+  `CHANGELOG.md` and `UPGRADING.md`; 83/83 shared conformance cases pass on
+  iron and the in-repo Go host with matching `cases_hash`.
+- Reload pass 15: binary-search PE export lookup and route payloads that omit
+  unchanged action objects once action slots are confirmed; compile-flag probes
+  rejected.
+- Site and docs refresh: homepage at v1.0.0, `tasks.html` reads
+  `roadmap-1.0.json` directly, `/roadmap-2.0` renders the 19-card board, and
+  `ROADMAP_2.0.md` / `roadmap-2.0.json` cap three waves at five active cards
+  (A2-14 merged into A2-11; A2-18 deferred out of 2.0).
+
+**Checks**
+
+- Clean controller gate at `109abf9`: 4.0 / 2.1 / 1.6 / 10.0 ms, total
+  30.3 ms; all five gate rows and both safety checks pass (local Windows
+  reference host, not CI).
+- Route run at `0511ae3` (code `109abf9`): 148.0 ms total vs 531.8 ms fallback.
+- Soak at `1a95111` (code `109abf9`): nine phases pass, 3,635 concurrent
+  requests with 0 bad responses.
+- `cargo test --locked -p iron-cli --bin iron dev::` (101 tests) and
+  `bun test benchmarks/reload/gate.test.mjs` (11 tests) passed before this
+  docs pass; `bun run check:docs` and the local link crawl pass on this tree.
+
+**Open**
+
+- H17 (two external adopters) and D10 (external security review) remain open
+  on the 1.0 board.
+- The live reload CI job has landed but has not run; A2-08 closes on its first
+  green live run.
+- The full workspace suite was not re-run on the 1.0.0 tree; the last full run
+  was 3,971 tests in 145 suites on 2026-12-14.
+
 ---
 
 <!--

@@ -192,56 +192,54 @@ choose well between two ways to do the same thing.
 The budget is **270 ms** from save to screen. It is split so each part can be
 measured and improved alone.
 
-| Stage | Budget | Measured on `examples/reference` (2026-12-18, `9665c00`) | Where it lives |
+| Stage | Budget | Measured on `examples/reference` (2026-12-18, `109abf9`) | Where it lives |
 |---|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** median (within budget; one 68 ms raw outlier) | `crates/iron-cli/src/dev.rs` watcher |
-| Rebuild | 200 ms | **1.6 ms** median (within budget; trial 1 rustc 176.1 ms, trials 2-7 literal patch 1.5-2.1 ms) | `crates/iron-cli/src/dev/thin.rs`, `dev/thin/args.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
-| Swap, warm, first request | 10 ms | **4.0 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
-| Paint the change | 20 ms | **15.0 ms** median (within budget) | in-page refresh client, first-frame probe |
-| **Total** | **270 ms** | **29.1 ms** median (within budget; trial 1 total 263.0 ms) | |
+| Detect the save | 40 ms | **4.0 ms** median (within budget; shared-host outliers at 53 and 67 ms) | `crates/iron-cli/src/dev.rs` watcher |
+| Rebuild | 200 ms | **2.1 ms** median (within budget; trial 1 worker rebuild 180.3 ms, trials 2-7 literal patch 1.7-2.6 ms) | `crates/iron-cli/src/dev/thin.rs`, `dev/thin/args.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
+| Swap, warm, first request | 10 ms | **1.6 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
+| Paint the change | 20 ms | **10.0 ms** median (within budget) | in-page refresh client, first-frame probe |
+| **Total** | **270 ms** | **30.3 ms** median (within budget; trial 1 total 195.9 ms) | |
 
-Measured on Windows 11, i5-11400, 15.7 GiB at commit `9665c00` (clean tree):
+Measured on Windows 11, i5-11400, 15.7 GiB at commit `109abf9` (clean tree):
 seven trials through `iron dev --refresh` on `examples/reference`. Trial 1 was a
-length-changing controller edit on captured rustc (rebuild 176.1 ms); trials 2-7
-were same-length plain string literal edits inside a direct const initializer on
-the guarded literal fast path (rebuild 1.5-2.1 ms, literal patch 0.2-0.3 ms).
-The median rebuild is the literal-patch median; the guard accepts only direct
-const initializers whose constant is passed as a bare runtime argument and
-rejects raw CR/LF, other const/static items, patterns, attributes, local macros
-and method/index uses. General non-literal controller compiles remain roughly
-180-210 ms depending on host noise. All four stages and the total meet their
-budgets. Paint is a 0 ms timer after the first animation frame following the DOM
-change (after that frame's renderer paint; display presentation is not
-observable from the page; the earlier two-animation-frame definition stays as
-the diagnostic `paint_two_frames_ms`, 31.0 ms in this run); the text reached the
-DOM in a median 3.0 ms (raw 3-4). The old generation served 31 HTTP 200
-responses through a build (40 requests during the check) with 0 failures and 6
-new-generation 200 responses after ready; a failed build kept generation 2
-serving with the compiler error in `/__hotreload/status` and an unchanged
-generation counter. The harness is `benchmarks/reload/measure.mjs` and records
+length-changing controller edit on the persistent worker (rebuild 180.3 ms);
+trials 2-7 were same-length plain string literal edits inside a direct const
+initializer on the guarded literal fast path (rebuild 1.7-2.6 ms, literal patch
+0.2-0.4 ms). The median rebuild is the literal-patch median; the guard accepts
+only direct const initializers whose constant is passed as a bare runtime
+argument and rejects raw CR/LF, other const/static items, patterns, attributes,
+local macros and method/index uses. General non-literal controller compiles run
+warm on the worker at about 130-150 ms (soak unloaded controller rebuild median
+133.0 ms at `1a95111`), down from the roughly 180-210 ms fresh-rustc floor.
+Hot-slice compile flags did not show a clean win in pass 15 and were not changed.
+All four stages and the total meet their budgets. Paint is a 0 ms timer after the
+first animation frame following the DOM change (after that frame's renderer
+paint; display presentation is not observable from the page; the earlier
+two-animation-frame definition stays as the diagnostic `paint_two_frames_ms`,
+25.0 ms in this run). The harness is `benchmarks/reload/measure.mjs` and records
 each trial's `rebuild_path`; raw trials and machine data are in
-`benchmarks/reload/results/9665c00.json` and the method is in
-`benchmarks/reload/README.md`. The previous clean run at `0d491d0` measured
-30.5 ms total, before it `58874fa` measured 210.8 ms total and `fcfd795`
-195.7 ms. The local soak (`benchmarks/reload/soak.mjs`,
-`results/soak-9665c00.json`) passed in nine phases: 15 unloaded controller
-reloads median 195 ms (rebuild 181.4 ms), 15 literal reloads median 9 ms
-(rebuild 1.7 ms, patch 0.3 ms), 5,189 concurrent requests through 15 mixed
-reloads (8 hot compiles, 7 literal patches) with 0 bad responses, failed-build
-and duplicate-route recovery, 30 generations with same host pid/all-hot-slot
-indirect evidence and +1.66 MiB working / +2.21 MiB private memory. A route-table
-edit benchmark (`benchmarks/reload/routes.mjs`, `results/routes-9665c00.json`,
-spike note `benchmarks/reload/ROUTES.md`) measured 199.5 ms total median for a
-`routes.rs` edit against 481.3 ms for one full plugin fallback edit in the same
-run (previous clean run at `0d491d0`: 201.6 ms against 501.6 ms; at `b75d0ca`:
-206.1 ms against 505.9 ms; at `3d6be46`: 202.8 ms against 500.1 ms; at
-`9998387`: 253.7 ms against 554.2 ms). The earliest baseline at `9f6ef8f`
-measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect
-inside budget. The budget numbers are unchanged. The 2026-12-12 handoff
-measurement of the in-process `cdylib` swap (3.7 ms swap/warm, swap p50 8.66 ms
-and p95 9.53 ms) stays in `HOT_RELOAD.md`. The watcher already has a content
-cache; a warm scan is 1.2–5.0 ms. The 40 ms detect is a poll setting, not a
-rewrite.
+`benchmarks/reload/results/109abf9.json` and the method is in
+`benchmarks/reload/README.md`. Pass 15 cut host activation with a binary-search
+PE export lookup (swap/warm 3.5 ms at `7a2b60d` to 1.6 ms) and route payloads
+that omit unchanged action objects once action slots are current (route swap
+6.1 ms to 1.4 ms); the CLI confirms activation before setting the slot flag and
+resets it on any error or fallback. The local soak (`benchmarks/reload/soak.mjs`,
+`results/soak-1a95111.json`) passed at `1a95111` (code `109abf9`) in nine phases:
+15 unloaded controller reloads median 150 ms (rebuild 133.0 ms), 15 literal
+patches median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent requests
+through 15 mixed reloads with 0 bad responses, failed-build, rapid-save and
+duplicate-route recovery, and 30 generations with same host pid/all-hot-slot
+indirect evidence and +1.38 MiB working / +1.48 MiB private memory. A route-table
+edit benchmark (`benchmarks/reload/routes.mjs`, `results/routes-0511ae3.json`,
+spike note `benchmarks/reload/ROUTES.md`) measured 148.0 ms total median for a
+`routes.rs` edit against 531.8 ms for one full plugin fallback edit in the same
+run. These are local Windows reference-host runs, not CI; the live reload CI job
+closes A2-08 on its first green run. The earliest baseline at `9f6ef8f` measured
+22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect inside
+budget. The budget numbers are unchanged. The 2026-12-12 handoff measurement of
+the in-process `cdylib` swap (3.7 ms swap/warm, swap p50 8.66 ms and p95 9.53 ms)
+stays in `HOT_RELOAD.md`. The watcher already has a content cache; a warm scan
+is 1.2–5.0 ms. The 40 ms detect is a poll setting, not a rewrite.
 
 **The rule.** A reload feature is not done until it meets the bar on the
 reference app. A number without the machine, the commit and the app is not a
@@ -337,9 +335,10 @@ Four more that follow from the engineering doctrine:
 The dev poll dropped from 250 ms to 40 ms. It is a setting, not a rewrite, and it
 removed most of the 540 → 270 detect gap. H-01/H-02 measured the bar on
 `examples/reference` at commit `9f6ef8f`: 22.0 / 2,528.7 / 333.9 / 51.0 ms
-(total 2,927.3 ms). Reload work through pass 6 brought the same harness to
-8.0 / 173.7 / 3.5 / 27.0 ms at commit `0ed78dc` (total 211.3 ms), with detect,
-rebuild, swap/warm and total inside budget and paint over 20 ms, as the reload
-bar above records. The machine, commit and raw trials are in
-`PERFORMANCE_BUDGET.md`, `benchmarks/reload/README.md` and
-`benchmarks/reload/results/0ed78dc.json`.
+(total 2,927.3 ms). Reload work through pass 15 brought the same harness to
+4.0 / 2.1 / 1.6 / 10.0 ms at commit `109abf9` (total 30.3 ms), with every stage
+and the total inside budget, the route run at `0511ae3` at 148.0 ms against
+531.8 ms fallback, and the nine-phase soak at `1a95111` passing, as the reload
+bar above records. These are local Windows reference-host runs, not CI. The
+machine, commits and raw trials are in `PERFORMANCE_BUDGET.md`,
+`benchmarks/reload/README.md` and `benchmarks/reload/results/109abf9.json`.

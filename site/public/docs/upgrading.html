@@ -49,6 +49,10 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +77,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +96,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +136,14 @@
           <a href="/docs/upgrading" aria-current="page" class="is-active">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -189,8 +209,8 @@
 <p>This guide covers source-compatibility changes since 0.1.0, up to the 1.0.0
 release on 2026-12-18. The sections are the actions a 0.1 application must
 take when it moves to 1.0.0. The versioning rules are in
-<a href="VERSIONING.md"><code>VERSIONING.md</code></a> and the full change list is in
-<a href="CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
+<a href="/docs/versioning"><code>VERSIONING.md</code></a> and the full change list is in
+<a href="/docs/changelog"><code>CHANGELOG.md</code></a>.</p>
 <p>Adding a defaulted trait method or a new item is marked <strong>additive</strong>. A change
 that stops existing code compiling, or changes an observable default, is
 marked <strong>breaking</strong> or <strong>behaviour</strong>. Every entry names the action.</p>
@@ -210,7 +230,7 @@ API-token management, passkey routes (optional <code>passkey</code> feature), ac
 deletion and OAuth behind the <code>OAuthApi</code> seam. The Go port adds
 <code>Scope</code>, <code>DefaultConfigForScope</code>, <code>Registry</code>, <code>NewRegistry</code> and <code>auth.v2</code>
 session handling in <code>go/auth</code>. Details are under 1.0.0 in
-<a href="CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
+<a href="/docs/changelog"><code>CHANGELOG.md</code></a>.</p>
 <h2 id="toolchain">Toolchain</h2>
 <h3 id="rust-version-is-now-189--breaking"><code>rust-version</code> is now 1.89 — breaking</h3>
 <p>The workspace claimed 1.75, but the resolved dependency tree already required
@@ -590,7 +610,7 @@ No existing call site changes: plain SMTP remains the default.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/audit"><span>Previous</span>Audit</a>
-<a class="doc-pager-next" href="/docs/blog"><span>Next</span>Demo →</a>
+<a class="doc-pager-next" href="/docs/versioning"><span>Next</span>Versioning →</a>
         </nav>
       </article>
     </div>
@@ -605,7 +625,7 @@ No existing call site changes: plain SMTP remains the default.</p>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

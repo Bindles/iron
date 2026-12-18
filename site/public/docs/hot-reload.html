@@ -49,6 +49,10 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +77,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +96,10 @@
           <a href="/docs/hot-reload" aria-current="page" class="is-active">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +136,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -529,7 +549,7 @@ requests already inside an action finish on the mapped old code. A routes-only e
 rebuild 137.6 with hot compile 136.4, swap 1.4, request 4.0 ms) against
 531.8 ms total for a full plugin fallback edit in the same run
 (<code>benchmarks/reload/results/routes-0511ae3.json</code>,
-<a href="benchmarks/reload/ROUTES.md"><code>benchmarks/reload/ROUTES.md</code></a>); at <code>7a2b60d</code>
+<a href="/docs/reload-routes"><code>benchmarks/reload/ROUTES.md</code></a>); at <code>7a2b60d</code>
 it measured 142.9 ms total (rebuild 130.2, swap 6.1) against 500.1 ms, so
 swap fell 6.1 -&gt; 1.4 ms while rebuild stayed in the rustc range. The prior
 clean run at <code>8584291</code> measured 191.2 ms (rebuild 176.9) against 496.5 ms, at
@@ -1671,7 +1691,7 @@ application, not a generic ABI.</li>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/auth-blog"><span>Previous</span>Auth blog</a>
-<a class="doc-pager-next" href="/docs/doctrine"><span>Next</span>Doctrine →</a>
+<a class="doc-pager-next" href="/docs/reload-routes"><span>Next</span>Routes spike →</a>
         </nav>
       </article>
     </div>
@@ -1686,7 +1706,7 @@ application, not a generic ABI.</li>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

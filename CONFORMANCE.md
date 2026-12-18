@@ -712,16 +712,20 @@ Go may claim a feature only when all ten rules hold.
    detect, 200 build, 10 swap, 20 paint, on `examples/reference`. H-01/H-02
    measured the Rust supervised path at commit `9f6ef8f`: detect 22.0 ms met
    the budget; rebuild 2,528.7 ms, swap/warm 333.9 ms and paint 51.0 ms were
-   over budget. The latest clean Rust run at commit `9665c00` measured
-   8.0 / 1.6 / 4.0 / 15.0 ms (total 29.1 ms): every stage and the total meet
-   the budget and the gate passes. Trials 2-7 changed only a same-length plain
-   string literal in a direct const initializer (1.5-2.1 ms rebuild, 0.2-0.3 ms
-   patch); trial 1 was a length-changing controller edit on rustc (176.1 ms
-   rebuild), and general non-literal controller compiles remain roughly
-   180-210 ms depending on host noise. Paint is a first-frame probe after the
-   frame's renderer paint; the old two-frame value is the diagnostic 31.0 ms;
-   the previous clean run at `0d491d0` was 30.5 ms, before it `58874fa` was
-   210.8 ms and `fcfd795` 195.7 ms.
+   over budget. The latest local Windows reference-host run at `109abf9`
+   measured 4.0 / 2.1 / 1.6 / 10.0 ms (total 30.3 ms): every stage and the total
+   meet the budget and all five gate rows and both safety checks pass. Trials
+   2-7 changed only a same-length plain string literal in a direct const
+   initializer (1.7-2.6 ms rebuild, 0.2-0.4 ms patch); trial 1 was a
+   length-changing controller edit on the controller worker (180.3 ms rebuild),
+   and general non-literal controller compiles run warm at about 130-150 ms
+   (soak rebuild median 133.0 ms at `1a95111`). Paint is a first-frame probe
+   after the frame's renderer paint; the old two-frame value is the diagnostic
+   25.0 ms; raw detect includes shared-host outliers at 53 and 67 ms. The route
+   run at `0511ae3` (code `109abf9`) measured 148.0 ms total against 531.8 ms
+   fallback, and the soak at `1a95111` passed nine phases with 3,635 concurrent
+   requests and 0 bad responses. These are local runs, not CI; the live CI job
+   closes A2-08 on its first green run.
    See `PERFORMANCE_BUDGET.md` and `benchmarks/reload/README.md`.
 9. **Feature table.** The row says `go: pass`, the report link and the date.
 10. **Two green runs.** Two consecutive CI runs pass before the claim is

@@ -176,7 +176,7 @@ retry of failed occurrences and timezone-rule fingerprints.
 | Tool | State | Notes |
 |---|---|---|
 | `iron dev` | ● | Build and run, watch, template reload |
-| Hot reload | ● | Generation swap; reload bar measured on `examples/reference` at `9665c00` (detect 8.0, rebuild 1.6 median with trial 1 at 176.1 ms on rustc and trials 2-7 on same-length literal patches, swap/warm 4.0, paint 15.0 with the first-frame probe, two-frame diagnostic 31.0; total 29.1 ms; all stages and total meet the 270 ms budget and the gate passes); route hot slice at `9665c00` (199.5 ms total vs 481.3 ms full-plugin fallback); local soak passed |
+| Hot reload | ● | Generation swap; clean reference-host controller run at `109abf9` measured detect 4.0, rebuild 2.1 (literal-patch median; trial 1 worker rebuild 180.3 ms; trials 2-7 1.7-2.6 ms), swap/warm 1.6, paint 10.0 (two-frame diagnostic 25.0; detect outliers 53 and 67 ms), total 30.3 ms; all five gate rows and both safety checks pass. Route hot slice at `0511ae3` (code `109abf9`): 148.0 ms total vs 531.8 ms full-plugin fallback. Soak at `1a95111` (code `109abf9`) passed nine phases: 3,635 concurrent requests, 0 bad responses, +1.38 MiB working / +1.48 MiB private. Local Windows runs, not CI; A2-08 waits for the first green live CI run |
 | Trace and viewer | ● | V-01 to V-05 and V-04T: `iron-trace`, dev endpoint, viewer and `iron trace` |
 | Error overlay | ◐ | Build errors shown; runtime error file/line is H-03 |
 | Generators | ● | G1/G2 gaps; see the board |
@@ -202,28 +202,30 @@ exists and publishes the four speed numbers with machine and commit in
 [`examples/reference/README.md`](examples/reference/README.md) (PR-01). Its
 save-to-screen number is the persistent thin-plugin `iron dev --refresh` path
 (with the supervised restart fallback for edits outside the hot slices). The
-reload bar on this app at commit `9665c00` measured detect 8.0 ms (within the
-40 ms budget; raw 2-68 ms with one 68 ms outlier), rebuild 1.6 ms median (within
-200 ms; trial 1 was 176.1 ms on rustc and trials 2-7 were 1.5-2.1 ms same-length
-literal patches; general non-literal controller compiles remain roughly
-180-210 ms depending on host noise), swap/warm 4.0 ms (within 10 ms) and paint
-15.0 ms (within 20 ms, first-frame probe after the frame's renderer paint; the
-old two-frame diagnostic is 31.0 ms), total 29.1 ms (within 270 ms); all stages
-and total meet the budget, the gate passes every row, and the old generation
-serves through builds and failed builds under `iron dev --refresh`. Raw trials
-are in `benchmarks/reload/results/9665c00.json`; the previous clean run at
-`0d491d0` measured total 30.5 ms, before it `58874fa` measured total 210.8 ms and
-`fcfd795` 195.7 ms. The local soak (`benchmarks/reload/soak.mjs`,
-`results/soak-9665c00.json`) passed at `9665c00` in nine phases: 5,189
-concurrent requests through 15 mixed reloads (8 hot compiles, 7 literal patches)
-with 0 bad responses, failed-build and duplicate-route recovery, route edits
-after controller edits, and 30 generations with same host pid/all-hot-slot
-indirect evidence and +1.66 MiB working / +2.21 MiB private memory. The
-route-edit benchmark at `9665c00` measured 199.5 ms total against 481.3 ms for a
-full plugin fallback edit (`benchmarks/reload/ROUTES.md`,
-`results/routes-9665c00.json`; previous clean run at `0d491d0`: 201.6 ms against
-501.6 ms; at `b75d0ca`: 206.1 ms against 505.9 ms; at `3d6be46`: 202.8 ms against
-500.1 ms; at `9998387`: 253.7 ms against 554.2 ms).
+reload bar on this app at commit `109abf9` measured detect 4.0 ms (within the
+40 ms budget; raw 3-10 ms plus shared-host outliers at 53 and 67 ms), rebuild
+2.1 ms median (within 200 ms; trial 1 was a length-changing controller edit on
+the persistent worker at 180.3 ms and trials 2-7 were 1.7-2.6 ms same-length
+literal patches; general non-literal controller compiles run warm on the worker
+at about 130-150 ms, down from the earlier 180-210 ms fresh-rustc floor),
+swap/warm 1.6 ms (within 10 ms) and paint 10.0 ms (within 20 ms, first-frame
+probe after the frame's renderer paint; the old two-frame diagnostic is 25.0 ms),
+total 30.3 ms (within 270 ms); all stages and total meet the budget, the gate
+passes every row, and the old generation serves through builds and failed builds
+under `iron dev --refresh`. Raw trials are in
+`benchmarks/reload/results/109abf9.json`; hot-slice compile flags did not show a
+clean win in pass 15 and were not changed. The local soak
+(`benchmarks/reload/soak.mjs`, `results/soak-1a95111.json`) passed at `1a95111`
+(code `109abf9`) in nine phases: 15 unloaded controller reloads median 150 ms
+(rebuild 133.0 ms), 3,635 concurrent requests through 15 mixed reloads with 0
+bad responses, failed-build and duplicate-route recovery, route edits after
+controller edits, and 30 generations with same host pid/all-hot-slot indirect
+evidence and +1.38 MiB working / +1.48 MiB private memory. The route-edit
+benchmark at `0511ae3` (code `109abf9`, `benchmarks/reload/ROUTES.md`,
+`results/routes-0511ae3.json`) measured 148.0 ms total (detect 3.0, rebuild
+137.6, swap 1.4, request 4.0) against 531.8 ms for one full plugin fallback edit;
+swap fell from 6.1 ms at `7a2b60d` after binary-search PE export lookup and route
+payload action omission. These are local Windows reference-host runs, not CI;
 `benchmarks/reload/README.md` and `PERFORMANCE_BUDGET.md` record the method and
 history. The baseline at
 `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).
@@ -642,5 +644,6 @@ cargo run -p rust-anything -- prove .
 | 2026-12-18 | O-02 second Rails ORM wave adds a direct `iron::orm` runner in `crates/iron/tests/rails_orm_port.rs`: 31 Rails ActiveRecord 8.1.4.1 tests for persistence (4), timestamps (2), relations (5), associations (4), validations (2), callbacks (8), dirty tracking (4), nested attributes (1) and optimistic locking (1), each run on memory and SQLite; each test names its Rails source and records adaptations | `cargo test -p iron-framework --test rails_orm_port` passes 31/31; O-02 stays partial: the wider Rails suite, validation contexts, uniqueness validation, callback variants, association scopes/proxies and locking on destroy remain open, and the shared fixture is still a SQLite shim |
 
 | 2026-12-18 | GO-AUTH-01 in-repo Go scoped auth landed: `go/auth` adds `Scope`, `DefaultConfigForScope`, `Registry`/`NewRegistry` with duplicate scope/prefix/cookie checks, the `auth.v2` envelope (fail-closed parse, legacy `user` migration, 16 KiB limit, per-scope CSRF), per-scope cookies (`_iron_session`, `_iron_auth_<scope>_session`) and sign-in/rotation/sign-out that touch only the acting scope; new `go/auth/scopes_test.go` covers the envelope contract, registry collisions and two-scope isolation; the Go fixture mounts an `admin` scope at `/admin/auth`; `conformance/cases/auth/scopes_sign_in_and_logout_isolation.json` is ported from the legacy vector | `go test ./...` and `go vet ./...` pass in `go/`; iron and Go pass 83/83 `--level all` (82/82 core) with matching `cases_hash` `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`; the legacy `TestSharedVectors/scopes-sign-in-and-logout-isolation` passes in Go; canonical `Bindles/ironauth` GSC-00..GSC-30 were not edited or tagged in this pass |
+| 2026-12-18 | Reload pass 15 and roadmap closure: controller gate at `109abf9` measured 4.0 / 2.1 / 1.6 / 10.0 ms (total 30.3 ms), route run at `0511ae3` (code `109abf9`) measured 148.0 ms vs 531.8 ms fallback, and nine-phase soak at `1a95111` (code `109abf9`) passed with 3,635 concurrent requests and 0 bad responses; host activation uses binary-search PE export lookup and route payloads omit unchanged action objects once slots are confirmed; compile-flag probes rejected; 1.0 board is 36 of 38 shipped with H17 and D10 open; 2.0 board revised to 19 cards in three capped waves | Local Windows reference-host runs pass; live CI reload job landed, first green run pending |
 
 **Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13, ST-01, ORM-01 and ORM-03 landed, the AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially; the in-repo Go copy passes `auth.scopes` and the canonical `Bindles/ironauth` GSC cards stay open; remaining cards include the open AUTH-14 parts, I-25 live S3 bucket, the remaining O-02 Rails ORM test port and direct-runner gaps, Go parity and shared storage/trace cases.

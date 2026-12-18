@@ -4,7 +4,7 @@
     "titleEm": "to 2.0",
     "kicker": "Next horizon",
     "date": "18 December 2026",
-    "lede": "One executable contract, two certified runtimes, agent-native by default. The next four weeks toward 2.0, split into cards. Each card names the check that closes it; blocked cards stay open."
+    "lede": "One executable contract, two certified runtimes, agent-native by default. 19 cards in three capped waves (Now 4, Next 5, Later 5 active) plus 2 blocked and 3 shipped. Each card names the check that closes it; blocked cards do not consume wave slots."
   },
   "northstars": [
     {
@@ -46,7 +46,7 @@
       "stream": "life",
       "tag": "North star · Lifecycle",
       "title": "Production shape on day one.",
-      "body": "Bounded graceful shutdown with /ready flipping 503 during drain, a metrics/trace seam with no forced OTel dependency, the reload budget as a CI gate, and deploy init plus smoke checks on a generated app.",
+      "body": "Bounded graceful shutdown with /ready flipping 503 during drain, a metrics/trace seam with no forced OTel dependency, the reload budget as a live CI gate, and deploy init plus smoke checks on a generated app.",
       "chips": [
         "drain <= 30 s",
         "/ready 503 on drain",
@@ -69,24 +69,23 @@
   "lanes": [
     {
       "key": "now",
-      "label": "Week 1",
-      "note": "Close the 1.0 seams and open the agent door."
+      "label": "Now",
+      "note": "Close the 1.0 seams. Four independent cards; first wave."
     },
     {
       "key": "next",
-      "label": "Weeks 2-3",
-      "note": "Bounded lifecycle, measured reload, agent dev loop and ORM depth."
+      "label": "Next",
+      "note": "Bounded lifecycle, dev loop, certify and auth depth. Five cards; starts after Now."
     },
     {
       "key": "later",
-      "label": "Week 4 & blocked",
-      "note": "Production shape, Go breadth and cards waiting on another repository."
+      "label": "Later & blocked",
+      "note": "Five queued cards for storage, ORM depth, production shape, Go spike and 2.0 docs; two blocked cards wait outside this repository."
     },
     {
       "key": "shipped",
       "label": "Shipped",
-      "note": "Implementation and its named check pass on the integrated tree.",
-      "empty": "No card in this lane yet."
+      "note": "Implementation and its named check pass on the integrated tree."
     }
   ],
   "streams": [
@@ -120,8 +119,7 @@
       "title": "iron describe --json",
       "desc": "One machine-readable description of an app: version, routes with methods, models and tables, auth scopes and mounts, capabilities and generated files. Read-only and deterministic.",
       "done": "iron describe --json validates against a schema test and lists every route a generated app mounts; snapshot test on examples/reference.",
-      "dep": "A2-03",
-      "evidence": "Landed in crates/iron-cli/src/describe.rs with CLI wiring (main.rs, cli.rs) and schema conformance/schema/describe.schema.json. Static, read-only, deterministic scan: app name/version, routes with method/path/helper/controller from src/routes.rs, models with table and file, tables with migration, auth scopes with prefix/cookie, capabilities (auth/models/migrations/sorted iron features) and sorted files under src/. Six unit tests pass (comment-ignoring scans, iron features parsed only from the iron dependency entry); integration tests pass: examples/reference matches snapshot crates/iron-cli/tests/snapshots/describe-reference.json and validates against the schema, a generated scaffold app lists all 9 mounted routes with empty optional features plus Reminder/Post models and reminders/posts tables, and describe outside an app returns the JSON error envelope."
+      "evidence": "Landed in crates/iron-cli/src/describe.rs with CLI wiring and conformance/schema/describe.schema.json. Static, read-only, deterministic scan of app name/version, routes, models, migrations, auth scopes, capabilities and sorted source files. Six unit tests pass; integration tests pass: examples/reference matches snapshot crates/iron-cli/tests/snapshots/describe-reference.json and validates against the schema, a generated scaffold app lists all 9 mounted routes plus Reminder/Post models and reminders/posts tables, and describe outside an app returns the JSON error envelope."
     },
     {
       "id": "A2-02",
@@ -131,8 +129,7 @@
       "title": "Stable CLI error envelope",
       "desc": "Every CLI failure prints one JSON object when --json is set: {schemaVersion, ok, exitCode, error: {code, summary, where, nextActions}}; human output stays unchanged.",
       "done": "Unit tests cover exit codes 1 and 2 and one unknown-route error; existing CLI tests stay green.",
-      "dep": "A2-13",
-      "evidence": "Landed in crates/iron-cli: envelope.rs Failure with schemaVersion 1, ok, exitCode and error {code, summary, where, nextActions}; global --json switch while trace keeps its own --json document; usage and unknown-command errors exit 2, runtime failures exit 1, delegated cargo commands that exit non-zero keep their code as command_failed with child output on stderr, doctor --json reports a failing report as failed, trace --json failures use not_found/unavailable/usage/malformed_trace; human output unchanged apart from usage exit code 2. Unit tests cover exit codes 1 and 2 and missing trace route; integration test crates/iron-cli/tests/json_envelope.rs covers unknown command, delegated failure and failed doctor. All 221 iron-cli bin unit tests and the 3 integration tests pass on 2026-12-18."
+      "evidence": "Landed in crates/iron-cli: envelope.rs Failure with schemaVersion 1, ok, exitCode and error {code, summary, where, nextActions}; global --json switch while trace keeps its own --json document. Usage and unknown-command errors exit 2, runtime failures exit 1, delegated cargo failures keep their exit code as command_failed with child output on stderr, doctor failures report failed, and trace failures use not_found/unavailable/usage/malformed_trace. Unit tests and crates/iron-cli/tests/json_envelope.rs pass; all 221 iron-cli bin unit tests and 3 integration tests pass on 2026-12-18."
     },
     {
       "id": "A2-03",
@@ -142,7 +139,7 @@
       "title": "Agent pack",
       "desc": "iron new writes a managed AGENTS.md block with commands, architecture and the conformance rule; iron agents sync refreshes only that block; the site publishes /llms.txt with the doc map.",
       "done": "Snapshot test of a generated app; agents sync is idempotent and preserves manual edits outside the block; docs check passes.",
-      "dep": "A2-01"
+      "dep": "A2-01 (shipped)"
     },
     {
       "id": "A2-04",
@@ -151,8 +148,7 @@
       "effort": "M",
       "title": "Shared trace cases",
       "desc": "Three shared trace cases under conformance/cases/trace/ (request id echoed, status and bytes recorded, reset clears the ring) for iron and Go.",
-      "done": "Both runners pass the new cases with the same cases_hash; fixture spec stays v7.",
-      "dep": "-"
+      "done": "Both runners pass the new cases with the same cases_hash; fixture spec stays v7."
     },
     {
       "id": "A2-05",
@@ -162,7 +158,7 @@
       "title": "Go scopes in canonical ironauth",
       "desc": "Port the landed in-repo Go scoped auth to Bindles/ironauth (GSC-00..GSC-30), run its suite and tag go/v1.0.0 when parity holds.",
       "done": "Canonical repo tests pass the same legacy vector and a drift test shows both vectors.json copies identical; tag only after that.",
-      "dep": "GO-AUTH-01",
+      "dep": "GO-AUTH-01 (shipped)",
       "evidence": "Blocked on the separate Bindles/ironauth repository; the in-repo go/ port already passes the legacy auth.scopes vector and the shared auth.scopes case."
     },
     {
@@ -170,11 +166,10 @@
       "stream": "auth",
       "status": "now",
       "effort": "M",
-      "title": "Passkey truth-up and browser ceremony",
-      "desc": "Fix the README stale passkeys-not-mounted paragraph; add a Playwright CDP virtual-authenticator test that enrolls and signs in with a passkey on the reference app.",
+      "title": "Passkey browser ceremony",
+      "desc": "Add a Playwright CDP virtual-authenticator test that enrolls and signs in with a passkey on the reference app. The README truth-up landed in the 1.0.0 closure.",
       "done": "Browser test passes in CI; README matches the routes.",
-      "dep": "-",
-      "evidence": "README passkey truth-up landed in the 1.0.0 closure (2026-12-18); the browser virtual-authenticator ceremony test is not started."
+      "evidence": "README passkey truth-up landed in the 1.0.0 closure (2026-12-18); the browser virtual-authenticator ceremony test is the only open item."
     },
     {
       "id": "A2-07",
@@ -183,19 +178,17 @@
       "effort": "M",
       "title": "Bounded shutdown and drain",
       "desc": "A configurable drain budget (default 30 s) on the server; on SIGTERM /ready answers 503 while in-flight requests finish; /health stays up; forced exit when the budget expires.",
-      "done": "Test with a slow handler shows 503 on /ready, completion of the in-flight request, and exit at the budget; config docs added.",
-      "dep": "-"
+      "done": "Test with a slow handler shows 503 on /ready, completion of the in-flight request, and exit at the budget; config docs added."
     },
     {
       "id": "A2-08",
       "stream": "life",
-      "status": "next",
+      "status": "now",
       "effort": "S",
       "title": "Reload budget CI gate",
-      "desc": "Turn the measured budget in PERFORMANCE_BUDGET.md into a CI check on the reload benchmark: paint <= 20 ms, total <= 270 ms (medians over recorded runs).",
-      "done": "A deliberately slow run fails the gate; the current tree passes; numbers recorded from the run, never estimated.",
-      "dep": "-",
-      "evidence": "Gate in benchmarks/reload/gate.mjs with budgets.mjs (shared with measure.mjs) and eleven tests in gate.test.mjs (run `bun test benchmarks/reload/gate.test.mjs`). The gate reads the reload rows from PERFORMANCE_BUDGET.md, rejects estimated numbers for budgeted stages (median/min/max and trials_ms must match the raw trial rows), dirty trees, skipped paint or checks, and budget drift. The harness records paint_ms with a 0 ms timer after the first animation frame following the DOM change (after that frame's renderer paint; display presentation is not observable from the page); the old two-animation-frame value stays as the diagnostic paint_two_frames_ms. Clean seven-trial run at 9665c00 (benchmarks/reload/results/9665c00.json, 2026-12-18): detect 8.0 (one 68 ms raw outlier), rebuild 1.6 (trial 1 was 176.1 ms on captured rustc; trials 2-7 were 1.5-2.1 ms on the hardened guarded same-length literal fast path with 0.2-0.3 ms literal patch), swap/warm 4.0, paint 15.0 (two-frame diagnostic 31.0), total 29.1 ms; all five gate rows and both safety checks pass. General non-literal controller compiles remain roughly 180-210 ms depending on host noise. The local soak harness benchmarks/reload/soak.mjs passed at 9665c00 in nine phases: 5,189 concurrent requests through 15 mixed reloads (8 hot compiles, 7 literal patches) with 0 bad responses, failed-build and duplicate-route recovery, route edits after controller edits, and 30 generations with same-host/all-hot-slot indirect evidence and +1.66 MiB working / +2.21 MiB private memory (benchmarks/reload/results/soak-9665c00.json). Previous clean run at 0d491d0: 8.0 / 1.6 / 3.9 / 17.0 ms, total 30.5 ms; at 58874fa: 2.0 / 187.1 / 4.1 / 14.0 ms, total 210.8 ms; fcfd795: 195.7 ms. Earlier clean run at 38125f3 (two-frame probe) failed paint only (32.0 > 20 ms, total 228.6 ms); the first clean run at d967367 failed rebuild and paint (203.9 and 26.0 ms). The CI job `reload` in .github/workflows/ci.yml runs on windows-latest with the Windows GNU Rust host toolchain, MinGW, Bun and Playwright 1.55.0 Chromium: it runs gate.test.mjs, checks the latest recorded clean run, and runs the live benchmark through `gate.mjs --run`, uploading the raw result and gate report as the reload-live artifact. The CI runner is GitHub's windows-latest host, so hardware differs from the Windows reference host; the same absolute budgets apply, and the card closes on the first green live CI run. A regression test in gate.test.mjs checks that the reload job sets up Windows GNU and invokes `gate.mjs --run` with Playwright. Clean reference-host run at 7a2b60d (benchmarks/reload/results/7a2b60d.json, 2026-12-18): detect 8.0, rebuild 1.6 (trial 1 120.6 ms on the controller worker; trials 2-7 1.5-1.7 ms literal patches), swap/warm 3.5, paint 15.0 (two-frame diagnostic 32.0), total 29.0 ms; all five gate rows and both safety checks pass. Live runs use `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR`. Pass 15 clean reference-host run at 109abf9 (benchmarks/reload/results/109abf9.json, 2026-12-18): detect 4.0 (raw 3-10 plus outliers 53 and 67 ms), rebuild 2.1 (trial 1 shared-host outlier 180.3 ms on the controller worker; trials 2-7 1.7-2.6 ms literal patches), swap/warm 1.6 (binary-search PE export lookup; down from 3.5 ms at 7a2b60d), paint 10.0 (two-frame diagnostic 25.0), total 30.3 ms; all five gate rows and both safety checks pass, general hot compile rebuild unchanged after rejected codegen-unit/incremental/mir-opt probes. Clean soak at 1a95111 (code 109abf9, benchmarks/reload/results/soak-1a95111.json): nine phases pass, 15 unloaded controller reloads median 150 ms (rebuild 133.0 ms), 3,635 concurrent requests with 0 bad responses, +1.38 MiB working / +1.48 MiB private. These are local Windows reference-host runs; GitHub Actions CI has not run yet."
+      "desc": "Keep the measured reload budget in PERFORMANCE_BUDGET.md as a live CI gate: paint <= 20 ms and total <= 270 ms medians over seven trials, plus both safety checks.",
+      "done": "A deliberately slow run fails the gate; the current tree passes the live CI gate; numbers are recorded from the run, never estimated.",
+      "evidence": "Gate in benchmarks/reload/gate.mjs with budgets.mjs (shared with measure.mjs) and eleven tests in gate.test.mjs; the gate rejects estimated numbers, dirty trees, skipped paint or checks, and budget drift. The .github/workflows/ci.yml job `reload` runs on windows-latest with the Windows GNU Rust toolchain, MinGW, Bun and Playwright 1.55.0 Chromium: it runs gate.test.mjs, checks the latest recorded clean run, and runs the live benchmark through gate.mjs --run, uploading reload-live artifacts. Pass 15 clean controller run at 109abf9 (benchmarks/reload/results/109abf9.json): detect 4.0, rebuild 2.1, swap/warm 1.6, paint 10.0 ms, total 30.3 ms (trial 1 shared-host outlier 180.3 ms; trials 2-7 literal patches 1.7-2.6 ms; detect outliers 53 and 67 ms); all five gate rows and both safety checks pass. Clean route run at 0511ae3 (code 109abf9): 148.0 ms total against 531.8 ms fallback. Clean soak at 1a95111 (code 109abf9): nine phases pass, 3,635 concurrent requests with 0 bad responses. These are local Windows reference-host runs, not CI; GitHub Actions has not run the reload job yet and the card closes on its first green live CI run."
     },
     {
       "id": "A2-09",
@@ -204,28 +197,27 @@
       "effort": "M",
       "title": "HTTP metrics seam",
       "desc": "A stable dependency-free metrics/tracing seam for request count, duration, status and route name; an optional feature wires OTel; no OTel dependency by default.",
-      "done": "Unit test with an in-memory recorder; feature-off build compiles; docs say which OTel signals are stable vs beta.",
-      "dep": "-"
+      "done": "Unit test with an in-memory recorder; feature-off build compiles; docs say which OTel signals are stable vs beta."
     },
     {
       "id": "A2-10",
       "stream": "contract",
-      "status": "next",
+      "status": "later",
       "effort": "M",
       "title": "Shared storage cases",
       "desc": "Storage cases for put/get/delete, signed URL verify/expiry and local adapter round trip in the shared kit with a storage adapter on both fixtures.",
       "done": "Both hosts pass the new cases with one cases_hash; fixture spec bumped only if needed.",
-      "dep": "-"
+      "dep": "A2-04"
     },
     {
       "id": "A2-11",
       "stream": "contract",
-      "status": "next",
+      "status": "later",
       "effort": "L",
-      "title": "ORM uniqueness and validation contexts",
-      "desc": "Uniqueness validation (scoped by column/tenant), validation contexts, and the matching direct iron::orm tests.",
-      "done": "Shared ORM case plus direct tests on memory and SQLite; O-02 notes updated.",
-      "dep": "A2-14"
+      "title": "ORM constraints and callbacks",
+      "desc": "Uniqueness validation (scoped by column/tenant), validation contexts, and after_commit / after_rollback callbacks that run only after the transaction commits, in one ORM depth slice with direct tests on memory and SQLite.",
+      "done": "Shared ORM case plus direct tests on memory and SQLite; O-02 notes updated; callbacks fail tests if they run before commit.",
+      "evidence": "A2-14 (ORM after-commit callbacks) merged into this card so ORM depth has one owner and one integration pass; neither part is started."
     },
     {
       "id": "A2-12",
@@ -235,7 +227,7 @@
       "title": "Dev MCP bridge (read-only)",
       "desc": "Loopback-only MCP server in iron dev: get_reload_status, get_errors, get_request_trace, list_routes, check_route. Read-only; never binds public interfaces.",
       "done": "Tests against a running dev server; tool list and JSON shapes documented; one shared HTTP-conformance case covers the route check.",
-      "dep": "A2-01"
+      "dep": "A2-01 (shipped)"
     },
     {
       "id": "A2-13",
@@ -245,17 +237,7 @@
       "title": "iron certify --json",
       "desc": "Run the shared suite for the current app/host and return the schema-1 report plus a one-line verdict and next actions.",
       "done": "CLI test on the fixture returns exit 0 on pass and non-zero on a seeded failure; report validates against report.schema.json.",
-      "dep": "A2-02"
-    },
-    {
-      "id": "A2-14",
-      "stream": "contract",
-      "status": "next",
-      "effort": "M",
-      "title": "ORM after-commit callbacks",
-      "desc": "after_commit and after_rollback callbacks that run only after the transaction commits, with direct tests on memory and SQLite.",
-      "done": "O-02 doc lists the closed gap; tests fail if the callback runs before commit.",
-      "dep": "-"
+      "dep": "A2-02 (shipped)"
     },
     {
       "id": "A2-15",
@@ -265,7 +247,8 @@
       "title": "devise_for :admins shared case",
       "desc": "A shared auth case covering two Devise-style scopes on /auth and /admin/auth end to end (register, sign in, isolated sign-out, cross-scope CSRF refusal).",
       "done": "Passes on iron and the in-repo Go host with the same cases_hash; AUTH-14 notes updated.",
-      "dep": "GO-AUTH-01"
+      "dep": "GO-AUTH-01 (shipped)",
+      "evidence": "The in-repo Go scoped auth case (GO-AUTH-01, 2026-12-18) is the prerequisite; the admin two-scope case is not started."
     },
     {
       "id": "A2-16",
@@ -275,8 +258,7 @@
       "title": "Route table as data",
       "desc": "Investigate and prototype reloading route tables without a full swap; record the measurement and either ship or write a no-go with numbers.",
       "done": "A spike doc with measured numbers; no claim without a benchmark file.",
-      "dep": "-",
-      "evidence": "Shipped host-owned dispatch slots (exported __iron_hot_slot and __iron_hot_routes_slot), a guarded routes.rs hot slice (__iron_hot_routes, IRONRT01 payload with the cached hot action objects), the generic-wrapper/non-generic Router::register_handler split, a host-lifetime cached scaffold image with drop-guard route-slot rollback and validated action-slot writes (unit tests for rollback and no partial writes), and the route benchmark benchmarks/reload/routes.mjs. Clean seven-trial run at 9665c00 (benchmarks/reload/results/routes-9665c00.json, 2026-12-18): detect 3.0, rebuild 184.1 (hot compile 183.0), swap 6.6, request 4.0 ms, total 199.5 ms median, against 481.3 ms total (rebuild 472.9 ms) for one full plugin fallback edit in the same run; all 7 trials used the hot path, GET /about flipped 404/200 as expected and GET / kept serving the reference page. Previous clean run at 0d491d0 (benchmarks/reload/results/routes-0d491d0.json): 201.6 ms against 501.6 ms fallback; at b75d0ca (benchmarks/reload/results/routes-b75d0ca.json): 206.1 ms against 505.9 ms fallback; at 3d6be46 (benchmarks/reload/results/routes-3d6be46.json): 202.8 ms against 500.1 ms fallback; at 9998387 (benchmarks/reload/results/routes-9998387.json): 253.7 ms against 554.2 ms fallback. Latest controller clean run at 9665c00 is benchmarks/reload/results/9665c00.json (previous at 0d491d0, 58874fa, fcfd795, b2cb2bd and 38125f3: benchmarks/reload/results/0d491d0.json, benchmarks/reload/results/58874fa.json, benchmarks/reload/results/fcfd795.json, benchmarks/reload/results/b2cb2bd.json, benchmarks/reload/results/38125f3.json). Pass 15 clean route run at 0511ae3 (code 109abf9, benchmarks/reload/results/routes-0511ae3.json, 2026-12-18): detect 3.0, rebuild 137.6 (hot compile 136.4), swap 1.4 (down from 6.1 ms at 7a2b60d; sorted PE export binary search plus route payloads omitting unchanged action objects once action slots are current), request 4.0 ms, total 148.0 ms median against 531.8 ms full-plugin fallback; all 7 trials hot and checks pass. Clean controller gate run at 109abf9 (benchmarks/reload/results/109abf9.json): 4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms, all five gate rows and both safety checks pass. This is a local Windows reference-host run, not CI. Spike note benchmarks/reload/ROUTES.md; details and limits are documented there and in benchmarks/reload/README.md."
+      "evidence": "Route hot slice and benchmarks/reload/routes.mjs; pass 15 route run at 0511ae3 (code 109abf9, benchmarks/reload/results/routes-0511ae3.json): detect 3.0, rebuild 137.6, swap 1.4 (down from 6.1 ms at 7a2b60d; sorted PE export binary search plus route payloads omitting unchanged action objects once action slots are current), request 4.0 ms, total 148.0 ms median against 531.8 ms full-plugin fallback; all 7 trials hot and checks pass. Clean controller gate run at 109abf9: 4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms; all five gate rows and both safety checks pass. Local Windows reference-host run, not CI. Spike note benchmarks/reload/ROUTES.md."
     },
     {
       "id": "A2-17",
@@ -287,16 +269,6 @@
       "desc": "Generate a container and deploy manifest with a health check; iron smoke boots the built app and checks /, /health, /ready and one route.",
       "done": "Generated app smoke test passes locally; no cloud credentials needed.",
       "dep": "A2-07"
-    },
-    {
-      "id": "A2-18",
-      "stream": "life",
-      "status": "later",
-      "effort": "L",
-      "title": "Disk-spooled uploads",
-      "desc": "Stream large uploads to a temporary disk spool with size caps instead of buffering in memory.",
-      "done": "Test uploads a file above the memory cap and observes spooling and cleanup on error.",
-      "dep": "-"
     },
     {
       "id": "A2-19",
@@ -325,22 +297,30 @@
       "status": "later",
       "effort": "M",
       "title": "Release provenance and 2.0 docs",
-      "desc": "Checksums and provenance for release artifacts in-repo (no external signing claim without keys); README/AUTH/Go truth-up; roadmap-2.0.json refreshed with measured evidence.",
+      "desc": "Checksums and in-repo provenance for release artifacts (no external signing claim without keys); README/AUTH/Go truth-up; 2.0 closure evidence.",
       "done": "Docs check passes; every claim links to a command or report; unverified items stay marked open.",
-      "dep": "-"
+      "dep": "A2-13"
     }
   ],
   "footer": {
-    "note": "Status is a plan, not a promise. A card ships only when its named check passes on the integrated tree; blocked items stay open.",
-    "legend": "A2 = 2.0 wave · S / M / L / XL = effort · five streams: contract, runtime, agent, lifecycle, auth",
+    "note": "Status is a plan, not a promise. A card ships only when its named check passes on the integrated tree; blocked items stay open and do not consume a wave slot.",
+    "legend": "A2 = 2.0 wave (A2-14 merged into A2-11; A2-18 deferred) · S / M / L / XL = effort · five streams: contract, runtime, agent, lifecycle, auth",
     "links": [
+      {
+        "href": "/docs/roadmap-2",
+        "label": "2.0 plan"
+      },
+      {
+        "href": "/tasks",
+        "label": "Roadmap 1.0"
+      },
       {
         "href": "/docs/readme",
         "label": "README"
       },
       {
-        "href": "/docs/auth-ports",
-        "label": "Rust and Go auth"
+        "href": "/design/card-board/",
+        "label": "Card-board system"
       }
     ]
   }

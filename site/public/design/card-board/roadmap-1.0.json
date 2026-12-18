@@ -4,7 +4,7 @@
     "titleEm": "to 1.0",
     "kicker": "Delivery roadmap",
     "date": "18 December 2026",
-    "lede": "The work between today and 1.0, split into cards. Shipped means the implementation and its repository tests pass. Browser gates are their own cards. Every other card names the evidence that will close it."
+    "lede": "iron 1.0.0 is tagged locally. 36 of 38 cards are shipped (95%); the two open cards are external horizon items (two external adopters and an independent security review). The next horizon is the revised Roadmap to 2.0."
   },
   "northstars": [
     {
@@ -108,8 +108,9 @@
       "status": "shipped",
       "effort": "S",
       "title": "iron dev --refresh",
-      "desc": "An optional loopback proxy in front of the supervised child. Templates refresh; a Rust edit restarts the child.",
-      "done": "The flag refreshes the page, and no flag leaves responses untouched."
+      "desc": "An optional loopback proxy in front of the persistent host. Templates refresh; supported source-only controller and routes.rs edits swap without a restart, and other Rust edits use the supervised child restart fallback.",
+      "done": "The flag refreshes the page, and no flag leaves responses untouched.",
+      "evidence": "The refresh proxy refreshes after a successful swap or refresh change, swaps stylesheet-only edits, and leaves responses untouched without the flag. Proxy, hot-slice and restart-fallback tests pass; clean pass 15 reference-host runs at 109abf9 and 0511ae3 are recorded in benchmarks/reload/."
     },
     {
       "id": "H5",
@@ -460,13 +461,21 @@
       "title": "Board refresh",
       "desc": "The roadmap shows the doctrine evidence as a third stream and the snapshot data matches.",
       "done": "The board renders every stream with all three filters.",
-      "evidence": "The board count is computed from the card list; this wave moved it to 34 of 38, 89%, with two more cards in Now."
+      "evidence": "The board count is computed from the card list; refreshed for the 1.0.0 closure: 36 of 38 shipped (95%), with H17 and D10 in Later. The tasks page and the card-board demo read this JSON."
     }
   ],
   "footer": {
-    "note": "Status is a plan, not a promise. Shipped means the implementation and its repository tests pass; browser gates are separate cards.",
+    "note": "Status is a plan, not a promise. Shipped means the implementation and its repository tests pass; browser gates are separate cards. 36 of 38 shipped (95%); H17 and D10 are external horizon cards.",
     "legend": "H = hot reload · D = Devise · E = doctrine evidence · S / M / L = effort",
     "links": [
+      {
+        "href": "/roadmap-2.0",
+        "label": "Roadmap to 2.0"
+      },
+      {
+        "href": "/docs/roadmap-2",
+        "label": "2.0 plan"
+      },
       {
         "href": "/docs/hot-reload",
         "label": "Hot reload manual"

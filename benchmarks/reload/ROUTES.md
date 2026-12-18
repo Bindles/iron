@@ -7,8 +7,7 @@ hot-slice path instead of rebuilding the full plugin.
 
 ## Measured result
 
-Raw result:
-[`results/routes-0511ae3.json`](results/routes-0511ae3.json), recorded on
+Raw result: `results/routes-0511ae3.json`, recorded on
 2026-12-18 at commit `0511ae3` (code at `109abf9`, clean tree, branch
 `auth/mail-templates`, Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1)
 with seven measured trials on `examples/reference` through `iron dev

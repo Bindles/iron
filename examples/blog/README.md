@@ -17,11 +17,12 @@ cargo run -p blog
 Open <http://127.0.0.1:3000>. Startup runs the migrations and seeds two
 published posts and a comment; the seed is idempotent.
 
-The demo also has an admin at <http://127.0.0.1:3000/admin/posts>. It is behind
-a shared password (`IRON_ADMIN_PASSWORD`, default `demo`) entered at
-`/admin/sign_in`. That is a demo gate, not authentication: replace it with the
-application's own sign-in before deploying, because the `iron-admin` crate has
-exactly none.
+The demo also has an admin at <http://127.0.0.1:3000/admin/posts>. It is guarded
+by the application's auth layer: `prepare` seeds the account named
+`IRON_ADMIN_EMAIL` with `IRON_ADMIN_PASSWORD`; sign in at `/auth/login`, then
+open `/admin/posts`. The `iron-admin` crate has no sign-in of its own; the
+blog's guard returns 403 before the admin runs when the signed-in user is not
+that administrator.
 
 The default database is the checked-in JSON file,
 `examples/blog/db/development.json`. Migrate it explicitly, as a deployment
@@ -169,7 +170,6 @@ examples/blog/
 | `IRON_DATABASE` | `sqlite:path` or a JSON path; unset uses the app's checked-in `examples/blog/db/development.json` |
 | `PORT` / `HOST` | the listen address, `3000` on `127.0.0.1` by default |
 | `IRON_ENV` | `development`, `test` or `production` |
-| `IRON_ADMIN_PASSWORD` | the demo admin's shared password; `demo` when unset |
 | `IRON_MAX_BODY_BYTES` | the request-body cap (8 MiB by default) |
 | `IRON_ADMIN_EMAIL` | the account allowed into `/admin/posts` (default `admin@example.com`) |
 | `IRON_ADMIN_PASSWORD` | the password `prepare` gives the seeded admin (default `admin-password-15`; change it outside the demo) |

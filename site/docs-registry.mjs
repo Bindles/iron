@@ -24,6 +24,16 @@ const pages = [
       "The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.",
   },
   {
+    source: "ROADMAP_2.0.md",
+    url: "/docs/roadmap-2",
+    label: "Roadmap 2.0",
+    small: "The next horizon",
+    kicker: "Documentation · Roadmap · 2.0",
+    title: "Iron 2.0 — one executable contract, two runtimes, agent-native by default — iron",
+    description:
+      "The revised iron 2.0 plan: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle, with current evidence and named blockers.",
+  },
+  {
     source: "AUTH.md",
     url: "/docs/auth",
     label: "Auth manual",
@@ -84,6 +94,16 @@ const pages = [
       "The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.",
   },
   {
+    source: "BLOG_1_0.md",
+    url: "/docs/release-blog",
+    label: "Release blog",
+    small: "1.0 measured",
+    kicker: "Documentation · Blog · 1.0 and 2.0",
+    title: "1.0, measured: what shipped and what 2.0 must prove — iron",
+    description:
+      "The 1.0 close board at 36 of 38, pass 15 hot-reload measurements on the Windows reference host, the two external cards left open and the smaller, capped 2.0 wave plan.",
+  },
+  {
     source: "AUTH_DEMO.md",
     url: "/docs/auth-demo",
     label: "Try auth",
@@ -122,6 +142,16 @@ const pages = [
     title: "Hot reload for the Rust ecosystem — iron",
     description:
       "The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.",
+  },
+  {
+    source: "benchmarks/reload/ROUTES.md",
+    url: "/docs/reload-routes",
+    label: "Routes spike",
+    small: "A2-16 evidence",
+    kicker: "Documentation · Hot reload · Route hot slice",
+    title: "Route-table hot slice (A2-16) — iron",
+    description:
+      "The measured route-table hot slice: routes.rs edits reload in 148.0 ms against 531.8 ms full-plugin fallback at 0511ae3, with the method, checks and limits.",
   },
   {
     source: "DOCTRINE.md",
@@ -212,6 +242,26 @@ const pages = [
     title: "Upgrading iron — iron",
     description:
       "Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.",
+  },
+  {
+    source: "VERSIONING.md",
+    url: "/docs/versioning",
+    label: "Versioning",
+    small: "SemVer and MSRV",
+    kicker: "Documentation · Versioning · v1.0.0",
+    title: "Versioning and compatibility — iron",
+    description:
+      "The iron versioning contract: SemVer 2.0 for the public surface, the declared MSRV, additive changes, deprecation windows and what counts as a breaking change.",
+  },
+  {
+    source: "CHANGELOG.md",
+    url: "/docs/changelog",
+    label: "Changelog",
+    small: "Release notes",
+    kicker: "Documentation · Changelog",
+    title: "Changelog — iron",
+    description:
+      "Every notable iron change, including the 1.0.0 freeze, auth mail, conformance waves and hot-reload passes, with the open items named.",
   },
   {
     source: "examples/blog/README.md",
@@ -337,15 +387,16 @@ export const docs = pages.map((page) => {
 
 // Every page is crawled, so a page that renders but is unreachable still
 // fails the link check.
-export const crawlStarts = docs.map((doc) => doc.url);
-
 // Public pages that are not built from a Markdown source.
 const staticPaths = [
   "/tasks",
+  "/roadmap-2.0",
   "/iron-core/",
   "/design/card-board/",
   "/design/card-board/palette",
 ];
+
+export const crawlStarts = [...docs.map((doc) => doc.url), ...staticPaths];
 
 // Every public page, in reading order, for search engines. The home page and
 // the manual come first, then the static pages.
@@ -380,6 +431,7 @@ const bySource = new Map(docs.map((doc) => [doc.source, doc]));
 const githubSources = new Set([
   "AUTH_GOOGLE_SETUP.md",
   "go/GOOGLE_SETUP.md",
+  "RELEASE.md",
   "benchmarks/README.md",
   "benchmarks/reload/README.md",
   "I18N.md",
@@ -402,6 +454,16 @@ const githubSources = new Set([
 // pointed at the README section before the auth manual page existed.
 const linkOverrides = [
   { from: "AUTH.md", under: "go", to: "/docs/readme#authentication" },
+  {
+    from: "site/public/design/card-board/roadmap-1.0.json",
+    to: "/design/card-board/roadmap-1.0.json",
+  },
+  {
+    from: "site/public/design/card-board/roadmap-2.0.json",
+    to: "/design/card-board/roadmap-2.0.json",
+  },
+  { from: "site/public/tasks.html", to: "/tasks" },
+  { from: "go", to: "/docs/go" },
 ];
 
 // A link whose label is the file path in code ticks names a file, not a page,

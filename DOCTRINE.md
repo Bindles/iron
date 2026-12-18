@@ -1295,10 +1295,12 @@ These are decisions, not a backlog:
 - **A second mechanism for the same thing.** No second router, ORM, session
   store, template engine or error type. A replacement is allowed; a
   coexistence without a seam is not.
-- **Hot code reloading for Rust without a rebuild.** `iron dev` rebuilds and
-  restarts on Rust changes; templates reload in place. Live Rust state is not
-  preserved across a restart, and pretending otherwise would be a lie about
-  the language.
+- **Hot code reloading for Rust beyond the hot slices.** `iron dev` swaps
+  supported source-only controller and `routes.rs` edits into the persistent
+  host without restarting the child on Windows GNU; manifest, config,
+  dependency, native and other Rust edits rebuild and restart, and templates
+  and assets reload in place. Live Rust state is not preserved across a
+  restart, and no release binary promises hot code replacement.
 - **Performance claims without measurement.** The suite is small and
   machine-dependent and makes no cross-framework ranking, so the README makes
   no "fastest" claim. The model is not a result.

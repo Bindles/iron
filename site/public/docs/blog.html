@@ -49,6 +49,10 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +77,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +96,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +136,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog" aria-current="page" class="is-active">
             <span>Demo</span>
@@ -186,11 +206,12 @@ CSRF → filters → controller → ORM → template → session. Nothing is moc
 </code></pre>
 <p>Open <a href="http://127.0.0.1:3000" target="_blank" rel="noreferrer">http://127.0.0.1:3000</a>. Startup runs the migrations and seeds two
 published posts and a comment; the seed is idempotent.</p>
-<p>The demo also has an admin at <a href="http://127.0.0.1:3000/admin/posts" target="_blank" rel="noreferrer">http://127.0.0.1:3000/admin/posts</a>. It is behind
-a shared password (<code>IRON_ADMIN_PASSWORD</code>, default <code>demo</code>) entered at
-<code>/admin/sign_in</code>. That is a demo gate, not authentication: replace it with the
-application&#39;s own sign-in before deploying, because the <code>iron-admin</code> crate has
-exactly none.</p>
+<p>The demo also has an admin at <a href="http://127.0.0.1:3000/admin/posts" target="_blank" rel="noreferrer">http://127.0.0.1:3000/admin/posts</a>. It is guarded
+by the application&#39;s auth layer: <code>prepare</code> seeds the account named
+<code>IRON_ADMIN_EMAIL</code> with <code>IRON_ADMIN_PASSWORD</code>; sign in at <code>/auth/login</code>, then
+open <code>/admin/posts</code>. The <code>iron-admin</code> crate has no sign-in of its own; the
+blog&#39;s guard returns 403 before the admin runs when the signed-in user is not
+that administrator.</p>
 <p>The default database is the checked-in JSON file,
 <code>examples/blog/db/development.json</code>. Migrate it explicitly, as a deployment
 task would, with:</p>
@@ -328,10 +349,6 @@ cargo test -p blog --test mail
 <td><code>development</code>, <code>test</code> or <code>production</code></td>
 </tr>
 <tr>
-<td><code>IRON_ADMIN_PASSWORD</code></td>
-<td>the demo admin&#39;s shared password; <code>demo</code> when unset</td>
-</tr>
-<tr>
 <td><code>IRON_MAX_BODY_BYTES</code></td>
 <td>the request-body cap (8 MiB by default)</td>
 </tr>
@@ -350,7 +367,7 @@ cargo test -p blog --test mail
 <a href="/docs/porting"><code>PORTING.md</code></a> for the backlog.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-previous" href="/docs/upgrading"><span>Previous</span>Upgrading</a>
+<a class="doc-pager-previous" href="/docs/changelog"><span>Previous</span>Changelog</a>
 <a class="doc-pager-next" href="/docs/go"><span>Next</span>Go port →</a>
         </nav>
       </article>
@@ -366,7 +383,7 @@ cargo test -p blog --test mail
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

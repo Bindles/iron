@@ -1,10 +1,30 @@
 # Iron 2.0 — one executable contract, two runtimes, agent-native by default
 
-Status: plan, 2026-12-18, written after the 1.0 freeze. Board data:
-[`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json).
-This file is the "why" and the next 1–4 weeks of work; the JSON board is the
-same cards in the card-board schema. Research inputs are dated December 2026
-and marked as inputs, not as vendor commitments.
+Status: revised plan, 2026-12-18, written after the 1.0.0 freeze. Board data:
+[`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json);
+rendered board: `/roadmap-2.0`. This file is the "why" and the wave plan; the
+JSON board is the same cards in the card-board schema. Research inputs are
+dated December 2026 and marked as inputs, not as vendor commitments.
+
+## What changed in this revision
+
+The first draft had 21 cards in four weekly lanes. This revision cuts it to
+**19 cards in three capped waves**, with no change to the 2.0 goal:
+
+- **A2-14 is merged into A2-11.** Uniqueness, validation contexts and
+  after-commit callbacks now have one ORM owner and one integration pass.
+- **A2-18 (disk-spooled uploads) is deferred out of 2.0.** Buffered routes keep
+  the 8 MiB cap and streaming bodies already exist. It is production hardening
+  after 2.0, not a 2.0 gate.
+- **Three waves replace four weeks:** Now (4 cards), Next (5 cards), Later
+  (5 active cards) plus Blocked (2) and Shipped (3). Blocked cards do not
+  consume a wave slot.
+- **Dependencies are corrected.** A2-01 and A2-02 no longer depend on later
+  cards; A2-10 follows A2-04; A2-21 follows A2-13; shipped prerequisites are
+  marked `(shipped)`.
+- **Evidence is current to reload pass 15.** Local Windows reference-host runs
+  pass at `109abf9` (controller gate), `0511ae3` (route edit) and `1a95111`
+  (soak). The live reload-budget CI job has landed but has not run in CI yet.
 
 ## The 2.0 goal
 
@@ -38,7 +58,7 @@ Five pillars, each with a test that fails today:
    verify a deployable shape.
 5. **Auth depth on both runtimes.** Passkeys have a real browser ceremony test,
    scoped auth is in the canonical Go module, and the remaining Devise/Rails
-   gaps (admin mounts, ORM uniqueness, validation contexts, after-commit
+   gaps (admin mounts, ORM constraints and validation contexts, after-commit
    callbacks) are closed by shared cases, not by prose.
 
 **What 2.0 is not:** a rewrite of `iron::orm`, an all-in-one cloud platform, a
@@ -49,15 +69,27 @@ of the lifecycle meet its standard.
 ## What 1.0 certified (the starting line)
 
 - Rust workspace at `1.0.0`, versioning rules in `VERSIONING.md`, MSRV 1.89,
-  local tag `v1.0.0`; 83 shared conformance cases (82 core) pass on iron and
-  the Go host with `cases_hash`
-  `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`.
+  local annotated tag `v1.0.0` on the release commit (not pushed).
+- 83 shared conformance cases (82 core) pass on iron and the Go host with
+  `cases_hash` `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`.
 - Auth: scoped auth on iron and the in-repo `go/` copy (legacy vector and
   shared `auth.scopes` case); 18 auth cases in the shared kit; passkey routes
   exist behind the optional feature.
-- Hot reload: measured at 211.3 ms total at `0ed78dc` (8.0 / 173.7 / 3.5 /
-  27.0 ms), inside the 270 ms total budget; the browser gate runs green in CI
-  (run 42, id `50109386153`, commit `34cf2eb`).
+- Hot reload, local Windows reference-host runs (not CI):
+  - controller gate at `109abf9`: detect 4.0, rebuild 2.1, swap/warm 1.6,
+    paint 10.0 ms, total **30.3 ms** (trial 1 shared-host outlier 180.3 ms;
+    trials 2-7 literal patches 1.7-2.6 ms; detect outliers 53 and 67 ms); all
+    five gate rows and both safety checks pass;
+  - route hot slice at `0511ae3` (code `109abf9`): rebuild 137.6, swap 1.4,
+    request 4.0 ms, total **148.0 ms** against 531.8 ms full-plugin fallback;
+  - soak at `1a95111` (code `109abf9`): nine phases pass, 15 unloaded
+    controller reloads median 150 ms (rebuild 133.0 ms), 3,635 concurrent
+    requests through 15 mixed reloads with 0 bad responses, +1.38 MiB working
+    / +1.48 MiB private.
+  - The earlier generated-project browser gate is green in CI (run 42, id
+    `50109386153`, commit `34cf2eb`). The new live reload-budget job (`reload`
+    in `.github/workflows/ci.yml`) is in this tree and has not run in CI yet;
+    A2-08 closes on its first green live run.
 - Honest opens carried into 2.0: external adopters (H17), external security
   review (D10), live S3 (I-25), canonical `Bindles/ironauth` GSC cards,
   `devise_for :admins`, ORM breadth and shared storage/trace cases.
@@ -94,86 +126,79 @@ Used to frame the waves; re-check before committing to a card.
   cross-language hot-reload standard exists. The versioned protocol is still
   an adoption opportunity.
 
-## Waves — the next four weeks
+## Efficiency rules
 
-Each wave is file-disjoint by card, contracts first, at most six cards, with
-one integration and one verification pass between waves. A card is shipped
-only when its named check passes on the integrated tree.
+1. **At most five active cards per wave.** Blocked cards do not take a slot;
+   a card that fails its check is fixed or split, not duplicated.
+2. **Disjoint files, contract first.** One owner per file. If both runtimes are
+   affected, the shared conformance case lands before either host adapter.
+3. **One integration and verification pass between waves.** A card is shipped
+   only when its named check passes on the integrated tree.
+4. **No new library or feature outside the named test.** OTel stays optional;
+   no database-level constraint engine is smuggled into the ORM cards.
+5. **No claim without a command, commit and result file.** CI-only claims wait
+   for a green CI run.
 
-Status on 18 December 2026: A2-01 shipped (`iron describe --json` with the
-schema-1 document, reference snapshot and generated-app route check); A2-02
-shipped (envelope on every CLI failure: usage, runtime, delegated cargo
-commands, doctor and trace); A2-06 README truth-up landed (the browser test is
-open); A2-16 shipped (route-table hot slice and `benchmarks/reload/routes.mjs`
-with clean result `routes-9665c00.json`: 199.5 ms total against 481.3 ms
-fallback, previous `routes-0d491d0.json` 201.6 ms against 501.6 ms,
-`routes-b75d0ca.json` 206.1 ms against 505.9 ms, `routes-3d6be46.json` 202.8 ms
-against 500.1 ms and `routes-9998387.json` 253.7 ms against 554.2 ms);
-A2-08 live CI gate landed (the `reload` job in `.github/workflows/ci.yml` runs
-`gate.test.mjs`, checks the latest recorded clean run, and runs the live
-benchmark through `gate.mjs --run` on GitHub's `windows-latest` host with the
-Windows GNU Rust toolchain, MinGW, Bun and Playwright 1.55.0 Chromium, uploading
-the raw result and gate report as `reload-live`; clean reference-host run at
-`109abf9`: 4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms (trial 1 shared-host
-outlier 180.3 ms; soak controller rebuild median 133.0 ms; detect outliers 53
-and 67 ms), all five gate rows and both safety checks pass, and all earlier
-clean runs (including `7a2b60d`: 8.0 / 1.6 / 3.5 / 15.0 ms, total 29.0 ms) are
-recorded in `benchmarks/reload/results/`; host activation fell in pass 15
-(binary-search PE export lookup and route payload action omission; swap/warm
-3.5 -> 1.6 ms, route swap 6.1 -> 1.4 ms), while hot-slice compile rebuild is
-unchanged after rejected flag probes; the card closes on the first green live
-CI run); the local soak harness `benchmarks/reload/soak.mjs` passes at
-`1a95111` (code `109abf9`) in nine phases (15 unloaded controller reloads
-median 150 ms, rebuild 133.0 ms; 3,635 concurrent requests with 0 bad
-responses; +1.38 MiB working / +1.48 MiB private), and the route benchmark at
-`0511ae3` (code `109abf9`) measures 148.0 ms total against 531.8 ms fallback;
-all other cards are open.
+## Waves
 
-### Week 1 — Close the 1.0 seams and open the agent door
+### Now — close the 1.0 seams (4 cards)
 
 | Card | Effort | What ships | Done when |
-|---|---|---|---|
-| A2-01 `iron describe --json` — **shipped** | M | One machine-readable description of an app: version, routes with methods, models and tables, auth scopes and mounts, capabilities, generated files. Read-only and deterministic. | `iron describe --json` output passes a schema test and lists every route a generated app mounts; snapshot test on `examples/reference`. |
-| A2-02 CLI error envelope — **shipped** | S | Every CLI failure prints one JSON object when `--json` is set: `{schemaVersion, ok, exitCode, error: {code, summary, where, nextActions}}`; human output stays unchanged. | Unit tests cover exit codes 1 and 2 and one unknown-route error; existing CLI tests stay green. |
+|---|---:|---|---|
 | A2-03 Agent pack | M | `iron new` writes a managed `AGENTS.md` block with commands, architecture and the conformance rule; `iron agents sync` refreshes only that block; the site publishes `/llms.txt` with the doc map. | Snapshot test of a generated app; `agents sync` is idempotent and preserves manual edits outside the block; docs check passes. |
 | A2-04 Shared trace cases | M | Three shared trace cases under `conformance/cases/trace/` (request id echoed, status/bytes recorded, reset clears the ring) for iron and Go. | Both runners pass the new cases with the same `cases_hash`; fixture spec stays v7. |
-| A2-05 Go scopes in canonical `ironauth` | L | Port the landed in-repo Go scoped auth to `Bindles/ironauth` (GSC-00..GSC-30), run its suite and tag `go/v1.0.0` when parity holds. **Blocked on the separate repo.** | Canonical repo tests pass the same legacy vector and a drift test shows both `vectors.json` copies identical; tag only after that. |
-| A2-06 Passkey truth-up and browser ceremony | M | Fix the README's stale "passkeys not mounted" paragraph; add a Playwright CDP virtual-authenticator test that enrolls and signs in with a passkey on the reference app. | Browser test passes in CI; README matches the routes. |
+| A2-06 Passkey browser ceremony | M | Add a Playwright CDP virtual-authenticator test that enrolls and signs in with a passkey on the reference app. The README truth-up already landed in the 1.0.0 closure. | Browser test passes in CI; README matches the routes. |
+| A2-08 Reload budget CI gate — **local gate passes; first green CI run pending** | S | The live CI job in `.github/workflows/ci.yml` runs `gate.test.mjs`, checks the latest recorded clean run and runs `gate.mjs --run` on `windows-latest` with Playwright Chromium. Local pass 15 runs at `109abf9` / `0511ae3` / `1a95111` pass the gate. | A deliberately slow run fails the gate; the first live CI run passes with recorded numbers. |
 
-### Week 2 — Bounded lifecycle and measured reload
+### Next — lifecycle, dev loop and auth depth (5 cards)
 
 | Card | Effort | What ships | Done when |
-|---|---|---|---|
+|---|---:|---|---|
 | A2-07 Bounded shutdown and drain | M | A configurable drain budget (default 30 s) on the server; on SIGTERM `/ready` answers 503 while in-flight requests finish; `/health` stays up; forced exit when the budget expires. | Test with a slow handler shows 503 on `/ready`, completion of the in-flight request, and exit at the budget; config docs added. |
-| A2-08 Reload budget CI gate — **live CI gate landed; first green CI run pending** | S | Turn the measured budget in `PERFORMANCE_BUDGET.md` into a CI check on the reload benchmark: paint ≤ 20 ms, total ≤ 270 ms (medians over the recorded runs). | A deliberately slow run fails the gate; the current tree passes the live CI gate; numbers recorded from the run, never estimated. |
 | A2-09 HTTP metrics seam | M | A stable, dependency-free metrics/tracing seam for request count, duration, status and route name; an optional feature wires OTel; no OTel dependency by default. | Unit test with an in-memory recorder; feature-off build compiles; docs say which OTel signals are stable vs beta. |
-| A2-10 Shared storage cases | M | Storage cases for put/get/delete, signed URL verify/expiry and local adapter round trip in the shared kit with a storage adapter on both fixtures. | Both hosts pass the new cases with one `cases_hash`; fixture spec bumped only if needed. |
-| A2-11 ORM uniqueness and validation contexts | L | Uniqueness validation (scoped by column/tenant), validation contexts, and the matching direct `iron::orm` tests. | Shared ORM case plus direct tests on memory and SQLite; O-02 notes updated. |
+| A2-12 Dev MCP bridge (read-only) — depends on A2-01 (shipped) | L | Loopback-only MCP server in `iron dev`: `get_reload_status`, `get_errors`, `get_request_trace`, `list_routes`, `check_route`. Read-only; never binds public interfaces. | Tests against a running dev server; tool list and JSON shapes documented; one shared HTTP-conformance case covers the route check. |
+| A2-13 `iron certify --json` — depends on A2-02 (shipped) | M | Run the shared suite for the current app/host and return the schema-1 report plus a one-line verdict and next actions. | CLI test on the fixture returns exit 0 on pass and non-zero on a seeded failure; report validates against `report.schema.json`. |
+| A2-15 `devise_for :admins` shared case — depends on GO-AUTH-01 (shipped) | S | A shared auth case covering two Devise-style scopes on `/auth` and `/admin/auth` end to end (register, sign in, isolated sign-out, cross-scope CSRF refusal). | Passes on iron and the in-repo Go host with the same `cases_hash`; AUTH-14 notes updated. |
 
-### Week 3 — Agent-native dev loop and ORM depth
-
-| Card | Effort | What ships | Done when |
-|---|---|---|---|
-| A2-12 Dev MCP bridge (read-only) | L | Loopback-only MCP server in `iron dev`: `get_reload_status`, `get_errors`, `get_request_trace`, `list_routes`, `check_route`. Read-only; never binds public interfaces. | Tests against a running dev server; tool list and JSON shapes documented; one shared HTTP-conformance case covers the route check. |
-| A2-13 `iron certify --json` | M | Run the shared suite for the current app/host and return the schema-1 report plus a one-line verdict and next actions. | CLI test on the fixture returns exit 0 on pass and non-zero on a seeded failure; report validates against `report.schema.json`. |
-| A2-14 ORM after-commit callbacks | M | `after_commit` / `after_rollback` callbacks that run only after the transaction commits, with direct tests on memory and SQLite. | O-02 doc lists the closed gap; tests fail if callback runs before commit. |
-| A2-15 `devise_for :admins` shared case | S | A shared auth case covering two Devise-style scopes on `/auth` and `/admin/auth` end to end (register, sign in, isolated sign-out, cross-scope CSRF refusal). | Passes on iron and the in-repo Go host with the same `cases_hash`; AUTH-14 notes updated. |
-| A2-16 Route table as data — **shipped** | L | Investigate and prototype reloading route tables without a full swap; record the measurement and either ship or write a no-go with numbers. | A spike doc with measured numbers; no claim without a benchmark file. |
-
-### Week 4 — Production shape and Go breadth
+### Later — storage, ORM depth, production shape and Go spike (5 cards)
 
 | Card | Effort | What ships | Done when |
-|---|---|---|---|
-| A2-17 `iron deploy:init` and `iron smoke` | L | Generate a container + deploy manifest with a health check; `iron smoke` boots the built app and checks `/`, `/health`, `/ready` and one route. | Generated app smoke test passes locally; no cloud credentials needed. |
-| A2-18 Disk-spooled uploads | L | Stream large uploads to a temporary disk spool with size caps instead of buffering in memory. | Test uploads a file above the memory cap and observes spooling and cleanup on error. |
-| A2-19 Go request/trace core + reload spike | XL | Define the Go host HTTP/trace parity cards and run a measured `gohotreload` spike (restart vs readiness-gated handoff). **Spike only; no implementation claim.** | Spike doc with numbers and a go/no-go; canonical `gohotreload` brief reviewed. |
-| A2-20 Go passkeys parity | L | Bring passkey enroll/sign-in ceremony parity to the canonical Go module behind the same case files as Rust. **Blocked on A2-05.** | Shared passkey cases pass on both hosts; no partial claim. |
-| A2-21 Release provenance and 2.0 docs | M | Checksums and provenance for release artifacts in-repo (no external signing claim without keys); README/AUTH/Go truth-up; `roadmap-2.0.json` refreshed with measured evidence. | Docs check passes; every claim links to a command or report; unverified items stay marked open. |
+|---|---:|---|---|
+| A2-10 Shared storage cases — depends on A2-04 | M | Storage cases for put/get/delete, signed URL verify/expiry and local adapter round trip in the shared kit with a storage adapter on both fixtures. | Both hosts pass the new cases with one `cases_hash`; fixture spec bumped only if needed. |
+| A2-11 ORM constraints and callbacks (merges A2-14) | L | Uniqueness validation (scoped by column/tenant), validation contexts, and `after_commit` / `after_rollback` callbacks that run only after the transaction commits, with direct tests on memory and SQLite. | Shared ORM case plus direct tests on memory and SQLite; O-02 notes updated; callbacks fail tests if they run before commit. |
+| A2-17 `iron deploy:init` and `iron smoke` — depends on A2-07 | L | Generate a container + deploy manifest with a health check; `iron smoke` boots the built app and checks `/`, `/health`, `/ready` and one route. | Generated app smoke test passes locally; no cloud credentials needed. |
+| A2-19 Go request/trace core + reload spike — depends on A2-04 | XL | Define the Go host HTTP/trace parity cards and run a measured `gohotreload` spike (restart vs readiness-gated handoff). **Spike only; no implementation claim.** | Spike doc with numbers and a go/no-go; canonical `gohotreload` brief reviewed. |
+| A2-21 Release provenance and 2.0 docs — depends on A2-13 | M | Checksums and in-repo provenance for release artifacts (no external signing claim without keys); README/AUTH/Go truth-up; 2.0 closure evidence. | Docs check passes; every claim links to a command or report; unverified items stay marked open. |
+
+### Blocked — waiting outside this workspace (2 cards)
+
+| Card | Effort | What ships | Done when |
+|---|---:|---|---|
+| A2-05 Go scopes in canonical `ironauth` | L | Port the landed in-repo Go scoped auth to `Bindles/ironauth` (GSC-00..GSC-30), run its suite and tag `go/v1.0.0` when parity holds. **Blocked on the separate repo.** | Canonical repo tests pass the same legacy vector and a drift test shows both `vectors.json` copies identical; tag only after that. |
+| A2-20 Go passkeys parity — depends on A2-05, A2-06 | L | Bring passkey enroll/sign-in ceremony parity to the canonical Go module behind the same case files as Rust. **Blocked on A2-05.** | Shared passkey cases pass on both hosts; no partial claim. |
+
+### Shipped (3 cards)
+
+| Card | Effort | Evidence |
+|---|---:|---|
+| A2-01 `iron describe --json` | M | `iron describe --json` validates against the schema, matches the reference snapshot and lists all 9 routes of a generated app; landed in commit `d41b6ce`. |
+| A2-02 Stable CLI error envelope | S | Schema-1 envelope for usage, runtime, delegated cargo, doctor and trace failures; unit and integration tests pass in `crates/iron-cli`. |
+| A2-16 Route table as data | L | Route hot slice and `benchmarks/reload/routes.mjs`; pass 15 route run at `0511ae3` (code `109abf9`) measured 148.0 ms total against 531.8 ms fallback, all 7 trials hot; local Windows run, not CI. Details in `benchmarks/reload/ROUTES.md`. |
+
+### Outside 2.0 (explicitly deferred)
+
+- **A2-18 Disk-spooled uploads (L):** stream large uploads to a temporary disk
+  spool with size caps instead of buffering in memory. Streaming request bodies
+  and the 8 MiB buffered cap already ship; disk spooling stays post-2.0.
+- **A2-14 ORM after-commit callbacks:** merged into A2-11; no separate card.
 
 ## Known blockers (do not fake these)
 
 - **Canonical `Bindles/ironauth` (A2-05, A2-20):** lives in another repository;
   this workspace can only prepare the port and run the in-repo copy.
+- **Live CI for the reload gate (A2-08):** the workflow file is in this tree,
+  but the local branch is not pushed as the remote default branch; the card
+  stays open until the first green live run.
 - **External adopters (H17):** needs two real external repos; none exists
   here. The adoption pack is ready.
 - **Live S3 (I-25):** needs bucket credentials; offline SigV4 tests pass.
@@ -185,8 +210,8 @@ all other cards are open.
 
 ## How progress is reported
 
-- One board: `roadmap-2.0.json` for the horizon, `KANBAN.md` for the working
-  cards, `CONFORMANCE.md` for what a "pass" means, and `BATTERIES.md` for the
-  dated evidence log.
+- One board: `roadmap-2.0.json` rendered at `/roadmap-2.0`, `KANBAN.md` for
+  the working cards, `CONFORMANCE.md` for what a "pass" means, and
+  `BATTERIES.md` for the dated evidence log.
 - Every number has a file or command behind it. Every "pass" has both hosts on
   the same cases. Anything else is written as open.

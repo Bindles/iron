@@ -10,9 +10,16 @@ starting a card. The 2026-12-15 integration merged `origin/main` `9f83b89`; the 
 **2026-12-18 closure:** on `work/iron-auth-mail` the 1.0 board is at 36 of 38
 cards shipped (H17 blocked on external adopters, D10 open on an external
 review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
-next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
+next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its 19-card board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(A2-01, A2-02 and A2-16 shipped; the A2-08 live CI gate job landed in `.github/workflows/ci.yml` and runs `gate.test.mjs`, checks the latest recorded clean run, and runs the live reload benchmark via `gate.mjs --run` on GitHub's `windows-latest` host with the Windows GNU toolchain and Playwright Chromium, with the card closing on its first green CI run; the local soak harness `benchmarks/reload/soak.mjs` passes in nine phases; the other cards are open or blocked).
+(3 shipped — A2-01, A2-02, A2-16 — in three capped waves: Now 4, Next 5, Later
+5 active, plus 2 blocked; A2-14 merged into A2-11 and A2-18 deferred out of
+2.0). Pass 15 local Windows reference-host runs pass at `109abf9` (controller
+gate 4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms), `0511ae3` (route 148.0 ms vs
+531.8 ms fallback) and `1a95111` (soak: nine phases, 3,635 requests, 0 bad).
+The `reload` CI job in `.github/workflows/ci.yml` has landed and A2-08 closes on
+its first green live run; the local branch is not pushed as the remote default
+branch yet.
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
@@ -648,10 +655,11 @@ and the ORM-01/ORM-03 evidence closed those cards. I-25 (one live S3 bucket
 round trip), O-02 (remaining Rails ORM test port/runner), the open AUTH-14
 parts, shared storage/trace cases and the Go GSC cards remain open. The `auth.scopes` vector is in both copies of
 `conformance/vectors.json` and passes in Rust and the in-repo `go/` port; canonical `Bindles/ironauth` GSC-20 stays open.
-H-01/H-02 reload measurements landed at `9f6ef8f`. The next horizon is
+H-01/H-02 reload measurements landed at `9f6ef8f`; the latest local pass 15 runs
+are `109abf9` (gate), `0511ae3` (route) and `1a95111` (soak). The next horizon is
 [`ROADMAP_2.0.md`](ROADMAP_2.0.md) and
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(four weekly waves, cards A2-01..A2-21).
+(19 cards in three capped waves; A2-14 merged into A2-11, A2-18 deferred).
 
 ---
 

@@ -49,6 +49,10 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +77,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +96,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +136,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -172,6 +192,7 @@
               <li><a href="#day-8--december-11-2026">Day 8 — December 11, 2026</a></li>
               <li><a href="#day-9--december-13-2026">Day 9 — December 13, 2026</a></li>
               <li><a href="#2026-12-14-the-generated-auth-setup-measured">2026-12-14: the generated auth setup, measured</a></li>
+              <li><a href="#2026-12-18-100-closure-reload-pass-15-and-the-revised-20-plan">2026-12-18: 1.0.0 closure, reload pass 15 and the revised 2.0 plan</a></li>
             </ol>
           </details>
       </aside>
@@ -814,6 +835,43 @@ first boot applied all five auth migrations to <code>db/development.json</code>,
 <p><strong>Before deploying:</strong> set <code>base_url</code>, switch to <code>install_auth_with_mailer</code>
 (the default discards mail), decide <code>confirmable</code>, and give sessions and
 throttles a shared store for more than one process.</p>
+<h2 id="2026-12-18-100-closure-reload-pass-15-and-the-revised-20-plan">2026-12-18: 1.0.0 closure, reload pass 15 and the revised 2.0 plan</h2>
+<p><strong>Status:</strong> iron workspace at 1.0.0 with a local annotated tag; 1.0 board at
+36 of 38 cards shipped.</p>
+<p><strong>Changed</strong></p>
+<ul>
+<li>1.0.0 freeze (D8): version 1.0.0 across the workspace, <code>VERSIONING.md</code>,
+<code>CHANGELOG.md</code> and <code>UPGRADING.md</code>; 83/83 shared conformance cases pass on
+iron and the in-repo Go host with matching <code>cases_hash</code>.</li>
+<li>Reload pass 15: binary-search PE export lookup and route payloads that omit
+unchanged action objects once action slots are confirmed; compile-flag probes
+rejected.</li>
+<li>Site and docs refresh: homepage at v1.0.0, <code>tasks.html</code> reads
+<code>roadmap-1.0.json</code> directly, <code>/roadmap-2.0</code> renders the 19-card board, and
+<code>ROADMAP_2.0.md</code> / <code>roadmap-2.0.json</code> cap three waves at five active cards
+(A2-14 merged into A2-11; A2-18 deferred out of 2.0).</li>
+</ul>
+<p><strong>Checks</strong></p>
+<ul>
+<li>Clean controller gate at <code>109abf9</code>: 4.0 / 2.1 / 1.6 / 10.0 ms, total
+30.3 ms; all five gate rows and both safety checks pass (local Windows
+reference host, not CI).</li>
+<li>Route run at <code>0511ae3</code> (code <code>109abf9</code>): 148.0 ms total vs 531.8 ms fallback.</li>
+<li>Soak at <code>1a95111</code> (code <code>109abf9</code>): nine phases pass, 3,635 concurrent
+requests with 0 bad responses.</li>
+<li><code>cargo test --locked -p iron-cli --bin iron dev::</code> (101 tests) and
+<code>bun test benchmarks/reload/gate.test.mjs</code> (11 tests) passed before this
+docs pass; <code>bun run check:docs</code> and the local link crawl pass on this tree.</li>
+</ul>
+<p><strong>Open</strong></p>
+<ul>
+<li>H17 (two external adopters) and D10 (external security review) remain open
+on the 1.0 board.</li>
+<li>The live reload CI job has landed but has not run; A2-08 closes on its first
+green live run.</li>
+<li>The full workspace suite was not re-run on the 1.0.0 tree; the last full run
+was 3,971 tests in 145 suites on 2026-12-14.</li>
+</ul>
 <hr>
 <!--
 Template:
@@ -841,7 +899,7 @@ Template:
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/auth-multi-framework-blog"><span>Previous</span>Kickoff blog</a>
-<a class="doc-pager-next" href="/docs/auth-demo"><span>Next</span>Try auth →</a>
+<a class="doc-pager-next" href="/docs/release-blog"><span>Next</span>Release blog →</a>
         </nav>
       </article>
     </div>
@@ -856,7 +914,7 @@ Template:
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

@@ -47,7 +47,7 @@
   <main id="main">
     <section class="hero" id="top">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="dot"></span> A Rails-shaped framework in Rust · auth included · v0.1.0 · MIT</p>
+        <p class="eyebrow"><span class="dot"></span> A Rails-shaped framework in Rust · auth included · v1.0.0 · MIT</p>
         <h1>Rails' shape.<br><em>Rust's guarantees.</em></h1>
         <p class="lede">
           Resource routing, controllers with filters, an ActiveRecord-shaped ORM,
@@ -67,9 +67,10 @@
           What changes when a filter flips? Follow <code>[2, −3, 5]</code> from a Ruby total of 7 to a Rust result of −3. Save a runnable program or replay the steps in Codefield.
         </p>
         <p class="hero-note">
-          3,971 tests and doc examples across iron, the extracted hotreload
-          crates, the CLI, demo app, the admin, the auth core and Axum adapter,
-          and prover. On tokio and axum. No hidden magic.
+          3,971 tests and doc examples in 145 suites from the last full workspace
+          run, across iron, the extracted hotreload crates, the CLI, demo app,
+          the admin, the auth core and Axum adapter, and prover. On tokio and axum.
+          No hidden magic.
         </p>
       </div>
 
@@ -504,7 +505,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <div class="edge"><h3>Layer 5, single host</h3><p>Mail, jobs, websockets and uploads are separate crates: no broker-backed cable and no built-in upload endpoint. STARTTLS and implicit TLS ship, signed URLs, direct uploads and attachments exist, and FileBus crosses OS processes on one host.</p></div>
         <div class="edge"><h3>Streaming uploads and brokers</h3><p>A route opts into a streaming body with <code>stream_bodies</code>; buffered routes keep the 8 MiB cap. A broker-backed queue is a separate contract, not a flag.</p></div>
         <div class="edge"><h3>MVCC and constraints</h3><p>SQLite uses native transactions; the memory and file adapters snapshot and serialise writers. Neither is MVCC. Uniqueness and foreign keys are application-level. Column types and lengths are enforced.</p></div>
-        <div class="edge"><h3>Hot reload for Rust</h3><p>Templates reload in development. The generic <code>hotreload</code> CLI swaps worker generations in-process, refreshes HTML and shows compiler errors in an overlay; <code>iron dev</code> restarts the child.</p></div>
+        <div class="edge"><h3>Hot reload for Rust</h3><p>Templates and assets reload in development. Source-only edits to a supported controller or <code>routes.rs</code> use hot slices in the persistent host without a child restart (clean reference run at <code>109abf9</code>: 30.3 ms median; route edit at <code>0511ae3</code>: 148.0 ms; local, not CI). Manifest, config, dependency and other Rust edits still restart the child, and a restart does not preserve live Rust state.</p></div>
         <div class="edge"><h3>Performance ranking</h3><p>The suite measures more than twenty hot-path workloads and a bare-axum baseline on the same runtime. The numbers are machine-dependent; there is no Rails or Actix comparison and no “fastest” claim.</p></div>
       </div>
     </section>
@@ -512,12 +513,13 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     <section class="section roadmap">
       <p class="kicker">11 — Roadmap</p>
       <div class="section-head">
-        <h2>No porting cards left.</h2>
-        <p>A card had an owner, a file scope and acceptance tests. The only remaining item is a documented limit, not a deferred feature; the version is what the tests prove.</p>
+        <h2>1.0 is tagged. Two external cards stay open.</h2>
+        <p>The 1.0 board has 36 of 38 cards shipped (95%). H17 (two external adopters) and D10 (an independent security review) need work outside this repository. The 2.0 plan is revised to 19 cards in three capped waves.</p>
       </div>
       <ol class="timeline">
-        <li><span>A6</span><div><h3>MySQL adapter — landed</h3><p><code>MysqlAdapter</code> is behind the same <code>Adapter</code> contract and is proven against a live MariaDB server, alongside PostgreSQL, SQLite, the JSON file and memory.</p></div></li>
-        <li><span>D1</span><div><h3>MVCC and database constraints</h3><p>A documented limit of the one-writer snapshot adapter, not a card: lifting it is a different storage engine.</p></div></li>
+        <li><span>1.0</span><div><h3>Local tag v1.0.0 — 18 December 2026</h3><p>Workspace version 1.0.0, 83/83 shared conformance on iron and Go, the docs regenerated at v1.0.0 and 36/38 cards shipped. <a class="text-link" href="/tasks">See the 1.0 board →</a> · <a class="text-link" href="/docs/release-blog">Read the release note →</a></p></div></li>
+        <li><span>2.0</span><div><h3>One contract, two certified runtimes, agent-native by default</h3><p>19 cards: 3 shipped, 14 active in three capped waves, 2 blocked on the canonical Go repository. A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0. <a class="text-link" href="/roadmap-2.0">See the 2.0 board →</a> · <a class="text-link" href="/docs/roadmap-2">Read the plan →</a></p></div></li>
+        <li><span>Open</span><div><h3>External horizon items</h3><p>H17 needs two external adopters; D10 needs an independent security review. Live S3, canonical Go auth and shared storage/trace cases stay open and named in the plans.</p></div></li>
       </ol>
     </section>
 
@@ -526,7 +528,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <h2>See the auth flow.<br>Read the contract.</h2>
         <p>MIT licensed. 45 Rust auth tests with <code>oauth</code>, 39 Go auth tests, and a five-minute demo that runs the real router and migrations. The list of what is missing is accurate, and it is in the README.</p>
         <h2>Read the code.<br>Argue with the doctrine.</h2>
-        <p>MIT licensed. 3,971 tests and doc examples. A demo blog that runs on JSON, memory or SQLite, on the same pipeline a real app uses. The list of what is missing is accurate, and it is in the README.</p>
+        <p>MIT licensed. 3,971 tests and doc examples from the last full workspace run. A demo blog that runs on JSON, memory or SQLite, on the same pipeline a real app uses. The list of what is missing is accurate, and it is in the README.</p>
       </div>
       <div class="cta-actions">
         <a class="btn" href="/docs/auth-demo">Try the auth demo</a>
@@ -545,7 +547,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Auth manual, demo and the Go comparison are in the docs. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

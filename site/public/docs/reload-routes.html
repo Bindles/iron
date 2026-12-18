@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Route-table hot slice (A2-16) — iron</title>
+  <meta name="description" content="The measured route-table hot slice: routes.rs edits reload in 148.0 ms against 531.8 ms full-plugin fallback at 0511ae3, with the method, checks and limits.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/reload-routes">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Route-table hot slice (A2-16) — iron">
+  <meta property="og:description" content="The measured route-table hot slice: routes.rs edits reload in 148.0 ms against 531.8 ms full-plugin fallback at 0511ae3, with the method, checks and limits.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/reload-routes">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes" aria-current="page" class="is-active">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#measured-result">Measured result</a></li>
+              <li><a href="#how-it-works">How it works</a></li>
+              <li><a href="#limits">Limits</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Hot reload · Route hot slice</p>
+<h1 id="route-table-hot-slice-a2-16">Route-table hot slice (A2-16)</h1>
+<p>Card A2-16 asks whether a route-table edit can reload without a full plugin
+swap, with a spike note and a benchmark file. The answer is yes for
+<code>examples/reference/src/routes.rs</code>: a routes-only edit now takes the guarded
+hot-slice path instead of rebuilding the full plugin.</p>
+<h2 id="measured-result">Measured result</h2>
+<p>Raw result: <code>results/routes-0511ae3.json</code>, recorded on
+2026-12-18 at commit <code>0511ae3</code> (code at <code>109abf9</code>, clean tree, branch
+<code>auth/mail-templates</code>, Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1)
+with seven measured trials on <code>examples/reference</code> through <code>iron dev --refresh</code>.</p>
+<p>The script toggles <code>app.get::&lt;HomeController&gt;(&quot;/about&quot;, &quot;index&quot;);</code> in
+<code>src/routes.rs</code> on every trial (add, remove, add, ...), so each save changes
+the route table. <code>GET /about</code> returns 404 before the add and 200 after it;
+<code>GET /</code> keeps serving the reference page with the edition unchanged.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th align="right">Route hot slice (median)</th>
+<th align="right">Full plugin fallback (one edit, same run)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Detect the save</td>
+<td align="right">3.0 ms</td>
+<td align="right">3.0 ms</td>
+</tr>
+<tr>
+<td>Rebuild (<code>Built in</code>)</td>
+<td align="right">137.6 ms</td>
+<td align="right">524.5 ms</td>
+</tr>
+<tr>
+<td>Swap, warm, first request (<code>Ready in</code>)</td>
+<td align="right">1.4 ms</td>
+<td align="right">4.3 ms</td>
+</tr>
+<tr>
+<td>First <code>GET /about</code> with the new status (<code>request</code>)</td>
+<td align="right">4.0 ms</td>
+<td align="right">—</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td align="right"><strong>148.0 ms</strong></td>
+<td align="right"><strong>531.8 ms</strong></td>
+</tr>
+</tbody></table></div>
+<p>Route hot raw ranges: rebuild trials 132.5-139.9 ms (hot compile 136.4 ms
+median), swap 1.3-1.6 ms, request 2-5 ms, total 141.9-149.3 ms. The full
+plugin fallback is one <code>src/models/mod.rs</code> comment edit at the end of the same
+run (it runs last because it retires the hot plan for the session). It is
+about 3.6x slower than the route hot slice on this host. Host activation was
+cut in pass 15 (<code>109abf9</code>): the host binary-searches sorted PE export tables
+when resolving symbols, and after a controller activation the route payload
+omits unchanged action objects. Swap fell from 6.1 ms at <code>7a2b60d</code> to 1.4 ms;
+route rebuild is still rustc compile on the warm route worker and stayed in
+the same range (137.6 ms here against 130.2 ms at <code>7a2b60d</code>). The previous clean
+run at <code>7a2b60d</code> measured rebuild 130.2 ms (hot compile 129.1), swap 6.1 ms and
+total 142.9 ms against 500.1 ms for the fallback
+(<code>results/routes-7a2b60d.json</code>); before it, the clean run at <code>8584291</code> measured
+rebuild 176.9 ms (hot compile 175.8) and total
+191.2 ms against 496.5 ms for the fallback
+(<code>results/routes-8584291.json</code>); at <code>9665c00</code> rebuild was 184.1 ms (hot
+compile 183.0) and total 199.5 ms against 481.3 ms
+(<code>results/routes-9665c00.json</code>); the run at <code>0d491d0</code> measured rebuild
+187.3 ms (hot compile 186.2) and total 201.6 ms against 501.6 ms for the
+fallback (<code>results/routes-0d491d0.json</code>); the run at <code>b75d0ca</code> measured
+rebuild 188.8 ms (hot compile 187.5) and total 206.1 ms against 505.9 ms
+(<code>results/routes-b75d0ca.json</code>); the run at <code>3d6be46</code> measured rebuild
+189.9 ms (hot compile 188.5) and total 202.8 ms against 500.1 ms
+(<code>results/routes-3d6be46.json</code>); the run at <code>9998387</code> measured rebuild
+238.3 ms and total 253.7 ms against 554.2 ms (<code>results/routes-9998387.json</code>).
+The router registration split, cached scaffold image, host-owned slots and
+the route slice&#39;s persistent rustc worker keep route rebuild near 130-138 ms;
+the route slice still compiles <code>routes.rs</code> on every route edit, but on the
+warm worker instead of a fresh rustc startup.</p>
+<p>All seven trials used the hot path (<code>[iron dev timing] routes hot rebuild:</code>
+seen from the detect line onward) and passed the page and status checks.
+The benchmark reads that stderr timing line through the first request with a
+short grace window after the request timing is recorded, so separate stdout
+and stderr pipe delivery cannot mark a hot rebuild as a fallback and cannot
+inflate <code>request_ms</code> or <code>total_ms</code>. The controller benchmark at <code>109abf9</code>
+passes its own two safety checks (<code>results/109abf9.json</code>): detect 4.0, rebuild
+2.1, swap/warm 1.6, paint 10.0 ms, total 30.3 ms; trials 2-7 are same-length
+literal patches inside a direct const initializer (hardened guard), while
+trial 1 is a 180.3 ms compile outlier on the persistent rustc worker (soak
+controller rebuild median 133.0 ms). The reload bar gate passes all five rows.</p>
+<p>Run it from the repository root:</p>
+<pre><code class="language-bash">bun benchmarks/reload/routes.mjs --out benchmarks/reload/results/routes-&lt;commit&gt;.json
+</code></pre>
+<p>The route benchmark has no budget of its own; the reload bar gate covers the
+controller <code>EDITION</code> path through <code>measure.mjs</code>.</p>
+<h2 id="how-it-works">How it works</h2>
+<ul>
+<li><strong>Host-owned slots.</strong> The thin host exports <code>__iron_hot_slot(index)</code> and
+<code>__iron_hot_routes_slot()</code> reading atomic slot tables (256 action slots plus
+one routes slot) and holds setters for activation. The scaffold stub calls
+<code>__iron_hot_slot</code>; the scaffold&#39;s <code>iron_thin_build</code> calls the routes slot when
+it is non-zero and otherwise calls <code>routes::draw</code>. The host caches the mapped
+scaffold image after the first hot activation and reuses it for later hot
+reloads; the library stays in <code>Host.libraries</code> for the host lifetime. Hot-object
+import resolution binary-searches the sorted PE export name table. It sets
+the route slot before the scaffold build, restores the previous route slot
+through a drop guard on any build or prepare failure, and validates and writes
+action slots only after build and prepare succeed, immediately before the
+generation swap.</li>
+<li><strong>Routes slice.</strong> Setup writes <code>routes_lib.rs</code>: the action stub, aliases for
+the same pub modules as the controller slice, <code>#[path] pub mod routes;</code> and
+<code>__iron_hot_routes(&amp;mut Application)</code> which calls <code>routes::draw</code>. The routes
+slice compiles <code>routes.rs</code> to objects with the same hot compile flags and
+pruned search path as the controller slice, and reuses its own persistent
+rustc worker warmed during setup (same fixed arguments/cwd/environment check,
+normal rustc fallback and warm self-test validation as the controller
+worker). <code>Router::register_with&lt;C&gt;</code> is a
+small generic wrapper that builds the erased handler and calls the
+non-generic <code>register_handler</code> core, so route setup is not monomorphized per
+controller type; the route-slice scratch probe dropped from 236.2 to
+194.3 ms median.</li>
+<li><strong>Payloads.</strong> Controller edits send <code>IRONHOT1</code> (action count, scaffold,
+action objects). Routes edits send <code>IRONRT01</code> (action count, scaffold,
+action objects or none, route objects). When the host action slots are not
+current (before any controller hot activation or first route activation),
+the route payload carries the cached action objects and the host remaps them
+into the action slots, so a route edit keeps the last hot controller action
+alive. Once action slots are current, a route payload sends zero action
+objects and the host keeps the active slots. Setup caches the action objects
+from the warm controller compile; each successful controller hot edit
+updates the cache. The CLI marks action slots current only after the
+activation reply succeeds and resets the flag on any activation error,
+controller fallback or routes compile/read/parse/preflight failure; the
+host rejects a zero-action route payload until it has written an action
+image. An empty cache or those failures fall back to the full plugin; route
+failures retire the hot plan.</li>
+</ul>
+<h2 id="limits">Limits</h2>
+<ul>
+<li>Action and route slots are process-wide: a request already in flight on an
+old generation that has not reached its action yet can dispatch through the
+newest slots, while requests already inside an action finish on the mapped
+old code.</li>
+<li><code>routes.rs</code> must use only the aliased pub modules and <code>iron</code> items, like the
+controller slice. A crate-root item such as <code>crate::APP_NAME</code> fails the
+routes hot compile; the dev loop then falls back to the full plugin (valid
+edit still serves) and the hot plan is retired for the session.</li>
+<li>Other files (<code>models</code>, <code>lib.rs</code>, controllers other than the one simple
+controller, manifest, templates) still use the full plugin fallback, and
+that fallback also retires the hot plan for the session.</li>
+<li>The route slice compiles the route table with rustc on every routes edit, on
+its persistent worker when available; it does not store the route table as
+runtime data. That alternative would not cover
+<code>app.get::&lt;C&gt;(&quot;/about&quot;, &quot;index&quot;)</code> calls without a second parser. A route
+compile error aborts the worker, keeps the old generation serving while the
+fallback runs, and still retires the hot plan for the session (full-plugin
+recovery, 533 ms in the <code>1a95111</code> soak at code <code>109abf9</code>; 481 ms in the
+<code>7a2b60d</code> soak). Route failures skip spawning a
+replacement worker because the route plan retires. The
+controller and route workers are two resident child processes (the controller
+worker prototype measured near 90-100 MB working set; route-worker memory
+and the two-worker total were not separately measured); the soak host memory
+sample excludes both. Both workers are Windows x86_64 only and best effort.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/hot-reload"><span>Previous</span>Hot reload</a>
+<a class="doc-pager-next" href="/docs/doctrine"><span>Next</span>Doctrine →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

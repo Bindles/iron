@@ -810,28 +810,33 @@ four-lane block mix and 128 KiB read blocks; a full scan-benchmark run measured
 7.7x on 2,000 small files and 18.5x on 32 MiB of large files. That bench uses a
 new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. On
 `examples/reference` through `iron dev --refresh`, the clean seven-trial run at
-`9665c00` measured detect 8.0 ms, rebuild 1.6 ms, swap/warm 4.0 ms and paint
-15.0 ms (total 29.1 ms; all four stages and the total inside budget; paint is a
+`109abf9` measured detect 4.0 ms, rebuild 2.1 ms, swap/warm 1.6 ms and paint
+10.0 ms (total 30.3 ms; all four stages and the total inside budget; paint is a
 0 ms timer after the first animation frame following the DOM change, after that
-frame's renderer paint, with the old two-frame probe as the diagnostic 31.0 ms;
-raw detect trials include one 68 ms outlier). Trial 1 was a length-changing
-controller edit on rustc (rebuild 176.1 ms); trials 2-7 were same-length plain
-string literal edits in a direct const initializer on the guarded literal fast
-path (rebuild 1.5-2.1 ms, literal patch 0.2-0.3 ms). General non-literal
-controller compiles remain roughly 180-210 ms depending on host noise. The
-previous clean run at `0d491d0` measured 8.0 / 1.6 / 3.9 / 17.0 ms, total
-30.5 ms; before it `58874fa` measured 2.0 / 187.1 / 4.1 / 14.0 ms, total
-210.8 ms; `fcfd795` measured total 195.7 ms. Raw trials are in
-`benchmarks/reload/results/9665c00.json`. Controller and
-`routes.rs` edits use
+frame's renderer paint, with the old two-frame probe as the diagnostic 25.0 ms;
+raw detect trials include shared-host outliers at 53 and 67 ms). Trial 1 was a
+length-changing controller edit on the controller worker (rebuild 180.3 ms);
+trials 2-7 were same-length plain string literal edits in a direct const
+initializer on the guarded literal fast path (rebuild 1.7-2.6 ms, literal patch
+0.2-0.4 ms). General non-literal controller compiles run warm on the worker at
+about 130-150 ms (soak unloaded controller rebuild median 133.0 ms at `1a95111`),
+down from the roughly 180-210 ms fresh-rustc floor. Hot-slice compile flags did
+not show a clean win in pass 15 and were not changed. Raw trials are in
+`benchmarks/reload/results/109abf9.json`. Controller and `routes.rs` edits use
 hot slices (pruned search path, host-owned slots, direct object mapping, cached
-scaffold image); a route-edit run at `9665c00` (`benchmarks/reload/routes.mjs`)
-measured total 199.5 ms against 481.3 ms for a full plugin fallback edit
-(previous clean run at `0d491d0`: 201.6 ms against 501.6 ms; at `b75d0ca`:
-206.1 ms against 505.9 ms; at `3d6be46`: 202.8 ms against 500.1 ms; earlier at
-`9998387`: 253.7 ms against 554.2 ms). The local soak harness
-`benchmarks/reload/soak.mjs` passed at `9665c00` in nine phases; raw
-results are in `benchmarks/reload/results/soak-9665c00.json`. The method is in
+scaffold image); pass 15 cut host activation with a binary-search PE export
+lookup and route payloads that omit unchanged action objects once action slots
+are current (the CLI confirms activation before setting the flag and resets it
+on failure or fallback). A route-edit run at `0511ae3` (code `109abf9`,
+`benchmarks/reload/routes.mjs`) measured total 148.0 ms (detect 3.0, rebuild
+137.6, swap 1.4, request 4.0) against 531.8 ms for a full plugin fallback edit.
+The local soak harness `benchmarks/reload/soak.mjs` passed at `1a95111` (code
+`109abf9`) in nine phases (15 unloaded controller reloads median 150 ms, rebuild
+133.0 ms; 3,635 concurrent requests through 15 mixed reloads with 0 bad
+responses; +1.38 MiB working / +1.48 MiB private); raw results are in
+`benchmarks/reload/results/soak-1a95111.json`. These are local Windows
+reference-host runs, not CI; the live CI job closes A2-08 on its first green
+run. The method is in
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md). A
 custom Axum host can use
@@ -3340,10 +3345,14 @@ hot reload, auth and the framework-agnostic seam — is in
 [`RESEARCH_2027.md`](https://github.com/Bindles/iron/blob/main/RESEARCH_2027.md). It is a proposal, not a promise; none
 of its targets are part of the 1.0.0 gate. The ranked card board for the next
 layer is [`SUPREMACY.md`](https://github.com/Bindles/iron/blob/main/SUPREMACY.md);
-Wave 1 is done, and the later waves are not. The 2.0 plan — one executable
-contract, two certified runtimes, agent-native by default — is
-[`ROADMAP_2.0.md`](ROADMAP_2.0.md), with its board in
-[`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json).
+Wave 1 is done, and the later waves are not. The 1.0 close board is 36 of 38
+shipped (95%), with H17 and D10 open as external horizon items. The 2.0 plan —
+one executable contract, two certified runtimes, agent-native by default — is
+[`ROADMAP_2.0.md`](ROADMAP_2.0.md), with its 19-card board in
+[`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
+and the rendered board at `/roadmap-2.0`. It is revised to three capped waves
+(Now 4, Next 5, Later 5 active cards), two blocked cards and three shipped
+cards; A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0.
 The long-term port program for
 the batteries and host bridges is
 [`LONGTERM_GOALS.md`](https://github.com/Bindles/iron/blob/main/LONGTERM_GOALS.md).

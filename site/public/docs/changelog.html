@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Changelog — iron</title>
+  <meta name="description" content="Every notable iron change, including the 1.0.0 freeze, auth mail, conformance waves and hot-reload passes, with the open items named.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/changelog">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Changelog — iron">
+  <meta property="og:description" content="Every notable iron change, including the 1.0.0 freeze, auth mail, conformance waves and hot-reload passes, with the open items named.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/changelog">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog" aria-current="page" class="is-active">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#unreleased">Unreleased</a></li>
+              <li><a href="#100--2026-12-18">1.0.0 — 2026-12-18</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Changelog</p>
+<h1 id="changelog">Changelog</h1>
+<p>All notable changes to the iron authentication work are recorded here. The
+format follows <a href="https://keepachangelog.com/en/1.1.0/" target="_blank" rel="noreferrer">Keep a Changelog</a>. The
+workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
+<strong>Unreleased</strong>; no date or version is claimed for them until a release is cut.</p>
+<h2 id="unreleased">Unreleased</h2>
+<h3 id="added">Added</h3>
+<ul>
+<li>Faster host activation and hot-reload pass 15 (<code>109abf9</code>): <code>pe_loader::manual_symbol</code>
+now binary-searches the sorted PE export name table instead of scanning
+every export for each hot-object import (interleaved probe: symbol phase
+2.4-3.8 -&gt; 0.2-0.3 ms per image; controller host load+build 2.7-3.9 -&gt;
+0.6-0.9 ms), and routes-only <code>IRONRT01</code> payloads omit cached action objects
+once host action slots are current, leaving the active action slots in place
+and mapping only the route image (route host load+build probe 1.2-1.4 -&gt;
+0.6-0.8 ms). The CLI marks action slots current only after the activation
+reply confirms success and resets the flag on any activation error,
+controller fallback or preflight failure; the host rejects a zero-action
+route payload until it has written an action image, and tests cover the
+zero-action <code>IRONRT01</code> round-trip, host rejection and flag transitions.
+Hot-slice
+compile flag probes were measured and rejected: <code>codegen-units=3</code> lost to
+<code>cgu5</code> on real route edits (135.1 vs 133.8 ms) and controller edits (132.2
+vs 131.0 ms); <code>cgu11</code>, <code>cgu1</code>, <code>-C mir-opt-level=0</code> and incremental off
+showed no clean win (details in <code>PERFORMANCE_BUDGET.md</code>), so the tree keeps
+five codegen units and compile rebuild is unchanged. Clean controller gate
+run at <code>109abf9</code> (<code>benchmarks/reload/results/109abf9.json</code>): detect 4.0
+(raw 3-10 plus outliers 53 and 67), rebuild 2.1 (trial 1 shared-host outlier
+180.3 ms; trials 2-7 1.7-2.6 ms literal patch), swap/warm 1.6 (raw 1.5-2.2),
+paint 10.0 ms (two-frame diagnostic 25.0), total 30.3 ms; all five gate rows
+and both safety checks pass. Swap/warm fell from 3.5 ms at <code>7a2b60d</code>. Clean
+route run at <code>0511ae3</code> (code <code>109abf9</code>, <code>results/routes-0511ae3.json</code>):
+detect 3.0, rebuild 137.6 (hot compile 136.4), swap 1.4 (down from 6.1 ms at
+<code>7a2b60d</code>), request 4.0 ms, total 148.0 ms against 531.8 ms full-plugin
+fallback; all 7 trials hot and checks pass. Clean nine-phase soak at
+<code>1a95111</code> (code <code>109abf9</code>, <code>results/soak-1a95111.json</code>) passes: 15 unloaded
+controller reloads median 150 ms (reload raw 132-209; rebuild 133.0 ms, raw
+127.2-150.7), 15 literal patches median 6 ms (reload raw 5-63; rebuild
+1.7 ms, patch 0.2 ms), 3,635 concurrent requests
+through 15 mixed reloads with 0 bad responses and 14 editions, failed-build
+recovery 240 ms, rapid saves converged in 245 ms, route add/remove 153/161
+ms, controller then route add/remove 130/144/144 ms with
+<code>about_served_edition</code> true, 30 generations on one host pid with +1.38 MiB
+working / +1.48 MiB private, and duplicate-route recovery 533 ms. These are
+local Windows reference-host runs, not CI.</li>
+<li>Live reload benchmark in CI (2.0 card A2-08): the <code>reload</code> job in
+<code>.github/workflows/ci.yml</code> runs on <code>windows-latest</code> with the Windows GNU Rust
+host toolchain, MinGW, Bun and Playwright 1.55.0 Chromium. It runs
+<code>benchmarks/reload/gate.test.mjs</code>, checks the latest recorded clean result,
+and runs the live benchmark through
+<code>bun benchmarks/reload/gate.mjs --run --playwright-dir ...</code>, uploading the raw
+result (<code>reload-live.json</code>) and gate report (<code>reload-gate.json</code>) as the
+<code>reload-live</code> artifact. The live gate checks the fresh result against the
+documented 40/200/10/20/270 ms medians and both safety checks. The CI runner
+is GitHub&#39;s <code>windows-latest</code> host, so hardware differs from the Windows
+reference host; the same absolute budgets apply. Card A2-08 closes on its
+first green live CI run; clean reference-host results at <code>109abf9</code>
+(controller gate), <code>0511ae3</code> (routes) and <code>1a95111</code> (soak) are in
+<code>benchmarks/reload/results/</code>, and <code>7a2b60d</code> remains in
+<code>benchmarks/reload/results/7a2b60d.json</code>.</li>
+<li>Persistent rustc worker for route hot slices (<code>7a2b60d</code>): the route slice
+now keeps a second isolated <code>iron</code> child in rustc worker mode, warmed during
+setup alongside the controller worker. Profiling real <code>/about</code> add/remove
+route edits showed rustc compile was almost the whole rebuild; the committed
+clean seven-trial baseline at <code>8584291</code> measured route rebuild median
+176.9 ms (hot compile 175.8 ms). Both workers share the warm/start/fallback
+helpers, fixed args/cwd/environment check, normal rustc fallback and warm
+self-test object validation; a route compile error aborts the route worker,
+falls back to normal rustc, keeps the old generation serving (manual check:
+<code>GET /</code> stayed 200), and the existing route failure path still retires the
+hot plan and rebuilds the full plugin (route failures skip spawning a
+replacement worker). Clean route run at <code>7a2b60d</code>
+(<code>benchmarks/reload/results/routes-7a2b60d.json</code>): detect 3.0, rebuild
+130.2 (hot compile 129.1), swap 6.1, request 3.0 ms, total 142.9 ms against
+500.1 ms full-plugin fallback (rebuild 493.0 ms); all 7 trials hot and all
+checks pass. Route rebuild fell about 26% and total about 25% from
+<code>8584291</code> (rebuild 176.9, total 191.2 ms against 496.5 ms fallback). Clean
+controller run at <code>7a2b60d</code> (<code>benchmarks/reload/results/7a2b60d.json</code>):
+detect 8.0 (raw 7-9 plus one 65 ms outlier), rebuild 1.6, swap/warm 3.5,
+paint 15.0 ms (two-frame diagnostic 32.0), total 29.0 ms; trial 1 was
+120.6 ms rebuild on the controller worker (compile 118.9 ms) and trials 2-7
+were 1.5-1.7 ms literal patches (patch 0.2-0.3 ms); all five gate rows and
+both safety checks pass. Clean nine-phase soak at <code>7a2b60d</code>
+(<code>benchmarks/reload/results/soak-7a2b60d.json</code>): 15 unloaded controller
+reloads median 137 ms (rebuild 125.5 ms), 15 literal patches median 8 ms
+(rebuild 1.6 ms, patch 0.2 ms), 3,926 concurrent requests through 15 mixed
+reloads (8 hot compiles, 7 literal patches) with 0 bad responses and 14
+editions seen; failed build kept generation 1 and recovered in 206 ms
+(rebuild 194.0 ms), route add/remove 144/142 ms (rebuild 131.0/132.6 ms),
+controller edit then route add/remove 146/140/141 ms, rapid saves converged
+in 232 ms, 30 generations on one host pid with same-host/all-hot-slot
+indirect evidence and +1.58 MiB working / +2.10 MiB private host memory,
+and duplicate-route failure kept generation 84 serving with <code>/about</code> 404 and
+recovered through the full plugin in 481 ms (post-recovery route add
+486 ms). Keeping both workers resident costs two compiler DLL child
+processes (the controller-worker prototype measured near 90-100 MB working
+set over 80 compiles; route-worker memory and the two-worker total were not
+separately measured, and the soak host memory sample excludes both). Both
+workers are Windows x86_64 only, best effort, and a worker&#39;s first compile
+after a restart is about the old rustc cost (194.0 ms recovery rebuild).
+Routes still have no literal fast path.</li>
+<li>Persistent rustc worker for hot controller slices (<code>8584291</code>): on Windows
+x86_64 the controller slice keeps one isolated <code>iron</code> child in worker mode.
+The child loads the toolchain&#39;s <code>rustc_driver-&lt;hash&gt;.dll</code> once, walks the PE
+export table for <code>rustc_driver_impl::run_compiler</code>, and calls that export
+again for each controller edit through a handcrafted no-op <code>Callbacks</code>
+vtable. Warm args, cwd and environment are fixed and checked before each
+compile; worker control variables are removed before rustc sees the
+environment. This removes repeated rustc startup and driver page-in from
+the hot compile. A compile error aborts the worker process (rustc unwinds
+across the driver DLL), so that edit uses normal captured rustc replay; a
+replacement worker starts during the fallback and is kept after a failed
+build so the next edit is warm. Missing DLL/export, unsupported platforms,
+non-Unicode args, worker crashes and a 30 s timeout fall back to normal
+rustc, and a spurious worker failure whose normal compile succeeds disables
+the worker for the session. The driver vtable and symbol shape are compiler
+internals, so the worker is best effort and the warm self-test compile must
+produce objects before it is trusted. Clean controller run at <code>8584291</code>
+(<code>benchmarks/reload/results/8584291.json</code>): detect 8.0, rebuild 1.7,
+swap/warm 3.9, paint 15.0 ms (two-frame diagnostic 30.0), total 29.4 ms;
+trial 1 was 125.7 ms rebuild on the worker (compile 124.1 ms) and trials 2-7
+were 1.5-1.8 ms literal patches (patch 0.2-0.3 ms); all five gate rows and
+both safety checks pass. Clean nine-phase soak at <code>8584291</code>
+(<code>benchmarks/reload/results/soak-8584291.json</code>): 15 unloaded length-changing
+controller reloads median 138 ms (rebuild 126.1 ms, raw rebuild
+122.1-152.9 ms) against 195 ms (rebuild 181.4 ms) at <code>9665c00</code>, 15 literal
+patches median 8 ms (rebuild 1.5 ms, patch 0.2 ms), 3,962 concurrent
+requests through 15 mixed reloads (8 hot compiles, 7 literal patches) with 0
+bad responses and 14 editions seen; failed build kept generation 1 and
+recovered in 208 ms (rebuild 194.6 ms), route add/remove 194/187 ms,
+controller edit then route add/remove 140/204/210 ms, rapid saves converged
+in 221 ms, 30 generations on one host pid with same-host/all-hot-slot
+indirect evidence and +1.05 MiB working / +1.09 MiB private host memory,
+and duplicate-route failure kept generation 84 serving with <code>/about</code> 404 and
+recovered through the full plugin in 487 ms (post-recovery route add
+492 ms). Clean route run at <code>8584291</code>
+(<code>benchmarks/reload/results/routes-8584291.json</code>): detect 3.0, rebuild 176.9
+(hot compile 175.8), swap 6.2, request 4.0 ms, total 191.2 ms against
+496.5 ms full-plugin fallback; all 7 trials hot and all checks pass. Routes
+were unchanged then and compiled on normal captured rustc (the route worker
+is added at <code>7a2b60d</code> above). The worker is
+Windows x86_64 only, keeps the driver resident in its own child (prototype
+working set near 90-100 MB over 80 compiles; not included in the soak host
+memory sample), and its first compile after a restart is about the old cost
+(194.6 ms recovery rebuild).</li>
+<li>Local hot-reload soak harness (<code>benchmarks/reload/soak.mjs</code>): drives the real
+<code>iron dev --refresh</code> loop through failed-build recovery, 15 unloaded
+length-changing controller reloads, 15 same-length literal reloads,
+15 mixed rustc hot-compile and literal reloads under concurrent <code>GET /</code>
+traffic, three rapid saves, route add/remove, a route edit after a controller
+edit, a 30-generation memory run, and duplicate-route failure/recovery. It
+records raw timings, rebuild paths, concurrency results, generation counters,
+host memory and route checks, and restores <code>controllers/home.rs</code> and
+<code>routes.rs</code> in <code>finally</code>. Clean run at <code>9665c00</code> passed all nine phases
+(<code>benchmarks/reload/results/soak-9665c00.json</code>): 15 unloaded controller
+reloads median 195 ms (rebuild 181.4 ms), 15 literal patches median 9 ms
+(rebuild 1.7 ms, patch 0.3 ms), 5,189 concurrent requests through 15 mixed
+reloads (8 hot compiles, 7 literal patches) with 0 bad responses and 14
+editions seen, failed build kept generation 1 and recovered in 182 ms, route
+add/remove 208/214 ms, route add/remove after a controller edit 221/217/212 ms,
+rapid saves converged in 351 ms, 30 generations (15 hot compiles, 15 literal
+patches) on one host pid with same-host/all-hot-slot indirect evidence and
++1.66 MiB working / +2.21 MiB private memory, and duplicate-route failure
+kept generation 84 serving with <code>/about</code> 404 and recovered through the full
+plugin in 485 ms (post-recovery route add 496 ms). This is a local soak, not
+a CI gate.</li>
+<li>Reload budget gate (<code>benchmarks/reload/gate.mjs</code>, 2.0 card A2-08): checks a
+recorded <code>measure.mjs</code> result against the reload bar in
+<code>PERFORMANCE_BUDGET.md</code> (detect ≤ 40 ms, rebuild ≤ 200 ms, swap/warm ≤ 10 ms,
+paint ≤ 20 ms, total ≤ 270 ms, medians). Estimated numbers are rejected:
+every median, min and max must match the raw trials, <code>trials_ms</code> must match
+the trial rows, each trial total must equal the sum of its stages, the
+recorded budgets and the document must agree with <code>budgets.mjs</code>, the tree
+must be clean and both safety checks must pass. <code>--run</code> measures first and
+gates the fresh result; <code>--json PATH</code> writes the report. Ten tests in
+<code>benchmarks/reload/gate.test.mjs</code> cover a passing result, deliberately slow,
+edited, dirty, incomplete and tampered-total results, and the CI reload job
+setup that runs the live gate. On the
+first recorded run at <code>d967367</code> (3.0 / 203.9 / 4.4 / 26.0 ms, total
+244.6 ms) the gate fails rebuild (203.9 &gt; 200 ms) and paint (26.0 &gt; 20 ms);
+detect, swap/warm and total pass. A second clean run at <code>38125f3</code> (9.0 /
+182.1 / 4.2 / 32.0 ms, total 228.6 ms) passes rebuild, swap/warm and total
+and fails paint only (32.0 &gt; 20 ms). After the first-frame paint probe
+change and the probe decoupling, the clean run at <code>fcfd795</code> (2.0 / 181.0 /
+4.0 / 9.0 ms, total 195.7 ms; two-frame diagnostic 24.0 ms) passes every row
+and both safety checks; the new CI job <code>reload</code> runs the gate tests and gates
+the latest recorded clean run via <code>--latest</code>. The live CI benchmark and gate
+landed later (see the live reload gate entry above) for card A2-08.</li>
+<li>2.0 card A2-02 (CLI error envelope): <code>iron</code> accepts <code>--json</code> on every
+command. A failure prints one JSON object to stdout with the keys
+<code>schemaVersion</code> (1), <code>ok</code> (<code>false</code>), <code>exitCode</code> and <code>error</code> (<code>code</code>,
+<code>summary</code>, <code>where</code>, <code>nextActions</code>); human output stays unchanged, except
+that usage errors and unknown commands now exit 2 instead of 1. Runtime
+failures exit 1. A delegated <code>cargo run</code> command (<code>db:migrate</code>,
+<code>db:rollback</code>, <code>db:status</code>, <code>db:seed</code>, <code>console</code>) that exits non-zero
+keeps its exit code, suppresses the progress line in JSON mode, forwards
+child output to stderr and reports code <code>command_failed</code>; <code>iron doctor --json</code> reports a failing report as code <code>failed</code> with exit 1; <code>iron trace --json</code> failures use <code>not_found</code>, <code>unavailable</code>, <code>usage</code> (invalid
+<code>--url</code>, exit 2) and <code>malformed_trace</code>. <code>trace --json</code> still prints the
+trace document on success.</li>
+<li>2.0 card A2-01 (<code>iron describe --json</code>): <code>iron describe</code> prints a static,
+read-only description of the current application. <code>--json</code> prints the
+schema-1 JSON document defined in
+<code>conformance/schema/describe.schema.json</code>: <code>version</code>, <code>app</code> (<code>name</code>,
+<code>version</code>), <code>routes</code> (method, path, helper, controller from
+<code>src/routes.rs</code>), <code>models</code> (name, table, file from <code>src/models/</code>), <code>tables</code>
+(name, migration from <code>src/migrations/</code> or <code>src/migrations.rs</code>), <code>auth</code>
+scopes with prefix and cookie (default-derived from <code>install_auth*</code> calls;
+custom <code>path_prefix</code> is not parsed), <code>capabilities</code> (auth, models,
+migrations, sorted iron crate features) and sorted <code>files</code> (source files
+under <code>src/</code>, not only generated ones). Comments are ignored. Keys and list
+entries are sorted, so the output is deterministic. Outside an application
+it fails with the <code>--json</code> error envelope. Tests: six unit tests in
+<code>describe.rs</code>; integration tests in
+<code>crates/iron-cli/tests/describe.rs</code> validate the reference app against the
+schema and a snapshot (<code>tests/snapshots/describe-reference.json</code>), list all
+nine routes of a generated scaffold app, and check the failure envelope.</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li><code>benchmarks/reload/measure.mjs</code>: the failed-build safety check now polls
+<code>/__hotreload/status</code> for the settled build error instead of matching a
+<code>build failed</code> log substring. With <code>IRON_DEV_TIMING=1</code>, a failed hot slice
+prints a retry timing line that can contain that phrase before the
+full-plugin retry publishes its final error, which raced the old 50 ms
+wait. The harness also records per-trial <code>rebuild_path</code>, <code>hot_compile_ms</code>
+and <code>literal_patch_ms</code> from the stderr hot timing line, settled after the
+measured request with the same 50 ms grace window as the route benchmark.</li>
+<li><code>benchmarks/reload/routes.mjs</code>: hot-path evidence scans the stderr timing
+line from the detect line onward and is rechecked after the measured request
+with a 50 ms grace window (<code>3d6be46</code>, <code>b75d0ca</code>), so separate stdout/stderr
+delivery order cannot mark a real hot route rebuild as a fallback and cannot
+inflate <code>request_ms</code> or <code>total_ms</code>.</li>
+<li>Thin-host hot activation hardening (<code>b75d0ca</code>): the cached scaffold library
+is owned by <code>Host.libraries</code> for the host lifetime, route-slot rollback uses
+a drop guard that restores on any error or panic before commit, action slots
+are validated before the first write, and unit tests cover rollback and
+no-partial-write behavior. Docs state that action and route slots are
+process-wide for in-flight old-generation requests.</li>
+<li>Go scoped auth defaults: <code>New</code> and <code>NewRegistry</code> now share one resolver
+matching Rust <code>resolve_scope_fields</code>. Setting <code>Scope</code> on <code>DefaultConfig()</code>
+for a named scope derives <code>/&lt;scope&gt;/auth</code> and the scoped session cookie
+instead of reusing the user <code>/auth</code> prefix; an explicit non-default prefix
+is kept. Covered by <code>TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie</code>.</li>
+<li><code>iron-cli</code> <code>dev/watch.rs</code>: remove a redundant <code>result &gt;= WAIT_OBJECT_0</code>
+comparison (<code>WAIT_OBJECT_0</code> is 0) that failed the
+<code>absurd_extreme_comparisons</code> clippy lint; behavior is unchanged.</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li>Site, docs and roadmap refresh (2026-12-18): the homepage, generated docs,
+release blog (<code>BLOG_1_0.md</code>) and generated docs footer now state v1.0.0 and
+the 1.0 board at 36 of 38 shipped (95%); <code>tasks.html</code> reads
+<code>roadmap-1.0.json</code> directly instead of carrying a stale copy; <code>/roadmap-2.0</code>
+renders the revised 19-card board; <code>ROADMAP_2.0.md</code> and <code>roadmap-2.0.json</code>
+merge A2-14 into A2-11, defer A2-18 out of 2.0, cap three waves at five
+active cards (Now 4, Next 5, Later 5 active, 2 blocked, 3 shipped) and refresh
+evidence to reload pass 15 (<code>109abf9</code> / <code>0511ae3</code> / <code>1a95111</code>). README,
+BATTERIES, CONFORMANCE, SUBDOCTRINE and DOCTRINE reload text updated to the
+same local runs; the live CI <code>reload</code> job remains unrun and A2-08 stays open.</li>
+<li>Reload speed passes 10-11 (2.0 cards A2-16 and A2-08): the guarded controller
+hot slice has a same-length plain string-literal fast path hardened in pass
+11. Before invoking rustc, it requires every byte outside plain, non-escaped
+string literals (including comments and whitespace) to be identical, each
+changed literal to keep its UTF-8 byte length, the old literal to occur once
+in old source literals and not as a substring of another literal, the literal
+to be a direct <code>const NAME: &amp;str = &quot;...&quot;;</code> initializer whose constant is
+passed only as a bare runtime argument (no raw CR/LF, other const/static
+items, const functions/blocks, patterns, attributes, local macros or
+method/index uses). The CLI object patch then requires one unique occurrence
+in allocatable COFF <code>.rdata</code>, exactly one matching section-relative <code>ADDR64</code>
+descriptor whose symbol is the zero-offset section base with addend at the
+hit and equal length, and rejects payload/descriptor overlap; any failure
+falls back to captured rustc. Same-length literal edits reuse cached action
+objects and rebuild in 1.5-2.1 ms (0.2-0.3 ms literal patch). Clean
+controller run at <code>9665c00</code> (<code>benchmarks/reload/results/9665c00.json</code>): detect
+8.0, rebuild 1.6, swap/warm 4.0, paint 15.0 ms (two-frame diagnostic 31.0),
+total 29.1 ms; one raw detect outlier at 68 ms. Trial 1 was a length-changing
+edit on rustc (rebuild 176.1 ms, total 263.0 ms); trials 2-7 were same-length
+literal patches (rebuild 1.5-2.1 ms). All five gate rows and both safety
+checks pass. General non-literal controller compiles remain roughly 180-210 ms
+depending on host noise; the floor and the earlier rejected type-erasure/
+<code>opt-level=1</code>/unstable-flag probes are unchanged. Clean route run at
+<code>9665c00</code> (<code>benchmarks/reload/results/routes-9665c00.json</code>): detect 3.0,
+rebuild 184.1 (hot compile 183.0), swap 6.6, request 4.0 ms, total 199.5 ms
+against 481.3 ms full-plugin fallback; all 7 trials hot. Unit tests cover
+guard cases and malformed-object descriptors; 95 dev tests pass.</li>
+<li>Reload speed and stability (2.0 cards A2-16 and A2-08): <code>Router::register_with&lt;C&gt;</code>
+is now a small generic wrapper around a non-generic <code>register_handler</code> core,
+cutting the route-slice compile median from 236.2 to 194.3 ms in the scratch
+probe and the clean route benchmark rebuild from 238.3 to 188.8 ms (total
+206.1 ms against 505.9 ms full-plugin fallback at <code>b75d0ca</code>; all 7 trials
+hot; <code>benchmarks/reload/results/routes-b75d0ca.json</code>; previous clean run at
+<code>3d6be46</code>: 202.8 ms against 500.1 ms,
+<code>benchmarks/reload/results/routes-3d6be46.json</code>). The thin host caches the
+mapped scaffold image across hot reloads, sets the route slot before the
+scaffold build and restores the previous route slot if build or prepare fails,
+and writes action slots only after build and prepare succeed, immediately
+before the generation swap. Clean controller run at <code>58874fa</code>
+(<code>benchmarks/reload/results/58874fa.json</code>): detect 2.0, rebuild 187.1,
+swap/warm 4.1, paint 14.0 (two-frame diagnostic 30.0), total 210.8 ms; all
+five gate rows and both safety checks pass. Local soak (not CI): 15
+controller reloads median 208 ms, 4,258 concurrent requests through swaps
+with 0 bad responses, failed build keeps old generation, rapid saves converge,
+duplicate route draw fails activation without switching routes and recovers,
+30 generations on one host pid on the hot-slot path (indirect scaffold-reuse
+evidence; no direct cache-hit log). Not adopted: controller
+type erasure, <code>opt-level=1</code>, frontend job tuning and unstable rustc flags
+gave no stable controller-slice win.</li>
+<li>Reload paint probe and gate (2.0 card A2-08): <code>benchmarks/reload/measure.mjs</code>
+records <code>paint_ms</code> in a 0 ms timer after the first animation-frame callback
+following the DOM change (after that frame&#39;s renderer paint; display
+presentation is not observable from the page); the previous two-animation-
+frame timestamp stays as the diagnostic <code>paint_two_frames_ms</code>. The official
+paint wait no longer waits for the diagnostic, the diagnostic is read
+best-effort after paint, and probe stamps carry their expected edition so a
+delayed frame cannot leak into the next trial. Result metadata now describes
+the persistent thin host and the supervised restart fallback; the
+<code>examples/reference/bench/measure.mjs</code> script keeps the historical two-frame
+definition and is labelled as such. Budgets, the total formula and the gate
+logic are unchanged. Clean run at <code>fcfd795</code>
+(<code>benchmarks/reload/results/fcfd795.json</code>): detect 2.0, rebuild 181.0,
+swap/warm 4.0, paint 9.0 ms (two-frame diagnostic 24.0), total 195.7 ms; gate
+passes every row and both safety checks. <code>gate.mjs --latest</code> checks the
+newest recorded result; the new <code>reload</code> job in <code>.github/workflows/ci.yml</code>
+runs <code>gate.test.mjs</code> and gates the latest recorded clean run. The live CI
+benchmark and gate landed later (see the live reload gate entry above). A
+changed-source compile probe
+rejected <code>codegen-units=1</code> for hot slices (221.1 vs 189.4 ms controller,
+278.1 vs 239.8 ms routes, 7 samples each) and cgu 6/8/11/16 gave no
+controller-slice win; incremental helped routes (239.8 vs 272.0 ms) and was
+near neutral on the controller slice (189.4 vs 192.6 ms), so cgu 5 and
+incremental stay. The embedded host source no longer has an unused <code>mut</code>
+warning.</li>
+<li>Hot reload hot-slice speed and scope (2.0 card A2-16): hot compiles now use
+a pruned <code>-L</code> search path (one flat hard-link directory of dependency
+metadata plus the direct extern, proc-macro and native directories; scratch
+probe 142.7 vs 171.5 ms median), the thin host owns the dispatch slot tables
+(<code>__iron_hot_slot</code>, <code>__iron_hot_routes_slot</code>), and <code>src/routes.rs</code> edits
+take a guarded route-table hot slice (<code>__iron_hot_routes</code>, <code>IRONRT01</code>
+payload carrying the cached hot action objects) instead of a full plugin
+rebuild. New benchmark <code>benchmarks/reload/routes.mjs</code>: clean seven-trial
+route-edit run at <code>9998387</code>
+(<code>benchmarks/reload/results/routes-9998387.json</code>, spike note
+<code>benchmarks/reload/ROUTES.md</code>) measured detect 3.0, rebuild 238.3, swap
+9.0, request 4.0 ms, total 253.7 ms median, against 554.2 ms total for one
+full plugin fallback edit in the same run; all trials used the hot path and
+<code>GET /about</code> flipped 404/200 as expected. Clean controller run at <code>38125f3</code>
+(<code>benchmarks/reload/results/38125f3.json</code>): detect 9.0, rebuild 182.1
+(within the 200 ms budget), swap/warm 4.2, paint 32.0 (over the 20 ms
+budget), total 228.6 ms; both safety checks passed.</li>
+<li>Docs polish: README documents the <code>--json</code> error envelope; KANBAN, the
+card-board README and <code>ROADMAP_2.0.md</code> record the 18 December 2026 closure
+and that A2-02 is shipped.</li>
+</ul>
+<h2 id="100--2026-12-18">1.0.0 — 2026-12-18</h2>
+<h3 id="added-1">Added</h3>
+<ul>
+<li>1.0 freeze (D8): the workspace version is <code>1.0.0</code> and every workspace crate
+and path dependency requirement is <code>1.0.0</code>; <a href="/docs/versioning"><code>VERSIONING.md</code></a>
+records the SemVer 2.0 rules, the public API surface, the 1.89 MSRV policy and
+the deprecation window; <a href="/docs/upgrading"><code>UPGRADING.md</code></a> covers 0.1 to 1.0;
+<a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> records this pass; README, DOCTRINE and the docs
+site show 1.0.0. A local annotated tag <code>v1.0.0</code> marks the release commit;
+push and publish stay owner-only.</li>
+<li>Go scoped auth (GO-AUTH-01) in the in-repo Go port: <code>go/auth</code> now has
+<code>Scope</code>, <code>DefaultConfigForScope</code>, <code>Registry</code>/<code>NewRegistry</code>, the <code>auth.v2</code>
+session envelope (one JSON string keyed by scope, fail-closed on malformed
+input, legacy flat keys read as <code>user</code> and migrated on the next write,
+16 KiB limit, no fallback from a bad envelope to legacy keys), per-scope
+CSRF tokens, per-scope default route prefixes and cookies (<code>/auth</code> and
+<code>_iron_session</code> for <code>user</code>, <code>/&lt;scope&gt;/auth</code> and <code>_iron_auth_&lt;scope&gt;_session</code>
+for named scopes), startup checks for duplicate scopes, prefixes and cookie
+names, and sign-in, rotation and sign-out that touch only the acting scope.
+The legacy <code>auth.scopes</code> vector <code>scopes-sign-in-and-logout-isolation</code> now
+passes in Go, and the shared kit gains
+<code>conformance/cases/auth/scopes_sign_in_and_logout_isolation.json</code> (ported
+from that vector). The Go fixture mounts an <code>admin</code> scope at <code>/admin/auth</code>
+with its own store and session cookie. The shared kit has 83 cases (82
+core), all passing on iron and Go with <code>cases_hash</code>
+<code>3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004</code>;
+<code>go test ./...</code> and <code>go vet ./...</code> pass. Open: the canonical
+<code>Bindles/ironauth</code> repo was not edited or tagged in this pass, so its GSC
+cards and <code>devise_for :admins</code> in the shared fixture remain open.</li>
+<li>O-02 Rails ORM test port first wave (partial): 14 shared ORM cases under
+<code>conformance/cases/orm/rails_*.json</code> port or adapt Rails ActiveRecord 8.1.4.1
+tests for persistence create/update/destroy, timestamp update, query
+order/limit/offset and hash where, has_many default order and hash where,
+has_many_through descending order, belongs_to after a foreign-key change,
+and presence, uniqueness and belongs_to validations. Eleven are direct ports
+and three are documented adaptations (association scope order, through order
+and stateless belongs_to lookup). Each case names its Rails source; the
+inventory and adaptations are in <code>conformance/orm/README.md</code>. This wave
+brought the shared kit to 82 cases (81 core, 82 with <code>--level all</code>), all
+passing on iron and Go with <code>cases_hash</code>
+<code>9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454</code>. O-02
+stays partial: the wider Rails ORM model, association, query and persistence
+suite, callbacks and validation contexts are not ported, and the shared
+fixture model endpoint is a SQLite shim separate from <code>iron::orm</code>; the second
+wave below adds a direct <code>iron::orm</code> runner.</li>
+<li>O-02 Rails ORM direct runner (partial): added
+<code>crates/iron/tests/rails_orm_port.rs</code>, 31 Rails ActiveRecord 8.1.4.1 tests
+against the real <code>iron::orm</code> API on both memory and SQLite: persistence 4,
+timestamps 2, relations 5, associations 4, validations 2, callbacks 8, dirty
+tracking 4, nested attributes 1 and optimistic locking 1. Each test names its
+Rails source and records adaptations. Shared cases and <code>cases_hash</code> are
+unchanged. O-02 stays partial: the wider Rails ORM suite, validation
+contexts, uniqueness validation, callback variants, association scopes and
+proxies, and locking on destroy remain open; the shared fixture model
+endpoint is still a SQLite shim separate from <code>iron::orm</code>.</li>
+<li>AUTH-14 Devise test wave (partial): 13 shared auth cases under
+<code>conformance/cases/auth/</code> port the Devise integration tests for registerable,
+recoverable, confirmable, lockable, rememberable and trackable. The
+rememberable case checks the remember cookie and resume with only that
+cookie; the trackable case checks a second sign-in and <code>last_sign_in_ip</code>.
+The Go conformance fixture adds the <code>mail</code> capability and records auth mail
+in the <code>mails</code> table behind <code>/__conformance/mail</code> and
+<code>/__conformance/mail/clear</code>, and its session cookie matches the shared
+<code>conformance_session</code> name. This wave brought the shared kit to 68 cases (67
+core, 68 with <code>--level all</code>), all passing on iron and Go with <code>cases_hash</code>
+<code>4b427781b08961b5b34754d5d2c422c93419d3d90a61295381755f58dbc63b5c</code>. AUTH-14
+stays partial: <code>devise_for :admins</code> cases are not yet ported, timeoutable is
+not ported because the Rust auth core uses the system clock, positive
+confirm/unlock token flows are not reachable in the shared fixture, and Go
+remember resume does not rotate the token like Rust.</li>
+<li>Auth 1.0 wave: auth view overrides and <code>iron generate auth:views</code>
+(AUTH-10), per-scope module selection (AUTH-02), configurable email presence
+and format rules (AUTH-15), account deletion with password check and full
+credential revocation (AUTH-18), provider-neutral Google/GitHub/Microsoft
+OAuth behind one <code>OAuthApi</code> seam (AUTH-12), fail-closed TOTP module handling,
+queued auth mail through
+<code>iron-jobs</code> with inline fallback (AUTH-17), and Go trace events plus the
+<code>/__conformance/trace</code> fixture ring and <code>trace</code> capability (GO-03).</li>
+<li>Scheduler battery (B-02, commit <code>902fc48</code>): new <code>iron-schedule</code> crate with a
+5-field cron parser (lists, ranges, steps, names, macros, Vixie DOM/DOW
+union), pure-Rust civil/DST time zones with documented gap/fold rules, a
+file-backed leader lease with expiry, renewal and fencing tokens, atomic
+versioned schedule state, and explicit <code>Skip</code>/<code>RunOnce</code>/<code>RunAll</code> missed-run
+policies. 89 tests and 49 doctests pass. The scheduler is synchronous and
+uses caller-supplied zone rules; it does not bundle the IANA tzdb.</li>
+<li>Notifications battery (B-03, commit <code>902fc48</code>): new <code>iron-notifications</code>
+crate with a serializable <code>Notification</code>, thread-safe <code>MemoryStore</code> inbox,
+<code>MailChannel</code> over <code>iron-mail</code>, <code>CableRealtime</code> over <code>iron-cable</code>,
+failure-isolated fan-out reports, <code>Notifier::notify_later</code> through
+<code>iron-jobs</code>, and optional <code>iron-i18n</code> rendering with literal fallback. 22
+tests and 52 doctests pass; the inbox is in-process behind the <code>Store</code> trait.
+Duplicate delivery channels from deserialized JSON are rejected.</li>
+<li>Job scheduler bridge (I-24, commit <code>902fc48</code>): <code>iron-jobs</code> gains
+<code>ScheduledJob</code> and <code>ScheduledJobHook</code>, which implement <code>iron_schedule::JobHook</code>
+and enqueue serializable jobs on a persistent queue; <code>FileAdapter</code> restart
+continuity is covered by tests, and non-persistent adapters fail visibly in
+the tick report; the failed occurrence stays due for retry.</li>
+<li>SaaS proof app (PR-03, commit <code>902fc48</code>): <code>examples/saas</code> exercises
+<code>iron-tenancy</code>, <code>iron-policy</code>, <code>iron-jobs</code>, <code>iron-schedule</code> and
+<code>iron-webhooks</code> in one runnable app, with 6 end-to-end tests covering
+fail-closed tenants, member/admin policy, durable provisioning jobs, leader
+scheduled cleanup/audit reports and signed/replay-protected webhooks. The
+internal worker token is generated per process unless <code>SAAS_INTERNAL_TOKEN</code>
+is set, and is compared in constant time.</li>
+<li>API proof app (PR-04, commit <code>902fc48</code>): <code>examples/api</code> exercises hashed
+scoped API tokens, <code>iron-throttle</code>, <code>iron-search</code>, <code>iron-notifications</code>
+(in-app, mail and realtime) and <code>iron-trace</code> in one runnable app, with 6
+end-to-end tests covering <code>401</code>/<code>403</code>/<code>429</code>, owner-scoped search, notification
+fan-out, secret-free development traces and per-app runtime isolation.</li>
+<li>Conformance tenancy host adapter (P-03, commit <code>ccf705b</code>): fixture spec v4
+adds the <code>tenancy</code> capability with <code>/tenants</code> CRUD, <code>/tenancy/items</code> and
+<code>/t/:tenant/tenancy/items</code> routes over <code>iron_tenancy</code>, host-over-path
+resolution, and five shared cases under <code>conformance/cases/tenancy/</code> for
+both the iron and Go fixtures.</li>
+<li>Scoped auth core (AUTH-01/C-01, C-02, commit <code>6a541d2</code>): <code>iron-auth-core</code>
+gains <code>AuthConfig::scope</code> and <code>table_prefix</code>, <code>AuthConfig::for_scope</code>,
+per-scope cookie helpers, and <code>AuthRegistry</code> duplicate validation. New
+<code>session_envelope</code> helpers implement the versioned <code>auth.v2</code> envelope with a
+16 KiB limit, strict fail-closed parsing, legacy flat-key migration, scoped
+CSRF and rotation that keeps other scopes. The <code>iron</code> facade exposes <code>scope</code>
+and <code>table_prefix</code> and maps them to the core config.</li>
+<li>Scoped auth runtime (AUTH-01/C-03..C-06): core requests use <code>ScopedSession</code>
+over one <code>auth.v2</code> envelope, with scoped metadata/TOTP keys and
+<code>Principal.scope</code>; the Axum bridge uses per-scope anonymous CSRF and rotation
+that keeps other scopes. The iron facade adds <code>install_auth_in</code>,
+<code>auth_in</code>, <code>auth_scopes</code>, <code>AuthConfig::for_scope</code>, a prefixed ORM adapter and
+<code>scoped_migrations</code> for four prefixed tables with prefixed indexes per scope;
+rollback drops only that scope&#39;s tables. <code>iron generate auth &lt;Scope&gt;</code> writes
+<code>src/auth_&lt;scope&gt;.rs</code>, <code>views/auth/&lt;scope&gt;/.keep</code> and <code>AUTH_SETUP_&lt;scope&gt;.md</code>.
+T1–T10, facade isolation/schema tests and the fifth shared <code>auth.scopes</code>
+vector pass in Rust; the fixture and reference app mount <code>admin</code> at
+<code>/admin/auth</code>. At that point Go parity remained <code>go: absent</code> under
+<code>GO-AUTH-01</code>; the in-repo port landed it on 2026-12-18 (see above).</li>
+<li>Conformance webhooks host adapter (P-04, commit <code>7cdb23e</code>): fixture spec v5
+adds the <code>webhooks</code> capability with endpoint, event, signing, verification,
+replay-guard, retry and delivery routes over <code>iron_webhooks</code>, and five shared
+cases under <code>conformance/cases/webhooks/</code> for both the iron and Go fixtures.</li>
+<li>Conformance media host adapter (P-05, commit <code>9090193</code>): fixture spec v6
+adds the <code>media</code> capability with policy, asset, variant and signed-URL routes
+over <code>iron_media</code>, and five shared cases under <code>conformance/cases/media/</code> for
+both the iron and Go fixtures. The shared kit now has 50 cases (49 core, 50
+with <code>--level all</code>).</li>
+<li>Conformance jobs host adapter (P-06, commit <code>093a93d</code>): fixture spec v7 adds
+the <code>jobs</code> capability with queue (<code>iron_jobs::FileAdapter</code>) and scheduler
+(<code>iron_schedule::Scheduler</code>) routes for enqueue, run, reopen, cron/DST next
+occurrences, missed-run tick, hooks and leader lease fencing, plus five
+shared cases under <code>conformance/cases/jobs/</code> for both the iron and Go
+fixtures. The shared kit now has 55 cases (54 core, 55 with <code>--level all</code>).</li>
+<li>Blog proof app mail (PR-02): <code>examples/blog</code> exposes <code>build_with_mailer</code> and
+<code>build_in_memory_with_mailer</code>, and <code>tests/mail.rs</code> drives the forgot and reset
+pages through <code>iron_mail::AuthMailer</code>. It checks the reset link in text and
+HTML, the security notice and sign-in with the new password.</li>
+<li>Auth mail templates and i18n (AUTH-11): reset, confirmation, unlock, magic
+link and security notices now come from <code>iron-auth-core/templates/auth/*</code>
+with built-in <code>iron-i18n</code> catalogs for English and Polish. Every auth mail
+carries a plain-text <code>body</code> and an HTML <code>html</code> body; <code>AuthConfig::locale</code>
+selects the language and an unsupported locale falls back to English.
+<code>Auth::with_mail_translations</code> reads only <code>auth.mail.*</code>, merges it over the
+built-ins by language subtag (<code>fr-CA</code> under <code>fr</code>), and ignores other app
+messages. It can add a locale or replace built-in keys; a locale without auth
+mail messages adds no language, and missing keys fall back to the built-in
+catalog, then English. <code>iron_mail::AuthMailer</code> sends both bodies as a
+<code>multipart/alternative</code> message.</li>
+<li><code>iron generate auth</code>: writes <code>src/auth.rs</code> and <code>AUTH_SETUP.md</code>, calls the
+generated module from <code>src/main.rs</code>, and refuses to overwrite existing files
+without <code>--force</code>. The module calls <code>install_auth</code>, so routes and migrations
+are not copied.</li>
+<li><code>iron-auth-core</code> <code>testing</code> feature: <code>TestApp</code> and helpers for a confirmed
+user, a signed-in session, the password and TOTP steps, the last mail and the
+last one-time link token. The helpers use the public service and skip no
+check.</li>
+<li>Audit queries and metrics: <code>AuditFilter</code>, <code>AuditCounters</code> and the
+<code>AuditQuery</code> trait, implemented by <code>MemoryAuditSink</code> and iron&#39;s
+<code>IronAuditSink</code>. Filters cover account, action, result and a time range;
+counters cover success, failure, lockout and reset.</li>
+<li>Google link and unlink audit events: <code>auth.google_link</code> and
+<code>auth.google_unlink</code>, with a safe <code>reason</code> label on a refusal and no address,
+subject, token or password in the metadata.</li>
+<li><code>AUTH_THREAT_MODEL.md</code>: assets, actors, deployment assumptions, the main
+threats with a mitigation and evidence, and the accepted risks for 1.x.</li>
+<li>Session inventory: <code>GET /auth/sessions</code> lists each active session with its
+last-seen time and client address, <code>POST /auth/sessions/{id}/revoke</code> ends one
+session owned by the account, and <code>POST /auth/sessions/revoke-others</code> ends
+the rest. The core trait is <code>SessionDirectory</code>; <code>SessionStore</code> implements it.</li>
+<li><code>AUTH_LAYERS.md</code>: the extend/replace/leave decision for storage, hashing,
+sessions, tokens, mail, HTTP and authorization, with a rollback plan for
+every <code>replace</code>.</li>
+<li><code>AUTH_TENANCY.md</code>: the tenancy decision record for 1.x.</li>
+<li><code>AUTH_OIDC.md</code>: the Google-only decision record for 1.x, with the checks a
+generic OpenID Connect provider must add in 2.x.</li>
+<li>Passkey flows (AUTH-13): the non-default <code>passkey</code> feature adds <code>/passkeys</code>
+enrollment, account-known sign-in, step-up, list/rename/remove and pages on
+the core routes. Enrollment and removal require fresh authentication; TOTP
+still follows a passkey sign-in; the last sign-in factor cannot be removed;
+account deletion attempts passkey cleanup (a failure is audited as
+<code>auth.passkey_cleanup</code>). Records carry their auth scope so a shared store
+keeps two scopes apart even with the same numeric user id, and passkey starts
+are throttled. Tests cover scripted core routes, the HTML challenge form,
+facade start/reject/store swaps and a two-scope shared-store isolation test;
+the built-in pages have no WebAuthn client script, the default store is in
+memory, and no real browser WebAuthn ceremony or discoverable sign-in is
+included.</li>
+<li>S3 storage adapter (ST-01): <code>iron_storage::{S3Config, S3Service}</code> stores
+blobs in one S3-compatible bucket with AWS Signature Version 4, path-style or
+virtual-hosted URLs, session tokens, and PUT/GET/HEAD/DELETE object calls.
+Unit tests include the AWS GET-object SigV4 vector, and an offline HTTP stub
+covers upload/read/delete/exists. <code>s3_live_bucket_upload_read_and_delete</code> is
+an ignored test for <code>IRON_S3_*</code>; no live bucket round trip (I-25) has run.</li>
+</ul>
+<h3 id="changed-1">Changed</h3>
+<ul>
+<li><code>AuthConfig</code> has new <code>scope</code> (default <code>user</code>) and <code>table_prefix</code> (default
+empty for <code>user</code>) fields. Named scopes derive <code>/&lt;scope&gt;/auth</code> and <code>&lt;scope&gt;_</code>
+when unset; constructors using <code>..AuthConfig::default()</code> need no change.</li>
+<li><code>AuthModules</code> has a new <code>passkeys</code> field (default <code>true</code>), core <code>AuthConfig</code>
+has <code>passkey_enabled</code> and <code>passkey_step_up_within</code>, and facade <code>AuthConfig</code>
+has <code>passkey: Option&lt;PasskeySettings&gt;</code> under the <code>passkey</code> feature. Struct
+literals without <code>..AuthConfig::default()</code> or <code>..AuthModules::default()</code> must
+add the new fields.</li>
+<li>The ORM scorecard marks <code>connection_pool</code> as supported (PostgreSQL and MySQL
+bounded pools), raising capability to 84.3 and total to 168.9; the unchanged
+295.7 performance result still comes from the checked-in benchmark reports.</li>
+<li>The conformance fixture spec is now v6. The iron and Go fixtures each pass
+50/50 shared cases with <code>--level all</code> (49/49 core), including five audit,
+flags, tenancy, webhooks and media cases.</li>
+<li><code>AuthConfig</code> has a new <code>locale</code> field (default <code>en</code>), and <code>Email</code> has a new
+<code>html</code> field (default <code>None</code> when built by hand). Constructors that use
+<code>..AuthConfig::default()</code> and mailers that read <code>Email</code> need no change.</li>
+<li>Password hashes are rehashed on a successful sign-in when the stored Argon2id
+parameters are older than the current ones. The write is a compare-and-set on
+the verified hash, so a concurrent password reset is not overwritten; it does
+not change the session version and revokes no token.</li>
+<li>The auth set is now <strong>five</strong> migrations. <code>install_auth</code> adds
+<code>20261214000001 add_auth_totp_last_used_step</code> after the four existing ones.</li>
+<li>Two-factor management requires the current password on all four account
+routes; a password-less account needs a sign-in in the last five minutes.
+This stops a stolen session from enrolling its own authenticator.</li>
+<li>A remember sign-in or resume leaves exactly one live remember token. A resume
+deletes the cookie it was given, stores a replacement and writes the new
+value; a reused old cookie does not resume. Covered by
+<code>a_resume_rotates_the_remember_cookie_and_a_reused_token_fails</code> in
+<code>crates/iron-auth-core/tests/phase1_flows.rs</code> and
+<code>a_resume_rotates_the_remember_token_and_reuse_fails</code> in
+<code>crates/iron/src/auth/tests.rs</code>.</li>
+<li><code>iron generate auth</code> and the test helpers are documented in <code>AUTH.md</code>; the
+migration count is corrected in <code>AUTH.md</code>, <code>AUTH_BLOG.md</code>, <code>AUTH_DEMO.md</code>,
+<code>AUTH_PORTS.md</code>, <code>AUTH_MULTI_FRAMEWORK.md</code>, <code>AUTH_CRATES.md</code> and <code>README.md</code>.</li>
+</ul>
+<h3 id="security">Security</h3>
+<ul>
+<li>A valid TOTP code can no longer sign in twice inside its clock window. The
+matched step is recorded on the <code>auth_totp</code> row before the session starts; a
+replay is answered like a wrong code and spends a challenge attempt. Two
+concurrent replays have one winner. The migration is forward-only; an
+existing row starts with <code>last_used_step</code> NULL and the first accepted code
+sets it.</li>
+<li>One-time token properties are now tested for reset, confirmation and magic
+links: accepted exactly once, refused after expiry, refused across purposes,
+and two concurrent consumes have one winner.</li>
+<li>A random mutation harness for the auth parsers ran for 300 seconds against
+the same invariants as the libFuzzer target: 96,904,185 iterations, no crash.
+The libFuzzer target itself does not build on the Windows GNU host in this
+workspace (no sanitizer runtime and no MSVC/Clang); <code>fuzz/README.md</code> records
+the blocker and the command a Linux or MSVC host should run.</li>
+</ul>
+<h3 id="fixed-1">Fixed</h3>
+<ul>
+<li>AUTH-01 follow-up checks: named-scope auth session stores now live in
+<code>HostServices</code>, so a generation swap keeps every named scope signed in;
+<code>both_scopes_stay_signed_in_across_a_generation_swap</code> in
+<code>crates/iron/tests/auth_scopes.rs</code> passes. The ignored Postgres test
+<code>scoped_auth_migrations_work_on_postgres</code> in
+<code>crates/iron/tests/auth_scopes_postgres.rs</code> passed against PostgreSQL 19.</li>
+<li>Audit hardening (commit <code>05c5c0c</code>): <code>Schedule::next_n</code> continues past the
+400-year cycle when more occurrences are requested; leader leases renew and
+validate before every hook and before saving state, with
+<code>Scheduler::with_lease_clock</code> for slow hooks; failed hooks keep the
+occurrence due for retry and <code>RunAll</code> stops at the first failure; timezone
+rule changes reseed cursors via a stored fingerprint; duplicate notification
+channels are rejected; the SaaS proof app no longer ships a fixed internal
+token; and each API proof app owns its inbox, mail, cable bus and throttle.</li>
+<li>Removed redundant <code>.into_iter()</code> calls flagged by clippy in <code>iron</code> SQLite
+<code>select_raw</code> and the conformance fixture SQL query path.</li>
+<li><code>crates/iron-auth-api-fixture/tests/api.rs</code> expected four migrations; it now
+expects five.</li>
+<li>The site documentation pages were regenerated after the doc changes.</li>
+</ul>
+<h3 id="not-in-this-release">Not in this release</h3>
+<ul>
+<li>Generic OAuth/OIDC providers beyond Google are not part of 1.x;
+<code>AUTH_OIDC.md</code> records the decision and the 2.x requirements. Multi-tenant
+isolation is decided for 1.x in <code>AUTH_TENANCY.md</code>.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/versioning"><span>Previous</span>Versioning</a>
+<a class="doc-pager-next" href="/docs/blog"><span>Next</span>Demo →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

@@ -252,6 +252,16 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Changed
 
+- Site, docs and roadmap refresh (2026-12-18): the homepage, generated docs,
+  release blog (`BLOG_1_0.md`) and generated docs footer now state v1.0.0 and
+  the 1.0 board at 36 of 38 shipped (95%); `tasks.html` reads
+  `roadmap-1.0.json` directly instead of carrying a stale copy; `/roadmap-2.0`
+  renders the revised 19-card board; `ROADMAP_2.0.md` and `roadmap-2.0.json`
+  merge A2-14 into A2-11, defer A2-18 out of 2.0, cap three waves at five
+  active cards (Now 4, Next 5, Later 5 active, 2 blocked, 3 shipped) and refresh
+  evidence to reload pass 15 (`109abf9` / `0511ae3` / `1a95111`). README,
+  BATTERIES, CONFORMANCE, SUBDOCTRINE and DOCTRINE reload text updated to the
+  same local runs; the live CI `reload` job remains unrun and A2-08 stays open.
 - Reload speed passes 10-11 (2.0 cards A2-16 and A2-08): the guarded controller
   hot slice has a same-length plain string-literal fast path hardened in pass
   11. Before invoking rustc, it requires every byte outside plain, non-escaped
