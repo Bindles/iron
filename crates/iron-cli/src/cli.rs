@@ -284,6 +284,8 @@ FIELD TYPES:
 
 OPTIONS:
     --pretend                            Print the paths; write and delete nothing
+    --json                               Print failures as one JSON object; with
+                                         `trace`, print the JSON trace document
     -h, --help                           Show this help
     -V, --version                        Show the version
 
@@ -1387,5 +1389,11 @@ mod tests {
     fn unknown_commands_are_reported() {
         let error = parse(&args(&["deploy"])).unwrap_err();
         assert!(error.contains("unknown command `deploy`"));
+    }
+
+    #[test]
+    fn help_mentions_the_json_switch() {
+        assert!(HELP.contains("--json"));
+        assert!(HELP.contains("JSON error") || HELP.contains("JSON object"));
     }
 }

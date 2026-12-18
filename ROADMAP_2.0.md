@@ -100,12 +100,15 @@ Each wave is file-disjoint by card, contracts first, at most six cards, with
 one integration and one verification pass between waves. A card is shipped
 only when its named check passes on the integrated tree.
 
+Status on 18 December 2026: A2-02 shipped; A2-06 README truth-up landed (the
+browser test is open); all other cards are open.
+
 ### Week 1 — Close the 1.0 seams and open the agent door
 
 | Card | Effort | What ships | Done when |
 |---|---|---|---|
 | A2-01 `iron describe --json` | M | One machine-readable description of an app: version, routes with methods, models and tables, auth scopes and mounts, capabilities, generated files. Read-only and deterministic. | `iron describe --json` output passes a schema test and lists every route a generated app mounts; snapshot test on `examples/reference`. |
-| A2-02 CLI error envelope | S | Every CLI failure prints one JSON object when `--json` is set: `{schemaVersion, ok, exitCode, error: {code, summary, where, nextActions}}`; human output stays unchanged. | Unit tests cover exit codes 1 and 2 and one unknown-route error; existing CLI tests stay green. |
+| A2-02 CLI error envelope — **shipped** | S | Every CLI failure prints one JSON object when `--json` is set: `{schemaVersion, ok, exitCode, error: {code, summary, where, nextActions}}`; human output stays unchanged. | Unit tests cover exit codes 1 and 2 and one unknown-route error; existing CLI tests stay green. |
 | A2-03 Agent pack | M | `iron new` writes a managed `AGENTS.md` block with commands, architecture and the conformance rule; `iron agents sync` refreshes only that block; the site publishes `/llms.txt` with the doc map. | Snapshot test of a generated app; `agents sync` is idempotent and preserves manual edits outside the block; docs check passes. |
 | A2-04 Shared trace cases | M | Three shared trace cases under `conformance/cases/trace/` (request id echoed, status/bytes recorded, reset clears the ring) for iron and Go. | Both runners pass the new cases with the same `cases_hash`; fixture spec stays v7. |
 | A2-05 Go scopes in canonical `ironauth` | L | Port the landed in-repo Go scoped auth to `Bindles/ironauth` (GSC-00..GSC-30), run its suite and tag `go/v1.0.0` when parity holds. **Blocked on the separate repo.** | Canonical repo tests pass the same legacy vector and a drift test shows both `vectors.json` copies identical; tag only after that. |

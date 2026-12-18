@@ -7,6 +7,17 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ## Unreleased
 
+### Added
+
+- 2.0 card A2-02 (CLI error envelope): `iron` accepts `--json` on every
+  command. A failure prints one JSON object to stdout with the keys
+  `schemaVersion` (1), `ok` (`false`), `exitCode` and `error` (`code`,
+  `summary`, `where`, `nextActions`); human output stays unchanged. Usage
+  errors and unknown commands exit 2, runtime failures exit 1, and
+  `iron trace --json` failures use the codes `not_found`, `unavailable` and
+  `malformed_trace`. `trace --json` still prints the trace document on
+  success.
+
 ## 1.0.0 — 2026-12-18
 
 ### Added

@@ -223,6 +223,11 @@ Rules:
 - No color when stdout is not a terminal. Color is never the only signal.
 - The command exits `0` when a trace is printed, `1` when none exists, `2` on a
   malformed trace.
+- With `--json`, a failure prints the CLI error envelope to stdout instead of
+  `error: ...` on stderr: `{schemaVersion, ok, exitCode, error: {code,
+  summary, where, nextActions}}`. The `error.code` values are `not_found`
+  (exit 1), `unavailable` (exit 1) and `malformed_trace` (exit 2). The exit
+  codes above do not change.
 
 The text view is what an agent reads. It must be stable and diffable.
 

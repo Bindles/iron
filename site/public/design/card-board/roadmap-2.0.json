@@ -86,7 +86,7 @@
       "key": "shipped",
       "label": "Shipped",
       "note": "Implementation and its named check pass on the integrated tree.",
-      "empty": "No 2.0 card is shipped yet."
+      "empty": "No card in this lane yet."
     }
   ],
   "streams": [
@@ -125,12 +125,13 @@
     {
       "id": "A2-02",
       "stream": "agent",
-      "status": "now",
+      "status": "shipped",
       "effort": "S",
       "title": "Stable CLI error envelope",
       "desc": "Every CLI failure prints one JSON object when --json is set: {schemaVersion, ok, exitCode, error: {code, summary, where, nextActions}}; human output stays unchanged.",
       "done": "Unit tests cover exit codes 1 and 2 and one unknown-route error; existing CLI tests stay green.",
-      "dep": "A2-13"
+      "dep": "A2-13",
+      "evidence": "Landed in crates/iron-cli: envelope.rs Failure with schemaVersion 1, ok, exitCode and error {code, summary, where, nextActions}; global --json switch while trace keeps its own --json document; usage and unknown-command errors exit 2, runtime failures exit 1, trace --json failures use not_found/unavailable/malformed_trace; human output unchanged. Focused tests pass (envelope 3, trace 18, cli 36, main tests for exit codes 1 and 2 and unknown command)."
     },
     {
       "id": "A2-03",

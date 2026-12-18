@@ -23,12 +23,14 @@ mod cli;
 mod destroy;
 mod dev;
 mod doctor;
+mod envelope;
 mod generators;
 mod project;
 mod seed;
 mod templates;
 mod trace;
 
+use envelope::Failure;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -36,18 +38,58 @@ fn main() -> ExitCode {
     if dev::is_rustc_wrapper_requested() {
         dev::run_rustc_wrapper();
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args) {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let (args, json) = prepare_args(&raw_args);
+    match run(&args, json) {
         Ok(code) => ExitCode::from(code),
-        Err(message) => {
-            eprintln!("error: {message}");
-            ExitCode::FAILURE
+        Err(failure) => {
+            if json {
+                println!("{}", failure.envelope());
+            } else {
+                eprintln!("error: {}", failure.summary);
+            }
+            ExitCode::from(failure.exit_code)
         }
     }
 }
 
-fn run(args: &[String]) -> Result<u8, String> {
-    match cli::parse(args)? {
+/// Split the global `--json` switch from the command arguments.
+///
+/// `trace` keeps its own `--json` flag, which selects the JSON trace document.
+/// Every other command accepts `--json` as the switch for the error envelope on
+/// failure and ignores it on success.
+fn prepare_args(raw: &[String]) -> (Vec<String>, bool) {
+    if !raw.iter().any(|arg| arg == "--json") {
+        return (raw.to_vec(), false);
+    }
+    let mut args: Vec<String> = raw
+        .iter()
+        .filter(|arg| arg.as_str() != "--json")
+        .cloned()
+        .collect();
+    if args.first().map(String::as_str) == Some("trace") {
+        args.push("--json".to_string());
+    }
+    (args, true)
+}
+
+fn run(args: &[String], json: bool) -> Result<u8, Failure> {
+    let command = cli::parse(args).map_err(|message| {
+        if message.starts_with("unknown command") {
+            Failure::unknown_command(message)
+        } else {
+            Failure::usage(message)
+        }
+    })?;
+    let where_ = args
+        .first()
+        .map(|command| format!("iron {command}"))
+        .unwrap_or_else(|| "iron".to_string());
+    execute(command, json).map_err(|message| Failure::failed(message, where_))
+}
+
+fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
+    match command {
         cli::Command::Help => {
             print!("{}", cli::HELP);
             Ok(0)
@@ -161,10 +203,10 @@ fn run(args: &[String]) -> Result<u8, String> {
         cli::Command::Doctor => doctor::run(),
         cli::Command::Dev { refresh } => dev::run(refresh),
         cli::Command::Trace {
-            json,
+            json: trace_json,
             request_id,
             url,
-        } => Ok(trace::run(&url, request_id.as_deref(), json)),
+        } => Ok(trace::run(&url, request_id.as_deref(), trace_json || json)),
         cli::Command::AssetsClobber => assets::clobber(),
         cli::Command::Routes => {
             print!("{}", project::routes_report(Path::new("."))?);
@@ -174,5 +216,82 @@ fn run(args: &[String]) -> Result<u8, String> {
         cli::Command::DbRollback { steps } => project::db_rollback(steps),
         cli::Command::DbStatus => project::db_status(),
         cli::Command::DbSeed => seed::db_seed(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn argv(raw: &[&str]) -> Vec<String> {
+        raw.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn prepare_args_makes_json_global_but_keeps_trace_json() {
+        let (args, json) = prepare_args(&argv(&["routes", "--json"]));
+        assert_eq!(args, argv(&["routes"]));
+        assert!(json);
+
+        let (args, json) = prepare_args(&argv(&["trace", "--json"]));
+        assert_eq!(args, argv(&["trace", "--json"]));
+        assert!(json);
+
+        let (args, json) = prepare_args(&argv(&["--json", "trace"]));
+        assert_eq!(args, argv(&["trace", "--json"]));
+        assert!(json);
+
+        let (args, json) = prepare_args(&argv(&["routes"]));
+        assert_eq!(args, argv(&["routes"]));
+        assert!(!json);
+    }
+
+    #[test]
+    fn an_unknown_command_is_exit_code_2_with_a_json_envelope() {
+        let failure = run(&argv(&["deploy"]), true).unwrap_err();
+        assert_eq!(failure.exit_code, 2);
+        let document: Value = serde_json::from_str(&failure.envelope()).unwrap();
+        assert_eq!(document["schemaVersion"], 1);
+        assert_eq!(document["ok"], false);
+        assert_eq!(document["exitCode"], 2);
+        assert_eq!(document["error"]["code"], "unknown_command");
+        assert_eq!(document["error"]["where"], "command");
+        assert!(document["error"]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("unknown command `deploy`"));
+        assert!(!document["error"]["nextActions"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_usage_error_is_exit_code_2() {
+        let failure = run(&argv(&["generate"]), true).unwrap_err();
+        assert_eq!(failure.exit_code, 2);
+        assert_eq!(failure.code, "usage");
+        assert_eq!(failure.where_, "arguments");
+        let document: Value = serde_json::from_str(&failure.envelope()).unwrap();
+        assert_eq!(document["exitCode"], 2);
+        assert_eq!(document["error"]["code"], "usage");
+    }
+
+    #[test]
+    fn a_runtime_failure_is_exit_code_1_with_the_command_where() {
+        // The crate directory has no src/routes.rs, so `iron routes` fails.
+        let failure = run(&argv(&["routes"]), true).unwrap_err();
+        assert_eq!(failure.exit_code, 1);
+        assert_eq!(failure.code, "failed");
+        assert_eq!(failure.where_, "iron routes");
+        let document: Value = serde_json::from_str(&failure.envelope()).unwrap();
+        assert_eq!(document["exitCode"], 1);
+        assert_eq!(document["ok"], false);
+        assert_eq!(document["error"]["where"], "iron routes");
+        assert!(document["error"]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("src/routes.rs"));
     }
 }
