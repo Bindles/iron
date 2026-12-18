@@ -329,7 +329,7 @@ async fn activate_common(
                     return Err(error);
                 }
             };
-            let mut map = |objects: &[Vec<u8>]| -> Result<hot_mapper::HotImage, String> {
+            let map = |objects: &[Vec<u8>]| -> Result<hot_mapper::HotImage, String> {
                 hot_mapper::map_hot_image(objects)
             };
             let route_image = if parsed.route_objects.is_empty() {
