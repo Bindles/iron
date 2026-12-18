@@ -169,7 +169,10 @@ describe("reload budget gate", () => {
       ),
     ).toBe(true);
 
-    const changedDoc = markdown.replace("| 20 ms | Reference-app median 27.0 ms", "| 30 ms | Reference-app median 27.0 ms");
+    const changedDoc = markdown.replace(
+      "| Reload paint | same harness | 20 ms |",
+      "| Reload paint | same harness | 30 ms |",
+    );
     expect(changedDoc).not.toEqual(markdown);
     const docCheck = validateResult(makeResult(), { markdown: changedDoc });
     expect(docCheck.ok).toBe(false);

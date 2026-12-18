@@ -20,6 +20,34 @@ not part of the total.
 The published run uses the median of seven measured reloads, records the
 machine, toolchain, commit and raw trials, and is saved under `results/`.
 
+## Gate status (2026-12-18)
+
+The latest clean run at commit `d967367` (seven trials, clean tree, branch
+`auth/mail-templates`) recorded 3.0 / 203.9 / 4.4 / 26.0 ms, total 244.6 ms, and
+passed both safety checks. Raw trials, machine and toolchain are in
+[`results/d967367.json`](results/d967367.json).
+
+`bun benchmarks/reload/gate.mjs --result benchmarks/reload/results/d967367.json`
+fails on two stages:
+
+| Stage | Budget | Median | Result |
+|---|---:|---:|---|
+| Detect the save | 40 ms | 3.0 ms | ok |
+| Rebuild | 200 ms | 203.9 ms | over by 3.9 ms |
+| Swap, warm, first request | 10 ms | 4.4 ms | ok |
+| Paint the change | 20 ms | 26.0 ms | over by 6.0 ms |
+| **Total** | **270 ms** | **244.6 ms** | ok |
+
+Paint has been over its 20 ms budget in every recorded run (best median
+23.0 ms): the probe waits two animation frames after the DOM shows the new
+text, and on 60 Hz headless Chromium that floor alone is about one frame plus
+the DOM update, so a 20 ms median is not reachable with the current probe.
+Rebuild measured 173.7 ms at `0ed78dc`; in this run the raw trials were
+196.8-225.2 ms on the shared host (current clock 2.6 GHz with other
+applications active). The gate is not wired into blocking CI until these
+budgets are met or the paint budget is revised in a reviewed change. Card
+A2-08 stays open.
+
 ## Published result
 
 Measured on **2026-12-16** at commit

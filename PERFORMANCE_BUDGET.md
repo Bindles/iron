@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 8.0 ms at `0ed78dc` (seven trials, clean tree; native watcher). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 173.7 ms at `0ed78dc`; guarded controller hot slice maps objects directly in the host (no `rust-lld`), within budget. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 3.5 ms; manual PE load from pipe bytes + skip-prepare, within budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 27.0 ms (double-rAF floor; DOM update 4.0 ms); over budget. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 3.0 ms at `d967367` (seven trials, clean tree; 8.0 ms at `0ed78dc`). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 203.9 ms at `d967367` (173.7 ms at `0ed78dc`); guarded controller hot slice maps objects directly in the host (no `rust-lld`); 3.9 ms over budget on the shared host. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 4.4 ms at `d967367` (3.5 ms at `0ed78dc`); manual PE load from pipe bytes + skip-prepare, within budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 26.0 ms at `d967367` (best recorded median 23.0 ms; double-rAF floor; DOM update 4.0 ms); over budget in every recorded run. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -129,33 +129,46 @@ fall back to the supervised process-restart path (cargo rebuild, new child
 process, proxy port switch). Both are separate from the in-process `cdylib`
 generation swap in `crates/hotreload`.
 
-Measured on **2026-12-16** at commit `0ed78dc` (clean tree, branch
-`hot-reload/behold`) on the Windows reference host: Windows 11 Home 10.0.26300,
+Measured on **2026-12-18** at commit `d967367` (clean tree, branch
+`auth/mail-templates`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **8.0 ms** | yes |
-| Rebuild | 200 ms | **173.7 ms** | yes |
-| Swap, warm, first request | 10 ms | **3.5 ms** | yes |
-| Paint the change | 20 ms | **27.0 ms** | no |
-| **Total** | **270 ms** | **211.3 ms** | yes |
+| Detect the save | 40 ms | **3.0 ms** | yes |
+| Rebuild | 200 ms | **203.9 ms** | no |
+| Swap, warm, first request | 10 ms | **4.4 ms** | yes |
+| Paint the change | 20 ms | **26.0 ms** | no |
+| **Total** | **270 ms** | **244.6 ms** | yes |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
 `MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
 has no budget and is not added to the total.
 
-Safety checks in the same run: 31 old-generation HTTP 200 responses through a
-build (41 requests during the check) with 0 failures and 6 new-generation 200
+Safety checks in the same run: 32 old-generation HTTP 200 responses through a
+build (40 requests during the check) with 0 failures and 6 new-generation 200
 responses after ready; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter
 (generation 2). Raw trials, machine data and the method are in
-[`benchmarks/reload/results/0ed78dc.json`](benchmarks/reload/results/0ed78dc.json),
+[`benchmarks/reload/results/d967367.json`](benchmarks/reload/results/d967367.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The previous clean run at `53309e0` measured 8.0 / 187.0 / 3.4 / 30.0 ms (total
+The reload gate fails this run on rebuild (203.9 ms > 200 ms) and paint
+(26.0 ms > 20 ms); detect, swap/warm and total are within budget. Paint has
+been over its 20 ms budget in every recorded run (best median 23.0 ms): the
+double-rAF probe floor plus the DOM update is about 20 ms on 60 Hz headless
+Chromium. Rebuild was 173.7 ms in the previous published run at `0ed78dc`; on
+this shared host its raw trials were 196.8-225.2 ms while other applications
+were using the CPU (current clock 2.6 GHz). The gate is not wired into blocking
+CI until these budgets are met or the paint budget is revised in a reviewed
+change.
+
+The previous published run at `0ed78dc` measured 8.0 / 173.7 / 3.5 / 27.0 ms
+(total 211.3 ms) in
+[`benchmarks/reload/results/0ed78dc.json`](benchmarks/reload/results/0ed78dc.json).
+The clean run at `53309e0` measured 8.0 / 187.0 / 3.4 / 30.0 ms (total
 228.6 ms) in [`benchmarks/reload/results/53309e0.json`](benchmarks/reload/results/53309e0.json);
 the clean run at `77b751f` measured 2.0 / 220.4 / 1.0 / 24.0 ms (total
 245.0 ms) in [`benchmarks/reload/results/77b751f.json`](benchmarks/reload/results/77b751f.json);
@@ -347,8 +360,9 @@ reviewed commit if the new cost is deliberate.
 This pass covers the request, allocation, auth and fixed-rate load paths. It
 does not yet put a ceiling on binary size, cold start, or a DB-backed fixture
 app. The reload bar is recorded in `benchmarks/reload/README.md` and checked by
-`benchmarks/reload/gate.mjs` against the rows in this file; the reload gate is
-not wired into a blocking CI job yet.
+`benchmarks/reload/gate.mjs` against the rows in this file. The latest recorded
+run fails the rebuild and paint budgets, so the gate is not wired into a
+blocking CI job yet.
 
 ## Limits
 

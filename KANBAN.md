@@ -12,7 +12,7 @@ cards shipped (H17 blocked on external adopters, D10 open on an external
 review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
 next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(A2-02 shipped; the other cards are open or blocked).
+(A2-01 and A2-02 shipped; A2-08 gate landed, run over budget; the other cards are open or blocked).
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
