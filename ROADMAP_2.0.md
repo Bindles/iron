@@ -104,10 +104,12 @@ Status on 18 December 2026: A2-01 shipped (`iron describe --json` with the
 schema-1 document, reference snapshot and generated-app route check); A2-02
 shipped (envelope on every CLI failure: usage, runtime, delegated cargo
 commands, doctor and trace); A2-06 README truth-up landed (the browser test is
-open); A2-08 gate landed (`benchmarks/reload/gate.mjs`, ten tests) but stays
-open: the recorded run at `d967367` fails rebuild (203.9 > 200 ms) and paint
-(26.0 > 20 ms at the double-rAF floor), while detect, swap/warm and total pass;
-the gate is not wired into blocking CI yet; all other cards are open.
+open); A2-16 shipped (route-table hot slice and `benchmarks/reload/routes.mjs`
+with clean result `routes-9998387.json`); A2-08 gate landed
+(`benchmarks/reload/gate.mjs`, ten tests) but stays open: the clean run at
+`38125f3` passes rebuild (182.1 ms), swap/warm (4.2 ms) and total (228.6 ms)
+and fails paint only (32.0 > 20 ms at the double-rAF floor); the gate is not
+wired into blocking CI yet; all other cards are open.
 
 ### Week 1 — Close the 1.0 seams and open the agent door
 
@@ -125,7 +127,7 @@ the gate is not wired into blocking CI yet; all other cards are open.
 | Card | Effort | What ships | Done when |
 |---|---|---|---|
 | A2-07 Bounded shutdown and drain | M | A configurable drain budget (default 30 s) on the server; on SIGTERM `/ready` answers 503 while in-flight requests finish; `/health` stays up; forced exit when the budget expires. | Test with a slow handler shows 503 on `/ready`, completion of the in-flight request, and exit at the budget; config docs added. |
-| A2-08 Reload budget CI gate — **gate landed, run over budget** | S | Turn the measured budget in `PERFORMANCE_BUDGET.md` into a CI check on the reload benchmark: paint ≤ 20 ms, total ≤ 270 ms (medians over the recorded runs). | A deliberately slow run fails the gate; the current tree passes; numbers recorded from the run, never estimated. |
+| A2-08 Reload budget CI gate — **gate landed, paint over budget** | S | Turn the measured budget in `PERFORMANCE_BUDGET.md` into a CI check on the reload benchmark: paint ≤ 20 ms, total ≤ 270 ms (medians over the recorded runs). | A deliberately slow run fails the gate; the current tree passes; numbers recorded from the run, never estimated. |
 | A2-09 HTTP metrics seam | M | A stable, dependency-free metrics/tracing seam for request count, duration, status and route name; an optional feature wires OTel; no OTel dependency by default. | Unit test with an in-memory recorder; feature-off build compiles; docs say which OTel signals are stable vs beta. |
 | A2-10 Shared storage cases | M | Storage cases for put/get/delete, signed URL verify/expiry and local adapter round trip in the shared kit with a storage adapter on both fixtures. | Both hosts pass the new cases with one `cases_hash`; fixture spec bumped only if needed. |
 | A2-11 ORM uniqueness and validation contexts | L | Uniqueness validation (scoped by column/tenant), validation contexts, and the matching direct `iron::orm` tests. | Shared ORM case plus direct tests on memory and SQLite; O-02 notes updated. |
@@ -138,7 +140,7 @@ the gate is not wired into blocking CI yet; all other cards are open.
 | A2-13 `iron certify --json` | M | Run the shared suite for the current app/host and return the schema-1 report plus a one-line verdict and next actions. | CLI test on the fixture returns exit 0 on pass and non-zero on a seeded failure; report validates against `report.schema.json`. |
 | A2-14 ORM after-commit callbacks | M | `after_commit` / `after_rollback` callbacks that run only after the transaction commits, with direct tests on memory and SQLite. | O-02 doc lists the closed gap; tests fail if callback runs before commit. |
 | A2-15 `devise_for :admins` shared case | S | A shared auth case covering two Devise-style scopes on `/auth` and `/admin/auth` end to end (register, sign in, isolated sign-out, cross-scope CSRF refusal). | Passes on iron and the in-repo Go host with the same `cases_hash`; AUTH-14 notes updated. |
-| A2-16 Route table as data | L | Investigate and prototype reloading route tables without a full swap; record the measurement and either ship or write a no-go with numbers. | A spike doc with measured numbers; no claim without a benchmark file. |
+| A2-16 Route table as data — **shipped** | L | Investigate and prototype reloading route tables without a full swap; record the measurement and either ship or write a no-go with numbers. | A spike doc with measured numbers; no claim without a benchmark file. |
 
 ### Week 4 — Production shape and Go breadth
 

@@ -176,7 +176,7 @@ retry of failed occurrences and timezone-rule fingerprints.
 | Tool | State | Notes |
 |---|---|---|
 | `iron dev` | ● | Build and run, watch, template reload |
-| Hot reload | ● | Generation swap; reload bar measured on `examples/reference` at `0ed78dc` (detect 8.0, rebuild 173.7, swap/warm 3.5, paint 27.0; total 211.3 ms; paint over its 20 ms budget); 270 ms budget defined |
+| Hot reload | ● | Generation swap; reload bar measured on `examples/reference` at `38125f3` (detect 9.0, rebuild 182.1, swap/warm 4.2, paint 32.0; total 228.6 ms; paint over its 20 ms budget); route hot slice at `9998387` (253.7 ms total vs 554.2 ms full-plugin fallback); 270 ms budget defined |
 | Trace and viewer | ● | V-01 to V-05 and V-04T: `iron-trace`, dev endpoint, viewer and `iron trace` |
 | Error overlay | ◐ | Build errors shown; runtime error file/line is H-03 |
 | Generators | ● | G1/G2 gaps; see the board |
@@ -201,12 +201,15 @@ its `tests/mail.rs` runs the forgot and reset pages through
 exists and publishes the four speed numbers with machine and commit in
 [`examples/reference/README.md`](examples/reference/README.md) (PR-01). Its
 save-to-screen number is the supervised `iron dev --refresh` path. The reload
-bar on this app at commit `0ed78dc` measured detect 8.0 ms (within the 40 ms
-budget), rebuild 173.7 ms (within 200 ms), swap/warm 3.5 ms (within 10 ms) and
-paint 27.0 ms (over 20 ms), total 211.3 ms (within 270 ms); the old generation
+bar on this app at commit `38125f3` measured detect 9.0 ms (within the 40 ms
+budget), rebuild 182.1 ms (within 200 ms), swap/warm 4.2 ms (within 10 ms) and
+paint 32.0 ms (over 20 ms), total 228.6 ms (within 270 ms); the old generation
 serves through builds and failed builds under `iron dev --refresh`. Raw trials
-are in `benchmarks/reload/results/0ed78dc.json`; `benchmarks/reload/README.md`
-and `PERFORMANCE_BUDGET.md` record the method and history. The baseline at
+are in `benchmarks/reload/results/38125f3.json`; the route-edit benchmark at
+`9998387` measured 253.7 ms total against 554.2 ms for a full plugin fallback
+edit (`benchmarks/reload/ROUTES.md`, `results/routes-9998387.json`).
+`benchmarks/reload/README.md` and `PERFORMANCE_BUDGET.md` record the method and
+history. The baseline at
 `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).
 All four proof apps now ship: `examples/saas` proves tenancy, policy, jobs,
 schedule and webhooks together (PR-03, 6 integration tests), and `examples/api`

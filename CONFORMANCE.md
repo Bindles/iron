@@ -712,9 +712,9 @@ Go may claim a feature only when all ten rules hold.
    detect, 200 build, 10 swap, 20 paint, on `examples/reference`. H-01/H-02
    measured the Rust supervised path at commit `9f6ef8f`: detect 22.0 ms met
    the budget; rebuild 2,528.7 ms, swap/warm 333.9 ms and paint 51.0 ms were
-   over budget. The latest clean Rust run at commit `0ed78dc` measured
-   8.0 / 173.7 / 3.5 / 27.0 ms: detect, rebuild, swap/warm and total meet the
-   budget; paint (27.0 ms) is over 20 ms. See `PERFORMANCE_BUDGET.md` and
+   over budget. The latest clean Rust run at commit `38125f3` measured
+   9.0 / 182.1 / 4.2 / 32.0 ms: detect, rebuild, swap/warm and total meet the
+   budget; paint (32.0 ms) is over 20 ms. See `PERFORMANCE_BUDGET.md` and
    `benchmarks/reload/README.md`.
 9. **Feature table.** The row says `go: pass`, the report link and the date.
 10. **Two green runs.** Two consecutive CI runs pass before the claim is

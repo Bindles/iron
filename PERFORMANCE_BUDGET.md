@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 3.0 ms at `d967367` (seven trials, clean tree; 8.0 ms at `0ed78dc`). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 203.9 ms at `d967367` (173.7 ms at `0ed78dc`); guarded controller hot slice maps objects directly in the host (no `rust-lld`); 3.9 ms over budget on the shared host. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 4.4 ms at `d967367` (3.5 ms at `0ed78dc`); manual PE load from pipe bytes + skip-prepare, within budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 26.0 ms at `d967367` (best recorded median 23.0 ms; double-rAF floor; DOM update 4.0 ms); over budget in every recorded run. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 9.0 ms at `38125f3` (seven trials, clean tree; 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 182.1 ms at `38125f3` (raw 178.7-192.6 ms), within budget; pruned hot-slice search path and host-mapped objects (no `rust-lld`); 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 4.2 ms at `38125f3` (4.4 ms at `d967367`, 3.5 ms at `0ed78dc`); manual PE load + host slot activation, within budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 32.0 ms at `38125f3` (raw 19-36 ms; best recorded median 23.0 ms; double-rAF floor; DOM update 4.0 ms); over budget in every recorded run. |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -129,18 +129,18 @@ fall back to the supervised process-restart path (cargo rebuild, new child
 process, proxy port switch). Both are separate from the in-process `cdylib`
 generation swap in `crates/hotreload`.
 
-Measured on **2026-12-18** at commit `d967367` (clean tree, branch
+Measured on **2026-12-18** at commit `38125f3` (clean tree, branch
 `auth/mail-templates`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **3.0 ms** | yes |
-| Rebuild | 200 ms | **203.9 ms** | no |
-| Swap, warm, first request | 10 ms | **4.4 ms** | yes |
-| Paint the change | 20 ms | **26.0 ms** | no |
-| **Total** | **270 ms** | **244.6 ms** | yes |
+| Detect the save | 40 ms | **9.0 ms** | yes |
+| Rebuild | 200 ms | **182.1 ms** | yes |
+| Swap, warm, first request | 10 ms | **4.2 ms** | yes |
+| Paint the change | 20 ms | **32.0 ms** | no |
+| **Total** | **270 ms** | **228.6 ms** | yes |
 
 The harness also records a diagnostic `dom_update_ms`: the first time a
 `MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
@@ -151,20 +151,31 @@ build (40 requests during the check) with 0 failures and 6 new-generation 200
 responses after ready; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter
 (generation 2). Raw trials, machine data and the method are in
-[`benchmarks/reload/results/d967367.json`](benchmarks/reload/results/d967367.json),
+[`benchmarks/reload/results/38125f3.json`](benchmarks/reload/results/38125f3.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The reload gate fails this run on rebuild (203.9 ms > 200 ms) and paint
-(26.0 ms > 20 ms); detect, swap/warm and total are within budget. Paint has
-been over its 20 ms budget in every recorded run (best median 23.0 ms): the
-double-rAF probe floor plus the DOM update is about 20 ms on 60 Hz headless
-Chromium. Rebuild was 173.7 ms in the previous published run at `0ed78dc`; on
-this shared host its raw trials were 196.8-225.2 ms while other applications
-were using the CPU (current clock 2.6 GHz). The gate is not wired into blocking
-CI until these budgets are met or the paint budget is revised in a reviewed
-change.
+The reload gate fails this run on paint only (32.0 ms > 20 ms, raw trials
+19-36 ms); detect, rebuild, swap/warm and total are within budget. Rebuild
+raw trials were 178.7-192.6 ms; hot-slice compiles use a pruned `-L` search
+path (one flat metadata directory plus the direct, proc-macro and native
+directories; interleaved scratch probe 142.7 vs 171.5 ms median, 7 samples
+each). Paint has been over its 20 ms budget in every recorded run (best median
+23.0 ms): the double-rAF probe floor plus the DOM update is about 20 ms on
+60 Hz headless Chromium. The gate is not wired into blocking CI until these
+budgets are met or the paint budget is revised in a reviewed change.
 
+The route-edit benchmark (`bun benchmarks/reload/routes.mjs`, spike note
+[`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)) measured a
+`routes.rs` edit at commit `9998387`
+([`benchmarks/reload/results/routes-9998387.json`](benchmarks/reload/results/routes-9998387.json)):
+detect 3.0, rebuild 238.3, swap 9.0, request 4.0 ms, total 253.7 ms median over
+seven trials, against 554.2 ms total (rebuild 547.3 ms) for one full plugin
+fallback edit in the same run. It has no budget row.
+
+The clean run at `d967367` measured 3.0 / 203.9 / 4.4 / 26.0 ms
+(total 244.6 ms) in
+[`benchmarks/reload/results/d967367.json`](benchmarks/reload/results/d967367.json).
 The previous published run at `0ed78dc` measured 8.0 / 173.7 / 3.5 / 27.0 ms
 (total 211.3 ms) in
 [`benchmarks/reload/results/0ed78dc.json`](benchmarks/reload/results/0ed78dc.json).
@@ -192,7 +203,35 @@ baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms),
 and a same-session control at `d6871ab` was 14.0 / 3,495.0 / 383.3 / 30.0 ms
 (total 3,957.4 ms) in
 [`benchmarks/reload/results/d6871ab.json`](benchmarks/reload/results/d6871ab.json).
-This pass adds:
+The `38125f3` pass adds:
+
+- **Pruned hot-slice search path.** Hot compiles (controller and routes
+  slices) get one flat `hot_deps` directory of hard links to every dependency
+  `.rmeta`, plus the direct extern, proc-macro and native directories, so rustc
+  no longer scans every dependency directory for each compile. Interleaved
+  scratch probe: 142.7 vs 171.5 ms median (7 samples each).
+- **Host-owned slots and the route-table hot slice.** The host owns the slot
+  tables and exports `__iron_hot_slot` and `__iron_hot_routes_slot`. Setup
+  also compiles `routes.rs` as a hot slice; a routes-only edit sends an
+  `IRONRT01` payload with the route objects and the cached hot action objects,
+  and the host remaps both so controller actions stay alive after a route
+  edit. Controller edits still send `IRONHOT1`. Routes compile/read/parse/
+  preflight failures and an empty cache fall back to the full plugin.
+- **Route benchmark.** `benchmarks/reload/routes.mjs` toggles `/about` in
+  `routes.rs` for seven trials and runs one `models/mod.rs` edit through the
+  full plugin fallback for comparison
+  ([`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md),
+  [`benchmarks/reload/results/routes-9998387.json`](benchmarks/reload/results/routes-9998387.json)).
+- **Limits.** The hot slice handles one simple controller and `routes.rs`
+  (only aliased pub modules); other edits use the full plugin and disable the
+  hot path for the session. Full rebuilds still run rustc codegen and
+  `rust-lld`; paint remains at the double-rAF floor and over its 20 ms budget;
+  images with real TLS data use `LoadLibraryW`; later generations still reuse
+  `from_services`, `routes::draw` and `migrations::all`, so setup done directly
+  in `build()` beyond those services is not re-run. Official result at
+  `38125f3`: 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms.
+
+The `0ed78dc` pass added:
 
 - **Direct in-memory hot-slice mapping.** The scaffold exports `__iron_hot_slot_N`
   dispatch slots and the expanded controller compiles action wrappers

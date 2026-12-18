@@ -192,24 +192,28 @@ choose well between two ways to do the same thing.
 The budget is **270 ms** from save to screen. It is split so each part can be
 measured and improved alone.
 
-| Stage | Budget | Measured on `examples/reference` (2026-12-16, `0ed78dc`) | Where it lives |
+| Stage | Budget | Measured on `examples/reference` (2026-12-18, `38125f3`) | Where it lives |
 |---|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** median (within budget) | `crates/iron-cli/src/dev.rs` watcher |
-| Rebuild | 200 ms | **173.7 ms** median (within budget) | `crates/iron-cli/src/dev/thin.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
-| Swap, warm, first request | 10 ms | **3.5 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
-| Paint the change | 20 ms | **27.0 ms** median (over budget) | in-page refresh client |
-| **Total** | **270 ms** | **211.3 ms** median (within budget) | |
+| Detect the save | 40 ms | **9.0 ms** median (within budget) | `crates/iron-cli/src/dev.rs` watcher |
+| Rebuild | 200 ms | **182.1 ms** median (within budget) | `crates/iron-cli/src/dev/thin.rs`, `dev/thin/args.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
+| Swap, warm, first request | 10 ms | **4.2 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
+| Paint the change | 20 ms | **32.0 ms** median (over budget) | in-page refresh client |
+| **Total** | **270 ms** | **228.6 ms** median (within budget) | |
 
-Measured on Windows 11, i5-11400, 15.7 GiB at commit `0ed78dc` (clean tree):
+Measured on Windows 11, i5-11400, 15.7 GiB at commit `38125f3` (clean tree):
 seven trials through `iron dev --refresh` on `examples/reference`. Detect,
-rebuild and swap/warm meet their budgets and the total is 211.3 ms, inside the
+rebuild and swap/warm meet their budgets and the total is 228.6 ms, inside the
 270 ms budget; paint is at the double-rAF floor and over its 20 ms budget. The
-old generation served 31 HTTP 200 responses through a build with 0 failures and
+old generation served 32 HTTP 200 responses through a build with 0 failures and
 6 new-generation 200 responses after ready; a failed build kept generation 2
 serving with the compiler error in `/__hotreload/status` and an unchanged
 generation counter. The harness is `benchmarks/reload/measure.mjs`; raw trials
-and machine data are in `benchmarks/reload/results/0ed78dc.json` and the method
-is in `benchmarks/reload/README.md`. The earliest baseline at `9f6ef8f`
+and machine data are in `benchmarks/reload/results/38125f3.json` and the method
+is in `benchmarks/reload/README.md`. A route-table edit benchmark
+(`benchmarks/reload/routes.mjs`, `results/routes-9998387.json`, spike note
+`benchmarks/reload/ROUTES.md`) measured 253.7 ms total median for a `routes.rs`
+edit against 554.2 ms for one full plugin fallback edit in the same run. The
+earliest baseline at `9f6ef8f`
 measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect
 inside budget. The budget numbers are unchanged. The 2026-12-12 handoff
 measurement of the in-process `cdylib` swap (3.7 ms swap/warm, swap p50 8.66 ms

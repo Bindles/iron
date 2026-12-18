@@ -608,7 +608,7 @@ retry of failed occurrences and timezone-rule fingerprints.</p>
 <tr>
 <td>Hot reload</td>
 <td>●</td>
-<td>Generation swap; reload bar measured on <code>examples/reference</code> at <code>0ed78dc</code> (detect 8.0, rebuild 173.7, swap/warm 3.5, paint 27.0; total 211.3 ms; paint over its 20 ms budget); 270 ms budget defined</td>
+<td>Generation swap; reload bar measured on <code>examples/reference</code> at <code>38125f3</code> (detect 9.0, rebuild 182.1, swap/warm 4.2, paint 32.0; total 228.6 ms; paint over its 20 ms budget); route hot slice at <code>9998387</code> (253.7 ms total vs 554.2 ms full-plugin fallback); 270 ms budget defined</td>
 </tr>
 <tr>
 <td>Trace and viewer</td>
@@ -683,12 +683,15 @@ its <code>tests/mail.rs</code> runs the forgot and reset pages through
 exists and publishes the four speed numbers with machine and commit in
 <code>examples/reference/README.md</code> (PR-01). Its
 save-to-screen number is the supervised <code>iron dev --refresh</code> path. The reload
-bar on this app at commit <code>0ed78dc</code> measured detect 8.0 ms (within the 40 ms
-budget), rebuild 173.7 ms (within 200 ms), swap/warm 3.5 ms (within 10 ms) and
-paint 27.0 ms (over 20 ms), total 211.3 ms (within 270 ms); the old generation
+bar on this app at commit <code>38125f3</code> measured detect 9.0 ms (within the 40 ms
+budget), rebuild 182.1 ms (within 200 ms), swap/warm 4.2 ms (within 10 ms) and
+paint 32.0 ms (over 20 ms), total 228.6 ms (within 270 ms); the old generation
 serves through builds and failed builds under <code>iron dev --refresh</code>. Raw trials
-are in <code>benchmarks/reload/results/0ed78dc.json</code>; <code>benchmarks/reload/README.md</code>
-and <code>PERFORMANCE_BUDGET.md</code> record the method and history. The baseline at
+are in <code>benchmarks/reload/results/38125f3.json</code>; the route-edit benchmark at
+<code>9998387</code> measured 253.7 ms total against 554.2 ms for a full plugin fallback
+edit (<code>benchmarks/reload/ROUTES.md</code>, <code>results/routes-9998387.json</code>).
+<code>benchmarks/reload/README.md</code> and <code>PERFORMANCE_BUDGET.md</code> record the method and
+history. The baseline at
 <code>9f6ef8f</code> was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).
 All four proof apps now ship: <code>examples/saas</code> proves tenancy, policy, jobs,
 schedule and webhooks together (PR-03, 6 integration tests), and <code>examples/api</code>

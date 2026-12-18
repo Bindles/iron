@@ -207,9 +207,9 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `0ed78dc` (clean seven-trial run) the median stages
-were detect 8.0 ms, rebuild 173.7 ms, swap/warm 3.5 ms and paint 27.0 ms
-(total 211.3 ms, inside the 270 ms total budget; rebuild is inside its 200 ms
+On the reference app at `38125f3` (clean seven-trial run) the median stages
+were detect 9.0 ms, rebuild 182.1 ms, swap/warm 4.2 ms and paint 32.0 ms
+(total 228.6 ms, inside the 270 ms total budget; rebuild is inside its 200 ms
 budget and paint remains over 20 ms); the text reached the DOM in a median
 4.0 ms. Source-only edits on Windows GNU use the persistent thin-plugin host.
 A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
@@ -217,12 +217,19 @@ a scaffold DLL and an incremental cache, the edit is checked against a `src/`
 snapshot (only the single simple controller changed; same type, struct layout
 and action signatures), `#[iron::controller]` is expanded into action-wrapper
 functions (`__iron_hot_action_N`) plus an inherent impl, and compiled to objects
-with `opt-level=0` and `codegen-units=5`. A watcher thread reads the object
+with `opt-level=0` and `codegen-units=5`; a routes-only edit (`src/routes.rs`)
+compiles the route table as a second hot slice (`__iron_hot_routes`). The host
+owns the dispatch slot tables and exports `__iron_hot_slot` and
+`__iron_hot_routes_slot`; a routes activation carries the route objects and
+the cached action objects so controller actions survive the route swap. Hot
+compiles use a pruned `-L` search path (one flat hard-link directory of
+dependency metadata plus the direct, proc-macro and native directories;
+scratch probe 142.7 vs 171.5 ms median). A watcher thread reads the object
 files while rustc closes them; the CLI preflights them as COFF against host
 exports and runtime symbols, and the host maps them directly into executable
 memory (sections, relocations, import slots, jump thunks, `.pdata` registration)
-and patches the scaffold's `__iron_hot_slot_N` dispatch slots; hot edits no
-longer spawn `rust-lld`. Other edits use the full plugin path (`--emit=obj`,
+and patches the slots; hot edits no longer spawn `rust-lld`. Other edits use
+the full plugin path (`--emit=obj`,
 `codegen-units=11`, fast-isel, `opt-level=1`) with `rust-lld` writing bytes to
 a named pipe and the host manual PE loader (with a `LoadLibraryW` fallback). A
 hot compile failure retries the full plugin before reporting a build failure;
@@ -237,7 +244,8 @@ hot/full plugin builds. Hot-slice activation sends `skip-prepare|` and skips
 `prepare` (services stay alive); full/initial activations run `prepare` on a
 fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
 link or setup failures fall back to the full plugin or replay/restart. Previous
-clean runs: `53309e0` 228.6 ms, `77b751f` 245.0 ms, `895e6b2` 260.7 ms,
+clean runs: `38125f3` 228.6 ms, `d967367` 244.6 ms, `53309e0` 228.6 ms,
+`77b751f` 245.0 ms, `895e6b2` 260.7 ms,
 `0a9f515` 462.7 ms,
 `6d73d5a` 479.9 ms, `cf6cbc4` 1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a`
 1,841.5 ms and `a9e9a51` 2,327.1 ms. `PERFORMANCE_BUDGET.md` and
@@ -250,8 +258,12 @@ measured two animation frames after `#edition` changes, a 17-33 ms floor at
 the DLL is loaded from pipe bytes without a fresh file scan and the hot slice
 skips `prepare`; supervising a child restart previously paid a ~230-250 ms
 first-execution scan of each linked executable. The hot slice handles one simple
-controller; a controller edit outside its guard falls back to the full plugin
-and disables the hot path for that session. Later generations reuse the host's
+controller and `src/routes.rs`; an edit outside those guards falls back to the
+full plugin and disables the hot path for that session. A routes-only edit at
+`9998387` measured total 253.7 ms median (detect 3.0, rebuild 238.3, swap 9.0,
+request 4.0 ms) against 554.2 ms total for a full plugin fallback edit in the
+same run (`benchmarks/reload/results/routes-9998387.json`,
+[`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)). Later generations reuse the host's
 `AppServices` and run `routes::draw` plus `migrations::all`, so setup done
 directly in `build()` beyond those services is not re-run; the host's
 hand-rolled HTTP parser still returns 501 for chunked request bodies.
@@ -284,9 +296,12 @@ rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
   hot-slice objects directly in the host (rebuild 187.0 ms); after the
   host-rejection fallback fix at `0ed78dc` the final clean run measured detect
   8.0, rebuild 173.7, swap/warm 3.5, paint 27.0 ms (total 211.3 ms; rebuild now
-  inside 200 ms, paint still over 20 ms). The hot guard rejects non-controller
-  edits, struct-layout changes, signature changes and unsupported controller
-  shapes; those use the full plugin path. A hot compile failure retries the
+  inside 200 ms, paint still over 20 ms). Pass 7 at `38125f3` added the pruned
+  `-L` search path and host-owned slots for controller and route-table hot
+  slices: clean run detect 9.0, rebuild 182.1, swap/warm 4.2, paint 32.0 ms
+  (total 228.6 ms; rebuild, swap/warm and total inside budget, paint over).
+  The hot guard rejects other files, struct-layout changes, signature changes
+  and unsupported controller shapes; those use the full plugin path. A hot compile failure retries the
   full plugin (only real compiler errors fail the build); a hot link failure
   falls back to the full plugin.
 - **Direct rustc replay and app debug override (adopted).** A real-edit cargo

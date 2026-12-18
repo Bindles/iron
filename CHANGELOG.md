@@ -22,8 +22,10 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   slow, edited, dirty, incomplete and tampered-total results. On the
   first recorded run at `d967367` (3.0 / 203.9 / 4.4 / 26.0 ms, total
   244.6 ms) the gate fails rebuild (203.9 > 200 ms) and paint (26.0 > 20 ms);
-  detect, swap/warm and total pass. Card A2-08 stays open and the gate is not
-  wired into blocking CI yet.
+  detect, swap/warm and total pass. A second clean run at `38125f3` (9.0 /
+  182.1 / 4.2 / 32.0 ms, total 228.6 ms) passes rebuild, swap/warm and total
+  and fails paint only (32.0 > 20 ms). Card A2-08 stays open and the gate is
+  not wired into blocking CI yet.
 - 2.0 card A2-02 (CLI error envelope): `iron` accepts `--json` on every
   command. A failure prints one JSON object to stdout with the keys
   `schemaVersion` (1), `ok` (`false`), `exitCode` and `error` (`code`,
@@ -68,6 +70,23 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Changed
 
+- Hot reload hot-slice speed and scope (2.0 card A2-16): hot compiles now use
+  a pruned `-L` search path (one flat hard-link directory of dependency
+  metadata plus the direct extern, proc-macro and native directories; scratch
+  probe 142.7 vs 171.5 ms median), the thin host owns the dispatch slot tables
+  (`__iron_hot_slot`, `__iron_hot_routes_slot`), and `src/routes.rs` edits
+  take a guarded route-table hot slice (`__iron_hot_routes`, `IRONRT01`
+  payload carrying the cached hot action objects) instead of a full plugin
+  rebuild. New benchmark `benchmarks/reload/routes.mjs`: clean seven-trial
+  route-edit run at `9998387`
+  (`benchmarks/reload/results/routes-9998387.json`, spike note
+  `benchmarks/reload/ROUTES.md`) measured detect 3.0, rebuild 238.3, swap
+  9.0, request 4.0 ms, total 253.7 ms median, against 554.2 ms total for one
+  full plugin fallback edit in the same run; all trials used the hot path and
+  `GET /about` flipped 404/200 as expected. Clean controller run at `38125f3`
+  (`benchmarks/reload/results/38125f3.json`): detect 9.0, rebuild 182.1
+  (within the 200 ms budget), swap/warm 4.2, paint 32.0 (over the 20 ms
+  budget), total 228.6 ms; both safety checks passed.
 - Docs polish: README documents the `--json` error envelope; KANBAN, the
   card-board README and `ROADMAP_2.0.md` record the 18 December 2026 closure
   and that A2-02 is shipped.

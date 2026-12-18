@@ -81,12 +81,16 @@ differences as noise.
 PR-01 provides the fixed app, the committed baseline and the raw trials.
 **Save-to-screen here is the supervised `iron dev --refresh` path:** save →
 rebuild → swap → browser reload → paint. The latest clean seven-trial run at
-commit `0ed78dc` measured detect 8.0 ms, rebuild 173.7 ms, swap/warm/first
-request 3.5 ms and paint 27.0 ms (total 211.3 ms; detect, rebuild, swap and
+commit `38125f3` measured detect 9.0 ms, rebuild 182.1 ms, swap/warm/first
+request 4.2 ms and paint 32.0 ms (total 228.6 ms; detect, rebuild, swap and
 total are inside the budgets, paint is over 20 ms), with the text reaching the
-DOM in 4.0 ms; raw trials are in `benchmarks/reload/results/0ed78dc.json`.
-`benchmarks/reload/README.md` and `PERFORMANCE_BUDGET.md` record the method and
-history. The harness is `benchmarks/reload/measure.mjs`; the baseline at commit
+DOM in 4.0 ms; raw trials are in `benchmarks/reload/results/38125f3.json`.
+A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `9998387` measured
+detect 3.0, rebuild 238.3, swap 9.0, request 4.0 ms, total 253.7 ms median,
+against 554.2 ms total for a full plugin fallback edit in the same run; raw
+trials are in `benchmarks/reload/results/routes-9998387.json`.
+`benchmarks/reload/README.md`, `benchmarks/reload/ROUTES.md` and
+`PERFORMANCE_BUDGET.md` record the method and history. The harness is `benchmarks/reload/measure.mjs`; the baseline at commit
 `9f6ef8f` measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms) in
 `benchmarks/reload/results/9f6ef8f.json`. On 2026-12-16 at commit `a9e9a51` the
 same harness measured
@@ -117,11 +121,11 @@ budget), with the text reaching the DOM in 4.0 ms; raw trials are in
 8.0 / 187.0 / 3.4 / 30.0 ms medians (total 228.6 ms, inside the 270 ms total
 budget; rebuild now inside the 200 ms budget, paint still over 20 ms), with the
 text reaching the DOM in 4.0 ms; raw trials are in
-`benchmarks/reload/results/53309e0.json`. The final clean run at `0ed78dc`
-measured 8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms
-total budget; rebuild inside 200 ms, paint still over 20 ms), with the text
-reaching the DOM in 4.0 ms; raw trials are in
-`benchmarks/reload/results/0ed78dc.json`. This app remains the fixed workload.
+`benchmarks/reload/results/53309e0.json`. The clean run at `0ed78dc` measured
+8.0 / 173.7 / 3.5 / 27.0 ms medians (total 211.3 ms, inside the 270 ms total
+budget; rebuild inside 200 ms, paint still over 20 ms), with the text reaching
+the DOM in 4.0 ms; raw trials are in `benchmarks/reload/results/0ed78dc.json`.
+This app remains the fixed workload.
 
 ## Run the app
 

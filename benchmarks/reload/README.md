@@ -22,59 +22,64 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 
 ## Gate status (2026-12-18)
 
-The latest clean run at commit `d967367` (seven trials, clean tree, branch
-`auth/mail-templates`) recorded 3.0 / 203.9 / 4.4 / 26.0 ms, total 244.6 ms, and
+The latest clean run at commit `38125f3` (seven trials, clean tree, branch
+`auth/mail-templates`) recorded 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms, and
 passed both safety checks. Raw trials, machine and toolchain are in
-[`results/d967367.json`](results/d967367.json).
+[`results/38125f3.json`](results/38125f3.json).
 
-`bun benchmarks/reload/gate.mjs --result benchmarks/reload/results/d967367.json`
-fails on two stages:
+`bun benchmarks/reload/gate.mjs --result benchmarks/reload/results/38125f3.json`
+fails on one stage:
 
 | Stage | Budget | Median | Result |
 |---|---:|---:|---|
-| Detect the save | 40 ms | 3.0 ms | ok |
-| Rebuild | 200 ms | 203.9 ms | over by 3.9 ms |
-| Swap, warm, first request | 10 ms | 4.4 ms | ok |
-| Paint the change | 20 ms | 26.0 ms | over by 6.0 ms |
-| **Total** | **270 ms** | **244.6 ms** | ok |
+| Detect the save | 40 ms | 9.0 ms | ok |
+| Rebuild | 200 ms | 182.1 ms | ok (raw trials 178.7-192.6 ms) |
+| Swap, warm, first request | 10 ms | 4.2 ms | ok |
+| Paint the change | 20 ms | 32.0 ms | over by 12.0 ms (raw trials 19-36 ms) |
+| **Total** | **270 ms** | **228.6 ms** | ok |
 
-Paint has been over its 20 ms budget in every recorded run (best median
-23.0 ms): the probe waits two animation frames after the DOM shows the new
-text, and on 60 Hz headless Chromium that floor alone is about one frame plus
-the DOM update, so a 20 ms median is not reachable with the current probe.
-Rebuild measured 173.7 ms at `0ed78dc`; in this run the raw trials were
-196.8-225.2 ms on the shared host (current clock 2.6 GHz with other
-applications active). The gate is not wired into blocking CI until these
-budgets are met or the paint budget is revised in a reviewed change. Card
-A2-08 stays open.
+Rebuild is inside its budget in this run: the hot-slice compiles now use a
+pruned `-L` search path (one flat metadata directory plus the direct,
+proc-macro and native directories), which measured 142.7 ms vs 171.5 ms median
+in an interleaved scratch probe (7 samples each). Paint has been over its
+20 ms budget in every recorded run (best median 23.0 ms): the probe waits two
+animation frames after the DOM shows the new text, and on 60 Hz headless
+Chromium that floor alone is about one frame plus the DOM update, so a 20 ms
+median is not reachable with the current probe. The gate is not wired into
+blocking CI until these budgets are met or the paint budget is revised in a
+reviewed change. Card A2-08 stays open.
 
 ## Published result
 
-Measured on **2026-12-16** at commit
-[`0ed78dc37a1d38708abad03efb4cae176d052deb`](https://github.com/Bindles/iron/commit/0ed78dc37a1d38708abad03efb4cae176d052deb)
-(`0ed78dc`, clean tree, branch `hot-reload/behold`):
+Measured on **2026-12-18** at commit
+[`38125f367970f1058f59ca92c2c1dce73e3cf42f`](https://github.com/Bindles/iron/commit/38125f367970f1058f59ca92c2c1dce73e3cf42f)
+(`38125f3`, clean tree, branch `auth/mail-templates`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** | yes | 9, 9, 8, 7, 8, 7, 59 |
-| Rebuild | 200 ms | **173.7 ms** | yes | 172.3, 173.2, 174, 173.7, 187.7, 172.3, 190.3 |
-| Swap, warm, first request | 10 ms | **3.5 ms** | yes | 3.4, 3.4, 4.2, 3.6, 3.5, 4.9, 3.2 |
-| DOM update (diagnostic) | — | **4.0 ms** | — | 4, 4, 2, 4, 4, 3, 4 |
-| Paint the change | 20 ms | **27.0 ms** | no | 27, 25, 24, 27, 27, 25, 27 |
-| **Total** | **270 ms** | **211.3 ms** | yes | 211.7, 210.6, 210.2, 211.3, 226.2, 209.2, 279.5 |
+| Detect the save | 40 ms | **9.0 ms** | yes | 9, 9, 10, 8, 8, 62, 12 |
+| Rebuild | 200 ms | **182.1 ms** | yes | 192.6, 182.1, 186.3, 182.4, 179.1, 179.5, 178.7 |
+| Swap, warm, first request | 10 ms | **4.2 ms** | yes | 5.2, 4, 4.2, 4.2, 4.4, 4.4, 4.1 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 3, 3, 4, 3, 4, 4, 4 |
+| Paint the change | 20 ms | **32.0 ms** | no | 34, 36, 28, 34, 19, 32, 31 |
+| **Total** | **270 ms** | **228.6 ms** | yes | 240.8, 231.1, 228.5, 228.6, 210.5, 277.9, 225.8 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/0ed78dc.json`](results/0ed78dc.json).
+[`results/38125f3.json`](results/38125f3.json).
 
-The safety checks passed in the same run: 31 old-generation HTTP 200 responses
-during the build (41 requests during the check), 0 failures, and 6 new-generation
+The safety checks passed in the same run: 32 old-generation HTTP 200 responses
+during the build (40 requests during the check), 0 failures, and 6 new-generation
 200 responses after ready; the failed build kept the old generation at HTTP 200
 with the compiler error in `/__hotreload/status` and an unchanged generation
 counter (generation 2).
 
-The previous clean run at `53309e0` measured 8.0 / 187.0 / 3.4 / 30.0 ms
+The previous clean run at `d967367` measured 3.0 / 203.9 / 4.4 / 26.0 ms
+(total 244.6 ms) in [`results/d967367.json`](results/d967367.json); the clean
+run at `0ed78dc` measured 8.0 / 173.7 / 3.5 / 27.0 ms
+(total 211.3 ms) in [`results/0ed78dc.json`](results/0ed78dc.json); the clean
+run at `53309e0` measured 8.0 / 187.0 / 3.4 / 30.0 ms
 (total 228.6 ms) in [`results/53309e0.json`](results/53309e0.json); the clean
 run at `77b751f` measured 2.0 / 220.4 / 1.0 / 24.0 ms
 (total 245.0 ms) in [`results/77b751f.json`](results/77b751f.json); the clean
@@ -98,7 +103,40 @@ same-session control at `d6871ab` measured 14.0 / 3,495.0 / 383.3 / 30.0 ms
 Shared-host run variation is visible in the raw trials; compare medians and the
 control together.
 
-What changed in this pass:
+What changed in this pass (`38125f3`):
+
+- **Pruned hot-slice search path.** Hot compiles (controller and routes
+  slices) now get a pruned `-L` search path: one flat `hot_deps` directory of
+  hard links to every dependency `.rmeta`, plus the direct extern directories,
+  proc-macro directories and native directories. Rustc no longer scans every
+  dependency directory for each compile. Interleaved scratch probe (7 samples
+  each): 142.7 ms vs 171.5 ms median, about 29 ms faster.
+- **Host-owned dispatch slots and the route-table hot slice.** The host now
+  owns the slot tables and exports `__iron_hot_slot` and
+  `__iron_hot_routes_slot`; the scaffold stub and mapped objects share them.
+  Setup also compiles `routes.rs` as a hot slice (`__iron_hot_routes`). A
+  routes-only edit sends an `IRONRT01` payload with the route objects and the
+  cached hot action objects; the host maps the route image into the routes slot
+  and remaps the action objects into the action slots, so controller actions
+  stay alive after a route edit. Controller edits still send `IRONHOT1`.
+- **Route edit benchmark (`benchmarks/reload/routes.mjs`).** Seven clean
+  trials at commit `9998387` toggled `/about` in `src/routes.rs`: detect 3.0,
+  rebuild 238.3, swap 9.0, request 4.0 ms, total 253.7 ms; the same-run full
+  plugin fallback (`models/mod.rs` edit) measured rebuild 547.3 ms, total
+  554.2 ms. All trials used the hot path, `GET /about` flipped 404/200 as
+  expected and `GET /` kept serving the reference page. Raw result:
+  [`results/routes-9998387.json`](results/routes-9998387.json); details in
+  [`ROUTES.md`](ROUTES.md).
+- **Fallback and limits.** Controller and routes slices share the same guards
+  and fallbacks; routes compile/read/parse/preflight failures and an empty
+  action cache fall back to the full plugin, and other edits still disable the
+  hot path for the session. `routes.rs` must use the aliased pub modules;
+  crate-root items fail the slice compile and take the full plugin fallback.
+  Paint, the refresh client and the full plugin path are unchanged. Official
+  result at `38125f3`: 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms (rebuild,
+  swap/warm and total within budget; paint remains over 20 ms).
+
+What changed in the previous pass (`0ed78dc`):
 
 - **Direct in-memory hot-slice mapping.** The guarded controller hot slice keeps
   the same scope and guards. The scaffold now exports `__iron_hot_slot_N`

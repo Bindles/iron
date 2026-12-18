@@ -12,7 +12,7 @@ cards shipped (H17 blocked on external adopters, D10 open on an external
 review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
 next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(A2-01 and A2-02 shipped; A2-08 gate landed, run over budget; the other cards are open or blocked).
+(A2-01, A2-02 and A2-16 shipped; A2-08 gate landed, run fails paint only; the other cards are open or blocked).
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
@@ -227,6 +227,24 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 | S-02 | Refresh client swaps a script-free page's body in place instead of navigating (EventSource stays open, scroll kept; script pages, changed `<head>`, redirects and fetch failures fall back to reload; a pending fetch keeps a fresh error overlay); harness probe re-arms for in-page updates and records diagnostic `dom_update_ms` | Clean run at `ca6e32a`: paint median 26.0 ms (was 36.0 ms), `dom_update_ms` 4.0 ms; `cargo test -p hotreload-axum --lib` (46 passed); safety checks passed: 310 old-generation HTTP 200 responses during build, 0 failures, failed build kept old generation; `cargo fmt --check` |
 | S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()` and extracted into a tested `child_exited` helper; re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (36 passed) |
 | S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
+
+### Reload speed pass 7 (verified 2026-12-18)
+
+The seventh pass pruned the hot-slice `-L` search path (one flat hard-link
+metadata directory plus direct, proc-macro and native directories; scratch
+probe 142.7 vs 171.5 ms median), moved the dispatch slot tables into the host
+(`__iron_hot_slot`, `__iron_hot_routes_slot`) and added a guarded route-table
+hot slice (`src/routes.rs`, `__iron_hot_routes`, `IRONRT01` payload with cached
+action objects). Clean controller run at `38125f3`: detect 9.0 ms, rebuild
+182.1 ms (within the 200 ms budget), swap/warm 4.2 ms, paint 32.0 ms (over
+20 ms), total 228.6 ms; both safety checks passed and the gate now fails paint
+only. Route benchmark at `9998387` (`benchmarks/reload/routes.mjs`, spike note
+`benchmarks/reload/ROUTES.md`): detect 3.0, rebuild 238.3, swap 9.0, request
+4.0 ms, total 253.7 ms median over seven hot-path trials (`GET /about` flipped
+404/200 as expected, `GET /` kept serving), against 554.2 ms total for one full
+plugin fallback edit in the same run. Raw trials:
+`benchmarks/reload/results/38125f3.json` and
+`benchmarks/reload/results/routes-9998387.json`.
 
 ### Reload speed pass 6 (verified 2026-12-16)
 
