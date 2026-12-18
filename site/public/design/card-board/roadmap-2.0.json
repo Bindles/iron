@@ -115,12 +115,13 @@
     {
       "id": "A2-01",
       "stream": "agent",
-      "status": "now",
+      "status": "shipped",
       "effort": "M",
       "title": "iron describe --json",
       "desc": "One machine-readable description of an app: version, routes with methods, models and tables, auth scopes and mounts, capabilities and generated files. Read-only and deterministic.",
       "done": "iron describe --json validates against a schema test and lists every route a generated app mounts; snapshot test on examples/reference.",
-      "dep": "A2-03"
+      "dep": "A2-03",
+      "evidence": "Landed in crates/iron-cli/src/describe.rs with CLI wiring (main.rs, cli.rs) and schema conformance/schema/describe.schema.json. Static, read-only, deterministic scan: app name/version, routes with method/path/helper/controller from src/routes.rs, models with table and file, tables with migration, auth scopes with prefix/cookie, capabilities (auth/models/migrations/sorted iron features) and sorted files under src/. Five unit tests pass; integration tests pass: examples/reference matches snapshot crates/iron-cli/tests/snapshots/describe-reference.json and validates against the schema, a generated scaffold app lists all 9 mounted routes plus Reminder/Post models and reminders/posts tables, and describe outside an app returns the JSON error envelope."
     },
     {
       "id": "A2-02",

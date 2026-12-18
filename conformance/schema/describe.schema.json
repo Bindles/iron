@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iron.freebuff.site/schema/describe.schema.json",
+  "title": "iron describe document (schema 1)",
+  "description": "Static description of an iron application printed by `iron describe --json`. Read-only and deterministic: keys and list entries are sorted, paths are relative with forward slashes, and no timestamp is included. Fields are stable; add new fields, never rename one.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "version",
+    "app",
+    "routes",
+    "models",
+    "tables",
+    "auth",
+    "capabilities",
+    "files"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The iron CLI version that produced the document."
+    },
+    "app": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": true
+    },
+    "routes": {
+      "type": "array",
+      "description": "Route calls statically scanned from src/routes.rs, in source order.",
+      "items": {
+        "type": "object",
+        "required": ["method", "path", "helper", "controller"],
+        "properties": {
+          "method": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1 },
+          "helper": { "type": "string" },
+          "controller": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      }
+    },
+    "models": {
+      "type": "array",
+      "description": "Structs derived with iron::Model under src/models/, sorted by name and file.",
+      "items": {
+        "type": "object",
+        "required": ["name", "table", "file"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "table": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": true
+      }
+    },
+    "tables": {
+      "type": "array",
+      "description": "Tables created by schema.create_table under src/migrations/ or src/migrations.rs, sorted by name and migration.",
+      "items": {
+        "type": "object",
+        "required": ["name", "migration"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "migration": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": true
+      }
+    },
+    "auth": {
+      "type": "object",
+      "required": ["scopes"],
+      "properties": {
+        "scopes": {
+          "type": "array",
+          "description": "Auth scopes installed by install_auth* calls under src/, sorted by scope.",
+          "items": {
+            "type": "object",
+            "required": ["scope", "prefix", "cookie", "file"],
+            "properties": {
+              "scope": { "type": "string", "minLength": 1 },
+              "prefix": { "type": "string", "minLength": 1 },
+              "cookie": { "type": "string", "minLength": 1 },
+              "file": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["auth", "models", "migrations", "features"],
+      "properties": {
+        "auth": { "type": "boolean" },
+        "models": { "type": "boolean" },
+        "migrations": { "type": "boolean" },
+        "features": {
+          "type": "array",
+          "description": "Sorted iron crate features from the Cargo.toml iron dependency.",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "additionalProperties": true
+    },
+    "files": {
+      "type": "array",
+      "description": "Sorted source files under src/, relative with forward slashes.",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "additionalProperties": true
+}

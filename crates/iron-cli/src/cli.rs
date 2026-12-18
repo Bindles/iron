@@ -200,6 +200,7 @@ pub enum Command {
         pretend: bool,
     },
     Routes,
+    Describe,
     Console,
     Doctor,
     Dev {
@@ -264,6 +265,10 @@ COMMANDS:
     doctor                               Report database, port, migration, reload
                                          and battery state for this application
     routes                               Print the routes declared in src/routes.rs
+    describe [--json]                    Describe the app as static data: version,
+                                         routes with methods, models, tables, auth
+                                         scopes, capabilities and source files;
+                                         --json prints the schema-1 JSON document
     trace [--json] [--request-id ID] [--url URL]
                                          Print the latest development request trace
                                          as text; --json prints the JSON document;
@@ -333,6 +338,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "dev" => parse_dev(&args[1..]),
         "trace" => parse_trace(&args[1..]),
         "routes" => Ok(Command::Routes),
+        "describe" if args.len() == 1 => Ok(Command::Describe),
+        "describe" => {
+            Err("`describe` takes no arguments; use `iron describe --json` for JSON".to_string())
+        }
         "assets:clobber" if args.len() == 1 => Ok(Command::AssetsClobber),
         "assets:clobber" => Err("`assets:clobber` takes no arguments".to_string()),
         "assets" => parse_assets(&args[1..]),
@@ -1389,6 +1398,13 @@ mod tests {
     fn unknown_commands_are_reported() {
         let error = parse(&args(&["deploy"])).unwrap_err();
         assert!(error.contains("unknown command `deploy`"));
+    }
+
+    #[test]
+    fn parses_describe() {
+        assert_eq!(parse(&args(&["describe"])).unwrap(), Command::Describe);
+        assert!(parse(&args(&["describe", "extra"])).is_err());
+        assert!(HELP.contains("describe [--json]"));
     }
 
     #[test]

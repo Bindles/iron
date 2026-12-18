@@ -22,6 +22,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   trace --json` failures use `not_found`, `unavailable`, `usage` (invalid
   `--url`, exit 2) and `malformed_trace`. `trace --json` still prints the
   trace document on success.
+- 2.0 card A2-01 (`iron describe --json`): `iron describe` prints a static,
+  read-only description of the current application. `--json` prints the
+  schema-1 JSON document defined in
+  `conformance/schema/describe.schema.json`: `version`, `app` (`name`,
+  `version`), `routes` (method, path, helper, controller from
+  `src/routes.rs`), `models` (name, table, file from `src/models/`), `tables`
+  (name, migration from `src/migrations/` or `src/migrations.rs`), `auth`
+  scopes with prefix and cookie (from `install_auth*` calls), `capabilities`
+  (auth, models, migrations, sorted iron crate features) and sorted `files`
+  under `src/`. Keys and list entries are sorted, so the output is
+  deterministic. Outside an application it fails with the `--json` error
+  envelope. Tests: five unit tests in `describe.rs`; integration tests in
+  `crates/iron-cli/tests/describe.rs` validate the reference app against the
+  schema and a snapshot (`tests/snapshots/describe-reference.json`), list all
+  nine routes of a generated scaffold app, and check the failure envelope.
 
 ### Fixed
 

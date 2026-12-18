@@ -329,6 +329,7 @@ cargo run -- migrate                       # apply migrations
 cargo run -- rollback 2                    # undo the last two
 cargo run -- status                        # every migration, up or down
 iron routes                           # what src/routes.rs declares
+iron describe --json                  # version, routes, models, tables, auth scopes, files
 ```
 
 Every `iron` command accepts `--json`. On a failure it prints one JSON object

@@ -20,6 +20,7 @@ mod assets;
 mod auth_generator;
 mod auth_views;
 mod cli;
+mod describe;
 mod destroy;
 mod dev;
 mod doctor;
@@ -227,6 +228,7 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
             print!("{}", project::routes_report(Path::new("."))?);
             Ok(0)
         }
+        cli::Command::Describe => describe::run(json),
         cli::Command::DbMigrate => project::db_migrate(json),
         cli::Command::DbRollback { steps } => project::db_rollback(steps, json),
         cli::Command::DbStatus => project::db_status(json),
