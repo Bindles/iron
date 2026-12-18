@@ -100,8 +100,9 @@ Each wave is file-disjoint by card, contracts first, at most six cards, with
 one integration and one verification pass between waves. A card is shipped
 only when its named check passes on the integrated tree.
 
-Status on 18 December 2026: A2-02 shipped (envelope on every CLI failure: usage, runtime, delegated cargo commands, doctor and trace); A2-06 README truth-up landed (the
-browser test is open); all other cards are open.
+Status on 18 December 2026: A2-02 shipped (envelope on every CLI failure:
+usage, runtime, delegated cargo commands, doctor and trace); A2-06 README
+truth-up landed (the browser test is open); all other cards are open.
 
 ### Week 1 — Close the 1.0 seams and open the agent door
 

@@ -66,18 +66,9 @@ func New(cfg Config) (*Auth, error) {
 		cfg.BaseURL = def.BaseURL
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
-	if cfg.Scope == "" {
-		cfg.Scope = DefaultScope
-	}
-	if !ValidScopeName(cfg.Scope) {
-		return nil, fmt.Errorf("auth: scope %q is invalid: use lowercase letters, digits or _ (1-%d bytes; auth and __conformance are reserved)", cfg.Scope, MaxScopeNameLen)
-	}
-	if cfg.PathPrefix == "" {
-		if cfg.Scope == DefaultScope {
-			cfg.PathPrefix = def.PathPrefix
-		} else {
-			cfg.PathPrefix = "/" + cfg.Scope + "/auth"
-		}
+	var err error
+	if cfg, err = resolveScopeFields(cfg); err != nil {
+		return nil, err
 	}
 	if !strings.HasPrefix(cfg.PathPrefix, "/") || strings.HasSuffix(cfg.PathPrefix, "/") || cfg.PathPrefix == "/" {
 		return nil, errors.New("auth: PathPrefix must start with / and must not end with /")

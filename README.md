@@ -331,6 +331,12 @@ cargo run -- status                        # every migration, up or down
 iron routes                           # what src/routes.rs declares
 ```
 
+Every `iron` command accepts `--json`. On a failure it prints one JSON object
+to stdout (`schemaVersion`, `ok`, `exitCode`, `error: {code, summary, where,
+nextActions}`) instead of the `error:` line; human output stays the same
+without the flag. `iron trace --json` prints the trace document on success.
+See [`TRACE.md`](TRACE.md) for the trace contract.
+
 ---
 
 ## A ten-minute tour

@@ -23,6 +23,23 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `--url`, exit 2) and `malformed_trace`. `trace --json` still prints the
   trace document on success.
 
+### Fixed
+
+- Go scoped auth defaults: `New` and `NewRegistry` now share one resolver
+  matching Rust `resolve_scope_fields`. Setting `Scope` on `DefaultConfig()`
+  for a named scope derives `/<scope>/auth` and the scoped session cookie
+  instead of reusing the user `/auth` prefix; an explicit non-default prefix
+  is kept. Covered by `TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie`.
+- `iron-cli` `dev/watch.rs`: remove a redundant `result >= WAIT_OBJECT_0`
+  comparison (`WAIT_OBJECT_0` is 0) that failed the
+  `absurd_extreme_comparisons` clippy lint; behavior is unchanged.
+
+### Changed
+
+- Docs polish: README documents the `--json` error envelope; KANBAN, the
+  card-board README and `ROADMAP_2.0.md` record the 18 December 2026 closure
+  and that A2-02 is shipped.
+
 ## 1.0.0 — 2026-12-18
 
 ### Added

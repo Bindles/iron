@@ -448,12 +448,12 @@ func TestRegistryRejectsCollisions(t *testing.T) {
 	if _, err := NewRegistry(first, second); err == nil {
 		t.Error("duplicate path prefix was accepted")
 	}
-	// Default config for admin clashes with the user scope if Scope changes
-	// without changing PathPrefix.
-	misconfigured := DefaultConfig()
-	misconfigured.Scope = "admin"
-	if _, err := NewRegistry(DefaultConfigForScope("user"), misconfigured); err == nil {
-		t.Error("default /auth prefix collision was accepted")
+	// A named scope from DefaultConfig derives /<scope>/auth, like Rust
+	// resolve_scope_fields, instead of keeping the user /auth prefix.
+	derived := DefaultConfig()
+	derived.Scope = "admin"
+	if _, err := NewRegistry(DefaultConfigForScope("user"), derived); err != nil {
+		t.Errorf("named scope derived from DefaultConfig was rejected: %v", err)
 	}
 	// Session cookie collides with the other scope's remember cookie.
 	a := DefaultConfigForScope("admin")
@@ -527,6 +527,46 @@ func TestRegistryDefaultsAndMounts(t *testing.T) {
 
 // TestScopedSessionCookieNamesAreScoped proves the default cookie names and
 // that each scope's JSON session reports its own CSRF token.
+func TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Scope = "admin"
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Config().PathPrefix; got != "/admin/auth" {
+		t.Fatalf("PathPrefix = %q, want /admin/auth", got)
+	}
+	if got := a.Sessions().CookieName; got != "_iron_auth_admin_session" {
+		t.Fatalf("CookieName = %q, want _iron_auth_admin_session", got)
+	}
+	// An explicit non-default prefix is kept.
+	custom := DefaultConfig()
+	custom.Scope = "admin"
+	custom.PathPrefix = "/backoffice"
+	b, err := New(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Config().PathPrefix; got != "/backoffice" {
+		t.Fatalf("custom PathPrefix = %q, want /backoffice", got)
+	}
+	// A registry built from DefaultConfig with a named scope mounts it away
+	// from the user scope.
+	registry, err := NewRegistry(DefaultConfig(), func() Config {
+		c := DefaultConfig()
+		c.Scope = "admin"
+		return c
+	}())
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, ok := registry.Auth("admin")
+	if !ok || admin.Config().PathPrefix != "/admin/auth" {
+		t.Fatalf("registry admin scope = %+v, ok=%v", admin, ok)
+	}
+}
+
 func TestScopedSessionCookieNamesAreScoped(t *testing.T) {
 	f := newScopedFixture(t, false)
 	ctx := context.Background()

@@ -31,7 +31,11 @@ and Rust (shared kit 83/83, hash
 `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`); `go test
 ./...` and `go vet ./...` pass. Canonical `Bindles/ironauth` was not edited or
 tagged in this pass, so GSC-00..GSC-30 below remain open against it; the
-scope-wipe fix lives in the in-repo copy only.
+scope-wipe fix lives in the in-repo copy only. `New` and `NewRegistry` share
+one scope-field resolver that matches Rust `resolve_scope_fields`: setting
+`Scope` on `DefaultConfig()` derives `/<scope>/auth` for a named scope and
+keeps an explicit non-default prefix
+(`TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie`).
 
 **Provenance of the cards:** the session summary preserved the GSC-00..GSC-30
 range, the "add `auth.scopes` vectors first" rule, the Go `SignOut` scope-wipe

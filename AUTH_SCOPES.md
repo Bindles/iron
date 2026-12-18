@@ -342,8 +342,10 @@ be a doctrine feature. The Go gate already says: same cases, 100% core, trace
 parity. Add `GO-AUTH-01` for scoped tables, cookies and mounts in Go; its card
 plan is GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md). The in-repo `go/`
 copy passes both scopes on the legacy `auth.scopes` vector and the shared
-`auth.scopes` case on 2026-12-18; canonical `Bindles/ironauth` still lacks
-scopes, so its feature table stays `iron: pass, go: absent` until GSC-20.
+`auth.scopes` case on 2026-12-18, and derives a named scope's prefix from
+`Scope` the same way as Rust `resolve_scope_fields`; canonical
+`Bindles/ironauth` still lacks scopes, so its feature table stays
+`iron: pass, go: absent` until GSC-20.
 
 Checked 2026-12-15 against canonical `Bindles/ironauth` main `00e0ee1`: Go has
 no scopes, `SignOut` destroys the whole session and revokes remember tokens,

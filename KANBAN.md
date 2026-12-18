@@ -7,6 +7,13 @@ chat-recovered docs and checked against `Bindles/iron` main `579de68` and
 canonical `Bindles/ironauth` main `00e0ee1`; re-check `origin/main` before
 starting a card. The 2026-12-15 integration merged `origin/main` `9f83b89`; the lanes below record the verified state after that pass.
 
+**2026-12-18 closure:** on `work/iron-auth-mail` the 1.0 board is at 36 of 38
+cards shipped (H17 blocked on external adopters, D10 open on an external
+review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
+next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
+[`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
+(A2-02 shipped; the other cards are open or blocked).
+
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md), the shared proof contract in

@@ -370,6 +370,27 @@ func DefaultConfigForScope(scope string) Config {
 	return cfg
 }
 
+// resolveScopeFields normalizes Scope and derives PathPrefix the same way the
+// Rust resolve_scope_fields does: the user scope defaults to /auth, a named
+// scope defaults to /<scope>/auth, and a named scope that still carries the
+// default /auth prefix moves to /<scope>/auth. Any other prefix is kept.
+func resolveScopeFields(cfg Config) (Config, error) {
+	if cfg.Scope == "" {
+		cfg.Scope = DefaultScope
+	}
+	if !ValidScopeName(cfg.Scope) {
+		return cfg, fmt.Errorf("auth: scope %q is invalid: use lowercase letters, digits or _ (1-%d bytes; auth and __conformance are reserved)", cfg.Scope, MaxScopeNameLen)
+	}
+	if cfg.PathPrefix == "" || (cfg.Scope != DefaultScope && cfg.PathPrefix == "/auth") {
+		if cfg.Scope == DefaultScope {
+			cfg.PathPrefix = "/auth"
+		} else {
+			cfg.PathPrefix = "/" + cfg.Scope + "/auth"
+		}
+	}
+	return cfg, nil
+}
+
 func defaultSessionCookieName(scope string) string {
 	if scope == DefaultScope {
 		return "_iron_session"
@@ -390,21 +411,13 @@ func NewRegistry(configs ...Config) (*Registry, error) {
 	}
 	plans := make([]planned, 0, len(configs))
 	for _, cfg := range configs {
+		var err error
+		cfg, err = resolveScopeFields(cfg)
+		if err != nil {
+			return nil, err
+		}
 		scope := cfg.Scope
-		if scope == "" {
-			scope = DefaultScope
-		}
-		if !ValidScopeName(scope) {
-			return nil, fmt.Errorf("auth: scope %q is invalid: use lowercase letters, digits or _ (1-%d bytes; auth and __conformance are reserved)", scope, MaxScopeNameLen)
-		}
 		prefix := cfg.PathPrefix
-		if prefix == "" {
-			if scope == DefaultScope {
-				prefix = "/auth"
-			} else {
-				prefix = "/" + scope + "/auth"
-			}
-		}
 		sessionName := defaultSessionCookieName(scope)
 		if cfg.Sessions != nil {
 			sessionName = cfg.Sessions.CookieName

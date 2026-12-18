@@ -103,7 +103,8 @@ mod imp {
             if result == WAIT_FAILED {
                 return false;
             }
-            if result >= WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + count {
+            // WAIT_OBJECT_0 is 0, so the lower bound is always satisfied.
+            if result < WAIT_OBJECT_0 + count {
                 let index = (result - WAIT_OBJECT_0) as usize;
                 let Some(handle) = self.handles.get(index) else {
                     return false;
