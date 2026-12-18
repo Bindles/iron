@@ -1252,6 +1252,7 @@ fn patch_action_objects(
         }
     }
     let mut sites: Vec<(usize, usize, usize, Vec<u8>)> = Vec::with_capacity(patches.len());
+    let mut descriptor_spans: Vec<(usize, usize, usize)> = Vec::with_capacity(patches.len());
     for (patch_index, patch) in patches.iter().enumerate() {
         if counts[patch_index] != 1 {
             return Err(format!(
@@ -1269,18 +1270,20 @@ fn patch_action_objects(
             return Err("literal bytes are not in .rdata".to_string());
         }
         let data = &section.data;
-        let descriptor = section.relocations.iter().any(|relocation| {
+        let mut descriptor_count = 0usize;
+        let mut descriptor_span: Option<(usize, usize)> = None;
+        for relocation in &section.relocations {
             if relocation.kind != hot_object::REL_AMD64_ADDR64 {
-                return false;
+                continue;
             }
             let Some(end) = relocation.offset.checked_add(16) else {
-                return false;
+                return Err("COFF relocation offset overflow".to_string());
             };
             if end > data.len() {
-                return false;
+                return Err("literal descriptor outside .rdata".to_string());
             }
             if relocation.offset < hit + patch.old.len() && end > hit {
-                return false;
+                return Err("literal descriptor overlaps its payload".to_string());
             }
             let addend = u64::from_le_bytes(
                 data[relocation.offset..relocation.offset + 8]
@@ -1293,29 +1296,49 @@ fn patch_action_objects(
                     .unwrap_or([0; 8]),
             ) as usize;
             if addend != hit || length != patch.old.len() {
-                return false;
+                continue;
             }
-            object
+            let Some(symbol) = object
                 .symbols
                 .get(relocation.symbol)
                 .and_then(|symbol| symbol.as_ref())
-                .is_some_and(|symbol| {
-                    symbol.storage == 3
-                        && symbol.section > 0
-                        && symbol.section as usize == section.number
-                })
-        });
-        if !descriptor {
-            return Err("literal has no matching .rdata pointer descriptor".to_string());
+            else {
+                return Err("literal descriptor has no section symbol".to_string());
+            };
+            if symbol.value != 0
+                || symbol.storage != 3
+                || symbol.section <= 0
+                || symbol.section as usize != section.number
+            {
+                return Err("literal descriptor symbol is not the section base".to_string());
+            }
+            descriptor_count += 1;
+            descriptor_span = Some((relocation.offset, end));
         }
+        if descriptor_count != 1 {
+            return Err(format!(
+                "literal has {descriptor_count} matching .rdata pointer descriptors"
+            ));
+        }
+        let Some((descriptor_offset, descriptor_end)) = descriptor_span else {
+            return Err("literal has no matching .rdata pointer descriptor".to_string());
+        };
         let raw_ptr = spans_per_object[object_index]
             .iter()
             .find(|&&(number, _, _)| number == section.number)
             .map(|&(_, raw_ptr, _)| raw_ptr)
             .ok_or_else(|| "literal section raw span is missing".to_string())?;
+        if raw_ptr + descriptor_end > objects[object_index].len() {
+            return Err("literal descriptor raw span is outside the object".to_string());
+        }
         if patch.old.len() != patch.new.len() {
             return Err("literal patch changes the byte length".to_string());
         }
+        descriptor_spans.push((
+            object_index,
+            raw_ptr + descriptor_offset,
+            descriptor_end - descriptor_offset,
+        ));
         sites.push((
             object_index,
             raw_ptr + hit,
@@ -1323,12 +1346,25 @@ fn patch_action_objects(
             patch.new.clone(),
         ));
     }
-    sites.sort_by_key(|&(object_index, offset, _, _)| (object_index, offset));
-    for pair in sites.windows(2) {
-        let (left_object, left_offset, left_len, _) = pair[0];
-        let (right_object, right_offset, _, _) = pair[1];
-        if left_object == right_object && left_offset + left_len > right_offset {
-            return Err("literal patches overlap in one object".to_string());
+    let mut protected: Vec<(usize, usize, usize, bool)> =
+        Vec::with_capacity(sites.len() + descriptor_spans.len());
+    for &(object_index, offset, len, _) in &sites {
+        protected.push((object_index, offset, offset + len, false));
+    }
+    for &(object_index, offset, len) in &descriptor_spans {
+        protected.push((object_index, offset, offset + len, true));
+    }
+    protected.sort_by_key(|&(object_index, start, end, _)| (object_index, start, end));
+    for pair in protected.windows(2) {
+        let (left_object, _, left_end, left_is_descriptor) = pair[0];
+        let (right_object, right_start, _, right_is_descriptor) = pair[1];
+        if left_object == right_object && left_end > right_start {
+            return Err(if left_is_descriptor || right_is_descriptor {
+                "literal patch overlaps a .rdata pointer descriptor"
+            } else {
+                "literal patches overlap in one object"
+            }
+            .to_string());
         }
     }
     let mut patched = objects.to_vec();
@@ -1403,17 +1439,15 @@ mod tests {
     }
 
     #[cfg(windows)]
-    fn literal_object(old: &[u8], descriptor: bool) -> Vec<u8> {
-        let data_len = 0x30.max(0x20 + old.len().max(16));
-        let mut data = vec![0u8; data_len];
-        data[8..8 + old.len()].copy_from_slice(old);
-        if descriptor {
-            data[0x20..0x28].copy_from_slice(&8u64.to_le_bytes());
-            data[0x28..0x30].copy_from_slice(&(old.len() as u64).to_le_bytes());
-        }
+    fn literal_object_layout(
+        data: &[u8],
+        relocations: &[u32],
+        symbol_value: u32,
+        symbol_section: i16,
+    ) -> Vec<u8> {
         let raw_ptr = 64usize;
         let reloc_ptr = (raw_ptr + data.len() + 3) & !3;
-        let symbol_table = (reloc_ptr + 10 + 3) & !3;
+        let symbol_table = (reloc_ptr + relocations.len() * 10 + 3) & !3;
         let string_table = symbol_table + 18;
         let mut object = vec![0u8; string_table + 4];
         object[0..2].copy_from_slice(&0x8664u16.to_le_bytes());
@@ -1425,17 +1459,33 @@ mod tests {
         object[36..40].copy_from_slice(&(data.len() as u32).to_le_bytes());
         object[40..44].copy_from_slice(&(raw_ptr as u32).to_le_bytes());
         object[44..48].copy_from_slice(&(reloc_ptr as u32).to_le_bytes());
-        object[52..54].copy_from_slice(&1u16.to_le_bytes());
+        object[52..54].copy_from_slice(&(relocations.len() as u16).to_le_bytes());
         object[56..60].copy_from_slice(&0x4000_0000u32.to_le_bytes());
-        object[raw_ptr..raw_ptr + data.len()].copy_from_slice(&data);
-        object[reloc_ptr..reloc_ptr + 4].copy_from_slice(&0x20u32.to_le_bytes());
-        object[reloc_ptr + 4..reloc_ptr + 8].copy_from_slice(&0u32.to_le_bytes());
-        object[reloc_ptr + 8..reloc_ptr + 10]
-            .copy_from_slice(&hot_object::REL_AMD64_ADDR64.to_le_bytes());
+        object[raw_ptr..raw_ptr + data.len()].copy_from_slice(data);
+        for (index, &offset) in relocations.iter().enumerate() {
+            let base = reloc_ptr + index * 10;
+            object[base..base + 4].copy_from_slice(&offset.to_le_bytes());
+            object[base + 4..base + 8].copy_from_slice(&0u32.to_le_bytes());
+            object[base + 8..base + 10]
+                .copy_from_slice(&hot_object::REL_AMD64_ADDR64.to_le_bytes());
+        }
         object[symbol_table..symbol_table + 6].copy_from_slice(b".rdata");
-        object[symbol_table + 12..symbol_table + 14].copy_from_slice(&1i16.to_le_bytes());
+        object[symbol_table + 8..symbol_table + 12].copy_from_slice(&symbol_value.to_le_bytes());
+        object[symbol_table + 12..symbol_table + 14].copy_from_slice(&symbol_section.to_le_bytes());
         object[symbol_table + 16] = 3;
         object
+    }
+
+    #[cfg(windows)]
+    fn literal_object(old: &[u8], descriptor: bool) -> Vec<u8> {
+        let data_len = 0x30.max(0x20 + old.len().max(16));
+        let mut data = vec![0u8; data_len];
+        data[8..8 + old.len()].copy_from_slice(old);
+        if descriptor {
+            data[0x20..0x28].copy_from_slice(&8u64.to_le_bytes());
+            data[0x28..0x30].copy_from_slice(&(old.len() as u64).to_le_bytes());
+        }
+        literal_object_layout(&data, if descriptor { &[0x20] } else { &[] }, 0, 1)
     }
 
     #[cfg(windows)]
@@ -1459,6 +1509,63 @@ mod tests {
         assert!(patch_action_objects(&[no_descriptor], &patches).is_err());
         let duplicate = literal_object(b"old-tag", true);
         assert!(patch_action_objects(&[duplicate.clone(), duplicate], &patches).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_malformed_literal_descriptors_and_descriptor_overlap() {
+        let old = b"old-tag";
+        let patches = [hot_slice::LiteralPatch {
+            old: old.to_vec(),
+            new: b"new-tag".to_vec(),
+        }];
+        let mut data = vec![0u8; 0x30];
+        data[8..8 + old.len()].copy_from_slice(old);
+        data[0x20..0x28].copy_from_slice(&8u64.to_le_bytes());
+        data[0x28..0x30].copy_from_slice(&(old.len() as u64).to_le_bytes());
+
+        let bad_symbol_value = literal_object_layout(&data, &[0x20], 1, 1);
+        assert!(patch_action_objects(&[bad_symbol_value], &patches).is_err());
+        let bad_symbol_section = literal_object_layout(&data, &[0x20], 0, 2);
+        assert!(patch_action_objects(&[bad_symbol_section], &patches).is_err());
+        let zero_symbol_section = literal_object_layout(&data, &[0x20], 0, 0);
+        assert!(patch_action_objects(&[zero_symbol_section], &patches).is_err());
+
+        let mut wrong_addend = data.clone();
+        wrong_addend[0x20..0x28].copy_from_slice(&9u64.to_le_bytes());
+        let wrong_addend = literal_object_layout(&wrong_addend, &[0x20], 0, 1);
+        assert!(patch_action_objects(&[wrong_addend], &patches).is_err());
+
+        let mut wrong_length = data.clone();
+        wrong_length[0x28..0x30].copy_from_slice(&6u64.to_le_bytes());
+        let wrong_length = literal_object_layout(&wrong_length, &[0x20], 0, 1);
+        assert!(patch_action_objects(&[wrong_length], &patches).is_err());
+
+        let mut duplicate_descriptor = vec![0u8; 0x40];
+        duplicate_descriptor[..data.len()].copy_from_slice(&data);
+        duplicate_descriptor[0x30..0x38].copy_from_slice(&8u64.to_le_bytes());
+        duplicate_descriptor[0x38..0x40].copy_from_slice(&(old.len() as u64).to_le_bytes());
+        let duplicate_descriptor =
+            literal_object_layout(&duplicate_descriptor, &[0x20, 0x30], 0, 1);
+        assert!(patch_action_objects(&[duplicate_descriptor], &patches).is_err());
+
+        let mut overlap = vec![0u8; 0x50];
+        overlap[8..8 + old.len()].copy_from_slice(old);
+        overlap[0x20..0x28].copy_from_slice(&8u64.to_le_bytes());
+        overlap[0x28..0x30].copy_from_slice(&(old.len() as u64).to_le_bytes());
+        overlap[0x38..0x40].copy_from_slice(&0x28u64.to_le_bytes());
+        overlap[0x40..0x48].copy_from_slice(&8u64.to_le_bytes());
+        let overlap_object = literal_object_layout(&overlap, &[0x20, 0x38], 0, 1);
+        let overlap_patches = [
+            patches[0].clone(),
+            hot_slice::LiteralPatch {
+                old: vec![7, 0, 0, 0, 0, 0, 0, 0],
+                new: vec![8, 0, 0, 0, 0, 0, 0, 0],
+            },
+        ];
+        let error = patch_action_objects(&[overlap_object], &overlap_patches)
+            .expect_err("descriptor overlap should fail");
+        assert!(error.contains("overlap") || error.contains("descriptor"));
     }
 
     #[test]

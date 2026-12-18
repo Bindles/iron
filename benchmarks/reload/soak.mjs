@@ -6,7 +6,8 @@
 // stability run, not the performance gate. It checks:
 //
 //   * failed build keeps the old generation serving and recovers
-//   * 15 length-changing controller reloads through concurrent GET /
+//   * 15 mixed length-changing (rustc) and same-length literal controller
+//     reloads through concurrent GET / traffic
 //   * 15 same-length literal controller reloads on the guarded fast path
 //   * three rapid saves converge on the last edit
 //   * route add/remove and a route edit after a controller edit
@@ -137,7 +138,7 @@ function parseArgs(argv) {
 Usage: bun benchmarks/reload/soak.mjs [options]
 
   --out FILE          write the JSON result to FILE
-  --workers N         concurrent GET / workers during the controller reloads (default 16)
+  --workers N         concurrent GET / workers during the mixed controller reloads (default 16)
   --skip-prebuild     do not run cargo build --locked -p iron-cli -p reference first
   --timeout-ms N      timeout per build/reload step (default 180000)`);
         process.exit(0);
@@ -774,7 +775,14 @@ async function concurrentRequestsCheck(port, logs, options, state) {
 
   const rows = [];
   for (let index = 1; index <= 15; index += 1) {
-    const edition = variedEdition("soak-cc", index);
+    const expectedKind = index % 2 === 1 ? "hot-compile" : "literal-patch";
+    let edition;
+    if (expectedKind === "hot-compile") {
+      edition = variedEdition("soak-cc", index);
+      while (edition.length === state.edition.length) edition += "z";
+    } else {
+      edition = sameLengthVariant(state.edition);
+    }
     allowed.push(edition);
     const cursor = logs.length;
     const saveAt = Date.now();
@@ -783,10 +791,16 @@ async function concurrentRequestsCheck(port, logs, options, state) {
     await settleHotEvidence(reload, logs);
     await waitForPage(port, edition, logs, 30_000);
     const kind = reloadKind(reload);
-    if (kind !== "hot-compile" || reload.hot_label !== "controller" || !(reload.hot_compile_ms > 0)) {
+    const pathOk =
+      kind === expectedKind &&
+      reload.hot_label === "controller" &&
+      (expectedKind === "hot-compile"
+        ? reload.hot_compile_ms > 0
+        : reload.literal_patch_ms > 0);
+    if (!pathOk) {
       throw new Error(
-        `concurrent reload ${index} did not take the rustc hot slice: ` +
-          `${JSON.stringify({ kind, label: reload.hot_label, compile_ms: reload.hot_compile_ms, rebuild_ms: reload.rebuild_ms })}`,
+        `concurrent reload ${index} did not take ${expectedKind}: ` +
+          `${JSON.stringify({ kind, label: reload.hot_label, literal_ms: reload.literal_patch_ms, compile_ms: reload.hot_compile_ms, rebuild_ms: reload.rebuild_ms })}`,
       );
     }
     rows.push({
@@ -794,6 +808,7 @@ async function concurrentRequestsCheck(port, logs, options, state) {
       reload_ms: round(reload.ready.at - saveAt, 1),
       rebuild_ms: round(reload.rebuild_ms, 1),
       compile_ms: reload.hot_compile_ms,
+      literal_patch_ms: reload.literal_patch_ms,
       swap_warm_first_request_ms: round(reload.swap_warm_first_request_ms, 1),
       rebuild_path: kind,
     });
@@ -803,11 +818,15 @@ async function concurrentRequestsCheck(port, logs, options, state) {
   await Promise.all(workers);
 
   const after = await getJson(port, "/__hotreload/status");
+  const hotCompileCount = rows.filter((row) => row.rebuild_path === "hot-compile").length;
+  const literalPatchCount = rows.filter((row) => row.rebuild_path === "literal-patch").length;
   const detail = {
     passed: false,
     reloads: rows.length,
     generation_before: before.generation,
     generation_after: after.generation,
+    hot_compile_reloads: hotCompileCount,
+    literal_patch_reloads: literalPatchCount,
     workers: options.workers,
     requests: stats.requests,
     bad_responses: stats.failures.length,
@@ -820,7 +839,9 @@ async function concurrentRequestsCheck(port, logs, options, state) {
   };
   detail.passed =
     detail.generation_after === detail.generation_before + rows.length &&
-    rows.every((row) => row.rebuild_path === "hot-compile") &&
+    hotCompileCount === 8 &&
+    literalPatchCount === 7 &&
+    rows.every((row) => row.rebuild_path === "hot-compile" || row.rebuild_path === "literal-patch") &&
     stats.requests > 0 &&
     stats.failures.length === 0 &&
     stats.editions.size >= 2;
@@ -1198,10 +1219,10 @@ async function memorySoakCheck(port, logs, options, state, hostPid) {
     generation_after: after.generation,
     hot_compile_count: hotCompileCount,
     literal_patch_count: literalPatchCount,
-    cached_scaffold: {
+    same_host_and_hot_slot: {
       same_host_pid: memoryAfter.pid === memoryBefore.pid,
       all_hot_slot: rows.every((row) => row.rebuild_path !== "fallback"),
-      note: "every generation activated through the hot-slot host without a full rebuild",
+      note: "indirect evidence only: same host pid and every generation on the hot-slot path; the host does not log a direct scaffold cache hit",
     },
     host_pid: hostPid,
     memory,
@@ -1215,8 +1236,8 @@ async function memorySoakCheck(port, logs, options, state, hostPid) {
     detail.generation_after === detail.generation_before + rows.length &&
     hotCompileCount === 15 &&
     literalPatchCount === 15 &&
-    detail.cached_scaffold.same_host_pid &&
-    detail.cached_scaffold.all_hot_slot &&
+    detail.same_host_and_hot_slot.same_host_pid &&
+    detail.same_host_and_hot_slot.all_hot_slot &&
     detail.memory_within_64_mib &&
     after.error === null;
   if (!detail.passed) {
@@ -1418,7 +1439,7 @@ async function main() {
         "failed build keeps the old generation and recovers",
         "15 unloaded length-changing controller reloads",
         "15 same-length literal controller reloads on the guarded fast path",
-        "15 length-changing controller reloads under concurrent GET /",
+        "15 mixed length-changing (rustc) and same-length literal controller reloads under concurrent GET /",
         "3 rapid saves 25 ms apart converge on the last edit",
         "route add/remove",
         "route add/remove after a controller edit",
@@ -1480,7 +1501,7 @@ async function main() {
         `patch ${result.checks.literal_reloads.literal_patch_ms.median_ms} ms)`,
     );
 
-    log("running 15 controller reloads with concurrent GET / requests...");
+    log("running 15 mixed length-changing and literal controller reloads with concurrent GET / requests...");
     result.checks.concurrent_requests = await concurrentRequestsCheck(
       port,
       logs,
@@ -1490,7 +1511,8 @@ async function main() {
     const concurrent = result.checks.concurrent_requests;
     log(
       `concurrent requests: ${concurrent.requests} requests, ${concurrent.bad_responses} bad, ` +
-        `${concurrent.editions_seen} editions seen; reload median ` +
+        `${concurrent.editions_seen} editions seen (${concurrent.hot_compile_reloads} hot-compile, ` +
+        `${concurrent.literal_patch_reloads} literal-patch); reload median ` +
         `${concurrent.reload_ms.median_ms} ms under load`,
     );
 

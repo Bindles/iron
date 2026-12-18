@@ -202,6 +202,7 @@ pub(super) struct LiteralPatch {
 enum SourceToken<'a> {
     Code(&'a [u8]),
     Plain {
+        start: usize,
         raw: &'a [u8],
         inner: &'a [u8],
         escaped: bool,
@@ -215,7 +216,11 @@ enum SourceToken<'a> {
 /// Return same-length literal replacements when `old` and `new` differ only in
 /// plain (non-raw, non-byte, non-C) string literal contents without escapes.
 /// Every other source byte, including comments and whitespace, must match.
-/// Anything else returns `None` so the caller keeps the normal rustc path.
+/// Only direct `const NAME: &str = "...";` initializers whose constant is
+/// passed as a bare runtime argument are accepted; anything that can use the
+/// value at compile time (other const/static items, patterns, attributes,
+/// const blocks/functions, method/index uses or local macros) returns `None`
+/// so the caller keeps the normal rustc path.
 pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPatch>> {
     if old == new {
         return None;
@@ -233,6 +238,7 @@ pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPa
         })
         .collect();
     let mut patches = Vec::new();
+    let mut changed_literals = Vec::new();
     for (left, right) in old_tokens.iter().zip(new_tokens.iter()) {
         match (left, right) {
             (SourceToken::Code(a), SourceToken::Code(b)) => {
@@ -242,6 +248,7 @@ pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPa
             }
             (
                 SourceToken::Plain {
+                    start: old_start,
                     raw: old_raw,
                     inner: old_inner,
                     escaped: old_escaped,
@@ -250,6 +257,7 @@ pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPa
                     raw: new_raw,
                     inner: new_inner,
                     escaped: new_escaped,
+                    ..
                 },
             ) => {
                 if old_raw == new_raw {
@@ -259,6 +267,13 @@ pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPa
                     return None;
                 }
                 if old_inner.is_empty() || old_inner.len() != new_inner.len() {
+                    return None;
+                }
+                if old_inner.contains(&b'\n')
+                    || old_inner.contains(&b'\r')
+                    || new_inner.contains(&b'\n')
+                    || new_inner.contains(&b'\r')
+                {
                     return None;
                 }
                 let mut occurrences = 0usize;
@@ -275,6 +290,7 @@ pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPa
                 if occurrences != 1 {
                     return None;
                 }
+                changed_literals.push((*old_start, *old_start + old_raw.len()));
                 patches.push(LiteralPatch {
                     old: old_inner.to_vec(),
                     new: new_inner.to_vec(),
@@ -288,7 +304,292 @@ pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPa
             _ => return None,
         }
     }
-    (!patches.is_empty()).then_some(patches)
+    if patches.is_empty() {
+        return None;
+    }
+    literal_patch_guard(old, &changed_literals)?;
+    Some(patches)
+}
+
+fn masked_code(source: &str) -> Option<Vec<u8>> {
+    let bytes = source.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let end = if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            match bytes[index + 2..].iter().position(|byte| *byte == b'\n') {
+                Some(offset) => index + 2 + offset + 1,
+                None => bytes.len(),
+            }
+        } else if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            let mut depth = 1usize;
+            let mut cursor = index + 2;
+            while cursor < bytes.len() && depth > 0 {
+                if bytes[cursor] == b'/' && bytes.get(cursor + 1) == Some(&b'*') {
+                    depth += 1;
+                    cursor += 2;
+                } else if bytes[cursor] == b'*' && bytes.get(cursor + 1) == Some(&b'/') {
+                    depth -= 1;
+                    cursor += 2;
+                } else {
+                    cursor += 1;
+                }
+            }
+            cursor
+        } else if bytes[index] == b'\'' {
+            match char_literal_end(bytes, index) {
+                Some(end) => end,
+                None => {
+                    index += 1;
+                    continue;
+                }
+            }
+        } else if let Some((end, _)) = string_literal_at(source, index) {
+            end
+        } else {
+            index += 1;
+            continue;
+        };
+        out[index..end].fill(b' ');
+        index = end;
+    }
+    Some(out)
+}
+
+fn skip_ws_back(bytes: &[u8], mut end: usize) -> usize {
+    while end > 0 && bytes[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    end
+}
+
+fn skip_ws_forward(bytes: &[u8], mut start: usize) -> usize {
+    while start < bytes.len() && bytes[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    start
+}
+
+fn prev_ident(bytes: &[u8], end: usize) -> Option<(usize, usize)> {
+    if end == 0 || !is_ident_continue(bytes[end - 1]) {
+        return None;
+    }
+    let mut start = end - 1;
+    while start > 0 && is_ident_continue(bytes[start - 1]) {
+        start -= 1;
+    }
+    is_ident_start(bytes[start]).then_some((start, end))
+}
+
+fn prev_non_space(bytes: &[u8], mut index: usize) -> Option<u8> {
+    while index > 0 {
+        index -= 1;
+        if !bytes[index].is_ascii_whitespace() {
+            return Some(bytes[index]);
+        }
+    }
+    None
+}
+
+fn next_non_space(bytes: &[u8], mut index: usize) -> Option<u8> {
+    while index < bytes.len() {
+        if !bytes[index].is_ascii_whitespace() {
+            return Some(bytes[index]);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn direct_const_string_name(
+    masked: &[u8],
+    literal_start: usize,
+    literal_end: usize,
+) -> Option<(usize, String, usize, usize)> {
+    let after = skip_ws_forward(masked, literal_end);
+    if masked.get(after) != Some(&b';') {
+        return None;
+    }
+    let mut cursor = skip_ws_back(masked, literal_start);
+    if cursor == 0 || masked[cursor - 1] != b'=' {
+        return None;
+    }
+    cursor = skip_ws_back(masked, cursor - 1);
+    let (str_start, str_end) = prev_ident(masked, cursor)?;
+    if str_end != cursor || &masked[str_start..str_end] != b"str" {
+        return None;
+    }
+    cursor = skip_ws_back(masked, str_start);
+    if let Some((ident_start, ident_end)) = prev_ident(masked, cursor) {
+        if ident_end == cursor && ident_start > 0 && masked[ident_start - 1] == b'\'' {
+            cursor = skip_ws_back(masked, ident_start - 1);
+        }
+    }
+    if cursor == 0 || masked[cursor - 1] != b'&' {
+        return None;
+    }
+    cursor = skip_ws_back(masked, cursor - 1);
+    if cursor == 0 || masked[cursor - 1] != b':' {
+        return None;
+    }
+    cursor = skip_ws_back(masked, cursor - 1);
+    let name_end = cursor;
+    let (name_start, checked_name_end) = prev_ident(masked, name_end)?;
+    if checked_name_end != name_end {
+        return None;
+    }
+    let name = std::str::from_utf8(&masked[name_start..name_end])
+        .ok()?
+        .to_string();
+    cursor = skip_ws_back(masked, name_start);
+    let const_end = cursor;
+    let (const_start, checked_const_end) = prev_ident(masked, const_end)?;
+    if checked_const_end != const_end || &masked[const_start..const_end] != b"const" {
+        return None;
+    }
+    cursor = skip_ws_back(masked, const_start);
+    if let Some((vis_start, vis_end)) = prev_ident(masked, cursor) {
+        if vis_end == cursor && &masked[vis_start..vis_end] == b"pub" {
+            cursor = skip_ws_back(masked, vis_start);
+        }
+    } else if cursor > 0 && masked[cursor - 1] == b')' {
+        let mut depth = 1usize;
+        let mut scan = cursor - 1;
+        while scan > 0 {
+            scan -= 1;
+            if masked[scan] == b')' {
+                depth += 1;
+            } else if masked[scan] == b'(' {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+        }
+        if depth != 0 {
+            return None;
+        }
+        let before = skip_ws_back(masked, scan);
+        let (pub_start, pub_end) = prev_ident(masked, before)?;
+        if pub_end != before || &masked[pub_start..pub_end] != b"pub" {
+            return None;
+        }
+        cursor = skip_ws_back(masked, pub_start);
+    }
+    if cursor > 0 && !matches!(masked[cursor - 1], b';' | b'{' | b'}') {
+        return None;
+    }
+    Some((const_start, name, name_start, name_end))
+}
+
+fn attribute_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'#' {
+            let mut cursor = index + 1;
+            if bytes.get(cursor) == Some(&b'!') {
+                cursor += 1;
+            }
+            cursor = skip_ws_forward(bytes, cursor);
+            if bytes.get(cursor) == Some(&b'[') {
+                let start = index;
+                let mut depth = 0usize;
+                let mut scan = cursor;
+                while scan < bytes.len() {
+                    if bytes[scan] == b'[' {
+                        depth += 1;
+                    } else if bytes[scan] == b']' {
+                        depth -= 1;
+                        if depth == 0 {
+                            scan += 1;
+                            break;
+                        }
+                    }
+                    scan += 1;
+                }
+                if depth == 0 {
+                    spans.push((start, scan));
+                    index = scan;
+                    continue;
+                }
+            }
+        }
+        index += 1;
+    }
+    spans
+}
+
+fn literal_patch_guard(source: &str, changed: &[(usize, usize)]) -> Option<()> {
+    let masked = masked_code(source)?;
+    let text = std::str::from_utf8(&masked).ok()?;
+    let mut accepted_consts = Vec::new();
+    let mut accepted_names = Vec::new();
+    for &(start, end) in changed {
+        let (const_start, name, name_start, name_end) =
+            direct_const_string_name(&masked, start, end)?;
+        accepted_consts.push(const_start);
+        accepted_names.push((name, name_start, name_end));
+    }
+    let mut words: Vec<(usize, usize, &str)> = Vec::new();
+    let bytes = masked.as_slice();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if is_ident_start(bytes[index]) {
+            let start = index;
+            index += 1;
+            while index < bytes.len() && is_ident_continue(bytes[index]) {
+                index += 1;
+            }
+            words.push((start, index, &text[start..index]));
+        } else {
+            index += 1;
+        }
+    }
+    for (position, &(start, _, word)) in words.iter().enumerate() {
+        match word {
+            "macro_rules" | "match" => return None,
+            "static" => {
+                if start == 0 || bytes[start - 1] != b'\'' {
+                    return None;
+                }
+            }
+            "if" | "while" => {
+                if words
+                    .get(position + 1)
+                    .is_some_and(|&(_, _, next)| next == "let")
+                {
+                    return None;
+                }
+            }
+            "const" => {
+                if !accepted_consts.contains(&start) {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    let attributes = attribute_spans(&masked);
+    for (name, decl_start, _) in accepted_names {
+        for &(start, end, word) in &words {
+            if word != name || start == decl_start {
+                continue;
+            }
+            if attributes
+                .iter()
+                .any(|&(span_start, span_end)| start >= span_start && end <= span_end)
+            {
+                return None;
+            }
+            let previous = prev_non_space(&masked, start);
+            let next = next_non_space(&masked, end);
+            if !matches!(previous, Some(b'(' | b',')) || !matches!(next, Some(b',' | b')')) {
+                return None;
+            }
+        }
+    }
+    Some(())
 }
 
 fn tokenize_rust(source: &str) -> Option<Vec<SourceToken<'_>>> {
@@ -403,6 +704,7 @@ fn string_literal_at(source: &str, start: usize) -> Option<(usize, SourceToken<'
         return Some((
             end,
             SourceToken::Plain {
+                start,
                 raw: &bytes[start..end],
                 inner: &bytes[start + 1..end - 1],
                 escaped,
@@ -1199,6 +1501,97 @@ impl HomeController {
         assert!(literal_only_changes(CONTROLLER, &comment).is_none());
         let whitespace = CONTROLLER.replace("ctx: Context,", "ctx:  Context,");
         assert!(literal_only_changes(CONTROLLER, &whitespace).is_none());
+    }
+
+    #[test]
+    fn literal_only_changes_rejects_compile_time_uses_and_raw_newlines() {
+        let const_use = CONTROLLER.replace(
+            "use iron::prelude::*;",
+            "use iron::prelude::*;\nconst FIRST: u8 = EDITION.as_bytes()[0];",
+        );
+        assert!(literal_only_changes(&const_use, &const_use.replace("\"v1\"", "\"v2\"")).is_none());
+        let method_use = CONTROLLER.replace(
+            "self.ctx.render()",
+            "let _first = EDITION.as_bytes()[0];\n        self.ctx.render()",
+        );
+        assert!(
+            literal_only_changes(&method_use, &method_use.replace("\"v1\"", "\"v2\"")).is_none()
+        );
+        let match_use = CONTROLLER.replace(
+            "self.ctx.render()",
+            "match EDITION { _ => {} }\n        self.ctx.render()",
+        );
+        assert!(literal_only_changes(&match_use, &match_use.replace("\"v1\"", "\"v2\"")).is_none());
+        let if_let_use = CONTROLLER.replace(
+            "self.ctx.render()",
+            "if let Some(_) = Some(EDITION) {}\n        self.ctx.render()",
+        );
+        assert!(
+            literal_only_changes(&if_let_use, &if_let_use.replace("\"v1\"", "\"v2\"")).is_none()
+        );
+        let attribute_use = CONTROLLER.replace(
+            "#[iron::controller]",
+            "#[iron::controller]\n#[allow(EDITION)]",
+        );
+        assert!(
+            literal_only_changes(&attribute_use, &attribute_use.replace("\"v1\"", "\"v2\""))
+                .is_none()
+        );
+        let newline = CONTROLLER.replace("\"v1\"", "\"v\n\"");
+        assert_eq!(newline.len(), CONTROLLER.len());
+        assert!(literal_only_changes(CONTROLLER, &newline).is_none());
+        let carriage = CONTROLLER.replace("\"v1\"", "\"v\r\"");
+        assert_eq!(carriage.len(), CONTROLLER.len());
+        assert!(literal_only_changes(CONTROLLER, &carriage).is_none());
+        let substring = CONTROLLER.replace(
+            "self.ctx.render()",
+            "self.ctx.assign(\"xv1\", json!(\"xv1\"));\n        self.ctx.render()",
+        );
+        assert!(literal_only_changes(&substring, &substring.replace("\"v1\"", "\"v2\"")).is_none());
+        let raw_edit = CONTROLLER.replace(
+            "use iron::prelude::*;",
+            "use iron::prelude::*;\nconst _RAW: &str = r\"abc\";",
+        );
+        assert!(
+            literal_only_changes(&raw_edit, &raw_edit.replace("r\"abc\"", "r\"abd\"")).is_none()
+        );
+    }
+
+    #[test]
+    fn literal_only_changes_accepts_safe_consts_and_ignores_comment_quotes() {
+        let commented = CONTROLLER.replace(
+            "use iron::prelude::*;",
+            "// \"v1\" and 'x'\nuse iron::prelude::*;",
+        );
+        let commented_edit = commented.replace(
+            "pub const EDITION: &str = \"v1\";",
+            "pub const EDITION: &str = \"v2\";",
+        );
+        let patches = literal_only_changes(&commented, &commented_edit)
+            .expect("comment quotes do not count as literals");
+        assert_eq!(patches.len(), 1);
+        assert_eq!(&patches[0].old, b"v1");
+        assert_eq!(&patches[0].new, b"v2");
+
+        let static_type = CONTROLLER.replace(
+            "pub const EDITION: &str =",
+            "pub const EDITION: &'static str =",
+        );
+        let patches = literal_only_changes(&static_type, &static_type.replace("\"v1\"", "\"v2\""))
+            .expect("static lifetime const");
+        assert_eq!(patches.len(), 1);
+
+        let two = CONTROLLER
+            .replace(
+                "pub const EDITION: &str = \"v1\";",
+                "pub const EDITION: &str = \"v1\";\npub const SECOND: &str = \"aa\";",
+            )
+            .replace("json!(EDITION)", "json!((EDITION, SECOND))");
+        let two_edited = two.replace("\"v1\"", "\"v2\"").replace("\"aa\"", "\"bb\"");
+        let patches = literal_only_changes(&two, &two_edited).expect("two safe const edits");
+        assert_eq!(patches.len(), 2);
+        assert_eq!(&patches[0].old, b"v1");
+        assert_eq!(&patches[1].old, b"aa");
     }
 
     #[test]
