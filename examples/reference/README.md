@@ -84,21 +84,24 @@ differences as noise.
 PR-01 provides the fixed app, the committed baseline and the raw trials.
 **Save-to-screen here is the supervised `iron dev --refresh` path:** save →
 rebuild → swap → browser reload → paint. The latest clean seven-trial run at
-commit `fcfd795` measured detect 2.0 ms, rebuild 181.0 ms, swap/warm/first
-request 4.0 ms and paint 9.0 ms (total 195.7 ms; all four stages and the total
+commit `58874fa` measured detect 2.0 ms, rebuild 187.1 ms, swap/warm/first
+request 4.1 ms and paint 14.0 ms (total 210.8 ms; all four stages and the total
 are inside the budgets), with the text reaching the DOM in 3.0 ms and the old
-two-frame paint diagnostic at 24.0 ms; raw trials are in
-`benchmarks/reload/results/fcfd795.json`. Paint is measured with a 0 ms timer
+two-frame paint diagnostic at 30.0 ms; raw trials are in
+`benchmarks/reload/results/58874fa.json`. Paint is measured with a 0 ms timer
 after the first animation frame following the DOM change (after that frame's
 renderer paint; display presentation is not observable from the page). The
-clean run at `b2cb2bd` measured 8.0 / 182.2 / 4.1 / 11.0 ms (total 211.5 ms;
+previous clean run at `fcfd795` measured 2.0 / 181.0 / 4.0 / 9.0 ms (total
+195.7 ms; two-frame diagnostic 24.0 ms; `benchmarks/reload/results/fcfd795.json`),
+`b2cb2bd` measured 8.0 / 182.2 / 4.1 / 11.0 ms (total 211.5 ms;
 two-frame diagnostic 26.0 ms; `benchmarks/reload/results/b2cb2bd.json`), and
 `38125f3` (two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms (total
 228.6 ms; `benchmarks/reload/results/38125f3.json`).
-A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `9998387` measured
-detect 3.0, rebuild 238.3, swap 9.0, request 4.0 ms, total 253.7 ms median,
-against 554.2 ms total for a full plugin fallback edit in the same run; raw
-trials are in `benchmarks/reload/results/routes-9998387.json`.
+A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `3d6be46` measured
+detect 3.0, rebuild 189.9 (hot compile 188.5), swap 6.6, request 4.0 ms, total
+202.8 ms median, against 500.1 ms total for a full plugin fallback edit in the
+same run; raw trials are in `benchmarks/reload/results/routes-3d6be46.json`.
+The earlier route run at `9998387` measured total 253.7 ms against 554.2 ms.
 `benchmarks/reload/README.md`, `benchmarks/reload/ROUTES.md` and
 `PERFORMANCE_BUDGET.md` record the method and history. The harness is `benchmarks/reload/measure.mjs`; the baseline at commit
 `9f6ef8f` measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms) in

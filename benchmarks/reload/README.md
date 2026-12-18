@@ -26,27 +26,27 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 
 ## Gate status (2026-12-18)
 
-The latest clean run at commit `fcfd795` (seven trials, clean tree, branch
-`auth/mail-templates`) recorded 2.0 / 181.0 / 4.0 / 9.0 ms, total 195.7 ms,
+The latest clean run at commit `58874fa` (seven trials, clean tree, branch
+`auth/mail-templates`) recorded 2.0 / 187.1 / 4.1 / 14.0 ms, total 210.8 ms,
 and passed both safety checks. Raw trials, machine and toolchain are in
-[`results/fcfd795.json`](results/fcfd795.json).
+[`results/58874fa.json`](results/58874fa.json).
 
 `bun benchmarks/reload/gate.mjs --latest` passes every stage:
 
 | Stage | Budget | Median | Result |
 |---|---:|---:|---|
-| Detect the save | 40 ms | 2.0 ms | ok (raw trials 2-4 ms) |
-| Rebuild | 200 ms | 181.0 ms | ok (raw trials 174.5-193.7 ms) |
-| Swap, warm, first request | 10 ms | 4.0 ms | ok (raw trials 3.9-4.7 ms) |
-| Paint the change | 20 ms | 9.0 ms | ok (raw trials 5-16 ms) |
-| **Total** | **270 ms** | **195.7 ms** | ok (raw trials 192.4-213.2 ms) |
+| Detect the save | 40 ms | 2.0 ms | ok (raw trials 2-3 ms) |
+| Rebuild | 200 ms | 187.1 ms | ok (raw trials 176.2-206.4 ms) |
+| Swap, warm, first request | 10 ms | 4.1 ms | ok (raw trials 3.7-5.1 ms) |
+| Paint the change | 20 ms | 14.0 ms | ok (raw trials 5-18 ms) |
+| **Total** | **270 ms** | **210.8 ms** | ok (raw trials 195.8-229.5 ms) |
 
 The paint definition changed after a probe review: `paint_ms` records a 0 ms
 timer after the first animation-frame callback following the DOM change, the
 first point observable after that frame's renderer paint (display
 presentation is not observable from the page). The previous two-animation-
-frame timestamp stays as the diagnostic `paint_two_frames_ms` (median 24.0 ms,
-raw 20-33 ms, in the same run). The budgets, the total formula and the gate
+frame timestamp stays as the diagnostic `paint_two_frames_ms` (median 30.0 ms,
+raw 21-33 ms, in the same run). The budgets, the total formula and the gate
 logic are unchanged. Earlier runs used the two-frame definition, so their
 paint medians (23.0-51.0 ms) compare with the `paint_two_frames_ms`
 diagnostic, not with the new `paint_ms`. The clean run at `38125f3`
@@ -62,31 +62,36 @@ open until a live benchmark runs in CI on the Windows reference host.
 ## Published result
 
 Measured on **2026-12-18** at commit
-[`fcfd7955a7790594d88a61f97fdf4ceca40f714d`](https://github.com/Bindles/iron/commit/fcfd7955a7790594d88a61f97fdf4ceca40f714d)
-(`fcfd795`, clean tree, branch `auth/mail-templates`):
+[`58874fac72e24426175fbd898ca033ea9f3ca0ac`](https://github.com/Bindles/iron/commit/58874fac72e24426175fbd898ca033ea9f3ca0ac)
+(`58874fa`, clean tree, branch `auth/mail-templates`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **2.0 ms** | yes | 2, 3, 2, 4, 2, 3, 2 |
-| Rebuild | 200 ms | **181.0 ms** | yes | 193.7, 178.6, 179.4, 182, 174.5, 181, 191.5 |
-| Swap, warm, first request | 10 ms | **4.0 ms** | yes | 3.9, 4.5, 4, 4.7, 3.9, 4, 4.7 |
-| DOM update (diagnostic) | — | **3.0 ms** | — | 4, 3, 3, 4, 3, 3, 4 |
-| Paint the change (first frame) | 20 ms | **9.0 ms** | yes | 12, 9, 7, 5, 16, 6, 15 |
-| Two-frame paint (diagnostic) | — | **24.0 ms** | — | 29, 24, 24, 20, 33, 22, 32 |
-| **Total** | **270 ms** | **195.7 ms** | yes | 211.6, 195.1, 192.4, 195.7, 196.4, 194, 213.2 |
+| Detect the save | 40 ms | **2.0 ms** | yes | 3, 3, 2, 2, 3, 2, 2 |
+| Rebuild | 200 ms | **187.1 ms** | yes | 184.3, 196, 181.7, 176.2, 206.4, 187.5, 187.1 |
+| Swap, warm, first request | 10 ms | **4.1 ms** | yes | 3.8, 3.9, 5.1, 3.7, 4.1, 4.3, 4.3 |
+| DOM update (diagnostic) | — | **3.0 ms** | — | 3, 3, 4, 3, 3, 3, 3 |
+| Paint the change (first frame) | 20 ms | **14.0 ms** | yes | 5, 8, 7, 14, 16, 17, 18 |
+| Two-frame paint (diagnostic) | — | **30.0 ms** | — | 21, 23, 21, 30, 30, 32, 33 |
+| **Total** | **270 ms** | **210.8 ms** | yes | 196.1, 210.9, 195.8, 195.9, 229.5, 210.8, 211.4 |
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/fcfd795.json`](results/fcfd795.json).
+[`results/58874fa.json`](results/58874fa.json).
 
-The safety checks passed in the same run: 32 old-generation HTTP 200 responses
-during the build (41 requests during the check), 0 failures, and 6 new-generation
+The safety checks passed in the same run: 31 old-generation HTTP 200 responses
+during the build (40 requests during the check), 0 failures, and 6 new-generation
 200 responses after ready; the failed build kept the old generation at HTTP 200
 with the compiler error in `/__hotreload/status` and an unchanged generation
 counter (generation 2).
 
-The previous clean run at `b2cb2bd` (first-frame probe, earlier metadata text)
+The previous clean run at `fcfd795` measured 2.0 / 181.0 / 4.0 / 9.0 ms,
+total 195.7 ms (two-frame diagnostic 24.0 ms), in
+[`results/fcfd795.json`](results/fcfd795.json); host noise across runs moves
+the rebuild and paint stages by several milliseconds.
+
+The earlier clean run at `b2cb2bd` (first-frame probe, earlier metadata text)
 measured 8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms (two-frame diagnostic
 26.0 ms) in [`results/b2cb2bd.json`](results/b2cb2bd.json); the clean run at
 `38125f3` (two-frame paint definition) measured 9.0 / 182.1 / 4.2 / 32.0 ms,
@@ -120,7 +125,39 @@ same-session control at `d6871ab` measured 14.0 / 3,495.0 / 383.3 / 30.0 ms
 Shared-host run variation is visible in the raw trials; compare medians and the
 control together.
 
-What changed in this pass (`fcfd795`, with the probe change from `b2cb2bd`):
+What changed in this pass (`58874fa`, with the route benchmark fix in `3d6be46`):
+
+- **Router registration split.** `Router::register_with<C>` is now a small
+  generic wrapper that builds the erased handler and calls the non-generic
+  `register_handler` core. The route-slice scratch probe dropped from 236.2
+  to 194.3 ms median; the clean route benchmark rebuild dropped from 238.3 ms
+  at `9998387` to 189.9 ms (hot compile 188.5 ms) and total from 253.7 to
+  202.8 ms against 500.1 ms for one full plugin fallback edit
+  ([`results/routes-3d6be46.json`](results/routes-3d6be46.json),
+  [`ROUTES.md`](ROUTES.md)). Controller compile time is unchanged.
+- **Thin-host scaffold cache and slot ordering.** The host caches the mapped
+  scaffold image after the first hot activation and reuses it for later hot
+  reloads; it sets the route slot before the scaffold build, restores the
+  previous route slot if build or prepare fails, and writes action slots only
+  after build and prepare succeed, immediately before the generation swap.
+  A failed activation leaves the old generation and action slots untouched.
+  Clean controller run at `58874fa`: 2.0 / 187.1 / 4.1 / 14.0 ms, total
+  210.8 ms (two-frame diagnostic 30.0 ms); all five gate rows and both safety
+  checks pass. A local soak (not in CI) passed 15 controller reloads (median
+  208 ms), 4,258 concurrent requests through swaps with 0 bad responses,
+  failed-build and duplicate-route recovery with the old generation serving,
+  rapid saves converging on the last edit, route edits after controller edits,
+  and 24 cached scaffold reloads across 30 generations.
+- **Route benchmark timing-line race.** `routes.mjs` now scans the stderr
+  timing line through the `Ready in` line with a short grace window, so
+  separate stdout/stderr pipe delivery cannot mark a hot rebuild as a fallback
+  (`3d6be46`).
+- **Not adopted.** Controller type erasure (`ErasedController`), `opt-level=1`,
+  frontend job tuning and unstable rustc flags gave no stable controller-slice
+  win; loading `iron` metadata (~40 ms) plus frontend, MIR, mono and codegen
+  keep the controller slice near 190 ms.
+
+What changed in the `fcfd795` pass (with the probe change from `b2cb2bd`):
 
 - **First-frame paint probe.** `paint_ms` is a 0 ms timer after the first
   `requestAnimationFrame` callback following the DOM change (after that frame's
@@ -173,7 +210,8 @@ What changed in this pass (`38125f3`):
   554.2 ms. All trials used the hot path, `GET /about` flipped 404/200 as
   expected and `GET /` kept serving the reference page. Raw result:
   [`results/routes-9998387.json`](results/routes-9998387.json); details in
-  [`ROUTES.md`](ROUTES.md).
+  [`ROUTES.md`](ROUTES.md). The current clean route run at `3d6be46` is
+  202.8 ms total (rebuild 189.9, hot compile 188.5) against 500.1 ms fallback.
 - **Fallback and limits.** Controller and routes slices share the same guards
   and fallbacks; routes compile/read/parse/preflight failures and an empty
   action cache fall back to the full plugin, and other edits still disable the

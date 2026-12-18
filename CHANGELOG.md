@@ -64,6 +64,10 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Fixed
 
+- `benchmarks/reload/routes.mjs`: hot-path evidence now scans the stderr
+  timing line through the `Ready in` line with a 50 ms grace window, so
+  separate stdout/stderr delivery order cannot mark a real hot route rebuild
+  as a fallback (`3d6be46`).
 - Go scoped auth defaults: `New` and `NewRegistry` now share one resolver
   matching Rust `resolve_scope_fields`. Setting `Scope` on `DefaultConfig()`
   for a named scope derives `/<scope>/auth` and the scoped session cookie
@@ -75,6 +79,25 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Changed
 
+- Reload speed and stability (2.0 cards A2-16 and A2-08): `Router::register_with<C>`
+  is now a small generic wrapper around a non-generic `register_handler` core,
+  cutting the route-slice compile median from 236.2 to 194.3 ms in the scratch
+  probe and the clean route benchmark rebuild from 238.3 to 189.9 ms (total
+  202.8 ms against 500.1 ms full-plugin fallback at `3d6be46`; all 7 trials hot;
+  `benchmarks/reload/results/routes-3d6be46.json`). The thin host caches the
+  mapped scaffold image across hot reloads, sets the route slot before the
+  scaffold build and restores the previous route slot if build or prepare fails,
+  and writes action slots only after build and prepare succeed, immediately
+  before the generation swap. Clean controller run at `58874fa`
+  (`benchmarks/reload/results/58874fa.json`): detect 2.0, rebuild 187.1,
+  swap/warm 4.1, paint 14.0 (two-frame diagnostic 30.0), total 210.8 ms; all
+  five gate rows and both safety checks pass. Local soak (not CI): 15
+  controller reloads median 208 ms, 4,258 concurrent requests through swaps
+  with 0 bad responses, failed build keeps old generation, rapid saves converge,
+  duplicate route draw fails activation without switching routes and recovers,
+  24 cached scaffold reloads across 30 generations. Not adopted: controller
+  type erasure, `opt-level=1`, frontend job tuning and unstable rustc flags
+  gave no stable controller-slice win.
 - Reload paint probe and gate (2.0 card A2-08): `benchmarks/reload/measure.mjs`
   records `paint_ms` in a 0 ms timer after the first animation-frame callback
   following the DOM change (after that frame's renderer paint; display

@@ -810,15 +810,17 @@ four-lane block mix and 128 KiB read blocks; a full scan-benchmark run measured
 7.7x on 2,000 small files and 18.5x on 32 MiB of large files. That bench uses a
 new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. On
 `examples/reference` through `iron dev --refresh`, the clean seven-trial run at
-`fcfd795` measured detect 2.0 ms, rebuild 181.0 ms, swap/warm 4.0 ms and paint
-9.0 ms (total 195.7 ms; all four stages and the total inside budget; paint is a
+`58874fa` measured detect 2.0 ms, rebuild 187.1 ms, swap/warm 4.1 ms and paint
+14.0 ms (total 210.8 ms; all four stages and the total inside budget; paint is a
 0 ms timer after the first animation frame following the DOM change, after that
-frame's renderer paint, with the old two-frame probe as the diagnostic 24.0 ms);
-raw trials are in `benchmarks/reload/results/fcfd795.json`. Controller and
+frame's renderer paint, with the old two-frame probe as the diagnostic 30.0 ms;
+previous clean run at `fcfd795`: 2.0 / 181.0 / 4.0 / 9.0 ms, total 195.7 ms);
+raw trials are in `benchmarks/reload/results/58874fa.json`. Controller and
 `routes.rs` edits use
-hot slices (pruned search path, host-owned slots, direct object mapping); a
-route-edit run at `9998387` (`benchmarks/reload/routes.mjs`) measured total
-253.7 ms against 554.2 ms for a full plugin fallback edit. The method is in
+hot slices (pruned search path, host-owned slots, direct object mapping, cached
+scaffold image); a route-edit run at `3d6be46` (`benchmarks/reload/routes.mjs`)
+measured total 202.8 ms against 500.1 ms for a full plugin fallback edit
+(previous run at `9998387`: 253.7 ms against 554.2 ms). The method is in
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md). A
 custom Axum host can use

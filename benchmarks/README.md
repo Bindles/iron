@@ -37,25 +37,29 @@ These are local diagnostic numbers, not a production capacity claim.
 
 [`reload/measure.mjs`](reload/measure.mjs) measures the four stages of the
 270 ms reload bar on `examples/reference` through `iron dev --refresh`.
-At commit `fcfd795` the seven-trial medians were 2.0 ms detect (within the
-40 ms budget), 181.0 ms rebuild (within the 200 ms budget), 4.0 ms
-swap/warm/first request (within the 10 ms budget) and 9.0 ms paint (within
+At commit `58874fa` the seven-trial medians were 2.0 ms detect (within the
+40 ms budget), 187.1 ms rebuild (within the 200 ms budget), 4.1 ms
+swap/warm/first request (within the 10 ms budget) and 14.0 ms paint (within
 the 20 ms budget; first-frame probe after the frame's renderer paint, with the
-old two-frame value as the diagnostic 24.0 ms), total 195.7 ms (within the
+old two-frame value as the diagnostic 30.0 ms), total 210.8 ms (within the
 270 ms total budget); the guarded controller and `routes.rs` hot slices
-(pruned search path, host-owned slots, objects mapped directly in the host
-without `rust-lld`), manual PE loader and pipe bytes served the old generation
-through builds and failed builds, and the gate passes every row. Method and
-raw trials: [`reload/README.md`](reload/README.md) and
-[`reload/results/fcfd795.json`](reload/results/fcfd795.json). The clean run at
-`b2cb2bd` measured 8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms
-([`reload/results/b2cb2bd.json`](reload/results/b2cb2bd.json)); the run at
-`38125f3` (two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms, total
-228.6 ms ([`reload/results/38125f3.json`](reload/results/38125f3.json)). The route-edit
-benchmark [`reload/routes.mjs`](reload/routes.mjs) measured total 253.7 ms
-median at `9998387` against 554.2 ms for one full plugin fallback edit
+(pruned search path, host-owned slots, cached scaffold image, objects mapped
+directly in the host without `rust-lld`), manual PE loader and pipe bytes
+served the old generation through builds and failed builds, and the gate
+passes every row. Method and raw trials: [`reload/README.md`](reload/README.md)
+and [`reload/results/58874fa.json`](reload/results/58874fa.json). The previous
+clean run at `fcfd795` measured 2.0 / 181.0 / 4.0 / 9.0 ms, total 195.7 ms
+([`reload/results/fcfd795.json`](reload/results/fcfd795.json)); `b2cb2bd`
+measured 8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms
+([`reload/results/b2cb2bd.json`](reload/results/b2cb2bd.json)); `38125f3`
+(two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms
+([`reload/results/38125f3.json`](reload/results/38125f3.json)). The route-edit
+benchmark [`reload/routes.mjs`](reload/routes.mjs) measured total 202.8 ms
+median at `3d6be46` against 500.1 ms for one full plugin fallback edit
 ([`reload/ROUTES.md`](reload/ROUTES.md),
-[`reload/results/routes-9998387.json`](reload/results/routes-9998387.json)).
+[`reload/results/routes-3d6be46.json`](reload/results/routes-3d6be46.json));
+the previous run at `9998387` measured 253.7 ms against 554.2 ms
+([`reload/results/routes-9998387.json`](reload/results/routes-9998387.json)).
 
 ## Harness
 

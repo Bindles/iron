@@ -105,9 +105,10 @@ schema-1 document, reference snapshot and generated-app route check); A2-02
 shipped (envelope on every CLI failure: usage, runtime, delegated cargo
 commands, doctor and trace); A2-06 README truth-up landed (the browser test is
 open); A2-16 shipped (route-table hot slice and `benchmarks/reload/routes.mjs`
-with clean result `routes-9998387.json`); A2-08 gate passes at `fcfd795`
-(`benchmarks/reload/gate.mjs`, ten tests; clean run 2.0 / 181.0 / 4.0 / 9.0 ms,
-total 195.7 ms, with the first-frame paint probe and the old two-frame value
+with clean result `routes-3d6be46.json`: 202.8 ms total against 500.1 ms
+fallback, previous `routes-9998387.json`); A2-08 gate passes at `58874fa`
+(`benchmarks/reload/gate.mjs`, ten tests; clean run 2.0 / 187.1 / 4.1 / 14.0 ms,
+total 210.8 ms, with the first-frame paint probe and the old two-frame value
 as a diagnostic; the CI job `reload` runs the gate tests and gates the latest
 recorded clean run via `--latest`, but it does not run the live benchmark, so
 the card stays open until a live benchmark runs in CI on the Windows reference

@@ -12,7 +12,7 @@ cards shipped (H17 blocked on external adopters, D10 open on an external
 review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
 next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(A2-01, A2-02 and A2-16 shipped; A2-08 gate passes at `fcfd795` and the CI `reload` job gates the latest recorded run, but a live benchmark is not in CI yet; the other cards are open or blocked).
+(A2-01, A2-02 and A2-16 shipped; A2-08 gate passes at `58874fa` and the CI `reload` job gates the latest recorded run, but a live benchmark is not in CI yet; the other cards are open or blocked).
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
@@ -227,6 +227,34 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 | S-02 | Refresh client swaps a script-free page's body in place instead of navigating (EventSource stays open, scroll kept; script pages, changed `<head>`, redirects and fetch failures fall back to reload; a pending fetch keeps a fresh error overlay); harness probe re-arms for in-page updates and records diagnostic `dom_update_ms` | Clean run at `ca6e32a`: paint median 26.0 ms (was 36.0 ms), `dom_update_ms` 4.0 ms; `cargo test -p hotreload-axum --lib` (46 passed); safety checks passed: 310 old-generation HTTP 200 responses during build, 0 failures, failed build kept old generation; `cargo fmt --check` |
 | S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()` and extracted into a tested `child_exited` helper; re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (36 passed) |
 | S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
+
+### Reload speed pass 9 (verified 2026-12-18)
+
+The ninth pass split `Router::register_with<C>` into a small generic wrapper
+and a non-generic `register_handler` core (route-slice scratch probe 236.2 to
+194.3 ms), cached the mapped scaffold image in the thin host across hot reloads,
+set the route slot before the scaffold build with rollback of the previous
+route slot on build or prepare failure, and moved action-slot writes after
+build and prepare success just before the generation swap. Clean controller
+run at `58874fa`: detect 2.0 ms, rebuild 187.1 ms, swap/warm 4.1 ms, paint
+14.0 ms (two-frame diagnostic 30.0 ms), total 210.8 ms; all five gate rows and
+both safety checks pass (`benchmarks/reload/results/58874fa.json`). Clean route
+run at `3d6be46`: detect 3.0, rebuild 189.9 (hot compile 188.5), swap 6.6,
+request 4.0 ms, total 202.8 ms over seven hot-path trials against 500.1 ms for
+one full plugin fallback edit (`benchmarks/reload/results/routes-3d6be46.json`,
+`benchmarks/reload/ROUTES.md`; previous run at `9998387`: 253.7 ms against
+554.2 ms). The route benchmark now tolerates stdout/stderr pipe order when it
+reads the stderr timing line (`3d6be46`). Local soak (not CI): 15 controller
+reloads median 208 ms, 4,258 concurrent requests through swaps with 0 bad
+responses, failed build keeps generation 21 and its edition with the error
+reported and recovers in 191 ms, route add/remove 200/208 ms with `/about`
+flipping 404/200/404, rapid saves converge on the last edit, a duplicate-route
+draw failure keeps the old generation serving without installing the new route
+and recovers, a route edit after a controller edit serves the new action, 24
+cached scaffold reloads across 30 generations, and memory grew 6.57 MiB working
+/ 7.41 MiB private. Not adopted: controller type erasure, `opt-level=1`,
+frontend job tuning and unstable rustc flags gave no stable controller-slice
+win.
 
 ### Reload speed pass 8 (verified 2026-12-18)
 

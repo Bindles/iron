@@ -8,8 +8,8 @@ hot-slice path instead of rebuilding the full plugin.
 ## Measured result
 
 Raw result:
-[`results/routes-9998387.json`](results/routes-9998387.json), recorded on
-2026-12-18 at commit `9998387` (clean tree, branch `auth/mail-templates`,
+[`results/routes-3d6be46.json`](results/routes-3d6be46.json), recorded on
+2026-12-18 at commit `3d6be46` (clean tree, branch `auth/mail-templates`,
 Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1) with seven measured
 trials on `examples/reference` through `iron dev --refresh`.
 
@@ -20,22 +20,28 @@ the route table. `GET /about` returns 404 before the add and 200 after it;
 
 | Stage | Route hot slice (median) | Full plugin fallback (one edit, same run) |
 |---|---:|---:|
-| Detect the save | 3.0 ms | 2.0 ms |
-| Rebuild (`Built in`) | 238.3 ms | 547.3 ms |
-| Swap, warm, first request (`Ready in`) | 9.0 ms | 4.9 ms |
+| Detect the save | 3.0 ms | 3.0 ms |
+| Rebuild (`Built in`) | 189.9 ms | 492.8 ms |
+| Swap, warm, first request (`Ready in`) | 6.6 ms | 4.3 ms |
 | First `GET /about` with the new status (`request`) | 4.0 ms | — |
-| **Total** | **253.7 ms** | **554.2 ms** |
+| **Total** | **202.8 ms** | **500.1 ms** |
 
-Route hot raw medians: rebuild trials 227.9-244.3 ms (hot compile 236.2 ms
-median), swap 7.9-9.5 ms, request 2-5 ms, total 244.2-259.1 ms. The full
+Route hot raw medians: rebuild trials 182.8-205.0 ms (hot compile 188.5 ms
+median), swap 5.8-8.7 ms, request 3-5 ms, total 196.1-218.6 ms. The full
 plugin fallback is one `src/models/mod.rs` comment edit at the end of the same
 run (it runs last because it retires the hot plan for the session). It is
-about 2.2x slower than the route hot slice on this host.
+about 2.5x slower than the route hot slice on this host. The earlier clean run
+at `9998387` measured rebuild 238.3 ms and total 253.7 ms against 554.2 ms
+for the fallback (`results/routes-9998387.json`); the router registration
+split and cached scaffold image lower the current numbers.
 
 All seven trials used the hot path (`[iron dev timing] routes hot rebuild:`
-between the detect and `Built in` lines) and passed the page and status checks.
-The controller benchmark at `fcfd795` passes its own two safety checks
-(`results/fcfd795.json`); the reload bar gate passes all five rows.
+seen from the detect line onward) and passed the page and status checks.
+The benchmark reads that stderr timing line through the `Ready in` line with
+a short grace window, so separate stdout and stderr pipe delivery cannot mark
+a hot rebuild as a fallback. The controller benchmark at `58874fa` passes its
+own two safety checks (`results/58874fa.json`); the reload bar gate passes all
+five rows.
 
 Run it from the repository root:
 
@@ -52,12 +58,21 @@ controller `EDITION` path through `measure.mjs`.
   `__iron_hot_routes_slot()` reading atomic slot tables (256 action slots plus
   one routes slot) and holds setters for activation. The scaffold stub calls
   `__iron_hot_slot`; the scaffold's `iron_thin_build` calls the routes slot when
-  it is non-zero and otherwise calls `routes::draw`.
+  it is non-zero and otherwise calls `routes::draw`. The host caches the mapped
+  scaffold image after the first hot activation and reuses it for later hot
+  reloads. It sets the route slot before the scaffold build, saves the previous
+  route slot and restores it if the build or prepare fails, and writes action
+  slots only after build and prepare succeed, immediately before the generation
+  swap.
 - **Routes slice.** Setup writes `routes_lib.rs`: the action stub, aliases for
   the same pub modules as the controller slice, `#[path] pub mod routes;` and
   `__iron_hot_routes(&mut Application)` which calls `routes::draw`. The routes
   slice compiles `routes.rs` to objects with the same hot compile flags and
-  pruned search path as the controller slice.
+  pruned search path as the controller slice. `Router::register_with<C>` is a
+  small generic wrapper that builds the erased handler and calls the
+  non-generic `register_handler` core, so route setup is not monomorphized per
+  controller type; the route-slice scratch probe dropped from 236.2 to
+  194.3 ms median.
 - **Payloads.** Controller edits send `IRONHOT1` (action count, scaffold,
   action objects). Routes edits send `IRONRT01` (action count, scaffold,
   cached action objects, route objects). The host maps the route image into
