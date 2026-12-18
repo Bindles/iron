@@ -22,7 +22,7 @@
 // Exit codes: 0 pass, 1 over budget or invalid result, 2 usage/I/O error.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -36,6 +36,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..", "..");
 const budgetDocPath = join(repoRoot, "PERFORMANCE_BUDGET.md");
 const measurePath = join(__dirname, "measure.mjs");
+const resultsDir = join(__dirname, "results");
 
 function usage() {
   console.log(`iron reload budget gate
@@ -44,6 +45,7 @@ usage: bun benchmarks/reload/gate.mjs [options]
 
 options:
   --result FILE           check a recorded result JSON (repeatable)
+  --latest                check the newest recorded results/<commit>.json
   --run                   run measure.mjs live, then check its result
   --json PATH             write the gate report as JSON
   --allow-dirty           accept a result recorded from a dirty tree
@@ -61,6 +63,7 @@ options:
 function parseArgs(argv) {
   const options = {
     results: [],
+    latest: false,
     run: false,
     json: null,
     allowDirty: false,
@@ -81,6 +84,9 @@ function parseArgs(argv) {
       case "--result":
         options.results.push(resolve(value(flag, i)));
         i += 1;
+        break;
+      case "--latest":
+        options.latest = true;
         break;
       case "--run":
         options.run = true;
@@ -109,8 +115,8 @@ function parseArgs(argv) {
         throw new Error(`unknown option: ${flag}`);
     }
   }
-  if (!options.run && options.results.length === 0) {
-    throw new Error("give --result FILE or --run");
+  if (!options.run && options.results.length === 0 && !options.latest) {
+    throw new Error("give --result FILE, --latest or --run");
   }
   return options;
 }
@@ -439,6 +445,23 @@ function printReport(report, source) {
   if (source) console.log(`gate report written to ${source}`);
 }
 
+function latestResultPath() {
+  if (!existsSync(resultsDir)) return null;
+  let best = null;
+  for (const name of readdirSync(resultsDir)) {
+    if (!/^[0-9a-f]{7,40}\.json$/.test(name)) continue;
+    const path = join(resultsDir, name);
+    let measured = "";
+    try {
+      measured = JSON.parse(readFileSync(path, "utf8")).measured_at ?? "";
+    } catch {
+      continue;
+    }
+    if (!best || measured > best.measured) best = { path, measured };
+  }
+  return best?.path ?? null;
+}
+
 function checkOne(source, result, markdown, allowDirty, docCheck) {
   const check = validateResult(result, { markdown, allowDirty, docCheck });
   return {
@@ -463,6 +486,12 @@ function main(argv) {
   const markdown = readFileSync(budgetDocPath, "utf8");
   const docCheck = checkBudgets(markdown);
   const entries = [];
+  if (options.latest) {
+    const latest = latestResultPath();
+    if (!latest) throw new Error(`no recorded results found under ${resultsDir}`);
+    const result = JSON.parse(readFileSync(latest, "utf8"));
+    entries.push(checkOne(latest, result, markdown, options.allowDirty, docCheck));
+  }
   for (const path of options.results) {
     if (!existsSync(path)) throw new Error(`result file not found: ${path}`);
     const result = JSON.parse(readFileSync(path, "utf8"));

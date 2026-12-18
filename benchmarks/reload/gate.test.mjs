@@ -266,6 +266,11 @@ describe("reload budget gate", () => {
       const report = JSON.parse(readFileSync(reportPath, "utf8"));
       expect(report.ok).toBe(true);
 
+      const latest = runGate(["--latest"]);
+      expect(latest.status).toBe(0);
+      expect(latest.stdout).toContain("clean tree: true");
+      expect(latest.stdout).toContain("reload budget passed");
+
       const fail = runGate(["--result", slowPath]);
       expect(fail.status).toBe(1);
       expect(fail.stdout).toContain("reload budget FAILED");

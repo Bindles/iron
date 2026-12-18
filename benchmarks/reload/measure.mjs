@@ -8,11 +8,14 @@
 //                              `Restarting:` line from the watcher (budget 40 ms)
 //   2. rebuild               — app rebuild time reported as `Built in` (budget 200 ms;
 //                              captured rustc replay for src-only edits, cargo otherwise)
-//   3. swap, warm, first req — old child stays up; the new child starts on a
-//                              fresh loopback port and must answer its first
-//                              HTTP probe (`Ready in`) (budget 10 ms)
-//   4. paint the change      — SSE push after the swap until two animation
-//                              frames after #edition shows the new text (budget 20 ms)
+//   3. swap, warm, first req — `Ready in` after the new generation answers its
+//                              first HTTP probe on loopback (persistent thin
+//                              host, or the new child on the restart fallback)
+//                              (budget 10 ms)
+//   4. paint the change      — SSE push after the swap until a 0 ms timer after
+//                              the first animation frame following the new
+//                              #edition text (after that frame's renderer paint;
+//                              the old two-frame value is a diagnostic) (budget 20 ms)
 //
 // It also checks the H-01 safety properties: the old generation serves every
 // request while the new one builds and swaps, and a failed build keeps the old
@@ -629,30 +632,22 @@ async function installPaintProbe(page) {
         const element = document.querySelector("#edition");
         if (!element || (element.textContent ?? "").trim() !== expected) return;
         scheduled = true;
-        try {
-          sessionStorage.setItem(seenKey, String(Date.now()));
-        } catch {
-          // A blocked storage write only loses the timestamp.
-        }
+        const token = expected;
+        const write = (key) => {
+          try {
+            sessionStorage.setItem(key, JSON.stringify({ expected: token, at: Date.now() }));
+          } catch {
+            // A blocked storage write only loses the timestamp.
+          }
+        };
+        write(seenKey);
         requestAnimationFrame(() => {
-          // A 0 ms timer runs after this frame's paint: the first observable
-          // point after the changed text reaches the screen.
-          setTimeout(() => {
-            try {
-              sessionStorage.setItem(paintKey, String(Date.now()));
-            } catch {
-              // A blocked storage write only loses the timestamp.
-            }
-          }, 0);
+          // A 0 ms timer runs after this frame's rendering update (renderer
+          // paint; display presentation is not observable from the page).
+          setTimeout(() => write(paintKey), 0);
           // The previous paint definition (two animation frames) stays as a
           // diagnostic for comparisons with older recorded runs.
-          requestAnimationFrame(() => {
-            try {
-              sessionStorage.setItem(twoKey, String(Date.now()));
-            } catch {
-              // A blocked storage write only loses the timestamp.
-            }
-          });
+          requestAnimationFrame(() => write(twoKey));
         });
       };
       const start = () => {
@@ -701,38 +696,46 @@ async function preparePaint(page, expected) {
   );
 }
 
+function parseStamp(raw) {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value.expected === "string" && typeof value.at === "number"
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 async function waitForPaint(page, expected, logs, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let last = "no value";
   while (Date.now() < deadline) {
     try {
       const state = await page.evaluate(
-        ({ expectedKey, seenKey, paintKey, twoKey }) => ({
+        ({ expectedKey, seenKey, paintKey }) => ({
           expected: sessionStorage.getItem(expectedKey),
           seen: sessionStorage.getItem(seenKey),
           paint: sessionStorage.getItem(paintKey),
-          two: sessionStorage.getItem(twoKey),
           edition: (document.querySelector("#edition")?.textContent ?? "").trim(),
         }),
         {
           expectedKey: PAINT_EXPECTED_KEY,
           seenKey: PAINT_SEEN_KEY,
           paintKey: PAINT_AT_KEY,
-          twoKey: PAINT_TWO_KEY,
         },
       );
-      if (state.paint && state.two) {
+      const paint = parseStamp(state.paint);
+      if (paint && paint.expected === expected) {
         if (state.edition === expected) {
-          const paintAt = Number(state.paint);
+          const seen = parseStamp(state.seen);
           return {
-            paintAt,
-            twoAt: Number(state.two),
-            domAt: state.seen ? Number(state.seen) : paintAt,
+            paintAt: paint.at,
+            domAt: seen && seen.expected === expected ? seen.at : paint.at,
           };
         }
         last = `paint recorded for edition=${JSON.stringify(state.edition)}`;
-      } else if (state.paint) {
-        last = "waiting for the two-frame diagnostic";
       } else if (state.edition) {
         last = `edition=${JSON.stringify(state.edition)}`;
       }
@@ -745,6 +748,28 @@ async function waitForPaint(page, expected, logs, timeoutMs) {
   throw new Error(
     `the browser did not paint ${JSON.stringify(expected)} (${last}): ${recentLogs(logs)}`,
   );
+}
+
+// Diagnostic only: never fails the trial if the second frame is throttled.
+async function waitForTwoFrames(page, expected, timeoutMs = 250) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const state = await page.evaluate(
+        ({ twoKey }) => ({
+          two: sessionStorage.getItem(twoKey),
+          edition: (document.querySelector("#edition")?.textContent ?? "").trim(),
+        }),
+        { twoKey: PAINT_TWO_KEY },
+      );
+      const two = parseStamp(state.two);
+      if (two && two.expected === expected && state.edition === expected) return two.at;
+    } catch {
+      // A reload can replace the execution context; keep trying until the deadline.
+    }
+    await sleep(2);
+  }
+  return null;
 }
 
 async function waitForEdition(page, expected, logs, timeoutMs) {
@@ -786,8 +811,9 @@ async function runTrial(port, logs, options, trial, page) {
   if (page) {
     const paint = await waitForPaint(page, expected, logs, options.timeoutMs);
     paintMs = paint.paintAt - reload.ready.at;
-    paintTwoMs = paint.twoAt - reload.ready.at;
     domUpdateMs = paint.domAt - reload.ready.at;
+    const twoAt = await waitForTwoFrames(page, expected);
+    paintTwoMs = twoAt === null ? null : twoAt - reload.ready.at;
   }
   await waitForPage(port, expected, logs, 30_000);
   const totalMs =
@@ -940,7 +966,10 @@ async function main() {
       if (page) await preparePaint(page, expected);
       atomicWrite(HOME_RS, sourceWithEdition(expected));
       const reload = await waitReload(logs, cursor, options.timeoutMs);
-      if (page) await waitForPaint(page, expected, logs, options.timeoutMs);
+      if (page) {
+        await waitForPaint(page, expected, logs, options.timeoutMs);
+        await waitForTwoFrames(page, expected);
+      }
       await waitForPage(port, expected, logs, 30_000);
       warmup = {
         edition: expected,
@@ -997,7 +1026,7 @@ async function main() {
         watcher_poll_ms: 40,
         database: "fresh temporary SQLite file per run",
         reload_model:
-          "supervised child restart: the old child serves while the app rebuilds (cargo capture build, then captured rustc replay for source-only edits); the new child starts on a fresh loopback port and the proxy switches only after its first HTTP response",
+          "persistent thin-plugin host on Windows GNU: source-only controller and routes edits rebuild and swap in-process (a cargo capture build provides the compiled invocations; captured rustc replay compiles the hot slice and the host activates it); other edits use supervised child restart (fresh loopback port, proxy switch after its first HTTP response)",
       },
       budgets_ms: BUDGETS,
       methodology: {
@@ -1006,11 +1035,11 @@ async function main() {
         rebuild_end:
           "`Built in <n> ms` printed after the rebuild succeeds (captured rustc replay for source-only edits, otherwise cargo exits successfully)",
         swap_warm_first_request_end:
-          "`Ready in <n> ms` printed after the new child answers its first GET / on loopback",
+          "`Ready in <n> ms` printed after the new generation answers its first GET / on loopback (persistent thin host, or the new child on the supervised restart fallback)",
         dom_update_end:
           "Date.now() when MutationObserver first sees #edition with the new text in headless Chromium",
         paint_end:
-          "Date.now() in a 0 ms timer after the first animation-frame callback following #edition showing the new text in headless Chromium (after that frame's paint; in-page body swap for script-free pages, otherwise a full reload)",
+          "Date.now() in a 0 ms timer after the first animation-frame callback following #edition showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page body swap for script-free pages, otherwise a full reload)",
         paint_two_frames_end:
           "Date.now() two animation frames after #edition shows the new text (previous paint definition, diagnostic only, no budget and not part of the total)",
         medians: "median of the measured trials; within_budget compares the median", 
