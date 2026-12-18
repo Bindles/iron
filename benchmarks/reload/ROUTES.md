@@ -34,8 +34,8 @@ about 2.2x slower than the route hot slice on this host.
 
 All seven trials used the hot path (`[iron dev timing] routes hot rebuild:`
 between the detect and `Built in` lines) and passed the page and status checks.
-The route check passed in addition to the controller benchmark's two safety
-checks at `38125f3`.
+The controller benchmark at `38125f3` passes its own two safety checks
+(`results/38125f3.json`).
 
 Run it from the repository root:
 

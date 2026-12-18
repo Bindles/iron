@@ -3,12 +3,13 @@
 //! When the application is a library plus binary with the standard `build`,
 //! `routes::draw` and `migrations::all` shape, `iron dev` can keep one host
 //! process alive. The host is compiled once from the captured binary rustc
-//! invocation, with its symbols exported. Simple controller-only edits use a
-//! guarded hot slice: an expanded controller compiles to object files against
-//! a prebuilt scaffold DLL, a watcher thread reads those objects while rustc
-//! finishes, and the host maps them directly into executable memory and
-//! patches the scaffold's dispatch slots. Other source edits compile a fresh
-//! full plugin and link it against a reduced import library; `rust-lld` writes
+//! invocation, with its symbols exported. Controller-only and `routes.rs`-only
+//! edits use a guarded hot slice: an expanded controller or route wrapper
+//! compiles to object files against a prebuilt scaffold DLL, a watcher thread
+//! reads those objects while rustc finishes, and the host maps them directly
+//! into executable memory and patches its own dispatch slots. Other source
+//! edits compile a fresh full plugin and link it against a reduced import
+//! library; `rust-lld` writes
 //! the DLL to a named pipe and the host maps the PE image by hand (with a
 //! `LoadLibraryW` fallback). Both swap the router without restarting. Old
 //! images stay mapped until the host exits, so requests still using a previous
@@ -689,6 +690,22 @@ impl Host {
         }
     }
 
+    fn fallback_hot_to_full(
+        &mut self,
+        routes: bool,
+        mut runtime: HotRuntime,
+        snapshot: std::collections::BTreeMap<String, Vec<u8>>,
+    ) -> HotAttempt {
+        if routes {
+            self.hot = None;
+        } else {
+            runtime.plan.baseline = snapshot;
+            runtime.action_objects.clear();
+            self.hot = Some(runtime);
+        }
+        HotAttempt::Done(self.rebuild_full())
+    }
+
     fn try_hot_rebuild(&mut self) -> HotAttempt {
         let rebuild_started = std::time::Instant::now();
         let Some(mut runtime) = self.hot.take() else {
@@ -719,8 +736,7 @@ impl Host {
                     "[iron dev timing] routes hot slice has no cached action objects, falling back to full plugin"
                 );
             }
-            self.hot = None;
-            return HotAttempt::Done(self.rebuild_full());
+            return self.fallback_hot_to_full(true, runtime, snapshot);
         }
         let (source, out_dir, inc_dir, role) = if routes {
             (
@@ -787,8 +803,7 @@ impl Host {
                             message.lines().next().unwrap_or("build failed")
                         );
                     }
-                    self.hot = None;
-                    return HotAttempt::Done(self.rebuild_full());
+                    return self.fallback_hot_to_full(true, runtime, snapshot);
                 }
                 // A controller may use a crate-root item the generated hot
                 // scaffold does not alias. Retry through the full plugin so
@@ -801,10 +816,7 @@ impl Host {
                         message.lines().next().unwrap_or("build failed")
                     );
                 }
-                runtime.plan.baseline = snapshot;
-                runtime.action_objects.clear();
-                self.hot = Some(runtime);
-                return HotAttempt::Done(self.rebuild_full());
+                return self.fallback_hot_to_full(false, runtime, snapshot);
             }
             Err(error) => {
                 if super::timing_enabled() {
@@ -818,8 +830,7 @@ impl Host {
         let objects = link::find_objects(&out_dir);
         if objects.is_empty() {
             if routes {
-                self.hot = None;
-                return HotAttempt::Done(self.rebuild_full());
+                return self.fallback_hot_to_full(true, runtime, snapshot);
             }
             self.hot = Some(runtime);
             return HotAttempt::Fallback;
@@ -840,14 +851,7 @@ impl Host {
                 if super::timing_enabled() {
                     eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
                 }
-                if routes {
-                    self.hot = None;
-                    return HotAttempt::Done(self.rebuild_full());
-                }
-                runtime.plan.baseline = snapshot;
-                runtime.action_objects.clear();
-                self.hot = Some(runtime);
-                return HotAttempt::Done(self.rebuild_full());
+                return self.fallback_hot_to_full(routes, runtime, snapshot);
             }
         };
         let read_ms = read_started.elapsed().as_secs_f64() * 1000.0;
@@ -862,14 +866,7 @@ impl Host {
                 if super::timing_enabled() {
                     eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
                 }
-                if routes {
-                    self.hot = None;
-                    return HotAttempt::Done(self.rebuild_full());
-                }
-                runtime.plan.baseline = snapshot;
-                runtime.action_objects.clear();
-                self.hot = Some(runtime);
-                return HotAttempt::Done(self.rebuild_full());
+                return self.fallback_hot_to_full(routes, runtime, snapshot);
             }
         };
         if let Err(reason) = hot_preflight::preflight(&parsed_objects, &self.host_exports) {

@@ -187,14 +187,15 @@ What changed in the previous pass (`0ed78dc`):
   still reuse `from_services`, `routes::draw` and `migrations::all`, so setup
   done directly in `build()` beyond those services is not re-run.
 
-The official clean run is **211.3 ms total** (13.8% below `77b751f`'s 245.0 ms,
-54.3% below `0a9f515`'s 462.7 ms) and is inside the 270 ms total budget. Detect
-(8.0 ms), rebuild (173.7 ms) and swap/warm (3.5 ms) are inside their budgets;
-paint (27.0 ms) remains over its 20 ms budget. Rebuild fell from 220.4 ms to
-173.7 ms because hot-slice linking no longer starts `rust-lld`; rustc codegen
-is now the main rebuild cost. The hot slice is scoped to one simple controller
-and falls back to the full plugin for other edits (and on any hot compile,
-preflight or mapping failure; a host rejection retries the full plugin once).
+The official clean run for that pass was **211.3 ms total** (13.8% below
+`77b751f`'s 245.0 ms, 54.3% below `0a9f515`'s 462.7 ms) and is inside the
+270 ms total budget. Detect (8.0 ms), rebuild (173.7 ms) and swap/warm (3.5 ms)
+are inside their budgets; paint (27.0 ms) remains over its 20 ms budget. Rebuild
+fell from 220.4 ms to 173.7 ms because hot-slice linking no longer starts
+`rust-lld`; rustc codegen is now the main rebuild cost. In that pass the hot
+slice was scoped to one simple controller and fell back to the full plugin for
+other edits (and on any hot compile, preflight or mapping failure; a host
+rejection retries the full plugin once).
 Images with real TLS data route to `LoadLibraryW`; the standard zero CRT TLS
 template stays on the manual loader. The host still reuses services from the
 previous generation, so setup done only in `build()` beyond `from_services`,

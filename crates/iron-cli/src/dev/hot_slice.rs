@@ -1,12 +1,15 @@
-//! Generic guarded controller slices for fast dev reloads.
+//! Guarded hot slices for fast dev reloads.
 //!
-//! A simple single-controller app can reload only its controller file. The
-//! controller's `#[iron::controller]` impl is expanded by hand into the plain
-//! `iron::Controller` trait impl, compiled to object files against a prebuilt
-//! scaffold, and linked before the scaffold rlib so its symbols override the
-//! stub controller. Any other source edit, struct layout change, action
-//! signature change, or unsupported controller shape falls back to the full
-//! plugin path.
+//! The hot plan discovers one simple controller and `routes.rs`. A controller
+//! edit is expanded from `#[iron::controller]` into action wrappers
+//! (`__iron_hot_action_N`) that read the host-owned dispatch slots; a routes
+//! edit compiles `routes::draw` as `__iron_hot_routes`. Both slices compile to
+//! object files against a prebuilt scaffold with the same hot compile flags
+//! and are mapped into the host (`thin_host.rs`); the scaffold calls
+//! `__iron_hot_routes_slot` when a route image is active. Only a single-file
+//! edit to the controller (`controllers/home.rs`) or `routes.rs` is accepted;
+//! any other edit, struct layout change, action signature change or
+//! unsupported shape falls back to the full plugin path.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

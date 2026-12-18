@@ -73,6 +73,42 @@ struct HotPayload {
     route_objects: Vec<Vec<u8>>,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct HotPatchPlan {
+    route: Option<usize>,
+    actions: Vec<(usize, usize)>,
+}
+
+/// Resolve every symbol a hot payload needs before any slot is written. A
+/// failure leaves the host's slot tables unchanged.
+fn plan_hot_patch(
+    kind: &HotPayloadKind,
+    action_count: usize,
+    has_action_image: bool,
+    route_symbol: impl FnOnce() -> Option<usize>,
+    mut action_symbol: impl FnMut(usize) -> Option<usize>,
+) -> Result<HotPatchPlan, String> {
+    let mut plan = HotPatchPlan::default();
+    if matches!(kind, HotPayloadKind::Routes) {
+        plan.route = Some(route_symbol().ok_or("hot image is missing __iron_hot_routes")?);
+    }
+    if has_action_image {
+        if action_count > HOT_ACTION_SLOT_COUNT {
+            return Err(format!(
+                "hot payload has {action_count} actions, more than {HOT_ACTION_SLOT_COUNT} slots"
+            ));
+        }
+        for index in 0..action_count {
+            let address = action_symbol(index)
+                .ok_or_else(|| format!("hot image is missing __iron_hot_action_{index}"))?;
+            plan.actions.push((index, address));
+        }
+    } else if matches!(kind, HotPayloadKind::Actions { .. }) {
+        return Err("hot payload has no action objects".to_string());
+    }
+    Ok(plan)
+}
+
 fn parse_hot_payload(payload: &[u8]) -> Result<HotPayload, String> {
     fn take_u32(data: &[u8], cursor: &mut usize) -> Result<u32, String> {
         let end = cursor.checked_add(4).ok_or("hot payload offset overflow")?;
@@ -327,32 +363,37 @@ async fn activate_common(
                     hot_images.push(image.base() as usize);
                 }
             }
-            let patch_result = (|| -> Result<(), String> {
-                if matches!(parsed.kind, HotPayloadKind::Routes) {
-                    let Some(image) = &route_image else {
-                        return Err("hot payload has no route objects".to_string());
-                    };
-                    let routes = image
-                        .symbol("__iron_hot_routes")
-                        .ok_or("hot image is missing __iron_hot_routes")?;
-                    set_hot_routes_slot(routes as usize);
+            let patch = match plan_hot_patch(
+                &parsed.kind,
+                parsed.action_count,
+                action_image.is_some(),
+                || {
+                    route_image
+                        .as_ref()
+                        .and_then(|image| image.symbol("__iron_hot_routes"))
+                        .map(|address| address as usize)
+                },
+                |index| {
+                    action_image
+                        .as_ref()
+                        .and_then(|image| image.symbol(&format!("__iron_hot_action_{index}")))
+                        .map(|address| address as usize)
+                },
+            ) {
+                Ok(patch) => patch,
+                Err(error) => {
+                    state.libraries.lock().unwrap().push(library);
+                    return Err(error);
                 }
-                if let Some(image) = &action_image {
-                    for index in 0..parsed.action_count {
-                        let action_name = format!("__iron_hot_action_{index}");
-                        let action = image
-                            .symbol(&action_name)
-                            .ok_or_else(|| format!("hot image is missing {action_name}"))?;
-                        set_hot_action_slot(index, action as usize)?;
-                    }
-                } else if matches!(parsed.kind, HotPayloadKind::Actions { .. }) {
-                    return Err("hot payload has no action objects".to_string());
+            };
+            if let Some(routes) = patch.route {
+                set_hot_routes_slot(routes);
+            }
+            for (index, action) in patch.actions {
+                if let Err(error) = set_hot_action_slot(index, action) {
+                    state.libraries.lock().unwrap().push(library);
+                    return Err(error);
                 }
-                Ok(())
-            })();
-            if let Err(error) = patch_result {
-                state.libraries.lock().unwrap().push(library);
-                return Err(error);
             }
             let prepare_ptr = library.symbol_opt(b"iron_thin_prepare\0");
             (library, build_ptr, prepare_ptr, loader_mode)
@@ -866,6 +907,56 @@ mod tests {
         assert!(parse_hot_payload(&missing_routes)
             .unwrap_err()
             .contains("invalid object count"));
+    }
+
+    #[test]
+    fn hot_patch_plan_validates_all_symbols_before_writing() {
+        let resolved = super::plan_hot_patch(
+            &super::HotPayloadKind::Routes,
+            2,
+            true,
+            || Some(0x1000),
+            |index| Some(0x2000 + index),
+        )
+        .unwrap();
+        assert_eq!(resolved.route, Some(0x1000));
+        assert_eq!(resolved.actions, vec![(0, 0x2000), (1, 0x2001)]);
+        let missing = super::plan_hot_patch(
+            &super::HotPayloadKind::Routes,
+            2,
+            true,
+            || Some(0x1000),
+            |index| (index == 0).then_some(0x2000),
+        );
+        assert!(missing.unwrap_err().contains("__iron_hot_action_1"));
+        let no_actions = super::plan_hot_patch(
+            &super::HotPayloadKind::Actions { action_count: 1 },
+            1,
+            false,
+            || None,
+            |_| Some(1),
+        );
+        assert!(no_actions.unwrap_err().contains("no action objects"));
+        let route_only = super::plan_hot_patch(
+            &super::HotPayloadKind::Routes,
+            1,
+            false,
+            || Some(0x1000),
+            |_| Some(1),
+        )
+        .unwrap();
+        assert_eq!(route_only.route, Some(0x1000));
+        assert!(route_only.actions.is_empty());
+        let too_many = super::plan_hot_patch(
+            &super::HotPayloadKind::Actions {
+                action_count: super::HOT_ACTION_SLOT_COUNT + 1,
+            },
+            super::HOT_ACTION_SLOT_COUNT + 1,
+            true,
+            || None,
+            |_| Some(1),
+        );
+        assert!(too_many.unwrap_err().contains("more than"));
     }
 
     #[test]

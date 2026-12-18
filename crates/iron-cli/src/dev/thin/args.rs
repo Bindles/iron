@@ -292,8 +292,9 @@ impl LibArgs {
     /// direct extern directories, the proc-macro directories that hold no
     /// `.rmeta`, and native library directories. With 100+ per-crate Cargo
     /// directories, rustc's crate lookup costs about 30 ms more than this
-    /// list. Returns `None` so callers keep the original list on any I/O
-    /// error.
+    /// list. Returns the original `-L` list when the flat directory cannot be
+    /// created, a dependency directory cannot be read, or a metadata link
+    /// cannot be created.
     pub(super) fn hot_search_dirs(&self, app_rmeta: &Path, flat_dir: &Path) -> Vec<OsString> {
         let original = || self.lib_dirs.clone();
         if std::fs::create_dir_all(flat_dir).is_err() {
@@ -307,7 +308,7 @@ impl LibArgs {
                 continue;
             };
             let Ok(items) = std::fs::read_dir(dir) else {
-                continue;
+                return original();
             };
             let mut has_rmeta = false;
             for item in items.flatten() {
@@ -682,6 +683,16 @@ mod tests {
         std::fs::write(&blocked, b"file").unwrap();
         let fallback = parsed.hot_search_dirs(&app_rmeta, &blocked);
         assert_eq!(fallback, parsed.lib_dirs);
+        let missing = root.join("missing_dir");
+        let mut missing_args = args.clone();
+        missing_args.push(OsString::from("-L"));
+        missing_args.push(OsString::from(format!(
+            "dependency={}",
+            missing.to_string_lossy()
+        )));
+        let parsed_missing = LibArgs::parse(&missing_args);
+        let fallback = parsed_missing.hot_search_dirs(&app_rmeta, &root.join("flat2"));
+        assert_eq!(fallback, parsed_missing.lib_dirs);
         let _ = std::fs::remove_dir_all(&root);
     }
 

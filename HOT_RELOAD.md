@@ -254,9 +254,9 @@ script-free page in place (so the EventSource stays open and the page keeps its
 scroll) and falls back to a full reload for pages with application scripts, a
 changed `<head>`, a redirected or non-HTML response, or a failed fetch. Paint is
 measured two animation frames after `#edition` changes, a 17-33 ms floor at
-60 Hz even when the DOM update takes 5 ms. The swap stage is now ~1 ms because
-the DLL is loaded from pipe bytes without a fresh file scan and the hot slice
-skips `prepare`; supervising a child restart previously paid a ~230-250 ms
+60 Hz even when the DOM update takes 5 ms. The swap stage is a few milliseconds
+(4.2 ms median at `38125f3`; 3.5 ms at `0ed78dc`) because the DLL is loaded from
+pipe bytes without a fresh file scan and the hot slice skips `prepare`; supervising a child restart previously paid a ~230-250 ms
 first-execution scan of each linked executable. The hot slice handles one simple
 controller and `src/routes.rs`; an edit outside those guards falls back to the
 full plugin and disables the hot path for that session. A routes-only edit at
