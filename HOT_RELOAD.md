@@ -273,7 +273,10 @@ measured with a 0 ms timer after the first animation frame following the
 pipe bytes without a fresh file scan and the hot slice skips `prepare`; supervising a child restart previously paid a ~230-250 ms
 first-execution scan of each linked executable. The hot slice handles one simple
 controller and `src/routes.rs`; an edit outside those guards falls back to the
-full plugin and disables the hot path for that session. A routes-only edit at
+full plugin and disables the hot path for that session. Action and route slots
+are process-wide: a request already in flight on an old generation that has
+not reached its action yet can dispatch through the newest slots, while
+requests already inside an action finish on the mapped old code. A routes-only edit at
 `3d6be46` measured total 202.8 ms median (detect 3.0, rebuild 189.9 with hot
 compile 188.5, swap 6.6, request 4.0 ms) against 500.1 ms total for a full
 plugin fallback edit in the same run (`benchmarks/reload/results/routes-3d6be46.json`,

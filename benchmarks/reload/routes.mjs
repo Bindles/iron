@@ -412,35 +412,47 @@ async function waitReload(logs, cursor, timeoutMs) {
     timeoutMs,
     "the new generation to answer its first request",
   );
-  const findHotLine = () =>
-    logs
-      .slice(detected.n + 1)
-      .find((entry) => entry.text.startsWith("[iron dev timing]") && entry.text.includes(HOT_LINE));
-  let hotLine = findHotLine();
-  if (!hotLine) {
-    // Timing lines go to stderr while `Built in` and `Ready in` go to stdout.
-    // Separate pipes can deliver the stderr line after stdout, so give it a
-    // short grace window before treating the reload as a non-hot rebuild.
-    const graceUntil = Date.now() + 50;
-    while (!hotLine && Date.now() < graceUntil) {
-      await sleep(2);
-      hotLine = findHotLine();
-    }
-  }
-  let hotCompileMs = null;
-  if (hotLine) {
-    const match = hotLine.text.match(/compile ([\d.]+) ms/);
-    if (match) hotCompileMs = Number(match[1]);
-  }
+  const hotLine = findHotLine(logs, detected.n + 1);
   return {
     detected,
     built,
     ready,
     hot_path: Boolean(hotLine),
-    hot_compile_ms: hotCompileMs,
+    hot_compile_ms: hotCompileMs(hotLine),
     rebuild_ms: logMs(built.text, "Built in"),
     swap_warm_first_request_ms: logMs(ready.text, "Ready in"),
   };
+}
+
+function findHotLine(logs, fromIndex) {
+  return logs
+    .slice(fromIndex)
+    .find((entry) => entry.text.startsWith("[iron dev timing]") && entry.text.includes(HOT_LINE));
+}
+
+function hotCompileMs(hotLine) {
+  if (!hotLine) return null;
+  const match = hotLine.text.match(/compile ([\d.]+) ms/);
+  return match ? Number(match[1]) : null;
+}
+
+// Timing lines go to stderr while `Built in` and `Ready in` go to stdout.
+// Separate pipes can deliver the stderr line after stdout. Check again after
+// the measured request (so the wait cannot inflate request_ms or total_ms) and
+// give a late stderr line a short grace window before calling it a fallback.
+async function settleHotEvidence(reload, logs) {
+  if (reload.hot_path) return;
+  const deadline = Date.now() + 50;
+  for (;;) {
+    const hotLine = findHotLine(logs, reload.detected.n + 1);
+    if (hotLine) {
+      reload.hot_path = true;
+      reload.hot_compile_ms = hotCompileMs(hotLine);
+      return;
+    }
+    if (Date.now() >= deadline) return;
+    await sleep(2);
+  }
 }
 
 async function waitForPage(port, logs, timeoutMs) {
@@ -562,6 +574,7 @@ async function runEdit(port, logs, options, comment, expectedStatus) {
       })}`,
     );
   }
+  await settleHotEvidence(reload, logs);
   return {
     edit: expectedStatus === 200 ? "add /about" : "remove /about",
     expected_about_status: expectedStatus,
@@ -745,7 +758,7 @@ async function main() {
         rebuild_end: "`Built in <n> ms` printed after the hot rebuild succeeds",
         swap_warm_first_request_end: "`Ready in <n> ms` printed after the host activates the new generation",
         request_end: "first GET /about on loopback with the expected status (200 after add, 404 after remove)",
-        hot_path_evidence: "`[iron dev timing] routes hot rebuild:` line between the detect and Built lines",
+        hot_path_evidence: "`[iron dev timing] routes hot rebuild:` line seen from the detect line onward (scanned through the first request with a short grace window for stderr delivery order)",
         total: "detect + rebuild + swap + request stage times",
       },
       checks: {

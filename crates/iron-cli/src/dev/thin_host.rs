@@ -46,16 +46,53 @@ pub extern "C" fn __iron_hot_routes_slot() -> usize {
     HOT_ROUTES_SLOT.load(Ordering::Acquire)
 }
 
-pub(super) fn set_hot_action_slot(index: usize, address: usize) -> Result<(), String> {
-    let Some(slot) = HOT_ACTION_SLOTS.get(index) else {
-        return Err(format!("hot action slot {index} is out of range"));
-    };
-    slot.store(address, Ordering::Release);
-    Ok(())
-}
-
 pub(super) fn set_hot_routes_slot(address: usize) {
     HOT_ROUTES_SLOT.store(address, Ordering::Release);
+}
+
+/// Restores a slot to its previous value unless disarmed. Dropping it on an
+/// error or panic keeps the old generation's slot mapping intact.
+struct SlotRollback {
+    previous: usize,
+    restore: fn(usize),
+    active: bool,
+}
+
+impl SlotRollback {
+    fn new(previous: usize, restore: fn(usize)) -> Self {
+        Self {
+            previous,
+            restore,
+            active: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for SlotRollback {
+    fn drop(&mut self) {
+        if self.active {
+            (self.restore)(self.previous);
+        }
+    }
+}
+
+/// Validate every action slot before the first write, then store the plan. A
+/// bad plan leaves all action slots unchanged.
+fn write_hot_action_slots(actions: &[(usize, usize)]) -> Result<(), String> {
+    if let Some((index, _)) = actions
+        .iter()
+        .find(|(index, _)| *index >= HOT_ACTION_SLOT_COUNT)
+    {
+        return Err(format!("hot action slot {index} is out of range"));
+    }
+    for &(index, address) in actions {
+        HOT_ACTION_SLOTS[index].store(address, Ordering::Release);
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq)]
@@ -215,10 +252,10 @@ struct Generation {
 
 /// The scaffold DLL is built once per host and every hot payload carries the
 /// same bytes. Keep the first mapped image alive and reuse it, so a hot reload
-/// maps only its small action and route objects.
+/// maps only its small action and route objects. The library itself stays in
+/// `Host.libraries` for the host lifetime, so cached function pointers remain
+/// valid even if a later payload carries different scaffold bytes.
 struct HotScaffold {
-    #[allow(dead_code)]
-    library: LoadedLibrary,
     bytes: Vec<u8>,
     build_ptr: usize,
     prepare_ptr: Option<usize>,
@@ -322,12 +359,12 @@ async fn activate_common(
         return Err(format!("plugin file does not exist: {path}"));
     }
     let load_start = Instant::now();
-    let (app, prepare, first_services, loader_mode, hot_patch, route_previous) = {
+    let (app, prepare, first_services, loader_mode, hot_patch, mut route_rollback) = {
         let services_guard = state.services.lock().unwrap();
         let pointer = services_guard
             .as_ref()
             .map_or(std::ptr::null(), |services| services as *const AppServices);
-        let mut route_previous: Option<usize> = None;
+        let mut route_rollback: Option<SlotRollback> = None;
         let (build_ptr, prepare_ptr, loader_mode, hot_patch) = if let Some(payload) = hot_payload {
             let parsed = parse_hot_payload(&payload)?;
             let cached = {
@@ -355,9 +392,9 @@ async fn activate_common(
                     }
                 };
                 let prepare_ptr = library.symbol_opt(b"iron_thin_prepare\0").map(|p| p as usize);
+                state.libraries.lock().unwrap().push(library);
                 let mut cache = state.hot_scaffold.lock().unwrap();
                 *cache = Some(HotScaffold {
-                    library,
                     bytes,
                     build_ptr,
                     prepare_ptr,
@@ -407,8 +444,9 @@ async fn activate_common(
             // new generation, so the route slot switches before build. Keep the
             // previous value and restore it if build or prepare fails.
             if let Some(routes) = patch.route {
-                route_previous = Some(HOT_ROUTES_SLOT.load(Ordering::Acquire));
+                let previous = HOT_ROUTES_SLOT.load(Ordering::Acquire);
                 set_hot_routes_slot(routes);
+                route_rollback = Some(SlotRollback::new(previous, set_hot_routes_slot));
             }
             (build_ptr, prepare_ptr, loader_mode, Some(patch))
         } else {
@@ -432,9 +470,6 @@ async fn activate_common(
         let build: BuildFn = unsafe { std::mem::transmute(build_ptr) };
         let raw = unsafe { build(pointer) };
         if raw.is_null() {
-            if let Some(previous) = route_previous {
-                set_hot_routes_slot(previous);
-            }
             return Err("plugin build returned null".to_string());
         }
         let app = unsafe { Box::from_raw(raw) };
@@ -443,7 +478,7 @@ async fn activate_common(
         } else {
             None
         };
-        (app, prepare_ptr, first, loader_mode, hot_patch, route_previous)
+        (app, prepare_ptr, first, loader_mode, hot_patch, route_rollback)
     };
     let load_ms = load_start.elapsed().as_secs_f64() * 1000.0;
 
@@ -470,9 +505,6 @@ async fn activate_common(
                 .map_err(|error| format!("migration failed: {error}"))
         };
         if let Err(error) = prepare_result {
-            if let Some(previous) = route_previous {
-                set_hot_routes_slot(previous);
-            }
             return Err(error);
         }
     }
@@ -485,14 +517,10 @@ async fn activate_common(
     // action slots only after build and prepare succeeded, just before the
     // current-generation swap, so a failed activation leaves them untouched.
     if let Some(patch) = hot_patch {
-        for (index, action) in patch.actions {
-            if let Err(error) = set_hot_action_slot(index, action) {
-                if let Some(previous) = route_previous {
-                    set_hot_routes_slot(previous);
-                }
-                return Err(error);
-            }
-        }
+        write_hot_action_slots(&patch.actions)?;
+    }
+    if let Some(mut rollback) = route_rollback {
+        rollback.disarm();
     }
     let generation_number = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
     let new_generation = Arc::new(Generation { app });
@@ -1004,9 +1032,46 @@ mod tests {
         assert_eq!(super::__iron_hot_routes_slot(), 0x1234);
         super::set_hot_routes_slot(0);
         assert_eq!(super::__iron_hot_slot(super::HOT_ACTION_SLOT_COUNT), 0);
-        super::set_hot_action_slot(7, 0x5678).unwrap();
+        super::write_hot_action_slots(&[(7, 0x5678)]).unwrap();
         assert_eq!(super::__iron_hot_slot(7), 0x5678);
-        assert!(super::set_hot_action_slot(super::HOT_ACTION_SLOT_COUNT, 1).is_err());
-        super::set_hot_action_slot(7, 0).unwrap();
+        super::write_hot_action_slots(&[(7, 0)]).unwrap();
+    }
+
+    #[test]
+    fn hot_action_slot_plan_does_not_partially_write_on_invalid_index() {
+        super::write_hot_action_slots(&[(5, 0x11)]).unwrap();
+        let error = super::write_hot_action_slots(&[
+            (5, 0x22),
+            (super::HOT_ACTION_SLOT_COUNT, 0x33),
+        ])
+        .unwrap_err();
+        assert!(error.contains("out of range"));
+        assert_eq!(super::__iron_hot_slot(5), 0x11);
+        super::write_hot_action_slots(&[(5, 0x22), (6, 0x23)]).unwrap();
+        assert_eq!(super::__iron_hot_slot(5), 0x22);
+        assert_eq!(super::__iron_hot_slot(6), 0x23);
+        super::write_hot_action_slots(&[(5, 0), (6, 0)]).unwrap();
+    }
+
+    static TEST_ROLLBACK_SLOT: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    fn set_test_rollback_slot(value: usize) {
+        TEST_ROLLBACK_SLOT.store(value, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[test]
+    fn slot_rollback_restores_previous_value_until_disarmed() {
+        TEST_ROLLBACK_SLOT.store(0, std::sync::atomic::Ordering::SeqCst);
+        {
+            let _rollback = super::SlotRollback::new(0x11, set_test_rollback_slot);
+            assert_eq!(TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst), 0);
+        }
+        assert_eq!(TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst), 0x11);
+        TEST_ROLLBACK_SLOT.store(0, std::sync::atomic::Ordering::SeqCst);
+        let mut rollback = super::SlotRollback::new(0x22, set_test_rollback_slot);
+        rollback.disarm();
+        drop(rollback);
+        assert_eq!(TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 }

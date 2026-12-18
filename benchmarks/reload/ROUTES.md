@@ -37,9 +37,10 @@ split and cached scaffold image lower the current numbers.
 
 All seven trials used the hot path (`[iron dev timing] routes hot rebuild:`
 seen from the detect line onward) and passed the page and status checks.
-The benchmark reads that stderr timing line through the `Ready in` line with
-a short grace window, so separate stdout and stderr pipe delivery cannot mark
-a hot rebuild as a fallback. The controller benchmark at `58874fa` passes its
+The benchmark reads that stderr timing line through the first request with a
+short grace window after the request timing is recorded, so separate stdout
+and stderr pipe delivery cannot mark a hot rebuild as a fallback and cannot
+inflate `request_ms` or `total_ms`. The controller benchmark at `58874fa` passes its
 own two safety checks (`results/58874fa.json`); the reload bar gate passes all
 five rows.
 
@@ -84,6 +85,10 @@ controller `EDITION` path through `measure.mjs`.
 
 ## Limits
 
+- Action and route slots are process-wide: a request already in flight on an
+  old generation that has not reached its action yet can dispatch through the
+  newest slots, while requests already inside an action finish on the mapped
+  old code.
 - `routes.rs` must use only the aliased pub modules and `iron` items, like the
   controller slice. A crate-root item such as `crate::APP_NAME` fails the
   routes hot compile; the dev loop then falls back to the full plugin (valid
