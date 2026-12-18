@@ -206,9 +206,9 @@ are the main color mappings:
   shipped/evidence, grey = later. Do not swap them without a reason.
 - `roadmap-1.0.json` is the 1.0 close snapshot for 18 December 2026: 38 cards,
   36 shipped (95%), H17 blocked on external adopters and D10 open on an external
-  review. `roadmap-2.0.json` is the next-horizon board (21 cards; 4 shipped —
-  A2-01, A2-02, A2-08 and A2-16 — and 17 open or blocked); the plan behind it
-  is `ROADMAP_2.0.md` at the repository root.
+  review. `roadmap-2.0.json` is the next-horizon board (21 cards; 3 shipped —
+  A2-01, A2-02 and A2-16 — and 18 open or blocked); the plan behind it is
+  `ROADMAP_2.0.md` at the repository root.
 
 ## Skills
 

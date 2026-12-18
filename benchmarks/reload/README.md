@@ -74,7 +74,9 @@ Playwright 1.55.0 Chromium. It runs `gate.test.mjs`, checks the latest recorded
 clean run, and runs the live benchmark through
 `bun benchmarks/reload/gate.mjs --run --playwright-dir ...`; the raw result
 (`reload-live.json`) and gate report (`reload-gate.json`) upload as the
-`reload-live` artifact. Card A2-08 ships with this live CI gate. Local live
+`reload-live` artifact. The CI runner is GitHub's `windows-latest` host, so
+its hardware differs from the Windows reference host; the same absolute
+budgets apply. Card A2-08 closes on the first green live CI run. Local live
 runs use `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` (or
 `bun benchmarks/reload/measure.mjs --playwright-dir DIR`); the published
 numbers above remain the Windows reference-host run.
@@ -169,7 +171,8 @@ What changed in pass 14 (live CI gate):
   recorded clean run, and runs the live benchmark through
   `bun benchmarks/reload/gate.mjs --run --playwright-dir ...`, uploading the raw
   result and gate report as the `reload-live` artifact. A failed live gate now
-  fails CI; card A2-08 ships with this live gate.
+  fails CI. The job runs on GitHub's `windows-latest` host with the same
+  absolute budgets; card A2-08 closes on its first green live CI run.
 
 What changed in pass 13 (`7a2b60d`):
 
@@ -443,7 +446,7 @@ What changed in the `fcfd795` pass (with the probe change from `b2cb2bd`):
 - **Recorded-results gate.** `gate.mjs --latest` checks the newest recorded
   `results/<commit>.json`; the new `reload` job in `.github/workflows/ci.yml`
   runs `gate.test.mjs` and gates the latest recorded clean run. The live CI
-  benchmark and gate landed later (pass 14 above), closing card A2-08.
+  benchmark and gate landed later (pass 14 above) for card A2-08.
 - **Result metadata and legacy label.** `workload.reload_model` and
   `methodology.swap_warm_first_request_end` now describe the persistent thin
   host (with the supervised child restart fallback);
@@ -789,5 +792,5 @@ errors.
 
 `bun test benchmarks/reload/gate.test.mjs` covers a within-budget result, a
 deliberately slow run (over budget), a slow paint run, an edited median, a
-`trials_ms` mismatch, budget drift, dirty trees, skipped paint and missing
-safety checks.
+`trials_ms` mismatch, budget drift, dirty trees, skipped paint, missing
+safety checks and the CI reload job setup that runs the live gate.

@@ -246,8 +246,9 @@ and compare with the new diagnostic. The CI job `reload`
 host toolchain, MinGW, Bun and Playwright 1.55.0 Chromium. It runs
 `gate.test.mjs`, checks the latest recorded clean run (`gate.mjs --latest`),
 and runs the live benchmark through `gate.mjs --run`, uploading the raw result
-and gate report as the `reload-live` artifact. Card A2-08 ships with this live
-CI gate.
+and gate report as the `reload-live` artifact. The CI runner is GitHub's
+`windows-latest` host, not the Windows reference host; the same absolute
+budgets apply. Card A2-08 closes on its first green live CI run.
 
 The route-edit benchmark (`bun benchmarks/reload/routes.mjs`, spike note
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)) measured a
@@ -517,7 +518,7 @@ The `fcfd795` pass added (with the probe change from `b2cb2bd`):
 - **Recorded-results gate.** `gate.mjs --latest` checks the newest recorded
   `results/<commit>.json`; the new `reload` job in `.github/workflows/ci.yml`
   runs `gate.test.mjs` and gates the latest recorded clean run. The live CI
-  benchmark and gate landed later, closing card A2-08.
+  benchmark and gate landed later for card A2-08.
 - **Metadata and legacy label.** Result metadata now describes the persistent
   thin host and the supervised restart fallback; the
   `examples/reference/bench/measure.mjs` script keeps the historical two-frame

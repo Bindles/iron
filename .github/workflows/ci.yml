@@ -175,4 +175,4 @@ jobs:
           path: |
             ${{ runner.temp }}/reload-live.json
             ${{ runner.temp }}/reload-gate.json
-          if-no-files-found: ignore
+          if-no-files-found: warn

@@ -241,6 +241,21 @@ describe("reload budget gate", () => {
     expect(uncheckedResult.failures.some((item) => item.message.includes("no safety checks"))).toBe(true);
   });
 
+  test("the CI reload job runs the live benchmark on Windows GNU", () => {
+    const workflow = readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8")
+      .replaceAll("\r\n", "\n");
+    const reloadJob = workflow
+      .split(/\n(?=  [a-zA-Z0-9_-]+:\n)/)
+      .find((block) => block.startsWith("  reload:\n"));
+    expect(reloadJob).toBeDefined();
+    expect(reloadJob).toContain("runs-on: windows-latest");
+    expect(reloadJob).toContain("RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu");
+    expect(reloadJob).toContain("mingw-w64-x86_64-gcc");
+    expect(reloadJob).toContain("gate.mjs --run");
+    expect(reloadJob).toContain("--playwright-dir");
+    expect(reloadJob).toContain("upload-artifact");
+  });
+
   test("the command exits 0 for a passing run and 1 for a slow run", () => {
     const dir = mkdtempSync(join(tmpdir(), "reload-gate-test-"));
     try {

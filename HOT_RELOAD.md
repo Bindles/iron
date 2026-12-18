@@ -423,7 +423,7 @@ rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
   diagnostic with edition-tagged probe stamps, describes the thin host in
   result metadata, and adds the CI recorded-results job (`gate.mjs --latest`
   plus `gate.test.mjs`; the live CI benchmark and gate landed later on
-  `windows-latest` GNU, closing card A2-08): clean run detect 2.0, rebuild
+  `windows-latest` GNU for card A2-08): clean run detect 2.0, rebuild
   181.0, swap/warm 4.0, paint
   9.0 ms (two-frame diagnostic 24.0 ms), total 195.7 ms; all budgets met and
   the gate passes. A changed-source compile probe rejected `codegen-units=1`

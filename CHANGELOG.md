@@ -17,8 +17,10 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `bun benchmarks/reload/gate.mjs --run --playwright-dir ...`, uploading the raw
   result (`reload-live.json`) and gate report (`reload-gate.json`) as the
   `reload-live` artifact. The live gate checks the fresh result against the
-  documented 40/200/10/20/270 ms medians and both safety checks. Card A2-08
-  ships with this live CI gate; the reference-host run at `7a2b60d` remains in
+  documented 40/200/10/20/270 ms medians and both safety checks. The CI runner
+  is GitHub's `windows-latest` host, so hardware differs from the Windows
+  reference host; the same absolute budgets apply. Card A2-08 closes on its
+  first green live CI run; the reference-host run at `7a2b60d` remains in
   `benchmarks/reload/results/7a2b60d.json`.
 - Persistent rustc worker for route hot slices (`7a2b60d`): the route slice
   now keeps a second isolated `iron` child in rustc worker mode, warmed during
@@ -135,8 +137,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   recorded budgets and the document must agree with `budgets.mjs`, the tree
   must be clean and both safety checks must pass. `--run` measures first and
   gates the fresh result; `--json PATH` writes the report. Ten tests in
-  `benchmarks/reload/gate.test.mjs` cover a passing result and deliberately
-  slow, edited, dirty, incomplete and tampered-total results. On the
+  `benchmarks/reload/gate.test.mjs` cover a passing result, deliberately slow,
+  edited, dirty, incomplete and tampered-total results, and the CI reload job
+  setup that runs the live gate. On the
   first recorded run at `d967367` (3.0 / 203.9 / 4.4 / 26.0 ms, total
   244.6 ms) the gate fails rebuild (203.9 > 200 ms) and paint (26.0 > 20 ms);
   detect, swap/warm and total pass. A second clean run at `38125f3` (9.0 /
@@ -146,7 +149,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   4.0 / 9.0 ms, total 195.7 ms; two-frame diagnostic 24.0 ms) passes every row
   and both safety checks; the new CI job `reload` runs the gate tests and gates
   the latest recorded clean run via `--latest`. The live CI benchmark and gate
-  landed later (see the live reload gate entry above), closing card A2-08.
+  landed later (see the live reload gate entry above) for card A2-08.
 - 2.0 card A2-02 (CLI error envelope): `iron` accepts `--json` on every
   command. A failure prints one JSON object to stdout with the keys
   `schemaVersion` (1), `ok` (`false`), `exitCode` and `error` (`code`,
