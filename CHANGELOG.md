@@ -14,11 +14,12 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `PERFORMANCE_BUDGET.md` (detect ≤ 40 ms, rebuild ≤ 200 ms, swap/warm ≤ 10 ms,
   paint ≤ 20 ms, total ≤ 270 ms, medians). Estimated numbers are rejected:
   every median, min and max must match the raw trials, `trials_ms` must match
-  the trial rows, the recorded budgets and the document must agree with
-  `budgets.mjs`, the tree must be clean and both safety checks must pass.
-  `--run` measures first and gates the fresh result; `--json PATH` writes the
-  report. Nine tests in `benchmarks/reload/gate.test.mjs` cover a passing
-  result and deliberately slow, edited, dirty and incomplete results. On the
+  the trial rows, each trial total must equal the sum of its stages, the
+  recorded budgets and the document must agree with `budgets.mjs`, the tree
+  must be clean and both safety checks must pass. `--run` measures first and
+  gates the fresh result; `--json PATH` writes the report. Ten tests in
+  `benchmarks/reload/gate.test.mjs` cover a passing result and deliberately
+  slow, edited, dirty, incomplete and tampered-total results. On the
   first recorded run at `d967367` (3.0 / 203.9 / 4.4 / 26.0 ms, total
   244.6 ms) the gate fails rebuild (203.9 > 200 ms) and paint (26.0 > 20 ms);
   detect, swap/warm and total pass. Card A2-08 stays open and the gate is not
