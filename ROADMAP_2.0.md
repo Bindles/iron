@@ -105,17 +105,18 @@ schema-1 document, reference snapshot and generated-app route check); A2-02
 shipped (envelope on every CLI failure: usage, runtime, delegated cargo
 commands, doctor and trace); A2-06 README truth-up landed (the browser test is
 open); A2-16 shipped (route-table hot slice and `benchmarks/reload/routes.mjs`
-with clean result `routes-0d491d0.json`: 201.6 ms total against 501.6 ms
-fallback, previous `routes-b75d0ca.json` 206.1 ms against 505.9 ms,
-`routes-3d6be46.json` 202.8 ms against 500.1 ms and `routes-9998387.json`);
-A2-08 gate passes at `0d491d0` (`benchmarks/reload/gate.mjs`, ten tests; clean
-run 8.0 / 1.6 / 3.9 / 17.0 ms, total 30.5 ms, with same-length literal patches
-for trials 2-7 and trial 1 at 181.1 ms on rustc; every row and both safety
-checks pass; the CI job `reload` runs the gate tests and gates the latest
+with clean result `routes-9665c00.json`: 199.5 ms total against 481.3 ms
+fallback, previous `routes-0d491d0.json` 201.6 ms against 501.6 ms,
+`routes-b75d0ca.json` 206.1 ms against 505.9 ms, `routes-3d6be46.json` 202.8 ms
+against 500.1 ms and `routes-9998387.json` 253.7 ms against 554.2 ms);
+A2-08 gate passes at `9665c00` (`benchmarks/reload/gate.mjs`, ten tests; clean
+run 8.0 / 1.6 / 4.0 / 15.0 ms, total 29.1 ms, with hardened same-length literal
+patches for trials 2-7 and trial 1 at 176.1 ms on rustc; every row and both
+safety checks pass; the CI job `reload` runs the gate tests and gates the latest
 recorded clean run via `--latest`, but it does not run the live benchmark, so
 the card stays open until a live benchmark runs in CI on the Windows reference
 host); the local soak harness `benchmarks/reload/soak.mjs` also passes at
-`0d491d0`; all other cards are open.
+`9665c00` in nine phases; all other cards are open.
 
 ### Week 1 — Close the 1.0 seams and open the agent door
 

@@ -1,0 +1,1122 @@
+{
+  "schema": 1,
+  "kind": "local-soak",
+  "app": "examples/reference",
+  "measured_at": "2026-12-18T17:25:08.460Z",
+  "commit": "9665c00cee80baeaeb9049039d5cfe3c09666959",
+  "branch": "auth/mail-templates",
+  "dirty": false,
+  "dirty_files": [],
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "version": "Windows 11 Home",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz",
+    "logical_cores": 12,
+    "memory_gib": 15.7
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "runtime": "bun 1.4.2"
+  },
+  "workload": {
+    "app": "examples/reference",
+    "reload_command": "iron dev --refresh",
+    "watcher_poll_ms": 40,
+    "database": "fresh temporary SQLite file per run",
+    "phases": [
+      "failed build keeps the old generation and recovers",
+      "15 unloaded length-changing controller reloads",
+      "15 same-length literal controller reloads on the guarded fast path",
+      "15 mixed length-changing (rustc) and same-length literal controller reloads under concurrent GET /",
+      "3 rapid saves 25 ms apart converge on the last edit",
+      "route add/remove",
+      "route add/remove after a controller edit",
+      "30-generation memory soak (15 hot compiles, 15 literal patches)",
+      "duplicate-route draw failure keeps old generation and route table; recovery through the full plugin"
+    ]
+  },
+  "checks": {
+    "failed_build": {
+      "passed": true,
+      "generation_before": 1,
+      "generation_after": 1,
+      "old_generation_status": 200,
+      "old_generation_edition_served": true,
+      "error_reported": true,
+      "building": false,
+      "recovery": {
+        "edition": "soak-recovered-23153",
+        "recovery_ms": 182,
+        "rebuild_ms": 169.3,
+        "rebuild_path": "hot-compile",
+        "generation_after": 2,
+        "error_cleared": true
+      }
+    },
+    "controller_reloads": {
+      "passed": true,
+      "controller_reloads": 15,
+      "generation_before": 2,
+      "generation_after": 17,
+      "reload_ms": {
+        "count": 15,
+        "median_ms": 195,
+        "min_ms": 184,
+        "max_ms": 247,
+        "values_ms": [
+          184,
+          190,
+          194,
+          193,
+          195,
+          189,
+          187,
+          247,
+          193,
+          243,
+          232,
+          243,
+          196,
+          220,
+          200
+        ]
+      },
+      "rebuild_ms": {
+        "count": 15,
+        "median_ms": 181.4,
+        "min_ms": 173.5,
+        "max_ms": 208.1,
+        "values_ms": [
+          178.2,
+          183.8,
+          181.9,
+          180.6,
+          181.8,
+          181.4,
+          175.1,
+          177.2,
+          180.7,
+          186.1,
+          175.1,
+          173.5,
+          182.9,
+          208.1,
+          184.9
+        ]
+      },
+      "reload_paths": [
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile",
+        "hot-compile"
+      ],
+      "raw_reloads": [
+        {
+          "edition": "soak-ctl-01",
+          "reload_ms": 184,
+          "rebuild_ms": 178.2,
+          "compile_ms": 176.3,
+          "swap_warm_first_request_ms": 3.7,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-02-long",
+          "reload_ms": 190,
+          "rebuild_ms": 183.8,
+          "compile_ms": 182.3,
+          "swap_warm_first_request_ms": 4.1,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-03",
+          "reload_ms": 194,
+          "rebuild_ms": 181.9,
+          "compile_ms": 180.2,
+          "swap_warm_first_request_ms": 3.4,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-04-long",
+          "reload_ms": 193,
+          "rebuild_ms": 180.6,
+          "compile_ms": 179,
+          "swap_warm_first_request_ms": 3.5,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-05",
+          "reload_ms": 195,
+          "rebuild_ms": 181.8,
+          "compile_ms": 180.1,
+          "swap_warm_first_request_ms": 4.4,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-06-long",
+          "reload_ms": 189,
+          "rebuild_ms": 181.4,
+          "compile_ms": 179.9,
+          "swap_warm_first_request_ms": 4.3,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-07",
+          "reload_ms": 187,
+          "rebuild_ms": 175.1,
+          "compile_ms": 173.4,
+          "swap_warm_first_request_ms": 3.6,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-08-long",
+          "reload_ms": 247,
+          "rebuild_ms": 177.2,
+          "compile_ms": 175.6,
+          "swap_warm_first_request_ms": 3.5,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-09",
+          "reload_ms": 193,
+          "rebuild_ms": 180.7,
+          "compile_ms": 179.1,
+          "swap_warm_first_request_ms": 4.1,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-10-long",
+          "reload_ms": 243,
+          "rebuild_ms": 186.1,
+          "compile_ms": 184.6,
+          "swap_warm_first_request_ms": 3.5,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-11",
+          "reload_ms": 232,
+          "rebuild_ms": 175.1,
+          "compile_ms": 173.5,
+          "swap_warm_first_request_ms": 3.8,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-12-long",
+          "reload_ms": 243,
+          "rebuild_ms": 173.5,
+          "compile_ms": 171.9,
+          "swap_warm_first_request_ms": 3.3,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-13",
+          "reload_ms": 196,
+          "rebuild_ms": 182.9,
+          "compile_ms": 181.2,
+          "swap_warm_first_request_ms": 4.3,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-14-long",
+          "reload_ms": 220,
+          "rebuild_ms": 208.1,
+          "compile_ms": 206.3,
+          "swap_warm_first_request_ms": 4.1,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-ctl-15",
+          "reload_ms": 200,
+          "rebuild_ms": 184.9,
+          "compile_ms": 183.3,
+          "swap_warm_first_request_ms": 4.1,
+          "rebuild_path": "hot-compile"
+        }
+      ]
+    },
+    "literal_reloads": {
+      "passed": true,
+      "literal_reloads": 15,
+      "generation_before": 17,
+      "generation_after": 32,
+      "reload_ms": {
+        "count": 15,
+        "median_ms": 9,
+        "min_ms": 7,
+        "max_ms": 73,
+        "values_ms": [
+          73,
+          73,
+          9,
+          64,
+          9,
+          9,
+          9,
+          10,
+          9,
+          9,
+          7,
+          9,
+          7,
+          8,
+          9
+        ]
+      },
+      "rebuild_ms": {
+        "count": 15,
+        "median_ms": 1.7,
+        "min_ms": 1.5,
+        "max_ms": 2,
+        "values_ms": [
+          1.8,
+          1.6,
+          1.6,
+          2,
+          1.8,
+          1.7,
+          1.7,
+          2,
+          1.7,
+          1.8,
+          1.6,
+          2,
+          1.5,
+          2,
+          1.6
+        ]
+      },
+      "literal_patch_ms": {
+        "count": 15,
+        "median_ms": 0.3,
+        "min_ms": 0.2,
+        "max_ms": 0.4,
+        "values_ms": [
+          0.3,
+          0.3,
+          0.2,
+          0.4,
+          0.3,
+          0.2,
+          0.2,
+          0.3,
+          0.2,
+          0.3,
+          0.2,
+          0.3,
+          0.2,
+          0.3,
+          0.2
+        ]
+      },
+      "reload_paths": [
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch",
+        "literal-patch"
+      ],
+      "raw_reloads": [
+        {
+          "edition": "soak-ctl-1a",
+          "reload_ms": 73,
+          "rebuild_ms": 1.8,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 4.2,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1b",
+          "reload_ms": 73,
+          "rebuild_ms": 1.6,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 4.1,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1a",
+          "reload_ms": 9,
+          "rebuild_ms": 1.6,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 4.4,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1b",
+          "reload_ms": 64,
+          "rebuild_ms": 2,
+          "literal_patch_ms": 0.4,
+          "swap_warm_first_request_ms": 4.2,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1a",
+          "reload_ms": 9,
+          "rebuild_ms": 1.8,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 4.4,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1b",
+          "reload_ms": 9,
+          "rebuild_ms": 1.7,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 4.4,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1a",
+          "reload_ms": 9,
+          "rebuild_ms": 1.7,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 4.1,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1b",
+          "reload_ms": 10,
+          "rebuild_ms": 2,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 4.3,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1a",
+          "reload_ms": 9,
+          "rebuild_ms": 1.7,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 4.2,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1b",
+          "reload_ms": 9,
+          "rebuild_ms": 1.8,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 4.5,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1a",
+          "reload_ms": 7,
+          "rebuild_ms": 1.6,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 3.5,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1b",
+          "reload_ms": 9,
+          "rebuild_ms": 2,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 3.6,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1a",
+          "reload_ms": 7,
+          "rebuild_ms": 1.5,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 3.4,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1b",
+          "reload_ms": 8,
+          "rebuild_ms": 2,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 3.6,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-ctl-1a",
+          "reload_ms": 9,
+          "rebuild_ms": 1.6,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 4.4,
+          "rebuild_path": "literal-patch"
+        }
+      ]
+    },
+    "concurrent_requests": {
+      "passed": true,
+      "reloads": 15,
+      "generation_before": 32,
+      "generation_after": 47,
+      "hot_compile_reloads": 8,
+      "literal_patch_reloads": 7,
+      "workers": 16,
+      "requests": 5189,
+      "bad_responses": 0,
+      "sample_failures": [],
+      "editions_seen": 14,
+      "counts_by_edition": {
+        "soak-ctl-1a": 541,
+        "soak-cc-01": 49,
+        "soak-cc-0a": 1785,
+        "soak-cc-03z": 58,
+        "soak-cc-03a": 577,
+        "soak-cc-05": 49,
+        "soak-cc-07z": 67,
+        "soak-cc-07a": 596,
+        "soak-cc-09": 50,
+        "soak-cc-11z": 65,
+        "soak-cc-11a": 610,
+        "soak-cc-13": 67,
+        "soak-cc-1a": 640,
+        "soak-cc-15z": 35
+      },
+      "reload_ms": {
+        "count": 15,
+        "median_ms": 270,
+        "min_ms": 13,
+        "max_ms": 333,
+        "values_ms": [
+          270,
+          18,
+          274,
+          22,
+          276,
+          14,
+          287,
+          25,
+          284,
+          13,
+          333,
+          22,
+          283,
+          23,
+          287
+        ]
+      },
+      "rebuild_ms": {
+        "count": 15,
+        "median_ms": 249.8,
+        "min_ms": 1.8,
+        "max_ms": 270.9,
+        "values_ms": [
+          249.8,
+          2.7,
+          256.1,
+          2.2,
+          258.4,
+          1.8,
+          267,
+          2.4,
+          270.4,
+          2.2,
+          266.8,
+          2.2,
+          270.9,
+          2.1,
+          268.4
+        ]
+      },
+      "raw_reloads": [
+        {
+          "edition": "soak-cc-01",
+          "reload_ms": 270,
+          "rebuild_ms": 249.8,
+          "compile_ms": 247.9,
+          "literal_patch_ms": 0,
+          "swap_warm_first_request_ms": 4.4,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-cc-0a",
+          "reload_ms": 18,
+          "rebuild_ms": 2.7,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 4.1,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-cc-03z",
+          "reload_ms": 274,
+          "rebuild_ms": 256.1,
+          "compile_ms": 253.6,
+          "literal_patch_ms": 0,
+          "swap_warm_first_request_ms": 4.7,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-cc-03a",
+          "reload_ms": 22,
+          "rebuild_ms": 2.2,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 5.3,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-cc-05",
+          "reload_ms": 276,
+          "rebuild_ms": 258.4,
+          "compile_ms": 255.7,
+          "literal_patch_ms": 0,
+          "swap_warm_first_request_ms": 4.5,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-cc-0a",
+          "reload_ms": 14,
+          "rebuild_ms": 1.8,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 5.9,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-cc-07z",
+          "reload_ms": 287,
+          "rebuild_ms": 267,
+          "compile_ms": 264.1,
+          "literal_patch_ms": 0,
+          "swap_warm_first_request_ms": 5.3,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-cc-07a",
+          "reload_ms": 25,
+          "rebuild_ms": 2.4,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 6,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-cc-09",
+          "reload_ms": 284,
+          "rebuild_ms": 270.4,
+          "compile_ms": 267.8,
+          "literal_patch_ms": 0,
+          "swap_warm_first_request_ms": 5.4,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-cc-0a",
+          "reload_ms": 13,
+          "rebuild_ms": 2.2,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2,
+          "swap_warm_first_request_ms": 5.3,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-cc-11z",
+          "reload_ms": 333,
+          "rebuild_ms": 266.8,
+          "compile_ms": 264.4,
+          "literal_patch_ms": 0,
+          "swap_warm_first_request_ms": 5.6,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-cc-11a",
+          "reload_ms": 22,
+          "rebuild_ms": 2.2,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 5,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-cc-13",
+          "reload_ms": 283,
+          "rebuild_ms": 270.9,
+          "compile_ms": 268.5,
+          "literal_patch_ms": 0,
+          "swap_warm_first_request_ms": 5,
+          "rebuild_path": "hot-compile"
+        },
+        {
+          "edition": "soak-cc-1a",
+          "reload_ms": 23,
+          "rebuild_ms": 2.1,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.3,
+          "swap_warm_first_request_ms": 5.8,
+          "rebuild_path": "literal-patch"
+        },
+        {
+          "edition": "soak-cc-15z",
+          "reload_ms": 287,
+          "rebuild_ms": 268.4,
+          "compile_ms": 266,
+          "literal_patch_ms": 0,
+          "swap_warm_first_request_ms": 4.5,
+          "rebuild_path": "hot-compile"
+        }
+      ]
+    },
+    "rapid_saves": {
+      "passed": true,
+      "saves": 3,
+      "interval_ms": 25,
+      "editions": [
+        "soak-rapid-1-aaaa",
+        "soak-rapid-2-b",
+        "soak-rapid-3-final"
+      ],
+      "converged_edition": "soak-rapid-3-final",
+      "convergence_ms": 351,
+      "total_ms": 660,
+      "generation_before": 47,
+      "generation_after": 49,
+      "settled_edition_after_250_ms": "soak-rapid-3-final",
+      "settled_building": false,
+      "error": null
+    },
+    "route_add_remove": {
+      "passed": true,
+      "edition": "soak-rapid-3-final",
+      "add": {
+        "reload_ms": 208,
+        "rebuild_ms": 193,
+        "compile_ms": 191.9,
+        "rebuild_path": "hot-compile",
+        "about_status": 200,
+        "about_served_edition": true,
+        "root_status": 200,
+        "generation_after": 50
+      },
+      "remove": {
+        "reload_ms": 214,
+        "rebuild_ms": 203.8,
+        "compile_ms": 202.6,
+        "rebuild_path": "hot-compile",
+        "about_gone": true,
+        "root_status": 200,
+        "generation_after": 51
+      },
+      "generation_before": 49
+    },
+    "controller_then_route": {
+      "passed": true,
+      "edition": "soak-after-controller-longer",
+      "controller_edit": {
+        "reload_ms": 221,
+        "rebuild_ms": 207.7,
+        "rebuild_path": "hot-compile"
+      },
+      "route_add": {
+        "reload_ms": 217,
+        "rebuild_ms": 207.9,
+        "compile_ms": 206.8,
+        "rebuild_path": "hot-compile",
+        "about_status": 200,
+        "about_served_edition": true
+      },
+      "route_remove": {
+        "reload_ms": 212,
+        "rebuild_ms": 201.7,
+        "compile_ms": 200.6,
+        "rebuild_path": "hot-compile",
+        "about_gone": true,
+        "root_status": 200
+      },
+      "generation_before": 51,
+      "generation_after_controller": 52,
+      "generation_after": 54
+    },
+    "memory": {
+      "passed": true,
+      "generations": 30,
+      "generation_before": 54,
+      "generation_after": 84,
+      "hot_compile_count": 15,
+      "literal_patch_count": 15,
+      "same_host_and_hot_slot": {
+        "same_host_pid": true,
+        "all_hot_slot": true,
+        "note": "indirect evidence only: same host pid and every generation on the hot-slot path; the host does not log a direct scaffold cache hit"
+      },
+      "host_pid": 5400,
+      "memory": {
+        "before": {
+          "pid": 5400,
+          "name": ".iron-dev-reference-2544-0",
+          "working_set_bytes": 30998528,
+          "private_bytes": 12713984
+        },
+        "after": {
+          "pid": 5400,
+          "name": ".iron-dev-reference-2544-0",
+          "working_set_bytes": 32743424,
+          "private_bytes": 15028224
+        },
+        "delta_working_set_bytes": 1744896,
+        "delta_private_bytes": 2314240,
+        "delta_working_set_mib": 1.66,
+        "delta_private_mib": 2.21
+      },
+      "memory_within_64_mib": true,
+      "memory_reloads": {
+        "count": 30,
+        "median_ms": 124,
+        "min_ms": 7,
+        "max_ms": 257,
+        "values_ms": [
+          208,
+          13,
+          201,
+          16,
+          193,
+          14,
+          242,
+          14,
+          207,
+          60,
+          190,
+          8,
+          188,
+          8,
+          199,
+          15,
+          257,
+          14,
+          192,
+          14,
+          234,
+          7,
+          193,
+          7,
+          197,
+          13,
+          194,
+          15,
+          200,
+          8
+        ]
+      },
+      "raw_reloads": [
+        {
+          "generation": 1,
+          "edition": "soak-mem-01-hot",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 208,
+          "rebuild_ms": 201.5,
+          "compile_ms": 199.9,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 2,
+          "edition": "soak-mem-01-hoa",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 13,
+          "rebuild_ms": 1.7,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 3,
+          "edition": "soak-mem-02-hotz",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 201,
+          "rebuild_ms": 189.5,
+          "compile_ms": 187.9,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 4,
+          "edition": "soak-mem-02-hota",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 16,
+          "rebuild_ms": 1.9,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 5,
+          "edition": "soak-mem-03-hot",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 193,
+          "rebuild_ms": 180.8,
+          "compile_ms": 179.3,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 6,
+          "edition": "soak-mem-03-hoa",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 14,
+          "rebuild_ms": 1.7,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 7,
+          "edition": "soak-mem-04-hotz",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 242,
+          "rebuild_ms": 180,
+          "compile_ms": 178.5,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 8,
+          "edition": "soak-mem-04-hota",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 14,
+          "rebuild_ms": 1.6,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 9,
+          "edition": "soak-mem-05-hot",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 207,
+          "rebuild_ms": 195,
+          "compile_ms": 193.3,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 10,
+          "edition": "soak-mem-05-hoa",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 60,
+          "rebuild_ms": 1.6,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 11,
+          "edition": "soak-mem-06-hotz",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 190,
+          "rebuild_ms": 184,
+          "compile_ms": 182.5,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 12,
+          "edition": "soak-mem-06-hota",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 8,
+          "rebuild_ms": 1.5,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 13,
+          "edition": "soak-mem-07-hot",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 188,
+          "rebuild_ms": 181.3,
+          "compile_ms": 179.8,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 14,
+          "edition": "soak-mem-07-hoa",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 8,
+          "rebuild_ms": 1.6,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 15,
+          "edition": "soak-mem-08-hotz",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 199,
+          "rebuild_ms": 193,
+          "compile_ms": 191.4,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 16,
+          "edition": "soak-mem-08-hota",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 15,
+          "rebuild_ms": 1.6,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 17,
+          "edition": "soak-mem-09-hot",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 257,
+          "rebuild_ms": 188.8,
+          "compile_ms": 187.4,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 18,
+          "edition": "soak-mem-09-hoa",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 14,
+          "rebuild_ms": 1.7,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 19,
+          "edition": "soak-mem-10-hotz",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 192,
+          "rebuild_ms": 178.8,
+          "compile_ms": 177.3,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 20,
+          "edition": "soak-mem-10-hota",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 14,
+          "rebuild_ms": 1.6,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 21,
+          "edition": "soak-mem-11-hot",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 234,
+          "rebuild_ms": 174.5,
+          "compile_ms": 173,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 22,
+          "edition": "soak-mem-11-hoa",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 7,
+          "rebuild_ms": 1.6,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 23,
+          "edition": "soak-mem-12-hotz",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 193,
+          "rebuild_ms": 181.5,
+          "compile_ms": 180,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 24,
+          "edition": "soak-mem-12-hota",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 7,
+          "rebuild_ms": 1.6,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.3
+        },
+        {
+          "generation": 25,
+          "edition": "soak-mem-13-hot",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 197,
+          "rebuild_ms": 184.6,
+          "compile_ms": 183.1,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 26,
+          "edition": "soak-mem-13-hoa",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 13,
+          "rebuild_ms": 1.6,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 27,
+          "edition": "soak-mem-14-hotz",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 194,
+          "rebuild_ms": 181.6,
+          "compile_ms": 180.1,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 28,
+          "edition": "soak-mem-14-hota",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 15,
+          "rebuild_ms": 2,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        },
+        {
+          "generation": 29,
+          "edition": "soak-mem-15-hot",
+          "rebuild_path": "hot-compile",
+          "reload_ms": 200,
+          "rebuild_ms": 188.5,
+          "compile_ms": 187,
+          "literal_patch_ms": 0
+        },
+        {
+          "generation": 30,
+          "edition": "soak-mem-15-hoa",
+          "rebuild_path": "literal-patch",
+          "reload_ms": 8,
+          "rebuild_ms": 1.7,
+          "compile_ms": 0,
+          "literal_patch_ms": 0.2
+        }
+      ]
+    },
+    "duplicate_route": {
+      "passed": true,
+      "edition": "soak-mem-15-hoa",
+      "generation_before": 84,
+      "generation_after": 84,
+      "old_generation_status": 200,
+      "old_generation_edition_served": true,
+      "about_status": 404,
+      "no_about_installed": true,
+      "error_reported": true,
+      "error_sample": "thin activation failed: {\"ok\":false,\"error\":\"plugin build returned null\"}",
+      "hot_failure_logged": true,
+      "failure_ms": 704,
+      "recovery": {
+        "recovery_ms": 485,
+        "rebuild_ms": 477.2,
+        "rebuild_path": "fallback",
+        "hot_path": false,
+        "generation_after": 85,
+        "error_cleared": true,
+        "route_add_after_recovery": {
+          "reload_ms": 496,
+          "rebuild_ms": 489.1,
+          "rebuild_path": "fallback",
+          "about_status": 200,
+          "about_served_edition": true,
+          "generation_after": 86
+        }
+      }
+    }
+  },
+  "elapsed_ms": 37823,
+  "passed": true
+}

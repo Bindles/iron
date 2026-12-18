@@ -12,22 +12,24 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 - Local hot-reload soak harness (`benchmarks/reload/soak.mjs`): drives the real
   `iron dev --refresh` loop through failed-build recovery, 15 unloaded
   length-changing controller reloads, 15 same-length literal reloads,
-  15 controller reloads under concurrent `GET /` traffic, three rapid saves,
-  route add/remove, a route edit after a controller edit, a 30-generation
-  memory run, and duplicate-route failure/recovery. It records raw timings,
-  rebuild paths, concurrency results, generation counters, host memory and
-  route checks, and restores `controllers/home.rs` and `routes.rs` in
-  `finally`. Clean run at `0d491d0` passed all phases
-  (`benchmarks/reload/results/soak-0d491d0.json`): 15 controller reloads
-  median 221 ms (rebuild 207.6 ms), 15 literal patches median 9 ms (rebuild
-  1.7 ms, patch 0.2 ms), 8,627 concurrent requests through 15 reloads with
-  0 bad responses and 16 editions seen, failed build kept generation 1 and
-  recovered in 179 ms, route add/remove 244/229 ms, route add/remove after a
-  controller edit 226/226 ms, rapid saves converged in 409 ms, 30 generations
-  (15 hot compiles, 15 literal patches) on one host pid with +1.84 MiB working
-  / +2.34 MiB private memory, and duplicate-route failure kept generation 84
-  serving with `/about` 404 and recovered through the full plugin in 592 ms
-  (post-recovery route add 577 ms). This is a local soak, not a CI gate.
+  15 mixed rustc hot-compile and literal reloads under concurrent `GET /`
+  traffic, three rapid saves, route add/remove, a route edit after a controller
+  edit, a 30-generation memory run, and duplicate-route failure/recovery. It
+  records raw timings, rebuild paths, concurrency results, generation counters,
+  host memory and route checks, and restores `controllers/home.rs` and
+  `routes.rs` in `finally`. Clean run at `9665c00` passed all nine phases
+  (`benchmarks/reload/results/soak-9665c00.json`): 15 unloaded controller
+  reloads median 195 ms (rebuild 181.4 ms), 15 literal patches median 9 ms
+  (rebuild 1.7 ms, patch 0.3 ms), 5,189 concurrent requests through 15 mixed
+  reloads (8 hot compiles, 7 literal patches) with 0 bad responses and 14
+  editions seen, failed build kept generation 1 and recovered in 182 ms, route
+  add/remove 208/214 ms, route add/remove after a controller edit 221/217/212 ms,
+  rapid saves converged in 351 ms, 30 generations (15 hot compiles, 15 literal
+  patches) on one host pid with same-host/all-hot-slot indirect evidence and
+  +1.66 MiB working / +2.21 MiB private memory, and duplicate-route failure
+  kept generation 84 serving with `/about` 404 and recovered through the full
+  plugin in 485 ms (post-recovery route add 496 ms). This is a local soak, not
+  a CI gate.
 - Reload budget gate (`benchmarks/reload/gate.mjs`, 2.0 card A2-08): checks a
   recorded `measure.mjs` result against the reload bar in
   `PERFORMANCE_BUDGET.md` (detect ≤ 40 ms, rebuild ≤ 200 ms, swap/warm ≤ 10 ms,
@@ -113,31 +115,33 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Changed
 
-- Reload speed pass 10 (2.0 cards A2-16 and A2-08): the guarded controller
-  hot slice now has a same-length plain string-literal fast path. Before
-  invoking rustc, it requires every byte outside plain, non-escaped string
-  literals (including comments and whitespace) to be identical, each changed
-  literal to keep its UTF-8 byte length, and the old literal to occur once in
-  old source literals and not as a substring of another literal. The CLI
-  object patch then requires each old literal to occur exactly once in
-  allocatable COFF section raw data, in `.rdata`, with a matching section-
-  relative `ADDR64` relocation at the hit offset and an equal descriptor
-  length, rejecting overlapping spans; any failure falls back to captured
-  rustc. Same-length literal edits reuse the cached action objects and rebuild
-  in 1.5-2.0 ms (0.2 ms literal patch). Clean controller run at `0d491d0`
-  (`benchmarks/reload/results/0d491d0.json`): detect 8.0, rebuild 1.6,
-  swap/warm 3.9, paint 17.0 ms (two-frame diagnostic 31.0), total 30.5 ms; one
-  raw detect outlier at 54 ms. Trial 1 was a length-changing edit on rustc
-  (rebuild 181.1 ms, total 198.1 ms); trials 2-7 were same-length literal
-  patches (rebuild 1.5-2.0 ms). All five gate rows and both safety checks pass.
-  General non-literal controller compiles remain near 180-190 ms; the floor
-  and the earlier rejected type-erasure/`opt-level=1`/unstable-flag probes are
-  unchanged. Clean route run at `0d491d0`
-  (`benchmarks/reload/results/routes-0d491d0.json`): detect 3.0, rebuild 187.3
-  (hot compile 186.2), swap 6.7, request 3.0 ms, total 201.6 ms against
-  501.6 ms full-plugin fallback; all 7 trials hot. Unit tests cover the
-  literal tokenizer guard and a synthetic COFF descriptor patch; 92 dev tests
-  pass.
+- Reload speed passes 10-11 (2.0 cards A2-16 and A2-08): the guarded controller
+  hot slice has a same-length plain string-literal fast path hardened in pass
+  11. Before invoking rustc, it requires every byte outside plain, non-escaped
+  string literals (including comments and whitespace) to be identical, each
+  changed literal to keep its UTF-8 byte length, the old literal to occur once
+  in old source literals and not as a substring of another literal, the literal
+  to be a direct `const NAME: &str = "...";` initializer whose constant is
+  passed only as a bare runtime argument (no raw CR/LF, other const/static
+  items, const functions/blocks, patterns, attributes, local macros or
+  method/index uses). The CLI object patch then requires one unique occurrence
+  in allocatable COFF `.rdata`, exactly one matching section-relative `ADDR64`
+  descriptor whose symbol is the zero-offset section base with addend at the
+  hit and equal length, and rejects payload/descriptor overlap; any failure
+  falls back to captured rustc. Same-length literal edits reuse cached action
+  objects and rebuild in 1.5-2.1 ms (0.2-0.3 ms literal patch). Clean
+  controller run at `9665c00` (`benchmarks/reload/results/9665c00.json`): detect
+  8.0, rebuild 1.6, swap/warm 4.0, paint 15.0 ms (two-frame diagnostic 31.0),
+  total 29.1 ms; one raw detect outlier at 68 ms. Trial 1 was a length-changing
+  edit on rustc (rebuild 176.1 ms, total 263.0 ms); trials 2-7 were same-length
+  literal patches (rebuild 1.5-2.1 ms). All five gate rows and both safety
+  checks pass. General non-literal controller compiles remain roughly 180-210 ms
+  depending on host noise; the floor and the earlier rejected type-erasure/
+  `opt-level=1`/unstable-flag probes are unchanged. Clean route run at
+  `9665c00` (`benchmarks/reload/results/routes-9665c00.json`): detect 3.0,
+  rebuild 184.1 (hot compile 183.0), swap 6.6, request 4.0 ms, total 199.5 ms
+  against 481.3 ms full-plugin fallback; all 7 trials hot. Unit tests cover
+  guard cases and malformed-object descriptors; 95 dev tests pass.
 - Reload speed and stability (2.0 cards A2-16 and A2-08): `Router::register_with<C>`
   is now a small generic wrapper around a non-generic `register_handler` core,
   cutting the route-slice compile median from 236.2 to 194.3 ms in the scratch
@@ -156,7 +160,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   controller reloads median 208 ms, 4,258 concurrent requests through swaps
   with 0 bad responses, failed build keeps old generation, rapid saves converge,
   duplicate route draw fails activation without switching routes and recovers,
-  24 cached scaffold reloads across 30 generations. Not adopted: controller
+  30 generations on one host pid on the hot-slot path (indirect scaffold-reuse
+  evidence; no direct cache-hit log). Not adopted: controller
   type erasure, `opt-level=1`, frontend job tuning and unstable rustc flags
   gave no stable controller-slice win.
 - Reload paint probe and gate (2.0 card A2-08): `benchmarks/reload/measure.mjs`
