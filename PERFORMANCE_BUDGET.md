@@ -18,10 +18,27 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 2.0 ms at `58874fa` (seven trials, clean tree; raw 2-3 ms; 2.0 ms at `fcfd795`, 8.0 ms at `b2cb2bd`, 9.0 ms at `38125f3`, 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 187.1 ms at `58874fa` (raw 176.2-206.4 ms), within budget; pruned hot-slice search path, host-mapped objects (no `rust-lld`) and cached scaffold image; 181.0 ms at `fcfd795`, 182.2 ms at `b2cb2bd`, 182.1 ms at `38125f3`, 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 4.1 ms at `58874fa` (raw 3.7-5.1 ms; 4.0 ms at `fcfd795`, 4.1 ms at `b2cb2bd`, 4.2 ms at `38125f3`, 4.4 ms at `d967367`, 3.5 ms at `0ed78dc`); cached scaffold image + host slot activation, within budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 14.0 ms at `58874fa` (raw 5-18 ms; first-frame probe: 0 ms timer after the first animation frame following the DOM change, after that frame's renderer paint; display presentation is not observable from the page; DOM update 3.0 ms; two-frame diagnostic 30.0 ms), within budget; 9.0 ms at `fcfd795` (two-frame diagnostic 24.0 ms). Earlier runs used the two-frame definition (11.0 ms at `b2cb2bd` on the first-frame probe with two-frame diagnostic 26.0 ms; 32.0 ms at `38125f3`, best 23.0 ms; over budget). |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 8.0 ms at `0d491d0` (seven trials, clean tree; raw 7-54 ms, one 54 ms outlier in trial 5; 2.0 ms at `58874fa`, 2.0 ms at `fcfd795`, 8.0 ms at `b2cb2bd`, 9.0 ms at `38125f3`, 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 1.6 ms at `0d491d0` (raw 1.5-181.1 ms: trial 1 was 181.1 ms on captured rustc because the literal length changed; trials 2-7 were 1.5-2.0 ms on the guarded literal fast path with 0.2 ms literal patch), within budget; the general non-literal controller compile floor stays near 180-190 ms (187.1 ms at `58874fa`, 181.0 ms at `fcfd795`, 182.2 ms at `b2cb2bd`, 182.1 ms at `38125f3`, 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`). |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 3.9 ms at `0d491d0` (raw 3.5-4.2 ms; 4.1 ms at `58874fa`, 4.0 ms at `fcfd795`, 4.1 ms at `b2cb2bd`, 4.2 ms at `38125f3`, 4.4 ms at `d967367`, 3.5 ms at `0ed78dc`); cached scaffold image + host slot activation, within budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 17.0 ms at `0d491d0` (raw 5-19 ms; first-frame probe: 0 ms timer after the first animation frame following the DOM change, after that frame's renderer paint; display presentation is not observable from the page; DOM update 4.0 ms; two-frame diagnostic 31.0 ms), within budget; 14.0 ms at `58874fa` (two-frame diagnostic 30.0 ms), 9.0 ms at `fcfd795` (two-frame diagnostic 24.0 ms). Earlier runs used the two-frame definition (11.0 ms at `b2cb2bd` on the first-frame probe with two-frame diagnostic 26.0 ms; 32.0 ms at `38125f3`, best 23.0 ms; over budget). |
+
+The `0d491d0` clean run adds a guarded literal fast path: when a controller
+edit changes only plain string literals (no raw/byte/C strings or escapes),
+keeps their UTF-8 byte length, and is byte-identical everywhere outside the
+literals, the hot slice patches the cached action-object `.rdata` descriptors
+after checking a unique occurrence, a matching section-relative `ADDR64`
+relocation, the descriptor length and non-overlapping spans. Any failed check
+falls back to captured rustc. The reported rebuild median is the literal-patch
+median; trial 1 and all code, length, escape, raw-string or comment/whitespace
+edits still pay the rustc compile floor. The local soak (`benchmarks/reload/soak.mjs`,
+not CI) separately recorded 15 unloaded length-changing controller reloads at
+221 ms median (rebuild 207.6 ms), 15 literal patches at 9 ms reload median
+(rebuild 1.7 ms, patch 0.2 ms), 8,627 concurrent requests through 15 reloads
+with 0 bad responses, failed-build and duplicate-route recovery, route edits
+after controller edits, and 30 generations with same host pid and +1.84 MiB
+working / +2.34 MiB private memory; raw result
+`benchmarks/reload/results/soak-0d491d0.json`.
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -124,36 +141,45 @@ jemalloc cannot link instead of stopping the other runs.
 H-01/H-02 measure the four stages of the 270 ms split through the real
 `iron dev --refresh` loop on the reference app. Source-only edits on Windows GNU
 now use the persistent thin-plugin host (the guarded hot slice maps objects
-directly in the host; other plugins compile+link and activate); other edits
-fall back to the supervised process-restart path (cargo rebuild, new child
-process, proxy port switch). Both are separate from the in-process `cdylib`
+directly in the host; same-length plain string literal controller edits patch
+cached objects without rustc; other plugins compile+link and activate); other
+edits fall back to the supervised process-restart path (cargo rebuild, new
+child process, proxy port switch). Both are separate from the in-process `cdylib`
 generation swap in `crates/hotreload`.
 
-Measured on **2026-12-18** at commit `58874fa` (clean tree, branch
+Measured on **2026-12-18** at commit `0d491d0` (clean tree, branch
 `auth/mail-templates`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **2.0 ms** | yes |
-| Rebuild | 200 ms | **187.1 ms** | yes |
-| Swap, warm, first request | 10 ms | **4.1 ms** | yes |
-| Paint the change | 20 ms | **14.0 ms** | yes |
-| **Total** | **270 ms** | **210.8 ms** | yes |
+| Detect the save | 40 ms | **8.0 ms** | yes (one 54 ms raw outlier) |
+| Rebuild | 200 ms | **1.6 ms** | yes (trial 1 rustc 181.1 ms; trials 2-7 literal patch 1.5-2.0 ms) |
+| Swap, warm, first request | 10 ms | **3.9 ms** | yes |
+| Paint the change | 20 ms | **17.0 ms** | yes |
+| **Total** | **270 ms** | **30.5 ms** | yes (trial 1 total 198.1 ms) |
+
+Trial 1 changed the literal length from the warmup value and ran captured
+rustc (`rebuild_path: hot-compile`, compile 179.4 ms, rebuild 181.1 ms); trials
+2-7 changed only the same-length `EDITION` string literal (`literal-patch`,
+literal patch 0.2 ms each, rebuild 1.5-2.0 ms). The median is the literal-patch
+median; general non-literal controller compiles still use rustc at ~180-190 ms.
+Each trial records `rebuild_path`, `hot_compile_ms` and `literal_patch_ms` from
+the stderr timing line.
 
 The harness also records two diagnostics: `dom_update_ms`, the first time a
-`MutationObserver` sees `#edition` with the new text (median 3.0 ms), and
+`MutationObserver` sees `#edition` with the new text (median 4.0 ms), and
 `paint_two_frames_ms`, `Date.now()` two animation frames after `#edition`
-changes (median 30.0 ms, raw 21-33 ms; the paint definition used by earlier
+changes (median 31.0 ms, raw 19-34 ms; the paint definition used by earlier
 runs). Neither has a budget or enters the total.
 
-Safety checks in the same run: 31 old-generation HTTP 200 responses through a
-build (40 requests during the check) with 0 failures and 6 new-generation 200
+Safety checks in the same run: 29 old-generation HTTP 200 responses through a
+build (38 requests during the check) with 0 failures and 6 new-generation 200
 responses after ready; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter
 (generation 2). Raw trials, machine data and the method are in
-[`benchmarks/reload/results/58874fa.json`](benchmarks/reload/results/58874fa.json),
+[`benchmarks/reload/results/0d491d0.json`](benchmarks/reload/results/0d491d0.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
@@ -164,29 +190,36 @@ observable from the page); the old two-frame timestamp stays as the
 `paint_two_frames_ms` diagnostic. The official paint wait no longer waits for
 the diagnostic, and probe stamps carry their expected edition. The budgets, the
 total formula and the gate logic are unchanged. Rebuild raw trials were
-176.2-206.4 ms; hot-slice compiles use a pruned `-L` search path (one flat
-metadata directory plus the direct, proc-macro and native directories;
-interleaved scratch probe 142.7 vs 171.5 ms median, 7 samples each). The
-previous clean run at `fcfd795` measured 2.0 / 181.0 / 4.0 / 9.0 ms, total
-195.7 ms (two-frame diagnostic 24.0 ms); the clean run at `b2cb2bd` measured
-8.0 / 182.2 / 4.1 / 11.0 ms, total 211.5 ms; the run at `38125f3` (two-frame
-paint definition) measured 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms, and
-failed paint only. Earlier paint medians (23.0-51.0 ms) used the two-frame definition
-and compare with the new diagnostic. The CI job `reload`
-(`.github/workflows/ci.yml`) runs `gate.test.mjs` and gates the latest recorded
-clean run (`gate.mjs --latest`); it does not run the live benchmark, so card
-A2-08 stays open until a live benchmark runs in CI on the Windows reference
-host.
+1.5-181.1 ms (median 1.6 ms; trial 1 181.1 ms rustc); the local soak
+(`benchmarks/reload/soak.mjs`, `results/soak-0d491d0.json`) recorded 15 unloaded
+length-changing controller reloads at 221 ms median (rebuild 207.6 ms) and 15
+literal patches at 9 ms reload median (rebuild 1.7 ms, patch 0.2 ms). Hot-slice
+compiles use a pruned `-L` search path (one flat metadata directory plus the
+direct, proc-macro and native directories; interleaved scratch probe 142.7 vs
+171.5 ms median, 7 samples each). The previous clean run at `58874fa` measured
+2.0 / 187.1 / 4.1 / 14.0 ms, total 210.8 ms (two-frame diagnostic 30.0 ms);
+`fcfd795` measured 2.0 / 181.0 / 4.0 / 9.0 ms, total 195.7 ms (two-frame
+diagnostic 24.0 ms); `b2cb2bd` measured 8.0 / 182.2 / 4.1 / 11.0 ms, total
+211.5 ms; `38125f3` (two-frame paint definition) measured 9.0 / 182.1 / 4.2 /
+32.0 ms, total 228.6 ms, and failed paint only. Earlier paint medians
+(23.0-51.0 ms) used the two-frame definition and compare with the new
+diagnostic. The CI job `reload` (`.github/workflows/ci.yml`) runs
+`gate.test.mjs` and gates the latest recorded clean run (`gate.mjs --latest`);
+it does not run the live benchmark, so card A2-08 stays open until a live
+benchmark runs in CI on the Windows reference host.
 
 The route-edit benchmark (`bun benchmarks/reload/routes.mjs`, spike note
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)) measured a
-`routes.rs` edit at commit `b75d0ca`
-([`benchmarks/reload/results/routes-b75d0ca.json`](benchmarks/reload/results/routes-b75d0ca.json)):
-detect 3.0, rebuild 188.8 (hot compile 187.5), swap 6.3, request 4.0 ms, total
-206.1 ms median over seven hot-path trials (raw 201.3-210.9 ms), against
-505.9 ms total (rebuild 493.3 ms) for one full plugin fallback edit in the
-same run. The previous clean run at `3d6be46` measured total 202.8 ms (rebuild
-189.9, hot compile 188.5) against 500.1 ms for the fallback
+`routes.rs` edit at commit `0d491d0`
+([`benchmarks/reload/results/routes-0d491d0.json`](benchmarks/reload/results/routes-0d491d0.json)):
+detect 3.0, rebuild 187.3 (hot compile 186.2), swap 6.7, request 3.0 ms, total
+201.6 ms median over seven hot-path trials (raw 197.9-206.0 ms), against
+501.6 ms total (rebuild 488.9 ms) for one full plugin fallback edit in the
+same run. The previous clean run at `b75d0ca` measured total 206.1 ms (rebuild
+188.8, hot compile 187.5) against 505.9 ms for the fallback
+([`benchmarks/reload/results/routes-b75d0ca.json`](benchmarks/reload/results/routes-b75d0ca.json));
+the run at `3d6be46` measured total 202.8 ms (rebuild 189.9, hot compile 188.5)
+against 500.1 ms
 ([`benchmarks/reload/results/routes-3d6be46.json`](benchmarks/reload/results/routes-3d6be46.json));
 the run at `9998387` measured total 253.7 ms (rebuild 238.3, hot compile 236.2)
 against 554.2 ms
@@ -223,6 +256,37 @@ baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms),
 and a same-session control at `d6871ab` was 14.0 / 3,495.0 / 383.3 / 30.0 ms
 (total 3,957.4 ms) in
 [`benchmarks/reload/results/d6871ab.json`](benchmarks/reload/results/d6871ab.json).
+The `0d491d0` pass adds:
+
+- **Guarded literal fast path.** Same-length plain string-literal controller
+  edits patch cached action-object `.rdata` bytes after a byte-exact guard
+  outside literals and a COFF relocation/descriptor-length/overlap check;
+  anything else runs captured rustc. Unit tests cover the tokenizer guard and
+  a synthetic COFF descriptor patch. Clean controller run: 8.0 / 1.6 / 3.9 /
+  17.0 ms, total 30.5 ms (trial 1 181.1 ms rustc rebuild; trials 2-7 1.5-2.0 ms
+  literal patch; two-frame diagnostic 31.0 ms); all five gate rows and both
+  safety checks pass.
+- **Harness evidence and soak harness.** `measure.mjs` now enables
+  `IRON_DEV_TIMING=1`, records `rebuild_path`/`hot_compile_ms`/
+  `literal_patch_ms` per trial, and polls `/__hotreload/status` for the settled
+  failed-build error so the hot-slice retry timing line cannot race the check.
+  `benchmarks/reload/soak.mjs` is a reproducible local soak: 15 unloaded
+  controller reloads median 221 ms (rebuild 207.6 ms), 15 literal reloads
+  median 9 ms (rebuild 1.7 ms, patch 0.2 ms), 8,627 concurrent requests through
+  15 reloads with 0 bad responses and 16 editions seen, failed build kept
+  generation 1 and recovered in 179 ms, route add/remove 244/229 ms, route add/
+  remove after a controller edit 226/226 ms, rapid saves converging in 409 ms,
+  30 generations (15 hot compiles, 15 literal patches) on one host pid with
+  +1.84 MiB working / +2.34 MiB private, and duplicate-route failure keeping
+  generation 84 serving with `/about` 404 and recovering in 592 ms (post-
+  recovery route add 577 ms).
+- **Clean route run at `0d491d0`.** Detect 3.0, rebuild 187.3 (hot compile
+  186.2), swap 6.7, request 3.0 ms, total 201.6 ms against 501.6 ms fallback;
+  seven hot-path trials, all page and route checks pass.
+- **Not changed.** General non-literal controller compiles still use captured
+  rustc at ~180-190 ms; the earlier type-erasure, `opt-level=1`, frontend tuning
+  and unstable-flag probes gave no stable win. Routes still compile on rustc.
+
 The `58874fa` pass adds (with follow-up fixes in `3d6be46` and `b75d0ca`):
 
 - **Router registration split.** `Router::register_with<C>` is a small generic

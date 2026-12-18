@@ -192,32 +192,43 @@ choose well between two ways to do the same thing.
 The budget is **270 ms** from save to screen. It is split so each part can be
 measured and improved alone.
 
-| Stage | Budget | Measured on `examples/reference` (2026-12-18, `58874fa`) | Where it lives |
+| Stage | Budget | Measured on `examples/reference` (2026-12-18, `0d491d0`) | Where it lives |
 |---|---:|---|---|
-| Detect the save | 40 ms | **2.0 ms** median (within budget) | `crates/iron-cli/src/dev.rs` watcher |
-| Rebuild | 200 ms | **187.1 ms** median (within budget) | `crates/iron-cli/src/dev/thin.rs`, `dev/thin/args.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
-| Swap, warm, first request | 10 ms | **4.1 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
-| Paint the change | 20 ms | **14.0 ms** median (within budget) | in-page refresh client, first-frame probe |
-| **Total** | **270 ms** | **210.8 ms** median (within budget) | |
+| Detect the save | 40 ms | **8.0 ms** median (within budget; one 54 ms raw outlier) | `crates/iron-cli/src/dev.rs` watcher |
+| Rebuild | 200 ms | **1.6 ms** median (within budget; trial 1 rustc 181.1 ms, trials 2-7 literal patch 1.5-2.0 ms) | `crates/iron-cli/src/dev/thin.rs`, `dev/thin/args.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
+| Swap, warm, first request | 10 ms | **3.9 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
+| Paint the change | 20 ms | **17.0 ms** median (within budget) | in-page refresh client, first-frame probe |
+| **Total** | **270 ms** | **30.5 ms** median (within budget; trial 1 total 198.1 ms) | |
 
-Measured on Windows 11, i5-11400, 15.7 GiB at commit `58874fa` (clean tree):
-seven trials through `iron dev --refresh` on `examples/reference`. All four
-stages and the total meet their budgets. Paint is a 0 ms timer after the first
-animation frame following the DOM change (after that frame's renderer paint;
-display presentation is not observable from the page; the earlier
-two-animation-frame definition stays as the diagnostic `paint_two_frames_ms`,
-30.0 ms in this run); the text reached the DOM in a median 3.0 ms. The
-old generation served 31 HTTP 200 responses through a build (40 requests
-during the check) with 0 failures and 6 new-generation 200 responses after
-ready; a failed build kept generation 2 serving with the compiler error in
-`/__hotreload/status` and an unchanged generation counter. The harness is
-`benchmarks/reload/measure.mjs`; raw trials and machine data are in
-`benchmarks/reload/results/58874fa.json` and the method is in
-`benchmarks/reload/README.md`. The previous clean run at `fcfd795` measured
-195.7 ms total. A route-table edit benchmark (`benchmarks/reload/routes.mjs`,
-`results/routes-b75d0ca.json`, spike note `benchmarks/reload/ROUTES.md`)
-measured 206.1 ms total median for a `routes.rs` edit against 505.9 ms for one
-full plugin fallback edit in the same run (previous clean run at `3d6be46`:
+Measured on Windows 11, i5-11400, 15.7 GiB at commit `0d491d0` (clean tree):
+seven trials through `iron dev --refresh` on `examples/reference`. Trial 1 was a
+length-changing controller edit on captured rustc (rebuild 181.1 ms); trials 2-7
+were same-length plain string literal edits on the guarded literal fast path
+(rebuild 1.5-2.0 ms, literal patch 0.2 ms). The median rebuild is the
+literal-patch median; general non-literal controller compiles remain near
+180-190 ms. All four stages and the total meet their budgets. Paint is a 0 ms
+timer after the first animation frame following the DOM change (after that
+frame's renderer paint; display presentation is not observable from the page;
+the earlier two-animation-frame definition stays as the diagnostic
+`paint_two_frames_ms`, 31.0 ms in this run); the text reached the DOM in a
+median 4.0 ms. The old generation served 29 HTTP 200 responses through a build
+(38 requests during the check) with 0 failures and 6 new-generation 200
+responses after ready; a failed build kept generation 2 serving with the
+compiler error in `/__hotreload/status` and an unchanged generation counter.
+The harness is `benchmarks/reload/measure.mjs` and records each trial's
+`rebuild_path`; raw trials and machine data are in
+`benchmarks/reload/results/0d491d0.json` and the method is in
+`benchmarks/reload/README.md`. The previous clean run at `58874fa` measured
+210.8 ms total and `fcfd795` 195.7 ms. The local soak
+(`benchmarks/reload/soak.mjs`, `results/soak-0d491d0.json`) passed: 15 unloaded
+controller reloads median 221 ms, 15 literal reloads median 9 ms, 8,627
+concurrent requests through 15 reloads with 0 bad responses, failed-build and
+duplicate-route recovery, 30 generations with same host pid and +1.84 MiB
+working / +2.34 MiB private memory. A route-table edit benchmark
+(`benchmarks/reload/routes.mjs`, `results/routes-0d491d0.json`, spike note
+`benchmarks/reload/ROUTES.md`) measured 201.6 ms total median for a `routes.rs`
+edit against 501.6 ms for one full plugin fallback edit in the same run
+(previous clean run at `b75d0ca`: 206.1 ms against 505.9 ms; at `3d6be46`:
 202.8 ms against 500.1 ms; at `9998387`: 253.7 ms against 554.2 ms). The
 earliest baseline at `9f6ef8f`
 measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect

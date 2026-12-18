@@ -176,7 +176,7 @@ retry of failed occurrences and timezone-rule fingerprints.
 | Tool | State | Notes |
 |---|---|---|
 | `iron dev` | ● | Build and run, watch, template reload |
-| Hot reload | ● | Generation swap; reload bar measured on `examples/reference` at `58874fa` (detect 2.0, rebuild 187.1, swap/warm 4.1, paint 14.0 with the first-frame probe, two-frame diagnostic 30.0; total 210.8 ms; all stages and total meet the 270 ms budget and the gate passes); route hot slice at `b75d0ca` (206.1 ms total vs 505.9 ms full-plugin fallback) |
+| Hot reload | ● | Generation swap; reload bar measured on `examples/reference` at `0d491d0` (detect 8.0, rebuild 1.6 median with trial 1 at 181.1 ms on rustc and trials 2-7 on same-length literal patches, swap/warm 3.9, paint 17.0 with the first-frame probe, two-frame diagnostic 31.0; total 30.5 ms; all stages and total meet the 270 ms budget and the gate passes); route hot slice at `0d491d0` (201.6 ms total vs 501.6 ms full-plugin fallback); local soak passed |
 | Trace and viewer | ● | V-01 to V-05 and V-04T: `iron-trace`, dev endpoint, viewer and `iron trace` |
 | Error overlay | ◐ | Build errors shown; runtime error file/line is H-03 |
 | Generators | ● | G1/G2 gaps; see the board |
@@ -201,18 +201,26 @@ its `tests/mail.rs` runs the forgot and reset pages through
 exists and publishes the four speed numbers with machine and commit in
 [`examples/reference/README.md`](examples/reference/README.md) (PR-01). Its
 save-to-screen number is the supervised `iron dev --refresh` path. The reload
-bar on this app at commit `58874fa` measured detect 2.0 ms (within the 40 ms
-budget), rebuild 187.1 ms (within 200 ms), swap/warm 4.1 ms (within 10 ms) and
-paint 14.0 ms (within 20 ms, first-frame probe after the frame's renderer paint;
-the old two-frame diagnostic is 30.0 ms), total 210.8 ms (within 270 ms); all
-stages and total meet the budget, the gate passes every row, and the old
-generation serves through builds and failed builds under `iron dev --refresh`.
-Raw trials are in `benchmarks/reload/results/58874fa.json`; the previous clean
-run at `fcfd795` measured total 195.7 ms. The route-edit benchmark at
-`b75d0ca` measured 206.1 ms total against 505.9 ms for a full plugin fallback
-edit (`benchmarks/reload/ROUTES.md`, `results/routes-b75d0ca.json`; previous
-clean run at `3d6be46`: 202.8 ms against 500.1 ms; at `9998387`: 253.7 ms
-against 554.2 ms).
+bar on this app at commit `0d491d0` measured detect 8.0 ms (within the 40 ms
+budget; raw 7-54 ms with one outlier), rebuild 1.6 ms median (within 200 ms;
+trial 1 was 181.1 ms on rustc and trials 2-7 were 1.5-2.0 ms same-length
+literal patches; general non-literal controller compiles remain near
+180-190 ms), swap/warm 3.9 ms (within 10 ms) and paint 17.0 ms (within 20 ms,
+first-frame probe after the frame's renderer paint; the old two-frame
+diagnostic is 31.0 ms), total 30.5 ms (within 270 ms); all stages and total meet
+the budget, the gate passes every row, and the old generation serves through
+builds and failed builds under `iron dev --refresh`. Raw trials are in
+`benchmarks/reload/results/0d491d0.json`; the previous clean run at `58874fa`
+measured total 210.8 ms and `fcfd795` 195.7 ms. The local soak
+(`benchmarks/reload/soak.mjs`, `results/soak-0d491d0.json`) passed at `0d491d0`:
+8,627 concurrent requests through 15 reloads with 0 bad responses, failed-build
+and duplicate-route recovery, route edits after controller edits, and 30
+generations with +1.84 MiB working / +2.34 MiB private memory. The route-edit
+benchmark at `0d491d0` measured 201.6 ms total against 501.6 ms for a full
+plugin fallback edit (`benchmarks/reload/ROUTES.md`,
+`results/routes-0d491d0.json`; previous clean run at `b75d0ca`: 206.1 ms
+against 505.9 ms; at `3d6be46`: 202.8 ms against 500.1 ms; at `9998387`: 253.7
+ms against 554.2 ms).
 `benchmarks/reload/README.md` and `PERFORMANCE_BUDGET.md` record the method and
 history. The baseline at
 `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).

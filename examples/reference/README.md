@@ -84,25 +84,35 @@ differences as noise.
 PR-01 provides the fixed app, the committed baseline and the raw trials.
 **Save-to-screen here is the supervised `iron dev --refresh` path:** save →
 rebuild → swap → browser reload → paint. The latest clean seven-trial run at
-commit `58874fa` measured detect 2.0 ms, rebuild 187.1 ms, swap/warm/first
-request 4.1 ms and paint 14.0 ms (total 210.8 ms; all four stages and the total
-are inside the budgets), with the text reaching the DOM in 3.0 ms and the old
-two-frame paint diagnostic at 30.0 ms; raw trials are in
-`benchmarks/reload/results/58874fa.json`. Paint is measured with a 0 ms timer
-after the first animation frame following the DOM change (after that frame's
-renderer paint; display presentation is not observable from the page). The
-previous clean run at `fcfd795` measured 2.0 / 181.0 / 4.0 / 9.0 ms (total
-195.7 ms; two-frame diagnostic 24.0 ms; `benchmarks/reload/results/fcfd795.json`),
-`b2cb2bd` measured 8.0 / 182.2 / 4.1 / 11.0 ms (total 211.5 ms;
-two-frame diagnostic 26.0 ms; `benchmarks/reload/results/b2cb2bd.json`), and
-`38125f3` (two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms (total
-228.6 ms; `benchmarks/reload/results/38125f3.json`).
-A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `b75d0ca` measured
-detect 3.0, rebuild 188.8 (hot compile 187.5), swap 6.3, request 4.0 ms, total
-206.1 ms median, against 505.9 ms total for a full plugin fallback edit in the
-same run; raw trials are in `benchmarks/reload/results/routes-b75d0ca.json`.
-The earlier clean route run at `3d6be46` measured total 202.8 ms against
-500.1 ms; at `9998387` total 253.7 ms against 554.2 ms.
+commit `0d491d0` measured detect 8.0 ms, rebuild 1.6 ms, swap/warm/first
+request 3.9 ms and paint 17.0 ms (total 30.5 ms; all four stages and the total
+are inside the budgets), with the text reaching the DOM in 4.0 ms and the old
+two-frame paint diagnostic at 31.0 ms; raw trials are in
+`benchmarks/reload/results/0d491d0.json`. Trial 1 was a length-changing
+controller edit on captured rustc (rebuild 181.1 ms, total 198.1 ms); trials
+2-7 were same-length plain string literal edits on the guarded literal fast
+path (rebuild 1.5-2.0 ms, literal patch 0.2 ms). General non-literal controller
+compiles remain near 180-190 ms. One raw detect trial was 54 ms; the median is
+8.0 ms. Paint is measured with a 0 ms timer after the first animation frame
+following the DOM change (after that frame's renderer paint; display
+presentation is not observable from the page). The previous clean run at
+`58874fa` measured 2.0 / 187.1 / 4.1 / 14.0 ms (total 210.8 ms; two-frame
+diagnostic 30.0 ms; `benchmarks/reload/results/58874fa.json`), `fcfd795`
+measured 2.0 / 181.0 / 4.0 / 9.0 ms (total 195.7 ms; two-frame diagnostic
+24.0 ms; `benchmarks/reload/results/fcfd795.json`), `b2cb2bd` measured 8.0 /
+182.2 / 4.1 / 11.0 ms (total 211.5 ms; two-frame diagnostic 26.0 ms;
+`benchmarks/reload/results/b2cb2bd.json`), and `38125f3` (two-frame paint)
+measured 9.0 / 182.1 / 4.2 / 32.0 ms (total 228.6 ms;
+`benchmarks/reload/results/38125f3.json`). The local soak
+(`benchmarks/reload/soak.mjs`) passed at `0d491d0`; raw result
+`benchmarks/reload/results/soak-0d491d0.json`.
+A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `0d491d0` measured
+detect 3.0, rebuild 187.3 (hot compile 186.2), swap 6.7, request 3.0 ms, total
+201.6 ms median, against 501.6 ms total for a full plugin fallback edit in the
+same run; raw trials are in `benchmarks/reload/results/routes-0d491d0.json`.
+The previous clean route run at `b75d0ca` measured total 206.1 ms against
+505.9 ms; at `3d6be46` total 202.8 ms against 500.1 ms; at `9998387` total
+253.7 ms against 554.2 ms.
 `benchmarks/reload/README.md`, `benchmarks/reload/ROUTES.md` and
 `PERFORMANCE_BUDGET.md` record the method and history. The harness is `benchmarks/reload/measure.mjs`; the baseline at commit
 `9f6ef8f` measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms) in

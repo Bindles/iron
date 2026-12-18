@@ -12,7 +12,7 @@ cards shipped (H17 blocked on external adopters, D10 open on an external
 review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
 next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(A2-01, A2-02 and A2-16 shipped; A2-08 gate passes at `58874fa` and the CI `reload` job gates the latest recorded run, but a live benchmark is not in CI yet; the other cards are open or blocked).
+(A2-01, A2-02 and A2-16 shipped; A2-08 gate passes at `0d491d0` and the CI `reload` job gates the latest recorded run, but a live benchmark is not in CI yet; the local soak harness `benchmarks/reload/soak.mjs` passes; the other cards are open or blocked).
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
@@ -227,6 +227,45 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 | S-02 | Refresh client swaps a script-free page's body in place instead of navigating (EventSource stays open, scroll kept; script pages, changed `<head>`, redirects and fetch failures fall back to reload; a pending fetch keeps a fresh error overlay); harness probe re-arms for in-page updates and records diagnostic `dom_update_ms` | Clean run at `ca6e32a`: paint median 26.0 ms (was 36.0 ms), `dom_update_ms` 4.0 ms; `cargo test -p hotreload-axum --lib` (46 passed); safety checks passed: 310 old-generation HTTP 200 responses during build, 0 failures, failed build kept old generation; `cargo fmt --check` |
 | S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()` and extracted into a tested `child_exited` helper; re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (36 passed) |
 | S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
+
+### Reload speed pass 10 (verified 2026-12-18)
+
+The tenth pass added a guarded same-length plain string-literal fast path to
+the controller hot slice (byte-identical source outside literals, equal UTF-8
+literal length, unique old literal not a substring of another, then a COFF
+`.rdata` occurrence/relocation/descriptor-length/overlap check before patching
+cached action objects; any failure falls back to rustc), added per-trial
+`rebuild_path`/`hot_compile_ms`/`literal_patch_ms` evidence to
+`benchmarks/reload/measure.mjs`, fixed the failed-build check to poll the
+settled `/__hotreload/status` error instead of matching a log substring, and
+added the reproducible local soak `benchmarks/reload/soak.mjs`. Clean
+controller run at `0d491d0`: detect 8.0 ms (one 54 ms raw outlier), rebuild
+1.6 ms, swap/warm 3.9 ms, paint 17.0 ms (two-frame diagnostic 31.0 ms), total
+30.5 ms; all five gate rows and both safety checks pass
+(`benchmarks/reload/results/0d491d0.json`). Trial 1 was a length-changing
+controller edit on captured rustc (181.1 ms rebuild; 198.1 ms total); trials
+2-7 were same-length literal patches (1.5-2.0 ms rebuild, 0.2 ms patch).
+General non-literal controller compiles still use rustc at ~180-190 ms. Clean
+route run at `0d491d0`: detect 3.0, rebuild 187.3 (hot compile 186.2), swap
+6.7, request 3.0 ms, total 201.6 ms against 501.6 ms full-plugin fallback
+(`benchmarks/reload/results/routes-0d491d0.json`, `benchmarks/reload/ROUTES.md`;
+previous clean `b75d0ca`: 206.1 ms against 505.9 ms). Clean local soak
+(`benchmarks/reload/results/soak-0d491d0.json`): 15 unloaded controller
+reloads median 221 ms (rebuild 207.6 ms), 15 literal reloads median 9 ms
+(rebuild 1.7 ms, patch 0.2 ms), 15 controller reloads under 16 concurrent
+`GET /` workers with 8,627 requests, 0 bad responses and 16 editions seen,
+failed build kept generation 1 and recovered in 179 ms, route add/remove
+244/229 ms, route add/remove after a controller edit 226/226 ms serving the new
+action, rapid saves converging in 409 ms, 30 generations (15 hot compiles, 15
+literal patches) on one host pid with +1.84 MiB working / +2.34 MiB private,
+and duplicate-route failure keeping generation 84 serving with `/about` 404
+and recovering through the full plugin in 592 ms (post-recovery route add
+577 ms). `cargo test -p iron-cli --bin iron dev::` passed (92 tests, including
+the literal tokenizer and synthetic COFF patch tests); `bun test
+benchmarks/reload/gate.test.mjs` passed (10 tests); `cargo fmt --check` on the
+changed Rust files passed. Not adopted: the general rustc compile floor was
+not lowered; the literal fast path only covers same-length plain string
+literals.
 
 ### Reload speed pass 9 (verified 2026-12-18)
 

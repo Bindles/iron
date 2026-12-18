@@ -207,14 +207,20 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `58874fa` (clean seven-trial run) the median stages
-were detect 2.0 ms, rebuild 187.1 ms, swap/warm 4.1 ms and paint 14.0 ms
-(total 210.8 ms; all four stages and the total are inside budget, and the gate
-passes; the previous clean run at `fcfd795` measured 195.7 ms). Paint is measured with a 0 ms timer after the first animation-frame
+On the reference app at `0d491d0` (clean seven-trial run) the median stages
+were detect 8.0 ms, rebuild 1.6 ms, swap/warm 3.9 ms and paint 17.0 ms
+(total 30.5 ms; all four stages and the total are inside budget, and the gate
+passes). Trial 1 was a length-changing controller edit on captured rustc
+(rebuild 181.1 ms); trials 2-7 were same-length literal edits on the guarded
+literal fast path (rebuild 1.5-2.0 ms, literal patch 0.2 ms each). The raw
+detect trials included one 54 ms outlier; the median is 8.0 ms. The previous
+clean run at `58874fa` measured 2.0 / 187.1 / 4.1 / 14.0 ms (total 210.8 ms);
+`fcfd795` measured 195.7 ms. The median rebuild is the literal-patch median;
+non-literal controller edits still pay the ~180-190 ms rustc floor. Paint is measured with a 0 ms timer after the first animation-frame
 callback following the `#edition` change (after that frame's renderer paint;
 display presentation is not observable from the page); the previous
-two-animation-frame definition stays as a diagnostic (30.0 ms, raw 21-33 ms;
-24.0 ms at `fcfd795`). The text reached the DOM in a median 3.0 ms. Source-only edits on
+two-animation-frame definition stays as a diagnostic (31.0 ms, raw 19-34 ms;
+30.0 ms at `58874fa`; 24.0 ms at `fcfd795`). The text reached the DOM in a median 4.0 ms. Source-only edits on
 Windows GNU use the persistent thin-plugin host.
 A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
 a scaffold DLL and an incremental cache, the edit is checked against a `src/`
@@ -232,7 +238,16 @@ scratch probe 142.7 vs 171.5 ms median). A watcher thread reads the object
 files while rustc closes them; the CLI preflights them as COFF against host
 exports and runtime symbols, and the host maps them directly into executable
 memory (sections, relocations, import slots, jump thunks, `.pdata` registration)
-and patches the slots; hot edits no longer spawn `rust-lld`. The host caches
+and patches the slots; hot edits no longer spawn `rust-lld`. Before invoking
+rustc on a controller edit, the literal guard accepts only same-length plain
+string-literal contents (no raw, byte, C or escaped strings) with every other
+source byte, including comments and whitespace, identical. The CLI object
+patch then requires each old literal to occur exactly once across allocatable
+COFF section raw data, in `.rdata`, with a matching `ADDR64` relocation
+(section symbol, addend equal to hit offset) and an equal descriptor length,
+rejecting overlapping spans, and patches the cached action objects before
+packing the same `IRONHOT1` payload. Any guard or object-check failure falls
+back to the normal rustc hot slice. The host caches
 the mapped scaffold image after the first hot activation and reuses it for
 later hot reloads; the library stays in `Host.libraries` for the host
 lifetime. It sets the route slot before the scaffold build, restores the
@@ -257,7 +272,7 @@ hot/full plugin builds. Hot-slice activation sends `skip-prepare|` and skips
 `prepare` (services stay alive); full/initial activations run `prepare` on a
 fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
 link or setup failures fall back to the full plugin or replay/restart. Previous
-clean runs: `58874fa` 210.8 ms, `fcfd795` 195.7 ms, `b2cb2bd` 211.5 ms, `38125f3` 228.6 ms (two-frame paint), `d967367` 244.6 ms, `53309e0` 228.6 ms,
+clean runs: `0d491d0` 30.5 ms (literal-patch median; trial 1 rustc total 198.1 ms, max 198.1 ms), `58874fa` 210.8 ms, `fcfd795` 195.7 ms, `b2cb2bd` 211.5 ms, `38125f3` 228.6 ms (two-frame paint), `d967367` 244.6 ms, `53309e0` 228.6 ms,
 `77b751f` 245.0 ms, `895e6b2` 260.7 ms,
 `0a9f515` 462.7 ms,
 `6d73d5a` 479.9 ms, `cf6cbc4` 1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a`
@@ -267,11 +282,11 @@ script-free page in place (so the EventSource stays open and the page keeps its
 scroll) and falls back to a full reload for pages with application scripts, a
 changed `<head>`, a redirected or non-HTML response, or a failed fetch. Paint is
 measured with a 0 ms timer after the first animation frame following the
-`#edition` change (after that frame's renderer paint; 14.0 ms median at
-`58874fa`, 9.0 ms at `fcfd795`); the earlier two-animation-frame definition, a 17-33 ms floor at
+`#edition` change (after that frame's renderer paint; 17.0 ms median at
+`0d491d0`, 14.0 ms at `58874fa`, 9.0 ms at `fcfd795`); the earlier two-animation-frame definition, a 17-33 ms floor at
 60 Hz even when the DOM update takes 5 ms, stays as the diagnostic
-`paint_two_frames_ms` (30.0 ms at `58874fa`, 24.0 ms at `fcfd795`). The swap stage is a few milliseconds
-(4.1 ms median at `58874fa`; 4.0 ms at `fcfd795`; 4.1 ms at `b2cb2bd`; 4.2 ms at `38125f3`; 3.5 ms at `0ed78dc`) because the DLL is loaded from
+`paint_two_frames_ms` (31.0 ms at `0d491d0`, 30.0 ms at `58874fa`, 24.0 ms at `fcfd795`). The swap stage is a few milliseconds
+(3.9 ms median at `0d491d0`; 4.1 ms at `58874fa`; 4.0 ms at `fcfd795`; 4.1 ms at `b2cb2bd`; 4.2 ms at `38125f3`; 3.5 ms at `0ed78dc`) because the DLL is loaded from
 pipe bytes without a fresh file scan and the hot slice skips `prepare`; supervising a child restart previously paid a ~230-250 ms
 first-execution scan of each linked executable. The hot slice handles one simple
 controller and `src/routes.rs`; an edit outside those guards falls back to the
@@ -279,12 +294,13 @@ full plugin and disables the hot path for that session. Action and route slots
 are process-wide: a request already in flight on an old generation that has
 not reached its action yet can dispatch through the newest slots, while
 requests already inside an action finish on the mapped old code. A routes-only edit at
-`b75d0ca` measured total 206.1 ms median (detect 3.0, rebuild 188.8 with hot
-compile 187.5, swap 6.3, request 4.0 ms) against 505.9 ms total for a full
-plugin fallback edit in the same run (`benchmarks/reload/results/routes-b75d0ca.json`,
+`0d491d0` measured total 201.6 ms median (detect 3.0, rebuild 187.3 with hot
+compile 186.2, swap 6.7, request 3.0 ms) against 501.6 ms total for a full
+plugin fallback edit in the same run (`benchmarks/reload/results/routes-0d491d0.json`,
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)); the previous
-clean run at `3d6be46` measured 202.8 ms against 500.1 ms and the run at
-`9998387` measured 253.7 ms against 554.2 ms. The route benchmark tolerates
+clean run at `b75d0ca` measured 206.1 ms against 505.9 ms, the run at
+`3d6be46` measured 202.8 ms against 500.1 ms and the run at `9998387`
+measured 253.7 ms against 554.2 ms. The route benchmark tolerates
 separate stdout/stderr pipe delivery order when it reads the stderr hot timing
 line without inflating request timing. Later generations reuse the host's
 `AppServices` and run `routes::draw` plus `migrations::all`, so setup done
@@ -296,6 +312,15 @@ hand-rolled HTTP parser still returns 501 for chunked request bodies.
 Several faster-sounding paths were measured on this Windows host; direct
 rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
 
+- **Same-length literal fast path (adopted in pass 10).** A guarded
+  literal-only source diff and cached-object `.rdata` patch avoid rustc for
+  same-length plain string-literal controller edits. Clean controller run at
+  `0d491d0` measured 8.0 / 1.6 / 3.9 / 17.0 ms medians, total 30.5 ms (trial 1
+  181.1 ms rustc rebuild; trials 2-7 1.5-2.0 ms literal patches); the first
+  local soak harness run passed all phases (8,627 concurrent requests, 0 bad,
+  failed-build and duplicate-route recovery, 30 generations +1.84 MiB working/
+  +2.34 MiB private). Non-literal controller compiles still pay the rustc floor
+  (~180-190 ms); this does not make general code edits faster than rustc.
 - **Guarded controller slice, object plugins, pipe bytes and manual PE loading
   (adopted in pass 5).** A six-contender tournament in scratch produced:
   `hot-slice-2` (guarded controller-only slice, save→HTTP 244.8 ms median:
@@ -1089,6 +1114,10 @@ second, bidirectional call; they are not claimed here.
 
 ## Limits that are not hidden
 
+* **Literal fast path is narrow.** It applies only to same-length plain string
+  literals without escapes and byte-identical source outside them. Code,
+  signature, type, length, escape, raw/byte/C string, comment and whitespace
+  edits still run rustc; general controller compiles remain near 180-190 ms.
 * **Development only.** The loader trusts the worker. The ABI guard prevents
   mistakes between compatible builds; it is not a sandbox and does not stop a
   malicious library.

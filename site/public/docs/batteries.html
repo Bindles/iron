@@ -608,7 +608,7 @@ retry of failed occurrences and timezone-rule fingerprints.</p>
 <tr>
 <td>Hot reload</td>
 <td>●</td>
-<td>Generation swap; reload bar measured on <code>examples/reference</code> at <code>58874fa</code> (detect 2.0, rebuild 187.1, swap/warm 4.1, paint 14.0 with the first-frame probe, two-frame diagnostic 30.0; total 210.8 ms; all stages and total meet the 270 ms budget and the gate passes); route hot slice at <code>b75d0ca</code> (206.1 ms total vs 505.9 ms full-plugin fallback)</td>
+<td>Generation swap; reload bar measured on <code>examples/reference</code> at <code>0d491d0</code> (detect 8.0, rebuild 1.6 median with trial 1 at 181.1 ms on rustc and trials 2-7 on same-length literal patches, swap/warm 3.9, paint 17.0 with the first-frame probe, two-frame diagnostic 31.0; total 30.5 ms; all stages and total meet the 270 ms budget and the gate passes); route hot slice at <code>0d491d0</code> (201.6 ms total vs 501.6 ms full-plugin fallback); local soak passed</td>
 </tr>
 <tr>
 <td>Trace and viewer</td>
@@ -683,18 +683,26 @@ its <code>tests/mail.rs</code> runs the forgot and reset pages through
 exists and publishes the four speed numbers with machine and commit in
 <code>examples/reference/README.md</code> (PR-01). Its
 save-to-screen number is the supervised <code>iron dev --refresh</code> path. The reload
-bar on this app at commit <code>58874fa</code> measured detect 2.0 ms (within the 40 ms
-budget), rebuild 187.1 ms (within 200 ms), swap/warm 4.1 ms (within 10 ms) and
-paint 14.0 ms (within 20 ms, first-frame probe after the frame&#39;s renderer paint;
-the old two-frame diagnostic is 30.0 ms), total 210.8 ms (within 270 ms); all
-stages and total meet the budget, the gate passes every row, and the old
-generation serves through builds and failed builds under <code>iron dev --refresh</code>.
-Raw trials are in <code>benchmarks/reload/results/58874fa.json</code>; the previous clean
-run at <code>fcfd795</code> measured total 195.7 ms. The route-edit benchmark at
-<code>b75d0ca</code> measured 206.1 ms total against 505.9 ms for a full plugin fallback
-edit (<code>benchmarks/reload/ROUTES.md</code>, <code>results/routes-b75d0ca.json</code>; previous
-clean run at <code>3d6be46</code>: 202.8 ms against 500.1 ms; at <code>9998387</code>: 253.7 ms
-against 554.2 ms).
+bar on this app at commit <code>0d491d0</code> measured detect 8.0 ms (within the 40 ms
+budget; raw 7-54 ms with one outlier), rebuild 1.6 ms median (within 200 ms;
+trial 1 was 181.1 ms on rustc and trials 2-7 were 1.5-2.0 ms same-length
+literal patches; general non-literal controller compiles remain near
+180-190 ms), swap/warm 3.9 ms (within 10 ms) and paint 17.0 ms (within 20 ms,
+first-frame probe after the frame&#39;s renderer paint; the old two-frame
+diagnostic is 31.0 ms), total 30.5 ms (within 270 ms); all stages and total meet
+the budget, the gate passes every row, and the old generation serves through
+builds and failed builds under <code>iron dev --refresh</code>. Raw trials are in
+<code>benchmarks/reload/results/0d491d0.json</code>; the previous clean run at <code>58874fa</code>
+measured total 210.8 ms and <code>fcfd795</code> 195.7 ms. The local soak
+(<code>benchmarks/reload/soak.mjs</code>, <code>results/soak-0d491d0.json</code>) passed at <code>0d491d0</code>:
+8,627 concurrent requests through 15 reloads with 0 bad responses, failed-build
+and duplicate-route recovery, route edits after controller edits, and 30
+generations with +1.84 MiB working / +2.34 MiB private memory. The route-edit
+benchmark at <code>0d491d0</code> measured 201.6 ms total against 501.6 ms for a full
+plugin fallback edit (<code>benchmarks/reload/ROUTES.md</code>,
+<code>results/routes-0d491d0.json</code>; previous clean run at <code>b75d0ca</code>: 206.1 ms
+against 505.9 ms; at <code>3d6be46</code>: 202.8 ms against 500.1 ms; at <code>9998387</code>: 253.7
+ms against 554.2 ms).
 <code>benchmarks/reload/README.md</code> and <code>PERFORMANCE_BUDGET.md</code> record the method and
 history. The baseline at
 <code>9f6ef8f</code> was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms).

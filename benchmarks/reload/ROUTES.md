@@ -8,8 +8,8 @@ hot-slice path instead of rebuilding the full plugin.
 ## Measured result
 
 Raw result:
-[`results/routes-b75d0ca.json`](results/routes-b75d0ca.json), recorded on
-2026-12-18 at commit `b75d0ca` (clean tree, branch `auth/mail-templates`,
+[`results/routes-0d491d0.json`](results/routes-0d491d0.json), recorded on
+2026-12-18 at commit `0d491d0` (clean tree, branch `auth/mail-templates`,
 Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1) with seven measured
 trials on `examples/reference` through `iron dev --refresh`.
 
@@ -21,30 +21,34 @@ the route table. `GET /about` returns 404 before the add and 200 after it;
 | Stage | Route hot slice (median) | Full plugin fallback (one edit, same run) |
 |---|---:|---:|
 | Detect the save | 3.0 ms | 8.0 ms |
-| Rebuild (`Built in`) | 188.8 ms | 493.3 ms |
-| Swap, warm, first request (`Ready in`) | 6.3 ms | 4.6 ms |
-| First `GET /about` with the new status (`request`) | 4.0 ms | — |
-| **Total** | **206.1 ms** | **505.9 ms** |
+| Rebuild (`Built in`) | 187.3 ms | 488.9 ms |
+| Swap, warm, first request (`Ready in`) | 6.7 ms | 4.7 ms |
+| First `GET /about` with the new status (`request`) | 3.0 ms | — |
+| **Total** | **201.6 ms** | **501.6 ms** |
 
-Route hot raw medians: rebuild trials 188.3-194.0 ms (hot compile 187.5 ms
-median), swap 5.5-6.8 ms, request 3-5 ms, total 201.3-210.9 ms. The full
+Route hot raw medians: rebuild trials 183.9-190.6 ms (hot compile 186.2 ms
+median), swap 5.6-7.0 ms, request 2-5 ms, total 197.9-206.0 ms. The full
 plugin fallback is one `src/models/mod.rs` comment edit at the end of the same
 run (it runs last because it retires the hot plan for the session). It is
-about 2.5x slower than the route hot slice on this host. The earlier clean run
-at `3d6be46` measured rebuild 189.9 ms (hot compile 188.5) and total 202.8 ms
-against 500.1 ms for the fallback (`results/routes-3d6be46.json`); the run at
+about 2.5x slower than the route hot slice on this host. The previous clean
+run at `b75d0ca` measured rebuild 188.8 ms (hot compile 187.5) and total
+206.1 ms against 505.9 ms for the fallback (`results/routes-b75d0ca.json`);
+the run at `3d6be46` measured rebuild 189.9 ms (hot compile 188.5) and total
+202.8 ms against 500.1 ms (`results/routes-3d6be46.json`); the run at
 `9998387` measured rebuild 238.3 ms and total 253.7 ms against 554.2 ms
-(`results/routes-9998387.json`). The router registration split and cached
-scaffold image lower the current numbers.
+(`results/routes-9998387.json`). The router registration split, cached
+scaffold image and host-owned slots keep the route slice near 187 ms; it
+compiles through rustc on every route edit.
 
 All seven trials used the hot path (`[iron dev timing] routes hot rebuild:`
 seen from the detect line onward) and passed the page and status checks.
 The benchmark reads that stderr timing line through the first request with a
 short grace window after the request timing is recorded, so separate stdout
 and stderr pipe delivery cannot mark a hot rebuild as a fallback and cannot
-inflate `request_ms` or `total_ms`. The controller benchmark at `58874fa` passes its
-own two safety checks (`results/58874fa.json`); the reload bar gate passes all
-five rows.
+inflate `request_ms` or `total_ms`. The controller benchmark at `0d491d0`
+passes its own two safety checks (`results/0d491d0.json`); its median rebuild
+is 1.6 ms because trials 2-7 are same-length literal patches, while trial 1 is
+a 181.1 ms rustc compile. The reload bar gate passes all five rows.
 
 Run it from the repository root:
 
