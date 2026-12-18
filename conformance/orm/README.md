@@ -159,6 +159,59 @@ bulk insert (11.2x) and upsert (8.6x), where multi-row statements replace a
 statement per row, and in eager loading (6.1x), where one query replaces one
 per parent.
 
+## Rails ORM test port (O-02)
+
+Status: partial, first wave 2026-12-18. Fourteen shared cases under
+`conformance/cases/orm/rails_*.json` port or adapt Rails ActiveRecord 8.1.4.1
+tests to the shared conformance kit: eleven direct ports and three documented
+adaptations. Each case carries its `rails:` source and passes on both the iron
+and Go hosts.
+
+| Shared case | Rails 8.1.4.1 source | Mapped behavior |
+|---|---|---|
+| `orm.rails.persistence.create_post` | `persistence_test.rb#test_create` | save then find a new row with defaults |
+| `orm.rails.persistence.update_post` | `persistence_test.rb#test_update_object` | create, read, update title, read back |
+| `orm.rails.persistence.destroy_post` | `persistence_test.rb#test_destroy` | find, destroy and find again |
+| `orm.rails.timestamps.update_changed_record` | `timestamp_test.rb#test_saving_a_changed_record_updates_its_timestamp` | changed save advances `updated_at`, keeps `created_at` |
+| `orm.rails.relations.order_limit_offset` | `relations_test.rb#test_finding_with_order_limit_and_offset` | ordered `limit` and `offset` slices |
+| `orm.rails.relations.descending_order` | `relations_test.rb#test_finding_with_assoc_order` | descending `order` on every row |
+| `orm.rails.relations.where_hash_conditions` | `relations_test.rb#test_find_on_hash_conditions` | hash equality `where` returns matching rows |
+| `orm.rails.associations.has_many_default_order` | `associations/has_many_associations_test.rb#test_finding_default_orders` | association returns PK default order (adapted: Rails declares order in scope) |
+| `orm.rails.associations.has_many_where_hash` | `associations/has_many_associations_test.rb#test_counting_with_single_hash` | association filters by a hash condition |
+| `orm.rails.associations.has_many_through_desc_order` | `associations/has_many_through_associations_test.rb#test_ordered_has_many_through` | through association ordered descending (adapted: order passed on request) |
+| `orm.rails.associations.belongs_to_after_foreign_key_change` | `associations/belongs_to_associations_test.rb#test_reassigning_the_parent_id_updates_the_object` | belongs_to returns new parent after `post_id` changes (adapted: stateless lookup, no cached proxy) |
+| `orm.rails.validations.presence` | `validations/presence_validation_test.rb#test_validates_presence_of_non_association` | blank required field fails, set field saves |
+| `orm.rails.validations.uniqueness` | `validations/uniqueness_validation_test.rb#test_validate_uniqueness` | duplicate unique value fails, own value and new value save |
+| `orm.rails.validations.belongs_to_presence` | `validations/association_validation_test.rb#test_validates_associated_missing` | missing parent fails, existing parent saves |
+
+Source files live under `activerecord/test/cases/` in Rails 8.1.4.1. The
+fixture spec stays v7: the cases use the existing models, validation rules,
+associations, model operations and clock; no table, route, seed or rule changed.
+
+Three cases are adaptations, not full ports:
+
+- `has_many_default_order`: Rails' `Firm.clients` declares `order "id"` in the
+  association scope; fixture spec v7 has no association scopes, so the case
+  asserts the fixture contract's primary-key default order without a request
+  order.
+- `has_many_through_desc_order`: Rails declares `order posts.id DESC` on the
+  through association and loads with `includes`; fixture spec v7 has no
+  association scopes or server-side includes, so the case passes `order: "-id"`
+  on the association request.
+- `belongs_to_after_foreign_key_change`: Rails also asserts a loaded proxy
+  becomes stale; the fixture model endpoint is stateless, so the case checks
+  only the final lookup after the foreign-key update.
+
+O-02 stays partial. These are the first Rails cases, not the full proof: the
+wider model, association, query and persistence parts of the Rails ActiveRecord
+suite, plus callbacks, validation contexts, dirty tracking and nested
+attributes, are not ported because the shared fixture model contract does not
+expose them yet. The shared model endpoint in `examples/conformance` is a
+SQLite shim separate from `iron_orm`; a Rails-case runner or model endpoint that
+executes these cases through `iron_orm` itself is still open. The Rails suite
+itself was not run in this workspace; the sources were read from Rails 8.1.4.1
+and mapped to fixture spec v7.
+
 ## Reproduce
 
 Prerequisites: Rust, Ruby with the `activerecord`, `activemodel` and `sqlite3`

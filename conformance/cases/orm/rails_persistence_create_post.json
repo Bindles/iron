@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "id": "orm.rails.persistence.create_post",
+  "feature": "orm.save",
+  "level": "core",
+  "source": "rails:activerecord/test/cases/persistence_test.rb#test_create",
+  "notes": "Ported from Rails ActiveRecord 8.1.4.1. Topic.new(title: \"New Topic\").save then Topic.find maps to Post save with user_id 1 and title \"New Topic\". Omitted body and published use the column defaults, and the next seed id is 13.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Post",
+        "attributes": {
+          "user_id": 1,
+          "title": "New Topic"
+        }
+      },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "New Topic",
+          "body": "",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        "errors": {}
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "find", "model": "Post", "id": 13 },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "New Topic",
+          "body": "",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      }
+    }
+  ]
+}

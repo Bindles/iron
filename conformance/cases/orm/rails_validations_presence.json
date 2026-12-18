@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "id": "orm.rails.validations.presence",
+  "feature": "orm.save",
+  "level": "core",
+  "source": "rails:activerecord/test/cases/validations/presence_validation_test.rb#test_validates_presence_of_non_association",
+  "notes": "Ported from Rails ActiveRecord 8.1.4.1. A blank required attribute makes the record invalid, and setting it makes the record valid and savable. Boy.name maps to Post.title; the second save omits body and published so the column defaults apply.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Post",
+        "attributes": {
+          "user_id": 1,
+          "title": ""
+        }
+      },
+      "then": {
+        "row": null,
+        "errors": { "title": ["can't be blank"] }
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Post",
+        "attributes": {
+          "user_id": 1,
+          "title": "Alex"
+        }
+      },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "Alex",
+          "body": "",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        "errors": {}
+      }
+    }
+  ]
+}

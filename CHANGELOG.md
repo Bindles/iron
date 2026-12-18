@@ -9,6 +9,22 @@ or release number is claimed until an owner cuts the tag.
 
 ### Added
 
+- O-02 Rails ORM test port first wave (partial): 14 shared ORM cases under
+  `conformance/cases/orm/rails_*.json` port or adapt Rails ActiveRecord 8.1.4.1
+  tests for persistence create/update/destroy, timestamp update, query
+  order/limit/offset and hash where, has_many default order and hash where,
+  has_many_through descending order, belongs_to after a foreign-key change,
+  and presence, uniqueness and belongs_to validations. Eleven are direct ports
+  and three are documented adaptations (association scope order, through order
+  and stateless belongs_to lookup). Each case names its Rails source; the
+  inventory and adaptations are in `conformance/orm/README.md`. The shared kit
+  now has 82 cases (81 core, 82 with `--level all`), all passing on iron and Go
+  with `cases_hash`
+  `9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454`. O-02
+  stays partial: the wider Rails ORM model, association, query and persistence
+  suite, callbacks and validation contexts are not ported, and the shared
+  fixture model endpoint is a SQLite shim separate from `iron_orm`, so direct
+  `iron_orm` proof is still open.
 - AUTH-14 Devise test wave (partial): 13 shared auth cases under
   `conformance/cases/auth/` port the Devise integration tests for registerable,
   recoverable, confirmable, lockable, rememberable and trackable. The
@@ -17,8 +33,8 @@ or release number is claimed until an owner cuts the tag.
   The Go conformance fixture adds the `mail` capability and records auth mail
   in the `mails` table behind `/__conformance/mail` and
   `/__conformance/mail/clear`, and its session cookie matches the shared
-  `conformance_session` name. The shared kit now has 68 cases (67 core, 68 with
-  `--level all`), all passing on iron and Go with `cases_hash`
+  `conformance_session` name. This wave brought the shared kit to 68 cases (67
+  core, 68 with `--level all`), all passing on iron and Go with `cases_hash`
   `4b427781b08961b5b34754d5d2c422c93419d3d90a61295381755f58dbc63b5c`. AUTH-14
   stays partial: `devise_for :admins` waits on Go scopes, timeoutable is not
   ported because the Rust auth core uses the system clock, positive

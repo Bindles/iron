@@ -178,10 +178,12 @@ GO-00 (Go runner) and GO-01 (Go fixture) landed on 2026-12-16, GO-02 (one
 battery in Go) landed on 2026-12-17 and GO-03 (trace events and the fixture
 `trace` capability) landed on 2026-12-17, and the AUTH-14 Devise test wave
 added 13 Devise-sourced auth cases with Go `mail` capability support on
-2026-12-18. The shared fixture now covers 68 cases (auth, ORM, audit, flags,
-tenancy, webhooks, media and jobs) and all 68 pass on Go. AUTH-14 stays partial
-because its `devise_for :admins` cases wait on Go scopes, and Go remember
-resume does not rotate the token like Rust. Go `auth.scopes` parity remains
+2026-12-18. The O-02 first Rails ORM wave added 14 Rails ActiveRecord
+8.1.4.1-sourced or adapted ORM cases on 2026-12-18. The shared fixture now covers 82 cases
+(auth, ORM, audit, flags, tenancy, webhooks, media and jobs) and all 82 pass on
+Go. AUTH-14 stays partial because its `devise_for :admins` cases wait on Go
+scopes, and Go remember resume does not rotate the token like Rust; O-02 stays
+partial because only the first 14 Rails ORM cases are ported or adapted. Go `auth.scopes` parity remains
 open, and the legacy
 `TestSharedVectors/scopes-sign-in-and-logout-isolation` vector still fails
 with 404; see [`go/conformance/README.md`](go/conformance/README.md).

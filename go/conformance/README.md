@@ -176,24 +176,25 @@ Verified on 2026-12-18 with Go 1.25.0 against fixture spec v7:
 | Run | Result |
 |---|---|
 | `--filter auth.` | 17 passed, 0 failed, 0 skipped; exit 0 |
-| `--filter orm.` | 20 passed, 0 failed, 0 skipped; exit 0 |
-| `--filter orm. --level all` | 21 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter orm.` | 34 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter orm. --level all` | 35 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter tenancy.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter webhooks.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter media.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter jobs.` | 5 passed, 0 failed, 0 skipped; exit 0 |
-| `--level core` (no filter) | 67 passed, 0 failed, 0 skipped; exit 0 |
-| `--level all` (no filter) | 68 passed, 0 failed, 0 skipped; exit 0 |
+| `--level core` (no filter) | 81 passed, 0 failed, 0 skipped; exit 0 |
+| `--level all` (no filter) | 82 passed, 0 failed, 0 skipped; exit 0 |
 
 The shared `cases_hash` is
-`4b427781b08961b5b34754d5d2c422c93419d3d90a61295381755f58dbc63b5c`, equal to
+`9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
-covers all 68 shared cases, including 17 auth cases (13 Devise-sourced), five
-audit, five flags, five tenancy, five webhooks, five media and five jobs cases.
+covers all 82 shared cases, including 17 auth cases (13 Devise-sourced), 35 ORM
+cases (14 Rails-sourced or adapted and the extended SQL case), five audit, five flags, five
+tenancy, five webhooks, five media and five jobs cases.
 
 `go test ./conformance ./conformance/fixture ./cmd/conformance-fixture -skip TestSharedVectors`
 runs the runner unit tests (case parsing, canonical hash, matchers, cookies, state
-captures, reports, full 68-case fixture pass and missing-capability skips), the
+captures, reports, full 82-case fixture pass and missing-capability skips), the
 fixture tests (handshake, seed login, bearer session, API-token table sync,
 auth sync with the `users` table, mailbox capture and clear, validation, `given`
 constraints, `/posts`, SQL, `/files`, audit, flags, tenancy, webhooks, media,
@@ -209,7 +210,7 @@ until Go `auth.scopes` parity lands under GO-AUTH-01. `go vet ./...` passes.
 
 `GO-00` (Go runner), `GO-01` (Go fixture), `GO-02` (one battery in Go) and
 `GO-03` (trace events in Go, event names and order matching the iron fixture)
-are complete for all 68 shared cases (auth, ORM, audit, flags, tenancy,
+are complete for all 82 shared cases (auth, ORM, audit, flags, tenancy,
 webhooks, media and jobs) and the schema-1 trace contract. The `mail` adapter
 landed with the AUTH-14 Devise test wave. `GO-AUTH-01` (scoped auth), the open
 AUTH-14 parts (`devise_for :admins`, timeoutable, positive confirm/unlock

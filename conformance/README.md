@@ -11,10 +11,10 @@ The shared case files live in `conformance/cases/` and follow fixture spec v7 in
 for the case format, runner contract and Go gate.
 
 - Rust runner and fixture: `crates/iron-conformance` and `examples/conformance`
-  (iron host: 67/67 core, 68/68 with `--level all`).
+  (iron host: 81/81 core, 82/82 with `--level all`).
 - Go runner and fixture:
-  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 67/67
-  core, 68/68 with `--level all`; same `cases_hash`; includes the audit, flags,
+  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 81/81
+  core, 82/82 with `--level all`; same `cases_hash`; includes the audit, flags,
   tenancy, webhooks, media and jobs adapters plus the `mail` capability).
 - The shared kit covers 17 auth cases: the four core vector cases and 13
   Devise-sourced cases. The legacy `vectors.json` now has five cases, including
@@ -43,6 +43,12 @@ confirmable, lockable, rememberable and trackable. AUTH-14 stays partial:
 Rust auth core uses the system clock while the Go fixture auth uses the test
 clock, positive confirm/unlock token flows are not reachable in the shared
 fixture, and Go remember resume does not rotate the token like Rust.
+
+The 14 Rails ORM-sourced cases under `conformance/cases/orm/rails_*.json` port
+or adapt Rails ActiveRecord 8.1.4.1 tests for persistence, timestamps, queries,
+associations and validations to the shared kit (11 direct ports and 3 documented
+adaptations); the source list and gaps, including the separate `iron_orm` proof
+path, are in [`orm/README.md`](orm/README.md). O-02 stays partial.
 
 Rust runs all five cases; the `ironauth` main branch runs the four core cases
 and lacks `auth.scopes` support until GSC-20. All four core cases and the 13

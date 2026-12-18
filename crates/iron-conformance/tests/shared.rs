@@ -430,6 +430,29 @@ fn shared_cases_match_the_case_schema_and_load() {
         );
     }
     for id in [
+        "orm.rails.persistence.create_post",
+        "orm.rails.persistence.update_post",
+        "orm.rails.persistence.destroy_post",
+        "orm.rails.timestamps.update_changed_record",
+        "orm.rails.relations.order_limit_offset",
+        "orm.rails.relations.descending_order",
+        "orm.rails.relations.where_hash_conditions",
+        "orm.rails.associations.has_many_default_order",
+        "orm.rails.associations.has_many_where_hash",
+        "orm.rails.associations.has_many_through_desc_order",
+        "orm.rails.associations.belongs_to_after_foreign_key_change",
+        "orm.rails.validations.presence",
+        "orm.rails.validations.uniqueness",
+        "orm.rails.validations.belongs_to_presence",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected Rails ORM case `{id}` at core level"
+        );
+    }
+    for id in [
         "audit.record.fields_and_request_id",
         "audit.diff.top_level_field_changes",
         "audit.validation.rejects_empty_labels_and_fields",

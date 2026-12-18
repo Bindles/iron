@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "orm.rails.timestamps.update_changed_record",
+  "feature": "orm.update",
+  "level": "core",
+  "source": "rails:activerecord/test/cases/timestamp_test.rb#test_saving_a_changed_record_updates_its_timestamp",
+  "notes": "Ported from Rails ActiveRecord 8.1.4.1. The test saves a changed record and asserts updated_at changed. Developer.name maps to Comment.body; a 90-second test clock advance stands in for real time passing, and created_at must keep the seed time.",
+  "steps": [
+    {
+      "when": { "kind": "model", "op": "find", "model": "Comment", "id": 100 },
+      "then": {
+        "row": {
+          "id": 100,
+          "post_id": 10,
+          "user_id": 2,
+          "body": "Nice first post.",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      }
+    },
+    {
+      "advance": 90,
+      "when": {
+        "kind": "model",
+        "op": "update",
+        "model": "Comment",
+        "id": 100,
+        "attributes": { "body": "Edited comment." }
+      },
+      "then": {
+        "row": {
+          "id": 100,
+          "post_id": 10,
+          "user_id": 2,
+          "body": "Edited comment.",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:01:30Z"
+        },
+        "errors": {}
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "find", "model": "Comment", "id": 100 },
+      "then": {
+        "row": {
+          "id": 100,
+          "post_id": 10,
+          "user_id": 2,
+          "body": "Edited comment.",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:01:30Z"
+        }
+      }
+    }
+  ]
+}

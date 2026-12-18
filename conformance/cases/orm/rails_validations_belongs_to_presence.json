@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "id": "orm.rails.validations.belongs_to_presence",
+  "feature": "orm.save",
+  "level": "core",
+  "source": "rails:activerecord/test/cases/validations/association_validation_test.rb#test_validates_associated_missing",
+  "notes": "Ported from Rails ActiveRecord 8.1.4.1. A child without its belongs_to parent is invalid, and assigning an existing parent makes it valid. Reply.topic maps to Comment.post; the missing foreign key reports can't be blank and post 10 is the existing parent.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Comment",
+        "attributes": {
+          "user_id": 1,
+          "body": "Orphan reply."
+        }
+      },
+      "then": {
+        "row": null,
+        "errors": { "post_id": ["can't be blank"] }
+      }
+    },
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Comment",
+        "attributes": {
+          "post_id": 10,
+          "user_id": 1,
+          "body": "A reply"
+        }
+      },
+      "then": {
+        "row": {
+          "id": 102,
+          "post_id": 10,
+          "user_id": 1,
+          "body": "A reply",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        "errors": {}
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "count", "model": "Comment" },
+      "then": { "count": 3 }
+    }
+  ]
+}
