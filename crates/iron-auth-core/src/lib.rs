@@ -41,6 +41,7 @@ mod model;
 mod oauth;
 mod page;
 mod page_templates;
+mod passkey;
 mod provider;
 mod recovery;
 mod registry;
@@ -85,6 +86,7 @@ pub use model::{
 pub use oauth::{
     GoogleApi, GoogleOAuth, GoogleProfile, OAuthApi, OAuthClient, OAuthProfile, OAuthProvider,
 };
+pub use passkey::{PasskeyBackend, PasskeyChallenge, PasskeyFactorSummary, PasskeySummary};
 pub use registry::AuthRegistry;
 pub use schema::{table, Column, ColumnKind, Index, Table, SCHEMA};
 pub use service::{Auth, AuthResult, Resumed, SignIn};

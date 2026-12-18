@@ -2084,6 +2084,7 @@ dependencies = [
  "iron-audit",
  "iron-auth-axum",
  "iron-auth-core",
+ "iron-auth-passkey",
  "iron-cache",
  "iron-derive",
  "iron-flags",
@@ -2269,9 +2270,13 @@ version = "0.1.0"
 name = "iron-storage"
 version = "0.1.0"
 dependencies = [
+ "hmac",
  "iron-framework",
+ "percent-encoding",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tokio",
  "uuid",
 ]

@@ -25,6 +25,7 @@ use crate::mailer::{Mailer, NoopMailer};
 use crate::model::{ApiToken, AuthToken, AuthUser, PublicUser, TokenPurpose, Totp, UserPatch};
 use crate::oauth::{GoogleApi, OAuthApi, OAuthProvider};
 use crate::page;
+use crate::passkey::{PasskeyBackend, PasskeyChallenge, PasskeyFactorSummary};
 use crate::session::{Session, SessionDirectory, SessionError, SessionSummary};
 use crate::session_envelope::{self, ScopeSession};
 use crate::store::AuthStore;
@@ -36,6 +37,8 @@ pub type AuthResult<T> = Result<T, AuthError>;
 pub(crate) const SESSION_METHODS: &str = "auth.methods";
 pub(crate) const SESSION_IP: &str = "auth.ip";
 const SESSION_USER_AGENT: &str = "auth.user_agent";
+const SESSION_PASSKEY_STATE: &str = "auth.passkey_state";
+const SESSION_PASSKEY_LAST_AUTH: &str = "auth.passkey_last_auth";
 
 /// Session envelope failures become regular auth errors for public flows.
 fn envelope_error(error: session_envelope::SessionEnvelopeError) -> AuthError {
@@ -177,6 +180,7 @@ pub(crate) struct Inner {
     pub(crate) mailer: Arc<dyn Mailer>,
     pub(crate) google: Option<Arc<dyn GoogleApi>>,
     pub(crate) oauth_providers: RwLock<BTreeMap<String, Arc<dyn OAuthApi>>>,
+    pub(crate) passkeys: RwLock<Option<Arc<dyn PasskeyBackend>>>,
     pub(crate) audit: Arc<dyn AuditSink>,
     /// The host's session inventory, when it can enumerate its sessions.
     pub(crate) directory: RwLock<Option<Arc<dyn SessionDirectory>>>,
@@ -306,6 +310,7 @@ impl Auth {
                 mailer,
                 google,
                 oauth_providers: RwLock::new(BTreeMap::new()),
+                passkeys: RwLock::new(None),
                 audit,
                 directory: RwLock::new(None),
                 mail_translations: RwLock::new(None),
@@ -322,6 +327,16 @@ impl Auth {
             if let Ok(mut providers) = self.inner.oauth_providers.write() {
                 providers.insert(kind.as_str().to_string(), api);
             }
+        }
+    }
+
+    /// Register the host's passkey ceremony and credential backend.
+    ///
+    /// Set [`AuthConfig::passkey_enabled`] when registering one so the built-in
+    /// pages show their passkey links. Calling this again replaces the backend.
+    pub fn register_passkey_backend(&self, backend: Arc<dyn PasskeyBackend>) {
+        if let Ok(mut slot) = self.inner.passkeys.write() {
+            *slot = Some(backend);
         }
     }
 
@@ -754,6 +769,14 @@ impl Auth {
     /// Clear the acting scope's envelope entry and scope-local metadata.
     pub(crate) async fn clear_scope_session(&self, session: &mut dyn Session) -> AuthResult<()> {
         self.clear_totp_challenge(session).await?;
+        session
+            .remove(&self.scope_meta_key(SESSION_PASSKEY_STATE))
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .remove(&self.scope_meta_key(SESSION_PASSKEY_LAST_AUTH))
+            .await
+            .map_err(AuthError::from_session)?;
         session
             .remove(&self.scope_meta_key(SESSION_METHODS))
             .await
@@ -1732,6 +1755,504 @@ impl Auth {
                     Err(error) => self.error_reply(error, &request, session),
                 }
             }
+            Action::PasskeysPage => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                match backend.list(user.id).await {
+                    Ok(passkeys) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({
+                                    "passkeys": passkeys
+                                        .iter()
+                                        .map(Self::passkey_summary_json)
+                                        .collect::<Vec<_>>(),
+                                }),
+                            ))
+                        } else {
+                            self.finish(Reply::html(
+                                StatusCode::OK,
+                                page::passkeys(
+                                    self.config(),
+                                    &user,
+                                    session.csrf_token(),
+                                    &passkeys,
+                                    None,
+                                ),
+                            ))
+                        }
+                    }
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
+            Action::PasskeySignInPage => {
+                if user.is_some() {
+                    return self.finish(Reply::redirect(
+                        self.inner.config.after_sign_in_path.clone(),
+                    ));
+                }
+                self.finish(Reply::html(
+                    StatusCode::OK,
+                    page::passkey_sign_in(self.config(), session.csrf_token(), "", None),
+                ))
+            }
+            Action::PasskeyRegisterStart => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                if !self.throttle(&format!(
+                    "passkey-register:{}:{}",
+                    self.inner.config.scope, user.id
+                )) {
+                    return self.passkey_error(AuthError::throttled(), &request, session);
+                }
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let last_auth = match self.passkey_last_auth(session).await {
+                    Ok(value) => value,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let now = crate::time::now_unix();
+                let started = backend
+                    .start_registration(
+                        &self.inner.config.scope,
+                        user.id,
+                        &user.email,
+                        &self.inner.config.app_name,
+                        last_auth,
+                        now,
+                        self.inner.config.passkey_step_up_within,
+                    )
+                    .await;
+                match started {
+                    Ok(challenge) => {
+                        if let Err(error) = self
+                            .store_passkey_state(session, "register", &challenge.state_id, user.id)
+                            .await
+                        {
+                            return self.passkey_error(error, &request, session);
+                        }
+                        self.passkey_challenge_reply(
+                            "Register a passkey",
+                            challenge,
+                            &request,
+                            session,
+                        )
+                    }
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
+            Action::PasskeyRegisterFinish => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let state_id = request.params.string("state_id");
+                let Some(credential) = passkey_credential_param(&request) else {
+                    return self.passkey_error(passkey_challenge_error(), &request, session);
+                };
+                let prepared = match self
+                    .take_passkey_state(session, "register", &state_id, user.id)
+                    .await
+                {
+                    Ok(true) => Some(()),
+                    Ok(false) => None,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                if prepared.is_none() {
+                    return self.passkey_error(passkey_challenge_error(), &request, session);
+                }
+                let name = request.params.string("name");
+                match backend
+                    .finish_registration(&state_id, credential, &name)
+                    .await
+                {
+                    Ok(record) => {
+                        self.audit(
+                            AuthAuditEvent::new("auth.passkey_register", AuditResult::Success)
+                                .with_user_id(Some(user.id))
+                                .with_ip(request.client_ip.as_deref()),
+                        )
+                        .await;
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::CREATED,
+                                serde_json::json!({
+                                    "passkey": Self::passkey_summary_json(&record),
+                                }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(self.inner.config.path("/passkeys")))
+                        }
+                    }
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
+            Action::PasskeySignInStart => {
+                let email = AuthUser::normalize_email(&request.params.string("email"));
+                if !self.throttle(&format!("passkey-signin:{email}")) {
+                    self.audit_sign_in_failure(None, "throttled", request.client_ip.as_deref())
+                        .await;
+                    return self.passkey_error(AuthError::throttled(), &request, session);
+                }
+                if let Some(ip) = request.client_ip.as_deref() {
+                    let limit = self.inner.config.throttle_attempts.saturating_mul(4);
+                    if !self.throttle_with_limit(&format!("passkey-signin-ip:{ip}"), limit) {
+                        self.audit_sign_in_failure(None, "throttled", Some(ip))
+                            .await;
+                        return self.passkey_error(AuthError::throttled(), &request, session);
+                    }
+                }
+                let generic = || {
+                    AuthError::new(
+                        StatusCode::UNAUTHORIZED,
+                        "Passkey sign-in is not available for that account.",
+                    )
+                };
+                let user = match self.inner.store.find_user_by_email(&email).await {
+                    Ok(Some(user)) => user,
+                    Ok(None) => return self.passkey_error(generic(), &request, session),
+                    Err(error) => {
+                        return self.passkey_error(AuthError::from_store(error), &request, session)
+                    }
+                };
+                if self.inner.config.modules.lockable
+                    && user.locked()
+                    && !lock_expired(&user, self.inner.config.unlock_in)
+                {
+                    return self.passkey_error(generic(), &request, session);
+                }
+                if self.inner.config.confirmable
+                    && !user.confirmed()
+                    && !self.unconfirmed_access(&user)
+                {
+                    return self.passkey_error(generic(), &request, session);
+                }
+                let Some(user_id) = user.id else {
+                    return self.passkey_error(generic(), &request, session);
+                };
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                match backend.start_authentication(user_id).await {
+                    Ok(challenge) => {
+                        if let Err(error) = self
+                            .store_passkey_state(session, "signin", &challenge.state_id, user_id)
+                            .await
+                        {
+                            return self.passkey_error(error, &request, session);
+                        }
+                        self.passkey_challenge_reply(
+                            "Sign in with a passkey",
+                            challenge,
+                            &request,
+                            session,
+                        )
+                    }
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
+            Action::PasskeySignInFinish => {
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let state_id = request.params.string("state_id");
+                let Some(credential) = passkey_credential_param(&request) else {
+                    return self.passkey_error(passkey_challenge_error(), &request, session);
+                };
+                let pending_user = match self
+                    .remove_passkey_state(session, "signin", &state_id)
+                    .await
+                {
+                    Ok(Some(user_id)) => user_id,
+                    Ok(None) => {
+                        return self.passkey_error(passkey_challenge_error(), &request, session)
+                    }
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let authenticated = match backend.finish_authentication(&state_id, credential).await
+                {
+                    Ok(user_id) if user_id == pending_user => user_id,
+                    Ok(_) => {
+                        return self.passkey_error(passkey_challenge_error(), &request, session)
+                    }
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let user = match self.inner.store.find_user_by_id(authenticated).await {
+                    Ok(Some(user)) => user,
+                    Ok(None) => {
+                        return self.passkey_error(passkey_challenge_error(), &request, session)
+                    }
+                    Err(error) => {
+                        return self.passkey_error(AuthError::from_store(error), &request, session)
+                    }
+                };
+                if self.inner.config.modules.lockable
+                    && user.locked()
+                    && !lock_expired(&user, self.inner.config.unlock_in)
+                {
+                    return self.passkey_error(AuthError::locked(), &request, session);
+                }
+                if self.inner.config.confirmable
+                    && !user.confirmed()
+                    && !self.unconfirmed_access(&user)
+                {
+                    return self.passkey_error(AuthError::unconfirmed(), &request, session);
+                }
+                self.clear_throttle(&format!("passkey-signin:{}", user.email));
+                let remember = request.params.bool_field("remember_me")
+                    || request.params.bool_field("remember");
+                match self
+                    .finish_sign_in_as(
+                        user,
+                        AuthenticationMethod::Passkey,
+                        remember,
+                        request.client_ip.as_deref(),
+                        session,
+                    )
+                    .await
+                {
+                    Ok(sign_in) => self.sign_in_reply(sign_in, &request),
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
+            Action::PasskeyStepUpStart => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                if !self.throttle(&format!(
+                    "passkey-stepup:{}:{}",
+                    self.inner.config.scope, user.id
+                )) {
+                    return self.passkey_error(AuthError::throttled(), &request, session);
+                }
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                match backend.start_authentication(user.id).await {
+                    Ok(challenge) => {
+                        if let Err(error) = self
+                            .store_passkey_state(session, "stepup", &challenge.state_id, user.id)
+                            .await
+                        {
+                            return self.passkey_error(error, &request, session);
+                        }
+                        self.passkey_challenge_reply(
+                            "Verify your passkey",
+                            challenge,
+                            &request,
+                            session,
+                        )
+                    }
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
+            Action::PasskeyStepUpFinish => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let state_id = request.params.string("state_id");
+                let Some(credential) = passkey_credential_param(&request) else {
+                    return self.passkey_error(passkey_challenge_error(), &request, session);
+                };
+                let prepared = match self
+                    .take_passkey_state(session, "stepup", &state_id, user.id)
+                    .await
+                {
+                    Ok(true) => true,
+                    Ok(false) => false,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                if !prepared {
+                    return self.passkey_error(passkey_challenge_error(), &request, session);
+                }
+                match backend.finish_authentication(&state_id, credential).await {
+                    Ok(authenticated) if authenticated == user.id => {
+                        let now = crate::time::now_unix();
+                        if let Err(error) = session
+                            .set(
+                                &self.scope_meta_key(SESSION_PASSKEY_LAST_AUTH),
+                                now.to_string(),
+                            )
+                            .await
+                        {
+                            return self.passkey_error(
+                                AuthError::from_session(error),
+                                &request,
+                                session,
+                            );
+                        }
+                        self.audit(
+                            AuthAuditEvent::new("auth.passkey_step_up", AuditResult::Success)
+                                .with_user_id(Some(user.id))
+                                .with_ip(request.client_ip.as_deref()),
+                        )
+                        .await;
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "stepped_up": true }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(self.inner.config.path("/account")))
+                        }
+                    }
+                    Ok(_) => self.passkey_error(passkey_challenge_error(), &request, session),
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
+            Action::PasskeyRename(credential_id) => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let name = request.params.string("name");
+                match backend.rename(user.id, &credential_id, &name).await {
+                    Ok(record) => {
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({
+                                    "passkey": Self::passkey_summary_json(&record),
+                                }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(self.inner.config.path("/passkeys")))
+                        }
+                    }
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
+            Action::PasskeyRemove(credential_id) => {
+                let Some(user) = user else {
+                    return if request.wants_json {
+                        self.error_reply(
+                            AuthError::new(StatusCode::UNAUTHORIZED, "Please sign in."),
+                            &request,
+                            session,
+                        )
+                    } else {
+                        self.finish(Reply::redirect(self.inner.config.path("/login")))
+                    };
+                };
+                let backend = match self.passkey_backend() {
+                    Ok(backend) => backend,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let passkeys = match backend.list(user.id).await {
+                    Ok(passkeys) => passkeys,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let last_auth = match self.passkey_last_auth(session).await {
+                    Ok(value) => value,
+                    Err(error) => return self.passkey_error(error, &request, session),
+                };
+                let summary = PasskeyFactorSummary {
+                    has_password: user.password_set,
+                    totp_enabled: user.totp_enabled,
+                    passkey_count: passkeys.len(),
+                };
+                match backend
+                    .remove_with_step_up(
+                        user.id,
+                        &credential_id,
+                        summary,
+                        last_auth,
+                        crate::time::now_unix(),
+                        self.inner.config.passkey_step_up_within,
+                    )
+                    .await
+                {
+                    Ok(removed) => {
+                        if removed {
+                            self.audit(
+                                AuthAuditEvent::new("auth.passkey_remove", AuditResult::Success)
+                                    .with_user_id(Some(user.id))
+                                    .with_ip(request.client_ip.as_deref()),
+                            )
+                            .await;
+                        }
+                        if request.wants_json {
+                            self.finish(Reply::json(
+                                StatusCode::OK,
+                                serde_json::json!({ "removed": removed }),
+                            ))
+                        } else {
+                            self.finish(Reply::redirect(self.inner.config.path("/passkeys")))
+                        }
+                    }
+                    Err(error) => self.passkey_error(error, &request, session),
+                }
+            }
             Action::OAuthCallback(provider) => {
                 let code = request.params.string("code");
                 let state = request.params.string("state");
@@ -2028,6 +2549,14 @@ impl Auth {
         // Snapshot the full envelope before rotation. A backend that clears
         // values on regenerate must get every other scope written back.
         let snapshot = session_envelope::read(session)
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .remove(&self.scope_meta_key(SESSION_PASSKEY_STATE))
+            .await
+            .map_err(AuthError::from_session)?;
+        session
+            .remove(&self.scope_meta_key(SESSION_PASSKEY_LAST_AUTH))
             .await
             .map_err(AuthError::from_session)?;
         session
@@ -2496,6 +3025,9 @@ impl Auth {
         if path.starts_with("/account/totp/") || path == "/totp" {
             return modules.two_factor_authenticatable;
         }
+        if path == "/passkeys" || path.starts_with("/passkeys/") {
+            return self.inner.config.passkeys_enabled();
+        }
         if let Some(rest) = path.strip_prefix("/oauth/") {
             let valid = rest.split_once('/').is_some_and(|(provider, tail)| {
                 OAuthProvider::parse(provider).is_some() && (tail == "start" || tail == "callback")
@@ -2551,6 +3083,16 @@ impl Auth {
             | Action::RegenerateRecovery
             | Action::TotpPage
             | Action::Totp => modules.two_factor_authenticatable,
+            Action::PasskeysPage
+            | Action::PasskeySignInPage
+            | Action::PasskeyRegisterStart
+            | Action::PasskeyRegisterFinish
+            | Action::PasskeySignInStart
+            | Action::PasskeySignInFinish
+            | Action::PasskeyStepUpStart
+            | Action::PasskeyStepUpFinish
+            | Action::PasskeyRename(_)
+            | Action::PasskeyRemove(_) => self.inner.config.passkeys_enabled(),
         }
     }
 
@@ -2645,6 +3187,170 @@ impl Auth {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(key);
     }
+
+    pub(crate) fn passkey_backend(&self) -> AuthResult<Arc<dyn PasskeyBackend>> {
+        self.inner
+            .passkeys
+            .read()
+            .ok()
+            .and_then(|slot| slot.clone())
+            .ok_or_else(|| {
+                AuthError::new(StatusCode::NOT_FOUND, "Passkey sign-in is not configured.")
+            })
+    }
+
+    async fn passkey_last_auth(&self, session: &dyn Session) -> AuthResult<i64> {
+        let custom = session
+            .get(&self.scope_meta_key(SESSION_PASSKEY_LAST_AUTH))
+            .await
+            .map_err(AuthError::from_session)?
+            .and_then(|value| value.parse::<i64>().ok())
+            .unwrap_or(0);
+        let started = session_envelope::read(session)
+            .await
+            .map_err(AuthError::from_session)?
+            .get(&self.inner.config.scope)
+            .map(|entry| entry.started_at)
+            .unwrap_or(0);
+        Ok(custom.max(started))
+    }
+
+    async fn store_passkey_state(
+        &self,
+        session: &mut dyn Session,
+        kind: &str,
+        state_id: &str,
+        user_id: i64,
+    ) -> AuthResult<()> {
+        let value = serde_json::json!({
+            "kind": kind,
+            "state_id": state_id,
+            "user_id": user_id,
+        })
+        .to_string();
+        session
+            .set(&self.scope_meta_key(SESSION_PASSKEY_STATE), value)
+            .await
+            .map_err(AuthError::from_session)
+    }
+
+    async fn remove_passkey_state(
+        &self,
+        session: &mut dyn Session,
+        kind: &str,
+        state_id: &str,
+    ) -> AuthResult<Option<i64>> {
+        let key = self.scope_meta_key(SESSION_PASSKEY_STATE);
+        let Some(raw) = session.get(&key).await.map_err(AuthError::from_session)? else {
+            return Ok(None);
+        };
+        let value: serde_json::Value = match serde_json::from_str(&raw) {
+            Ok(value) => value,
+            Err(_) => {
+                let _ = session.remove(&key).await;
+                return Ok(None);
+            }
+        };
+        let matches =
+            value["kind"].as_str() == Some(kind) && value["state_id"].as_str() == Some(state_id);
+        let user_id = value["user_id"].as_i64();
+        if matches {
+            session
+                .remove(&key)
+                .await
+                .map_err(AuthError::from_session)?;
+            return Ok(user_id);
+        }
+        Ok(None)
+    }
+
+    async fn take_passkey_state(
+        &self,
+        session: &mut dyn Session,
+        kind: &str,
+        state_id: &str,
+        user_id: i64,
+    ) -> AuthResult<bool> {
+        Ok(self.remove_passkey_state(session, kind, state_id).await? == Some(user_id))
+    }
+
+    fn passkey_challenge_reply(
+        &self,
+        title: &str,
+        challenge_factor: PasskeyChallenge,
+        request: &RequestData,
+        session: &dyn Session,
+    ) -> Reply {
+        if request.wants_json {
+            return self.finish(Reply::json(
+                StatusCode::OK,
+                serde_json::json!({
+                    "state_id": challenge_factor.state_id,
+                    "challenge": challenge_factor.challenge,
+                }),
+            ));
+        }
+        let (target, label, finish_target) = if request.path.starts_with("/passkeys/sign-in") {
+            (
+                "/passkeys/sign-in",
+                "Back to passkey sign-in",
+                "/passkeys/sign-in/finish",
+            )
+        } else if request.path.starts_with("/passkeys/register") {
+            ("/passkeys", "Back to passkeys", "/passkeys/register/finish")
+        } else {
+            ("/passkeys", "Back to passkeys", "/passkeys/step-up/finish")
+        };
+        let back_url = self.inner.config.path(target);
+        let finish_url = self.inner.config.path(finish_target);
+        let content = page::passkey_challenge(
+            self.config(),
+            title,
+            &challenge_factor.challenge.to_string(),
+            &challenge_factor.state_id,
+            &finish_url,
+            session.csrf_token(),
+            request.path.starts_with("/passkeys/register"),
+            request.path.starts_with("/passkeys/sign-in"),
+            &back_url,
+            label,
+        );
+        self.finish(Reply::html(StatusCode::OK, content))
+    }
+
+    fn passkey_error(
+        &self,
+        error: AuthError,
+        request: &RequestData,
+        session: &dyn Session,
+    ) -> Reply {
+        if request.wants_json {
+            return self.finish(self.error_body(error, request, session));
+        }
+        let (target, label) = if request.path.starts_with("/passkeys/sign-in") {
+            ("/login", "Back to sign in")
+        } else {
+            ("/passkeys", "Back to passkeys")
+        };
+        self.finish(Reply::html(
+            error.status(),
+            page::message(
+                self.config(),
+                "Passkey request failed",
+                error.message(),
+                Some((&self.inner.config.path(target), label)),
+            ),
+        ))
+    }
+
+    fn passkey_summary_json(summary: &crate::passkey::PasskeySummary) -> serde_json::Value {
+        serde_json::json!({
+            "credential_id": summary.credential_id,
+            "name": summary.name,
+            "created_at": summary.created_at,
+            "last_used_at": summary.last_used_at,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2686,6 +3392,16 @@ enum Action {
     Totp,
     OAuthStart(String),
     OAuthCallback(String),
+    PasskeysPage,
+    PasskeySignInPage,
+    PasskeyRegisterStart,
+    PasskeyRegisterFinish,
+    PasskeySignInStart,
+    PasskeySignInFinish,
+    PasskeyStepUpStart,
+    PasskeyStepUpFinish,
+    PasskeyRename(String),
+    PasskeyRemove(String),
 }
 
 impl Action {
@@ -2713,6 +3429,14 @@ impl Action {
                 | Action::DisableTotp
                 | Action::RegenerateRecovery
                 | Action::Totp
+                | Action::PasskeyRegisterStart
+                | Action::PasskeyRegisterFinish
+                | Action::PasskeySignInStart
+                | Action::PasskeySignInFinish
+                | Action::PasskeyStepUpStart
+                | Action::PasskeyStepUpFinish
+                | Action::PasskeyRename(_)
+                | Action::PasskeyRemove(_)
         )
     }
 }
@@ -2735,12 +3459,61 @@ fn oauth_disconnect_path(path: &str) -> Option<&'static str> {
     OAuthProvider::parse(rest).map(OAuthProvider::as_str)
 }
 
+fn passkey_credential_param(request: &RequestData) -> Option<serde_json::Value> {
+    ["credential", "response"].iter().find_map(|key| {
+        request
+            .params
+            .get(key)
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .filter(|value| value.is_object())
+    })
+}
+
+fn passkey_challenge_error() -> AuthError {
+    AuthError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "That passkey challenge is invalid or expired.",
+    )
+}
+
+fn passkey_credential_action(path: &str) -> Option<(&str, bool)> {
+    let rest = path.strip_prefix("/passkeys/")?;
+    let (credential_id, action) = rest.rsplit_once('/')?;
+    if credential_id.is_empty()
+        || credential_id.len() > 512
+        || !credential_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return None;
+    }
+    match action {
+        "rename" => Some((credential_id, false)),
+        "remove" | "delete" => Some((credential_id, true)),
+        _ => None,
+    }
+}
+
 fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
     use Action::*;
     let oauth = oauth_route(path);
     let disconnect = oauth_disconnect_path(path);
+    let passkey_credential = passkey_credential_action(path);
+    let passkey_route = matches!(
+        path,
+        "/passkeys"
+            | "/passkeys/sign-in"
+            | "/passkeys/register/start"
+            | "/passkeys/register/finish"
+            | "/passkeys/sign-in/start"
+            | "/passkeys/sign-in/finish"
+            | "/passkeys/step-up/start"
+            | "/passkeys/step-up/finish"
+    );
     let known = oauth.is_some()
         || disconnect.is_some()
+        || passkey_credential.is_some()
+        || passkey_route
         || matches!(
             path,
             "/" | "/login"
@@ -2788,6 +3561,8 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             "/account" => Ok(Account),
             "/api-tokens" => Ok(ApiTokens),
             "/totp" => Ok(TotpPage),
+            "/passkeys" => Ok(PasskeysPage),
+            "/passkeys/sign-in" => Ok(PasskeySignInPage),
             _ if known => Err(StatusCode::METHOD_NOT_ALLOWED),
             _ => Err(StatusCode::NOT_FOUND),
         };
@@ -2826,6 +3601,13 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
                 _ => Err(StatusCode::NOT_FOUND),
             };
         }
+        if let Some((credential_id, remove)) = passkey_credential {
+            return Ok(if remove {
+                PasskeyRemove(credential_id.to_string())
+            } else {
+                PasskeyRename(credential_id.to_string())
+            });
+        }
         return match path {
             "/login" => Ok(Login),
             "/register" => Ok(Register),
@@ -2845,6 +3627,12 @@ fn action(method: &Method, path: &str) -> Result<Action, StatusCode> {
             "/account/totp/disable" => Ok(DisableTotp),
             "/account/totp/recovery" => Ok(RegenerateRecovery),
             "/totp" => Ok(Totp),
+            "/passkeys/register/start" => Ok(PasskeyRegisterStart),
+            "/passkeys/register/finish" => Ok(PasskeyRegisterFinish),
+            "/passkeys/sign-in/start" => Ok(PasskeySignInStart),
+            "/passkeys/sign-in/finish" => Ok(PasskeySignInFinish),
+            "/passkeys/step-up/start" => Ok(PasskeyStepUpStart),
+            "/passkeys/step-up/finish" => Ok(PasskeyStepUpFinish),
             _ if known => Err(StatusCode::METHOD_NOT_ALLOWED),
             _ => Err(StatusCode::NOT_FOUND),
         };

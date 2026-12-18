@@ -30,12 +30,11 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use iron_auth_core::StoreError;
 use serde::{Deserialize, Serialize};
-pub use webauthn_rs::prelude::Uuid;
 use webauthn_rs::prelude::{
     AuthenticationResult, CreationChallengeResponse, Passkey, PasskeyAuthentication,
-    PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential,
-    RequestChallengeResponse, Url, Webauthn, WebauthnBuilder, WebauthnError,
+    PasskeyRegistration, RequestChallengeResponse, Url, Webauthn, WebauthnBuilder, WebauthnError,
 };
+pub use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential, Uuid};
 
 /// How long a ceremony state waits for its browser response.
 pub const DEFAULT_CHALLENGE_TTL: Duration = Duration::from_secs(5 * 60);
@@ -147,6 +146,13 @@ impl PasskeyUser {
 pub struct PasskeyRecord {
     /// The account that owns this credential.
     pub user_id: i64,
+    /// The auth scope that owns this credential.
+    ///
+    /// A store shared by several scopes must keep records with different scopes
+    /// apart even when their numeric `user_id` values match. Records saved
+    /// before this field existed deserialize as `user`, the default auth scope.
+    #[serde(default = "default_scope")]
+    pub scope: String,
     /// A user-chosen label, such as `work laptop`.
     pub name: String,
     /// The credential id, base64url without padding.
@@ -160,11 +166,12 @@ pub struct PasskeyRecord {
 }
 
 impl PasskeyRecord {
-    /// The record for a newly registered credential.
+    /// The record for a newly registered credential in the default `user` scope.
     pub fn new(user_id: i64, name: impl Into<String>, passkey: Passkey) -> Self {
         let credential_id = credential_id(&passkey);
         PasskeyRecord {
             user_id,
+            scope: default_scope(),
             name: name.into(),
             credential_id,
             passkey,
@@ -172,6 +179,10 @@ impl PasskeyRecord {
             last_used_at: None,
         }
     }
+}
+
+fn default_scope() -> String {
+    "user".to_string()
 }
 
 /// The credential store a host implements.
@@ -354,6 +365,7 @@ pub struct PasskeyService {
     store: Arc<dyn PasskeyStore>,
     challenges: Arc<Mutex<HashMap<Uuid, Challenge>>>,
     challenge_ttl: Duration,
+    scope: String,
 }
 
 impl fmt::Debug for PasskeyService {
@@ -395,7 +407,23 @@ impl PasskeyService {
             store,
             challenges: Arc::new(Mutex::new(HashMap::new())),
             challenge_ttl: config.challenge_ttl,
+            scope: default_scope(),
         })
+    }
+
+    /// Bind the service to one auth scope.
+    ///
+    /// Every list, sign-in, rename and removal only sees credentials with this
+    /// scope. Use it when several auth scopes share a [`PasskeyStore`]; the
+    /// iron facade does this automatically with each scope name.
+    pub fn with_scope(mut self, scope: impl Into<String>) -> Self {
+        self.scope = scope.into();
+        self
+    }
+
+    /// The auth scope this service reads and writes.
+    pub fn scope(&self) -> &str {
+        &self.scope
     }
 
     /// Start a registration ceremony for an already-authenticated user.
@@ -406,11 +434,7 @@ impl PasskeyService {
         &self,
         user: &PasskeyUser,
     ) -> Result<RegistrationStart, PasskeyError> {
-        let existing = self
-            .store
-            .list(user.id)
-            .await
-            .map_err(PasskeyError::Store)?;
+        let existing = self.list(user.id).await?;
         let exclude = existing
             .iter()
             .map(|record| record.passkey.cred_id().clone())
@@ -467,7 +491,8 @@ impl PasskeyService {
             .webauthn
             .finish_passkey_registration(response, &state)
             .map_err(PasskeyError::Webauthn)?;
-        let record = PasskeyRecord::new(user_id, normalize_name(name), passkey);
+        let mut record = PasskeyRecord::new(user_id, normalize_name(name), passkey);
+        record.scope = self.scope.clone();
         self.store
             .insert(record.clone())
             .await
@@ -484,11 +509,7 @@ impl PasskeyService {
         &self,
         user_id: i64,
     ) -> Result<AuthenticationStart, PasskeyError> {
-        let records = self
-            .store
-            .list(user_id)
-            .await
-            .map_err(PasskeyError::Store)?;
+        let records = self.list(user_id).await?;
         if records.is_empty() {
             return Err(PasskeyError::NoCredentials);
         }
@@ -526,7 +547,7 @@ impl PasskeyService {
         else {
             return Err(PasskeyError::UnknownCredential);
         };
-        if record.user_id != user_id {
+        if record.scope != self.scope || record.user_id != user_id {
             return Err(PasskeyError::WrongAccount);
         }
         let Some(_changed) = record.passkey.update_credential(&result) else {
@@ -549,9 +570,15 @@ impl PasskeyService {
         })
     }
 
-    /// Every credential for one account.
+    /// Every credential for one account in this service's scope.
     pub async fn list(&self, user_id: i64) -> Result<Vec<PasskeyRecord>, PasskeyError> {
-        self.store.list(user_id).await.map_err(PasskeyError::Store)
+        let mut records = self
+            .store
+            .list(user_id)
+            .await
+            .map_err(PasskeyError::Store)?;
+        records.retain(|record| record.scope == self.scope);
+        Ok(records)
     }
 
     /// Rename one credential owned by `user_id`.
@@ -569,7 +596,7 @@ impl PasskeyService {
         else {
             return Err(PasskeyError::UnknownCredential);
         };
-        if record.user_id != user_id {
+        if record.scope != self.scope || record.user_id != user_id {
             return Err(PasskeyError::WrongAccount);
         }
         record.name = normalize_name(name);
@@ -609,6 +636,17 @@ impl PasskeyService {
     /// or call [`ensure_can_remove_passkey`] and
     /// [`require_fresh_authentication`] yourself.
     pub async fn remove(&self, user_id: i64, credential_id: &str) -> Result<bool, PasskeyError> {
+        let Some(record) = self
+            .store
+            .find_by_credential_id(credential_id)
+            .await
+            .map_err(PasskeyError::Store)?
+        else {
+            return Ok(false);
+        };
+        if record.scope != self.scope || record.user_id != user_id {
+            return Ok(false);
+        }
         self.store
             .delete(user_id, credential_id)
             .await
@@ -928,5 +966,69 @@ mod tests {
             require_fresh_authentication(101, 100, Duration::from_secs(60)),
             Err(PasskeyError::StepUpRequired)
         ));
+    }
+
+    fn sample_record(user_id: i64, scope: &str, cred_id: &str, name: &str) -> PasskeyRecord {
+        let coordinate = vec!["1"; 32].join(",");
+        let passkey: Passkey = serde_json::from_str(&format!(
+            r#"{{"cred":{{"cred_id":"{cred_id}","cred":{{"type_":"ES256","key":{{"EC_EC2":{{"curve":"SECP256R1","x":[{coordinate}],"y":[{coordinate}]}}}}}},"counter":0,"transports":null,"user_verified":true,"backup_eligible":false,"backup_state":false,"registration_policy":"preferred","extensions":{{"cred_protect":"NotRequested","hmac_create_secret":"NotRequested"}},"attestation":{{"data":"None","metadata":"None"}},"attestation_format":"None"}}}}"#
+        ))
+        .expect("the test credential is a valid stored passkey");
+        let mut record = PasskeyRecord::new(user_id, name, passkey);
+        record.scope = scope.to_string();
+        record
+    }
+
+    #[tokio::test]
+    async fn a_shared_store_keeps_scopes_apart_for_the_same_user_id() {
+        let store = Arc::new(MemoryPasskeyStore::new());
+        let config = PasskeyConfig::new("example.com", "https://example.com", "Example").unwrap();
+        let user = PasskeyService::new(config.clone(), store.clone())
+            .unwrap()
+            .with_scope("user");
+        let admin = PasskeyService::new(config.clone(), store.clone())
+            .unwrap()
+            .with_scope("admin");
+        let other = PasskeyService::new(config, store.clone())
+            .unwrap()
+            .with_scope("other");
+        let user_credential = "A".repeat(43);
+        let admin_credential = format!("{}A", "B".repeat(42));
+        store
+            .insert(sample_record(7, "user", &user_credential, "Laptop"))
+            .await
+            .unwrap();
+        store
+            .insert(sample_record(7, "admin", &admin_credential, "Admin laptop"))
+            .await
+            .unwrap();
+
+        let user_records = user.list(7).await.unwrap();
+        assert_eq!(user_records.len(), 1);
+        assert_eq!(user_records[0].name, "Laptop");
+        let admin_records = admin.list(7).await.unwrap();
+        assert_eq!(admin_records.len(), 1);
+        assert_eq!(admin_records[0].name, "Admin laptop");
+        assert!(other.list(7).await.unwrap().is_empty());
+
+        let start = user.start_authentication(7).await.unwrap();
+        let options = serde_json::to_string(&start.challenge).unwrap();
+        assert!(options.contains(&user_credential));
+        assert!(!options.contains(&admin_credential));
+        assert!(matches!(
+            other.start_authentication(7).await,
+            Err(PasskeyError::NoCredentials)
+        ));
+
+        assert!(matches!(
+            admin.rename(7, &user_credential, "Hijacked").await,
+            Err(PasskeyError::WrongAccount)
+        ));
+        assert_eq!(user.list(7).await.unwrap()[0].name, "Laptop");
+        assert!(!admin.remove(7, &user_credential).await.unwrap());
+        assert_eq!(user.list(7).await.unwrap().len(), 1);
+        assert!(user.remove(7, &user_credential).await.unwrap());
+        assert!(user.list(7).await.unwrap().is_empty());
+        assert_eq!(admin.list(7).await.unwrap()[0].name, "Admin laptop");
     }
 }

@@ -131,6 +131,8 @@ pub struct AuthModules {
     pub two_factor_authenticatable: bool,
     /// Hashed API-token management routes (modern addition).
     pub api_tokens: bool,
+    /// WebAuthn passkey enrollment, sign-in and step-up routes (modern addition).
+    pub passkeys: bool,
 }
 
 impl AuthModules {
@@ -150,6 +152,7 @@ impl AuthModules {
             magic_link: true,
             two_factor_authenticatable: true,
             api_tokens: true,
+            passkeys: true,
         }
     }
 
@@ -170,6 +173,7 @@ impl AuthModules {
             magic_link: false,
             two_factor_authenticatable: false,
             api_tokens: false,
+            passkeys: false,
         }
     }
 
@@ -195,6 +199,7 @@ impl AuthModules {
             "magic_link" => self.magic_link = enabled,
             "two_factor_authenticatable" => self.two_factor_authenticatable = enabled,
             "api_tokens" => self.api_tokens = enabled,
+            "passkeys" => self.passkeys = enabled,
             _ => {}
         }
         self
@@ -445,6 +450,14 @@ pub struct AuthConfig {
     pub github: Option<OAuthClient>,
     /// Microsoft one-click settings, or `None` to disable the provider.
     pub microsoft: Option<OAuthClient>,
+    /// Whether a host passkey backend is configured for this scope.
+    ///
+    /// A host sets this when it registers a [`crate::PasskeyBackend`]. Routes
+    /// and pages are still gated by [`AuthModules::passkeys`].
+    pub passkey_enabled: bool,
+    /// How recently the account must have authenticated before enrolling or
+    /// removing a passkey.
+    pub passkey_step_up_within: Duration,
 }
 
 /// Authenticator-app settings.
@@ -512,6 +525,8 @@ impl Default for AuthConfig {
             google: None,
             github: None,
             microsoft: None,
+            passkey_enabled: false,
+            passkey_step_up_within: Duration::from_secs(5 * 60),
         }
     }
 }
@@ -562,6 +577,9 @@ impl AuthConfig {
         self.table_prefix = table_prefix;
         self.locale = normalize_locale(&self.locale);
         self.email_rules.validate_config()?;
+        if self.passkey_step_up_within.is_zero() {
+            self.passkey_step_up_within = Duration::from_secs(5 * 60);
+        }
         if !self.modules.confirmable {
             self.confirmable = false;
         }
@@ -651,6 +669,12 @@ impl AuthConfig {
             }
         }
         Ok(self)
+    }
+
+    /// Whether passkey routes and pages are configured and enabled by the
+    /// scope's modules.
+    pub fn passkeys_enabled(&self) -> bool {
+        self.passkey_enabled && self.modules.passkeys
     }
 
     /// Whether Google one-click sign-in is configured and enabled by the

@@ -692,8 +692,8 @@
           "id": "connection_pool",
           "weight": 1,
           "rails": 1,
-          "iron": 0,
-          "why": "One shared connection per adapter, serialised by a mutex."
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/postgres/mod.rs"
         },
         {
           "id": "query_cache",

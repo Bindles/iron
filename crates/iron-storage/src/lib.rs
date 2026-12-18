@@ -12,6 +12,7 @@
 //! | `ActiveStorage::Service` | [`Service`] |
 //! | `ActiveStorage::DiskService` | [`DiskService`] |
 //! | `ActiveStorage::Service::MemoryService` | [`MemoryService`] |
+//! | `ActiveStorage::Service::S3Service` | [`S3Service`] (SigV4, one bucket) |
 //! | `blob.variant(...).processed` | [`Service::variant`] + [`Variant`] |
 //! | `image_processing` | [`Transformer`], implemented by the application |
 //! | `has_one_attached`, `has_many_attached` | [`attachments`]: explicit helpers over an [`attachments::Attachment`] row, with no association proxy |
@@ -41,10 +42,11 @@
 //! ```
 //!
 //! The checksum stays an FNV-1a digest rather than base64 MD5: it is a
-//! cache fingerprint, not a security token, and iron ships no hashing crate.
-//! It is **not** used for URL signing. [`SignedUrl`] and [`DirectUpload`]
-//! sign through an application-supplied [`Signer`] (an HMAC in production),
-//! so the digest choice and the secret stay the application's. The other
+//! cache fingerprint, not a security token. It is **not** used for URL
+//! signing. [`SignedUrl`] and [`DirectUpload`] sign through an
+//! application-supplied [`Signer`] (an HMAC in production), so the digest
+//! choice and the secret stay the application's. [`S3Service`] signs its
+//! own requests with AWS Signature Version 4 and keeps no local cache. The other
 //! documented difference is the filename in a variant's key (the variant
 //! name plus the sanitised filename, rather than a transformation digest).
 //! A failed transformation writes nothing; a missing blob is `404`, and an
@@ -97,6 +99,7 @@ pub mod attachments;
 pub mod blob;
 pub mod disk;
 pub mod memory;
+pub mod s3;
 pub mod service;
 pub mod signed;
 
@@ -104,6 +107,7 @@ pub use attachments::Attachment;
 pub use blob::{checksum, Blob, Transformer, Variant};
 pub use disk::DiskService;
 pub use memory::MemoryService;
+pub use s3::{S3Config, S3Service};
 pub use service::Service;
 pub use signed::{DirectUpload, SignedUrl, SignedUrlError, Signer};
 

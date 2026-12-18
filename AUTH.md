@@ -31,9 +31,10 @@ one-use codes and one-use recovery codes; optional Google, GitHub and Microsoft
 OAuth sign-in behind one provider seam; account email and password changes,
 OAuth linking, account deletion and the account page; CSRF-protected forms and
 a JSON session endpoint; scoped API tokens with rotation; and durable auth
-audit events. Per-scope module selection, configurable email rules and built-in
-HTML page overrides are available too. Passkey ceremonies live in
-`iron-auth-passkey`, but no auth route mounts them. The layer has no generic
+audit events. Per-scope module selection, configurable email rules, built-in
+HTML page overrides and optional WebAuthn passkey enrollment, sign-in and
+step-up are available too. Passkeys use `iron-auth-passkey` behind the
+non-default `passkey` feature and a pluggable store. The layer has no generic
 OpenID Connect provider beyond the built-in seam, tenant isolation or role
 model, and its throttles are in memory. Session inventory and audit queries
 are in the tree.
@@ -291,12 +292,28 @@ the matching binary rather than by rolling a migration back.
 | `POST` | `/auth/api-tokens/{id}/revoke` | Revoke one token owned by the signed-in account |
 | `GET` | `/auth/oauth/{provider}/start` | Optional Google, GitHub or Microsoft consent redirect (`oauth` feature) |
 | `GET` | `/auth/oauth/{provider}/callback` | Optional provider callback (`oauth` feature) |
+| `GET` | `/auth/passkeys` | Passkey list and management page, or JSON with `Accept: application/json` (`passkey` feature) |
+| `POST` | `/auth/passkeys/register/start` | Begin passkey enrollment (signed in, fresh authentication required) |
+| `POST` | `/auth/passkeys/register/finish` | Finish enrollment with the credential JSON string in `credential` |
+| `GET` | `/auth/passkeys/sign-in` | Passkey sign-in page |
+| `POST` | `/auth/passkeys/sign-in/start` | Begin account-known passkey sign-in by email |
+| `POST` | `/auth/passkeys/sign-in/finish` | Finish passkey sign-in and issue a session or TOTP challenge |
+| `POST` | `/auth/passkeys/step-up/start` | Begin a fresh passkey verification for the signed-in account |
+| `POST` | `/auth/passkeys/step-up/finish` | Finish step-up and record fresh authentication |
+| `POST` | `/auth/passkeys/{id}/rename` | Rename one credential owned by the signed-in account |
+| `POST` | `/auth/passkeys/{id}/remove` | Remove one credential after a freshness and last-factor check |
 
 Every page is self-contained HTML with no JavaScript or asset pipeline. The
 page GET routes always render HTML. The state-changing actions, `/auth/session`,
 `/auth/account`, the TOTP actions, the session routes and the token routes also
 accept `Accept: application/json` (or a JSON request body) and return JSON.
-A password-less account (OAuth only) has no password to enter; its TOTP
+Passkey start and finish endpoints return JSON challenges and results. The
+built-in HTML fallback shows the ceremony JSON and a form with the state id,
+CSRF field, optional name and a `credential` textarea for the WebAuthn response
+JSON; it includes no client-side JavaScript, so a browser integration must
+call `navigator.credentials.create` or `navigator.credentials.get` itself. A
+password-less account (OAuth
+or passkey only) has no password to enter; its TOTP
 management requires a sign-in in the last five minutes instead. A resumed
 remember-only session must sign in again before any two-factor change, even if
 it sends the password. A host that calls `begin_totp`, `confirm_totp`,
@@ -352,6 +369,7 @@ Validation failures add a field map, for example
 | `google` | `None` | Optional Google OAuth client; only with the `oauth` feature |
 | `github` | `None` | Optional GitHub OAuth client; only with the `oauth` feature |
 | `microsoft` | `None` | Optional Microsoft OAuth client; only with the `oauth` feature |
+| `passkey` | `None` | Optional `PasskeySettings` (relying-party id, origin, name); only with the `passkey` feature |
 | `views_dir` | derived | Directory of HTML page overrides; the facade fills it from `Config::views_path` |
 | `modules` | all on | Per-scope `AuthModules` module selection |
 | `email_rules` | standard | `EmailRules` presence and format policy |
@@ -372,8 +390,10 @@ answers its routes as `404`, removes its links and forms from the built-in
 pages, and refuses its direct service calls. The fields match the Devise names:
 `database_authenticatable`, `registerable`, `recoverable`, `rememberable`,
 `trackable`, `validatable`, `confirmable`, `lockable`, `timeoutable`,
-`omniauthable`, plus `magic_link`, `two_factor_authenticatable` and
-`api_tokens`. Clearing `modules.confirmable` also turns `confirmable` off during
+`omniauthable`, plus `magic_link`, `two_factor_authenticatable`, `api_tokens` and
+`passkeys`. Clearing `modules.passkeys` returns `404` for passkey routes and
+hides their links even when `AuthConfig::passkey` is set. Clearing
+`modules.confirmable` also turns `confirmable` off during
 normalization. Clearing `lockable` stops lockout and lock checks and removes the
 unlock route. Clearing `timeoutable` ignores `timeout`; clearing `trackable`
 leaves sign-in counters unchanged; clearing `rememberable` ignores remember
@@ -395,6 +415,41 @@ returns `422` in the `email` field; an OAuth provider profile with an unusable
 address is refused with `401`. Rules do not turn sign-in lookup into an
 address-existence check; the unknown-account error stays generic.
 
+### Passkeys
+
+With the non-default `passkey` feature, set `AuthConfig::passkey` to a
+`PasskeySettings` value built with `PasskeySettings::new(rp_id, rp_origin,
+rp_name)`. The `rp_origin` must match the `rp_id` domain, and plain `http` is
+accepted only for loopback hosts such as `http://localhost:3000`. Use
+`with_challenge_ttl` and `with_step_up_within` to change the five-minute
+ceremony lifetime or the freshness window for enrolling and removing
+credentials. `Auth::with_passkey_store` replaces the default in-memory
+`MemoryPasskeyStore`; `Auth::with_passkey_service` accepts a prebuilt
+`PasskeyService` (the facade binds it to the scope). Credential records carry
+their auth scope, so a shared `PasskeyStore` keeps two scopes apart even when
+their numeric user ids match. Pending ceremony challenges stay in process
+memory, so a multi-process deployment also needs sticky sessions or an external
+challenge store (not shipped).
+
+Enrollment is account-known and needs a fresh sign-in (the session start time
+or a completed step-up must be inside `step_up_within`). The account page links
+to `/passkeys`; `POST /passkeys/register/start` returns `state_id` and the
+WebAuthn creation options, and `POST /passkeys/register/finish` accepts the
+credential JSON string plus the name. Sign-in is account-known by email; an
+unknown account or an account with no passkey gets the same `401` answer. The
+passkey crate's WebAuthn flow verifies the user and updates the stored counter.
+An account with TOTP enabled still receives its TOTP challenge after a
+successful passkey ceremony, and a locked or unconfirmed account cannot bypass
+those checks. Removal uses the step-up freshness check and refuses to delete
+the last remaining sign-in factor (no password, no TOTP and only one passkey).
+Passkey ceremony starts are throttled per account/email (and sign-in starts by
+client IP); a successful passkey sign-in clears its account throttle. When a
+passkey backend is mounted, account deletion attempts to remove that scope's
+passkeys after deleting the account row; a cleanup failure is audited as
+`auth.passkey_cleanup` and can leave orphaned credentials. The built-in ceremony
+store is in memory; a durable store is the host's job. Username-less
+discoverable sign-in is not part of this flow.
+
 ### Account deletion
 
 `POST /auth/account/delete` (also `DELETE /auth/account`) needs the current
@@ -403,9 +458,12 @@ wrong password returns `422` and deletes nothing. A successful delete removes
 the user row and all of that account's credentials in one store operation:
 remember and one-time tokens, API tokens, TOTP state and recovery codes.
 The current scope session and remember cookie are cleared, and the host's
-session inventory for the account is revoked when available. Other accounts
-and other scopes are untouched. The built-in account page shows the form; a
-password-less OAuth-only account must set a password before it can delete.
+session inventory for the account is revoked when available. When a passkey
+backend is registered, the account's passkeys in that scope are removed too
+(best effort after the row delete; a cleanup failure is audited as
+`auth.passkey_cleanup`). Other accounts and other scopes are untouched. The
+built-in account page shows the form; a password-less OAuth-only account must
+set a password before it can delete.
 
 ## Service API
 
@@ -787,6 +845,14 @@ That is the same host-owned-state rule as the rest of the reload seam.
   password. An OAuth-only account has no password hash, so it may set its first
   one; it cannot disconnect its provider until it does. Changing the email revokes
   one-time links for the old address and keeps the session version in step.
+- **Passkeys (optional):** WebAuthn ceremonies use server-side, single-use,
+  expiring challenge state and require user verification. Enrollment and
+  removal require a fresh authentication (session start or passkey step-up
+  inside `passkey_step_up_within`), ownership is re-checked for every rename or
+  removal, the last factor cannot be removed, and records are filtered by auth
+  scope inside a shared store. Pending ceremony state is bound to the acting
+  account session, start attempts are throttled, and a passkey sign-in still
+  runs lockout, confirmation and TOTP checks before a session is issued.
 - **CSRF:** state-changing POSTs require the session's `authenticity_token`
   in the body or `X-CSRF-Token`. HTML forms embed it; JSON clients read it from
   `GET /auth/session`. Comparison is constant-time. One-time confirmation,
@@ -812,8 +878,10 @@ That is the same host-owned-state rule as the rest of the reload seam.
   bypasses lockout.
 - **Enumeration:** credential errors (including a locked account), reset
   requests, confirmation resends and magic-link requests answer the same way
-  whether or not the account exists. Signing in revokes the remember cookie
-  the browser presented, so a stale cookie cannot resume an earlier account.
+  whether or not the account exists. Passkey sign-in start answers an unknown
+  account and an account with no passkey with the same `401`. Signing in revokes
+  the remember cookie the browser presented, so a stale cookie cannot resume an
+  earlier account.
 - **Headers:** auth responses send `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and
   `X-Frame-Options: DENY`. The host owns the Content-Security-Policy.
@@ -849,6 +917,10 @@ sink to the core's `new_with_audit`, or the iron adapter's
 | `auth.{github,microsoft}_unlink` | success | — |
 | `auth.{github,microsoft}_unlink` | failure | `reason`, `provider` |
 | `auth.account_deleted` | success | — |
+| `auth.passkey_register` | success | — |
+| `auth.passkey_remove` | success | — |
+| `auth.passkey_step_up` | success | — |
+| `auth.passkey_cleanup` | failure | — |
 
 Each row stores the account id (or `NULL` when the account is unknown), the
 action, `success` or `failure`, the client IP when known, a small JSON metadata
@@ -879,6 +951,7 @@ returns the success, failure, lockout and reset totals; a host renders them.
 | `omniauthable` | optional Google, GitHub and Microsoft OAuth behind one seam (`oauth` feature) |
 | magic links | `request_magic_link`, `magic_sign_in` (modern addition) |
 | `two_factor_authenticatable` | `begin_totp`, `confirm_totp`, `sign_in_totp`, `disable_totp`, recovery codes |
+| passkeys (modern addition) | `passkey` feature with `PasskeySettings`, `/auth/passkeys*`, enroll/sign-in/step-up/remove |
 | account editing | `change_email`, `change_password`, `delete_account`, `disconnect_oauth`, `disconnect_google`, `/auth/account` |
 | audit events | `AuthAuditEvent`, `AuditSink`, `IronAuditSink` (no Devise module) |
 
@@ -901,15 +974,21 @@ docs](https://laravel.com/rust/docs/authentication).
 
 ## What is not included
 
-Passkey ceremonies are in the separate `iron-auth-passkey` crate. They are not
-wired into iron's auth routes or pages, and the Go port has no passkeys. The
-framework also has no generic OpenID Connect provider beyond the built-in
-Google, GitHub and Microsoft seam, no administrator UI and no background mail
-queue in the framework itself. OAuth sign-in is optional (`oauth` feature, off
-by default). `iron-mail`'s `AuthMailer` is the bridge to a real transport, and
-`QueuedAuthMailer` queues auth mail through `iron-jobs` with an inline fallback;
-the `Mailer` trait is the seam for anything else. TOTP covers one authenticator
-factor and recovery codes; SMS, push and hardware keys are not part of it.
+Passkeys are available behind the non-default `passkey` feature with the
+account-known WebAuthn flow; username-less discoverable sign-in is not included,
+and the Go port has no passkeys. The built-in pages contain no WebAuthn client
+script, and a successful browser ceremony has not been tested in this workspace.
+No passkey table is added to the core schema by default: the in-memory store is
+for tests and single-process hosts, while a deployment supplies a shared
+`PasskeyStore` and sticky sessions or an external challenge store. The
+framework also has no generic
+OpenID Connect provider beyond the built-in Google, GitHub and Microsoft seam,
+no administrator UI and no background mail queue in the framework itself.
+OAuth sign-in is optional (`oauth` feature, off by default). `iron-mail`'s
+`AuthMailer` is the bridge to a real transport, and `QueuedAuthMailer` queues
+auth mail through `iron-jobs` with an inline fallback; the `Mailer` trait is the
+seam for anything else. TOTP covers one authenticator factor and recovery codes;
+SMS and push are not part of it.
 
 The shared `auth_tokens` table deliberately replaces Devise's per-purpose
 columns (`reset_password_token`, `confirmation_token`, `unlock_token`,
@@ -956,4 +1035,11 @@ conditional login button, Google sign-in through TOTP and setting a first
 password on a Google-created account. `iron-auth-core`'s `oauth_providers`
 tests cover GitHub and Microsoft through the shared seam: start redirects,
 account creation and linking, disconnect, email rules, unverified email, state
-mismatch and disabled-module 404s.
+mismatch and disabled-module 404s. With `--features passkey` the facade and core
+cover passkey pages and module gating, real `PasskeyService` challenge starts,
+invalid credential rejection, custom stores, enrollment/rename/remove, passkey
+sign-in with TOTP continuation, step-up freshness, last-factor refusal and
+account-deletion cleanup; `iron-auth-passkey` covers scope isolation in a shared
+store for two scopes with the same numeric user id; `iron-auth-core`'s
+`passkey_routes` tests cover the full route flow with a scripted backend and
+the HTML challenge form. A real browser WebAuthn ceremony is not verified.

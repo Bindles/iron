@@ -3,6 +3,64 @@ use std::time::Duration;
 
 use crate::error::{Error, Result};
 
+/// Relying-party settings for the optional passkey routes.
+///
+/// Build one with [`PasskeySettings::new`] and put it in
+/// [`AuthConfig::passkey`]. The relying-party id must match the origin's
+/// effective domain, and plain `http` is allowed only for loopback hosts such
+/// as `localhost`.
+#[cfg(feature = "passkey")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasskeySettings {
+    /// Relying-party id, usually the bare domain.
+    pub rp_id: String,
+    /// Exact browser origin, including scheme and port.
+    pub rp_origin: String,
+    /// Name a passkey manager shows.
+    pub rp_name: String,
+    /// How long a passkey ceremony stays valid.
+    pub challenge_ttl: Duration,
+    /// How recently an account must have signed in before enrolling or
+    /// removing a passkey.
+    pub step_up_within: Duration,
+}
+
+#[cfg(feature = "passkey")]
+impl PasskeySettings {
+    /// Build passkey settings with the default ceremony and step-up lifetimes.
+    pub fn new(
+        rp_id: impl Into<String>,
+        rp_origin: impl Into<String>,
+        rp_name: impl Into<String>,
+    ) -> Self {
+        PasskeySettings {
+            rp_id: rp_id.into(),
+            rp_origin: rp_origin.into(),
+            rp_name: rp_name.into(),
+            challenge_ttl: Duration::from_secs(5 * 60),
+            step_up_within: Duration::from_secs(5 * 60),
+        }
+    }
+
+    /// Override the ceremony lifetime.
+    pub fn with_challenge_ttl(mut self, ttl: Duration) -> Self {
+        self.challenge_ttl = ttl;
+        self
+    }
+
+    /// Override how recent the last authentication must be.
+    pub fn with_step_up_within(mut self, within: Duration) -> Self {
+        self.step_up_within = within;
+        self
+    }
+
+    pub(crate) fn to_config(&self) -> Result<iron_auth_passkey::PasskeyConfig> {
+        iron_auth_passkey::PasskeyConfig::new(&self.rp_id, &self.rp_origin, &self.rp_name)
+            .map(|config| config.with_challenge_ttl(self.challenge_ttl))
+            .map_err(|error| Error::internal(error.to_string()))
+    }
+}
+
 /// How authentication behaves.
 ///
 /// The defaults are deliberately boring and safe: Argon2id passwords of at
@@ -113,6 +171,12 @@ pub struct AuthConfig {
     /// Optional Microsoft one-click sign-in.
     #[cfg(feature = "oauth")]
     pub microsoft: Option<super::oauth::OAuthClient>,
+    /// Optional WebAuthn passkey routes and pages.
+    ///
+    /// Only available with the `passkey` feature. `None` keeps auth
+    /// password/OAuth-only and hides passkey links.
+    #[cfg(feature = "passkey")]
+    pub passkey: Option<PasskeySettings>,
 }
 
 impl Default for AuthConfig {
@@ -153,6 +217,8 @@ impl Default for AuthConfig {
             github: None,
             #[cfg(feature = "oauth")]
             microsoft: None,
+            #[cfg(feature = "passkey")]
+            passkey: None,
         }
     }
 }
@@ -293,6 +359,20 @@ impl AuthConfig {
         if self.after_sign_out_path == "/auth/login" && self.path_prefix != "/auth" {
             self.after_sign_out_path = self.path("/login");
         }
+        #[cfg(feature = "passkey")]
+        if let Some(passkey) = &self.passkey {
+            passkey.to_config()?;
+            if passkey.step_up_within.is_zero() {
+                return Err(Error::internal(
+                    "auth passkey step_up_within must be greater than zero",
+                ));
+            }
+            if passkey.challenge_ttl.is_zero() {
+                return Err(Error::internal(
+                    "auth passkey challenge_ttl must be greater than zero",
+                ));
+            }
+        }
         #[cfg(feature = "oauth")]
         {
             let redirect = format!("{}{}", self.base_url, self.path("/oauth/google/callback"));
@@ -381,6 +461,38 @@ impl AuthConfig {
         #[cfg(not(feature = "oauth"))]
         {
             false
+        }
+    }
+
+    /// Whether passkey routes and pages are configured and enabled.
+    pub fn passkeys_enabled(&self) -> bool {
+        self.modules.passkeys && self.passkey_enabled()
+    }
+
+    #[cfg(feature = "passkey")]
+    fn passkey_enabled(&self) -> bool {
+        self.passkey.is_some()
+    }
+
+    #[cfg(not(feature = "passkey"))]
+    fn passkey_enabled(&self) -> bool {
+        false
+    }
+
+    /// How recently the account must have authenticated before changing
+    /// passkeys. Without the `passkey` feature this is the default five
+    /// minutes because no passkey route is mounted.
+    pub(crate) fn passkey_step_up_within(&self) -> Duration {
+        #[cfg(feature = "passkey")]
+        {
+            self.passkey
+                .as_ref()
+                .map(|settings| settings.step_up_within)
+                .unwrap_or_else(|| Duration::from_secs(5 * 60))
+        }
+        #[cfg(not(feature = "passkey"))]
+        {
+            Duration::from_secs(5 * 60)
         }
     }
 

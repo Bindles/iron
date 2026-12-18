@@ -16,6 +16,12 @@ uuid.workspace = true
 # Both are already workspace dependencies; no new package enters the lockfile.
 serde = { workspace = true }
 serde_json = { workspace = true }
+# S3 SigV4 signing and requests reuse versions already in the workspace
+# lockfile via the framework's optional OAuth and auth dependencies.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+hmac = "0.13"
+sha2 = "0.11"
+percent-encoding = "2"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }

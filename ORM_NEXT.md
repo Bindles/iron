@@ -5,24 +5,33 @@ stable on the wider Axum ecosystem.
 
 Date: 2026-12-12; baseline refreshed 2026-12-14 (UTC). Status: research, with
 one new diagnostic benchmark. This is not a claim that the work below is done.
-The current tree still has every tax named here.
+The tax measurements below are the pre-pass baseline; the schema/statement
+caches, bounded pools and typed-row SQLite path that later landed are recorded
+in `benchmarks/results/2026-12-13-network-orm.md` and
+`benchmarks/results/2026-12-13-orm-typed-row.md`. The remaining sections below
+keep the original analysis and targets.
 
 The starting point was the completed parity pass: **81.5 capability**, **295.7
 performance**, **167.2 total** against ActiveRecord 8.1.4.1. The current pass,
-after `Model::initialize_new` and optimistic locking, reports **83.5
-capability** and **168.4 total**. That result is real on the expanded matrix,
+after `Model::initialize_new`, optimistic locking and the connection-pool
+credit, reports **84.3 capability** and **168.9 total**. That result is real on the expanded matrix,
 but it is measured on SQLite. It is not evidence for PostgreSQL or MySQL, and
 it does not make iron the fastest ORM in Rust.
 
 The thesis of this report is simple: the next large gains are not in more
 features or clever SQL. They are in removing four structural taxes:
 
-1. Every row crosses the adapter boundary as a `serde_json::Value`.
-2. PostgreSQL and MySQL ask the catalogue for the schema on every read and
+1. Every row crossed the adapter boundary as a `serde_json::Value`.
+2. PostgreSQL and MySQL asked the catalogue for the schema on every read and
    most writes.
-3. PostgreSQL and MySQL have no prepared-statement cache and no pool.
-4. PostgreSQL and MySQL "transactions" copy every table instead of using
+3. PostgreSQL and MySQL had no prepared-statement cache and no pool.
+4. PostgreSQL and MySQL "transactions" copied every table instead of using
    `BEGIN`/`COMMIT`.
+
+(These four are the pre-pass baseline this research targeted. The schema and
+statement caches, bounded pools and typed-row SQLite path have since landed; see
+`benchmarks/results/2026-12-13-network-orm.md` and
+`benchmarks/results/2026-12-13-orm-typed-row.md`.)
 
 Fix those four, split the ORM out of the web framework, and iron can compete on
 speed, weight and stability at the same time. Leave them, and micro-optimising
@@ -131,9 +140,9 @@ marketing sentence. Add the harness in Phase 0 and publish the command.
 
 | Part | Weight | Score |
 |---|---:|---:|
-| Capability | 60% | 83.5 / 100 (target 80) |
+| Capability | 60% | 84.3 / 100 (target 80) |
 | Performance (geometric mean) | 40% | 295.7 / 100 |
-| **Total** | **100%** | **168.4 / 100** |
+| **Total** | **100%** | **168.9 / 100** |
 
 The performance score is SQLite-only. PostgreSQL and MySQL have contract tests
 that are ignored by default; they have no benchmark result. Any claim that iron
@@ -1141,7 +1150,7 @@ this is a common Axum mistake.
 
 - Repo: `C:\Project\ironruby\ironruby\1403ac42-e6ce-4892-9d6a-1a93c2fcae0a`
 - rustc 1.100.1, cargo 1.100.1, Axum 0.8.9, Windows x86_64.
-- Scorecard: 83.5 capability, 295.7 performance, 168.4 total.
+- Scorecard: 84.3 capability, 295.7 performance, 168.9 total.
 - SQLite benchmark: 17 scenarios, 10,000 posts, 20,000 comments, release,
   thin LTO, one codegen unit.
 - Row-cost harness: `crates/iron/examples/orm_row_cost.rs`, one 8-column row,

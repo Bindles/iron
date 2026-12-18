@@ -1,26 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
-use iron_auth_core::{
-    ApiToken as CoreApiToken, AuditSink as CoreAuditSink, Auth as CoreAuth,
-    AuthConfig as CoreAuthConfig, CookieConfig as CoreCookies, Email as CoreEmail,
-    IssuedApiToken as CoreIssuedApiToken, Mailer as CoreMailer, MailerError as CoreMailerError,
-    PublicUser as CorePublicUser, Session as CoreSession, SessionError as CoreSessionError,
-    SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
-};
-#[cfg(feature = "oauth")]
-use iron_auth_core::{
-    AuthError as CoreAuthError, GoogleApi as CoreGoogleApi, GoogleOAuth as CoreGoogleOAuth,
-    GoogleProfile as CoreGoogleProfile, OAuthApi as CoreOAuthApi, OAuthClient as CoreOAuthClient,
-    OAuthProvider,
-};
-#[cfg(test)]
-use iron_auth_core::{
-    AuthStore as CoreAuthStore, AuthToken as CoreToken, AuthUser as CoreUser,
-    TokenPurpose as CoreTokenPurpose,
-};
-
 use crate::auth::audit::IronAuditSink;
 use crate::auth::config::{AuthConfig, TotpConfig};
 use crate::auth::error::AuthError;
@@ -40,6 +20,27 @@ use crate::session::{Session, SessionStore};
 #[cfg(test)]
 use crate::time;
 use crate::Result;
+use async_trait::async_trait;
+#[cfg(feature = "passkey")]
+use iron_auth_core::PasskeyBackend;
+use iron_auth_core::{
+    ApiToken as CoreApiToken, AuditSink as CoreAuditSink, Auth as CoreAuth,
+    AuthConfig as CoreAuthConfig, CookieConfig as CoreCookies, Email as CoreEmail,
+    IssuedApiToken as CoreIssuedApiToken, Mailer as CoreMailer, MailerError as CoreMailerError,
+    PublicUser as CorePublicUser, Session as CoreSession, SessionError as CoreSessionError,
+    SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
+};
+#[cfg(feature = "oauth")]
+use iron_auth_core::{
+    AuthError as CoreAuthError, GoogleApi as CoreGoogleApi, GoogleOAuth as CoreGoogleOAuth,
+    GoogleProfile as CoreGoogleProfile, OAuthApi as CoreOAuthApi, OAuthClient as CoreOAuthClient,
+    OAuthProvider,
+};
+#[cfg(test)]
+use iron_auth_core::{
+    AuthStore as CoreAuthStore, AuthToken as CoreToken, AuthUser as CoreUser,
+    TokenPurpose as CoreTokenPurpose,
+};
 
 /// The result type shared by the auth service and its provider seams.
 pub type AuthResult<T> = std::result::Result<T, AuthError>;
@@ -253,6 +254,14 @@ impl Auth {
                 }
             }
         }
+        #[cfg(feature = "passkey")]
+        if let Some(settings) = config.passkey.as_ref() {
+            let backend = Arc::new(super::passkey::IronPasskeyBackend::from_settings(
+                &config.scope,
+                settings,
+            )?);
+            core.register_passkey_backend(backend as Arc<dyn PasskeyBackend>);
+        }
         let core = core.with_session_directory(Arc::new(
             crate::session::StoreSessionDirectory::for_scope(sessions.clone(), &config.scope),
         ));
@@ -322,6 +331,57 @@ impl Auth {
             .clone()
             .with_mail_translations(translations.shared());
         self
+    }
+
+    /// Replace the passkey store while keeping the configured relying party.
+    ///
+    /// Requires [`AuthConfig::passkey`] to be set. The default build uses an
+    /// in-memory store; a deployment with several processes should supply a
+    /// shared [`PasskeyStore`](iron_auth_passkey::PasskeyStore).
+    #[cfg(feature = "passkey")]
+    pub fn with_passkey_store(
+        &self,
+        store: Arc<dyn iron_auth_passkey::PasskeyStore>,
+    ) -> Result<&Self> {
+        let Some(settings) = self.inner.config.passkey.as_ref() else {
+            return Err(crate::Error::internal(
+                "auth passkey settings are not configured",
+            ));
+        };
+        let backend = Arc::new(super::passkey::IronPasskeyBackend::with_store(
+            &self.inner.config.scope,
+            settings,
+            store,
+        )?);
+        self.inner
+            .core
+            .register_passkey_backend(backend as Arc<dyn PasskeyBackend>);
+        Ok(self)
+    }
+
+    /// Replace the passkey backend with a caller-built
+    /// [`PasskeyService`](iron_auth_passkey::PasskeyService).
+    ///
+    /// Requires [`AuthConfig::passkey`] to be set so the built-in pages show
+    /// their passkey links.
+    #[cfg(feature = "passkey")]
+    pub fn with_passkey_service(
+        &self,
+        service: iron_auth_passkey::PasskeyService,
+    ) -> Result<&Self> {
+        if self.inner.config.passkey.is_none() {
+            return Err(crate::Error::internal(
+                "auth passkey settings are not configured",
+            ));
+        }
+        let backend = Arc::new(super::passkey::IronPasskeyBackend::with_service(
+            &self.inner.config.scope,
+            service,
+        )?);
+        self.inner
+            .core
+            .register_passkey_backend(backend as Arc<dyn PasskeyBackend>);
+        Ok(self)
     }
 
     /// The cookie name a remembered browser sends.
@@ -1125,6 +1185,8 @@ fn core_config(config: &AuthConfig) -> CoreAuthConfig {
         github: None,
         #[cfg(not(feature = "oauth"))]
         microsoft: None,
+        passkey_enabled: config.passkeys_enabled(),
+        passkey_step_up_within: config.passkey_step_up_within(),
     }
 }
 

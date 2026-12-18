@@ -132,7 +132,7 @@ scope.
 | `iron::notifications` | `crates/iron-notifications` | Noticed | in-app, mail, realtime notifications | ● |
 | `iron::cable` | `crates/iron-cable` | Action Cable | websockets, channels, broadcast | ● |
 | `iron::webhooks` | `crates/iron-webhooks` | — | outbound delivery, signatures, retries | ● |
-| `iron::storage` | `crates/iron-storage` | Active Storage | disk, memory, signed URLs, attachments | ◐ S3 missing |
+| `iron::storage` | `crates/iron-storage` | Active Storage | disk, memory, S3 (SigV4), signed URLs, attachments | ◐ S3 live bucket unverified (I-25) |
 | `iron::media` | `crates/iron-media` | variants | image variants, metadata | ● |
 | `iron::admin` | `crates/iron-admin` | ActiveAdmin | CRUD dashboard | ● |
 | `iron::health` | `crates/iron-health` | `/up` | liveness, readiness | ● |
@@ -237,9 +237,10 @@ mounts with `app.install_auth(...)`. The crates are `iron-auth-core`,
 | `timeoutable` | `AuthConfig::timeout`, 30 minutes | ✅ |
 | `omniauthable` | Google, GitHub and Microsoft behind one seam, optional `oauth` feature | ✅ |
 
-Result: 10 complete, 0 partial. What remains in the auth track is passkey
-routes/pages (the ceremony crate exists), the Devise test-file port and Go
-`auth.scopes` parity.
+Result: 10 complete, 0 partial. Passkey enrollment, account-known sign-in and
+step-up are wired behind the non-default `passkey` feature (AUTH-13, 2026-12-17).
+What remains in the auth track is the Devise test-file port (AUTH-14), Go
+`auth.scopes` parity and discoverable passkey sign-in.
 
 ### 4.2 Where it is not 1:1
 
@@ -247,15 +248,16 @@ Resolved in the 2026-12-17 auth wave: multiple scoped auth models and mounts
 (AUTH-01), per-scope module selection (AUTH-02), configurable email presence and
 format rules (AUTH-15), account deletion with password check and credential
 revocation (AUTH-18), generated view overrides and `auth:views` (AUTH-10),
-provider-neutral Google/GitHub/Microsoft OAuth (AUTH-12), and queued auth mail
-with inline fallback (AUTH-17).
+provider-neutral Google/GitHub/Microsoft OAuth (AUTH-12), queued auth mail with
+inline fallback (AUTH-17), and passkey routes/pages (AUTH-13).
 
 Remaining gaps:
 
-- **Passkeys are a crate, not a flow.** Not wired into routes or pages.
-  (AUTH-13)
 - **Devise test port is not written.** Shared auth vectors are four cases plus
   `auth.scopes`; the Devise test files are not ported. (AUTH-14)
+- **Passkeys use an in-memory ceremony store by default and have no discoverable
+  sign-in.** A multi-process host supplies a shared store; a real browser
+  WebAuthn ceremony is not tested in this workspace.
 - **Generic OIDC and Go scoped-auth parity** remain outside the built-in seam
   (`GO-AUTH-01`).
 
@@ -276,7 +278,7 @@ reload because the store is host-owned. Only in-memory throttle counters reset.
 | AUTH-10 | Template lookup before built-in pages; `iron g auth:views` — landed 2026-12-17 | `page.rs`, new `iron-cli/src/auth_views.rs` |
 | AUTH-11 | Mail templates, HTML and text, `iron::i18n` catalogs — landed 2026-12-17 | `mailer.rs`, `mail_templates.rs`, new `templates/auth/*`, locale files |
 | AUTH-12 | Provider-neutral OAuth; Google, GitHub, Microsoft — landed 2026-12-17 | `oauth.rs`, `google.rs`, new `provider.rs` |
-| AUTH-13 | Passkey sign-in, enrollment and step-up — open | passkey crate, new `routes_passkey.rs` |
+| AUTH-13 | Passkey sign-in, enrollment and step-up — landed 2026-12-17 behind the `passkey` feature | passkey crate, core `passkey.rs`, facade `auth/passkey.rs` |
 | AUTH-17 | Queued auth mail through `iron::jobs`, inline fallback — landed 2026-12-17 | `iron-mail` bridge, new `auth_mail_job.rs` |
 
 **Wave B — serial, shared files**
@@ -499,16 +501,15 @@ enrollment.
 
 | Battery | Gap | Card |
 |---|---|---|
-| `iron::auth` | the eight items in 4.2 | AUTH-01 to AUTH-18 |
+| `iron::auth` | the remaining items in 4.2 | AUTH-14, GO-AUTH-01 |
 | `iron::auth` | AUTH-01/C-01..C-06 landed 2026-12-17: scoped core, Axum bridge, facade mounts/tables/migrations, generator, isolation tests, `auth.scopes` vector passing in Rust, reference app and fixture second scope; Go scope parity `go: absent` | GO-AUTH-01, GSC-00..GSC-30 |
 | `iron::auth` | Go auth lacks scopes; canonical `SignOut` wipes the whole session | GO-AUTH-01, GSC-00..GSC-30, GSC-08 |
 | `iron::auth` | canonical Go default `MinPasswordLength` 12 vs Rust 15 (legacy in-repo v0.1 defaults 15) | GSC-03, GSC-29 |
 | `iron::auth` | canonical Go TOTP code accepted twice within window (`ironauth/PARITY.md`) | GSC-26 |
 | `iron::auth` | canonical Go has in-memory session store only; legacy in-repo v0.1 has unpublished `SessionBackend` + Postgres adapter | GSC-25, GSC-29 |
 | `iron::orm` | derived `has_many :through` | A11 |
-| `iron::orm` | the Rails test port | O-02 |
-| `iron::storage` | S3 adapter | ST-01 |
-| `iron::mail` | queued delivery | AUTH-17 |
+| `iron::orm` | the Rails ORM test port/runner | O-02 |
+| `iron::storage` | live S3 bucket round trip | I-25 |
 | generators | destroy, `--pretend`, file marker | G1 |
 | generators | references wiring: `belongs_to` and select | G2 |
 | trace | Production sampling config | V-02 sampling |
@@ -581,5 +582,6 @@ cargo run -p rust-anything -- prove .
 | 2026-12-17 | B-02, B-03 and I-24 landed at `902fc48`: `iron-schedule` (cron, DST-capable zones, leader lease and fencing, explicit missed-run policies, atomic state), `iron-notifications` (in-app, mail, cable fan-out, jobs and i18n) and the `iron-jobs` `ScheduledJobHook`/`ScheduledJob` bridge; 86 + 22 + 27 crate tests and 47 + 52 + 52 doctests pass | The missing 1.0 delivery batteries are real crates, not job features; scheduler runs feed durable jobs and missed runs stay visible |
 | 2026-12-17 | PR-03 and PR-04 landed at `902fc48`: `examples/saas` (tenancy, policy, jobs, schedule, webhooks; 6 integration tests) and `examples/api` (tokens, throttle, search, notifications, trace; 5 integration tests) | All four proof apps ship; remaining 1.0 work is auth scope/mounts, P-06 conformance, S3, ORM port and Go parity |
 | 2026-12-17 | Audit hardening landed at `05c5c0c`: `next_n` past 400 years, lease renewal/validation before hooks and save, failed hooks keep occurrences due for retry, timezone-rule fingerprints, duplicate notification channels rejected, generated SaaS internal token, per-app API runtime; `iron-schedule` 89 tests + 49 doctests, `api` 6 integration tests | All audit findings fixed; focused clippy, tests and serial doctests pass |
+| 2026-12-17 | AUTH-13 passkey routes and ST-01 S3 adapter landed: optional `passkey` feature adds `/passkeys*` enrollment, account-known sign-in, step-up, list/rename/remove, TOTP continuation and pages, with scope-filtered shared stores and throttled starts; `iron-storage` adds `S3Service` with SigV4, path/virtual addressing and offline bucket tests plus an ignored live-bucket test; existing ORM-01 typed-row and ORM-03 pool evidence closes those cards; ORM scorecard connection_pool now 1 (capability 84.3, total 168.9) | Passkey flows work in core/facade tests; S3 passes offline SigV4 tests; live bucket (I-25), real browser ceremony, O-02 and Go parity stay open |
 
-**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18 and GO-03 landed; make Go pass `auth.scopes` under the GSC cards; remaining cards include AUTH-13 passkey routes, AUTH-14 Devise test port, ST-01/I-25 S3 and O-02/ORM-01/ORM-03.
+**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13, ST-01, ORM-01 and ORM-03 landed; make Go pass `auth.scopes` under the GSC cards; remaining cards include AUTH-14 Devise test port, I-25 live S3 bucket, O-02 Rails ORM test port and Go parity.

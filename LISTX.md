@@ -609,7 +609,7 @@ inside iron. Rules:
 | Load p50 at or below 80 us | open (99.0 us) |
 | Routed allocation bytes at or below 5,500 | open (6,119) |
 | Jemalloc number on a host where it links | blocked on host |
-| Passkey routes and pages in the main auth router, and passkeys in Go | open (ceremony crate exists) |
+| Passkey routes and pages in the main auth router, and passkeys in Go | partial: Rust routes/pages behind `passkey` feature (AUTH-13); Go passkeys open |
 | Route-table-as-data refactor | open |
 | Full browser-route adapter for Actix; 30-day fuzz; long Miri/Kani record | open |
 | PGO/BOLT, static musl artifacts and WASI policy components | open |

@@ -50,7 +50,7 @@ validations, dirty tracking, transactions and concurrency, migrations and
 schema, adapters, model mapping, query safety, and the Rails-shaped call
 surface. It includes the model-mapping features that are still missing
 (`normalizes`, custom serialization, composite primary keys, strict loading,
-enums and single-table inheritance), so the 83.5 is not produced by leaving
+enums and single-table inheritance), so the 84.3 is not produced by leaving
 hard features out.
 
 Each item has a weight. `rails` is 1 when Rails 8.1 has the feature (the
@@ -72,8 +72,9 @@ Equivalent shapes count as equivalents, and the matrix says when. For example,
 `has_many` is a generated method with an ambient database rather than a proxy,
 `dependent: :destroy` is an explicit call, and one `validate` method takes the
 place of Rails' conditional validation options. Missing features are not
-renamed as equivalents: STI, polymorphic associations, `after_commit`, enums,
-foreign keys and a connection pool are marked 0.
+renamed as equivalents: STI, polymorphic associations, `after_commit`, enums
+and foreign keys are marked 0. Connection pooling is marked 1 for the bounded
+PostgreSQL and MySQL pools; SQLite and memory keep a single connection.
 
 ## Performance: what is measured
 
@@ -129,14 +130,14 @@ Measured on Windows x86_64. The reports are stamped December 14, 2026 (iron)
 and December 12, 2026 (Rails), UTC:
 
 ```
-capability                       83.5 / 100  (target 80.0)
+capability                       84.3 / 100  (target 80.0)
 performance (geometric mean)    295.7 / 100
-total (60% / 40%)               168.4 / 100
+total (60% / 40%)               168.9 / 100
 ```
 
-That is **83.5% capability parity** and **68.4% above ActiveRecord** on the
-total score, against the 80% capability and +10% targets. By item, 81 of the
-105 are full, 5 are partial and 19 are missing; the weighted score is higher
+That is **84.3% capability parity** and **68.9% above ActiveRecord** on the
+total score, against the 80% capability and +10% targets. By item, 82 of the
+105 are full, 5 are partial and 18 are missing; the weighted score is higher
 than a raw feature count because heavily used features carry more weight. The
 result is not a claim that iron implements every Rails feature: it does not. It
 is a claim that the combination of supported features and measured speed is

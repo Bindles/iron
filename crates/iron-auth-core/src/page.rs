@@ -3,6 +3,7 @@
 use crate::config::AuthConfig;
 use crate::model::{ApiToken, PublicUser};
 use crate::page_templates;
+use crate::passkey::PasskeySummary;
 use crate::session::SessionSummary;
 
 fn render_page(
@@ -32,6 +33,12 @@ pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<
         );
     }
     let mut links = Vec::new();
+    if config.passkeys_enabled() {
+        links.push(link(
+            &config.path("/passkeys/sign-in"),
+            "Sign in with a passkey",
+        ));
+    }
     if config.modules.recoverable {
         links.push(link(
             &config.path("/password/forgot"),
@@ -53,6 +60,11 @@ pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<
         ));
     }
     links.splice(0..0, provider_links);
+    let passkeys_url = if config.passkeys_enabled() {
+        config.path("/passkeys/sign-in")
+    } else {
+        String::new()
+    };
     let action = config.path("/login");
     let forgot_url = if config.modules.recoverable {
         config.path("/password/forgot")
@@ -100,6 +112,7 @@ pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<
             ("error", error.unwrap_or("")),
             ("action", &action),
             ("forgot_url", &forgot_url),
+            ("passkeys_url", &passkeys_url),
             ("register_url", &register_url),
             ("magic_url", &magic_url),
             ("google_url", &google_url),
@@ -438,6 +451,15 @@ pub(crate) fn account(
     } else {
         String::new()
     };
+    let passkey_section = if config.passkeys_enabled() {
+        format!(
+            r#"<h2>Passkeys</h2><p class="muted">Use a passkey to sign in without a password.</p><p class="links">{}</p>"#,
+            link(&config.path("/passkeys"), "Manage passkeys")
+        )
+    } else {
+        String::new()
+    };
+    let passkeys_url = config.path("/passkeys");
     let delete_section = if config.modules.registerable {
         if user.password_set {
             format!(
@@ -453,7 +475,7 @@ pub(crate) fn account(
     };
     let action = config.path("/logout");
     let content = format!(
-        "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}{email_section}{totp_section}{provider_sections}{api_section}<p class=\"links\">{token_links}</p>{delete_section}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
+        "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}{email_section}{totp_section}{provider_sections}{passkey_section}{api_section}<p class=\"links\">{token_links}</p>{delete_section}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
         escape_html(&user.email),
         escape_html(&action),
         csrf_field(csrf),
@@ -492,6 +514,7 @@ pub(crate) fn account(
             ("github_disconnect_url", &github_disconnect_url),
             ("microsoft_disconnect_url", &microsoft_disconnect_url),
             ("oauth_provider", &user.oauth_provider),
+            ("passkeys_url", &passkeys_url),
             ("api_tokens_url", &api_tokens_url),
             ("sessions_url", &sessions_url),
             ("delete_account_url", &delete_account_url),
@@ -804,6 +827,166 @@ pub(crate) fn recovery_codes(
             ("intro", intro),
             ("codes", &codes_text),
             ("account_url", &account_url),
+        ],
+    )
+}
+
+pub(crate) fn passkeys(
+    config: &AuthConfig,
+    _user: &PublicUser,
+    csrf: &str,
+    passkeys: &[PasskeySummary],
+    error: Option<&str>,
+) -> String {
+    let error_text = error.unwrap_or("");
+    let error = error
+        .map(|error| {
+            format!(
+                r#"<p class="error" role="alert">{}</p>"#,
+                escape_html(error)
+            )
+        })
+        .unwrap_or_default();
+    let list = if passkeys.is_empty() {
+        r#"<p class="muted">No passkeys yet.</p>"#.to_string()
+    } else {
+        let mut html = String::new();
+        for passkey in passkeys {
+            let credential = escape_html(&passkey.credential_id);
+            let rename =
+                escape_html(&config.path(&format!("/passkeys/{}/rename", passkey.credential_id)));
+            let remove =
+                escape_html(&config.path(&format!("/passkeys/{}/remove", passkey.credential_id)));
+            let last = passkey
+                .last_used_at
+                .map(|time| format!("last used {time}"))
+                .unwrap_or_else(|| "not used yet".to_string());
+            html.push_str(&format!(
+                r#"<div class="passkey" data-passkey="{credential}"><p><strong>{name}</strong> <span class="muted">created {created}, {last}</span></p><form method="post" action="{rename}">{csrf}<label>Name<input type="text" name="name" value="{name}" maxlength="100" required></label><button type="submit" class="secondary">Rename</button></form><form method="post" action="{remove}">{csrf}<button type="submit" class="secondary">Remove</button></form></div>"#,
+                name = escape_html(&passkey.name),
+                created = passkey.created_at,
+                last = escape_html(&last),
+                csrf = csrf_field(csrf),
+            ));
+        }
+        html
+    };
+    let register_url = config.path("/passkeys/register/start");
+    let account_url = config.path("/account");
+    let count = passkeys.len().to_string();
+    let content = format!(
+        r#"<h1>Passkeys</h1><p class="muted">Sign in with a passkey or manage your devices. Adding or removing a passkey needs a recent sign-in.</p>{error}{list}<h2>Add a passkey</h2><form method="post" action="{register_url}">{csrf}<label>Name<input type="text" name="name" placeholder="Laptop" maxlength="100"></label><button type="submit">Add a passkey</button></form><p class="links">{account}</p>"#,
+        csrf = csrf_field(csrf),
+        register_url = escape_html(&register_url),
+        account = link(&account_url, "Back to your account"),
+    );
+    render_page(
+        config,
+        "passkeys",
+        "Passkeys",
+        &content,
+        &[
+            ("csrf_token", csrf),
+            ("error", error_text),
+            ("register_url", &register_url),
+            ("account_url", &account_url),
+            ("passkey_count", &count),
+        ],
+    )
+}
+
+pub(crate) fn passkey_sign_in(
+    config: &AuthConfig,
+    csrf: &str,
+    email: &str,
+    error: Option<&str>,
+) -> String {
+    let action = config.path("/passkeys/sign-in/start");
+    let login_url = config.path("/login");
+    let fields = [text_input(
+        "Email",
+        "email",
+        email,
+        "email",
+        "required autofocus",
+    )];
+    let content = format!(
+        "<h1>Sign in with a passkey</h1><p class=\"muted\">Use a passkey registered for {}.</p>{}",
+        escape_html(&config.app_name),
+        form(
+            &action,
+            csrf,
+            &fields,
+            "Continue with a passkey",
+            error,
+            &[link(&login_url, "Use a password instead")]
+        )
+    );
+    render_page(
+        config,
+        "passkey_sign_in",
+        "Sign in with a passkey",
+        &content,
+        &[
+            ("email", email),
+            ("csrf_token", csrf),
+            ("error", error.unwrap_or("")),
+            ("action", &action),
+            ("login_url", &login_url),
+        ],
+    )
+}
+
+pub(crate) fn passkey_challenge(
+    config: &AuthConfig,
+    title: &str,
+    challenge: &str,
+    state_id: &str,
+    finish_url: &str,
+    csrf: &str,
+    allow_name: bool,
+    allow_remember: bool,
+    back_url: &str,
+    back_label: &str,
+) -> String {
+    let mut fields = format!(
+        r#"<input type="hidden" name="state_id" value="{}">"#,
+        escape_html(state_id)
+    );
+    if allow_name {
+        fields.push_str(r#"<label>Name<input type="text" name="name" placeholder="Passkey" maxlength="100"></label>"#);
+    }
+    if allow_remember {
+        fields.push_str(
+            r#"<label><input type="checkbox" name="remember_me" value="1"> Remember me</label>"#,
+        );
+    }
+    fields.push_str(r#"<label>Credential JSON<textarea name="credential" rows="6" required></textarea></label>"#);
+    let form = format!(
+        r#"<form method="post" action="{}">{}{}<button type="submit">Finish</button></form>"#,
+        escape_html(finish_url),
+        csrf_field(csrf),
+        fields
+    );
+    let content = format!(
+        "<h1>{}</h1><p class=\"muted\">Complete the passkey ceremony in your browser, then submit the credential JSON to finish.</p><pre class=\"codes\">{}</pre>{}<p class=\"links\">{}</p>",
+        escape_html(title),
+        escape_html(challenge),
+        form,
+        link(back_url, back_label)
+    );
+    render_page(
+        config,
+        "passkey_challenge",
+        title,
+        &content,
+        &[
+            ("title", title),
+            ("challenge", challenge),
+            ("state_id", state_id),
+            ("finish_url", finish_url),
+            ("back_url", back_url),
+            ("back_label", back_label),
         ],
     )
 }

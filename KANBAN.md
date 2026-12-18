@@ -382,7 +382,7 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 | CONFORMANCE-AUTH | Shared `auth.scopes` vectors | — | `conformance/vectors.json` in both `Bindles/ironauth` and `Bindles/iron` | Vectors added to both copies (identical); Rust runner passes the fifth case; Go stays `go: absent` until GSC-20; HTTP-only; same edit as GSC-02 |
 | AUTH-10 | Auth view templates and `auth:views` | B-01 | `iron-auth-core/src/page.rs`, `iron-cli/src/auth_views.rs` | ● done 2026-12-17: view overrides and `iron generate auth:views` |
 | AUTH-12 | Provider-neutral OAuth | AUTH-10 | `iron-auth-core/src/oauth.rs`, new `provider.rs` | ● done 2026-12-17: Google, GitHub and Microsoft behind one `OAuthApi` seam |
-| AUTH-13 | Passkey flows | AUTH-10 | passkey crate, new route module | ○ open: ceremony crate exists, routes and pages not wired |
+| AUTH-13 | Passkey flows | AUTH-10 | passkey crate, new route module | ● done 2026-12-17: optional `passkey` feature wires enrollment, account-known sign-in, step-up, list/rename/remove, TOTP continuation and pages; passkey records are scope-filtered in shared stores, starts are throttled, and cleanup failures are audited; scripted core routes plus facade start/reject/store tests and the shared-store scope test pass; the built-in HTML has no WebAuthn client script and a real browser ceremony is unverified; discoverable sign-in is out of scope |
 | AUTH-17 | Queued auth mail | AUTH-11, I-24 | `iron-auth-core` mail bridge, new job | ● done 2026-12-17: `AuthMailJob`/`QueuedAuthMailer` on `mail` with inline fallback |
 | AUTH-01 | Multiple auth models and mounts | AUTH-10; `AUTH-01/C-01..C-06` (envelope core `C-02` before adapters) | auth core, adapters, schema, CLI | ● done on iron 2026-12-17: User and Admin scopes, `U1–U17`, `T1–T10` and shared `auth.scopes` vector pass; Go parity stays open under `GO-AUTH-01` |
 | AUTH-02 | Per-model modules | AUTH-01 | auth config | ● done 2026-12-17: per-scope `AuthModules` selection enforces routes, pages and service calls |
@@ -391,14 +391,14 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 | AUTH-14 | Devise test port | AUTH-01..18 | conformance cases | ○ open: shared auth cases are four vectors plus `auth.scopes`; Devise files are not ported |
 | B-02 | Scheduler | I-24 | `crates/iron-schedule/**` | ● done 2026-12-17: cron syntax, fixed/DST zones, file leader lease with fencing, explicit missed-run policies, atomic state; audit hardening at `05c5c0c` adds long `next_n`, lease renewal before hooks/save, retry of failed occurrences and timezone-rule fingerprints; 89 tests + 49 doctests at `05c5c0c` |
 | B-03 | Notifications | B-01, I-24 | `crates/iron-notifications/**` | ● done 2026-12-17: in-app store, mail and realtime fan-out, per-channel reports, delayed jobs and i18n; duplicate channels rejected at `05c5c0c`; 22 tests + 52 doctests at `05c5c0c` |
-| ST-01 | S3 storage adapter | I-13 | `iron-storage` S3 module | Upload, read, delete against one bucket |
+| ST-01 | S3 storage adapter | I-13 | `iron-storage` S3 module | ● done 2026-12-17: `S3Service`/`S3Config` with SigV4 (AWS test vector), path/virtual addressing, PUT/GET/HEAD/DELETE and encoded keys; 6 unit + 2 offline bucket tests pass; live bucket is I-25 |
 | I-23 | Seeds in the fixture | B-04 | `examples/conformance/**` | ● done 2026-12-17: fixture seeds default rows on reset (Rust and Go tests) |
 | I-24 | Job adapters and scheduler hook | — | `iron-jobs` adapters | ● done 2026-12-17: `FileAdapter` restart test plus `ScheduledJobHook`/`ScheduledJob` bridge; missed runs reported by the scheduler (`RunOnce`/`Skip`); failed hooks keep the occurrence due for retry at `05c5c0c`; 27 tests + 52 doctests at `05c5c0c` |
-| I-25 | S3 object storage | ST-01 | `iron-storage` | One real upload, read and delete |
+| I-25 | S3 object storage | ST-01 | `iron-storage` | ○ open: ignored `s3_live_bucket_upload_read_and_delete` test is ready for `IRON_S3_*`; no real bucket credentials in this workspace |
 | O-01 | ORM first slice | — | `iron/src/orm/**` | ● done 2026-12-17: associations, validations and callbacks proven together in `examples/blog`; per-module tests pass |
-| O-02 | Rails ORM test port | I-12 | `conformance/orm/**` | The ported cases pass on memory and SQLite |
-| ORM-01 | Typed row path | O-02 | ORM | Under 10 allocations per row; within 2× typed SQL |
-| ORM-03 | Connection pool | — | ORM | Exhaustion is explicit; one slow query does not block all |
+| O-02 | Rails ORM test port | I-12 | `conformance/orm/**` | ○ open: shared ORM case files and benchmark exist; the Rails ORM test port/runner is not written |
+| ORM-01 | Typed row path | O-02 | ORM | ● done 2026-12-13: SQLite typed `find`/`where` measured 5/954 allocs/op (1.7–1.8x raw `find`, 1.05x raw `where` allocations) in `benchmarks/results/2026-12-13-orm-typed-row.md`; meets <10/row and <2x exit test; the derive-generated decoder is ORM-01b and the depended-on Rails port O-02 stays open |
+| ORM-03 | Connection pool | — | ORM | ● done 2026-12-13: PostgreSQL/MySQL use bounded 8-connection pools with a 5 s checkout timeout; exhaustion is an error and one slow query does not hold a global lock; network diagnostic in `benchmarks/results/2026-12-13-network-orm.md`; no live DB round trip ran in this wave |
 | ORM-05 | Changed-column updates | O-01 | ORM | ● done 2026-12-17: `Tracked` writes changed columns only; `update` 0.80x Rails (0.8477 raw) beats 0.70x target; plain `Model::save` unchanged |
 
 **Not in 1.0:** deploy, GraphQL, CMS, MySQL, read replicas, provider-neutral
@@ -445,8 +445,9 @@ implementation. Auth cases are HTTP-only.
 
 **Next move from the chats:** B-01, AUTH-11, P-01..P-06, AUTH-01 C-01..C-06,
 I-23, ORM-05, O-01, B-02, B-03, I-24, PR-02, PR-03, PR-04, AUTH-10, AUTH-12,
-AUTH-17, AUTH-02, AUTH-15, AUTH-18 and GO-03 landed. AUTH-13 (passkey routes),
-AUTH-14 (Devise test port), ST-01/I-25 (S3), O-02/ORM-01/ORM-03 and the Go GSC
+AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13 and ST-01 landed, and the
+ORM-01/ORM-03 evidence closed those cards. AUTH-14 (Devise test port), I-25 (one
+live S3 bucket round trip), O-02 (Rails ORM test port/runner) and the Go GSC
 cards remain open. The `auth.scopes` vector is in both copies of
 `conformance/vectors.json` and passes in Rust; make Go pass it under GSC-20.
 H-01/H-02 reload measurements landed at `9f6ef8f`.
@@ -574,7 +575,7 @@ its gap is open.
 
 | ID | Gap | Card / owner |
 |---|---|---|
-| STORAGE | `iron-storage` has no S3 backend. | ST-01 |
+| S3-LIVE | The S3 adapter passes offline tests; no live bucket round trip has been recorded. | I-25 |
 | AUTH-SCOPE | Go auth has no scopes; `auth.scopes` stays reference until Go passes. | GSC-00..GSC-30 / GO-AUTH-01 |
 | SIGN-OUT | Go `SignOut` destroys the whole session and revokes account remember tokens; scope-wipe risk under `auth.v2`. | GSC-08 |
 | PASS-LEN | Canonical Go `MinPasswordLength` default is 12; Rust is 15 (max 128 matches). Legacy in-repo v0.1 defaults 15; GSC-29. | GSC-03 |

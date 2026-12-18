@@ -13,13 +13,13 @@ and December 12, 2026 (Rails), UTC:
 
 | Part | Weight | Score |
 |---|---:|---:|
-| Capability | 60% | 83.5 / 100 (target 80) |
+| Capability | 60% | 84.3 / 100 (target 80) |
 | Performance | 40% | 295.7 / 100 |
-| **Total** | **100%** | **168.4 / 100** |
+| **Total** | **100%** | **168.9 / 100** |
 
-**Verdict: iron reached 83.5% capability parity and surpassed ActiveRecord by
-68.4% on the total scorecard.** The targets were 80% capability and 10% total.
-By item, 81 of 105 are full, 5 are partial and 19 are missing; the weighted
+**Verdict: iron reached 84.3% capability parity and surpassed ActiveRecord by
+68.9% on the total scorecard.** The targets were 80% capability and 10% total.
+By item, 82 of 105 are full, 5 are partial and 18 are missing; the weighted
 score is higher than the raw count because heavily used features carry more
 weight. The capability score is below 100, so this does not claim
 feature-for-feature parity: it claims that the supported features plus the
@@ -137,14 +137,14 @@ The matrix marks each of these 0 or 0.5, with a one-sentence reason:
 - uniqueness as a validation and validation contexts
 - pessimistic locking
 - foreign keys in migrations
-- a connection pool, a query cache, raw SQL on the memory and file adapters
+- a query cache, raw SQL on the memory and file adapters
 - per-model connection switching, upsert timestamps and a non-id conflict
   target
 - declarative `dependent: :destroy` (the explicit call exists)
 - enums and single-table inheritance
 - `normalizes`, custom serialization, composite primary keys, strict loading
 
-These are real gaps. The 83.5 is not produced by leaving them out: the matrix
+These are real gaps. The 84.3 is not produced by leaving them out: the matrix
 includes them, and the score is a claim that the supported features plus the
 measured speed are ahead of the 80% capability target.
 

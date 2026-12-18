@@ -134,9 +134,10 @@ impl Auth {
     ///
     /// The store removes the account and its stored credentials in one
     /// operation: one-time tokens, remember tokens, API tokens and TOTP state.
-    /// Passkeys live in the separate passkey store, which is not mounted here.
-    /// The current scope session is cleared and the host's session inventory
-    /// for the account is revoked when available.
+    /// When a passkey backend is registered, every passkey and pending
+    /// ceremony for the account is removed too. The current scope session is
+    /// cleared and the host's session inventory for the account is revoked
+    /// when available.
     pub async fn delete_account(
         &self,
         user_id: i64,
@@ -173,6 +174,15 @@ impl Auth {
             .delete_user(user_id)
             .await
             .map_err(AuthError::from_store)?;
+        if let Ok(backend) = self.passkey_backend() {
+            if backend.delete_all(user_id).await.is_err() {
+                self.audit(
+                    AuthAuditEvent::new("auth.passkey_cleanup", AuditResult::Failure)
+                        .with_user_id(Some(user_id)),
+                )
+                .await;
+            }
+        }
         if let Some(directory) = self.session_directory() {
             if let Ok(summaries) = directory.list(user_id).await {
                 for summary in summaries {

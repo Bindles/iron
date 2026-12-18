@@ -127,13 +127,39 @@ or release number is claimed until an owner cuts the tag.
   every `replace`.
 - `AUTH_TENANCY.md`: the tenancy decision record for 1.x.
 - `AUTH_OIDC.md`: the Google-only decision record for 1.x, with the checks a
-generic OpenID Connect provider must add in 2.x.
+  generic OpenID Connect provider must add in 2.x.
+- Passkey flows (AUTH-13): the non-default `passkey` feature adds `/passkeys`
+  enrollment, account-known sign-in, step-up, list/rename/remove and pages on
+  the core routes. Enrollment and removal require fresh authentication; TOTP
+  still follows a passkey sign-in; the last sign-in factor cannot be removed;
+  account deletion attempts passkey cleanup (a failure is audited as
+  `auth.passkey_cleanup`). Records carry their auth scope so a shared store
+  keeps two scopes apart even with the same numeric user id, and passkey starts
+  are throttled. Tests cover scripted core routes, the HTML challenge form,
+  facade start/reject/store swaps and a two-scope shared-store isolation test;
+  the built-in pages have no WebAuthn client script, the default store is in
+  memory, and no real browser WebAuthn ceremony or discoverable sign-in is
+  included.
+- S3 storage adapter (ST-01): `iron_storage::{S3Config, S3Service}` stores
+  blobs in one S3-compatible bucket with AWS Signature Version 4, path-style or
+  virtual-hosted URLs, session tokens, and PUT/GET/HEAD/DELETE object calls.
+  Unit tests include the AWS GET-object SigV4 vector, and an offline HTTP stub
+  covers upload/read/delete/exists. `s3_live_bucket_upload_read_and_delete` is
+  an ignored test for `IRON_S3_*`; no live bucket round trip (I-25) has run.
 
 ### Changed
 
 - `AuthConfig` has new `scope` (default `user`) and `table_prefix` (default
   empty for `user`) fields. Named scopes derive `/<scope>/auth` and `<scope>_`
   when unset; constructors using `..AuthConfig::default()` need no change.
+- `AuthModules` has a new `passkeys` field (default `true`), core `AuthConfig`
+  has `passkey_enabled` and `passkey_step_up_within`, and facade `AuthConfig`
+  has `passkey: Option<PasskeySettings>` under the `passkey` feature. Struct
+  literals without `..AuthConfig::default()` or `..AuthModules::default()` must
+  add the new fields.
+- The ORM scorecard marks `connection_pool` as supported (PostgreSQL and MySQL
+  bounded pools), raising capability to 84.3 and total to 168.9; the unchanged
+  295.7 performance result still comes from the checked-in benchmark reports.
 - The conformance fixture spec is now v6. The iron and Go fixtures each pass
   50/50 shared cases with `--level all` (49/49 core), including five audit,
   flags, tenancy, webhooks and media cases.
