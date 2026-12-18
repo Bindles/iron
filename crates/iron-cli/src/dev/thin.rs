@@ -91,21 +91,14 @@ pub(super) struct Host {
 
 struct HotRuntime {
     plan: HotPlan,
-    generated_home: PathBuf,
-    hot_src: PathBuf,
+    generated_dir: PathBuf,
     hot_out: PathBuf,
-    hot_inc: PathBuf,
-    routes_src: PathBuf,
     routes_out: PathBuf,
-    routes_inc: PathBuf,
-    hot_dirs: Vec<OsString>,
     action_objects: Vec<Vec<u8>>,
     action_slots_current: bool,
     scaffold_bytes: Vec<u8>,
-    worker: Option<super::rustc_worker::Worker>,
-    worker_unavailable: bool,
-    route_worker: Option<super::rustc_worker::Worker>,
-    route_worker_unavailable: bool,
+    controller_worker: super::rustc_worker::WorkerSession,
+    route_worker: super::rustc_worker::WorkerSession,
 }
 
 enum HotAttempt {
@@ -156,6 +149,16 @@ impl Host {
     /// Path of the first plugin DLL, passed to the host when it starts.
     pub(super) fn initial_plugin(&self) -> &Path {
         &self.initial_dll
+    }
+
+    /// Stop resident hot-slice workers that have been idle past their timeout.
+    pub(super) fn expire_idle_workers(&mut self) {
+        #[cfg(windows)]
+        if let Some(runtime) = self.hot.as_mut() {
+            let now = std::time::Instant::now();
+            runtime.controller_worker.expire_idle(now);
+            runtime.route_worker.expire_idle(now);
+        }
     }
 
     /// Compile and link a new plugin for the current source tree.
@@ -759,7 +762,7 @@ impl Host {
         let guard_started = std::time::Instant::now();
         let change = match runtime
             .plan
-            .guard_change(&self.app_root, &runtime.generated_home)
+            .guard_change(&self.app_root, &runtime.generated_dir)
         {
             Ok(change) => change,
             Err(reason) => {
@@ -771,9 +774,9 @@ impl Host {
             }
         };
         let guard_ms = guard_started.elapsed().as_secs_f64() * 1000.0;
-        let (snapshot, routes) = match change {
-            hot_slice::HotChange::Controller(snapshot) => (snapshot, false),
-            hot_slice::HotChange::Routes(snapshot) => (snapshot, true),
+        let (snapshot, routes, changed_controller) = match change {
+            hot_slice::HotChange::Controller { rel, snapshot } => (snapshot, false, Some(rel)),
+            hot_slice::HotChange::Routes(snapshot) => (snapshot, true, None),
         };
         if routes && runtime.action_objects.is_empty() {
             if super::timing_enabled() {
@@ -785,14 +788,14 @@ impl Host {
         }
         let literal_started = std::time::Instant::now();
         let mut patched_objects: Option<Vec<Vec<u8>>> = None;
-        if !routes {
+        if let Some(rel) = changed_controller.as_deref() {
             let old_source = runtime
                 .plan
                 .baseline
-                .get(&runtime.plan.controller_rel)
+                .get(rel)
                 .and_then(|bytes| std::str::from_utf8(bytes).ok());
             let new_source = snapshot
-                .get(&runtime.plan.controller_rel)
+                .get(rel)
                 .and_then(|bytes| std::str::from_utf8(bytes).ok());
             if let (Some(old_source), Some(new_source)) = (old_source, new_source) {
                 if let Some(patches) = hot_slice::literal_only_changes(old_source, new_source) {
@@ -815,20 +818,10 @@ impl Host {
         let (object_bytes, compile_ms, read_ms) = if let Some(objects) = patched_objects {
             (objects, 0.0, 0.0)
         } else {
-            let (source, out_dir, inc_dir, role) = if routes {
-                (
-                    runtime.routes_src.clone(),
-                    runtime.routes_out.clone(),
-                    runtime.routes_inc.clone(),
-                    "routes",
-                )
+            let out_dir = if routes {
+                runtime.routes_out.clone()
             } else {
-                (
-                    runtime.hot_src.clone(),
-                    runtime.hot_out.clone(),
-                    runtime.hot_inc.clone(),
-                    "slice",
-                )
+                runtime.hot_out.clone()
             };
             let compile_started = std::time::Instant::now();
             if std::fs::remove_dir_all(&out_dir).is_err() && out_dir.exists() {
@@ -841,40 +834,12 @@ impl Host {
                 self.hot = Some(runtime);
                 return HotAttempt::Fallback;
             }
-            let parsed = args::LibArgs::parse(&self.lib_invocation.args);
-            let rmeta = match args::find_app_rmeta(&self.lib_invocation.args, &self.crate_name) {
-                Ok(rmeta) => rmeta,
-                Err(_) => {
-                    self.hot = Some(runtime);
-                    return HotAttempt::Fallback;
-                }
-            };
-            let args = parsed.hot_args(
-                &self.crate_name,
-                &rmeta,
-                &source,
-                &out_dir,
-                &inc_dir,
-                Some(&runtime.hot_dirs),
-                role,
-            );
-            let invocation = replay::Invocation {
-                rustc: self.lib_invocation.rustc.clone(),
-                cwd: self.lib_invocation.cwd.clone(),
-                args,
-                env: self.lib_invocation.env.clone(),
-            };
             let reader = start_object_reader(&out_dir);
-            let (worker, worker_unavailable) = if routes {
-                (
-                    &mut runtime.route_worker,
-                    &mut runtime.route_worker_unavailable,
-                )
+            let compile_result = if routes {
+                runtime.route_worker.compile()
             } else {
-                (&mut runtime.worker, &mut runtime.worker_unavailable)
+                runtime.controller_worker.compile()
             };
-            let compile_result =
-                compile_hot_slice(&invocation, worker, worker_unavailable, !routes);
             let pre_read = reader.finish();
             match compile_result {
                 Ok(replay::InvocationResult::Success { .. }) => {}
@@ -891,18 +856,18 @@ impl Host {
                         }
                         return self.fallback_hot_to_full(true, runtime, snapshot);
                     }
-                    // A controller may use a crate-root item the generated hot
-                    // scaffold does not alias. Retry through the full plugin so
-                    // only real compiler errors become build failures; keep the
-                    // hot plan (with the current snapshot) so a later ordinary
-                    // controller edit can use it again.
+                    // The worker and the normal rustc fallback both rejected
+                    // the controller edit, so the error is real. Report it
+                    // without a second full-plugin compile; keep the hot plan
+                    // and its prestarted replacement worker for recovery.
                     if super::timing_enabled() {
                         eprintln!(
-                            "[iron dev timing] hot slice compile failed, retrying full plugin: {}",
+                            "[iron dev timing] controller hot slice compile failed without full plugin retry: {}",
                             message.lines().next().unwrap_or("build failed")
                         );
                     }
-                    return self.fallback_hot_to_full(false, runtime, snapshot);
+                    self.hot = Some(runtime);
+                    return HotAttempt::Done(BuildOutcome::Failed(message));
                 }
                 Err(error) => {
                     if super::timing_enabled() {
@@ -1038,15 +1003,17 @@ impl Host {
         let _ = std::fs::remove_dir_all(&hot_root);
         let base_out = hot_root.join("base_out");
         let hot_out = hot_root.join("hot_out");
+        let generated_dir = hot_root.join("generated");
+        let stub_dir = hot_root.join("stubs");
         std::fs::create_dir_all(&base_out).map_err(|error| error.to_string())?;
         std::fs::create_dir_all(&hot_out).map_err(|error| error.to_string())?;
-        let stub_home = hot_root.join("stub_home.rs");
-        std::fs::write(&stub_home, plan.stub_source()).map_err(|error| error.to_string())?;
+        plan.write_stub_files(&stub_dir)?;
+        plan.write_generated_controllers(&generated_dir)?;
         let scaffold_src = hot_root.join("scaffold_lib.rs");
         let routes_path = self.app_root.join("src").join("routes.rs");
         std::fs::write(
             &scaffold_src,
-            plan.scaffold_lib_source(&app_crate, &stub_home, &routes_path),
+            plan.scaffold_lib_source(&app_crate, &stub_dir, &routes_path),
         )
         .map_err(|error| error.to_string())?;
         let base_args = parsed.scaffold_args(&app_crate, &app_rmeta, &scaffold_src, &base_out);
@@ -1078,19 +1045,14 @@ impl Host {
         if scaffold_bytes.is_empty() {
             return Err("hot scaffold link produced no bytes".to_string());
         }
-        let generated_home = hot_root.join("generated_controller.rs");
-        let source =
-            std::fs::read_to_string(&plan.controller_abs).map_err(|error| error.to_string())?;
-        let expanded = plan.expanded_controller(&source)?;
-        std::fs::write(&generated_home, expanded).map_err(|error| error.to_string())?;
         let hot_src = hot_root.join("hot_lib.rs");
-        std::fs::write(&hot_src, plan.hot_lib_source(&app_crate, &generated_home))
+        std::fs::write(&hot_src, plan.hot_lib_source(&app_crate, &generated_dir))
             .map_err(|error| error.to_string())?;
         let hot_inc = hot_root.join("hot_inc");
         let routes_src = hot_root.join("routes_lib.rs");
         std::fs::write(
             &routes_src,
-            plan.routes_lib_source(&app_crate, &stub_home, &routes_path),
+            plan.routes_lib_source(&app_crate, &stub_dir, &routes_path),
         )
         .map_err(|error| error.to_string())?;
         let routes_out = hot_root.join("routes_out");
@@ -1112,9 +1074,15 @@ impl Host {
             args: warm_args.clone(),
             env: self.lib_invocation.env.clone(),
         };
-        let (controller_worker, worker_unavailable) =
-            warm_slice_worker(&warm_invocation, &hot_out, &hot_inc, "controller");
-        if controller_worker.is_none() {
+        let idle_timeout = super::rustc_worker::idle_timeout_from_env();
+        let mut controller_worker =
+            super::rustc_worker::WorkerSession::new(warm_invocation, true, idle_timeout);
+        if controller_worker
+            .warm("controller", || !link::find_objects(&hot_out).is_empty())
+            .is_err()
+        {
+            remove_slice_dirs(&hot_out, &hot_inc);
+            std::fs::create_dir_all(&hot_out).map_err(|error| error.to_string())?;
             self.run_lib_command(&warm_args)?;
         }
         let warm_objects = link::find_objects(&hot_out);
@@ -1143,28 +1111,27 @@ impl Host {
             args: warm_routes.clone(),
             env: self.lib_invocation.env.clone(),
         };
-        let (route_worker, route_worker_unavailable) =
-            warm_slice_worker(&warm_route_invocation, &routes_out, &routes_inc, "routes");
-        if route_worker.is_none() {
-            let _ = self.run_lib_command(&warm_routes);
+        let mut route_worker =
+            super::rustc_worker::WorkerSession::new(warm_route_invocation, false, idle_timeout);
+        if route_worker
+            .warm("routes", || !link::find_objects(&routes_out).is_empty())
+            .is_err()
+        {
+            remove_slice_dirs(&routes_out, &routes_inc);
+            if std::fs::create_dir_all(&routes_out).is_ok() {
+                let _ = self.run_lib_command(&warm_routes);
+            }
         }
         self.hot = Some(HotRuntime {
             plan,
-            generated_home,
-            hot_src,
+            generated_dir,
             hot_out,
-            hot_inc,
-            routes_src,
             routes_out,
-            routes_inc,
-            hot_dirs,
             action_objects,
             action_slots_current: false,
             scaffold_bytes,
-            worker: controller_worker,
-            worker_unavailable,
+            controller_worker,
             route_worker,
-            route_worker_unavailable,
         });
         Ok(())
     }
@@ -1194,96 +1161,9 @@ impl Host {
 }
 
 #[cfg(windows)]
-fn warm_slice_worker(
-    invocation: &replay::Invocation,
-    out_dir: &Path,
-    inc_dir: &Path,
-    label: &str,
-) -> (Option<super::rustc_worker::Worker>, bool) {
-    match super::rustc_worker::Worker::start(invocation) {
-        Ok(mut worker) => match worker.compile(invocation) {
-            Ok(()) if !link::find_objects(out_dir).is_empty() => (Some(worker), false),
-            result => {
-                if super::timing_enabled() {
-                    let reason = match result {
-                        Err(reason) => reason,
-                        Ok(()) => "warm compile produced no objects".to_string(),
-                    };
-                    eprintln!("[iron dev timing] hot slice {label} rustc worker failed: {reason}");
-                }
-                let _ = std::fs::remove_dir_all(out_dir);
-                let _ = std::fs::remove_dir_all(inc_dir);
-                let _ = std::fs::create_dir_all(out_dir);
-                (None, true)
-            }
-        },
-        Err(reason) => {
-            if super::timing_enabled() {
-                eprintln!("[iron dev timing] hot slice {label} rustc worker unavailable: {reason}");
-            }
-            (None, true)
-        }
-    }
-}
-
-#[cfg(windows)]
-fn compile_hot_slice(
-    invocation: &replay::Invocation,
-    worker: &mut Option<super::rustc_worker::Worker>,
-    unavailable: &mut bool,
-    keep_replacement: bool,
-) -> std::io::Result<replay::InvocationResult> {
-    if worker.is_none() && !*unavailable {
-        match super::rustc_worker::Worker::start(invocation) {
-            Ok(started) => *worker = Some(started),
-            Err(reason) => {
-                if super::timing_enabled() {
-                    eprintln!("[iron dev timing] hot slice rustc worker unavailable: {reason}");
-                }
-                *unavailable = true;
-            }
-        }
-    }
-    if let Some(active) = worker.as_mut() {
-        match active.compile(invocation) {
-            Ok(()) => return Ok(replay::InvocationResult::Success { linked: None }),
-            Err(reason) => {
-                if super::timing_enabled() {
-                    eprintln!("[iron dev timing] hot slice rustc worker stopped: {reason}");
-                }
-                *worker = None;
-                // Start a replacement now so its DLL page-in overlaps the
-                // normal rustc fallback. Keep it only if the edit failed to
-                // build; then the next edit can use the warm worker again.
-                // Route compile failures retire the hot plan, so they skip
-                // this spawn.
-                let replacement = if *unavailable || !keep_replacement {
-                    None
-                } else {
-                    match super::rustc_worker::Worker::start(invocation) {
-                        Ok(started) => Some(started),
-                        Err(reason) => {
-                            if super::timing_enabled() {
-                                eprintln!(
-                                    "[iron dev timing] hot slice rustc worker unavailable: {reason}"
-                                );
-                            }
-                            *unavailable = true;
-                            None
-                        }
-                    }
-                };
-                let fallback = replay::run_invocation(invocation)?;
-                if matches!(fallback, replay::InvocationResult::Success { .. }) {
-                    *unavailable = true;
-                } else {
-                    *worker = replacement;
-                }
-                return Ok(fallback);
-            }
-        }
-    }
-    replay::run_invocation(invocation)
+fn remove_slice_dirs(out_dir: &Path, inc_dir: &Path) {
+    let _ = std::fs::remove_dir_all(out_dir);
+    let _ = std::fs::remove_dir_all(inc_dir);
 }
 
 #[cfg(windows)]

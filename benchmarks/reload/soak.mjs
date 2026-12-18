@@ -114,6 +114,8 @@ function parseArgs(argv) {
     out: null,
     skipPrebuild: false,
     workers: 16,
+    workerPriority: "above",
+    workerIdleMs: 10_000,
     timeoutMs: 180_000,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -139,6 +141,8 @@ Usage: bun benchmarks/reload/soak.mjs [options]
 
   --out FILE          write the JSON result to FILE
   --workers N         concurrent GET / workers during the mixed controller reloads (default 16)
+  --worker-priority P worker process priority: idle, below, normal, above, high (default above)
+  --worker-idle-ms N  stop idle workers after N ms during the idle lifecycle check (default 10000)
   --skip-prebuild     do not run cargo build --locked -p iron-cli -p reference first
   --timeout-ms N      timeout per build/reload step (default 180000)`);
         process.exit(0);
@@ -148,6 +152,15 @@ Usage: bun benchmarks/reload/soak.mjs [options]
         break;
       case "--workers":
         options.workers = Math.floor(positive());
+        break;
+      case "--worker-priority":
+        options.workerPriority = value().trim().toLowerCase();
+        if (!["idle", "below", "below-normal", "normal", "above", "above-normal", "high"].includes(options.workerPriority)) {
+          throw new Error(`--worker-priority needs idle, below, normal, above or high`);
+        }
+        break;
+      case "--worker-idle-ms":
+        options.workerIdleMs = Math.floor(positive());
         break;
       case "--skip-prebuild":
         options.skipPrebuild = true;
@@ -210,7 +223,7 @@ function freePort() {
   });
 }
 
-function startDev(ironBinary, port, dbPath, logs) {
+function startDev(ironBinary, port, dbPath, logs, options) {
   const child = spawn(ironBinary, ["dev", "--refresh"], {
     cwd: appDir,
     env: {
@@ -220,6 +233,8 @@ function startDev(ironBinary, port, dbPath, logs) {
       CARGO_TARGET_DIR: workspaceTarget,
       IRON_DATABASE: `sqlite:${dbPath}`,
       IRON_DEV_TIMING: "1",
+      IRON_DEV_WORKER_PRIORITY: options.workerPriority,
+      IRON_DEV_WORKER_IDLE_MS: String(options.workerIdleMs),
     },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
@@ -588,6 +603,60 @@ function findHostProcess(devPid) {
   }
 }
 
+function findWorkerProcesses(devPid) {
+  const script = `$out = @(); ` +
+    `try { ` +
+    `  $children = Get-CimInstance Win32_Process -Filter "ParentProcessId = ${devPid}" -ErrorAction Stop; ` +
+    `  foreach ($c in $children) { ` +
+    `    $cmd = [string]$c.CommandLine; ` +
+    `    if ($cmd -match 'reference_hot_slice' -or $cmd -match 'reference_hot_routes') { ` +
+    `      $role = if ($cmd -match 'reference_hot_slice') { 'controller' } elseif ($cmd -match 'reference_hot_routes') { 'routes' } else { 'unknown' }; ` +
+    `      try { $p = Get-Process -Id $c.ProcessId -ErrorAction Stop; $out += [pscustomobject]@{ Id=$p.Id; Name=$p.ProcessName; Role=$role; WorkingSet64=$p.WorkingSet64; PrivateMemorySize64=$p.PrivateMemorySize64 } } catch {} ` +
+    `    } ` +
+    `  } ` +
+    `} catch {}; ` +
+    `if ($out.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject @($out) -Compress }`;
+  const result = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-Command", script],
+    { encoding: "utf8", windowsHide: true },
+  );
+  const text = (result.stdout ?? "").trim();
+  if (!text) return [];
+  try {
+    const value = JSON.parse(text);
+    const list = Array.isArray(value) ? value : [value];
+    return list
+      .map((item) => ({
+        pid: item.Id,
+        name: item.Name,
+        role: item.Role,
+        working_set_bytes: item.WorkingSet64,
+        private_bytes: item.PrivateMemorySize64,
+      }))
+      .sort((a, b) => a.pid - b.pid);
+  } catch {
+    return [];
+  }
+}
+
+function workerMemorySummary(processes) {
+  return {
+    processes,
+    count: processes.length,
+    working_set_bytes: processes.reduce((sum, item) => sum + item.working_set_bytes, 0),
+    private_bytes: processes.reduce((sum, item) => sum + item.private_bytes, 0),
+    working_set_mib: round(
+      processes.reduce((sum, item) => sum + item.working_set_bytes, 0) / 1024 ** 2,
+      2,
+    ),
+    private_mib: round(
+      processes.reduce((sum, item) => sum + item.private_bytes, 0) / 1024 ** 2,
+      2,
+    ),
+  };
+}
+
 function memoryDelta(before, after) {
   return {
     before,
@@ -609,10 +678,12 @@ function memoryDelta(before, after) {
 // Soak phases
 // ---------------------------------------------------------------------------
 
-async function failedBuildCheck(port, logs, options, state) {
+async function failedBuildCheck(port, logs, options, state, devPid) {
   const before = await getJson(port, "/__hotreload/status");
   const oldEdition = state.edition;
   const cursor = logs.length;
+  const saveStarted = Date.now();
+  const workersBefore = findWorkerProcesses(devPid);
   const broken = `${sourceWithEdition(oldEdition)}\ncompile_error!("reload-soak-check");\n`;
   atomicWrite(HOME_RS, broken);
   const failed = await waitForStatus(
@@ -625,9 +696,18 @@ async function failedBuildCheck(port, logs, options, state) {
       status.error.includes("reload-soak-check"),
     logs,
   );
+  const failureMs = Date.now() - saveStarted;
+  const fullRetries = logs
+    .slice(cursor)
+    .filter((entry) => entry.text.includes("[iron dev timing] full rebuild:")).length;
+  const workersAfterFailure = findWorkerProcesses(devPid);
+  const controllerBefore = workersBefore.find((item) => item.role === "controller") ?? null;
+  const controllerAfterFailure =
+    workersAfterFailure.find((item) => item.role === "controller") ?? null;
   const page = await httpGet(port, "/", { timeoutMs: 2000 });
   const detail = {
     passed: false,
+    failure_ms: round(failureMs, 1),
     generation_before: before.generation,
     generation_after: failed.generation,
     old_generation_status: page.status,
@@ -636,12 +716,22 @@ async function failedBuildCheck(port, logs, options, state) {
     error_reported:
       typeof failed.error === "string" && failed.error.includes("reload-soak-check"),
     building: failed.building,
+    full_plugin_retry: fullRetries > 0,
+    full_plugin_retries: fullRetries,
+    controller_worker_before: controllerBefore?.pid ?? null,
+    controller_worker_after_failure: controllerAfterFailure?.pid ?? null,
+    replacement_prestarted:
+      controllerBefore !== null &&
+      controllerAfterFailure !== null &&
+      controllerBefore.pid !== controllerAfterFailure.pid,
   };
   detail.passed =
     detail.generation_after === detail.generation_before &&
     detail.old_generation_edition_served &&
     detail.error_reported &&
-    detail.building === false;
+    detail.building === false &&
+    !detail.full_plugin_retry &&
+    detail.replacement_prestarted;
   if (!detail.passed) {
     throw new Error(`failed-build-keeps-old failed: ${JSON.stringify(detail)}`);
   }
@@ -654,6 +744,9 @@ async function failedBuildCheck(port, logs, options, state) {
   await settleHotEvidence(reload, logs);
   await waitForPage(port, recoveryEdition, logs, 30_000);
   const after = await getJson(port, "/__hotreload/status");
+  const workersAfterRecovery = findWorkerProcesses(devPid);
+  const controllerAfterRecovery =
+    workersAfterRecovery.find((item) => item.role === "controller") ?? null;
   detail.recovery = {
     edition: recoveryEdition,
     recovery_ms: round(reload.ready.at - recoverySave, 1),
@@ -661,13 +754,18 @@ async function failedBuildCheck(port, logs, options, state) {
     rebuild_path: reloadKind(reload),
     generation_after: after.generation,
     error_cleared: after.error === null,
+    recovery_worker_pid: controllerAfterRecovery?.pid ?? null,
+    used_prestarted_worker:
+      controllerAfterRecovery !== null &&
+      controllerAfterRecovery.pid === detail.controller_worker_after_failure,
   };
   detail.passed =
     detail.passed &&
     after.generation > failed.generation &&
     after.error === null &&
     reload.hot_path &&
-    reload.hot_label === "controller";
+    reload.hot_label === "controller" &&
+    detail.recovery.used_prestarted_worker;
   if (!detail.passed) {
     throw new Error(`failed-build recovery failed: ${JSON.stringify(detail)}`);
   }
@@ -820,6 +918,8 @@ async function concurrentRequestsCheck(port, logs, options, state) {
   const after = await getJson(port, "/__hotreload/status");
   const hotCompileCount = rows.filter((row) => row.rebuild_path === "hot-compile").length;
   const literalPatchCount = rows.filter((row) => row.rebuild_path === "literal-patch").length;
+  const hotRows = rows.filter((row) => row.rebuild_path === "hot-compile");
+  const literalRows = rows.filter((row) => row.rebuild_path === "literal-patch");
   const detail = {
     passed: false,
     reloads: rows.length,
@@ -835,6 +935,9 @@ async function concurrentRequestsCheck(port, logs, options, state) {
     counts_by_edition: Object.fromEntries(stats.editions),
     reload_ms: summary(rows.map((row) => row.reload_ms)),
     rebuild_ms: summary(rows.map((row) => row.rebuild_ms)),
+    hot_compile_reload_ms: summary(hotRows.map((row) => row.reload_ms)),
+    hot_compile_compile_ms: summary(hotRows.map((row) => row.compile_ms)),
+    literal_reload_ms: summary(literalRows.map((row) => row.reload_ms)),
     raw_reloads: rows,
   };
   detail.passed =
@@ -1142,11 +1245,20 @@ async function controllerThenRouteCheck(port, logs, options, state) {
   return detail;
 }
 
-async function memorySoakCheck(port, logs, options, state, hostPid) {
+async function memorySoakCheck(port, logs, options, state, hostPid, devPid) {
+  const phaseStarted = Date.now();
   const before = await getJson(port, "/__hotreload/status");
   const memoryBefore = hostMemoryByPid(hostPid);
   if (!memoryBefore) {
     throw new Error(`could not read memory for the thin host pid ${hostPid}`);
+  }
+  const workersBefore = findWorkerProcesses(devPid);
+  const controllerWorker = workersBefore.find((item) => item.role === "controller");
+  const routeWorker = workersBefore.find((item) => item.role === "routes");
+  if (!controllerWorker || !routeWorker || workersBefore.length !== 2) {
+    throw new Error(
+      `expected two hot-slice workers (controller and routes) before the memory soak, found ${JSON.stringify(workersBefore)}`,
+    );
   }
   const rows = [];
   for (let index = 1; index <= 15; index += 1) {
@@ -1208,12 +1320,50 @@ async function memorySoakCheck(port, logs, options, state, hostPid) {
     throw new Error(`thin host pid ${hostPid} disappeared during the memory soak`);
   }
   const after = await getJson(port, "/__hotreload/status");
+  const workersAfter = findWorkerProcesses(devPid);
+  const workersBeforeSummary = workerMemorySummary(workersBefore);
+  const workersAfterSummary = workerMemorySummary(workersAfter);
+  const workerDeltaWorking =
+    workersAfterSummary.working_set_bytes - workersBeforeSummary.working_set_bytes;
+  const workerDeltaPrivate =
+    workersAfterSummary.private_bytes - workersBeforeSummary.private_bytes;
+  const sameWorkerPids =
+    workersBefore.length === workersAfter.length &&
+    workersBefore.every((item) =>
+      workersAfter.some(
+        (afterItem) => afterItem.pid === item.pid && afterItem.role === item.role,
+      ),
+    );
   const maxDelta = 64 * 1024 * 1024;
   const memory = memoryDelta(memoryBefore, memoryAfter);
+  const combined = {
+    before_working_set_bytes:
+      memoryBefore.working_set_bytes + workersBeforeSummary.working_set_bytes,
+    after_working_set_bytes:
+      memoryAfter.working_set_bytes + workersAfterSummary.working_set_bytes,
+    before_private_bytes: memoryBefore.private_bytes + workersBeforeSummary.private_bytes,
+    after_private_bytes: memoryAfter.private_bytes + workersAfterSummary.private_bytes,
+    delta_working_set_bytes:
+      memory.delta_working_set_bytes + workerDeltaWorking,
+    delta_private_bytes: memory.delta_private_bytes + workerDeltaPrivate,
+    delta_working_set_mib: round(
+      (memory.delta_working_set_bytes + workerDeltaWorking) / 1024 ** 2,
+      2,
+    ),
+    delta_private_mib: round(
+      (memory.delta_private_bytes + workerDeltaPrivate) / 1024 ** 2,
+      2,
+    ),
+  };
+  combined.within_64_mib =
+    Math.abs(combined.delta_working_set_bytes) <= maxDelta &&
+    Math.abs(combined.delta_private_bytes) <= maxDelta;
   const hotCompileCount = rows.filter((row) => row.rebuild_path === "hot-compile").length;
   const literalPatchCount = rows.filter((row) => row.rebuild_path === "literal-patch").length;
+  const workerRoles = workersBefore.map((item) => item.role).sort();
   const detail = {
     passed: false,
+    duration_ms: round(Date.now() - phaseStarted, 1),
     generations: rows.length,
     generation_before: before.generation,
     generation_after: after.generation,
@@ -1225,6 +1375,20 @@ async function memorySoakCheck(port, logs, options, state, hostPid) {
       note: "indirect evidence only: same host pid and every generation on the hot-slot path; the host does not log a direct scaffold cache hit",
     },
     host_pid: hostPid,
+    host_workers: {
+      roles: workerRoles,
+      same_pids: sameWorkerPids,
+      before: workersBeforeSummary,
+      after: workersAfterSummary,
+      delta_working_set_bytes: workerDeltaWorking,
+      delta_private_bytes: workerDeltaPrivate,
+      delta_working_set_mib: round(workerDeltaWorking / 1024 ** 2, 2),
+      delta_private_mib: round(workerDeltaPrivate / 1024 ** 2, 2),
+      within_64_mib:
+        Math.abs(workerDeltaWorking) <= maxDelta &&
+        Math.abs(workerDeltaPrivate) <= maxDelta,
+    },
+    combined_memory: combined,
     memory,
     memory_within_64_mib:
       Math.abs(memory.delta_working_set_bytes) <= maxDelta &&
@@ -1239,11 +1403,101 @@ async function memorySoakCheck(port, logs, options, state, hostPid) {
     detail.same_host_and_hot_slot.same_host_pid &&
     detail.same_host_and_hot_slot.all_hot_slot &&
     detail.memory_within_64_mib &&
+    sameWorkerPids &&
+    detail.host_workers.within_64_mib &&
+    combined.within_64_mib &&
+    workerRoles.join(",") === "controller,routes" &&
     after.error === null;
   if (!detail.passed) {
     throw new Error(`memory soak failed: ${JSON.stringify(detail)}`);
   }
   state.generation = after.generation;
+  return detail;
+}
+
+async function workerIdleCheck(port, logs, options, state, hostPid, devPid) {
+  const phaseStarted = Date.now();
+  const before = await getJson(port, "/__hotreload/status");
+  const workersBefore = findWorkerProcesses(devPid);
+  const workersBeforeSummary = workerMemorySummary(workersBefore);
+  const controllerBefore =
+    workersBefore.find((item) => item.role === "controller") ?? null;
+  const idleStarted = Date.now();
+  const idleDeadline = idleStarted + options.workerIdleMs + 6_000;
+  let workersAfterIdle = workersBefore;
+  while (Date.now() < idleDeadline) {
+    workersAfterIdle = findWorkerProcesses(devPid);
+    if (workersAfterIdle.length === 0) break;
+    await sleep(100);
+  }
+  const idleStoppedMs = Date.now() - idleStarted;
+  const workersAfterIdleSummary = workerMemorySummary(workersAfterIdle);
+  const pageAfterIdle = await httpGet(port, "/", { timeoutMs: 2000 });
+  const statusAfterIdle = await getJson(port, "/__hotreload/status");
+
+  let edition = `soak-idle-${state.edition.length % 2 === 0 ? "longer" : "x"}`;
+  while (edition.length === state.edition.length) edition += "z";
+  const cursor = logs.length;
+  const saveAt = Date.now();
+  atomicWrite(HOME_RS, sourceWithEdition(edition));
+  const reload = await waitReload(logs, cursor, options.timeoutMs);
+  await settleHotEvidence(reload, logs);
+  await waitForPage(port, edition, logs, 30_000);
+  const afterRestart = await getJson(port, "/__hotreload/status");
+  const workersAfterRestart = findWorkerProcesses(devPid);
+  const controllerAfterRestart =
+    workersAfterRestart.find((item) => item.role === "controller") ?? null;
+  const beforeRoles = workersBefore.map((item) => item.role).sort().join(",");
+  const detail = {
+    passed: false,
+    duration_ms: round(Date.now() - phaseStarted, 1),
+    idle_timeout_ms: options.workerIdleMs,
+    worker_roles_before: beforeRoles,
+    workers_before: workersBeforeSummary,
+    workers_after_idle: workersAfterIdleSummary,
+    idle_stopped_ms: round(idleStoppedMs, 1),
+    host_served_after_idle:
+      pageAfterIdle.status === 200 && pageAfterIdle.body.includes(state.edition),
+    host_pid_after_idle: hostPid,
+    generation_after_idle: statusAfterIdle.generation,
+    error_after_idle: statusAfterIdle.error,
+    restart: {
+      edition,
+      reload_ms: round(reload.ready.at - saveAt, 1),
+      rebuild_ms: round(reload.rebuild_ms, 1),
+      compile_ms: reload.hot_compile_ms,
+      rebuild_path: reloadKind(reload),
+      hot_label: reload.hot_label,
+      workers_after: workerMemorySummary(workersAfterRestart),
+      new_controller_worker_pid: controllerAfterRestart?.pid ?? null,
+      generation_after: afterRestart.generation,
+      error_cleared: afterRestart.error === null,
+    },
+  };
+  detail.restart.used_new_worker =
+    controllerBefore !== null &&
+    controllerAfterRestart !== null &&
+    controllerAfterRestart.pid !== controllerBefore.pid;
+  detail.passed =
+    workersBefore.length === 2 &&
+    beforeRoles === "controller,routes" &&
+    workersBeforeSummary.working_set_mib > 0 &&
+    workersAfterIdle.length === 0 &&
+    detail.host_served_after_idle &&
+    statusAfterIdle.generation === before.generation &&
+    statusAfterIdle.error === null &&
+    reloadKind(reload) === "hot-compile" &&
+    reload.hot_label === "controller" &&
+    reload.hot_compile_ms > 0 &&
+    workersAfterRestart.length === 1 &&
+    detail.restart.used_new_worker &&
+    afterRestart.generation === before.generation + 1 &&
+    afterRestart.error === null;
+  if (!detail.passed) {
+    throw new Error(`worker idle lifecycle check failed: ${JSON.stringify(detail)}`);
+  }
+  state.edition = edition;
+  state.generation = afterRestart.generation;
   return detail;
 }
 
@@ -1434,16 +1688,19 @@ async function main() {
       app: "examples/reference",
       reload_command: "iron dev --refresh",
       watcher_poll_ms: 40,
+      worker_priority: options.workerPriority,
+      worker_idle_ms: options.workerIdleMs,
       database: "fresh temporary SQLite file per run",
       phases: [
-        "failed build keeps the old generation and recovers",
+        "failed build keeps the old generation without a full-plugin retry and recovers on the prestarted worker",
         "15 unloaded length-changing controller reloads",
         "15 same-length literal controller reloads on the guarded fast path",
         "15 mixed length-changing (rustc) and same-length literal controller reloads under concurrent GET /",
         "3 rapid saves 25 ms apart converge on the last edit",
-        "route add/remove",
+        "route add/remove on the persistent route worker",
         "route add/remove after a controller edit",
-        "30-generation memory soak (15 hot compiles, 15 literal patches)",
+        "30-generation memory soak (15 hot compiles, 15 literal patches), host and both workers",
+        "idle timeout stops both workers while the page stays up; the next controller edit starts a new worker",
         "duplicate-route draw failure keeps old generation and route table; recovery through the full plugin",
       ],
     },
@@ -1452,7 +1709,7 @@ async function main() {
 
   try {
     log(`starting iron dev --refresh on ${baseUrl}`);
-    dev = startDev(ironBinary, port, dbPath, logs);
+    dev = startDev(ironBinary, port, dbPath, logs, options);
     await waitForPage(port, ORIGINAL_EDITION, logs, options.timeoutMs);
     const initialStatus = await getJson(port, "/__hotreload/status");
     const state = {
@@ -1469,10 +1726,18 @@ async function main() {
     log(`initial generation ${state.generation}, thin host pid ${hostPid}`);
 
     log("checking failed build keeps the old generation...");
-    result.checks.failed_build = await failedBuildCheck(port, logs, options, state);
+    result.checks.failed_build = await failedBuildCheck(
+      port,
+      logs,
+      options,
+      state,
+      dev.pid,
+    );
     log(
-      `failed build kept generation ${result.checks.failed_build.generation_before}; ` +
-        `recovered in ${result.checks.failed_build.recovery.recovery_ms} ms`,
+      `failed build kept generation ${result.checks.failed_build.generation_before} in ` +
+        `${result.checks.failed_build.failure_ms} ms without a full-plugin retry; ` +
+        `recovered in ${result.checks.failed_build.recovery.recovery_ms} ms ` +
+        `(${result.checks.failed_build.recovery.rebuild_path}) on the prestarted worker`,
     );
 
     log("running 15 unloaded length-changing controller reloads...");
@@ -1554,11 +1819,33 @@ async function main() {
       options,
       state,
       hostPid,
+      dev.pid,
     );
     const memory = result.checks.memory.memory;
+    const workerMemory = result.checks.memory.host_workers;
+    const combinedMemory = result.checks.memory.combined_memory;
     log(
       `memory across ${result.checks.memory.generations} generations: ` +
-        `working ${memory.delta_working_set_mib} MiB, private ${memory.delta_private_mib} MiB`,
+        `host working ${memory.delta_working_set_mib} MiB, private ${memory.delta_private_mib} MiB; ` +
+        `workers working ${workerMemory.delta_working_set_mib} MiB, private ${workerMemory.delta_private_mib} MiB ` +
+        `(${workerMemory.before.working_set_mib} -> ${workerMemory.after.working_set_mib} MiB); ` +
+        `combined working ${combinedMemory.delta_working_set_mib} MiB, private ${combinedMemory.delta_private_mib} MiB`,
+    );
+
+    log("checking idle worker stop and restart on the next edit...");
+    result.checks.worker_idle = await workerIdleCheck(
+      port,
+      logs,
+      options,
+      state,
+      hostPid,
+      dev.pid,
+    );
+    log(
+      `idle workers stopped in ${result.checks.worker_idle.idle_stopped_ms} ms ` +
+        `(timeout ${options.workerIdleMs} ms); next controller edit took ` +
+        `${result.checks.worker_idle.restart.reload_ms} ms ` +
+        `(compile ${result.checks.worker_idle.restart.compile_ms} ms) on a new worker`,
     );
 
     log("checking duplicate-route draw failure and recovery...");

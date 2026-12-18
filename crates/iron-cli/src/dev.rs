@@ -73,6 +73,8 @@ mod process;
 mod refresh;
 mod replay;
 mod rustc_worker;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod rustc_worker_pe;
 mod thin;
 #[cfg(windows)]
 #[allow(dead_code)]
@@ -151,6 +153,7 @@ pub fn run(refresh: bool) -> Result<u8, String> {
 
     loop {
         if let Some(running) = child.as_mut() {
+            running.expire_idle_workers();
             if let Some(status) = running.try_wait()? {
                 report_exit(status);
                 child = None;
@@ -830,6 +833,12 @@ struct Running {
 }
 
 impl Running {
+    fn expire_idle_workers(&mut self) {
+        if let Some(host) = self.thin.as_mut() {
+            host.expire_idle_workers();
+        }
+    }
+
     fn try_wait(&mut self) -> Result<Option<ExitStatus>, String> {
         self.child
             .try_wait()
