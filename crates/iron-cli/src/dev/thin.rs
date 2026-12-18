@@ -100,6 +100,8 @@ struct HotRuntime {
     hot_dirs: Vec<OsString>,
     action_objects: Vec<Vec<u8>>,
     scaffold_bytes: Vec<u8>,
+    worker: Option<super::rustc_worker::Worker>,
+    worker_unavailable: bool,
 }
 
 enum HotAttempt {
@@ -820,7 +822,7 @@ impl Host {
                 env: self.lib_invocation.env.clone(),
             };
             let reader = start_object_reader(&out_dir);
-            let compile_result = replay::run_invocation(&invocation);
+            let compile_result = compile_hot_slice(&invocation, &mut runtime, routes);
             let pre_read = reader.finish();
             match compile_result {
                 Ok(replay::InvocationResult::Success { .. }) => {}
@@ -1041,7 +1043,38 @@ impl Host {
             Some(&hot_dirs),
             "slice",
         );
-        self.run_lib_command(&warm_args)?;
+        let warm_invocation = replay::Invocation {
+            rustc: self.lib_invocation.rustc.clone(),
+            cwd: self.lib_invocation.cwd.clone(),
+            args: warm_args.clone(),
+            env: self.lib_invocation.env.clone(),
+        };
+        let mut controller_worker = None;
+        let mut worker_unavailable = false;
+        let mut worker_compiled = false;
+        match super::rustc_worker::Worker::start(&warm_invocation) {
+            Ok(mut worker) => match worker.compile(&warm_invocation) {
+                Ok(()) if !link::find_objects(&hot_out).is_empty() => {
+                    controller_worker = Some(worker);
+                    worker_compiled = true;
+                }
+                _ => {
+                    worker_unavailable = true;
+                    let _ = std::fs::remove_dir_all(&hot_out);
+                    let _ = std::fs::remove_dir_all(&hot_inc);
+                    std::fs::create_dir_all(&hot_out).map_err(|error| error.to_string())?;
+                }
+            },
+            Err(reason) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot slice rustc worker unavailable: {reason}");
+                }
+                worker_unavailable = true;
+            }
+        }
+        if !worker_compiled {
+            self.run_lib_command(&warm_args)?;
+        }
         let warm_objects = link::find_objects(&hot_out);
         if warm_objects.is_empty() {
             return Err("hot warm compile produced no objects".to_string());
@@ -1075,6 +1108,8 @@ impl Host {
             hot_dirs,
             action_objects,
             scaffold_bytes,
+            worker: controller_worker,
+            worker_unavailable,
         });
         Ok(())
     }
@@ -1101,6 +1136,66 @@ impl Host {
         let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
         Err(format!("rustc failed ({}): {tail}", output.status))
     }
+}
+
+#[cfg(windows)]
+fn compile_hot_slice(
+    invocation: &replay::Invocation,
+    runtime: &mut HotRuntime,
+    routes: bool,
+) -> std::io::Result<replay::InvocationResult> {
+    if routes {
+        return replay::run_invocation(invocation);
+    }
+    if runtime.worker.is_none() && !runtime.worker_unavailable {
+        match super::rustc_worker::Worker::start(invocation) {
+            Ok(worker) => runtime.worker = Some(worker),
+            Err(reason) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot slice rustc worker unavailable: {reason}");
+                }
+                runtime.worker_unavailable = true;
+            }
+        }
+    }
+    if let Some(worker) = runtime.worker.as_mut() {
+        match worker.compile(invocation) {
+            Ok(()) => return Ok(replay::InvocationResult::Success { linked: None }),
+            Err(reason) => {
+                if super::timing_enabled() {
+                    eprintln!("[iron dev timing] hot slice rustc worker stopped: {reason}");
+                }
+                runtime.worker = None;
+                // Start a replacement now so its DLL page-in overlaps the
+                // normal rustc fallback. Keep it only if the edit failed to
+                // build; then the next edit can use the warm worker again.
+                let replacement = if runtime.worker_unavailable {
+                    None
+                } else {
+                    match super::rustc_worker::Worker::start(invocation) {
+                        Ok(worker) => Some(worker),
+                        Err(reason) => {
+                            if super::timing_enabled() {
+                                eprintln!(
+                                    "[iron dev timing] hot slice rustc worker unavailable: {reason}"
+                                );
+                            }
+                            runtime.worker_unavailable = true;
+                            None
+                        }
+                    }
+                };
+                let fallback = replay::run_invocation(invocation)?;
+                if matches!(fallback, replay::InvocationResult::Success { .. }) {
+                    runtime.worker_unavailable = true;
+                } else {
+                    runtime.worker = replacement;
+                }
+                return Ok(fallback);
+            }
+        }
+    }
+    replay::run_invocation(invocation)
 }
 
 #[cfg(windows)]

@@ -39,6 +39,9 @@ fn main() -> ExitCode {
     if dev::is_rustc_wrapper_requested() {
         dev::run_rustc_wrapper();
     }
+    if dev::is_rustc_worker_requested() {
+        dev::run_rustc_worker();
+    }
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let (args, json) = prepare_args(&raw_args);
     match run(&args, json) {

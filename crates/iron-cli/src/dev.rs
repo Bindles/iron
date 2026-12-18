@@ -72,6 +72,7 @@ mod pe_loader;
 mod process;
 mod refresh;
 mod replay;
+mod rustc_worker;
 mod thin;
 #[cfg(windows)]
 #[allow(dead_code)]
@@ -98,6 +99,17 @@ pub fn is_rustc_wrapper_requested() -> bool {
 /// Forward one cargo compiler call and record the application's units.
 pub fn run_rustc_wrapper() -> ! {
     replay::run_wrapper()
+}
+
+/// Whether this executable was started as the persistent hot-slice rustc
+/// worker.
+pub fn is_rustc_worker_requested() -> bool {
+    rustc_worker::is_requested()
+}
+
+/// Run the persistent hot-slice rustc worker loop.
+pub fn run_rustc_worker() -> ! {
+    rustc_worker::run_worker()
 }
 
 /// Run `iron dev` in the current application.
