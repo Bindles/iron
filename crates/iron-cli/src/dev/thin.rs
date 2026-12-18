@@ -93,6 +93,11 @@ struct HotRuntime {
     hot_src: PathBuf,
     hot_out: PathBuf,
     hot_inc: PathBuf,
+    routes_src: PathBuf,
+    routes_out: PathBuf,
+    routes_inc: PathBuf,
+    hot_dirs: Vec<OsString>,
+    action_objects: Vec<Vec<u8>>,
     scaffold_bytes: Vec<u8>,
 }
 
@@ -395,19 +400,31 @@ fn setup_windows(root: &Path, package: &str) -> Result<Host, String> {
     let host_exe = host_dir.join(format!("iron_dev_host{}", std::env::consts::EXE_SUFFIX));
     let extra_def = work_dir.join("host-extra.def");
     let _ = std::fs::remove_file(&extra_def);
+    // The host owns the hot dispatch slots. Export the two reader functions so
+    // the scaffold stub, route-table slices and mapped objects resolve them.
+    let slot_exports: BTreeSet<String> = ["__iron_hot_slot", "__iron_hot_routes_slot"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    link::write_extra_def(&extra_def, &slot_exports)?;
     link::build_host(
         &bin_invocation,
         &host_source,
         &host_dir,
-        None,
+        Some(&extra_def),
         &tool_env,
         &tool_cwd,
     )?;
     let mut host_exports = link::read_host_exports(&host_exe, &tool_env, &tool_cwd)?;
+    for name in &slot_exports {
+        host_exports.insert(name.clone());
+    }
     let unresolved = link::unresolved_symbols(&objects, &tool_env, &tool_cwd)?;
     let extra = link::extra_exports(&unresolved, &host_exports);
     if !extra.is_empty() {
-        link::write_extra_def(&extra_def, &extra)?;
+        let mut all = slot_exports;
+        all.extend(extra.iter().cloned());
+        link::write_extra_def(&extra_def, &all)?;
         link::build_host(
             &bin_invocation,
             &host_source,
@@ -678,11 +695,11 @@ impl Host {
             return HotAttempt::Fallback;
         };
         let guard_started = std::time::Instant::now();
-        let snapshot = match runtime
+        let change = match runtime
             .plan
-            .guard_and_generate(&self.app_root, &runtime.generated_home)
+            .guard_change(&self.app_root, &runtime.generated_home)
         {
-            Ok(snapshot) => snapshot,
+            Ok(change) => change,
             Err(reason) => {
                 if super::timing_enabled() {
                     eprintln!("[iron dev timing] hot slice fallback: {reason}");
@@ -692,8 +709,35 @@ impl Host {
             }
         };
         let guard_ms = guard_started.elapsed().as_secs_f64() * 1000.0;
+        let (snapshot, routes) = match change {
+            hot_slice::HotChange::Controller(snapshot) => (snapshot, false),
+            hot_slice::HotChange::Routes(snapshot) => (snapshot, true),
+        };
+        if routes && runtime.action_objects.is_empty() {
+            if super::timing_enabled() {
+                eprintln!(
+                    "[iron dev timing] routes hot slice has no cached action objects, falling back to full plugin"
+                );
+            }
+            self.hot = None;
+            return HotAttempt::Done(self.rebuild_full());
+        }
+        let (source, out_dir, inc_dir, role) = if routes {
+            (
+                runtime.routes_src.clone(),
+                runtime.routes_out.clone(),
+                runtime.routes_inc.clone(),
+                "routes",
+            )
+        } else {
+            (
+                runtime.hot_src.clone(),
+                runtime.hot_out.clone(),
+                runtime.hot_inc.clone(),
+                "slice",
+            )
+        };
         let compile_started = std::time::Instant::now();
-        let out_dir = runtime.hot_out.clone();
         if std::fs::remove_dir_all(&out_dir).is_err() && out_dir.exists() {
             self.hot = Some(runtime);
             return HotAttempt::Fallback;
@@ -715,9 +759,11 @@ impl Host {
         let args = parsed.hot_args(
             &self.crate_name,
             &rmeta,
-            &runtime.hot_src,
-            &runtime.hot_out,
-            &runtime.hot_inc,
+            &source,
+            &out_dir,
+            &inc_dir,
+            Some(&runtime.hot_dirs),
+            role,
         );
         let invocation = replay::Invocation {
             rustc: self.lib_invocation.rustc.clone(),
@@ -725,12 +771,25 @@ impl Host {
             args,
             env: self.lib_invocation.env.clone(),
         };
-        let reader = start_object_reader(&runtime.hot_out);
+        let reader = start_object_reader(&out_dir);
         let compile_result = replay::run_invocation(&invocation);
         let pre_read = reader.finish();
         match compile_result {
             Ok(replay::InvocationResult::Success { .. }) => {}
             Ok(replay::InvocationResult::Failed { message }) => {
+                if routes {
+                    // The full plugin compiles the new route table from the
+                    // source copy. The setup scaffold still points at the old
+                    // routes, so retire the hot plan for this session.
+                    if super::timing_enabled() {
+                        eprintln!(
+                            "[iron dev timing] routes hot slice compile failed, retrying full plugin: {}",
+                            message.lines().next().unwrap_or("build failed")
+                        );
+                    }
+                    self.hot = None;
+                    return HotAttempt::Done(self.rebuild_full());
+                }
                 // A controller may use a crate-root item the generated hot
                 // scaffold does not alias. Retry through the full plugin so
                 // only real compiler errors become build failures; keep the
@@ -743,6 +802,7 @@ impl Host {
                     );
                 }
                 runtime.plan.baseline = snapshot;
+                runtime.action_objects.clear();
                 self.hot = Some(runtime);
                 return HotAttempt::Done(self.rebuild_full());
             }
@@ -755,8 +815,12 @@ impl Host {
             }
         }
         let compile_ms = compile_started.elapsed().as_secs_f64() * 1000.0;
-        let objects = link::find_objects(&runtime.hot_out);
+        let objects = link::find_objects(&out_dir);
         if objects.is_empty() {
+            if routes {
+                self.hot = None;
+                return HotAttempt::Done(self.rebuild_full());
+            }
             self.hot = Some(runtime);
             return HotAttempt::Fallback;
         }
@@ -776,7 +840,12 @@ impl Host {
                 if super::timing_enabled() {
                     eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
                 }
+                if routes {
+                    self.hot = None;
+                    return HotAttempt::Done(self.rebuild_full());
+                }
                 runtime.plan.baseline = snapshot;
+                runtime.action_objects.clear();
                 self.hot = Some(runtime);
                 return HotAttempt::Done(self.rebuild_full());
             }
@@ -793,7 +862,12 @@ impl Host {
                 if super::timing_enabled() {
                     eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
                 }
+                if routes {
+                    self.hot = None;
+                    return HotAttempt::Done(self.rebuild_full());
+                }
                 runtime.plan.baseline = snapshot;
+                runtime.action_objects.clear();
                 self.hot = Some(runtime);
                 return HotAttempt::Done(self.rebuild_full());
             }
@@ -802,17 +876,31 @@ impl Host {
             if super::timing_enabled() {
                 eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
             }
+            if routes {
+                self.hot = None;
+                return HotAttempt::Done(self.rebuild_full());
+            }
             runtime.plan.baseline = snapshot;
+            runtime.action_objects.clear();
             self.hot = Some(runtime);
             return HotAttempt::Done(self.rebuild_full());
         }
         let preflight_ms = preflight_started.elapsed().as_secs_f64() * 1000.0;
         let pack_started = std::time::Instant::now();
-        let payload = pack_hot_payload(
-            &runtime.scaffold_bytes,
-            runtime.plan.action_count(),
-            &object_bytes,
-        );
+        let payload = if routes {
+            pack_routes_payload(
+                &runtime.scaffold_bytes,
+                runtime.plan.action_count(),
+                &runtime.action_objects,
+                &object_bytes,
+            )
+        } else {
+            pack_hot_payload(
+                &runtime.scaffold_bytes,
+                runtime.plan.action_count(),
+                &object_bytes,
+            )
+        };
         let pack_ms = pack_started.elapsed().as_secs_f64() * 1000.0;
         self.next_generation = self.next_generation.wrapping_add(1);
         let dll = self
@@ -820,6 +908,9 @@ impl Host {
             .join("plugins")
             .join(format!("plugin-{}.dll", self.next_generation));
         runtime.plan.baseline = snapshot;
+        if !routes {
+            runtime.action_objects = object_bytes.clone();
+        }
         self.hot = Some(runtime);
         self.pending_bytes = None;
         self.pending_hot = Some(payload);
@@ -827,8 +918,13 @@ impl Host {
         if super::timing_enabled() {
             let total_ms = rebuild_started.elapsed().as_secs_f64() * 1000.0;
             let bytes_total: usize = object_bytes.iter().map(|bytes| bytes.len()).sum();
+            let label = if routes {
+                "routes hot rebuild"
+            } else {
+                "hot rebuild"
+            };
             eprintln!(
-                "[iron dev timing] hot rebuild: guard {guard_ms:.1} ms, compile {compile_ms:.1} ms, read {read_ms:.1} ms ({} objects, {bytes_total} bytes), preflight {preflight_ms:.1} ms, pack {pack_ms:.1} ms, total {total_ms:.1} ms",
+                "[iron dev timing] {label}: guard {guard_ms:.1} ms, compile {compile_ms:.1} ms, read {read_ms:.1} ms ({} objects, {bytes_total} bytes), preflight {preflight_ms:.1} ms, pack {pack_ms:.1} ms, total {total_ms:.1} ms",
                 object_bytes.len()
             );
         }
@@ -860,11 +956,8 @@ impl Host {
         let base_rlib = link::find_rlib(&base_out)
             .ok_or_else(|| "hot scaffold rustc produced no rlib".to_string())?;
         let export_def = hot_root.join("scaffold-export.def");
-        let mut definition = String::from("EXPORTS\n    iron_thin_build\n");
-        for index in 0..plan.action_count() {
-            definition.push_str(&format!("    __iron_hot_slot_{index} DATA\n"));
-        }
-        std::fs::write(&export_def, definition).map_err(|error| error.to_string())?;
+        std::fs::write(&export_def, "EXPORTS\n    iron_thin_build\n")
+            .map_err(|error| error.to_string())?;
         let scaffold_dll = hot_root.join("scaffold.dll");
         let _ = std::fs::remove_file(&scaffold_dll);
         // Keep scaffold imports separate so this refresh cannot shrink the
@@ -896,17 +989,58 @@ impl Host {
         std::fs::write(&hot_src, plan.hot_lib_source(&app_crate, &generated_home))
             .map_err(|error| error.to_string())?;
         let hot_inc = hot_root.join("hot_inc");
-        let warm_args = parsed.hot_args(&app_crate, &app_rmeta, &hot_src, &hot_out, &hot_inc);
+        let routes_src = hot_root.join("routes_lib.rs");
+        std::fs::write(
+            &routes_src,
+            plan.routes_lib_source(&app_crate, &stub_home, &routes_path),
+        )
+        .map_err(|error| error.to_string())?;
+        let routes_out = hot_root.join("routes_out");
+        let routes_inc = hot_root.join("routes_inc");
+        std::fs::create_dir_all(&routes_out).map_err(|error| error.to_string())?;
+        let hot_dirs = parsed.hot_search_dirs(&app_rmeta, &hot_root.join("hot_deps"));
+        let warm_args = parsed.hot_args(
+            &app_crate,
+            &app_rmeta,
+            &hot_src,
+            &hot_out,
+            &hot_inc,
+            Some(&hot_dirs),
+            "slice",
+        );
         self.run_lib_command(&warm_args)?;
-        if link::find_objects(&hot_out).is_empty() {
+        let warm_objects = link::find_objects(&hot_out);
+        if warm_objects.is_empty() {
             return Err("hot warm compile produced no objects".to_string());
         }
+        let action_objects = warm_objects
+            .iter()
+            .filter_map(|path| file_read::mapped(path).ok())
+            .collect::<Vec<_>>();
+        // Warm the routes slice too. When an app's route table cannot be a
+        // slice, setup still keeps the controller hot slice and route edits
+        // fall back to the full plugin.
+        let warm_routes = parsed.hot_args(
+            &app_crate,
+            &app_rmeta,
+            &routes_src,
+            &routes_out,
+            &routes_inc,
+            Some(&hot_dirs),
+            "routes",
+        );
+        let _ = self.run_lib_command(&warm_routes);
         self.hot = Some(HotRuntime {
             plan,
             generated_home,
             hot_src,
             hot_out,
             hot_inc,
+            routes_src,
+            routes_out,
+            routes_inc,
+            hot_dirs,
+            action_objects,
             scaffold_bytes,
         });
         Ok(())
@@ -988,6 +1122,28 @@ fn start_object_reader(out_dir: &Path) -> ObjectReader {
 }
 
 #[cfg(windows)]
+fn pack_routes_payload(
+    scaffold_bytes: &[u8],
+    action_count: usize,
+    action_objects: &[Vec<u8>],
+    route_objects: &[Vec<u8>],
+) -> Vec<u8> {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(b"IRONRT01");
+    payload.extend_from_slice(&(action_count as u32).to_le_bytes());
+    payload.extend_from_slice(&(scaffold_bytes.len() as u32).to_le_bytes());
+    payload.extend_from_slice(scaffold_bytes);
+    for objects in [action_objects, route_objects] {
+        payload.extend_from_slice(&(objects.len() as u32).to_le_bytes());
+        for bytes in objects {
+            payload.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            payload.extend_from_slice(bytes);
+        }
+    }
+    payload
+}
+
+#[cfg(windows)]
 fn pack_hot_payload(scaffold_bytes: &[u8], action_count: usize, objects: &[Vec<u8>]) -> Vec<u8> {
     let mut payload = Vec::new();
     payload.extend_from_slice(b"IRONHOT1");
@@ -1022,6 +1178,38 @@ mod tests {
         cursor += scaffold_len;
         assert_eq!(read_u32(&mut cursor), 2);
         for expected in [&b"object-one"[..], &b"two"[..]] {
+            let len = read_u32(&mut cursor);
+            assert_eq!(&payload[cursor..cursor + len], expected);
+            cursor += len;
+        }
+        assert_eq!(cursor, payload.len());
+    }
+
+    #[test]
+    fn pack_routes_payload_uses_the_ironrt01_layout() {
+        let payload = pack_routes_payload(
+            b"scaffold",
+            1,
+            &[b"action-one".to_vec()],
+            &[b"route-one".to_vec(), b"route-two".to_vec()],
+        );
+        assert_eq!(&payload[..8], b"IRONRT01");
+        let mut cursor = 8;
+        let read_u32 = |cursor: &mut usize| {
+            let value = u32::from_le_bytes(payload[*cursor..*cursor + 4].try_into().unwrap());
+            *cursor += 4;
+            value as usize
+        };
+        assert_eq!(read_u32(&mut cursor), 1);
+        let scaffold_len = read_u32(&mut cursor);
+        assert_eq!(&payload[cursor..cursor + scaffold_len], b"scaffold");
+        cursor += scaffold_len;
+        assert_eq!(read_u32(&mut cursor), 1);
+        let len = read_u32(&mut cursor);
+        assert_eq!(&payload[cursor..cursor + len], b"action-one");
+        cursor += len;
+        assert_eq!(read_u32(&mut cursor), 2);
+        for expected in [&b"route-one"[..], &b"route-two"[..]] {
             let len = read_u32(&mut cursor);
             assert_eq!(&payload[cursor..cursor + len], expected);
             cursor += len;

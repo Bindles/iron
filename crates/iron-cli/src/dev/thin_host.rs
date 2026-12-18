@@ -11,7 +11,6 @@
 
 use std::io;
 use std::path::Path;
-use std::ptr::write_unaligned;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
@@ -27,7 +26,54 @@ use super::pe_loader::LoadedLibrary;
 type BuildFn = unsafe extern "C" fn(*const AppServices) -> *mut Application;
 type PrepareFn = unsafe extern "C" fn(*const Application) -> i32;
 
-fn parse_hot_payload(payload: &[u8]) -> Result<(usize, Vec<u8>, Vec<Vec<u8>>), String> {
+/// Host-owned dispatch slots. The scaffold stub and the route-table hot slice
+/// call `__iron_hot_slot` and `__iron_hot_routes_slot` through the host export
+/// table, so one slot table serves every mapped hot image.
+pub(super) const HOT_ACTION_SLOT_COUNT: usize = 256;
+static HOT_ACTION_SLOTS: [AtomicUsize; HOT_ACTION_SLOT_COUNT] =
+    [const { AtomicUsize::new(0) }; HOT_ACTION_SLOT_COUNT];
+static HOT_ROUTES_SLOT: AtomicUsize = AtomicUsize::new(0);
+
+#[no_mangle]
+pub extern "C" fn __iron_hot_slot(index: usize) -> usize {
+    HOT_ACTION_SLOTS
+        .get(index)
+        .map_or(0, |slot| slot.load(Ordering::Acquire))
+}
+
+#[no_mangle]
+pub extern "C" fn __iron_hot_routes_slot() -> usize {
+    HOT_ROUTES_SLOT.load(Ordering::Acquire)
+}
+
+pub(super) fn set_hot_action_slot(index: usize, address: usize) -> Result<(), String> {
+    let Some(slot) = HOT_ACTION_SLOTS.get(index) else {
+        return Err(format!("hot action slot {index} is out of range"));
+    };
+    slot.store(address, Ordering::Release);
+    Ok(())
+}
+
+pub(super) fn set_hot_routes_slot(address: usize) {
+    HOT_ROUTES_SLOT.store(address, Ordering::Release);
+}
+
+#[derive(Debug, PartialEq)]
+enum HotPayloadKind {
+    Actions { action_count: usize },
+    Routes,
+}
+
+#[derive(Debug)]
+struct HotPayload {
+    kind: HotPayloadKind,
+    action_count: usize,
+    scaffold: Vec<u8>,
+    action_objects: Vec<Vec<u8>>,
+    route_objects: Vec<Vec<u8>>,
+}
+
+fn parse_hot_payload(payload: &[u8]) -> Result<HotPayload, String> {
     fn take_u32(data: &[u8], cursor: &mut usize) -> Result<u32, String> {
         let end = cursor.checked_add(4).ok_or("hot payload offset overflow")?;
         if end > data.len() {
@@ -57,30 +103,74 @@ fn parse_hot_payload(payload: &[u8]) -> Result<(usize, Vec<u8>, Vec<Vec<u8>>), S
         *cursor = end;
         Ok(bytes)
     }
-    if payload.len() < 8 || &payload[..8] != b"IRONHOT1" {
+    fn take_objects(
+        data: &[u8],
+        cursor: &mut usize,
+        allow_empty: bool,
+    ) -> Result<Vec<Vec<u8>>, String> {
+        let count = take_u32(data, cursor)? as usize;
+        if count > 64 || (!allow_empty && count == 0) {
+            return Err("hot payload has an invalid object count".to_string());
+        }
+        let mut objects = Vec::with_capacity(count);
+        for _ in 0..count {
+            objects.push(take_bytes(data, cursor, 16 * 1024 * 1024)?);
+        }
+        Ok(objects)
+    }
+    if payload.len() < 8 {
         return Err("bad hot payload magic".to_string());
     }
+    let magic = &payload[..8];
     let mut cursor = 8usize;
-    let action_count = take_u32(payload, &mut cursor)? as usize;
-    if action_count > 256 {
-        return Err("hot payload has too many actions".to_string());
-    }
-    let scaffold = take_bytes(payload, &mut cursor, 16 * 1024 * 1024)?;
-    if scaffold.is_empty() {
-        return Err("hot payload has no scaffold image".to_string());
-    }
-    let count = take_u32(payload, &mut cursor)? as usize;
-    if count == 0 || count > 64 {
-        return Err("hot payload has an invalid object count".to_string());
-    }
-    let mut objects = Vec::with_capacity(count);
-    for _ in 0..count {
-        objects.push(take_bytes(payload, &mut cursor, 16 * 1024 * 1024)?);
-    }
+    let (kind, action_count, scaffold, action_objects, route_objects) = if magic == b"IRONHOT1" {
+        let action_count = take_u32(payload, &mut cursor)? as usize;
+        if action_count > HOT_ACTION_SLOT_COUNT {
+            return Err("hot payload has too many actions".to_string());
+        }
+        let scaffold = take_bytes(payload, &mut cursor, 16 * 1024 * 1024)?;
+        if scaffold.is_empty() {
+            return Err("hot payload has no scaffold image".to_string());
+        }
+        let action_objects = take_objects(payload, &mut cursor, false)?;
+        (
+            HotPayloadKind::Actions { action_count },
+            action_count,
+            scaffold,
+            action_objects,
+            Vec::new(),
+        )
+    } else if magic == b"IRONRT01" {
+        let action_count = take_u32(payload, &mut cursor)? as usize;
+        if action_count > HOT_ACTION_SLOT_COUNT {
+            return Err("hot payload has too many actions".to_string());
+        }
+        let scaffold = take_bytes(payload, &mut cursor, 16 * 1024 * 1024)?;
+        if scaffold.is_empty() {
+            return Err("hot payload has no scaffold image".to_string());
+        }
+        let action_objects = take_objects(payload, &mut cursor, true)?;
+        let route_objects = take_objects(payload, &mut cursor, false)?;
+        (
+            HotPayloadKind::Routes,
+            action_count,
+            scaffold,
+            action_objects,
+            route_objects,
+        )
+    } else {
+        return Err("bad hot payload magic".to_string());
+    };
     if cursor != payload.len() {
         return Err("hot payload has trailing bytes".to_string());
     }
-    Ok((action_count, scaffold, objects))
+    Ok(HotPayload {
+        kind,
+        action_count,
+        scaffold,
+        action_objects,
+        route_objects,
+    })
 }
 
 struct Generation {
@@ -189,8 +279,8 @@ async fn activate_common(
             .as_ref()
             .map_or(std::ptr::null(), |services| services as *const AppServices);
         let (library, build_ptr, prepare_ptr, loader_mode) = if let Some(payload) = hot_payload {
-            let (action_count, scaffold_bytes, objects) = parse_hot_payload(&payload)?;
-            let library = LoadedLibrary::load(path, Some(scaffold_bytes))?;
+            let parsed = parse_hot_payload(&payload)?;
+            let library = LoadedLibrary::load(path, Some(parsed.scaffold))?;
             let loader_mode = if library.manual {
                 "manual"
             } else {
@@ -203,32 +293,64 @@ async fn activate_common(
                     return Err(error);
                 }
             };
-            let image = match hot_mapper::map_hot_image(&objects) {
-                Ok(image) => image,
-                Err(error) => {
-                    state.libraries.lock().unwrap().push(library);
-                    return Err(error);
+            let mut map = |objects: &[Vec<u8>]| -> Result<hot_mapper::HotImage, String> {
+                hot_mapper::map_hot_image(objects)
+            };
+            let route_image = if parsed.route_objects.is_empty() {
+                None
+            } else {
+                match map(&parsed.route_objects) {
+                    Ok(image) => Some(image),
+                    Err(error) => {
+                        state.libraries.lock().unwrap().push(library);
+                        return Err(error);
+                    }
                 }
             };
-            state.hot_images.lock().unwrap().push(image.base() as usize);
-            let mut patch_error = None;
-            for index in 0..action_count {
-                let slot_name = format!("__iron_hot_slot_{index}\0");
-                let slot = match library.symbol(slot_name.as_bytes()) {
-                    Ok(pointer) => pointer,
+            let action_image = if parsed.action_objects.is_empty() {
+                None
+            } else {
+                match map(&parsed.action_objects) {
+                    Ok(image) => Some(image),
                     Err(error) => {
-                        patch_error = Some(error);
-                        break;
+                        state.libraries.lock().unwrap().push(library);
+                        return Err(error);
                     }
-                };
-                let action_name = format!("__iron_hot_action_{index}");
-                let Some(action) = image.symbol(&action_name) else {
-                    patch_error = Some(format!("hot image is missing {action_name}"));
-                    break;
-                };
-                unsafe { write_unaligned(slot as *mut u64, action as usize as u64) }
+                }
+            };
+            {
+                let mut hot_images = state.hot_images.lock().unwrap();
+                for image in [route_image.as_ref(), action_image.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    hot_images.push(image.base() as usize);
+                }
             }
-            if let Some(error) = patch_error {
+            let patch_result = (|| -> Result<(), String> {
+                if matches!(parsed.kind, HotPayloadKind::Routes) {
+                    let Some(image) = &route_image else {
+                        return Err("hot payload has no route objects".to_string());
+                    };
+                    let routes = image
+                        .symbol("__iron_hot_routes")
+                        .ok_or("hot image is missing __iron_hot_routes")?;
+                    set_hot_routes_slot(routes as usize);
+                }
+                if let Some(image) = &action_image {
+                    for index in 0..parsed.action_count {
+                        let action_name = format!("__iron_hot_action_{index}");
+                        let action = image
+                            .symbol(&action_name)
+                            .ok_or_else(|| format!("hot image is missing {action_name}"))?;
+                        set_hot_action_slot(index, action as usize)?;
+                    }
+                } else if matches!(parsed.kind, HotPayloadKind::Actions { .. }) {
+                    return Err("hot payload has no action objects".to_string());
+                }
+                Ok(())
+            })();
+            if let Err(error) = patch_result {
                 state.libraries.lock().unwrap().push(library);
                 return Err(error);
             }
@@ -691,10 +813,15 @@ mod tests {
         payload.extend_from_slice(&1u32.to_le_bytes());
         payload.extend_from_slice(&1u32.to_le_bytes());
         payload.push(b'O');
-        let (actions, scaffold, objects) = parse_hot_payload(&payload).unwrap();
-        assert_eq!(actions, 1);
-        assert_eq!(scaffold, b"S");
-        assert_eq!(objects, vec![b"O".to_vec()]);
+        let parsed = parse_hot_payload(&payload).unwrap();
+        assert_eq!(
+            parsed.kind,
+            super::HotPayloadKind::Actions { action_count: 1 }
+        );
+        assert_eq!(parsed.action_count, 1);
+        assert_eq!(parsed.scaffold, b"S");
+        assert_eq!(parsed.action_objects, vec![b"O".to_vec()]);
+        assert!(parsed.route_objects.is_empty());
         let mut trailing = payload.clone();
         trailing.push(0);
         assert!(parse_hot_payload(&trailing)
@@ -710,5 +837,47 @@ mod tests {
         assert!(parse_hot_payload(&truncated)
             .unwrap_err()
             .contains("truncated hot payload"));
+    }
+
+    #[test]
+    fn routes_payload_carries_route_and_action_objects() {
+        let mut payload = b"IRONRT01".to_vec();
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.push(b'S');
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.push(b'A');
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.push(b'R');
+        let parsed = parse_hot_payload(&payload).unwrap();
+        assert_eq!(parsed.kind, super::HotPayloadKind::Routes);
+        assert_eq!(parsed.action_count, 1);
+        assert_eq!(parsed.scaffold, b"S");
+        assert_eq!(parsed.action_objects, vec![b"A".to_vec()]);
+        assert_eq!(parsed.route_objects, vec![b"R".to_vec()]);
+        let mut missing_routes = b"IRONRT01".to_vec();
+        missing_routes.extend_from_slice(&0u32.to_le_bytes());
+        missing_routes.extend_from_slice(&1u32.to_le_bytes());
+        missing_routes.push(b'S');
+        missing_routes.extend_from_slice(&0u32.to_le_bytes());
+        missing_routes.extend_from_slice(&0u32.to_le_bytes());
+        assert!(parse_hot_payload(&missing_routes)
+            .unwrap_err()
+            .contains("invalid object count"));
+    }
+
+    #[test]
+    fn hot_slots_start_empty_and_store_addresses() {
+        assert_eq!(super::__iron_hot_routes_slot(), 0);
+        super::set_hot_routes_slot(0x1234);
+        assert_eq!(super::__iron_hot_routes_slot(), 0x1234);
+        super::set_hot_routes_slot(0);
+        assert_eq!(super::__iron_hot_slot(super::HOT_ACTION_SLOT_COUNT), 0);
+        super::set_hot_action_slot(7, 0x5678).unwrap();
+        assert_eq!(super::__iron_hot_slot(7), 0x5678);
+        assert!(super::set_hot_action_slot(super::HOT_ACTION_SLOT_COUNT, 1).is_err());
+        super::set_hot_action_slot(7, 0).unwrap();
     }
 }

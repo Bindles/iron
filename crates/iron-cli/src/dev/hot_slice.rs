@@ -28,6 +28,16 @@ struct ParsedController {
     close_brace: usize,
 }
 
+/// The route table file, relative to `src/`.
+pub(super) const ROUTES_REL: &str = "routes.rs";
+
+/// Which single-file edit the guard accepted for a hot slice compile.
+#[derive(Debug)]
+pub(super) enum HotChange {
+    Controller(BTreeMap<String, Vec<u8>>),
+    Routes(BTreeMap<String, Vec<u8>>),
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct HotPlan {
     pub(super) controller_rel: String,
@@ -72,22 +82,27 @@ impl HotPlan {
         Ok(generate_expanded_controller(source, &parsed))
     }
 
-    /// Check that only this controller changed, then write its expanded source.
-    pub(super) fn guard_and_generate(
+    /// Check that only the controller or the route table changed. A controller
+    /// change is expanded and written to `generated_home`; a routes change
+    /// needs no generated file.
+    pub(super) fn guard_change(
         &self,
         app_root: &Path,
         generated_home: &Path,
-    ) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    ) -> Result<HotChange, String> {
         let current = snapshot_tree(&app_root.join("src"))?;
         let keys: BTreeSet<&String> = self.baseline.keys().chain(current.keys()).collect();
         let changed: Vec<&String> = keys
             .into_iter()
             .filter(|rel| self.baseline.get(*rel) != current.get(*rel))
             .collect();
+        if changed.len() == 1 && changed[0].as_str() == ROUTES_REL {
+            return Ok(HotChange::Routes(current));
+        }
         if changed.len() != 1 || changed[0] != &self.controller_rel {
             let names: Vec<&str> = changed.iter().map(|name| name.as_str()).collect();
             return Err(format!(
-                "changed files [{}] are not controller-only",
+                "changed files [{}] are not controller-only or routes-only",
                 names.join(", ")
             ));
         }
@@ -98,7 +113,7 @@ impl HotPlan {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         std::fs::write(generated_home, expanded).map_err(|error| error.to_string())?;
-        Ok(current)
+        Ok(HotChange::Controller(current))
     }
 
     pub(super) fn hot_lib_source(&self, app_crate: &str, generated_home: &Path) -> String {
@@ -127,7 +142,7 @@ impl HotPlan {
         ));
         out.push_str(&aliases);
         out.push_str(&format!(
-            "#[path = \"{routes}\"]\npub mod routes;\nuse iron::application::AppServices as __IronThinServices;\n"
+            "#[path = \"{routes}\"]\npub mod routes;\nuse iron::application::AppServices as __IronThinServices;\nextern \"C\" {{ fn __iron_hot_routes_slot() -> usize; }}\n"
         ));
         out.push_str(
             r#"#[no_mangle]
@@ -136,7 +151,13 @@ pub extern "C" fn iron_thin_build(__services: *const __IronThinServices) -> *mut
         if __services.is_null() { return std::ptr::null_mut(); }
         let services = unsafe { (*__services).clone() };
         let mut app = Application::from_services(services);
-        routes::draw(&mut app);
+        let __routes = unsafe { __iron_hot_routes_slot() };
+        if __routes != 0 {
+            let __draw: fn(&mut Application) = unsafe { ::core::mem::transmute(__routes as *const ()) };
+            __draw(&mut app);
+        } else {
+            routes::draw(&mut app);
+        }
         app.add_migrations(migrations::all());
         Box::into_raw(Box::new(app))
     }));
@@ -145,6 +166,24 @@ pub extern "C" fn iron_thin_build(__services: *const __IronThinServices) -> *mut
 "#,
         );
         out
+    }
+
+    /// Source for the route-table hot slice: the stub controller (so route
+    /// entries dispatch through the host action slots), the module aliases and
+    /// `routes.rs` itself as an exported `__iron_hot_routes` wrapper.
+    pub(super) fn routes_lib_source(
+        &self,
+        app_crate: &str,
+        stub_home: &Path,
+        routes_path: &Path,
+    ) -> String {
+        let stub = forward_path(stub_home);
+        let routes = forward_path(routes_path);
+        let aliases = aliases_source(&self.modules, app_crate);
+        format!(
+            "#![allow(warnings)]\nuse iron::prelude::*;\npub mod controllers {{\n    #[path = \"{stub}\"]\n    pub mod {};\n    pub use {}::{};\n}}\n{aliases}#[path = \"{routes}\"]\npub mod routes;\n#[no_mangle]\npub extern \"Rust\" fn __iron_hot_routes(__app: &mut Application) {{\n    routes::draw(__app);\n}}\n",
+            self.mod_name, self.mod_name, self.type_name
+        )
     }
 }
 
@@ -194,7 +233,13 @@ pub(super) fn discover(app_root: &Path) -> Result<HotPlan, String> {
     if !simple_ctx_struct(&parsed.struct_block) {
         return Err("controller struct is not the simple ctx shape".to_string());
     }
-    let routes = std::fs::read_to_string(src_root.join("routes.rs")).unwrap_or_default();
+    if parsed.actions.is_empty() || parsed.actions.len() > 256 {
+        return Err(format!(
+            "controller needs between 1 and 256 actions, found {}",
+            parsed.actions.len()
+        ));
+    }
+    let routes = std::fs::read_to_string(src_root.join(ROUTES_REL)).unwrap_or_default();
     if !contains_word(&routes, &parsed.type_name) {
         return Err("routes.rs does not reference the controller type".to_string());
     }
@@ -792,18 +837,15 @@ fn generate_expanded_controller(source: &str, parsed: &ParsedController) -> Stri
 
 fn generate_stub_home(type_name: &str, action_names: &[String]) -> String {
     let result_ty = "::std::result::Result<::iron::Response, ::iron::Error>";
-    let mut text = format!("pub struct {type_name} {{ ctx: ::iron::Context }}\n");
-    for index in 0..action_names.len() {
-        text.push_str(&format!(
-            "#[no_mangle]\npub static mut __iron_hot_slot_{index}: usize = 0;\n"
-        ));
-    }
+    let mut text = format!(
+        "pub struct {type_name} {{ ctx: ::iron::Context }}\nextern \"C\" {{\n    fn __iron_hot_slot(index: usize) -> usize;\n}}\n"
+    );
     text.push_str(&format!(
         "impl ::iron::Controller for {type_name} {{\n    fn new(__context: ::iron::Context) -> Self {{ Self {{ ctx: __context }} }}\n    fn context(&self) -> &::iron::Context {{ &self.ctx }}\n    fn context_mut(&mut self) -> &mut ::iron::Context {{ &mut self.ctx }}\n"
     ));
     for (index, name) in action_names.iter().enumerate() {
         text.push_str(&format!(
-            "    #[inline(never)]\n    fn {name}<'life0, 'async_trait>(&'life0 mut self)\n        -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'async_trait>>\n        where 'life0: 'async_trait, Self: 'async_trait {{\n        type __IronHotAction = for<'slot> fn(&'slot mut {type_name})\n            -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'slot>>;\n        let __slot = unsafe {{ ::core::ptr::read_volatile(::core::ptr::addr_of!(__iron_hot_slot_{index})) }};\n        if __slot != 0 {{\n            let __action: __IronHotAction = unsafe {{ ::core::mem::transmute(__slot) }};\n            return __action(self);\n        }}\n        ::std::boxed::Box::pin(async move {{\n            let _ = &mut *self;\n            self.ctx.render()\n        }})\n    }}\n"
+            "    #[inline(never)]\n    fn {name}<'life0, 'async_trait>(&'life0 mut self)\n        -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'async_trait>>\n        where 'life0: 'async_trait, Self: 'async_trait {{\n        type __IronHotAction = for<'slot> fn(&'slot mut {type_name})\n            -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = {result_ty}> + ::core::marker::Send + 'slot>>;\n        let __slot = unsafe {{ __iron_hot_slot({index}) }};\n        if __slot != 0 {{\n            let __action: __IronHotAction = unsafe {{ ::core::mem::transmute(__slot) }};\n            return __action(self);\n        }}\n        ::std::boxed::Box::pin(async move {{\n            let _ = &mut *self;\n            self.ctx.render()\n        }})\n    }}\n"
         ));
     }
     text.push_str("}\n");
@@ -845,7 +887,9 @@ impl HomeController {
         assert!(expanded.contains("pub extern \"Rust\" fn __iron_hot_action_0"));
         assert!(!expanded.contains("#[iron::controller]"));
         let stub = generate_stub_home("HomeController", &["index".to_string()]);
-        assert!(stub.contains("static mut __iron_hot_slot_0"));
+        assert!(stub.contains("fn __iron_hot_slot(index: usize) -> usize"));
+        assert!(stub.contains("let __slot = unsafe { __iron_hot_slot(0) }"));
+        assert!(!stub.contains("static mut __iron_hot_slot"));
         assert!(stub.contains("let __action: __IronHotAction"));
     }
 
@@ -902,22 +946,45 @@ impl HomeController {
         let generated = root.join("generated.rs");
         let edited = CONTROLLER.replace("\"v1\"", "\"v2\"");
         std::fs::write(plan.controller_abs.clone(), &edited).unwrap();
-        let snapshot = plan.guard_and_generate(&root, &generated).expect("guard");
+        let snapshot = match plan.guard_change(&root, &generated).expect("guard") {
+            HotChange::Controller(snapshot) => snapshot,
+            HotChange::Routes(_) => panic!("controller edit reported as routes"),
+        };
         let written = std::fs::read_to_string(&generated).unwrap();
         assert!(written.contains("\"v2\""));
         plan.baseline = snapshot;
         let layout = edited.replace("ctx: Context,", "ctx: Context,\n    extra: i32,");
         std::fs::write(&plan.controller_abs, &layout).unwrap();
         assert!(plan
-            .guard_and_generate(&root, &generated)
+            .guard_change(&root, &generated)
             .unwrap_err()
             .contains("struct layout"));
         std::fs::write(&plan.controller_abs, &edited).unwrap();
+        let routes_file = src.join("routes.rs");
+        let routes_edit = "use crate::controllers::HomeController;\n// route edit\npub fn draw(_: &mut iron::Application) {}\n";
+        std::fs::write(&routes_file, routes_edit).unwrap();
+        let routes_snapshot = match plan.guard_change(&root, &generated).expect("routes guard") {
+            HotChange::Routes(snapshot) => snapshot,
+            HotChange::Controller(_) => panic!("routes edit reported as controller"),
+        };
+        assert_ne!(
+            routes_snapshot.get(ROUTES_REL),
+            plan.baseline.get(ROUTES_REL)
+        );
+        plan.baseline = routes_snapshot;
         std::fs::write(src.join("models/mod.rs"), "pub struct Note;\n// edit\n").unwrap();
         assert!(plan
-            .guard_and_generate(&root, &generated)
+            .guard_change(&root, &generated)
             .unwrap_err()
-            .contains("not controller-only"));
+            .contains("not controller-only or routes-only"));
+        let stub_path = root.join("stub_home.rs");
+        let routes_source = plan.routes_lib_source("reference", &stub_path, &routes_file);
+        assert!(routes_source.contains("pub extern \"Rust\" fn __iron_hot_routes"));
+        assert!(routes_source.contains("routes::draw(__app)"));
+        assert!(routes_source.contains("pub use reference::models::*;"));
+        let scaffold_source = plan.scaffold_lib_source("reference", &stub_path, &routes_file);
+        assert!(scaffold_source.contains("__iron_hot_routes_slot()"));
+        assert!(scaffold_source.contains("__draw(&mut app)"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

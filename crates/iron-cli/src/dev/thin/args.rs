@@ -287,6 +287,82 @@ impl LibArgs {
         args
     }
 
+    /// Build one flat directory with hard links to every dependency `.rmeta`
+    /// and return a short `-L` list for hot compiles: the flat directory, the
+    /// direct extern directories, the proc-macro directories that hold no
+    /// `.rmeta`, and native library directories. With 100+ per-crate Cargo
+    /// directories, rustc's crate lookup costs about 30 ms more than this
+    /// list. Returns `None` so callers keep the original list on any I/O
+    /// error.
+    pub(super) fn hot_search_dirs(&self, app_rmeta: &Path, flat_dir: &Path) -> Vec<OsString> {
+        let original = || self.lib_dirs.clone();
+        if std::fs::create_dir_all(flat_dir).is_err() {
+            return original();
+        }
+        let mut kept: Vec<OsString> = Vec::new();
+        for entry in &self.lib_dirs {
+            let text = entry.to_string_lossy();
+            let Some(dir) = text.strip_prefix("dependency=") else {
+                kept.push(entry.clone());
+                continue;
+            };
+            let Ok(items) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            let mut has_rmeta = false;
+            for item in items.flatten() {
+                let path = item.path();
+                if path.extension().and_then(|value| value.to_str()) != Some("rmeta") {
+                    continue;
+                }
+                has_rmeta = true;
+                let Some(name) = path.file_name() else {
+                    return original();
+                };
+                let dest = flat_dir.join(name);
+                if dest.exists() {
+                    continue;
+                }
+                if std::fs::hard_link(&path, &dest).is_err() && std::fs::copy(&path, &dest).is_err()
+                {
+                    return original();
+                }
+            }
+            if !has_rmeta {
+                kept.push(entry.clone());
+            }
+        }
+        let mut dirs: Vec<OsString> = vec![OsString::from(format!(
+            "dependency={}",
+            flat_dir.to_string_lossy()
+        ))];
+        let mut direct: Vec<PathBuf> = Vec::new();
+        for (_, path) in &self.externs {
+            if let Some(parent) = Path::new(path).parent() {
+                if !direct.iter().any(|existing| existing == parent) {
+                    direct.push(parent.to_path_buf());
+                }
+            }
+        }
+        if let Some(parent) = app_rmeta.parent() {
+            if !direct.iter().any(|existing| existing == parent) {
+                direct.push(parent.to_path_buf());
+            }
+        }
+        for dir in direct {
+            let entry = OsString::from(format!("dependency={}", dir.to_string_lossy()));
+            if !dirs.contains(&entry) {
+                dirs.push(entry);
+            }
+        }
+        for entry in kept {
+            if !dirs.contains(&entry) {
+                dirs.push(entry);
+            }
+        }
+        dirs
+    }
+
     pub(super) fn hot_args(
         &self,
         app_crate: &str,
@@ -294,11 +370,13 @@ impl LibArgs {
         source: &Path,
         out_dir: &Path,
         incremental: &Path,
+        search_dirs: Option<&[OsString]>,
+        role: &str,
     ) -> Vec<OsString> {
         let mut args: Vec<OsString> = Vec::new();
         for value in [
             "--crate-name".to_string(),
-            format!("{app_crate}_hot_slice"),
+            format!("{app_crate}_hot_{role}"),
             self.edition.clone(),
         ] {
             args.push(OsString::from(value));
@@ -333,7 +411,7 @@ impl LibArgs {
             incremental.to_string_lossy()
         )));
         self.push_externs(&mut args, app_crate, app_rmeta);
-        for directory in &self.lib_dirs {
+        for directory in search_dirs.unwrap_or(&self.lib_dirs) {
             args.push(OsString::from("-L"));
             args.push(directory.clone());
         }
@@ -505,7 +583,24 @@ mod tests {
             Path::new("hot.rs"),
             Path::new("hot-out"),
             Path::new("hot-inc"),
+            None,
+            "slice",
         );
+        let routes = parsed.hot_args(
+            "reference",
+            Path::new("/deps/reference.rmeta"),
+            Path::new("routes.rs"),
+            Path::new("routes-out"),
+            Path::new("routes-inc"),
+            None,
+            "routes",
+        );
+        let routes_text: Vec<String> = routes
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(routes_text.contains(&"reference_hot_routes".to_string()));
+        assert!(routes_text.contains(&"incremental=routes-inc".to_string()));
         let scaffold_text: Vec<String> = scaffold
             .iter()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -528,6 +623,66 @@ mod tests {
         assert!(hot_text.contains(&"--emit=obj".to_string()));
         assert!(hot_text.contains(&"opt-level=0".to_string()));
         assert!(hot_text.contains(&"incremental=hot-inc".to_string()));
+    }
+
+    #[test]
+    fn hot_search_dirs_flattens_metadata_and_keeps_only_needed_dirs() {
+        let unique = format!(
+            "iron-hot-dirs-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        );
+        let root = std::env::temp_dir().join(unique);
+        let lib_a = root.join("dep_a");
+        let proc_b = root.join("proc_b");
+        let extern_dir = root.join("extern_dir");
+        let app_dir = root.join("app_dir");
+        let flat = root.join("flat");
+        for dir in [&lib_a, &proc_b, &extern_dir, &app_dir] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(lib_a.join("liba-1.rmeta"), b"meta-a").unwrap();
+        std::fs::write(lib_a.join("liba-1.rlib"), b"rlib-a").unwrap();
+        std::fs::write(proc_b.join("proc_b-1.dll"), b"dll").unwrap();
+        let iron = extern_dir.join("libiron-1.rmeta");
+        std::fs::write(&iron, b"meta-iron").unwrap();
+        let app_rmeta = app_dir.join("libreference-1.rmeta");
+        std::fs::write(&app_rmeta, b"meta-app").unwrap();
+        let mut args: Vec<OsString> = Vec::new();
+        for value in [
+            "--extern".to_string(),
+            format!("iron={}", iron.to_string_lossy()),
+            "-L".to_string(),
+            format!("dependency={}", lib_a.to_string_lossy()),
+            "-L".to_string(),
+            format!("dependency={}", proc_b.to_string_lossy()),
+            "-L".to_string(),
+            format!("native={}", app_dir.to_string_lossy()),
+        ] {
+            args.push(OsString::from(value));
+        }
+        let parsed = LibArgs::parse(&args);
+        let dirs = parsed.hot_search_dirs(&app_rmeta, &flat);
+        let text: Vec<String> = dirs
+            .iter()
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(text[0], format!("dependency={}", flat.to_string_lossy()));
+        assert!(text.contains(&format!("dependency={}", extern_dir.to_string_lossy())));
+        assert!(text.contains(&format!("dependency={}", app_dir.to_string_lossy())));
+        assert!(text.contains(&format!("dependency={}", proc_b.to_string_lossy())));
+        assert!(text.contains(&format!("native={}", app_dir.to_string_lossy())));
+        assert!(!text.contains(&format!("dependency={}", lib_a.to_string_lossy())));
+        assert_eq!(std::fs::read(flat.join("liba-1.rmeta")).unwrap(), b"meta-a");
+        assert!(!flat.join("liba-1.rlib").exists());
+        let blocked = root.join("blocked");
+        std::fs::write(&blocked, b"file").unwrap();
+        let fallback = parsed.hot_search_dirs(&app_rmeta, &blocked);
+        assert_eq!(fallback, parsed.lib_dirs);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
