@@ -532,8 +532,10 @@ iron routes                           # what src/routes.rs declares
 </code></pre>
 <p>Every <code>iron</code> command accepts <code>--json</code>. On a failure it prints one JSON object
 to stdout (<code>schemaVersion</code>, <code>ok</code>, <code>exitCode</code>, <code>error: {code, summary, where, nextActions}</code>) instead of the <code>error:</code> line; human output stays the same
-without the flag. <code>iron trace --json</code> prints the trace document on success.
-See <a href="https://github.com/Bindles/iron/blob/main/TRACE.md" target="_blank" rel="noreferrer"><code>TRACE.md</code></a> for the trace contract.</p>
+without the flag. Usage errors and unknown commands exit 2; runtime failures
+exit 1. <code>iron trace --json</code> prints the trace document on success. Long-running
+<code>iron dev</code> startup output stays on stdout. See <a href="https://github.com/Bindles/iron/blob/main/TRACE.md" target="_blank" rel="noreferrer"><code>TRACE.md</code></a> for the
+trace contract.</p>
 <hr>
 <h2 id="a-ten-minute-tour">A ten-minute tour</h2>
 <p>This section follows a generated scaffold from the database to the browser.</p>

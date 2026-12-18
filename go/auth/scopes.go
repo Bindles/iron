@@ -358,14 +358,9 @@ type Registry struct {
 // _iron_auth_<scope>_session cookie.
 func DefaultConfigForScope(scope string) Config {
 	cfg := DefaultConfig()
-	if scope == "" {
-		scope = DefaultScope
-	}
 	cfg.Scope = scope
-	if scope == DefaultScope {
-		cfg.PathPrefix = "/auth"
-	} else {
-		cfg.PathPrefix = "/" + scope + "/auth"
+	if resolved, err := resolveScopeFields(cfg); err == nil {
+		return resolved
 	}
 	return cfg
 }

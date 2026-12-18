@@ -103,9 +103,7 @@ mod imp {
             if result == WAIT_FAILED {
                 return false;
             }
-            // WAIT_OBJECT_0 is 0, so the lower bound is always satisfied.
-            if result < WAIT_OBJECT_0 + count {
-                let index = (result - WAIT_OBJECT_0) as usize;
+            if let Some(index) = signaled_index(result, count) {
                 let Some(handle) = self.handles.get(index) else {
                     return false;
                 };
@@ -117,6 +115,17 @@ mod imp {
         }
     }
 
+    /// The watched handle index a `WaitForMultipleObjects` result names, when
+    /// it names one of the `count` handles. `WAIT_OBJECT_0` is 0, so the lower
+    /// bound is always satisfied.
+    fn signaled_index(result: u32, count: u32) -> Option<usize> {
+        if result < WAIT_OBJECT_0 + count {
+            Some((result - WAIT_OBJECT_0) as usize)
+        } else {
+            None
+        }
+    }
+
     impl Drop for Watch {
         fn drop(&mut self) {
             for handle in &self.handles {
@@ -124,6 +133,20 @@ mod imp {
                     FindCloseChangeNotification(*handle);
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn signaled_index_accepts_only_the_watched_handles() {
+            assert_eq!(signaled_index(WAIT_OBJECT_0, 3), Some(0));
+            assert_eq!(signaled_index(WAIT_OBJECT_0 + 2, 3), Some(2));
+            assert_eq!(signaled_index(WAIT_OBJECT_0 + 3, 3), None);
+            assert_eq!(signaled_index(WAIT_FAILED, 3), None);
+            assert_eq!(signaled_index(WAIT_OBJECT_0, 0), None);
         }
     }
 }

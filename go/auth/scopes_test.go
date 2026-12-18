@@ -525,8 +525,10 @@ func TestRegistryDefaultsAndMounts(t *testing.T) {
 	}
 }
 
-// TestScopedSessionCookieNamesAreScoped proves the default cookie names and
-// that each scope's JSON session reports its own CSRF token.
+// TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie proves that a named
+// scope set on DefaultConfig derives its prefix and cookie like Rust
+// resolve_scope_fields, in both New and NewRegistry, and that an explicit
+// non-default prefix is kept.
 func TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Scope = "admin"
@@ -552,12 +554,10 @@ func TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie(t *testing.T) {
 		t.Fatalf("custom PathPrefix = %q, want /backoffice", got)
 	}
 	// A registry built from DefaultConfig with a named scope mounts it away
-	// from the user scope.
-	registry, err := NewRegistry(DefaultConfig(), func() Config {
-		c := DefaultConfig()
-		c.Scope = "admin"
-		return c
-	}())
+	// from the user scope with its own cookie.
+	adminCfg := DefaultConfig()
+	adminCfg.Scope = "admin"
+	registry, err := NewRegistry(DefaultConfig(), adminCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -565,8 +565,13 @@ func TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie(t *testing.T) {
 	if !ok || admin.Config().PathPrefix != "/admin/auth" {
 		t.Fatalf("registry admin scope = %+v, ok=%v", admin, ok)
 	}
+	if got := admin.Sessions().CookieName; got != "_iron_auth_admin_session" {
+		t.Fatalf("registry admin cookie = %q, want _iron_auth_admin_session", got)
+	}
 }
 
+// TestScopedSessionCookieNamesAreScoped proves the default cookie names and
+// that each scope's JSON session reports its own CSRF token.
 func TestScopedSessionCookieNamesAreScoped(t *testing.T) {
 	f := newScopedFixture(t, false)
 	ctx := context.Background()
