@@ -24,7 +24,8 @@ function summarize(stage, trials) {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const medianMs = round1(median(values));
-  const budget = stage === "dom_update_ms" ? null : BUDGETS[stage];
+  const budget =
+    stage === "dom_update_ms" || stage === "paint_two_frames_ms" ? null : BUDGETS[stage];
   return {
     budget_ms: budget,
     median_ms: medianMs,
@@ -43,6 +44,7 @@ function makeResult(overrides = {}) {
     swap_warm_first_request_ms: [3.4, 3.4, 4.2, 3.6, 3.5, 4.9, 3.2],
     dom_update_ms: [4, 4, 2, 4, 4, 3, 4],
     paint_ms: [15, 14, 16, 15, 15, 14, 16],
+    paint_two_frames_ms: [31, 30, 32, 30, 31, 30, 32],
   };
   const trials = stages.detect_ms.map((detect, index) => {
     const rebuild = stages.rebuild_ms[index];
@@ -56,11 +58,12 @@ function makeResult(overrides = {}) {
       swap_warm_first_request_ms: swap,
       dom_update_ms: stages.dom_update_ms[index],
       paint_ms: paint,
+      paint_two_frames_ms: stages.paint_two_frames_ms[index],
       total_ms: round1(detect + rebuild + swap + paint),
     };
   });
   const measurements = {};
-  for (const stage of [...BUDGETED_STAGES, "dom_update_ms"]) {
+  for (const stage of [...BUDGETED_STAGES, "dom_update_ms", "paint_two_frames_ms"]) {
     measurements[stage] = summarize(stage, trials);
   }
   return {
@@ -218,12 +221,13 @@ describe("reload budget gate", () => {
     const skippedPaint = makeResult();
     for (const trial of skippedPaint.trials) {
       trial.paint_ms = null;
+      trial.paint_two_frames_ms = null;
       trial.dom_update_ms = null;
       trial.total_ms = round1(
         trial.detect_ms + trial.rebuild_ms + trial.swap_warm_first_request_ms,
       );
     }
-    for (const stage of ["paint_ms", "dom_update_ms", "total_ms"]) {
+    for (const stage of ["paint_ms", "paint_two_frames_ms", "dom_update_ms", "total_ms"]) {
       skippedPaint.measurements[stage] = summarize(stage, skippedPaint.trials);
     }
     const paintCheck = validateResult(skippedPaint, { markdown });

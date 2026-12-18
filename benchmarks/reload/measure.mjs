@@ -58,6 +58,7 @@ const ORIGINAL_EDITION = ORIGINAL_MARKER?.match(/"([^"]*)"/)?.[1] ?? null;
 const PAINT_EXPECTED_KEY = "__reload_budget_expected";
 const PAINT_SEEN_KEY = "__reload_budget_seen";
 const PAINT_AT_KEY = "__reload_budget_paint";
+const PAINT_TWO_KEY = "__reload_budget_paint_two";
 const READY_TITLE = "Write the release notes";
 
 function log(message) {
@@ -609,7 +610,7 @@ async function checkFailedBuildKeepsOld(port, logs, timeoutMs, oldEdition) {
 
 async function installPaintProbe(page) {
   await page.addInitScript(
-    ({ expectedKey, seenKey, paintKey }) => {
+    ({ expectedKey, seenKey, paintKey, twoKey }) => {
       let scheduled = false;
       let armedFor = null;
       const check = () => {
@@ -634,9 +635,20 @@ async function installPaintProbe(page) {
           // A blocked storage write only loses the timestamp.
         }
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
+          // A 0 ms timer runs after this frame's paint: the first observable
+          // point after the changed text reaches the screen.
+          setTimeout(() => {
             try {
               sessionStorage.setItem(paintKey, String(Date.now()));
+            } catch {
+              // A blocked storage write only loses the timestamp.
+            }
+          }, 0);
+          // The previous paint definition (two animation frames) stays as a
+          // diagnostic for comparisons with older recorded runs.
+          requestAnimationFrame(() => {
+            try {
+              sessionStorage.setItem(twoKey, String(Date.now()));
             } catch {
               // A blocked storage write only loses the timestamp.
             }
@@ -662,21 +674,28 @@ async function installPaintProbe(page) {
         start();
       }
     },
-    { expectedKey: PAINT_EXPECTED_KEY, seenKey: PAINT_SEEN_KEY, paintKey: PAINT_AT_KEY },
+    {
+      expectedKey: PAINT_EXPECTED_KEY,
+      seenKey: PAINT_SEEN_KEY,
+      paintKey: PAINT_AT_KEY,
+      twoKey: PAINT_TWO_KEY,
+    },
   );
 }
 
 async function preparePaint(page, expected) {
   await page.evaluate(
-    ({ expectedKey, seenKey, paintKey, value }) => {
+    ({ expectedKey, seenKey, paintKey, twoKey, value }) => {
       sessionStorage.setItem(expectedKey, value);
       sessionStorage.removeItem(seenKey);
       sessionStorage.removeItem(paintKey);
+      sessionStorage.removeItem(twoKey);
     },
     {
       expectedKey: PAINT_EXPECTED_KEY,
       seenKey: PAINT_SEEN_KEY,
       paintKey: PAINT_AT_KEY,
+      twoKey: PAINT_TWO_KEY,
       value: expected,
     },
   );
@@ -688,20 +707,32 @@ async function waitForPaint(page, expected, logs, timeoutMs) {
   while (Date.now() < deadline) {
     try {
       const state = await page.evaluate(
-        ({ expectedKey, seenKey, paintKey }) => ({
+        ({ expectedKey, seenKey, paintKey, twoKey }) => ({
           expected: sessionStorage.getItem(expectedKey),
           seen: sessionStorage.getItem(seenKey),
           paint: sessionStorage.getItem(paintKey),
+          two: sessionStorage.getItem(twoKey),
           edition: (document.querySelector("#edition")?.textContent ?? "").trim(),
         }),
-        { expectedKey: PAINT_EXPECTED_KEY, seenKey: PAINT_SEEN_KEY, paintKey: PAINT_AT_KEY },
+        {
+          expectedKey: PAINT_EXPECTED_KEY,
+          seenKey: PAINT_SEEN_KEY,
+          paintKey: PAINT_AT_KEY,
+          twoKey: PAINT_TWO_KEY,
+        },
       );
-      if (state.paint) {
+      if (state.paint && state.two) {
         if (state.edition === expected) {
           const paintAt = Number(state.paint);
-          return { paintAt, domAt: state.seen ? Number(state.seen) : paintAt };
+          return {
+            paintAt,
+            twoAt: Number(state.two),
+            domAt: state.seen ? Number(state.seen) : paintAt,
+          };
         }
         last = `paint recorded for edition=${JSON.stringify(state.edition)}`;
+      } else if (state.paint) {
+        last = "waiting for the two-frame diagnostic";
       } else if (state.edition) {
         last = `edition=${JSON.stringify(state.edition)}`;
       }
@@ -750,10 +781,12 @@ async function runTrial(port, logs, options, trial, page) {
   const reload = await waitReload(logs, cursor, options.timeoutMs);
   const detectMs = reload.detected.at - saveAt;
   let paintMs = null;
+  let paintTwoMs = null;
   let domUpdateMs = null;
   if (page) {
     const paint = await waitForPaint(page, expected, logs, options.timeoutMs);
     paintMs = paint.paintAt - reload.ready.at;
+    paintTwoMs = paint.twoAt - reload.ready.at;
     domUpdateMs = paint.domAt - reload.ready.at;
   }
   await waitForPage(port, expected, logs, 30_000);
@@ -767,13 +800,16 @@ async function runTrial(port, logs, options, trial, page) {
     swap_warm_first_request_ms: round(reload.swap_warm_first_request_ms, 1),
     dom_update_ms: domUpdateMs === null ? null : round(domUpdateMs, 1),
     paint_ms: paintMs === null ? null : round(paintMs, 1),
+    paint_two_frames_ms: paintTwoMs === null ? null : round(paintTwoMs, 1),
     total_ms: round(totalMs, 1),
   };
   log(
     `trial ${trial}: detect ${row.detect_ms} ms, rebuild ${row.rebuild_ms} ms, ` +
       `swap/warm ${row.swap_warm_first_request_ms} ms, dom ` +
       `${row.dom_update_ms === null ? "skipped" : `${row.dom_update_ms} ms`}, paint ` +
-      `${row.paint_ms === null ? "skipped" : `${row.paint_ms} ms`}, total ${row.total_ms} ms`,
+      `${row.paint_ms === null ? "skipped" : `${row.paint_ms} ms`}, two-frame ` +
+      `${row.paint_two_frames_ms === null ? "skipped" : `${row.paint_two_frames_ms} ms`}, ` +
+      `total ${row.total_ms} ms`,
   );
   return row;
 }
@@ -937,6 +973,9 @@ async function main() {
       paint_ms: options.skipPaint
         ? null
         : summarize("paint_ms", trials, BUDGETS.paint_ms),
+      paint_two_frames_ms: options.skipPaint
+        ? null
+        : summarize("paint_two_frames_ms", trials, null),
       total_ms: summarize("total_ms", trials, BUDGETS.total_ms),
     };
 
@@ -971,7 +1010,9 @@ async function main() {
         dom_update_end:
           "Date.now() when MutationObserver first sees #edition with the new text in headless Chromium",
         paint_end:
-          "Date.now() two animation frames after #edition shows the new text in headless Chromium (in-page body swap for script-free pages, otherwise a full reload)",
+          "Date.now() in a 0 ms timer after the first animation-frame callback following #edition showing the new text in headless Chromium (after that frame's paint; in-page body swap for script-free pages, otherwise a full reload)",
+        paint_two_frames_end:
+          "Date.now() two animation frames after #edition shows the new text (previous paint definition, diagnostic only, no budget and not part of the total)",
         medians: "median of the measured trials; within_budget compares the median", 
       },
       checks: {
