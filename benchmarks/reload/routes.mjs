@@ -412,9 +412,21 @@ async function waitReload(logs, cursor, timeoutMs) {
     timeoutMs,
     "the new generation to answer its first request",
   );
-  const hotLine = logs
-    .slice(detected.n + 1, built.n)
-    .find((entry) => entry.text.startsWith("[iron dev timing]") && entry.text.includes(HOT_LINE));
+  const findHotLine = () =>
+    logs
+      .slice(detected.n + 1)
+      .find((entry) => entry.text.startsWith("[iron dev timing]") && entry.text.includes(HOT_LINE));
+  let hotLine = findHotLine();
+  if (!hotLine) {
+    // Timing lines go to stderr while `Built in` and `Ready in` go to stdout.
+    // Separate pipes can deliver the stderr line after stdout, so give it a
+    // short grace window before treating the reload as a non-hot rebuild.
+    const graceUntil = Date.now() + 50;
+    while (!hotLine && Date.now() < graceUntil) {
+      await sleep(2);
+      hotLine = findHotLine();
+    }
+  }
   let hotCompileMs = null;
   if (hotLine) {
     const match = hotLine.text.match(/compile ([\d.]+) ms/);
