@@ -8,8 +8,8 @@ authors.workspace = true
 description = "An ActiveRecord-shaped ORM with five adapters, usable without the web framework."
 
 [dependencies]
-iron-foundation = { path = "../iron-foundation" }
-iron-derive-spec = { path = "../iron-derive-spec" }
+iron-foundation = { version = "0.1.0", path = "../iron-foundation" }
+iron-derive-spec = { version = "0.1.0", path = "../iron-derive-spec" }
 serde.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
