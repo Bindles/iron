@@ -359,7 +359,7 @@ async fn activate_common(
         return Err(format!("plugin file does not exist: {path}"));
     }
     let load_start = Instant::now();
-    let (app, prepare, first_services, loader_mode, hot_patch, mut route_rollback) = {
+    let (app, prepare, first_services, loader_mode, hot_patch, route_rollback) = {
         let services_guard = state.services.lock().unwrap();
         let pointer = services_guard
             .as_ref()
@@ -391,7 +391,9 @@ async fn activate_common(
                         return Err(error);
                     }
                 };
-                let prepare_ptr = library.symbol_opt(b"iron_thin_prepare\0").map(|p| p as usize);
+                let prepare_ptr = library
+                    .symbol_opt(b"iron_thin_prepare\0")
+                    .map(|p| p as usize);
                 state.libraries.lock().unwrap().push(library);
                 let mut cache = state.hot_scaffold.lock().unwrap();
                 *cache = Some(HotScaffold {
@@ -463,7 +465,9 @@ async fn activate_common(
                     return Err(error);
                 }
             };
-            let prepare_ptr = library.symbol_opt(b"iron_thin_prepare\0").map(|p| p as usize);
+            let prepare_ptr = library
+                .symbol_opt(b"iron_thin_prepare\0")
+                .map(|p| p as usize);
             state.libraries.lock().unwrap().push(library);
             (build_ptr, prepare_ptr, loader_mode, None)
         };
@@ -478,7 +482,14 @@ async fn activate_common(
         } else {
             None
         };
-        (app, prepare_ptr, first, loader_mode, hot_patch, route_rollback)
+        (
+            app,
+            prepare_ptr,
+            first,
+            loader_mode,
+            hot_patch,
+            route_rollback,
+        )
     };
     let load_ms = load_start.elapsed().as_secs_f64() * 1000.0;
 
@@ -1040,11 +1051,9 @@ mod tests {
     #[test]
     fn hot_action_slot_plan_does_not_partially_write_on_invalid_index() {
         super::write_hot_action_slots(&[(5, 0x11)]).unwrap();
-        let error = super::write_hot_action_slots(&[
-            (5, 0x22),
-            (super::HOT_ACTION_SLOT_COUNT, 0x33),
-        ])
-        .unwrap_err();
+        let error =
+            super::write_hot_action_slots(&[(5, 0x22), (super::HOT_ACTION_SLOT_COUNT, 0x33)])
+                .unwrap_err();
         assert!(error.contains("out of range"));
         assert_eq!(super::__iron_hot_slot(5), 0x11);
         super::write_hot_action_slots(&[(5, 0x22), (6, 0x23)]).unwrap();
@@ -1065,13 +1074,22 @@ mod tests {
         TEST_ROLLBACK_SLOT.store(0, std::sync::atomic::Ordering::SeqCst);
         {
             let _rollback = super::SlotRollback::new(0x11, set_test_rollback_slot);
-            assert_eq!(TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst), 0);
+            assert_eq!(
+                TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst),
+                0
+            );
         }
-        assert_eq!(TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst), 0x11);
+        assert_eq!(
+            TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst),
+            0x11
+        );
         TEST_ROLLBACK_SLOT.store(0, std::sync::atomic::Ordering::SeqCst);
         let mut rollback = super::SlotRollback::new(0x22, set_test_rollback_slot);
         rollback.disarm();
         drop(rollback);
-        assert_eq!(TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(
+            TEST_ROLLBACK_SLOT.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
     }
 }

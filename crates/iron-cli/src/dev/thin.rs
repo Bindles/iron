@@ -738,123 +738,159 @@ impl Host {
             }
             return self.fallback_hot_to_full(true, runtime, snapshot);
         }
-        let (source, out_dir, inc_dir, role) = if routes {
-            (
-                runtime.routes_src.clone(),
-                runtime.routes_out.clone(),
-                runtime.routes_inc.clone(),
-                "routes",
-            )
+        let literal_started = std::time::Instant::now();
+        let mut patched_objects: Option<Vec<Vec<u8>>> = None;
+        if !routes {
+            let old_source = runtime
+                .plan
+                .baseline
+                .get(&runtime.plan.controller_rel)
+                .and_then(|bytes| std::str::from_utf8(bytes).ok());
+            let new_source = snapshot
+                .get(&runtime.plan.controller_rel)
+                .and_then(|bytes| std::str::from_utf8(bytes).ok());
+            if let (Some(old_source), Some(new_source)) = (old_source, new_source) {
+                if let Some(patches) = hot_slice::literal_only_changes(old_source, new_source) {
+                    match patch_action_objects(&runtime.action_objects, &patches) {
+                        Ok(objects) => patched_objects = Some(objects),
+                        Err(reason) => {
+                            if super::timing_enabled() {
+                                eprintln!("[iron dev timing] literal patch unavailable: {reason}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let literal_patch_ms = if patched_objects.is_some() {
+            literal_started.elapsed().as_secs_f64() * 1000.0
         } else {
-            (
-                runtime.hot_src.clone(),
-                runtime.hot_out.clone(),
-                runtime.hot_inc.clone(),
-                "slice",
-            )
+            0.0
         };
-        let compile_started = std::time::Instant::now();
-        if std::fs::remove_dir_all(&out_dir).is_err() && out_dir.exists() {
-            self.hot = Some(runtime);
-            return HotAttempt::Fallback;
-        }
-        if std::fs::create_dir_all(&out_dir).is_err()
-            || std::fs::read_dir(&out_dir).map_or(true, |mut entries| entries.next().is_some())
-        {
-            self.hot = Some(runtime);
-            return HotAttempt::Fallback;
-        }
-        let parsed = args::LibArgs::parse(&self.lib_invocation.args);
-        let rmeta = match args::find_app_rmeta(&self.lib_invocation.args, &self.crate_name) {
-            Ok(rmeta) => rmeta,
-            Err(_) => {
+        let (object_bytes, compile_ms, read_ms) = if let Some(objects) = patched_objects {
+            (objects, 0.0, 0.0)
+        } else {
+            let (source, out_dir, inc_dir, role) = if routes {
+                (
+                    runtime.routes_src.clone(),
+                    runtime.routes_out.clone(),
+                    runtime.routes_inc.clone(),
+                    "routes",
+                )
+            } else {
+                (
+                    runtime.hot_src.clone(),
+                    runtime.hot_out.clone(),
+                    runtime.hot_inc.clone(),
+                    "slice",
+                )
+            };
+            let compile_started = std::time::Instant::now();
+            if std::fs::remove_dir_all(&out_dir).is_err() && out_dir.exists() {
                 self.hot = Some(runtime);
                 return HotAttempt::Fallback;
             }
-        };
-        let args = parsed.hot_args(
-            &self.crate_name,
-            &rmeta,
-            &source,
-            &out_dir,
-            &inc_dir,
-            Some(&runtime.hot_dirs),
-            role,
-        );
-        let invocation = replay::Invocation {
-            rustc: self.lib_invocation.rustc.clone(),
-            cwd: self.lib_invocation.cwd.clone(),
-            args,
-            env: self.lib_invocation.env.clone(),
-        };
-        let reader = start_object_reader(&out_dir);
-        let compile_result = replay::run_invocation(&invocation);
-        let pre_read = reader.finish();
-        match compile_result {
-            Ok(replay::InvocationResult::Success { .. }) => {}
-            Ok(replay::InvocationResult::Failed { message }) => {
-                if routes {
-                    // The full plugin compiles the new route table from the
-                    // source copy. The setup scaffold still points at the old
-                    // routes, so retire the hot plan for this session.
+            if std::fs::create_dir_all(&out_dir).is_err()
+                || std::fs::read_dir(&out_dir).map_or(true, |mut entries| entries.next().is_some())
+            {
+                self.hot = Some(runtime);
+                return HotAttempt::Fallback;
+            }
+            let parsed = args::LibArgs::parse(&self.lib_invocation.args);
+            let rmeta = match args::find_app_rmeta(&self.lib_invocation.args, &self.crate_name) {
+                Ok(rmeta) => rmeta,
+                Err(_) => {
+                    self.hot = Some(runtime);
+                    return HotAttempt::Fallback;
+                }
+            };
+            let args = parsed.hot_args(
+                &self.crate_name,
+                &rmeta,
+                &source,
+                &out_dir,
+                &inc_dir,
+                Some(&runtime.hot_dirs),
+                role,
+            );
+            let invocation = replay::Invocation {
+                rustc: self.lib_invocation.rustc.clone(),
+                cwd: self.lib_invocation.cwd.clone(),
+                args,
+                env: self.lib_invocation.env.clone(),
+            };
+            let reader = start_object_reader(&out_dir);
+            let compile_result = replay::run_invocation(&invocation);
+            let pre_read = reader.finish();
+            match compile_result {
+                Ok(replay::InvocationResult::Success { .. }) => {}
+                Ok(replay::InvocationResult::Failed { message }) => {
+                    if routes {
+                        // The full plugin compiles the new route table from the
+                        // source copy. The setup scaffold still points at the old
+                        // routes, so retire the hot plan for this session.
+                        if super::timing_enabled() {
+                            eprintln!(
+                                "[iron dev timing] routes hot slice compile failed, retrying full plugin: {}",
+                                message.lines().next().unwrap_or("build failed")
+                            );
+                        }
+                        return self.fallback_hot_to_full(true, runtime, snapshot);
+                    }
+                    // A controller may use a crate-root item the generated hot
+                    // scaffold does not alias. Retry through the full plugin so
+                    // only real compiler errors become build failures; keep the
+                    // hot plan (with the current snapshot) so a later ordinary
+                    // controller edit can use it again.
                     if super::timing_enabled() {
                         eprintln!(
-                            "[iron dev timing] routes hot slice compile failed, retrying full plugin: {}",
+                            "[iron dev timing] hot slice compile failed, retrying full plugin: {}",
                             message.lines().next().unwrap_or("build failed")
                         );
                     }
-                    return self.fallback_hot_to_full(true, runtime, snapshot);
+                    return self.fallback_hot_to_full(false, runtime, snapshot);
                 }
-                // A controller may use a crate-root item the generated hot
-                // scaffold does not alias. Retry through the full plugin so
-                // only real compiler errors become build failures; keep the
-                // hot plan (with the current snapshot) so a later ordinary
-                // controller edit can use it again.
-                if super::timing_enabled() {
-                    eprintln!(
-                        "[iron dev timing] hot slice compile failed, retrying full plugin: {}",
-                        message.lines().next().unwrap_or("build failed")
-                    );
+                Err(error) => {
+                    if super::timing_enabled() {
+                        eprintln!("[iron dev timing] hot slice rustc unavailable: {error}");
+                    }
+                    self.hot = Some(runtime);
+                    return HotAttempt::Fallback;
                 }
-                return self.fallback_hot_to_full(false, runtime, snapshot);
             }
-            Err(error) => {
-                if super::timing_enabled() {
-                    eprintln!("[iron dev timing] hot slice rustc unavailable: {error}");
+            let compile_ms = compile_started.elapsed().as_secs_f64() * 1000.0;
+            let objects = link::find_objects(&out_dir);
+            if objects.is_empty() {
+                if routes {
+                    return self.fallback_hot_to_full(true, runtime, snapshot);
                 }
                 self.hot = Some(runtime);
                 return HotAttempt::Fallback;
             }
-        }
-        let compile_ms = compile_started.elapsed().as_secs_f64() * 1000.0;
-        let objects = link::find_objects(&out_dir);
-        if objects.is_empty() {
-            if routes {
-                return self.fallback_hot_to_full(true, runtime, snapshot);
-            }
-            self.hot = Some(runtime);
-            return HotAttempt::Fallback;
-        }
-        let read_started = std::time::Instant::now();
-        let object_bytes = match objects
-            .iter()
-            .map(|path| {
-                pre_read
-                    .get(path)
-                    .cloned()
-                    .map_or_else(|| file_read::mapped(path), Ok)
-            })
-            .collect::<Result<Vec<_>, _>>()
-        {
-            Ok(bytes) => bytes,
-            Err(reason) => {
-                if super::timing_enabled() {
-                    eprintln!("[iron dev timing] hot objects fell back to full plugin: {reason}");
+            let read_started = std::time::Instant::now();
+            let object_bytes = match objects
+                .iter()
+                .map(|path| {
+                    pre_read
+                        .get(path)
+                        .cloned()
+                        .map_or_else(|| file_read::mapped(path), Ok)
+                })
+                .collect::<Result<Vec<_>, _>>()
+            {
+                Ok(bytes) => bytes,
+                Err(reason) => {
+                    if super::timing_enabled() {
+                        eprintln!(
+                            "[iron dev timing] hot objects fell back to full plugin: {reason}"
+                        );
+                    }
+                    return self.fallback_hot_to_full(routes, runtime, snapshot);
                 }
-                return self.fallback_hot_to_full(routes, runtime, snapshot);
-            }
+            };
+            let read_ms = read_started.elapsed().as_secs_f64() * 1000.0;
+            (object_bytes, compile_ms, read_ms)
         };
-        let read_ms = read_started.elapsed().as_secs_f64() * 1000.0;
         let preflight_started = std::time::Instant::now();
         let parsed_objects = match object_bytes
             .iter()
@@ -921,7 +957,7 @@ impl Host {
                 "hot rebuild"
             };
             eprintln!(
-                "[iron dev timing] {label}: guard {guard_ms:.1} ms, compile {compile_ms:.1} ms, read {read_ms:.1} ms ({} objects, {bytes_total} bytes), preflight {preflight_ms:.1} ms, pack {pack_ms:.1} ms, total {total_ms:.1} ms",
+                "[iron dev timing] {label}: guard {guard_ms:.1} ms, compile {compile_ms:.1} ms, literal patch {literal_patch_ms:.1} ms, read {read_ms:.1} ms ({} objects, {bytes_total} bytes), preflight {preflight_ms:.1} ms, pack {pack_ms:.1} ms, total {total_ms:.1} ms",
                 object_bytes.len()
             );
         }
@@ -1119,6 +1155,190 @@ fn start_object_reader(out_dir: &Path) -> ObjectReader {
 }
 
 #[cfg(windows)]
+fn raw_section_spans(data: &[u8]) -> Result<Vec<(usize, usize, usize)>, String> {
+    if data.len() < 20 {
+        return Err("COFF object is too small".to_string());
+    }
+    let section_count = u16::from_le_bytes([data[2], data[3]]) as usize;
+    let optional_size = u16::from_le_bytes([data[16], data[17]]) as usize;
+    let table = 20usize
+        .checked_add(optional_size)
+        .ok_or_else(|| "COFF section table overflow".to_string())?;
+    let mut spans = Vec::with_capacity(section_count);
+    for index in 0..section_count {
+        let base = table
+            .checked_add(index * 40)
+            .ok_or_else(|| "COFF section header overflow".to_string())?;
+        if base + 40 > data.len() {
+            return Err("truncated COFF section header".to_string());
+        }
+        let raw_size = u32::from_le_bytes([
+            data[base + 16],
+            data[base + 17],
+            data[base + 18],
+            data[base + 19],
+        ]) as usize;
+        let raw_ptr = u32::from_le_bytes([
+            data[base + 20],
+            data[base + 21],
+            data[base + 22],
+            data[base + 23],
+        ]) as usize;
+        if raw_size > 0
+            && raw_ptr
+                .checked_add(raw_size)
+                .is_none_or(|end| end > data.len())
+        {
+            return Err("COFF section raw data outside object".to_string());
+        }
+        spans.push((index + 1, raw_ptr, raw_size));
+    }
+    Ok(spans)
+}
+
+/// Patch same-length string literals into cached hot objects. The caller only
+/// passes changes found by `hot_slice::literal_only_changes`, and every patch
+/// must hit one `.rdata` byte run that a fat-pointer descriptor (an `ADDR64`
+/// relocation to the section plus the matching length) points at. Any
+/// ambiguity, overlap or missing descriptor returns an error so the caller
+/// falls back to rustc.
+#[cfg(windows)]
+fn patch_action_objects(
+    objects: &[Vec<u8>],
+    patches: &[hot_slice::LiteralPatch],
+) -> Result<Vec<Vec<u8>>, String> {
+    if objects.is_empty() || patches.is_empty() {
+        return Err("no cached objects or patches".to_string());
+    }
+    let mut parsed_objects = Vec::with_capacity(objects.len());
+    let mut spans_per_object = Vec::with_capacity(objects.len());
+    for bytes in objects {
+        parsed_objects.push(hot_object::parse(bytes)?);
+        spans_per_object.push(raw_section_spans(bytes)?);
+    }
+    let mut found: Vec<Option<(usize, usize, usize)>> = vec![None; patches.len()];
+    let mut counts = vec![0usize; patches.len()];
+    for (object_index, object) in parsed_objects.iter().enumerate() {
+        let spans: HashMap<usize, (usize, usize)> = spans_per_object[object_index]
+            .iter()
+            .map(|&(number, raw_ptr, raw_size)| (number, (raw_ptr, raw_size)))
+            .collect();
+        for (section_index, section) in object.sections.iter().enumerate() {
+            let Some(&(raw_ptr, raw_size)) = spans.get(&section.number) else {
+                continue;
+            };
+            if raw_size == 0 {
+                continue;
+            }
+            let raw = &objects[object_index][raw_ptr..raw_ptr + raw_size];
+            for (patch_index, patch) in patches.iter().enumerate() {
+                if patch.old.is_empty() || patch.old.len() > raw.len() {
+                    continue;
+                }
+                let mut cursor = 0usize;
+                while cursor + patch.old.len() <= raw.len() {
+                    let Some(offset) = raw[cursor..]
+                        .windows(patch.old.len())
+                        .position(|window| window == patch.old.as_slice())
+                    else {
+                        break;
+                    };
+                    let hit = cursor + offset;
+                    counts[patch_index] += 1;
+                    found[patch_index] = Some((object_index, section_index, hit));
+                    cursor = hit + 1;
+                }
+            }
+        }
+    }
+    let mut sites: Vec<(usize, usize, usize, Vec<u8>)> = Vec::with_capacity(patches.len());
+    for (patch_index, patch) in patches.iter().enumerate() {
+        if counts[patch_index] != 1 {
+            return Err(format!(
+                "literal {:?} matched {} object locations",
+                String::from_utf8_lossy(&patch.old),
+                counts[patch_index]
+            ));
+        }
+        let Some((object_index, section_index, hit)) = found[patch_index] else {
+            return Err("literal was not found in cached objects".to_string());
+        };
+        let object = &parsed_objects[object_index];
+        let section = &object.sections[section_index];
+        if section.kind != hot_object::SectionKind::Rdata {
+            return Err("literal bytes are not in .rdata".to_string());
+        }
+        let data = &section.data;
+        let descriptor = section.relocations.iter().any(|relocation| {
+            if relocation.kind != hot_object::REL_AMD64_ADDR64 {
+                return false;
+            }
+            let Some(end) = relocation.offset.checked_add(16) else {
+                return false;
+            };
+            if end > data.len() {
+                return false;
+            }
+            if relocation.offset < hit + patch.old.len() && end > hit {
+                return false;
+            }
+            let addend = u64::from_le_bytes(
+                data[relocation.offset..relocation.offset + 8]
+                    .try_into()
+                    .unwrap_or([0; 8]),
+            ) as usize;
+            let length = u64::from_le_bytes(
+                data[relocation.offset + 8..relocation.offset + 16]
+                    .try_into()
+                    .unwrap_or([0; 8]),
+            ) as usize;
+            if addend != hit || length != patch.old.len() {
+                return false;
+            }
+            object
+                .symbols
+                .get(relocation.symbol)
+                .and_then(|symbol| symbol.as_ref())
+                .is_some_and(|symbol| {
+                    symbol.storage == 3
+                        && symbol.section > 0
+                        && symbol.section as usize == section.number
+                })
+        });
+        if !descriptor {
+            return Err("literal has no matching .rdata pointer descriptor".to_string());
+        }
+        let raw_ptr = spans_per_object[object_index]
+            .iter()
+            .find(|&&(number, _, _)| number == section.number)
+            .map(|&(_, raw_ptr, _)| raw_ptr)
+            .ok_or_else(|| "literal section raw span is missing".to_string())?;
+        if patch.old.len() != patch.new.len() {
+            return Err("literal patch changes the byte length".to_string());
+        }
+        sites.push((
+            object_index,
+            raw_ptr + hit,
+            patch.old.len(),
+            patch.new.clone(),
+        ));
+    }
+    sites.sort_by_key(|&(object_index, offset, _, _)| (object_index, offset));
+    for pair in sites.windows(2) {
+        let (left_object, left_offset, left_len, _) = pair[0];
+        let (right_object, right_offset, _, _) = pair[1];
+        if left_object == right_object && left_offset + left_len > right_offset {
+            return Err("literal patches overlap in one object".to_string());
+        }
+    }
+    let mut patched = objects.to_vec();
+    for (object_index, offset, _, replacement) in sites {
+        patched[object_index][offset..offset + replacement.len()].copy_from_slice(&replacement);
+    }
+    Ok(patched)
+}
+
+#[cfg(windows)]
 fn pack_routes_payload(
     scaffold_bytes: &[u8],
     action_count: usize,
@@ -1180,6 +1400,65 @@ mod tests {
             cursor += len;
         }
         assert_eq!(cursor, payload.len());
+    }
+
+    #[cfg(windows)]
+    fn literal_object(old: &[u8], descriptor: bool) -> Vec<u8> {
+        let data_len = 0x30.max(0x20 + old.len().max(16));
+        let mut data = vec![0u8; data_len];
+        data[8..8 + old.len()].copy_from_slice(old);
+        if descriptor {
+            data[0x20..0x28].copy_from_slice(&8u64.to_le_bytes());
+            data[0x28..0x30].copy_from_slice(&(old.len() as u64).to_le_bytes());
+        }
+        let raw_ptr = 64usize;
+        let reloc_ptr = (raw_ptr + data.len() + 3) & !3;
+        let symbol_table = (reloc_ptr + 10 + 3) & !3;
+        let string_table = symbol_table + 18;
+        let mut object = vec![0u8; string_table + 4];
+        object[0..2].copy_from_slice(&0x8664u16.to_le_bytes());
+        object[2..4].copy_from_slice(&1u16.to_le_bytes());
+        object[8..12].copy_from_slice(&(symbol_table as u32).to_le_bytes());
+        object[12..16].copy_from_slice(&1u32.to_le_bytes());
+        object[20..26].copy_from_slice(b".rdata");
+        object[28..32].copy_from_slice(&(data.len() as u32).to_le_bytes());
+        object[36..40].copy_from_slice(&(data.len() as u32).to_le_bytes());
+        object[40..44].copy_from_slice(&(raw_ptr as u32).to_le_bytes());
+        object[44..48].copy_from_slice(&(reloc_ptr as u32).to_le_bytes());
+        object[52..54].copy_from_slice(&1u16.to_le_bytes());
+        object[56..60].copy_from_slice(&0x4000_0000u32.to_le_bytes());
+        object[raw_ptr..raw_ptr + data.len()].copy_from_slice(&data);
+        object[reloc_ptr..reloc_ptr + 4].copy_from_slice(&0x20u32.to_le_bytes());
+        object[reloc_ptr + 4..reloc_ptr + 8].copy_from_slice(&0u32.to_le_bytes());
+        object[reloc_ptr + 8..reloc_ptr + 10]
+            .copy_from_slice(&hot_object::REL_AMD64_ADDR64.to_le_bytes());
+        object[symbol_table..symbol_table + 6].copy_from_slice(b".rdata");
+        object[symbol_table + 12..symbol_table + 14].copy_from_slice(&1i16.to_le_bytes());
+        object[symbol_table + 16] = 3;
+        object
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn patches_a_unique_literal_descriptor_in_cached_objects() {
+        let object = literal_object(b"old-tag", true);
+        let patches = [hot_slice::LiteralPatch {
+            old: b"old-tag".to_vec(),
+            new: b"new-tag".to_vec(),
+        }];
+        let patched = patch_action_objects(&[object.clone()], &patches).expect("patch");
+        assert!(patched[0].windows(7).any(|window| window == b"new-tag"));
+        assert!(!patched[0].windows(7).any(|window| window == b"old-tag"));
+        assert!(hot_object::parse(&patched[0]).is_ok());
+        let missing = [hot_slice::LiteralPatch {
+            old: b"absent!".to_vec(),
+            new: b"absent?".to_vec(),
+        }];
+        assert!(patch_action_objects(&[object], &missing).is_err());
+        let no_descriptor = literal_object(b"old-tag", false);
+        assert!(patch_action_objects(&[no_descriptor], &patches).is_err());
+        let duplicate = literal_object(b"old-tag", true);
+        assert!(patch_action_objects(&[duplicate.clone(), duplicate], &patches).is_err());
     }
 
     #[test]

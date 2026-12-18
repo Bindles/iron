@@ -190,6 +190,279 @@ pub extern "C" fn iron_thin_build(__services: *const __IronThinServices) -> *mut
     }
 }
 
+/// One plain string-literal byte change that can be patched in compiled
+/// objects without running rustc. Both values have the same byte length, so
+/// every code pointer and length immediate stays valid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct LiteralPatch {
+    pub(super) old: Vec<u8>,
+    pub(super) new: Vec<u8>,
+}
+
+enum SourceToken<'a> {
+    Code(&'a [u8]),
+    Plain {
+        raw: &'a [u8],
+        inner: &'a [u8],
+        escaped: bool,
+    },
+    Other {
+        raw: &'a [u8],
+        inner: &'a [u8],
+    },
+}
+
+/// Return same-length literal replacements when `old` and `new` differ only in
+/// plain (non-raw, non-byte, non-C) string literal contents without escapes.
+/// Every other source byte, including comments and whitespace, must match.
+/// Anything else returns `None` so the caller keeps the normal rustc path.
+pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPatch>> {
+    if old == new {
+        return None;
+    }
+    let old_tokens = tokenize_rust(old)?;
+    let new_tokens = tokenize_rust(new)?;
+    if old_tokens.len() != new_tokens.len() {
+        return None;
+    }
+    let old_literals: Vec<&[u8]> = old_tokens
+        .iter()
+        .filter_map(|token| match token {
+            SourceToken::Plain { inner, .. } | SourceToken::Other { inner, .. } => Some(*inner),
+            SourceToken::Code(_) => None,
+        })
+        .collect();
+    let mut patches = Vec::new();
+    for (left, right) in old_tokens.iter().zip(new_tokens.iter()) {
+        match (left, right) {
+            (SourceToken::Code(a), SourceToken::Code(b)) => {
+                if a != b {
+                    return None;
+                }
+            }
+            (
+                SourceToken::Plain {
+                    raw: old_raw,
+                    inner: old_inner,
+                    escaped: old_escaped,
+                },
+                SourceToken::Plain {
+                    raw: new_raw,
+                    inner: new_inner,
+                    escaped: new_escaped,
+                },
+            ) => {
+                if old_raw == new_raw {
+                    continue;
+                }
+                if *old_escaped || *new_escaped {
+                    return None;
+                }
+                if old_inner.is_empty() || old_inner.len() != new_inner.len() {
+                    return None;
+                }
+                let mut occurrences = 0usize;
+                for literal in &old_literals {
+                    if *literal == *old_inner {
+                        occurrences += 1;
+                    } else if literal
+                        .windows(old_inner.len())
+                        .any(|window| window == *old_inner)
+                    {
+                        return None;
+                    }
+                }
+                if occurrences != 1 {
+                    return None;
+                }
+                patches.push(LiteralPatch {
+                    old: old_inner.to_vec(),
+                    new: new_inner.to_vec(),
+                });
+            }
+            (SourceToken::Other { raw: old_raw, .. }, SourceToken::Other { raw: new_raw, .. }) => {
+                if old_raw != new_raw {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    (!patches.is_empty()).then_some(patches)
+}
+
+fn tokenize_rust(source: &str) -> Option<Vec<SourceToken<'_>>> {
+    let bytes = source.as_bytes();
+    let mut tokens = Vec::new();
+    let mut code_start = 0usize;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            index = match bytes[index + 2..].iter().position(|byte| *byte == b'\n') {
+                Some(offset) => index + 2 + offset + 1,
+                None => bytes.len(),
+            };
+            continue;
+        }
+        if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            let mut depth = 1usize;
+            index += 2;
+            while index < bytes.len() && depth > 0 {
+                if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+                    depth += 1;
+                    index += 2;
+                } else if bytes[index] == b'*' && bytes.get(index + 1) == Some(&b'/') {
+                    depth -= 1;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            continue;
+        }
+        if bytes[index] == b'\'' {
+            if let Some(end) = char_literal_end(bytes, index) {
+                index = end;
+            } else {
+                index += 1;
+            }
+            continue;
+        }
+        if let Some((end, token)) = string_literal_at(source, index) {
+            if code_start < index {
+                tokens.push(SourceToken::Code(&bytes[code_start..index]));
+            }
+            tokens.push(token);
+            index = end;
+            code_start = end;
+            continue;
+        }
+        index += 1;
+    }
+    if code_start < bytes.len() {
+        tokens.push(SourceToken::Code(&bytes[code_start..]));
+    }
+    Some(tokens)
+}
+
+fn char_literal_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut index = start + 1;
+    if index >= bytes.len() {
+        return None;
+    }
+    if bytes[index] == b'\\' {
+        index += 1;
+        if index >= bytes.len() {
+            return None;
+        }
+        if bytes[index] == b'u' && bytes.get(index + 1) == Some(&b'{') {
+            index += 2;
+            while index < bytes.len() && bytes[index] != b'}' {
+                index += 1;
+            }
+            if index >= bytes.len() {
+                return None;
+            }
+            index += 1;
+        } else if bytes[index] == b'x' {
+            index += 3;
+        } else {
+            index += 1;
+        }
+        return (bytes.get(index) == Some(&b'\'')).then_some(index + 1);
+    }
+    let rest = std::str::from_utf8(&bytes[index..]).ok()?;
+    let ch = rest.chars().next()?;
+    index += ch.len_utf8();
+    (bytes.get(index) == Some(&b'\'')).then_some(index + 1)
+}
+
+fn scan_quoted_end(bytes: &[u8], quote: usize) -> Option<(usize, bool)> {
+    let mut index = quote + 1;
+    let mut escaped = false;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' => {
+                escaped = true;
+                index += 2;
+            }
+            b'"' => return Some((index + 1, escaped)),
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+fn string_literal_at(source: &str, start: usize) -> Option<(usize, SourceToken<'_>)> {
+    let bytes = source.as_bytes();
+    if start > 0 && is_ident_continue(bytes[start - 1]) {
+        return None;
+    }
+    if bytes[start] == b'"' {
+        let (end, escaped) = scan_quoted_end(bytes, start)?;
+        return Some((
+            end,
+            SourceToken::Plain {
+                raw: &bytes[start..end],
+                inner: &bytes[start + 1..end - 1],
+                escaped,
+            },
+        ));
+    }
+    if bytes[start] == b'b' || bytes[start] == b'c' {
+        if bytes.get(start + 1) == Some(&b'"') {
+            let (end, _) = scan_quoted_end(bytes, start + 1)?;
+            return Some((
+                end,
+                SourceToken::Other {
+                    raw: &bytes[start..end],
+                    inner: &bytes[start + 2..end - 1],
+                },
+            ));
+        }
+    }
+    let raw_prefix = if bytes[start] == b'r' {
+        Some(start + 1)
+    } else if matches!(bytes[start], b'b' | b'c') && bytes.get(start + 1) == Some(&b'r') {
+        Some(start + 2)
+    } else {
+        None
+    };
+    if let Some(mut cursor) = raw_prefix {
+        let mut hashes = 0usize;
+        while bytes.get(cursor) == Some(&b'#') {
+            hashes += 1;
+            cursor += 1;
+        }
+        if bytes.get(cursor) == Some(&b'"') {
+            let inner_start = cursor + 1;
+            let mut scan = inner_start;
+            while scan < bytes.len() {
+                if bytes[scan] == b'"' {
+                    let mut matched = 0usize;
+                    while matched < hashes && bytes.get(scan + 1 + matched) == Some(&b'#') {
+                        matched += 1;
+                    }
+                    if matched == hashes {
+                        let inner_end = scan;
+                        let end = scan + 1 + hashes;
+                        return Some((
+                            end,
+                            SourceToken::Other {
+                                raw: &bytes[start..end],
+                                inner: &bytes[inner_start..inner_end],
+                            },
+                        ));
+                    }
+                }
+                scan += 1;
+            }
+            return None;
+        }
+    }
+    None
+}
+
 pub(super) fn forward_path(path: &Path) -> String {
     path.display().to_string().replace('\\', "/")
 }
@@ -894,6 +1167,38 @@ impl HomeController {
         assert!(stub.contains("let __slot = unsafe { __iron_hot_slot(0) }"));
         assert!(!stub.contains("static mut __iron_hot_slot"));
         assert!(stub.contains("let __action: __IronHotAction"));
+    }
+
+    #[test]
+    fn literal_only_changes_extracts_same_length_string_edits() {
+        let edited = CONTROLLER.replace("\"v1\"", "\"v2\"");
+        let patches = literal_only_changes(CONTROLLER, &edited).expect("literal edit");
+        assert_eq!(patches.len(), 1);
+        assert_eq!(patches[0].old, b"v1");
+        assert_eq!(patches[0].new, b"v2");
+        assert!(literal_only_changes(CONTROLLER, CONTROLLER).is_none());
+    }
+
+    #[test]
+    fn literal_only_changes_rejects_code_length_escape_and_duplicate_edits() {
+        let longer = CONTROLLER.replace("\"v1\"", "\"v10\"");
+        assert!(literal_only_changes(CONTROLLER, &longer).is_none());
+        let code = CONTROLLER.replace("self.ctx.render()", "self.ctx.render()?");
+        assert!(literal_only_changes(CONTROLLER, &code).is_none());
+        let escaped = CONTROLLER.replace("\"v1\"", "\"v\\u{32}\"");
+        assert!(literal_only_changes(CONTROLLER, &escaped).is_none());
+        let raw = CONTROLLER.replace("\"v1\"", "r\"v1\"");
+        assert!(literal_only_changes(CONTROLLER, &raw).is_none());
+        let duplicate = CONTROLLER.replace(
+            "self.ctx.render()",
+            "self.ctx.assign(\"v1\", json!(\"v1\"));\n        self.ctx.render()",
+        );
+        let duplicate_edit = duplicate.replace("\"v1\"", "\"v2\"");
+        assert!(literal_only_changes(&duplicate, &duplicate_edit).is_none());
+        let comment = CONTROLLER.replace("use iron::prelude::*;", "// v1\nuse iron::prelude::*;");
+        assert!(literal_only_changes(CONTROLLER, &comment).is_none());
+        let whitespace = CONTROLLER.replace("ctx: Context,", "ctx:  Context,");
+        assert!(literal_only_changes(CONTROLLER, &whitespace).is_none());
     }
 
     #[test]

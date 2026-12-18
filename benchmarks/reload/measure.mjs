@@ -248,6 +248,7 @@ function startDev(ironBinary, port, dbPath, logs) {
       HOST: "127.0.0.1",
       CARGO_TARGET_DIR: workspaceTarget,
       IRON_DATABASE: `sqlite:${dbPath}`,
+      IRON_DEV_TIMING: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
@@ -431,11 +432,44 @@ async function waitForLog(logs, fromIndex, predicate, timeoutMs, description) {
 const isDetectLine = (line) => line.includes("Restarting: Rust source changed");
 const isBuiltLine = (line) => /^Built in [\d.]+ ms$/.test(line);
 const isReadyLine = (line) => /^Ready in [\d.]+ ms$/.test(line);
+const isHotTimingLine = (line) => line.startsWith("[iron dev timing] hot rebuild:");
 
 function logMs(line, prefix) {
   const match = line.match(new RegExp(`^${prefix} ([\\d.]+) ms$`));
   if (!match) throw new Error(`could not read milliseconds from ${JSON.stringify(line)}`);
   return Number(match[1]);
+}
+
+function findHotLine(logs, fromIndex) {
+  return logs.slice(fromIndex).find((entry) => isHotTimingLine(entry.text));
+}
+
+function parseHotTiming(hotLine) {
+  if (!hotLine) return { hot_path: false, hot_compile_ms: null, literal_patch_ms: null };
+  const compile = hotLine.text.match(/compile ([\d.]+) ms/);
+  const literal = hotLine.text.match(/literal patch ([\d.]+) ms/);
+  return {
+    hot_path: true,
+    hot_compile_ms: compile ? Number(compile[1]) : null,
+    literal_patch_ms: literal ? Number(literal[1]) : null,
+  };
+}
+
+// The timing line goes to stderr while `Built in`/`Ready in` go to stdout.
+// Check again after the measured request with a short grace window, like the
+// route benchmark, so pipe delivery order cannot hide the rebuild path.
+async function settleHotEvidence(reload, logs) {
+  if (reload.hot_path) return;
+  const deadline = Date.now() + 50;
+  for (;;) {
+    const hotLine = findHotLine(logs, reload.detected.n + 1);
+    if (hotLine) {
+      Object.assign(reload, parseHotTiming(hotLine));
+      return;
+    }
+    if (Date.now() >= deadline) return;
+    await sleep(2);
+  }
 }
 
 async function waitReload(logs, cursor, timeoutMs) {
@@ -451,7 +485,7 @@ async function waitReload(logs, cursor, timeoutMs) {
     detected.n + 1,
     isBuiltLine,
     timeoutMs,
-    "the cargo build to finish",
+    "the rebuild to finish",
   );
   const ready = await waitForLog(
     logs,
@@ -464,6 +498,7 @@ async function waitReload(logs, cursor, timeoutMs) {
     detected,
     built,
     ready,
+    ...parseHotTiming(findHotLine(logs, detected.n + 1)),
     rebuild_ms: logMs(built.text, "Built in"),
     swap_warm_first_request_ms: logMs(ready.text, "Ready in"),
   };
@@ -816,6 +851,12 @@ async function runTrial(port, logs, options, trial, page) {
     paintTwoMs = twoAt === null ? null : twoAt - reload.ready.at;
   }
   await waitForPage(port, expected, logs, 30_000);
+  await settleHotEvidence(reload, logs);
+  const rebuildPath = reload.hot_path
+    ? reload.literal_patch_ms > 0
+      ? "literal-patch"
+      : "hot-compile"
+    : "fallback";
   const totalMs =
     detectMs + reload.rebuild_ms + reload.swap_warm_first_request_ms + (paintMs ?? 0);
   const row = {
@@ -828,6 +869,9 @@ async function runTrial(port, logs, options, trial, page) {
     paint_ms: paintMs === null ? null : round(paintMs, 1),
     paint_two_frames_ms: paintTwoMs === null ? null : round(paintTwoMs, 1),
     total_ms: round(totalMs, 1),
+    rebuild_path: rebuildPath,
+    hot_compile_ms: reload.hot_compile_ms,
+    literal_patch_ms: reload.literal_patch_ms,
   };
   log(
     `trial ${trial}: detect ${row.detect_ms} ms, rebuild ${row.rebuild_ms} ms, ` +
@@ -1026,14 +1070,16 @@ async function main() {
         watcher_poll_ms: 40,
         database: "fresh temporary SQLite file per run",
         reload_model:
-          "persistent thin-plugin host on Windows GNU: source-only controller and routes edits rebuild and swap in-process (a cargo capture build provides the compiled invocations; captured rustc replay compiles the hot slice and the host activates it); other edits use supervised child restart (fresh loopback port, proxy switch after its first HTTP response)",
+          "persistent thin-plugin host on Windows GNU: source-only controller edits rebuild and swap in-process (a cargo capture build provides the compiled invocations; same-length plain string literal edits patch cached action objects without rustc, other controller edits run captured rustc replay on the hot slice, routes edits use the route slice; the host activates hot objects); other edits use supervised child restart (fresh loopback port, proxy switch after its first HTTP response)",
       },
       budgets_ms: BUDGETS,
       methodology: {
         start_event: "start of the atomic save of the EDITION marker",
         detect_end: "watcher prints `Restarting: Rust source changed`",
         rebuild_end:
-          "`Built in <n> ms` printed after the rebuild succeeds (captured rustc replay for source-only edits, otherwise cargo exits successfully)",
+          "`Built in <n> ms` printed after the rebuild succeeds (same-length literal-only controller edits patch cached hot objects without rustc, other hot slices run captured rustc replay, otherwise cargo exits successfully)",
+        rebuild_path:
+          "per-trial `rebuild_path` reads the `[iron dev timing] hot rebuild:` line (`literal-patch` when literal_patch_ms > 0, `hot-compile` when rustc compiled the hot slice, otherwise `fallback`); the line is settled after the measured request with a short grace window so pipe order cannot inflate timings",
         swap_warm_first_request_end:
           "`Ready in <n> ms` printed after the new generation answers its first GET / on loopback (persistent thin host, or the new child on the supervised restart fallback)",
         dom_update_end:
