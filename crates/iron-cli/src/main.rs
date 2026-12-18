@@ -95,8 +95,9 @@ fn run(args: &[String]) -> Result<u8, String> {
             name,
             force,
             pretend,
+            no_guard,
         } => {
-            generators::generate_admin_with(Path::new("."), &name, force, pretend)?;
+            generators::generate_admin_with(Path::new("."), &name, force, pretend, !no_guard)?;
             Ok(0)
         }
         cli::Command::GenerateAuth { force } => {

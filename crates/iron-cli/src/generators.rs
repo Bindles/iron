@@ -30,6 +30,23 @@ fn with_marker(relative: &str, contents: &str, verb: &str, name: &str) -> String
     format!("{marker}\n{contents}")
 }
 
+/// Normalize CRLF to LF for matching, and remember how to restore it.
+fn normalize_newlines(source: &str) -> (String, &'static str) {
+    if source.contains("\r\n") {
+        (source.replace("\r\n", "\n"), "\r\n")
+    } else {
+        (source.to_string(), "\n")
+    }
+}
+
+fn restore_newlines(source: &str, ending: &str) -> String {
+    if ending == "\r\n" {
+        source.replace('\n', "\r\n")
+    } else {
+        source.to_string()
+    }
+}
+
 /// Writes files underneath an application root.
 pub struct Generator {
     root: PathBuf,
@@ -160,6 +177,68 @@ impl Generator {
         std::fs::write(&path, updated)
             .map_err(|error| format!("could not write {relative}: {error}"))?;
         println!("      append  {relative}");
+        Ok(true)
+    }
+
+    /// Write `contents` when it differs from the current file.
+    ///
+    /// Returns `true` when the file changed. `--pretend` prints the update and
+    /// writes nothing.
+    pub fn write_changed(&mut self, relative: &str, contents: &str) -> Result<bool, String> {
+        let path = self.path(relative);
+        let source = std::fs::read_to_string(&path)
+            .map_err(|error| format!("could not read {relative}: {error}"))?;
+        if source == contents {
+            return Ok(false);
+        }
+        if self.pretend {
+            println!("      update  {relative} (pretend)");
+            return Ok(true);
+        }
+        std::fs::write(&path, contents)
+            .map_err(|error| format!("could not write {relative}: {error}"))?;
+        println!("      update  {relative}");
+        Ok(true)
+    }
+
+    /// Remove the first exact `block` from a file, preserving the rest.
+    ///
+    /// Returns `true` when the file changed. `--pretend` prints the update and
+    /// writes nothing. A missing block is a no-op.
+    pub fn remove_block(&mut self, relative: &str, block: &str) -> Result<bool, String> {
+        let path = self.path(relative);
+        let source = std::fs::read_to_string(&path)
+            .map_err(|error| format!("could not read {relative}: {error}"))?;
+        let (normalized, ending) = normalize_newlines(&source);
+        let block = block.trim();
+        let Some(position) = normalized.find(block) else {
+            return Ok(false);
+        };
+        let before = normalized[..position].trim_end();
+        let after = normalized[position + block.len()..].trim_start();
+        let mut updated = String::new();
+        if !before.is_empty() {
+            updated.push_str(before);
+            updated.push('\n');
+        }
+        if !after.is_empty() {
+            if !before.is_empty() {
+                updated.push('\n');
+            }
+            updated.push_str(after);
+            updated.push('\n');
+        }
+        let updated = restore_newlines(&updated, ending);
+        if updated == source {
+            return Ok(false);
+        }
+        if self.pretend {
+            println!("      update  {relative} (pretend)");
+            return Ok(true);
+        }
+        std::fs::write(&path, updated)
+            .map_err(|error| format!("could not write {relative}: {error}"))?;
+        println!("      update  {relative}");
         Ok(true)
     }
 }
@@ -673,17 +752,22 @@ pub fn generate_controller_with(
 ///
 /// The model has to exist first: the resource's `type Model` names it, and a
 /// generated impl that points at nothing would only fail at `cargo check`.
+///
+/// The default route is fail-closed through the generated `GuardedAdmin<M, R>`
+/// wrapper. Pass `guard = false` (the CLI's `--no-guard`) to mount
+/// `AdminController` directly when an outer guard already protects the route.
 #[cfg(test)]
 pub fn generate_admin(root: &Path, name: &str, force: bool) -> Result<(), String> {
-    generate_admin_with(root, name, force, false)
+    generate_admin_with(root, name, force, false, true)
 }
 
-/// `iron generate admin`, with the dry-run switch.
+/// `iron generate admin`, with the dry-run and guard switches.
 pub fn generate_admin_with(
     root: &Path,
     name: &str,
     force: bool,
     pretend: bool,
+    guard: bool,
 ) -> Result<(), String> {
     ensure_application(root)?;
     let names = Names::new(name)?;
@@ -694,40 +778,444 @@ pub fn generate_admin_with(
             names.singular
         ));
     }
+    let mut generator = Generator::with_pretend(root, force, pretend);
+
+    // Plan the route change first. A custom or conflicting route must fail
+    // before Cargo.toml or `src/admin.rs` changes, so the command never reports
+    // a fail-closed mount when the route is still open.
+    let routes_source = std::fs::read_to_string(generator.path("src/routes.rs"))
+        .map_err(|error| format!("could not read src/routes.rs: {error}"))?;
+    let route_plan = plan_admin_route(&routes_source, &names, guard)?;
     ensure_admin_dependency(root, pretend)?;
 
-    let mut generator = Generator::with_pretend(root, force, pretend);
     let admin_path = "src/admin.rs";
     let admin = names.admin();
     if !generator.path(admin_path).exists() {
         let contents = with_marker(
             admin_path,
-            &templates::admin_rs(&names),
+            &templates::admin_rs(&names, guard),
             "admin",
             &names.plural,
         );
         generator.write(admin_path, &contents)?;
     } else {
-        let source = std::fs::read_to_string(generator.path(admin_path))
+        let mut source = std::fs::read_to_string(generator.path(admin_path))
             .map_err(|error| format!("could not read {admin_path}: {error}"))?;
+        if guard && !source.contains("pub struct GuardedAdmin<M, R>") {
+            generator.append_line(admin_path, &format!("\n{}", templates::admin_guard_impl()))?;
+            source.push('\n');
+            source.push_str(templates::admin_guard_impl());
+        }
+        if !guard && !route_plan.uses_guarded {
+            // Switching the last guarded route to --no-guard leaves an unused
+            // wrapper behind. Remove it only when it is still the exact
+            // generated block; a configured wrapper is application code.
+            generator.remove_block(admin_path, templates::admin_guard_impl())?;
+        }
         if source.contains(&format!("impl AdminResource for {admin}")) {
             println!("      exists  {admin_path} ({admin})");
         } else {
-            generator.append_line(admin_path, &templates::admin_impl(&names))?;
+            generator.append_line(admin_path, &format!("\n{}", templates::admin_impl(&names)))?;
         }
     }
 
+    if let Some(updated) = route_plan.updated {
+        generator.write_changed("src/routes.rs", &updated)?;
+    } else if route_plan.status == AdminRouteStatus::Current {
+        println!(
+            "      exists  src/routes.rs (admin route for {})",
+            names.plural
+        );
+    } else if route_plan.status == AdminRouteStatus::Custom {
+        println!(
+            "      exists  src/routes.rs (custom admin route for {}; left unchanged)",
+            names.plural
+        );
+    }
+
     generator.insert_after("src/main.rs", "mod routes;", "mod admin;")?;
-    generator.insert_after(
-        "src/routes.rs",
-        "// iron:routes",
-        &templates::admin_route(&names),
-    )?;
 
     println!();
-    println!("Mounted /admin/{} behind no authentication.", names.plural);
-    println!("Guard the admin namespace before you deploy it.");
+    if guard {
+        println!(
+            "Mounted /admin/{} behind a fail-closed guard.",
+            names.plural
+        );
+        println!("Set the check in GuardedAdmin::run_filter in src/admin.rs before use.");
+    } else {
+        println!(
+            "Mounted /admin/{} with no generated guard (--no-guard).",
+            names.plural
+        );
+        println!("Ensure an outer guard protects the admin namespace before you deploy it.");
+    }
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdminRouteStatus {
+    Current,
+    Replaced,
+    Inserted,
+    Custom,
+}
+
+struct AdminRoutePlan {
+    updated: Option<String>,
+    status: AdminRouteStatus,
+    uses_guarded: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdminRouteKind {
+    Guarded,
+    Direct,
+}
+
+struct AdminBlock {
+    start: usize,
+    open: usize,
+    close: usize,
+    end: usize,
+}
+
+/// Decide how `src/routes.rs` should change for one admin resource.
+///
+/// This is the single route-rewrite owner for the admin generator. It reads
+/// code outside comments, understands the generated guarded/direct/legacy
+/// blocks even when formatted across lines or saved with CRLF newlines, and
+/// refuses to guess on a custom route.
+fn plan_admin_route(source: &str, names: &Names, guard: bool) -> Result<AdminRoutePlan, String> {
+    let (lf, ending) = normalize_newlines(source);
+    let masked = mask_comments(&lf);
+    let blocks = admin_namespace_blocks(&masked);
+    let desired_template = templates::admin_route(names, guard);
+    let (_, desired_code_full) = split_route(&desired_template);
+    let desired_full = desired_template.trim_end();
+    let desired_code = desired_code_full.trim_end();
+    let desired_stmt = desired_code
+        .lines()
+        .find(|line| line.contains("routes.resources::<"))
+        .expect("the admin route template has a resources line")
+        .trim()
+        .to_string();
+    let guarded_compact = format!(
+        "routes.resources::<crate::admin::GuardedAdmin<crate::models::{},crate::admin::{}>>(\"{}\");",
+        names.model,
+        names.admin(),
+        names.plural
+    );
+    let direct_compact = format!(
+        "routes.resources::<iron_admin::AdminController<crate::models::{},crate::admin::{}>>(\"{}\");",
+        names.model,
+        names.admin(),
+        names.plural
+    );
+    let plural_arg = format!("\"{}\"", names.plural);
+
+    let mut found: Vec<(usize, usize, AdminRouteKind, usize, String)> = Vec::new();
+    let mut custom_route = false;
+    for (block_index, block) in blocks.iter().enumerate() {
+        let body_start = block.open + 1;
+        let body_end = block.close;
+        let mut cursor = body_start;
+        while cursor < body_end {
+            let Some(relative) = masked[cursor..body_end].find("routes.resources::<") else {
+                break;
+            };
+            let start = cursor + relative;
+            let Some((end, compact)) = resource_statement(&masked, start, body_end) else {
+                cursor = start + 1;
+                continue;
+            };
+            if compact == guarded_compact {
+                found.push((start, end, AdminRouteKind::Guarded, block_index, compact));
+            } else if compact == direct_compact {
+                found.push((start, end, AdminRouteKind::Direct, block_index, compact));
+            } else if compact.contains(&plural_arg) {
+                custom_route = true;
+            }
+            cursor = end;
+        }
+    }
+
+    if found.len() > 1 {
+        return Err(format!(
+            "src/routes.rs has {} admin routes for `{}`; remove the duplicates and retry",
+            found.len(),
+            names.plural
+        ));
+    }
+
+    if let Some((stmt_start, stmt_end, _kind, block_index, stmt_compact)) = found.first().cloned() {
+        let block = &blocks[block_index];
+        let simple_block = compact_code(&masked[block.open + 1..block.close]) == stmt_compact;
+        let mut updated_lf = lf.clone();
+        let status;
+        if simple_block {
+            let line_start = line_start(&lf, block.start);
+            let guarded_template = templates::admin_route(names, true);
+            let direct_template = templates::admin_route(names, false);
+            let legacy_template = templates::admin_route_legacy(names);
+            let known_comments = [
+                split_route(&guarded_template).0,
+                split_route(&direct_template).0,
+                split_route(&legacy_template).0,
+            ];
+            let mut replace_start = line_start;
+            let mut include_comment = false;
+            for comment in known_comments {
+                if !comment.is_empty() && lf[..line_start].ends_with(comment) {
+                    replace_start = line_start - comment.len();
+                    include_comment = true;
+                    break;
+                }
+            }
+            let replacement = if include_comment {
+                desired_full
+            } else {
+                desired_code
+            };
+            if &lf[replace_start..block.end] == replacement {
+                status = AdminRouteStatus::Current;
+            } else {
+                updated_lf.replace_range(replace_start..block.end, replacement);
+                status = AdminRouteStatus::Replaced;
+            }
+        } else if &lf[stmt_start..stmt_end] == desired_stmt {
+            status = AdminRouteStatus::Current;
+        } else {
+            updated_lf.replace_range(stmt_start..stmt_end, &desired_stmt);
+            status = AdminRouteStatus::Replaced;
+        }
+        let uses_guarded = uses_guarded_admin(&updated_lf);
+        let updated =
+            (status == AdminRouteStatus::Replaced).then(|| restore_newlines(&updated_lf, ending));
+        return Ok(AdminRoutePlan {
+            updated,
+            status,
+            uses_guarded,
+        });
+    }
+
+    if custom_route {
+        if guard {
+            return Err(format!(
+                "src/routes.rs already has a custom admin route for `{}`; mount GuardedAdmin there or rerun with --no-guard",
+                names.plural
+            ));
+        }
+        return Ok(AdminRoutePlan {
+            updated: None,
+            status: AdminRouteStatus::Custom,
+            uses_guarded: uses_guarded_admin(&lf),
+        });
+    }
+
+    let marker = "// iron:routes";
+    let marker_position = lf.find(marker).ok_or_else(|| {
+        "could not find the `// iron:routes` marker in src/routes.rs; add it back and retry"
+            .to_string()
+    })?;
+    let line_end = lf[marker_position..]
+        .find('\n')
+        .map(|offset| marker_position + offset + 1)
+        .unwrap_or(lf.len());
+    let mut updated_lf = String::with_capacity(lf.len() + desired_full.len() + 2);
+    updated_lf.push_str(&lf[..line_end]);
+    if line_end == lf.len() && !lf.ends_with('\n') {
+        updated_lf.push('\n');
+    }
+    updated_lf.push_str(desired_full);
+    updated_lf.push('\n');
+    updated_lf.push_str(&lf[line_end..]);
+    let uses_guarded = uses_guarded_admin(&updated_lf);
+    Ok(AdminRoutePlan {
+        updated: Some(restore_newlines(&updated_lf, ending)),
+        status: AdminRouteStatus::Inserted,
+        uses_guarded,
+    })
+}
+
+fn split_route(template: &str) -> (&str, &str) {
+    let app_routes = template
+        .find("app.routes().namespace(\"admin\"")
+        .expect("the admin route template has a namespace");
+    let line_start = line_start(template, app_routes);
+    (&template[..line_start], &template[line_start..])
+}
+
+fn line_start(source: &str, index: usize) -> usize {
+    source[..index].rfind('\n').map(|at| at + 1).unwrap_or(0)
+}
+
+fn admin_namespace_blocks(masked: &str) -> Vec<AdminBlock> {
+    let needle = "app.routes().namespace(\"admin\"";
+    let mut blocks = Vec::new();
+    let mut cursor = 0;
+    while let Some(relative) = masked[cursor..].find(needle) {
+        let start = cursor + relative;
+        let Some(open_relative) = masked[start + needle.len()..].find('{') else {
+            break;
+        };
+        let open = start + needle.len() + open_relative;
+        let Some(close) = closing_delimiter(masked, open, b'{', b'}') else {
+            break;
+        };
+        let bytes = masked.as_bytes();
+        let mut end = close + 1;
+        while end < bytes.len() && bytes[end].is_ascii_whitespace() {
+            end += 1;
+        }
+        if end < bytes.len() && bytes[end] == b')' {
+            end += 1;
+            while end < bytes.len() && bytes[end].is_ascii_whitespace() {
+                end += 1;
+            }
+            if end < bytes.len() && bytes[end] == b';' {
+                end += 1;
+            }
+        }
+        blocks.push(AdminBlock {
+            start,
+            open,
+            close,
+            end,
+        });
+        cursor = end.max(start + needle.len());
+    }
+    blocks
+}
+
+/// Parse one `routes.resources::<...>(...)` call and return its end and compact form.
+fn resource_statement(source: &str, start: usize, limit: usize) -> Option<(usize, String)> {
+    let open_relative = source[start..limit].find('(')?;
+    let open = start + open_relative;
+    let close = closing_delimiter(source, open, b'(', b')')?;
+    if close >= limit {
+        return None;
+    }
+    let mut end = close + 1;
+    let bytes = source.as_bytes();
+    while end < limit && bytes[end].is_ascii_whitespace() {
+        end += 1;
+    }
+    if end < limit && bytes[end] == b';' {
+        end += 1;
+    }
+    Some((end, compact_code(&source[start..end])))
+}
+
+fn closing_delimiter(source: &str, open: usize, open_byte: u8, close_byte: u8) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut index = open;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else if byte == b'"' {
+            in_string = true;
+        } else if byte == open_byte {
+            depth += 1;
+        } else if byte == close_byte {
+            depth -= 1;
+            if depth == 0 {
+                return Some(index);
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
+fn compact_code(source: &str) -> String {
+    source
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect::<String>()
+        .replace(",>", ">")
+}
+
+fn uses_guarded_admin(source: &str) -> bool {
+    let masked = mask_comments(source);
+    let compact: String = masked.chars().filter(|ch| !ch.is_whitespace()).collect();
+    compact.contains("GuardedAdmin<")
+}
+
+/// Mask `//` and `/* ... */` comments with spaces while preserving byte offsets
+/// and string literals. The route scanner can then ignore commented-out code.
+fn mask_comments(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut state = 0u8;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        match state {
+            0 => {
+                if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
+                    state = 1;
+                    out[index] = b' ';
+                    out[index + 1] = b' ';
+                    index += 2;
+                    continue;
+                }
+                if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+                    state = 2;
+                    out[index] = b' ';
+                    out[index + 1] = b' ';
+                    index += 2;
+                    continue;
+                }
+                if byte == b'"' {
+                    state = 3;
+                }
+                index += 1;
+            }
+            1 => {
+                if byte == b'\n' {
+                    state = 0;
+                } else {
+                    out[index] = b' ';
+                }
+                index += 1;
+            }
+            2 => {
+                if byte == b'*' && bytes.get(index + 1) == Some(&b'/') {
+                    out[index] = b' ';
+                    out[index + 1] = b' ';
+                    state = 0;
+                    index += 2;
+                    continue;
+                }
+                if byte != b'\n' {
+                    out[index] = b' ';
+                }
+                index += 1;
+            }
+            3 => {
+                if byte == b'\\' && index + 1 < bytes.len() {
+                    index += 2;
+                    continue;
+                }
+                if byte == b'"' {
+                    state = 0;
+                }
+                index += 1;
+            }
+            _ => index += 1,
+        }
+    }
+    String::from_utf8(out).expect("masking comments keeps valid UTF-8")
 }
 
 /// Add the sibling `iron-admin` path to an application's manifest.
@@ -737,9 +1225,9 @@ pub fn generate_admin_with(
 /// published path behave the same way.
 fn ensure_admin_dependency(root: &Path, pretend: bool) -> Result<(), String> {
     let path = root.join("Cargo.toml");
-    let manifest = std::fs::read_to_string(&path)
-        .map_err(|error| format!("could not read {}: {error}", path.display()))?
-        .replace("\r\n", "\n");
+    let raw_manifest = std::fs::read_to_string(&path)
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+    let (manifest, ending) = normalize_newlines(&raw_manifest);
     if manifest
         .lines()
         .any(|line| line.trim_start().starts_with("iron-admin"))
@@ -779,7 +1267,8 @@ fn ensure_admin_dependency(root: &Path, pretend: bool) -> Result<(), String> {
         println!("      update  Cargo.toml (pretend)");
         return Ok(());
     }
-    std::fs::write(&path, manifest.replacen(iron_line, &replacement, 1))
+    let updated = manifest.replacen(iron_line, &replacement, 1);
+    std::fs::write(&path, restore_newlines(&updated, ending))
         .map_err(|error| format!("could not write {}: {error}", path.display()))?;
     Ok(())
 }
@@ -1225,16 +1714,43 @@ mod tests {
         let registry = std::fs::read_to_string(app.join("src/migrations/mod.rs")).unwrap();
         assert!(registry.contains("add_body_to_posts"));
         assert!(registry.contains("Migration::reversible("));
-        let status = std::process::Command::new("cargo")
-            .arg("check")
+
+        // Prove the generated guard at runtime, not only by source matching.
+        let routes_path = app.join("src/routes.rs");
+        let mut routes_source = std::fs::read_to_string(&routes_path).unwrap();
+        routes_source.push_str(
+            r#"
+
+#[cfg(test)]
+mod generated_guard_test {
+    use iron::prelude::*;
+
+    #[tokio::test]
+    async fn guarded_admin_refuses_before_the_admin_runs() {
+        let mut app = Application::new("guard-test");
+        super::draw(&mut app);
+        let response = app.call(Request::get("/admin/posts")).await;
+        assert_eq!(response.status, Status::FORBIDDEN);
+        assert!(!response.body_string().contains("admin-header"));
+    }
+}
+"#,
+        );
+        std::fs::write(&routes_path, routes_source).unwrap();
+        let output = std::process::Command::new("cargo")
+            .arg("test")
             .arg("--quiet")
+            .arg("--bin")
+            .arg("shop")
             .current_dir(&app)
             .env("CARGO_TARGET_DIR", root.join("target"))
-            .status()
+            .output()
             .expect("cargo should be available");
         assert!(
-            status.success(),
-            "a generated application with a typed migration and admin must compile"
+            output.status.success(),
+            "a generated application with a typed migration and guarded admin must compile and refuse:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
         );
 
         let _ = std::fs::remove_dir_all(root);
@@ -1587,16 +2103,28 @@ mod reference_form_test {
         assert!(admin.contains("fn resource_name() -> &'static str"));
         assert!(admin.contains("\"posts\""));
         assert!(
-            admin.contains("There is no authentication here"),
+            admin.contains("`iron-admin` has no authentication"),
             "the generated module says it has no policy: {admin}"
+        );
+        assert!(
+            admin.contains("pub struct GuardedAdmin<M, R>"),
+            "the default admin ships a fail-closed wrapper: {admin}"
+        );
+        assert!(
+            admin.contains("the admin guard is not configured"),
+            "the default wrapper refuses until configured: {admin}"
         );
 
         let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
         assert!(routes.contains("namespace(\"admin\""));
-        assert!(routes.contains("TODO: put the admin namespace behind your sign-in guard."));
-        assert!(routes.contains(
-            "iron_admin::AdminController<crate::models::Post, crate::admin::PostsAdmin>"
-        ));
+        assert!(routes.contains("Fail-closed by default"));
+        assert!(!routes.contains("TODO: put the admin namespace behind your sign-in guard."));
+        assert!(routes
+            .contains("crate::admin::GuardedAdmin<crate::models::Post, crate::admin::PostsAdmin>"));
+        assert!(
+            !routes.contains("iron_admin::AdminController<crate::models::Post"),
+            "the default route does not mount the raw admin controller: {routes}"
+        );
         // The CLI's static report must say /admin/posts, not /posts.
         assert!(
             crate::project::scan(&routes)
@@ -1643,13 +2171,272 @@ mod reference_form_test {
         );
         assert!(admin.contains("pub struct PostsAdmin;"));
         assert!(admin.contains("pub struct CommentsAdmin;"));
+        assert_eq!(
+            admin.matches("pub struct GuardedAdmin<M, R>").count(),
+            1,
+            "one generic guard wrapper covers every resource: {admin}"
+        );
 
         let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
         assert_eq!(routes.matches("namespace(\"admin\"").count(), 2);
-        assert!(routes.contains("crate::admin::CommentsAdmin"));
+        assert!(routes.contains("GuardedAdmin<crate::models::Post, crate::admin::PostsAdmin>"));
+        assert!(
+            routes.contains("GuardedAdmin<crate::models::Comment, crate::admin::CommentsAdmin>")
+        );
 
         let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
         assert_eq!(main.matches("mod admin;").count(), 1);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn admin_no_guard_mounts_the_controller_directly() {
+        let root = temp_dir("admin-no-guard");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        generate_admin_with(&root, "post", false, false, false).unwrap();
+
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert!(
+            !admin.contains("pub struct GuardedAdmin"),
+            "--no-guard writes no wrapper: {admin}"
+        );
+        assert!(admin.contains("impl AdminResource for PostsAdmin"));
+
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert!(routes.contains("No generated guard"));
+        assert!(routes.contains(
+            "iron_admin::AdminController<crate::models::Post, crate::admin::PostsAdmin>"
+        ));
+        assert!(!routes.contains("GuardedAdmin"));
+        assert!(
+            crate::project::scan(&routes)
+                .iter()
+                .any(|row| row.helper == "admin_posts" && row.path == "/admin/posts"),
+            "the no-guard route still scans as /admin/posts"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn regenerating_an_admin_replaces_its_route_without_a_duplicate() {
+        let root = temp_dir("admin-upgrade");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        // Start direct, then ask for the fail-closed guard.
+        generate_admin_with(&root, "post", false, false, false).unwrap();
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert!(!admin.contains("pub struct GuardedAdmin"));
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert!(routes.contains("AdminController<crate::models::Post"));
+        assert!(!routes.contains("GuardedAdmin<"));
+
+        // Format the direct route across lines; the upgrade must still find it
+        // and replace it instead of appending a second namespace block.
+        let formatted = routes.replace(
+            "routes.resources::<iron_admin::AdminController<crate::models::Post, crate::admin::PostsAdmin>>(\"posts\");",
+            "routes.resources::<iron_admin::AdminController<\n            crate::models::Post,\n            crate::admin::PostsAdmin,\n        >>(\"posts\");",
+        );
+        assert_ne!(formatted, routes, "the fixture formats the route");
+        std::fs::write(root.join("src/routes.rs"), &formatted).unwrap();
+
+        generate_admin(&root, "post", false).unwrap();
+        generate_admin(&root, "post", false).unwrap();
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert_eq!(admin.matches("pub struct GuardedAdmin<M, R>").count(), 1);
+        assert_eq!(
+            admin.matches("impl AdminResource for PostsAdmin").count(),
+            1
+        );
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert_eq!(routes.matches("namespace(\"admin\"").count(), 1);
+        assert!(routes.contains("GuardedAdmin<crate::models::Post, crate::admin::PostsAdmin>"));
+        assert!(!routes.contains("AdminController<crate::models::Post"));
+        assert!(!routes.contains("TODO: put the admin namespace behind your sign-in guard."));
+
+        // Guarded -> direct removes the now-unused exact wrapper and replaces
+        // the route in place.
+        generate_admin_with(&root, "post", false, false, false).unwrap();
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert!(
+            !admin.contains("pub struct GuardedAdmin"),
+            "the exact unused wrapper is removed: {admin}"
+        );
+        assert_eq!(
+            admin.matches("impl AdminResource for PostsAdmin").count(),
+            1
+        );
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert_eq!(routes.matches("namespace(\"admin\"").count(), 1);
+        assert!(routes.contains("AdminController<crate::models::Post"));
+        assert!(!routes.contains("GuardedAdmin<"));
+
+        // Direct -> guarded adds the wrapper once and replaces the route again.
+        generate_admin(&root, "post", false).unwrap();
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert_eq!(admin.matches("pub struct GuardedAdmin<M, R>").count(), 1);
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert_eq!(routes.matches("namespace(\"admin\"").count(), 1);
+        assert!(routes.contains("GuardedAdmin<crate::models::Post, crate::admin::PostsAdmin>"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn admin_upgrade_handles_a_crlf_formatted_legacy_route() {
+        let root = temp_dir("admin-legacy-crlf");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        let base = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        let legacy = "    // TODO: put the admin namespace behind your sign-in guard.\n\
+    app.routes().namespace(\"admin\", |routes| {\n\
+        routes.resources::<iron_admin::AdminController<\n\
+            crate::models::Post,\n\
+            crate::admin::PostsAdmin,\n\
+        >>(\"posts\");\n\
+    });\n";
+        let with_legacy = base.replace("// iron:routes\n", &format!("// iron:routes\n{legacy}"));
+        let crlf = with_legacy.replace('\n', "\r\n");
+        std::fs::write(root.join("src/routes.rs"), crlf).unwrap();
+
+        generate_admin(&root, "post", false).unwrap();
+
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert!(routes.contains("\r\n"), "CRLF line endings are preserved");
+        assert_eq!(routes.matches("namespace(\"admin\"").count(), 1);
+        assert!(routes.contains("GuardedAdmin<crate::models::Post, crate::admin::PostsAdmin>"));
+        assert!(!routes.contains("AdminController<crate::models::Post"));
+        assert!(!routes.contains("TODO: put the admin namespace behind your sign-in guard."));
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert_eq!(admin.matches("pub struct GuardedAdmin<M, R>").count(), 1);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_custom_admin_route_fails_before_any_mutation() {
+        let root = temp_dir("admin-custom");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        let base = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        let custom = "    app.routes().namespace(\"admin\", |routes| {\n\
+        routes.resources::<crate::admin::CustomPostsAdmin>(\"posts\");\n\
+    });\n";
+        let routes = base.replace("// iron:routes\n", &format!("// iron:routes\n{custom}"));
+        std::fs::write(root.join("src/routes.rs"), &routes).unwrap();
+        let manifest_before = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+
+        let error = generate_admin(&root, "post", false).unwrap_err();
+        assert!(error.contains("custom admin route"), "{error}");
+        assert!(error.contains("posts"), "{error}");
+        assert!(!root.join("src/admin.rs").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("src/routes.rs")).unwrap(),
+            routes
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("Cargo.toml")).unwrap(),
+            manifest_before
+        );
+
+        // The explicit --no-guard opt-out still accepts the custom route.
+        generate_admin_with(&root, "post", false, false, false).unwrap();
+        let admin = std::fs::read_to_string(root.join("src/admin.rs")).unwrap();
+        assert!(!admin.contains("pub struct GuardedAdmin"));
+        assert_eq!(
+            std::fs::read_to_string(root.join("src/routes.rs")).unwrap(),
+            routes
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_commented_out_admin_route_does_not_block_the_guarded_route() {
+        let root = temp_dir("admin-comment");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+
+        let base = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        let commented = "    // routes.resources::<iron_admin::AdminController<crate::models::Post, crate::admin::PostsAdmin>>(\"posts\");\n";
+        let routes = base.replace("// iron:routes\n", &format!("// iron:routes\n{commented}"));
+        std::fs::write(root.join("src/routes.rs"), &routes).unwrap();
+
+        generate_admin(&root, "post", false).unwrap();
+        let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        assert_eq!(routes.matches("namespace(\"admin\"").count(), 1);
+        assert!(routes.contains("GuardedAdmin<crate::models::Post, crate::admin::PostsAdmin>"));
+        assert!(
+            crate::project::scan(&routes)
+                .iter()
+                .any(|row| row.helper == "admin_posts" && row.path == "/admin/posts"),
+            "the new route scans as /admin/posts"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn admin_pretend_writes_nothing() {
+        let root = temp_dir("admin-pretend");
+        new_project("blog", root.to_str().unwrap(), "/tmp/iron", true).unwrap();
+        generate_model(
+            &root,
+            "post",
+            &[Field::parse("title:string").unwrap()],
+            false,
+        )
+        .unwrap();
+        let routes_before = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
+        let manifest_before = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+
+        generate_admin_with(&root, "post", false, true, true).unwrap();
+
+        assert!(!root.join("src/admin.rs").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("src/routes.rs")).unwrap(),
+            routes_before
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("Cargo.toml")).unwrap(),
+            manifest_before
+        );
 
         let _ = std::fs::remove_dir_all(root);
     }

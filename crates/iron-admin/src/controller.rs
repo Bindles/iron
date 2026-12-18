@@ -22,7 +22,9 @@ use crate::resource::AdminResource;
 /// there is no JavaScript and no second routing mechanism.
 ///
 /// There is **no authentication** here. Mount the namespace behind the
-/// application's own guard; see the crate README.
+/// application's own guard; see the crate README. `iron generate admin` writes a
+/// fail-closed `GuardedAdmin<M, R>` wrapper and mounts that by default; the
+/// bare controller below is the explicit `--no-guard` form.
 ///
 /// ```
 /// use iron::prelude::*;
@@ -41,7 +43,7 @@ use crate::resource::AdminResource;
 /// # }
 /// fn mount(app: &mut Application) {
 ///     app.routes().namespace("admin", |routes| {
-///         // TODO: put this namespace behind your sign-in guard.
+///         // Raw mount: put the namespace behind your own guard first.
 ///         routes.resources::<AdminController<Post, PostsAdmin>>("posts");
 ///     });
 /// }

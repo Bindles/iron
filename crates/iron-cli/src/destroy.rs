@@ -266,9 +266,12 @@ impl Destroyer {
     fn note_admin_route_lines(&mut self, names: &Names) {
         self.report.note("");
         self.report.note("Remove this block from src/routes.rs:");
-        for line in templates::admin_route(names).lines() {
+        for line in templates::admin_route(names, true).lines() {
             self.report.note(line);
         }
+        self.report.note(
+            "If the admin was generated with --no-guard, remove the namespace block that names AdminController instead.",
+        );
         self.report.note("");
         self.report
             .note("Remove this line from src/main.rs if no admin resource remains:");

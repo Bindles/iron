@@ -9,6 +9,11 @@
 //! request gets the same 403 before the admin runs. Replace the allowlist with
 //! a role or an `iron-policy` check in a real application.
 //!
+//! This is the configured form of the generator's default `GuardedAdmin<M, R>`:
+//! `iron generate admin` now writes a generic wrapper that returns 403 until
+//! its `run_filter` is filled in. Here the check uses the seeded admin account
+//! and `IRON_ADMIN_EMAIL` instead of the generated fail-closed stub.
+//!
 //! The crate builds its HTML, so the admin needs no view files. `into_context`
 //! gives the context back after an action so Iron commits the flash from a
 //! create, update or delete.

@@ -2408,10 +2408,15 @@ create/update/delete. The HTML and stylesheet are built in, so an admin needs
 no view files.</p>
 <p>The crate has no authentication and no policy on purpose. Mount it behind the
 application&#39;s own guard; <code>Context::current_user()</code> from <code>iron::auth</code> is the
-usual check, and <code>iron-policy</code> supplies per-record decisions. The demo blog
-installs auth, gates <code>/admin/posts</code> on <code>IRON_ADMIN_EMAIL</code> (default
-<code>admin@example.com</code>), and exercises the admin on memory, JSON and SQLite in
-<code>examples/blog/tests/admin.rs</code>.</p>
+usual check, and <code>iron-policy</code> supplies per-record decisions. <code>iron generate admin</code> is fail-closed by default: it writes one generic <code>GuardedAdmin&lt;M, R&gt;</code>
+wrapper into <code>src/admin.rs</code> and mounts it, so the admin refuses access with 403
+until the application replaces the TODO in <code>run_filter</code>. <code>--no-guard</code> is the
+explicit opt-out that mounts <code>AdminController</code> directly behind an outer guard.
+The demo blog installs auth, gates <code>/admin/posts</code> on <code>IRON_ADMIN_EMAIL</code>
+(default <code>admin@example.com</code>), and exercises the admin on memory, JSON and
+SQLite in <code>examples/blog/tests/admin.rs</code>. The admin follow-up map — roles,
+delete confirmation, relation fields and a dashboard — is in
+<a href="https://github.com/Bindles/iron/blob/main/specs/05-admin.md#follow-up-map" target="_blank" rel="noreferrer"><code>specs/05-admin.md</code></a>.</p>
 <h2 id="go-port">Go port</h2>
 <p>The same Devise-shaped core auth surface ships for Go&#39;s <code>net/http</code> as a standalone
 module, <a href="https://github.com/Bindles/ironauth" target="_blank" rel="noreferrer"><code>github.com/Bindles/ironauth</code></a>,
@@ -2636,8 +2641,10 @@ new NAME [DIR]                       Create an application (default DIR: NAME)
 generate model NAME field:type ...   src/models/&lt;name&gt;.rs and a migration
 generate controller NAME action ...  src/controllers/&lt;name&gt;_controller.rs and views
 generate scaffold NAME field:type ... model, controller, views and migration
-generate admin NAME                  src/admin.rs and the /admin/NAME routes;
-                                     the model must exist first
+generate admin NAME [--no-guard]     src/admin.rs and the /admin/NAME routes;
+                                     fail-closed GuardedAdmin by default; the
+                                     model must exist first; --no-guard mounts
+                                     AdminController directly
 generate migration NAME [field:type ...]
                                      an empty or typed, reversible migration
 

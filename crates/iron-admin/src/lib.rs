@@ -52,6 +52,12 @@
 //! The wrapper itself is the application's; see the crate README for the
 //! forwarding actions and [`AdminController::into_context`].
 //!
+//! `iron generate admin NAME` writes a generic, fail-closed `GuardedAdmin<M, R>`
+//! into `src/admin.rs` and mounts it by default. The guard returns 403 until
+//! its `run_filter` is configured; Iron's CSRF check still runs before the
+//! filter on unsafe requests. `--no-guard` is the explicit opt-out: it mounts
+//! [`AdminController`] directly and writes no wrapper.
+//!
 //! The crate is an Iron package: it reads the model's `FIELDS` metadata and
 //! runs through Iron's controller pipeline. It has no authentication and no
 //! policy; mount it behind the application's own guard.

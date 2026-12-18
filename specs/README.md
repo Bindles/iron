@@ -84,8 +84,29 @@ public rename or removal; additions only, unless a card argues the break.
 D5 has one consequence that the specs state plainly: the admin crate has no
 `AdminPolicy`. It is an ordinary controller, and an app that mounts it without
 a guard has an open admin. That is an honest, documented edge, not a hidden
-default. The generator writes a TODO beside the route and the README shows the
-guard.
+default. The generator makes the safe path the default: `iron generate admin`
+writes one generic, fail-closed `GuardedAdmin<M, R>` wrapper into
+`src/admin.rs` and mounts it, so requests are refused with 403 until the
+application configures `run_filter`. `--no-guard` is the explicit opt-out and
+mounts `AdminController` directly. The README shows a configured guard.
+
+## Admin follow-up map
+
+The ranked post-v1 admin follow-ups live in
+[05 Admin → Follow-up map](05-admin.md#follow-up-map), with the design and
+acceptance tests for each item. Only the first item has landed:
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Generate safe guard (fail-closed generated admin default) | **Done** |
+| 2 | Add admin roles | Open |
+| 3 | Confirm admin deletes | Open |
+| 4 | Add relation fields | Open |
+| 5 | Add admin dashboard (the review's "Add ad") | Open |
+
+Item 1 is in the generated admin route, wrapper and tests; items 2–5 are design
+cards, not half-built code. The map is also linked from
+[`crates/iron-admin/README.md`](../crates/iron-admin/README.md).
 
 ## What is deliberately not here
 

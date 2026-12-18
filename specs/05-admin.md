@@ -27,7 +27,9 @@ genuinely absent.
   edit/update; destroy.
 - **A4** — No authentication or authorization in the crate. The admin is a
   normal controller; the app mounts it behind its own filter. The generator
-  writes a TODO beside the route, and the README shows a guard.
+  writes a fail-closed `GuardedAdmin<M, R>` wrapper and mounts it by default;
+  `--no-guard` is the explicit opt-out, and the README shows a configured
+  guard.
 - **A5** — Server-rendered HTML and one stylesheet. No JavaScript, no new
   runtime dependency.
 - **A6** — `iron generate admin NAME` writes both impls and the routes. The
@@ -80,19 +82,23 @@ impl AdminResource for PostsAdmin {
 ```
 
 ```rust
-// src/routes.rs
+// src/routes.rs — the generated default
 pub fn draw(app: &mut Application) {
     app.routes().namespace("admin", |routes| {
-        // TODO: put this namespace behind your sign-in guard.
-        routes.resources::<AdminController<Post, PostsAdmin>>("posts");
+        // Fail-closed by default: GuardedAdmin returns 403 until run_filter is configured.
+        routes.resources::<crate::admin::GuardedAdmin<Post, PostsAdmin>>("posts");
     });
 }
 ```
 
 There is no policy impl. The crate has no authentication and no authorization
-(D5). An app that mounts the admin without a guard has an open admin. The README
-and the generator say this in the route comment, and A7 proves that an outer
-guard refuses a request before the admin runs.
+(D5). An app that mounts the admin without a guard has an open admin. To make
+the default safe, `iron generate admin` writes one generic
+`GuardedAdmin<M, R>` wrapper into `src/admin.rs` and mounts it. Its
+`run_filter` refuses requests with 403 until the app replaces the check;
+`--no-guard` is the explicit opt-out that mounts `AdminController` directly.
+The README and the generated route comment say this, and A7 proves that an
+outer guard refuses a request before the admin runs.
 
 `AdminController<M, R>` is a normal `Controller`. The router gives it the
 controller name `admin/posts`, the paths `/admin/posts`, and Iron's filters,
@@ -309,29 +315,52 @@ passes; the crate has no `AdminPolicy` symbol (a compile-fail note in the
 README, not a test); a route mounted with a guard never reaches a query when
 the guard refuses (a counting adapter proves zero queries).
 
-**Done:** the crate's missing auth is visible in its docs and its generator,
-and the no-JS form still carries CSRF.
+**Done:** the crate's missing auth is visible in its docs, the generator is
+fail-closed by default, and the no-JS form still carries CSRF.
 
 ### A6 — The generator
 
 **Files:** `crates/iron-cli/src/{cli,generators,templates,main}.rs`;
 `crates/iron-cli/src/tests`.
 
-**API:** `iron generate admin NAME` writes `src/admin.rs` (or appends one
-resource to it) and inserts the `namespace` block into `src/routes.rs`. It also
-inserts `mod admin;`. The route block starts with the TODO guard comment.
-`templates::cargo_toml` adds the `iron-admin` dependency and
-`templates::routes_rs` inserts after the existing `// iron:routes` marker. It
-refuses a model that does not exist and names the path it looked for.
+**API:** `iron generate admin NAME [--no-guard]` writes `src/admin.rs` (or
+appends one resource to it) and inserts the `namespace` block into
+`src/routes.rs`. It also inserts `mod admin;`. By default it writes one generic
+fail-closed `GuardedAdmin<M, R>` wrapper and mounts
+`crate::admin::GuardedAdmin<Model, Resource>`; `--no-guard` writes no wrapper and
+mounts `iron_admin::AdminController<Model, Resource>` directly with a warning
+comment. The wrapper has one `admin_authorize` filter whose unconfigured
+`run_filter` returns 403, and forwards all seven actions through
+`AdminController::into_context`. Regeneration runs one normalized route updater
+before Cargo.toml or `src/admin.rs` changes. It replaces a known route block
+(guarded, direct or the legacy TODO block) in place even when the block is
+formatted across lines or uses CRLF, ignores commented-out routes, and refuses
+a custom route with an error when the guard is requested. `--no-guard` leaves a
+custom route unchanged and reports it. Switching the last guarded route to
+`--no-guard` removes the exact untouched wrapper; a configured wrapper is kept.
+`templates::cargo_toml` adds the
+`iron-admin` dependency and `templates::routes_rs` inserts after the existing
+`// iron:routes` marker. It refuses a model that does not exist and names the
+path it looked for.
 
-**Tests:** the generated source contains the impl and the route, and the route
-has the guard TODO; a second `generate admin` appends without duplicating the
-module; the generated `Cargo.toml` has `iron-admin`; a generated project with a
-model and an admin passes `cargo check`; a missing model is an error that names
-`src/models/<name>.rs`.
+**Tests:** the default generated source has the resource impl, one
+`GuardedAdmin<M, R>`, the 403 `run_filter`, and a route that mounts the wrapper
+and not raw `AdminController`; `--no-guard` has no wrapper and mounts raw
+`AdminController` with the warning; a second `generate admin` reuses one
+wrapper without duplicating the module; switching guarded → direct removes
+the untouched wrapper and switching back adds it once; a line-formatted direct
+route and a CRLF line-formatted legacy TODO route are rewritten in place; a
+commented-out route is ignored; a custom route fails before Cargo.toml or
+`src/admin.rs` changes when the guard is requested, while `--no-guard` accepts
+it; the static route scan still reports `/admin/posts`; the generated
+`Cargo.toml` has `iron-admin`; a generated project with a model and the default
+guarded admin compiles and its generated runtime test confirms 403 with no
+admin layout; a missing model is an error that names `src/models/<name>.rs`;
+`destroy admin` refuses `--no-guard`.
 
 **Done:** `iron new` → `iron generate scaffold post` → `iron generate admin
-post` → `cargo check` passes, and `/admin/posts` is in the route listing.
+post` → `cargo check` passes, `/admin/posts` is in the route listing, and the
+route returns 403 until the guard is configured.
 
 ### A7 — The end-to-end proof and the docs
 
@@ -372,8 +401,11 @@ line.
 
 - **No auth in the crate is an open admin if the app forgets a guard.** D5
   makes this the app's job. The crate cannot enforce it without taking the
-  policy back, so the docs, the generator TODO and the A7 guard test make the
-  edge loud. This is the cost of the decision, stated honestly.
+  policy back, so the docs, the fail-closed generated `GuardedAdmin`, and the
+  A7 guard test make the edge loud. `--no-guard` remains a deliberate way to
+  open the controller behind an outer guard. The generated wrapper is still
+  only as strong as the `run_filter` the app writes; a missing or wrong check
+  is an application bug, not something the crate can detect.
 - **No dashboard in v1.** A landing page needs a compile-time list of resources.
   The generator can write one; it is a separate card.
 - **Delete has no confirm dialog.** A confirm needs JavaScript or a second page.
@@ -385,3 +417,208 @@ line.
   renders as a textarea. A `Field` override fixes it; the stored data is still
   correct because the adapter uses serde.
 - **The `iron` package name is taken.** See D7 in `specs/README.md`.
+
+## Follow-up map
+
+This is the ranked follow-up list from the post-v1 admin review on
+2026-12-16. It records what is done, what is still open and what each next card
+must prove. The last item was written as "Add ad" in the review; it is read
+here as **Add admin dashboard**.
+
+| # | Item | Status | Main files |
+|---|---|---|---|
+| 1 | [Generate safe guard](#1-generate-safe-guard--done) | **Done** | `crates/iron-cli/src/{cli,generators,templates,main,destroy}.rs`, `crates/iron-admin/README.md`, `README.md`, `specs/{README,05-admin}.md` |
+| 2 | [Add admin roles](#2-add-admin-roles--open) | Open | app auth and user model; guard in `src/admin.rs`; docs and tests |
+| 3 | [Confirm admin deletes](#3-confirm-admin-deletes--open) | Open | `crates/iron-admin/src/{controller,render,html}.rs`; generated routes; tests |
+| 4 | [Add relation fields](#4-add-relation-fields--open) | Open | `crates/iron-admin/src/{field,fields,render,controller}.rs`, model metadata; tests |
+| 5 | [Add admin dashboard](#5-add-admin-dashboard--open) | Open | `crates/iron-admin`, `crates/iron-cli` generator, `examples/blog`; tests |
+
+### 1. Generate safe guard — Done
+
+**Why first.** The open-admin edge was the highest-risk item and the cheapest
+to close. A generated app now starts closed instead of depending on a comment.
+
+**What changed.**
+
+- `iron generate admin NAME` is fail-closed by default. `src/admin.rs` gets one
+generic `GuardedAdmin<M, R>` wrapper, and the route mounts
+`crate::admin::GuardedAdmin<Model, Resource>`. The wrapper has one
+`admin_authorize` filter. Its generated `run_filter` returns
+`Error::forbidden("the admin guard is not configured")`, so a request that
+reaches the filter gets 403 before `AdminController` runs: no layout, no query
+and no state change. Iron checks CSRF before filters, so an unsafe request with
+a missing or bad token fails CSRF with 422 first; this is the same pipeline
+order as the configured blog guard.
+- The wrapper is generic over `<M, R>`, so a second admin resource reuses the
+one wrapper instead of duplicating seven forwarding methods per resource.
+`controller_name()` returns `R::resource_name()`, so wrapping does not change
+`/admin/posts` or the helper names.
+- Each of the seven actions forwards through
+`AdminController::<M, R>::new`, awaits the action and restores the context
+with `into_context()`. Session, flash and CSRF work through Iron's normal
+pipeline.
+- The generated wrapper uses fully qualified paths. That lets the generator
+append it to an existing `src/admin.rs` without adding or colliding with
+imports, including when the file was first generated with `--no-guard`.
+- `--no-guard` is the explicit opt-out on `iron generate admin`. It writes no
+wrapper and mounts `iron_admin::AdminController<Model, Resource>` directly
+with a warning comment. `iron destroy admin` refuses `--no-guard`.
+- Regeneration uses one normalized route updater before Cargo.toml or
+`src/admin.rs` changes. It replaces a known route block in place: guarded,
+direct or the legacy TODO block, including blocks formatted across lines or
+saved with CRLF line endings. Commented-out routes are ignored, whitespace and
+trailing commas do not defeat matching, and duplicate or custom routes are
+refused loudly when the guard is requested rather than leaving an open route
+while claiming fail-closed. With `--no-guard`, a custom route is left unchanged
+and reported.
+- Switching a guarded resource to `--no-guard` removes the exact untouched
+`GuardedAdmin` block when no other route uses it, so the generated app has no
+dead wrapper warning. A wrapper the application has edited is application code
+and is kept. Switching back adds one wrapper.
+- The generator prints whether the mount is fail-closed or a `--no-guard`
+opt-out. `--pretend` reports changes without writing. The generated module
+header, CLI help, crate README, crate docs and root README explain the default
+and the opt-out.
+
+**Tests.** The CLI parser accepts `generate admin NAME --no-guard` and refuses
+it on `destroy admin`; the generator tests cover default guarded output, raw
+`--no-guard` output, one wrapper across two resources, guarded → direct →
+guarded regeneration with wrapper cleanup, a formatted direct route, a CRLF
+formatted legacy route, a commented-out route, custom-route refusal before any
+mutation, `--pretend` writing nothing, route scanning and missing-model refusal. The generated-project test
+now runs `cargo test` inside the generated app: it compiles the typed migration
+and guarded admin and asserts that `GET /admin/posts` returns 403 with no admin
+layout. `iron-admin`'s pipeline tests prove a guard filter returns 403 before
+the admin; `examples/blog/tests/admin.rs` proves the configured wrapper
+preserves flash across create, update and delete.
+
+**Checks.**
+
+```bash
+cargo test -p iron-cli admin
+cargo test -p iron-cli a_generated_project_compiles_a_typed_migration
+cargo test -p iron-admin
+cargo test -p blog --test admin
+```
+
+### 2. Add admin roles — Open
+
+**Why not now.** Roles need a source of truth in the application's user data
+and a decision about granularity. `iron::auth`'s session user (`PublicUser`)
+has no role field; its API-token scopes are token permissions, not signed-in
+user roles. `iron-policy` handles per-record decisions. Adding roles to
+`iron-admin` would conflict with D5 (no auth in the crate).
+
+**Recommended design.** Keep roles in the application and make the pattern
+repeatable:
+
+- Add a role or membership source to the app (for example `users.role` with
+`reader`/`editor`/`admin`, or an `admin_memberships` table for per-resource
+roles). Migrate and seed it in the app.
+- In `GuardedAdmin::run_filter`, load `Context::current_user()`, then check the
+user's role or membership. Allow only explicitly listed roles; default to 403.
+- Decide whether role changes take effect on the next request (database lookup)
+or at next sign-in (session claim). Database lookup is safer and simpler for
+an admin; if a claim is cached, document how revocation works.
+- If per-resource or per-action roles are needed, branch on
+`R::resource_name()` or add a small app-owned trait; do not add a policy hook
+to `iron-admin` without revising D5.
+- Document an allowlist/role example in `crates/iron-admin/README.md` and use
+it in `examples/blog` instead of the email allowlist.
+
+**Acceptance tests.** Anonymous is 403; a signed-in user with no admin role is
+403; an allowed role reaches the index; a role removed from the database loses
+access on the next request; a role that only grants one resource or action
+cannot reach another; the grant does not expose the admin layout on refusal.
+
+### 3. Confirm admin deletes — Open
+
+**Why not now.** The current delete is one CSRF-protected POST button on the
+index and show pages. It has no JavaScript and no second step; a stray click
+deletes immediately. A confirmation needs a new page and route, not a JS
+`confirm()` dialog, to keep the no-JavaScript rule.
+
+**Recommended design.**
+
+- Add a `GET /admin/<resource>/:id/delete` confirmation action on
+`AdminController` using the existing `Controller::action` hook, routed with a
+member route in the admin namespace. It must render only; it must never
+mutate. `filters()` already runs for custom actions, so the admin guard
+protects the confirmation page too.
+- Render a small confirmation page from the core renderer: resource label,
+the row's display label and id, a Cancel link back to show/index, and a POST
+form to `/admin/<resource>/:id` with `_method=delete` and the CSRF token.
+- Keep `destroy` as the only delete path and keep the CSRF check on the POST.
+Change the index/show delete button to link to the confirmation page. Decide
+whether to keep an optional direct-delete link for keyboard or bulk flows;
+the safe default is confirm first.
+- Update generated routes (the resource route plus the confirmation member
+route), the admin README and CSS as needed.
+
+**Acceptance tests.** GET confirm returns 200 with the row label and a POST
+form; GET confirm never deletes; POST destroy without a token is refused and
+the row remains; confirming removes the row and redirects; Cancel leaves the
+row; missing id is 404; a guard refusal on GET confirm and POST destroy returns
+403 with no admin layout; the tests run on memory, JSON and SQLite.
+
+### 4. Add relation fields — Open
+
+**Why not now.** A `references` column is an integer foreign key. The admin
+currently resolves it from `M::FIELDS` as an integer, so forms render a numeric
+`<input type="number">` and index/show print the raw id. There is no relation
+metadata or options query yet.
+
+**Recommended design.**
+
+- Add an explicit relation description to `Field` or `AdminResource` — for
+example `Field::reference("author_id")` with a target model/resource and a
+label field (`name` or `title`). Explicit is required: a plain integer column
+cannot tell the admin which table it points at, and D5 forbids guessing from
+runtime schema.
+- Load options for the target model once per form render. Render a `<select>`
+with the current value selected and a blank option when the foreign key is
+nullable. On create/update, validate that the submitted id exists; keep the
+typed value and show a field error when it does not.
+- Keep the current numeric input as the fallback for large tables or a missing
+relation declaration. Add an explicit upper bound or searchable picker before
+loading an unbounded table; do not silently fetch every row for a huge table.
+- For index/show, show the target's label when available and fall back to the
+id when the row is missing. Do not add N+1 queries: preload the referenced
+rows for the page in one query.
+- Add tests on memory, JSON and SQLite, including a missing target row and a
+non-nullable foreign key with no valid option.
+
+**Acceptance tests.** Form renders a select with the current row selected; a
+valid choice saves the foreign key; an invalid choice re-renders 422 with the
+message; a nullable empty choice stores null; index/show show labels without
+N+1 queries; a model without a relation declaration keeps the old number
+input.
+
+### 5. Add admin dashboard — Open
+
+**Why not now.** v1 has no landing page and no compile-time list of resources.
+The admin namespace only knows one `AdminController<M, R>` at a time. The
+review's "Add ad" is read as this dashboard card; if it meant advertising, it
+is out of scope for `iron-admin`.
+
+**Recommended design.**
+
+- Generate a dashboard resource list in `src/admin.rs` (for example a
+compile-time array of resource name, label and index path) when a resource is
+generated. The generator updates the list on later `generate admin` calls.
+- Add a small `AdminDashboard` controller in `iron-admin` or the app that
+renders links in a stable order. Mount it at `/admin` inside the same
+namespace. It is not itself an `AdminResource`; wrap it with the same app
+guard or have it use the guard wrapper pattern so it cannot become the open
+back door.
+- Keep the dashboard read-only: no counts that would add queries before the
+auth guard runs. If counts are added later, run them only after the guard and
+keep them within a fixed query budget.
+- Apply `--no-guard` consistently and document that it leaves the dashboard
+route open too.
+
+**Acceptance tests.** `/admin` lists every generated resource with a link to
+its index; the list survives a second `generate admin`; no resources renders a
+clear empty state; anonymous and refused users get 403 with no resource
+links; an allowed user reaches `/admin` and every link; `--pretend` does not
+write the list; `destroy admin` removes the resource from the list.

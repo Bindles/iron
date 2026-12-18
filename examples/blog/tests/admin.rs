@@ -280,6 +280,11 @@ async fn create_edit_and_destroy_change_the_database_and_redirect() {
         .find(|post| post.id == Some(id))
         .expect("the post is still there");
     assert_eq!(row.title, "Edited by the admin");
+    let follow = get_as(&app, "/admin/posts", &cookie).await;
+    assert!(
+        follow.body_string().contains("Post was updated."),
+        "the update's flash survives the guard wrapper"
+    );
 
     let show = visit_ok(&app, &format!("/admin/posts/{id}"), &cookie).await;
     let token = csrf_token(&show);
@@ -299,6 +304,11 @@ async fn create_edit_and_destroy_change_the_database_and_redirect() {
     );
     assert_eq!(count(&app).await, 2);
     assert!(!posts(&app).await.iter().any(|post| post.id == Some(id)));
+    let follow = get_as(&app, "/admin/posts", &cookie).await;
+    assert!(
+        follow.body_string().contains("Post was deleted."),
+        "the delete's flash survives the guard wrapper"
+    );
 }
 
 #[tokio::test]

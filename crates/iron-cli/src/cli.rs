@@ -159,6 +159,7 @@ pub enum Command {
         name: String,
         force: bool,
         pretend: bool,
+        no_guard: bool,
     },
     GenerateAuth {
         force: bool,
@@ -231,8 +232,10 @@ COMMANDS:
     generate model NAME field:type ...   Create src/models/<name>.rs and a migration
     generate controller NAME action ...  Create src/controllers/<name>_controller.rs and views
     generate scaffold NAME field:type ... Create model, controller, views and migration
-    generate admin NAME                   Create src/admin.rs and the /admin/NAME routes;
-                                         the model must exist first
+    generate admin NAME [--no-guard]      Create src/admin.rs and the /admin/NAME routes;
+                                         the model must exist first. The route is
+                                         fail-closed behind a generated guard stub;
+                                         --no-guard mounts AdminController directly
     generate auth                        Create src/auth.rs and call it from src/main.rs;
                                          install_auth supplies the routes and migrations
     generate migration NAME [field:type ...]
@@ -543,11 +546,12 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             })
         }
         "admin" => {
-            let (name, force, pretend) = parse_named(rest, "generate", "admin")?;
+            let (name, force, pretend, no_guard) = parse_admin(rest, "generate")?;
             Ok(Command::GenerateAdmin {
                 name,
                 force,
                 pretend,
+                no_guard,
             })
         }
         "auth" => {
@@ -618,7 +622,7 @@ fn parse_destroy(args: &[String]) -> Result<Command, String> {
             })
         }
         "admin" => {
-            let (name, force, pretend) = parse_named(rest, "destroy", "admin")?;
+            let (name, force, pretend, _) = parse_admin(rest, "destroy")?;
             reject_destroy_force(force)?;
             Ok(Command::DestroyAdmin { name, pretend })
         }
@@ -650,34 +654,38 @@ fn reject_destroy_force(force: bool) -> Result<(), String> {
 }
 
 /// One name and the flags, for `generate admin` and `destroy admin`.
-fn parse_named(
-    args: &[String],
-    verb: &str,
-    generator: &str,
-) -> Result<(String, bool, bool), String> {
+///
+/// `--no-guard` is accepted only for `generate admin`; `destroy admin` refuses
+/// it like any other unknown flag.
+fn parse_admin(args: &[String], verb: &str) -> Result<(String, bool, bool, bool), String> {
     let mut name = None;
     let mut force = false;
     let mut pretend = false;
+    let mut no_guard = false;
 
     for arg in args {
         if arg == "--force" {
             force = true;
         } else if arg == "--pretend" {
             pretend = true;
+        } else if arg == "--no-guard" && verb == "generate" {
+            no_guard = true;
+        } else if arg == "--no-guard" {
+            return Err("`--no-guard` only applies to `iron generate admin`".to_string());
         } else if arg.starts_with('-') {
             return Err(format!("unknown flag `{arg}`"));
         } else if name.is_none() {
             name = Some(arg.clone());
         } else {
             return Err(format!(
-                "unexpected argument `{arg}`; `{verb} {generator}` takes one name"
+                "unexpected argument `{arg}`; `{verb} admin` takes one name"
             ));
         }
     }
 
-    let name = name.ok_or_else(|| format!("`{verb} {generator}` needs a name"))?;
+    let name = name.ok_or_else(|| format!("`{verb} admin` needs a name"))?;
     validate_resource_name(&name)?;
-    Ok((name, force, pretend))
+    Ok((name, force, pretend, no_guard))
 }
 
 fn parse_named_with_fields(
@@ -1028,6 +1036,7 @@ mod tests {
                 name: "posts".to_string(),
                 force: false,
                 pretend: false,
+                no_guard: false,
             }
         );
         assert_eq!(
@@ -1036,8 +1045,28 @@ mod tests {
                 name: "post".to_string(),
                 force: true,
                 pretend: false,
+                no_guard: false,
             }
         );
+    }
+
+    #[test]
+    fn parses_the_admin_no_guard_opt_out() {
+        let command = parse(&args(&["generate", "admin", "posts", "--no-guard"])).unwrap();
+        assert_eq!(
+            command,
+            Command::GenerateAdmin {
+                name: "posts".to_string(),
+                force: false,
+                pretend: false,
+                no_guard: true,
+            }
+        );
+        assert!(
+            parse(&args(&["destroy", "admin", "posts", "--no-guard"])).is_err(),
+            "destroy admin refuses --no-guard"
+        );
+        assert!(HELP.contains("--no-guard"));
     }
 
     #[test]
@@ -1045,6 +1074,14 @@ mod tests {
         assert!(parse(&args(&["generate", "admin"])).is_err());
         assert!(parse(&args(&["generate", "admin", "posts", "title:string"])).is_err());
         assert!(parse(&args(&["generate", "admin", "posts", "--unknown"])).is_err());
+        assert!(parse(&args(&[
+            "generate",
+            "admin",
+            "posts",
+            "--no-guard",
+            "extra"
+        ]))
+        .is_err());
         assert!(parse(&args(&["generate", "admin", "admin/posts"])).is_err());
         assert!(HELP.contains("generate admin"));
     }

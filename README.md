@@ -2304,10 +2304,16 @@ no view files.
 
 The crate has no authentication and no policy on purpose. Mount it behind the
 application's own guard; `Context::current_user()` from `iron::auth` is the
-usual check, and `iron-policy` supplies per-record decisions. The demo blog
-installs auth, gates `/admin/posts` on `IRON_ADMIN_EMAIL` (default
-`admin@example.com`), and exercises the admin on memory, JSON and SQLite in
-`examples/blog/tests/admin.rs`.
+usual check, and `iron-policy` supplies per-record decisions. `iron generate
+admin` is fail-closed by default: it writes one generic `GuardedAdmin<M, R>`
+wrapper into `src/admin.rs` and mounts it, so the admin refuses access with 403
+until the application replaces the TODO in `run_filter`. `--no-guard` is the
+explicit opt-out that mounts `AdminController` directly behind an outer guard.
+The demo blog installs auth, gates `/admin/posts` on `IRON_ADMIN_EMAIL`
+(default `admin@example.com`), and exercises the admin on memory, JSON and
+SQLite in `examples/blog/tests/admin.rs`. The admin follow-up map — roles,
+delete confirmation, relation fields and a dashboard — is in
+[`specs/05-admin.md`](https://github.com/Bindles/iron/blob/main/specs/05-admin.md#follow-up-map).
 
 ## Go port
 
@@ -2455,8 +2461,10 @@ new NAME [DIR]                       Create an application (default DIR: NAME)
 generate model NAME field:type ...   src/models/<name>.rs and a migration
 generate controller NAME action ...  src/controllers/<name>_controller.rs and views
 generate scaffold NAME field:type ... model, controller, views and migration
-generate admin NAME                  src/admin.rs and the /admin/NAME routes;
-                                     the model must exist first
+generate admin NAME [--no-guard]     src/admin.rs and the /admin/NAME routes;
+                                     fail-closed GuardedAdmin by default; the
+                                     model must exist first; --no-guard mounts
+                                     AdminController directly
 generate migration NAME [field:type ...]
                                      an empty or typed, reversible migration
 
