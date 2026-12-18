@@ -29,11 +29,13 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `version`), `routes` (method, path, helper, controller from
   `src/routes.rs`), `models` (name, table, file from `src/models/`), `tables`
   (name, migration from `src/migrations/` or `src/migrations.rs`), `auth`
-  scopes with prefix and cookie (from `install_auth*` calls), `capabilities`
-  (auth, models, migrations, sorted iron crate features) and sorted `files`
-  under `src/`. Keys and list entries are sorted, so the output is
-  deterministic. Outside an application it fails with the `--json` error
-  envelope. Tests: five unit tests in `describe.rs`; integration tests in
+  scopes with prefix and cookie (default-derived from `install_auth*` calls;
+  custom `path_prefix` is not parsed), `capabilities` (auth, models,
+  migrations, sorted iron crate features) and sorted `files` (source files
+  under `src/`, not only generated ones). Comments are ignored. Keys and list
+  entries are sorted, so the output is deterministic. Outside an application
+  it fails with the `--json` error envelope. Tests: six unit tests in
+  `describe.rs`; integration tests in
   `crates/iron-cli/tests/describe.rs` validate the reference app against the
   schema and a snapshot (`tests/snapshots/describe-reference.json`), list all
   nine routes of a generated scaffold app, and check the failure envelope.

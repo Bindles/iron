@@ -79,7 +79,7 @@
       "properties": {
         "scopes": {
           "type": "array",
-          "description": "Auth scopes installed by install_auth* calls under src/, sorted by scope.",
+          "description": "Auth scopes installed by install_auth* calls under src/, sorted by scope. Prefix and cookie are the defaults derived from the scope name; custom path_prefix settings are not parsed by the static scan.",
           "items": {
             "type": "object",
             "required": ["scope", "prefix", "cookie", "file"],
@@ -112,7 +112,7 @@
     },
     "files": {
       "type": "array",
-      "description": "Sorted source files under src/, relative with forward slashes.",
+      "description": "Sorted source files under src/ (not only generated files), relative with forward slashes.",
       "items": { "type": "string", "minLength": 1 }
     }
   },

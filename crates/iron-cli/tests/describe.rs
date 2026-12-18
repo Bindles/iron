@@ -148,6 +148,10 @@ fn reference_app_describe_matches_the_snapshot_and_schema() {
     assert_eq!(scopes, ["admin", "user"]);
     assert_eq!(document["tables"][0]["name"], "notes");
     assert_eq!(document["models"][0]["name"], "Note");
+    assert_eq!(
+        document["capabilities"]["features"],
+        serde_json::json!(["auth", "sqlite"])
+    );
 }
 
 #[test]
@@ -249,6 +253,8 @@ fn a_generated_scaffold_app_lists_every_route_it_mounts() {
     );
     assert_eq!(document["capabilities"]["models"], true);
     assert_eq!(document["capabilities"]["migrations"], true);
+    // A fresh generated app enables no optional iron features.
+    assert_eq!(document["capabilities"]["features"], serde_json::json!([]));
 
     let human = iron().arg("describe").current_dir(&app).output().unwrap();
     assert!(human.status.success());

@@ -156,24 +156,32 @@ fn toml_string_value(line: &str, key: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
-/// The sorted `features = [...]` list of the `iron` dependency line.
+/// The sorted `features = [...]` list of the `iron` dependency entry in
+/// `[dependencies]`. Only that entry is read: an iron entry without a
+/// `features` key returns an empty list, and later dependency lines are not
+/// part of the entry.
 fn iron_features(manifest: &str) -> Vec<String> {
+    let mut section = String::new();
     let mut lines = manifest.lines();
     while let Some(line) = lines.next() {
         let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix('[') {
+            section = rest.split(']').next().unwrap_or("").trim().to_string();
+            continue;
+        }
+        if section != "dependencies" {
+            continue;
+        }
         let is_iron = trimmed.starts_with("iron =") || trimmed.starts_with("iron-framework =");
         if !is_iron {
             continue;
         }
-        // The dependency may span lines; gather until the features bracket
-        // closes (or a line without an open bracket ends the entry).
         let mut entry = trimmed.to_string();
-        while !entry.contains(']') {
-            let Some(next) = lines.next() else { break };
-            entry.push(' ');
-            entry.push_str(next.trim());
-            if next.trim().is_empty() {
-                break;
+        if entry.contains('{') {
+            while !braces_balanced(&entry) {
+                let Some(next) = lines.next() else { break };
+                entry.push(' ');
+                entry.push_str(next.trim());
             }
         }
         let Some(start) = entry.find("features") else {
@@ -200,6 +208,52 @@ fn iron_features(manifest: &str) -> Vec<String> {
         return features;
     }
     Vec::new()
+}
+
+/// Whether every `{` in a dependency entry has a matching `}`.
+fn braces_balanced(entry: &str) -> bool {
+    let mut depth = 0i32;
+    for ch in entry.chars() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth <= 0
+}
+
+/// Remove `//` line comments outside string literals, keeping line breaks.
+fn strip_line_comments(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    for line in source.lines() {
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut cut = line.len();
+        for (index, ch) in line.char_indices() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            match ch {
+                '"' => in_string = true,
+                '/' if line[index..].starts_with("//") => {
+                    cut = index;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        out.push_str(&line[..cut]);
+        out.push('\n');
+    }
+    out
 }
 
 /// Route calls in `src/routes.rs`, with method, path, helper and controller.
@@ -341,21 +395,22 @@ fn tables(root: &Path) -> Vec<Value> {
     }
     walk_rs(&root.join("src/migrations"), root, &mut files);
     files.sort();
-    let mut texts = Vec::new();
+    let mut sources: Vec<(PathBuf, String)> = Vec::new();
     let mut module_names: BTreeMap<String, String> = BTreeMap::new();
     for (_, path) in &files {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
+        let text = strip_line_comments(&text);
         for (_, _, name, module) in migration_declarations(&text) {
             if let Some(module) = module {
                 module_names.insert(module, name.clone());
             }
         }
-        texts.push(text);
+        sources.push((path.clone(), text));
     }
     let mut entries: BTreeMap<(String, String), Value> = BTreeMap::new();
-    for ((_, path), text) in files.iter().zip(texts.iter()) {
+    for (path, text) in &sources {
         let stem = path
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -453,6 +508,7 @@ fn auth_scopes(root: &Path) -> Vec<Value> {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
+        let text = strip_line_comments(&text);
         // Named installs first: install_auth_in("scope", ...).
         for (offset, _) in text.match_indices("install_auth_in(") {
             let after = &text[offset + "install_auth_in(".len()..];
@@ -701,5 +757,38 @@ mod tests {
         let manifest = "[package]\nname = \"a\"\n\n[dependencies]\niron = { package = \"iron-framework\", path = \"../iron\", default-features = false, features = [\"sqlite\", \"auth\"] }\n";
         assert_eq!(iron_features(manifest), vec!["auth", "sqlite"]);
         assert!(iron_features("[dependencies]\niron = { path = \"../iron\" }\n").is_empty());
+        // An iron entry without features must not swallow the next dependency.
+        let generated = "[package]\nname = \"a\"\n\n[dependencies]\niron = { package = \"iron-framework\", path = \"../iron\" }\nserde = { version = \"1\", features = [\"derive\"] }\n";
+        assert!(iron_features(generated).is_empty());
+    }
+
+    #[test]
+    fn comments_do_not_create_auth_scopes_or_tables() {
+        let root = temp_app("comments");
+        std::fs::write(
+            root.join("src/auth.rs"),
+            "// app.install_auth(AuthConfig::default())\n// app.install_auth_in(\"user\", x, y)\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/auth_admin.rs"),
+            "// app.install_auth_in(\"staff\", x, y)\n",
+        )
+        .unwrap();
+        let document = describe_app(&root).unwrap();
+        assert_eq!(document["auth"]["scopes"], json!([]));
+        assert_eq!(document["capabilities"]["auth"], false);
+
+        std::fs::write(
+            root.join("src/migrations/m20260101000001_create_posts.rs"),
+            "use iron::prelude::*;\npub fn up(schema: &mut Schema) {\n    // schema.create_table(\"ghost\", |t| {});\n    schema.create_table(\"posts\", |t| {});\n}\n",
+        )
+        .unwrap();
+        let document = describe_app(&root).unwrap();
+        assert_eq!(
+            document["tables"],
+            json!([{ "name": "posts", "migration": "create_posts" }])
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
