@@ -42,7 +42,8 @@ created on the release commit, and push and publish stay owner-only.
 - [x] `cargo test -p iron-auth-api-fixture` exits 0. **Ran: 1 passed.**
 - [ ] `cargo test --workspace` exits 0. The full suite includes the prover and
       takes about 13 minutes on a slower machine; run it once on the final
-      tree.
+      tree. **Not re-run on the 1.0.0 tree; the Go port, shared conformance and
+      docs checks were run on 2026-12-18 (see the next item).**
 - [x] Go port and shared conformance exit 0. **Ran on 2026-12-18: `go test
       ./...` and `go vet ./...` pass in `go/`; iron and Go pass the shared suite
       83/83 with `--level all` (82/82 core) and the same `cases_hash`

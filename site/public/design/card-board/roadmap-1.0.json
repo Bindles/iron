@@ -400,7 +400,7 @@
       "desc": "Semver, API review, migration guide and deprecation policy.",
       "done": "A 1.0 tag passes the conformance suite and the docs build.",
       "dep": "D6 · D7 · D9",
-      "evidence": "Workspace version 1.0.0 across Cargo.toml, workspace crates and path requirements; VERSIONING.md (SemVer 2.0, public surface, MSRV 1.89, deprecation window); CHANGELOG.md 1.0.0 dated 2026-12-18; UPGRADING.md 0.1 to 1.0; RELEASE.md updated; docs site regenerated at v1.0.0; shared conformance 83/83 on iron and Go with matching cases_hash 3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004; local annotated tag v1.0.0 on the release commit (not pushed; publish stays owner-only)."
+      "evidence": "Workspace version 1.0.0 across Cargo.toml, workspace crates and path requirements; VERSIONING.md (SemVer 2.0, public surface, MSRV 1.89, deprecation window); CHANGELOG.md 1.0.0 dated 2026-12-18; UPGRADING.md 0.1 to 1.0; RELEASE.md updated; docs site regenerated at v1.0.0; shared conformance 83/83 on iron and Go with matching cases_hash 3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004; local annotated tag v1.0.0 on the release commit (not pushed; publish stays owner-only). RELEASE.md still leaves the full workspace test, clippy, demo smoke and manual schema-upgrade checks unchecked on this tree."
     },
     {
       "id": "E1",

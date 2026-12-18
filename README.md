@@ -59,7 +59,7 @@ impl PostsController {
 - **Status:** 1.0.0, a working framework and a demo application, not a
   drop-in Rails replacement. The versioning rules are in
   [`VERSIONING.md`](VERSIONING.md).
-- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the full workspace run on 2026-12-14, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
+- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the full workspace run on 2026-12-14, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests. The 1.0.0 freeze did not re-run the full workspace suite; the Go port, shared conformance (83/83 on iron and Go) and docs checks were run on 2026-12-18.
 - **License:** MIT.
 
 ---
@@ -2049,8 +2049,10 @@ Actix extractor and challenge response for bearer principals. The full Actix
 browser-route adapter is still open. `iron-auth-http` owns status, headers,
 cookies, security headers and body bytes. API tokens now carry optional scopes
 and can rotate with an explicit overlap. `iron-auth-passkey` adds WebAuthn
-registration and authentication ceremonies, but its routes are not yet wired
-into the main auth router. The SQLx, SeaORM and Diesel stores are still open.
+registration and authentication ceremonies, wired into the main auth router
+behind the non-default `passkey` feature and `AuthConfig::passkey`
+(account-known enrollment, sign-in and step-up; no built-in browser script and
+no username-less sign-in). The SQLx, SeaORM and Diesel stores are still open.
 Read
 [the product map](AUTH_MULTI_FRAMEWORK.md),
 [the kickoff story](AUTH_MULTI_FRAMEWORK_BLOG.md) and
@@ -3198,11 +3200,12 @@ indexed with the code that causes it and the prose that names it in
   the Devise core (password, sessions, recovery, confirmation, lockout,
   remember-me, tracking and magic links), account editing, TOTP with recovery
   codes and optional Google, GitHub and Microsoft OAuth behind one provider
-  seam. It deliberately does not mount WebAuthn/passkey routes or UI, and it
-  does not ship a generic OpenID Connect provider beyond that seam, SMS/push
-  second factors or an administrator UI; `AUTH.md` records the seam, and the
-  separate `iron-auth-passkey` crate holds the ceremony layer that is not wired
-  in.
+  seam. Passkey enrollment, account-known sign-in and step-up routes mount only
+  with the non-default `passkey` feature and `AuthConfig::passkey`; there is no
+  built-in WebAuthn browser script, no username-less sign-in and no browser
+  ceremony test yet. It also does not ship a generic OpenID Connect provider
+  beyond that seam, SMS/push second factors or an administrator UI; `AUTH.md`
+  records the seam and the passkey routes.
 
 - **Database-level constraints, and MVCC.** Foreign keys are application-level
   only, and there is no `CHECK` constraint. Uniqueness is enforced by a declared

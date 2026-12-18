@@ -183,7 +183,7 @@ func TestScopedSessionIsolationAndRotation(t *testing.T) {
 		}
 	}
 
-	adminSess, cookie := signIn(t, f.admin, f.shared, "ada@example.com", password, cookie)
+	adminSess, _ := signIn(t, f.admin, f.shared, "ada@example.com", password, cookie)
 	envelope := readScopeEnvelope(adminSess)
 	if len(envelope.Scopes) != 2 {
 		t.Fatalf("envelope scopes = %v, want user and admin", envelope.Scopes)
@@ -249,7 +249,6 @@ func TestScopedSessionIsolationAndRotation(t *testing.T) {
 			t.Fatalf("sign-out left legacy key %q in the session", key)
 		}
 	}
-	_ = cookie
 }
 
 // TestScopedLegacyReadAndMigration covers U2 and the legacy migration rules.
@@ -278,11 +277,9 @@ func TestScopedLegacyReadAndMigration(t *testing.T) {
 	}
 
 	// A write migrates the legacy session to auth.v2 only.
-	adminUser, err := f.admin.Register(ctx, "root@example.com", password, password)
-	if err != nil {
+	if _, err := f.admin.Register(ctx, "root@example.com", password, password); err != nil {
 		t.Fatal(err)
 	}
-	_ = adminUser
 	if _, err := f.admin.SignIn(ctx, "root@example.com", password, false, "", sess); err != nil {
 		t.Fatal(err)
 	}

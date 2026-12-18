@@ -171,7 +171,8 @@
       "title": "Passkey truth-up and browser ceremony",
       "desc": "Fix the README stale passkeys-not-mounted paragraph; add a Playwright CDP virtual-authenticator test that enrolls and signs in with a passkey on the reference app.",
       "done": "Browser test passes in CI; README matches the routes.",
-      "dep": "-"
+      "dep": "-",
+      "evidence": "README passkey truth-up landed in the 1.0.0 closure (2026-12-18); the browser virtual-authenticator ceremony test is not started."
     },
     {
       "id": "A2-07",

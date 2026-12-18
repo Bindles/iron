@@ -48,8 +48,9 @@ not part of the stable surface. Changing them is not a breaking change.
 The minimum supported Rust version is **1.89**, declared as
 `rust-version = "1.89"` in the workspace and inherited by every crate. The
 MSRV follows the same rules as the rest of the public surface: raising it is a
-breaking change and needs at least a minor release. It is tested with the
-declared toolchain in CI. A patch release never raises it.
+breaking change and needs at least a minor release. The CI workflows currently
+use the stable Rust toolchain, so 1.89 is declared and checked by hand, not
+CI-verified by a dedicated MSRV job. A patch release never raises it.
 
 ## Deprecation
 

@@ -522,14 +522,6 @@ func (a *Auth) CurrentUser(ctx context.Context, sess *Session) (*PublicUser, err
 	return &p, nil
 }
 
-func parseUnix(s string) (time.Time, bool) {
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return time.Unix(n, 0), true
-}
-
 // ClearStale removes the legacy flat authentication keys and rotates a
 // session whose user is no longer valid, so a stale authenticated cookie is
 // not retained. An auth.v2 envelope is cleared by the acting Auth service,
