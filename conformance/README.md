@@ -47,8 +47,9 @@ fixture, and Go remember resume does not rotate the token like Rust.
 The 14 Rails ORM-sourced cases under `conformance/cases/orm/rails_*.json` port
 or adapt Rails ActiveRecord 8.1.4.1 tests for persistence, timestamps, queries,
 associations and validations to the shared kit (11 direct ports and 3 documented
-adaptations); the source list and gaps, including the separate `iron_orm` proof
-path, are in [`orm/README.md`](orm/README.md). O-02 stays partial.
+adaptations); the source list and gaps are in [`orm/README.md`](orm/README.md).
+The O-02 second wave adds 31 direct `iron::orm` Rails tests in
+`crates/iron/tests/rails_orm_port.rs` on memory and SQLite. O-02 stays partial.
 
 Rust runs all five cases; the `ironauth` main branch runs the four core cases
 and lacks `auth.scopes` support until GSC-20. All four core cases and the 13

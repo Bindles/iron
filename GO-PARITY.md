@@ -183,8 +183,10 @@ added 13 Devise-sourced auth cases with Go `mail` capability support on
 (auth, ORM, audit, flags, tenancy, webhooks, media and jobs) and all 82 pass on
 Go. AUTH-14 stays partial because its `devise_for :admins` cases wait on Go
 scopes, and Go remember resume does not rotate the token like Rust; O-02 stays
-partial because only the first 14 Rails ORM cases are ported or adapted. Go `auth.scopes` parity remains
-open, and the legacy
+partial because only the first 14 shared Rails ORM cases are ported or adapted
+and the second wave (31 direct `iron::orm` Rails tests in
+`crates/iron/tests/rails_orm_port.rs`) is Rust-only; the wider Rails suite and
+direct-runner gaps remain open. Go `auth.scopes` parity remains open, and the legacy
 `TestSharedVectors/scopes-sign-in-and-logout-isolation` vector still fails
 with 404; see [`go/conformance/README.md`](go/conformance/README.md).
 GSC-00..GSC-30 cover auth parity only. GSC-29 covers cross-repo cleanup of the

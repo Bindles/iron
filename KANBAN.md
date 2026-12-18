@@ -331,15 +331,18 @@ adapter under fixture spec v6 and P-06 added the jobs host adapter under
 fixture spec v7, with five shared cases each; the AUTH-14 Devise test wave
 added 13 Devise-sourced auth cases and the Go fixture `mail` capability on
 2026-12-18, and the O-02 Rails ORM first wave added 14 Rails ActiveRecord
-8.1.4.1-sourced ORM cases on 2026-12-18. The iron host now passes 82/82 with
+8.1.4.1-sourced ORM cases on 2026-12-18; the second wave added 31 direct
+`iron::orm` Rails tests in `crates/iron/tests/rails_orm_port.rs` on memory and
+SQLite. The iron host now passes 82/82 with
 `--level all` (81/81 core). AUTH-14 stays partial: `devise_for :admins` waits
 on GO-AUTH-01, timeoutable is excluded because the Rust auth core uses the
 system clock, and positive confirm/unlock token flows are not reachable in the
 shared fixture. O-02 stays partial: the first 14 Rails ORM cases (11 direct
-ports, 3 documented adaptations) pass on iron and Go, while the wider model,
-association, query and persistence suite, callbacks and validation contexts are
-not ported and the shared fixture model endpoint is a SQLite shim separate from
-`iron_orm`, so direct `iron_orm` proof is still open. PR-02 landed: the blog proof app now sends
+ports, 3 documented adaptations) pass on iron and Go, and 31 direct `iron::orm`
+Rails tests pass on memory and SQLite, while the wider model, association,
+query and persistence suite, validation contexts, uniqueness validation and
+other gaps remain; the shared fixture model endpoint is still a SQLite shim
+separate from `iron::orm`. PR-02 landed: the blog proof app now sends
 auth mail through `iron_mail::AuthMailer` (see the blog proof app pass below).
 B-02, B-03 and I-24 landed at `902fc48` (2026-12-17): `iron-schedule`
 serves cron syntax, time zones with caller-supplied DST rules, a file leader
@@ -407,7 +410,7 @@ B-01, I-03, I-12, I-13, B-04, PR-01, H-01 and H-02.
 | I-24 | Job adapters and scheduler hook | — | `iron-jobs` adapters | ● done 2026-12-17: `FileAdapter` restart test plus `ScheduledJobHook`/`ScheduledJob` bridge; missed runs reported by the scheduler (`RunOnce`/`Skip`); failed hooks keep the occurrence due for retry at `05c5c0c`; 27 tests + 52 doctests at `05c5c0c` |
 | I-25 | S3 object storage | ST-01 | `iron-storage` | ○ open: ignored `s3_live_bucket_upload_read_and_delete` test is ready for `IRON_S3_*`; no real bucket credentials in this workspace |
 | O-01 | ORM first slice | — | `iron/src/orm/**` | ● done 2026-12-17: associations, validations and callbacks proven together in `examples/blog`; per-module tests pass |
-| O-02 | Rails ORM test port | I-12 | `conformance/orm/**` | ◐ partial 2026-12-18: first wave of 14 Rails ActiveRecord 8.1.4.1-sourced or adapted shared ORM cases (11 direct ports, 3 documented adaptations) pass on iron and Go (persistence create/update/destroy, timestamp update, order/limit/offset, descending order, hash where, has_many default order and hash where, has_many_through desc order, belongs_to after foreign key change, presence, uniqueness and belongs_to presence); sources and adaptations are listed in [`conformance/orm/README.md`](conformance/orm/README.md); shared kit is 82/82 `--level all` (81/81 core), hash `9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454`; open: the wider model, association, query and persistence Rails suite, callbacks, validation contexts and dirty tracking are not ported, and the shared fixture model endpoint is a SQLite shim separate from `iron_orm`, so direct `iron_orm` Rails-case proof is still open |
+| O-02 | Rails ORM test port | I-12 | `conformance/orm/**`, `crates/iron/tests/rails_orm_port.rs` | ◐ partial 2026-12-18: first wave of 14 Rails ActiveRecord 8.1.4.1-sourced or adapted shared ORM cases (11 direct ports, 3 documented adaptations) pass on iron and Go; second wave adds 31 direct `iron::orm` Rails 8.1.4.1 tests in `crates/iron/tests/rails_orm_port.rs` (persistence 4, timestamps 2, relations 5, associations 4, validations 2, callbacks 8, dirty tracking 4, nested attributes 1, optimistic locking 1) passing on memory and SQLite; sources, adaptations and gaps are listed in [`conformance/orm/README.md`](conformance/orm/README.md); shared kit is 82/82 `--level all` (81/81 core), hash `9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454`; open: the wider model, association, query and persistence Rails suite, validation contexts, uniqueness validation (iron `Validation` has no uniqueness rule), callback variants and `after_commit`, association-scope declarations, cached association proxies and locking on destroy are not ported; the shared fixture model endpoint is still a SQLite shim separate from `iron::orm` |
 | ORM-01 | Typed row path | O-02 | ORM | ● done 2026-12-13: SQLite typed `find`/`where` measured 5/954 allocs/op (1.7–1.8x raw `find`, 1.05x raw `where` allocations) in `benchmarks/results/2026-12-13-orm-typed-row.md`; meets <10/row and <2x exit test; the derive-generated decoder is ORM-01b and the depended-on Rails port O-02 stays open |
 | ORM-03 | Connection pool | — | ORM | ● done 2026-12-13: PostgreSQL/MySQL use bounded 8-connection pools with a 5 s checkout timeout; exhaustion is an error and one slow query does not hold a global lock; network diagnostic in `benchmarks/results/2026-12-13-network-orm.md`; no live DB round trip ran in this wave |
 | ORM-05 | Changed-column updates | O-01 | ORM | ● done 2026-12-17: `Tracked` writes changed columns only; `update` 0.80x Rails (0.8477 raw) beats 0.70x target; plain `Model::save` unchanged |
@@ -457,7 +460,7 @@ implementation. Auth cases are HTTP-only.
 **Next move from the chats:** B-01, AUTH-11, P-01..P-06, AUTH-01 C-01..C-06,
 I-23, ORM-05, O-01, B-02, B-03, I-24, PR-02, PR-03, PR-04, AUTH-10, AUTH-12,
 AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13 and ST-01 landed, the
-AUTH-14 Devise test wave and the O-02 Rails ORM first wave landed partially,
+AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially,
 and the ORM-01/ORM-03 evidence closed those cards. I-25 (one live S3 bucket
 round trip), O-02 (remaining Rails ORM test port/runner), the open AUTH-14
 parts, shared storage/trace cases and the Go GSC cards remain open. The `auth.scopes` vector is in both copies of

@@ -202,15 +202,36 @@ Three cases are adaptations, not full ports:
   becomes stale; the fixture model endpoint is stateless, so the case checks
   only the final lookup after the foreign-key update.
 
-O-02 stays partial. These are the first Rails cases, not the full proof: the
-wider model, association, query and persistence parts of the Rails ActiveRecord
-suite, plus callbacks, validation contexts, dirty tracking and nested
-attributes, are not ported because the shared fixture model contract does not
-expose them yet. The shared model endpoint in `examples/conformance` is a
-SQLite shim separate from `iron_orm`; a Rails-case runner or model endpoint that
-executes these cases through `iron_orm` itself is still open. The Rails suite
-itself was not run in this workspace; the sources were read from Rails 8.1.4.1
-and mapped to fixture spec v7.
+### Direct `iron::orm` runner (second wave, 2026-12-18)
+
+The shared model endpoint in `examples/conformance` is a SQLite shim separate
+from `iron::orm`. The second wave adds `crates/iron/tests/rails_orm_port.rs`,
+which executes 31 Rails ActiveRecord 8.1.4.1 tests directly through the real
+`iron::orm` API on both the in-memory adapter and SQLite. It covers persistence
+(4), timestamps (2), relations (5), associations (4), validations (2),
+callbacks (8), dirty tracking (4), nested attributes (1) and optimistic locking
+(1). Each test names its `rails:` source in a doc comment. Run it with:
+
+```bash
+cargo test -p iron-framework --test rails_orm_port
+```
+
+The direct runner adapts the same differences as the shared cases: no declared
+association scope or cached association proxy, explicit validation instead of
+`save` validation, hook methods returning `Err` instead of `throw(:abort)`,
+`destroy` returning `bool`, and `save_with_nested` as an explicit call. Other
+adaptations are documented beside each test. It adds direct proof for
+callbacks, dirty tracking, nested attributes and optimistic locking, which the
+shared fixture contract does not expose yet.
+
+O-02 stays partial. The wider Rails ORM model, association, query and
+persistence suite, validation contexts, uniqueness validation (iron
+`Validation` has no uniqueness rule), callback variants and `after_commit`,
+cached association proxies, association-scope declarations and locking on
+destroy are not ported. The shared fixture model endpoint is still a SQLite
+shim; the direct runner is separate direct proof for its 31 cases. The Rails
+suite itself was not run in this workspace; the sources were read from Rails
+8.1.4.1 and mapped to fixture spec v7 and the `iron::orm` API.
 
 ## Reproduce
 

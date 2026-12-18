@@ -23,8 +23,18 @@ or release number is claimed until an owner cuts the tag.
   `9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454`. O-02
   stays partial: the wider Rails ORM model, association, query and persistence
   suite, callbacks and validation contexts are not ported, and the shared
-  fixture model endpoint is a SQLite shim separate from `iron_orm`, so direct
-  `iron_orm` proof is still open.
+  fixture model endpoint is a SQLite shim separate from `iron::orm`; the second
+  wave below adds a direct `iron::orm` runner.
+- O-02 Rails ORM direct runner (partial): added
+  `crates/iron/tests/rails_orm_port.rs`, 31 Rails ActiveRecord 8.1.4.1 tests
+  against the real `iron::orm` API on both memory and SQLite: persistence 4,
+  timestamps 2, relations 5, associations 4, validations 2, callbacks 8, dirty
+  tracking 4, nested attributes 1 and optimistic locking 1. Each test names its
+  Rails source and records adaptations. Shared cases and `cases_hash` are
+  unchanged. O-02 stays partial: the wider Rails ORM suite, validation
+  contexts, uniqueness validation, callback variants, association scopes and
+  proxies, and locking on destroy remain open; the shared fixture model
+  endpoint is still a SQLite shim separate from `iron::orm`.
 - AUTH-14 Devise test wave (partial): 13 shared auth cases under
   `conformance/cases/auth/` port the Devise integration tests for registerable,
   recoverable, confirmable, lockable, rememberable and trackable. The
