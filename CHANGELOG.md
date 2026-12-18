@@ -9,6 +9,16 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Reload budget gate (`benchmarks/reload/gate.mjs`, 2.0 card A2-08): checks a
+  recorded `measure.mjs` result against the reload bar in
+  `PERFORMANCE_BUDGET.md` (detect ≤ 40 ms, rebuild ≤ 200 ms, swap/warm ≤ 10 ms,
+  paint ≤ 20 ms, total ≤ 270 ms, medians). Estimated numbers are rejected:
+  every median, min and max must match the raw trials, `trials_ms` must match
+  the trial rows, the recorded budgets and the document must agree with
+  `budgets.mjs`, the tree must be clean and both safety checks must pass.
+  `--run` measures first and gates the fresh result; `--json PATH` writes the
+  report. Nine tests in `benchmarks/reload/gate.test.mjs` cover a passing
+  result and deliberately slow, edited, dirty and incomplete results.
 - 2.0 card A2-02 (CLI error envelope): `iron` accepts `--json` on every
   command. A failure prints one JSON object to stdout with the keys
   `schemaVersion` (1), `ok` (`false`), `exitCode` and `error` (`code`,

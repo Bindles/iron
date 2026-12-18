@@ -314,3 +314,32 @@ generation swap in `crates/hotreload`; `save-to-screen` in
 `examples/reference/bench/results/` records the full rebuild/restart path for
 the PR-01 number. The docs state which stages meet the 270 ms budget and which
 do not.
+
+## Budget gate
+
+`gate.mjs` enforces the reload rows of `PERFORMANCE_BUDGET.md` on a recorded
+result: detect ≤ 40 ms, rebuild ≤ 200 ms, swap/warm ≤ 10 ms, paint ≤ 20 ms and
+total ≤ 270 ms (medians). The table in `budgets.mjs` is shared with the harness
+and checked against the document, so the gate fails when the two drift.
+
+```sh
+bun benchmarks/reload/gate.mjs --result benchmarks/reload/results/<commit>.json
+bun benchmarks/reload/gate.mjs --run --playwright-dir /path/to/dir-with-node_modules \
+  --out benchmarks/reload/results/$(git rev-parse --short HEAD).json
+```
+
+A result passes only when it comes from a clean `examples/reference` tree, the
+recorded `budgets_ms` match the document, every reported `median_ms`, `min_ms`
+and `max_ms` equals the value computed from the raw `trials` rows and
+`trials_ms`, both safety checks passed, and each median is within budget.
+`--run` executes `measure.mjs` (forwarding `--trials`, `--playwright-dir`,
+`--out`, `--skip-prebuild`, `--skip-checks`, `--skip-paint`, `--no-warmup` and
+`--timeout-ms`) and gates the fresh result; a skipped paint or safety check
+fails the gate. `--json PATH` writes the gate report. Exit status is 0 on a
+pass, 1 for a budget failure or an invalid result, and 2 for usage or I/O
+errors.
+
+`bun test benchmarks/reload/gate.test.mjs` covers a within-budget result, a
+deliberately slow run (over budget), a slow paint run, an edited median, a
+`trials_ms` mismatch, budget drift, dirty trees, skipped paint and missing
+safety checks.

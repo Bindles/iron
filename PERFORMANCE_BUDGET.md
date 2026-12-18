@@ -67,6 +67,17 @@ node scripts/perf-budget.mjs --request-file request.txt --alloc-file alloc.txt \
 `--json PATH` writes the measured values, budgets and pass/fail result as JSON.
 CI uploads that file with the bench artifacts.
 
+The reload bar has its own gate on a recorded harness result:
+
+```bash
+bun benchmarks/reload/gate.mjs --result benchmarks/reload/results/<commit>.json
+```
+
+Add `--run --playwright-dir DIR` to run `benchmarks/reload/measure.mjs` first
+and gate the fresh result. `--json PATH` writes the gate report. The gate reads
+the reload rows of this file and fails when the document, `budgets.mjs` and the
+recorded result disagree; see `benchmarks/reload/README.md`.
+
 CI uses the absolute ceilings above. For the research brief's >5% regression
 rule, run on the same host as a recorded result:
 
@@ -335,8 +346,9 @@ reviewed commit if the new cost is deliberate.
 
 This pass covers the request, allocation, auth and fixed-rate load paths. It
 does not yet put a ceiling on binary size, cold start, or a DB-backed fixture
-app. The reload bar is recorded as a baseline in `benchmarks/reload/README.md`,
-but no gate enforces it yet; the `hot-paths` CI job still records swap timings.
+app. The reload bar is recorded in `benchmarks/reload/README.md` and checked by
+`benchmarks/reload/gate.mjs` against the rows in this file; the reload gate is
+not wired into a blocking CI job yet.
 
 ## Limits
 

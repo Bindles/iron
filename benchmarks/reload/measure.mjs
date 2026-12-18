@@ -43,6 +43,7 @@ import net from "node:net";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { BUDGETS } from "./budgets.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..", "..");
@@ -54,13 +55,6 @@ const EDITION_LINE = /pub const EDITION: &str = "[^"]*";/;
 const ORIGINAL_SOURCE = readFileSync(HOME_RS, "utf8");
 const ORIGINAL_MARKER = ORIGINAL_SOURCE.match(EDITION_LINE)?.[0] ?? null;
 const ORIGINAL_EDITION = ORIGINAL_MARKER?.match(/"([^"]*)"/)?.[1] ?? null;
-const BUDGETS = {
-  detect_ms: 40,
-  rebuild_ms: 200,
-  swap_warm_first_request_ms: 10,
-  paint_ms: 20,
-  total_ms: 270,
-};
 const PAINT_EXPECTED_KEY = "__reload_budget_expected";
 const PAINT_SEEN_KEY = "__reload_budget_seen";
 const PAINT_AT_KEY = "__reload_budget_paint";
