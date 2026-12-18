@@ -390,7 +390,7 @@ impl LibArgs {
             "-C",
             "opt-level=0",
             "-C",
-            "codegen-units=5",
+            "codegen-units=3",
             "-C",
             "lto=off",
             "-C",

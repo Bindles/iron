@@ -295,23 +295,46 @@ pub(super) fn manual_symbol(base: *mut c_void, name: &[u8]) -> Option<*mut c_voi
     if num_names > 65536 {
         return None;
     }
-    for index in 0..num_names {
-        let name_rva =
-            unsafe { read_unaligned(image.add(names + index * 4) as *const u32) } as usize;
+    // The PE export name pointer table is sorted by ASCII name, so a binary
+    // search finds each export in O(log n) reads instead of scanning every
+    // name. The dev host exports thousands of framework symbols and the hot
+    // mapper resolves dozens of imports per activation.
+    let mut low = 0usize;
+    let mut high = num_names;
+    let mut found: Option<usize> = None;
+    while low < high {
+        let mid = low + (high - low) / 2;
+        let name_rva = unsafe { read_unaligned(image.add(names + mid * 4) as *const u32) } as usize;
         let candidate = unsafe { image.add(name_rva) };
         let mut matched = 0usize;
-        while matched < name.len() && unsafe { *candidate.add(matched) } == name[matched] {
+        let order = loop {
+            let byte = unsafe { *candidate.add(matched) };
+            if matched == name.len() {
+                break byte.cmp(&0);
+            }
+            if byte == 0 {
+                break std::cmp::Ordering::Less;
+            }
+            let wanted = name[matched];
+            if byte != wanted {
+                break byte.cmp(&wanted);
+            }
             matched += 1;
-        }
-        if matched == name.len() && unsafe { *candidate.add(matched) } == 0 {
-            let ordinal =
-                unsafe { read_unaligned(image.add(ords + index * 2) as *const u16) } as usize;
-            let function_rva =
-                unsafe { read_unaligned(image.add(funcs + ordinal * 4) as *const u32) } as usize;
-            return Some(unsafe { (base as *mut u8).add(function_rva) as *mut c_void });
+        };
+        match order {
+            std::cmp::Ordering::Equal => {
+                found = Some(mid);
+                break;
+            }
+            std::cmp::Ordering::Less => low = mid + 1,
+            std::cmp::Ordering::Greater => high = mid,
         }
     }
-    None
+    let index = found?;
+    let ordinal = unsafe { read_unaligned(image.add(ords + index * 2) as *const u16) } as usize;
+    let function_rva =
+        unsafe { read_unaligned(image.add(funcs + ordinal * 4) as *const u32) } as usize;
+    Some(unsafe { (base as *mut u8).add(function_rva) as *mut c_void })
 }
 
 unsafe fn resolve_imports(base: *mut u8, dir_rva: u32, dir_size: u32) -> Result<(), String> {

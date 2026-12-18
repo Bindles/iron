@@ -270,3 +270,41 @@ fn finds_named_exports_in_a_mapped_image() {
     put_u32(&mut image, OPT + 112, 0);
     assert!(manual_symbol(base, b"iron_thin_build\0").is_none());
 }
+
+#[test]
+fn binary_searches_a_sorted_export_name_table() {
+    let mut image = vec![0u8; 0x400];
+    put_u32(&mut image, 0x3c, PE_OFFSET as u32);
+    put_u32(&mut image, OPT + 112, 0x200);
+    put_u32(&mut image, 0x200 + 24, 3);
+    put_u32(&mut image, 0x200 + 28, 0x240);
+    put_u32(&mut image, 0x200 + 32, 0x260);
+    put_u32(&mut image, 0x200 + 36, 0x270);
+    for (index, rva) in [0x300u32, 0x310, 0x320].into_iter().enumerate() {
+        put_u32(&mut image, 0x240 + index * 4, rva);
+    }
+    for (index, name_rva) in [0x280u32, 0x288, 0x2a0].into_iter().enumerate() {
+        put_u32(&mut image, 0x260 + index * 4, name_rva);
+        put_u16(&mut image, 0x270 + index * 2, index as u16);
+    }
+    image[0x280..0x286].copy_from_slice(b"alpha\0");
+    image[0x288..0x298].copy_from_slice(b"iron_thin_build\0");
+    image[0x2a0..0x2a5].copy_from_slice(b"zeta\0");
+    let base = image.as_mut_ptr() as *mut c_void;
+    for (name, rva) in [
+        (&b"alpha"[..], 0x300usize),
+        (&b"iron_thin_build"[..], 0x310),
+        (&b"zeta"[..], 0x320),
+    ] {
+        let found = manual_symbol(base, name).expect("export found");
+        assert_eq!(found as usize, base as usize + rva);
+    }
+    for missing in [
+        &b"aardvark"[..],
+        &b"beta"[..],
+        &b"iron_thin_buil"[..],
+        &b"zzz"[..],
+    ] {
+        assert!(manual_symbol(base, missing).is_none());
+    }
+}

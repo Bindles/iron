@@ -99,6 +99,7 @@ struct HotRuntime {
     routes_inc: PathBuf,
     hot_dirs: Vec<OsString>,
     action_objects: Vec<Vec<u8>>,
+    action_slots_current: bool,
     scaffold_bytes: Vec<u8>,
     worker: Option<super::rustc_worker::Worker>,
     worker_unavailable: bool,
@@ -705,6 +706,7 @@ impl Host {
         } else {
             runtime.plan.baseline = snapshot;
             runtime.action_objects.clear();
+            runtime.action_slots_current = false;
             self.hot = Some(runtime);
         }
         HotAttempt::Done(self.rebuild_full())
@@ -928,16 +930,25 @@ impl Host {
             }
             runtime.plan.baseline = snapshot;
             runtime.action_objects.clear();
+            runtime.action_slots_current = false;
             self.hot = Some(runtime);
             return HotAttempt::Done(self.rebuild_full());
         }
         let preflight_ms = preflight_started.elapsed().as_secs_f64() * 1000.0;
         let pack_started = std::time::Instant::now();
         let payload = if routes {
+            // After a controller payload the host already holds an action
+            // image for the current controller, so a route-only payload sends
+            // no action objects and the host keeps the active action slots.
+            let action_objects: &[Vec<u8>] = if runtime.action_slots_current {
+                &[]
+            } else {
+                &runtime.action_objects
+            };
             pack_routes_payload(
                 &runtime.scaffold_bytes,
                 runtime.plan.action_count(),
-                &runtime.action_objects,
+                action_objects,
                 &object_bytes,
             )
         } else {
@@ -957,6 +968,7 @@ impl Host {
         if !routes {
             runtime.action_objects = object_bytes.clone();
         }
+        runtime.action_slots_current = true;
         self.hot = Some(runtime);
         self.pending_bytes = None;
         self.pending_hot = Some(payload);
@@ -1107,6 +1119,7 @@ impl Host {
             routes_inc,
             hot_dirs,
             action_objects,
+            action_slots_current: false,
             scaffold_bytes,
             worker: controller_worker,
             worker_unavailable,
