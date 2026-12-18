@@ -606,19 +606,39 @@ async function checkOldGenerationServes(port, logs, timeoutMs, oldEdition, newEd
 
 async function checkFailedBuildKeepsOld(port, logs, timeoutMs, oldEdition) {
   const before = JSON.parse((await httpGet(port, "/__hotreload/status")).body);
-  const cursor = logs.length;
   const broken = `${sourceWithEdition(oldEdition)}\ncompile_error!("reload-budget-check");\n`;
   atomicWrite(HOME_RS, broken);
-  await waitForLog(
-    logs,
-    cursor,
-    (line) => line.includes("build failed"),
-    timeoutMs,
-    "the broken build to fail",
-  );
-  await sleep(50);
+  // Do not match a log substring: a failed hot slice retries the full plugin,
+  // and its timing line can also say "build failed" before the final error is
+  // published in /__hotreload/status. Wait for the settled status error.
+  const deadline = Date.now() + timeoutMs;
+  let settled = null;
+  while (Date.now() < deadline) {
+    try {
+      const response = await httpGet(port, "/__hotreload/status", { timeoutMs: 1500 });
+      if (response.status === 200) {
+        const status = JSON.parse(response.body);
+        if (
+          status.building === false &&
+          typeof status.error === "string" &&
+          status.error.includes("reload-budget-check")
+        ) {
+          settled = status;
+          break;
+        }
+      }
+    } catch {
+      // The proxy can briefly refuse during a build; keep polling.
+    }
+    await sleep(10);
+  }
+  if (!settled) {
+    throw new Error(
+      `timed out waiting for the broken build to settle (${timeoutMs} ms): ${recentLogs(logs)}`,
+    );
+  }
   const page = await httpGet(port, "/", { timeoutMs: 2000 });
-  const status = JSON.parse((await httpGet(port, "/__hotreload/status")).body);
+  const status = settled;
   const detail = {
     passed: false,
     generation_before: before.generation,
