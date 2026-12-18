@@ -1,0 +1,294 @@
+{
+  "schema": 1,
+  "app": "examples/reference",
+  "measured_at": "2026-12-18T20:45:03.028Z",
+  "commit": "4245c1a32e4f6aaa6149daab99551a4adb7ccf98",
+  "branch": "auth/mail-templates",
+  "dirty": false,
+  "dirty_files": [],
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "version": "Windows 11 Home",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz",
+    "logical_cores": 12,
+    "memory_gib": 15.7
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "runtime": "bun 1.4.2",
+    "playwright": "1.55.0"
+  },
+  "workload": {
+    "app": "examples/reference",
+    "route": "GET /",
+    "save_target": "examples/reference/src/controllers/home.rs EDITION literal",
+    "reload_command": "iron dev --refresh",
+    "watcher_poll_ms": 40,
+    "database": "fresh temporary SQLite file per run",
+    "reload_model": "persistent thin-plugin host on Windows GNU: source-only controller edits rebuild and swap in-process (a cargo capture build provides the compiled invocations; same-length plain string literal edits patch cached action objects without rustc, other controller edits run captured rustc replay on the hot slice, routes edits use the route slice; the host activates hot objects); other edits use supervised child restart (fresh loopback port, proxy switch after its first HTTP response)"
+  },
+  "budgets_ms": {
+    "detect_ms": 40,
+    "rebuild_ms": 200,
+    "swap_warm_first_request_ms": 10,
+    "paint_ms": 20,
+    "total_ms": 270
+  },
+  "methodology": {
+    "start_event": "start of the atomic save of the EDITION marker",
+    "detect_end": "watcher prints `Restarting: Rust source changed`",
+    "rebuild_end": "`Built in <n> ms` printed after the rebuild succeeds (same-length literal-only controller edits patch cached hot objects without rustc, other hot slices run captured rustc replay, otherwise cargo exits successfully)",
+    "rebuild_path": "per-trial `rebuild_path` reads the `[iron dev timing] hot rebuild:` line (`literal-patch` when literal_patch_ms > 0, `hot-compile` when rustc compiled the hot slice, otherwise `fallback`); the line is settled after the measured request with a short grace window so pipe order cannot inflate timings",
+    "swap_warm_first_request_end": "`Ready in <n> ms` printed after the new generation answers its first GET / on loopback (persistent thin host, or the new child on the supervised restart fallback)",
+    "dom_update_end": "Date.now() when MutationObserver first sees #edition with the new text in headless Chromium",
+    "paint_end": "Date.now() in a 0 ms timer after the first animation-frame callback following #edition showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page body swap for script-free pages, otherwise a full reload)",
+    "paint_two_frames_end": "Date.now() two animation frames after #edition shows the new text (previous paint definition, diagnostic only, no budget and not part of the total)",
+    "medians": "median of the measured trials; within_budget compares the median"
+  },
+  "checks": {
+    "old_generation_serves": {
+      "passed": true,
+      "old_edition": "reference-v1",
+      "new_edition": "reference-budget-check",
+      "requests_during_check": 31,
+      "requests_during_build": 22,
+      "old_generation_200_during_build": 22,
+      "new_generation_200_after_ready": 6,
+      "non_200_or_unclassified": 0,
+      "wrong_edition_before_build_finished": 0,
+      "premature_new_before_build_finished": 0
+    },
+    "failed_build_keeps_old": {
+      "passed": true,
+      "generation_before": 2,
+      "generation_after": 2,
+      "old_generation_status": 200,
+      "old_generation_edition_served": true,
+      "error_reported": true,
+      "building": false
+    }
+  },
+  "warmup": {
+    "edition": "reference-warmup",
+    "rebuild_ms": 137.6,
+    "swap_warm_first_request_ms": 1.4,
+    "total_ms": 182
+  },
+  "measurements": {
+    "detect_ms": {
+      "budget_ms": 40,
+      "median_ms": 3,
+      "min_ms": 2,
+      "max_ms": 53,
+      "within_budget": true,
+      "trials_ms": [
+        3,
+        2,
+        9,
+        2,
+        9,
+        53,
+        2
+      ]
+    },
+    "rebuild_ms": {
+      "budget_ms": 200,
+      "median_ms": 1.8,
+      "min_ms": 1.5,
+      "max_ms": 133.7,
+      "within_budget": true,
+      "trials_ms": [
+        133.7,
+        1.7,
+        1.9,
+        1.5,
+        1.8,
+        1.7,
+        1.8
+      ]
+    },
+    "swap_warm_first_request_ms": {
+      "budget_ms": 10,
+      "median_ms": 1.4,
+      "min_ms": 1.3,
+      "max_ms": 1.5,
+      "within_budget": true,
+      "trials_ms": [
+        1.4,
+        1.3,
+        1.5,
+        1.3,
+        1.4,
+        1.4,
+        1.4
+      ]
+    },
+    "dom_update_ms": {
+      "budget_ms": null,
+      "median_ms": 3,
+      "min_ms": 3,
+      "max_ms": 4,
+      "within_budget": null,
+      "trials_ms": [
+        3,
+        4,
+        4,
+        3,
+        3,
+        3,
+        3
+      ]
+    },
+    "paint_ms": {
+      "budget_ms": 20,
+      "median_ms": 7,
+      "min_ms": 6,
+      "max_ms": 17,
+      "within_budget": true,
+      "trials_ms": [
+        6,
+        7,
+        17,
+        7,
+        17,
+        6,
+        8
+      ]
+    },
+    "paint_two_frames_ms": {
+      "budget_ms": null,
+      "median_ms": 23,
+      "min_ms": 21,
+      "max_ms": 33,
+      "within_budget": null,
+      "trials_ms": [
+        21,
+        23,
+        33,
+        22,
+        33,
+        22,
+        24
+      ]
+    },
+    "total_ms": {
+      "budget_ms": 270,
+      "median_ms": 29.2,
+      "min_ms": 11.8,
+      "max_ms": 144.1,
+      "within_budget": true,
+      "trials_ms": [
+        144.1,
+        12,
+        29.4,
+        11.8,
+        29.2,
+        62.1,
+        13.2
+      ]
+    }
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "edition": "reference-budget-1",
+      "detect_ms": 3,
+      "rebuild_ms": 133.7,
+      "swap_warm_first_request_ms": 1.4,
+      "dom_update_ms": 3,
+      "paint_ms": 6,
+      "paint_two_frames_ms": 21,
+      "total_ms": 144.1,
+      "rebuild_path": "hot-compile",
+      "hot_compile_ms": 132.1,
+      "literal_patch_ms": 0
+    },
+    {
+      "trial": 2,
+      "edition": "reference-budget-2",
+      "detect_ms": 2,
+      "rebuild_ms": 1.7,
+      "swap_warm_first_request_ms": 1.3,
+      "dom_update_ms": 4,
+      "paint_ms": 7,
+      "paint_two_frames_ms": 23,
+      "total_ms": 12,
+      "rebuild_path": "literal-patch",
+      "hot_compile_ms": 0,
+      "literal_patch_ms": 0.2
+    },
+    {
+      "trial": 3,
+      "edition": "reference-budget-3",
+      "detect_ms": 9,
+      "rebuild_ms": 1.9,
+      "swap_warm_first_request_ms": 1.5,
+      "dom_update_ms": 4,
+      "paint_ms": 17,
+      "paint_two_frames_ms": 33,
+      "total_ms": 29.4,
+      "rebuild_path": "literal-patch",
+      "hot_compile_ms": 0,
+      "literal_patch_ms": 0.2
+    },
+    {
+      "trial": 4,
+      "edition": "reference-budget-4",
+      "detect_ms": 2,
+      "rebuild_ms": 1.5,
+      "swap_warm_first_request_ms": 1.3,
+      "dom_update_ms": 3,
+      "paint_ms": 7,
+      "paint_two_frames_ms": 22,
+      "total_ms": 11.8,
+      "rebuild_path": "literal-patch",
+      "hot_compile_ms": 0,
+      "literal_patch_ms": 0.2
+    },
+    {
+      "trial": 5,
+      "edition": "reference-budget-5",
+      "detect_ms": 9,
+      "rebuild_ms": 1.8,
+      "swap_warm_first_request_ms": 1.4,
+      "dom_update_ms": 3,
+      "paint_ms": 17,
+      "paint_two_frames_ms": 33,
+      "total_ms": 29.2,
+      "rebuild_path": "literal-patch",
+      "hot_compile_ms": 0,
+      "literal_patch_ms": 0.2
+    },
+    {
+      "trial": 6,
+      "edition": "reference-budget-6",
+      "detect_ms": 53,
+      "rebuild_ms": 1.7,
+      "swap_warm_first_request_ms": 1.4,
+      "dom_update_ms": 3,
+      "paint_ms": 6,
+      "paint_two_frames_ms": 22,
+      "total_ms": 62.1,
+      "rebuild_path": "literal-patch",
+      "hot_compile_ms": 0,
+      "literal_patch_ms": 0.2
+    },
+    {
+      "trial": 7,
+      "edition": "reference-budget-7",
+      "detect_ms": 2,
+      "rebuild_ms": 1.8,
+      "swap_warm_first_request_ms": 1.4,
+      "dom_update_ms": 3,
+      "paint_ms": 8,
+      "paint_two_frames_ms": 24,
+      "total_ms": 13.2,
+      "rebuild_path": "literal-patch",
+      "hot_compile_ms": 0,
+      "literal_patch_ms": 0.2
+    }
+  ]
+}
