@@ -57,25 +57,48 @@ mod imp {
 
     const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
 
+    #[repr(C)]
+    struct MemoryBasicInformation {
+        base_address: *mut c_void,
+        allocation_base: *mut c_void,
+        allocation_protect: u32,
+        _padding0: u32,
+        region_size: usize,
+        state: u32,
+        protect: u32,
+        kind: u32,
+        _padding1: u32,
+    }
+
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn LoadLibraryW(name: *const u16) -> *mut c_void;
         fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+        fn VirtualQuery(
+            address: *const c_void,
+            buffer: *mut MemoryBasicInformation,
+            length: usize,
+        ) -> usize;
     }
 
-    unsafe fn read_u16(base: *const u8, offset: usize) -> u16 {
-        unsafe { u16::from_le_bytes([*base.add(offset), *base.add(offset + 1)]) }
+    fn read_u16(image: &[u8], offset: usize) -> Result<u16, String> {
+        let end = offset
+            .checked_add(2)
+            .ok_or_else(|| "rustc driver PE header is malformed".to_string())?;
+        let bytes = image
+            .get(offset..end)
+            .ok_or_else(|| "rustc driver PE header is truncated".to_string())?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
     }
 
-    unsafe fn read_u32(base: *const u8, offset: usize) -> u32 {
-        unsafe {
-            u32::from_le_bytes([
-                *base.add(offset),
-                *base.add(offset + 1),
-                *base.add(offset + 2),
-                *base.add(offset + 3),
-            ])
-        }
+    fn read_u32(image: &[u8], offset: usize) -> Result<u32, String> {
+        let end = offset
+            .checked_add(4)
+            .ok_or_else(|| "rustc driver PE header is malformed".to_string())?;
+        let bytes = image
+            .get(offset..end)
+            .ok_or_else(|| "rustc driver PE header is truncated".to_string())?;
+        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }
 
     fn is_run_compiler_name(name: &str) -> bool {
@@ -84,65 +107,143 @@ mod imp {
                 || name.contains("17rustc_driver_impl12run_compilerE"))
     }
 
-    /// Find the exported `rustc_driver_impl::run_compiler` symbol in a loaded
-    /// driver DLL by walking its PE export name table. The crate hash in the
-    /// v0 symbol changes between toolchains, so the name is matched by shape.
-    unsafe fn find_run_compiler(module: *mut c_void) -> Result<*mut c_void, String> {
-        let base = module.cast::<u8>();
-        let pe = unsafe { read_u32(base, 0x3c) } as usize;
-        if pe == 0 || unsafe { std::slice::from_raw_parts(base.add(pe), 4) } != b"PE\0\0" {
+    /// Return the name bytes of the exported `rustc_driver_impl::run_compiler`
+    /// symbol from a mapped PE image. Every offset comes from the file, so all
+    /// reads are bounds-checked against the mapped image size. The crate hash
+    /// in the v0 symbol changes between toolchains, so the name is matched by
+    /// shape rather than exactly.
+    fn find_run_compiler_name(image: &[u8]) -> Result<Vec<u8>, String> {
+        let pe = read_u32(image, 0x3c)? as usize;
+        let signature_end = pe
+            .checked_add(4)
+            .ok_or_else(|| "rustc driver has no PE header".to_string())?;
+        if image.get(pe..signature_end) != Some(b"PE\0\0".as_slice()) {
             return Err("rustc driver has no PE header".to_string());
         }
-        let coff = pe + 4;
-        let sections = unsafe { read_u16(base, coff + 2) } as usize;
-        let optional_size = unsafe { read_u16(base, coff + 16) } as usize;
-        let optional = coff + 20;
-        let magic = unsafe { read_u16(base, optional) };
-        let directories = match magic {
-            0x20b => optional + 112,
-            0x10b => optional + 96,
+        let coff = signature_end;
+        let sections = read_u16(image, coff + 2)? as usize;
+        let optional_size = read_u16(image, coff + 16)? as usize;
+        let optional = coff
+            .checked_add(20)
+            .ok_or_else(|| "rustc driver PE header is malformed".to_string())?;
+        let magic = read_u16(image, optional)?;
+        let directory_offset = match magic {
+            0x20b => 112,
+            0x10b => 96,
             _ => return Err("rustc driver has an unknown PE format".to_string()),
         };
-        let export_rva = unsafe { read_u32(base, directories) } as usize;
-        if export_rva == 0 || sections == 0 || optional_size < 2 {
+        if sections == 0 || optional_size < directory_offset + 8 {
             return Err("rustc driver exports no run_compiler symbol".to_string());
         }
-        let export = base.wrapping_add(export_rva);
-        let names_count = unsafe { read_u32(export, 24) } as usize;
-        let names_rva = unsafe { read_u32(export, 32) } as usize;
+        let directories = optional
+            .checked_add(directory_offset)
+            .ok_or_else(|| "rustc driver PE header is malformed".to_string())?;
+        let export_rva = read_u32(image, directories)? as usize;
+        if export_rva == 0 {
+            return Err("rustc driver exports no run_compiler symbol".to_string());
+        }
+        let names_count_offset = export_rva
+            .checked_add(24)
+            .ok_or_else(|| "rustc driver export table is malformed".to_string())?;
+        let names_rva_offset = export_rva
+            .checked_add(32)
+            .ok_or_else(|| "rustc driver export table is malformed".to_string())?;
+        let names_count = read_u32(image, names_count_offset)? as usize;
+        let names_rva = read_u32(image, names_rva_offset)? as usize;
         if names_rva == 0 || names_count == 0 || names_count > 200_000 {
             return Err("rustc driver export table is empty".to_string());
         }
-        let names = base.wrapping_add(names_rva);
         for index in 0..names_count {
-            let name_rva = unsafe { read_u32(names, index * 4) } as usize;
-            if name_rva == 0 {
+            let entry_offset = names_rva
+                .checked_add(index * 4)
+                .ok_or_else(|| "rustc driver export table is malformed".to_string())?;
+            let name_rva = read_u32(image, entry_offset)? as usize;
+            if name_rva == 0 || name_rva >= image.len() {
                 continue;
             }
-            let pointer = base.wrapping_add(name_rva);
-            let mut length = 0usize;
-            while length < 512 && unsafe { *pointer.add(length) } != 0 {
-                length += 1;
-            }
-            if length == 512 {
+            let tail = &image[name_rva..];
+            let scan = &tail[..tail.len().min(512)];
+            let Some(length) = scan.iter().position(|&byte| byte == 0) else {
                 continue;
-            }
-            let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+            };
+            let bytes = &scan[..length];
             let Ok(name) = std::str::from_utf8(bytes) else {
                 continue;
             };
-            if !is_run_compiler_name(name) {
-                continue;
-            }
-            let Ok(c_name) = CString::new(bytes.to_vec()) else {
-                continue;
-            };
-            let entry = unsafe { GetProcAddress(module, c_name.as_ptr().cast::<u8>()) };
-            if !entry.is_null() {
-                return Ok(entry);
+            if is_run_compiler_name(name) {
+                return Ok(bytes.to_vec());
             }
         }
         Err("rustc driver exports no run_compiler symbol".to_string())
+    }
+
+    fn module_image(module: *mut c_void) -> Result<&'static [u8], String> {
+        let mut info = std::mem::MaybeUninit::<MemoryBasicInformation>::zeroed();
+        let size = std::mem::size_of::<MemoryBasicInformation>();
+        let written = unsafe { VirtualQuery(module.cast(), info.as_mut_ptr(), size) };
+        if written < size {
+            return Err("rustc driver module has no memory information".to_string());
+        }
+        let info = unsafe { info.assume_init() };
+        let base = module.cast::<u8>();
+        if base.is_null() || info.region_size < 0x40 {
+            return Err("rustc driver module is empty".to_string());
+        }
+        // Read only the first mapped page for headers, then bound the image
+        // slice by the PE SizeOfImage field so export offsets cannot reach
+        // beyond the image. VirtualQuery reports one protection region, not
+        // the whole image, so confirm the last image page belongs to the same
+        // allocation instead of comparing with the first region size.
+        let header_len = info.region_size.min(0x1000);
+        let header = unsafe { std::slice::from_raw_parts(base, header_len) };
+        let pe = read_u32(header, 0x3c)? as usize;
+        let coff = pe
+            .checked_add(4)
+            .ok_or_else(|| "rustc driver PE header is malformed".to_string())?;
+        let optional = coff
+            .checked_add(20)
+            .ok_or_else(|| "rustc driver PE header is malformed".to_string())?;
+        let size_field = coff
+            .checked_add(16)
+            .ok_or_else(|| "rustc driver PE header is malformed".to_string())?;
+        let optional_size = read_u16(header, size_field)? as usize;
+        if optional_size < 60 {
+            return Err("rustc driver PE header is truncated".to_string());
+        }
+        let magic = read_u16(header, optional)?;
+        if magic != 0x20b && magic != 0x10b {
+            return Err("rustc driver has an unknown PE format".to_string());
+        }
+        let image_size = read_u32(header, optional + 56)? as usize;
+        if image_size < 0x40 {
+            return Err("rustc driver PE image size is invalid".to_string());
+        }
+        let mut tail = std::mem::MaybeUninit::<MemoryBasicInformation>::zeroed();
+        let last = unsafe { base.add(image_size - 1) };
+        let written = unsafe { VirtualQuery(last.cast(), tail.as_mut_ptr(), size) };
+        if written < size {
+            return Err("rustc driver PE image is not mapped".to_string());
+        }
+        let tail = unsafe { tail.assume_init() };
+        if tail.allocation_base != info.allocation_base {
+            return Err("rustc driver PE image size is invalid".to_string());
+        }
+        Ok(unsafe { std::slice::from_raw_parts(base, image_size) })
+    }
+
+    /// Find the exported `rustc_driver_impl::run_compiler` symbol in a loaded
+    /// driver DLL and resolve its address with `GetProcAddress`.
+    unsafe fn find_run_compiler(module: *mut c_void) -> Result<*mut c_void, String> {
+        let image = module_image(module)?;
+        let bytes = find_run_compiler_name(image)?;
+        let c_name = CString::new(bytes)
+            .map_err(|_| "rustc driver export name has a NUL byte".to_string())?;
+        let entry = unsafe { GetProcAddress(module, c_name.as_ptr().cast::<u8>()) };
+        if entry.is_null() {
+            Err("rustc driver exports no run_compiler symbol".to_string())
+        } else {
+            Ok(entry)
+        }
     }
 
     unsafe extern "C" fn drop_noop(_: *mut u8) {}
@@ -475,6 +576,49 @@ mod imp {
             let second = worker_token();
             assert!(first.contains("IRONWORKER-"));
             assert_ne!(first, second);
+        }
+
+        fn synthetic_pe(export_name: &str) -> Vec<u8> {
+            let mut image = vec![0u8; 0x400];
+            image[0..2].copy_from_slice(b"MZ");
+            image[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+            image[0x80..0x84].copy_from_slice(b"PE\0\0");
+            let coff = 0x84;
+            image[coff + 2..coff + 4].copy_from_slice(&1u16.to_le_bytes());
+            image[coff + 16..coff + 18].copy_from_slice(&240u16.to_le_bytes());
+            let optional = coff + 20;
+            image[optional..optional + 2].copy_from_slice(&0x20bu16.to_le_bytes());
+            image[optional + 56..optional + 60].copy_from_slice(&0x400u32.to_le_bytes());
+            image[optional + 112..optional + 116].copy_from_slice(&0x180u32.to_le_bytes());
+            let export = 0x180usize;
+            image[export + 24..export + 28].copy_from_slice(&1u32.to_le_bytes());
+            image[export + 32..export + 36].copy_from_slice(&0x1c0u32.to_le_bytes());
+            image[0x1c0..0x1c4].copy_from_slice(&0x1e0u32.to_le_bytes());
+            image[0x1e0..0x1e0 + export_name.len()].copy_from_slice(export_name.as_bytes());
+            image
+        }
+
+        #[test]
+        fn pe_export_parser_finds_run_compiler_and_checks_bounds() {
+            let name = "_RNvCscjY8YunJP0m_17rustc_driver_impl12run_compiler";
+            let image = synthetic_pe(name);
+            assert_eq!(find_run_compiler_name(&image).unwrap(), name.as_bytes());
+            assert!(find_run_compiler_name(&image[..0x80]).is_err());
+            let mut no_signature = image.clone();
+            no_signature[0x80..0x84].copy_from_slice(b"XX\0\0");
+            assert!(find_run_compiler_name(&no_signature).is_err());
+            let mut empty_names = image.clone();
+            empty_names[0x180 + 24..0x180 + 28].copy_from_slice(&0u32.to_le_bytes());
+            assert!(find_run_compiler_name(&empty_names).is_err());
+            let mut huge_names = image.clone();
+            huge_names[0x180 + 24..0x180 + 28].copy_from_slice(&200_001u32.to_le_bytes());
+            assert!(find_run_compiler_name(&huge_names).is_err());
+            let mut bad_name_rva = image.clone();
+            bad_name_rva[0x180 + 32..0x180 + 36].copy_from_slice(&0xffff_fff0u32.to_le_bytes());
+            assert!(find_run_compiler_name(&bad_name_rva).is_err());
+            let mut no_name = image;
+            no_name[0x1c0..0x1c4].copy_from_slice(&0x3ffu32.to_le_bytes());
+            assert!(find_run_compiler_name(&no_name).is_err());
         }
     }
 }
