@@ -207,22 +207,25 @@ connections and injects the refresh client; the client uses the status's
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.
 
-On the reference app at `9665c00` (clean seven-trial run) the median stages
-were detect 8.0 ms, rebuild 1.6 ms, swap/warm 4.0 ms and paint 15.0 ms
-(total 29.1 ms; all four stages and the total are inside budget, and the gate
-passes). Trial 1 was a length-changing controller edit on captured rustc
-(rebuild 176.1 ms); trials 2-7 were same-length literal edits on the guarded
-literal fast path (rebuild 1.5-2.1 ms, literal patch 0.2-0.3 ms each). The raw
-detect trials included one 68 ms outlier; the median is 8.0 ms. The previous
-clean run at `0d491d0` measured 8.0 / 1.6 / 3.9 / 17.0 ms (total 30.5 ms);
-before it `58874fa` measured 2.0 / 187.1 / 4.1 / 14.0 ms (total 210.8 ms);
-`fcfd795` measured 195.7 ms. The median rebuild is the literal-patch median;
-non-literal controller edits still pay the roughly 180-210 ms rustc floor
-depending on host noise (soak unloaded controller rebuild median 181.4 ms). Paint is measured with a 0 ms timer after the first animation-frame
+On the reference app at `8584291` (clean seven-trial run) the median stages
+were detect 8.0 ms, rebuild 1.7 ms, swap/warm 3.9 ms and paint 15.0 ms
+(total 29.4 ms; all four stages and the total are inside budget, and the gate
+passes). Trial 1 was a length-changing controller edit on the persistent rustc
+worker (rebuild 125.7 ms, compile 124.1 ms); trials 2-7 were same-length
+literal edits on the guarded literal fast path (rebuild 1.5-1.8 ms, literal
+patch 0.2-0.3 ms each). Detect raw trials were 3-9 ms; the median is 8.0 ms.
+The previous clean run at `9665c00` measured 8.0 / 1.6 / 4.0 / 15.0 ms (total
+29.1 ms; trial 1 176.1 ms rustc rebuild); before it `0d491d0` measured
+8.0 / 1.6 / 3.9 / 17.0 ms (total 30.5 ms); `58874fa` measured
+2.0 / 187.1 / 4.1 / 14.0 ms (total 210.8 ms); `fcfd795` measured 195.7 ms. The
+median rebuild is the literal-patch median; non-literal controller edits now
+run warm on the worker at about 120-130 ms (soak unloaded controller rebuild
+median 126.1 ms), down from the roughly 180-210 ms fresh-rustc floor (soak
+181.4 ms at `9665c00`). Paint is measured with a 0 ms timer after the first animation-frame
 callback following the `#edition` change (after that frame's renderer paint;
 display presentation is not observable from the page); the previous
 two-animation-frame definition stays as a diagnostic (31.0 ms, raw 22-33 ms;
-31.0 ms at `0d491d0`; 30.0 ms at `58874fa`; 24.0 ms at `fcfd795`). The text reached the DOM in a median 3.0 ms (raw 3-4). Source-only edits on
+30.0 ms at `8584291`; 31.0 ms at `9665c00`; 31.0 ms at `0d491d0`; 30.0 ms at `58874fa`; 24.0 ms at `fcfd795`). The text reached the DOM in a median 4.0 ms (raw 3-4). Source-only edits on
 Windows GNU use the persistent thin-plugin host.
 A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
 a scaffold DLL and an incremental cache, the edit is checked against a `src/`
@@ -236,7 +239,25 @@ owns the dispatch slot tables and exports `__iron_hot_slot` and
 the cached action objects so controller actions survive the route swap. Hot
 compiles use a pruned `-L` search path (one flat hard-link directory of
 dependency metadata plus the direct, proc-macro and native directories;
-scratch probe 142.7 vs 171.5 ms median). A watcher thread reads the object
+scratch probe 142.7 vs 171.5 ms median). On Windows x86_64 controller hot
+compiles also reuse a persistent rustc worker: an isolated `iron` child loads
+the toolchain's `rustc_driver-<hash>.dll` once, walks the PE export table for
+`rustc_driver_impl::run_compiler`, and calls that export again for each edit
+through a handcrafted no-op `Callbacks` vtable. The warm args, cwd and
+environment are fixed and checked before each compile, and worker control
+variables are removed before rustc sees the environment. A compile error
+aborts the worker (rustc unwinds across the driver DLL), so that edit uses
+normal captured rustc replay; a replacement worker starts during the fallback
+and is kept after a failed build so the next edit is warm. Missing DLL/export,
+unsupported platforms, non-Unicode arguments, worker crashes or a 30 s timeout
+fall back to normal rustc, and a spurious worker failure whose normal compile
+succeeds disables the worker for the session. The driver vtable and symbol
+shape are compiler internals, so the worker is best effort and the warm
+self-test compile must produce objects before it is trusted. This removes the
+repeated rustc startup and driver page-in: steady controller compiles drop
+from ~180-200 ms to ~120-130 ms (soak rebuild median 126.1 ms, reload median
+138 ms; clean run trial 1 rebuild 125.7 ms). Routes still use normal captured
+rustc. A watcher thread reads the object
 files while rustc closes them; the CLI preflights them as COFF against host
 exports and runtime symbols, and the host maps them directly into executable
 memory (sections, relocations, import slots, jump thunks, `.pdata` registration)
@@ -279,7 +300,7 @@ hot/full plugin builds. Hot-slice activation sends `skip-prepare|` and skips
 `prepare` (services stay alive); full/initial activations run `prepare` on a
 fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
 link or setup failures fall back to the full plugin or replay/restart. Previous
-clean runs: `9665c00` 29.1 ms (literal-patch median; trial 1 rustc total 263.0 ms, max 263.0 ms), `0d491d0` 30.5 ms (trial 1 rustc total 198.1 ms), `58874fa` 210.8 ms, `fcfd795` 195.7 ms, `b2cb2bd` 211.5 ms, `38125f3` 228.6 ms (two-frame paint), `d967367` 244.6 ms, `53309e0` 228.6 ms,
+clean runs: `8584291` 29.4 ms (literal-patch median; trial 1 worker total 145.1 ms, max 145.1 ms), `9665c00` 29.1 ms (literal-patch median; trial 1 rustc total 263.0 ms, max 263.0 ms), `0d491d0` 30.5 ms (trial 1 rustc total 198.1 ms), `58874fa` 210.8 ms, `fcfd795` 195.7 ms, `b2cb2bd` 211.5 ms, `38125f3` 228.6 ms (two-frame paint), `d967367` 244.6 ms, `53309e0` 228.6 ms,
 `77b751f` 245.0 ms, `895e6b2` 260.7 ms,
 `0a9f515` 462.7 ms,
 `6d73d5a` 479.9 ms, `cf6cbc4` 1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a`
@@ -290,10 +311,10 @@ scroll) and falls back to a full reload for pages with application scripts, a
 changed `<head>`, a redirected or non-HTML response, or a failed fetch. Paint is
 measured with a 0 ms timer after the first animation frame following the
 `#edition` change (after that frame's renderer paint; 15.0 ms median at
-`9665c00`, 17.0 ms at `0d491d0`, 14.0 ms at `58874fa`, 9.0 ms at `fcfd795`); the earlier two-animation-frame definition, a 17-33 ms floor at
+`8584291`, 15.0 ms at `9665c00`, 17.0 ms at `0d491d0`, 14.0 ms at `58874fa`, 9.0 ms at `fcfd795`); the earlier two-animation-frame definition, a 17-33 ms floor at
 60 Hz even when the DOM update takes 5 ms, stays as the diagnostic
-`paint_two_frames_ms` (31.0 ms at `9665c00`, 31.0 ms at `0d491d0`, 30.0 ms at `58874fa`, 24.0 ms at `fcfd795`). The swap stage is a few milliseconds
-(4.0 ms median at `9665c00`; 3.9 ms at `0d491d0`; 4.1 ms at `58874fa`; 4.0 ms at `fcfd795`; 4.1 ms at `b2cb2bd`; 4.2 ms at `38125f3`; 3.5 ms at `0ed78dc`) because the DLL is loaded from
+`paint_two_frames_ms` (30.0 ms at `8584291`, 31.0 ms at `9665c00`, 31.0 ms at `0d491d0`, 30.0 ms at `58874fa`, 24.0 ms at `fcfd795`). The swap stage is a few milliseconds
+(3.9 ms median at `8584291`; 4.0 ms at `9665c00`; 3.9 ms at `0d491d0`; 4.1 ms at `58874fa`; 4.0 ms at `fcfd795`; 4.1 ms at `b2cb2bd`; 4.2 ms at `38125f3`; 3.5 ms at `0ed78dc`) because the DLL is loaded from
 pipe bytes without a fresh file scan and the hot slice skips `prepare`; supervising a child restart previously paid a ~230-250 ms
 first-execution scan of each linked executable. The hot slice handles one simple
 controller and `src/routes.rs`; an edit outside those guards falls back to the
@@ -301,11 +322,12 @@ full plugin and disables the hot path for that session. Action and route slots
 are process-wide: a request already in flight on an old generation that has
 not reached its action yet can dispatch through the newest slots, while
 requests already inside an action finish on the mapped old code. A routes-only edit at
-`9665c00` measured total 199.5 ms median (detect 3.0, rebuild 184.1 with hot
-compile 183.0, swap 6.6, request 4.0 ms) against 481.3 ms total for a full
-plugin fallback edit in the same run (`benchmarks/reload/results/routes-9665c00.json`,
+`8584291` measured total 191.2 ms median (detect 3.0, rebuild 176.9 with hot
+compile 175.8, swap 6.2, request 4.0 ms) against 496.5 ms total for a full
+plugin fallback edit in the same run (`benchmarks/reload/results/routes-8584291.json`,
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)); the previous
-clean run at `0d491d0` measured 201.6 ms against 501.6 ms, the run at
+clean run at `9665c00` measured 199.5 ms against 481.3 ms, the run at
+`0d491d0` measured 201.6 ms against 501.6 ms, the run at
 `b75d0ca` measured 206.1 ms against 505.9 ms, the run at
 `3d6be46` measured 202.8 ms against 500.1 ms and the run at `9998387`
 measured 253.7 ms against 554.2 ms. The route benchmark tolerates
@@ -320,6 +342,23 @@ hand-rolled HTTP parser still returns 501 for chunked request bodies.
 Several faster-sounding paths were measured on this Windows host; direct
 rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
 
+- **Persistent rustc worker (adopted in pass 12).** The controller hot slice
+  reuses one isolated `iron` child that loads `rustc_driver-<hash>.dll` once
+  and calls its exported `run_compiler` again for each edit through a
+  handcrafted no-op `Callbacks` vtable. Compile errors abort the worker, so
+  that edit falls back to normal captured rustc while a replacement worker
+  starts; missing/unsupported worker setups fall back to normal rustc. Clean
+  controller run at `8584291` measured 8.0 / 1.7 / 3.9 / 15.0 ms medians, total
+  29.4 ms (trial 1 125.7 ms rebuild on the worker, compile 124.1 ms; trials
+  2-7 1.5-1.8 ms literal patches); the first soak pass with the worker recorded
+  15 unloaded controller reloads at 138 ms median (rebuild 126.1 ms) against
+  195 ms (rebuild 181.4 ms) at `9665c00`, and the clean route run at `8584291`
+  was 191.2 ms against 496.5 ms fallback. The worker is Windows x86_64 only,
+  keeps the driver resident in its own child (prototype working set near
+  90-100 MB over 80 compiles, not included in the soak host memory sample), and
+  the first compile after a worker restart is about the old rustc cost
+  (194.6 ms recovery rebuild in the soak). Routes still compile on normal
+  captured rustc.
 - **Same-length literal fast path (adopted in pass 10, hardened in pass 11).** A guarded
   literal-only source diff and cached-object `.rdata` patch avoid rustc for
   same-length plain string-literal controller edits in direct const declarations
@@ -329,9 +368,10 @@ rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:
   the nine-phase local soak passed (5,189 concurrent requests over 8 hot
   compiles and 7 literal patches, 0 bad, failed-build and duplicate-route
   recovery, 30 generations +1.66 MiB working / +2.21 MiB private).
-  Non-literal controller compiles still pay the rustc floor (roughly 180-210 ms
-  depending on host noise); this does not make general code edits faster than
-  rustc.
+  At `9665c00` non-literal controller compiles still paid the fresh-rustc floor
+  (roughly 180-210 ms); the persistent worker added in pass 12 now brings warm
+  controller compiles to about 120-130 ms on Windows x86_64, while routes and
+  worker fallbacks still use rustc.
 - **Guarded controller slice, object plugins, pipe bytes and manual PE loading
   (adopted in pass 5).** A six-contender tournament in scratch produced:
   `hot-slice-2` (guarded controller-only slice, save→HTTP 244.8 ms median:
@@ -1137,7 +1177,9 @@ second, bidirectional call; they are not claimed here.
   functions/blocks, patterns, attributes, local macros or method/index uses. Code,
   signature, type, length, escape, raw/byte/C string, compile-time-sensitive,
   comment and whitespace edits still run rustc; general controller compiles
-  remain roughly 180-210 ms depending on host noise.
+  use the persistent worker at roughly 120-130 ms on Windows x86_64 and fall
+  back to fresh rustc at roughly 180-210 ms if the worker cannot run. Routes
+  still compile on normal captured rustc.
 * **Development only.** The loader trusts the worker. The ABI guard prevents
   mistakes between compatible builds; it is not a sandbox and does not stop a
   malicious library.

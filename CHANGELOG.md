@@ -9,6 +9,49 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Persistent rustc worker for hot controller slices (`8584291`): on Windows
+  x86_64 the controller slice keeps one isolated `iron` child in worker mode.
+  The child loads the toolchain's `rustc_driver-<hash>.dll` once, walks the PE
+  export table for `rustc_driver_impl::run_compiler`, and calls that export
+  again for each controller edit through a handcrafted no-op `Callbacks`
+  vtable. Warm args, cwd and environment are fixed and checked before each
+  compile; worker control variables are removed before rustc sees the
+  environment. This removes repeated rustc startup and driver page-in from
+  the hot compile. A compile error aborts the worker process (rustc unwinds
+  across the driver DLL), so that edit uses normal captured rustc replay; a
+  replacement worker starts during the fallback and is kept after a failed
+  build so the next edit is warm. Missing DLL/export, unsupported platforms,
+  non-Unicode args, worker crashes and a 30 s timeout fall back to normal
+  rustc, and a spurious worker failure whose normal compile succeeds disables
+  the worker for the session. The driver vtable and symbol shape are compiler
+  internals, so the worker is best effort and the warm self-test compile must
+  produce objects before it is trusted. Clean controller run at `8584291`
+  (`benchmarks/reload/results/8584291.json`): detect 8.0, rebuild 1.7,
+  swap/warm 3.9, paint 15.0 ms (two-frame diagnostic 30.0), total 29.4 ms;
+  trial 1 was 125.7 ms rebuild on the worker (compile 124.1 ms) and trials 2-7
+  were 1.5-1.8 ms literal patches (patch 0.2-0.3 ms); all five gate rows and
+  both safety checks pass. Clean nine-phase soak at `8584291`
+  (`benchmarks/reload/results/soak-8584291.json`): 15 unloaded length-changing
+  controller reloads median 138 ms (rebuild 126.1 ms, raw rebuild
+  122.1-152.9 ms) against 195 ms (rebuild 181.4 ms) at `9665c00`, 15 literal
+  patches median 8 ms (rebuild 1.5 ms, patch 0.2 ms), 3,962 concurrent
+  requests through 15 mixed reloads (8 hot compiles, 7 literal patches) with 0
+  bad responses and 14 editions seen; failed build kept generation 1 and
+  recovered in 208 ms (rebuild 194.6 ms), route add/remove 194/187 ms,
+  controller edit then route add/remove 140/204/210 ms, rapid saves converged
+  in 221 ms, 30 generations on one host pid with same-host/all-hot-slot
+  indirect evidence and +1.05 MiB working / +1.09 MiB private host memory,
+  and duplicate-route failure kept generation 84 serving with `/about` 404 and
+  recovered through the full plugin in 487 ms (post-recovery route add
+  492 ms). Clean route run at `8584291`
+  (`benchmarks/reload/results/routes-8584291.json`): detect 3.0, rebuild 176.9
+  (hot compile 175.8), swap 6.2, request 4.0 ms, total 191.2 ms against
+  496.5 ms full-plugin fallback; all 7 trials hot and all checks pass. Routes
+  are unchanged and still compile on normal captured rustc. The worker is
+  Windows x86_64 only, keeps the driver resident in its own child (prototype
+  working set near 90-100 MB over 80 compiles; not included in the soak host
+  memory sample), and its first compile after a restart is about the old cost
+  (194.6 ms recovery rebuild).
 - Local hot-reload soak harness (`benchmarks/reload/soak.mjs`): drives the real
   `iron dev --refresh` loop through failed-build recovery, 15 unloaded
   length-changing controller reloads, 15 same-length literal reloads,

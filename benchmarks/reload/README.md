@@ -9,7 +9,7 @@ in-process `cdylib` generation swap in `crates/hotreload`.
 | Stage | Budget | Start | End |
 |---|---:|---|---|
 | Detect the save | 40 ms | start of the atomic save of the `EDITION` marker | `Restarting: Rust source changed` |
-| Rebuild | 200 ms | watcher detects the save | `Built in <n> ms` after the rebuild succeeds (same-length plain string literal controller edits patch cached hot objects without rustc; other source-only hot slices run captured rustc replay; otherwise cargo exits) |
+| Rebuild | 200 ms | watcher detects the save | `Built in <n> ms` after the rebuild succeeds (same-length plain string literal controller edits patch cached hot objects without rustc; other source-only hot slices run captured rustc replay, with controller hot slices reusing a persistent driver worker on Windows x86_64; otherwise cargo exits) |
 | Swap, warm, first request | 10 ms | build finished | `Ready in <n> ms` after the new generation answers its first `GET /` on loopback (persistent thin host, or the new child on the restart fallback) |
 | Paint the change | 20 ms | new generation is ready and the proxy pushes the swap | `Date.now()` in a 0 ms timer after the first animation-frame callback that follows `#edition` showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page body swap for script-free pages, otherwise a full reload) |
 
@@ -26,36 +26,37 @@ machine, toolchain, commit and raw trials, and is saved under `results/`.
 
 ## Gate status (2026-12-18)
 
-The latest clean run at commit `9665c00` (seven trials, clean tree, branch
-`auth/mail-templates`) recorded 8.0 / 1.6 / 4.0 / 15.0 ms, total 29.1 ms,
+The latest clean run at commit `8584291` (seven trials, clean tree, branch
+`auth/mail-templates`) recorded 8.0 / 1.7 / 3.9 / 15.0 ms, total 29.4 ms,
 and passed both safety checks. Raw trials, machine and toolchain are in
-[`results/9665c00.json`](results/9665c00.json).
+[`results/8584291.json`](results/8584291.json).
 
-Trial 1 was a length-changing controller edit on captured rustc
-(`rebuild_path: hot-compile`, rebuild 176.1 ms, hot compile 174.4 ms); trials
+Trial 1 was a length-changing controller edit on the persistent rustc worker
+(`rebuild_path: hot-compile`, rebuild 125.7 ms, hot compile 124.1 ms); trials
 2-7 changed only the same-length `EDITION` literal and took the guarded
-literal fast path (`rebuild_path: literal-patch`, rebuild 1.5-2.1 ms, literal
+literal fast path (`rebuild_path: literal-patch`, rebuild 1.5-1.8 ms, literal
 patch 0.2-0.3 ms). Each trial records `rebuild_path`, `hot_compile_ms` and
 `literal_patch_ms`, read from the stderr hot timing line and settled after the
 measured request with a 50 ms grace window. The seven-trial median rebuild is
-the literal-patch median; the general non-literal controller floor stays near
-180-210 ms depending on host noise (trial 1 176.1 ms here; soak unloaded
-controller rebuild median 181.4 ms; prior soak pass 207.6 ms). The literal
-guard accepts only direct `const NAME: &str = "...";` initializers whose
-constant is passed as a bare runtime argument and rejects raw CR/LF, other
-const/static items, const functions/blocks, patterns, attributes, local macros
-and method/index uses. Trial 1 had a 68 ms detect outlier; the median is
-8.0 ms.
+the literal-patch median; the general non-literal controller compile now drops
+to about 120-130 ms warm with the persistent worker (trial 1 125.7 ms here;
+soak unloaded controller rebuild median 126.1 ms), down from the roughly
+180-210 ms fresh-rustc floor (soak 181.4 ms at `9665c00`; 207.6 ms in the prior
+soak pass). The literal guard accepts only direct
+`const NAME: &str = "...";` initializers whose constant is passed as a bare
+runtime argument and rejects raw CR/LF, other const/static items, const
+functions/blocks, patterns, attributes, local macros and method/index uses.
+Detect raw trials were 3-9 ms; the median is 8.0 ms.
 
 `bun benchmarks/reload/gate.mjs --latest` passes every stage:
 
 | Stage | Budget | Median | Result |
 |---|---:|---:|---|
-| Detect the save | 40 ms | 8.0 ms | ok (raw trials 2-68 ms; one 68 ms outlier) |
-| Rebuild | 200 ms | 1.6 ms | ok (raw trials 1.5-176.1 ms; trial 1 rustc, trials 2-7 literal patch) |
-| Swap, warm, first request | 10 ms | 4.0 ms | ok (raw trials 3.5-4.5 ms) |
-| Paint the change | 20 ms | 15.0 ms | ok (raw trials 6-17 ms) |
-| **Total** | **270 ms** | **29.1 ms** | ok (raw trials 13.2-263.0 ms; trial 1 includes the 176.1 ms rustc rebuild) |
+| Detect the save | 40 ms | 8.0 ms | ok (raw trials 3-9 ms) |
+| Rebuild | 200 ms | 1.7 ms | ok (raw trials 1.5-125.7 ms; trial 1 rustc worker, trials 2-7 literal patch) |
+| Swap, warm, first request | 10 ms | 3.9 ms | ok (raw trials 3.6-4.4 ms) |
+| Paint the change | 20 ms | 15.0 ms | ok (raw trials 12-17 ms) |
+| **Total** | **270 ms** | **29.4 ms** | ok (raw trials 28.5-145.1 ms; trial 1 includes the 125.7 ms worker rebuild) |
 
 The paint definition changed after a probe review: `paint_ms` records a 0 ms
 timer after the first animation-frame callback following the DOM change, the
@@ -78,38 +79,41 @@ open until a live benchmark runs in CI on the Windows reference host.
 ## Published result
 
 Measured on **2026-12-18** at commit
-[`9665c00cee80baeaeb9049039d5cfe3c09666959`](https://github.com/Bindles/iron/commit/9665c00cee80baeaeb9049039d5cfe3c09666959)
-(`9665c00`, clean tree, branch `auth/mail-templates`):
+[`8584291790964eb3d88eb8177c23d282d5f245c1`](https://github.com/Bindles/iron/commit/8584291790964eb3d88eb8177c23d282d5f245c1)
+(`8584291`, clean tree, branch `auth/mail-templates`):
 
 | Stage | Budget | Median | Within budget | Raw trials (ms) |
 |---|---:|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** | yes | 68, 2, 8, 8, 7, 8, 9 |
-| Rebuild | 200 ms | **1.6 ms** | yes | 176.1, 1.7, 1.6, 2.1, 1.5, 1.6, 1.6 |
-| Swap, warm, first request | 10 ms | **4.0 ms** | yes | 3.9, 3.5, 4.5, 4.0, 4.1, 4.0, 4.1 |
-| DOM update (diagnostic) | — | **3.0 ms** | — | 3, 3, 3, 4, 3, 3, 3 |
-| Paint the change (first frame) | 20 ms | **15.0 ms** | yes | 15, 6, 15, 12, 17, 15, 16 |
-| Two-frame paint (diagnostic) | — | **31.0 ms** | — | 31, 22, 31, 28, 33, 30, 31 |
-| **Total** | **270 ms** | **29.1 ms** | yes | 263, 13.2, 29.1, 26.1, 29.6, 28.6, 30.7 |
+| Detect the save | 40 ms | **8.0 ms** | yes | 3, 9, 8, 9, 8, 8, 9 |
+| Rebuild | 200 ms | **1.7 ms** | yes | 125.7, 1.7, 1.6, 1.5, 1.8, 1.7, 1.6 |
+| Swap, warm, first request | 10 ms | **3.9 ms** | yes | 4.4, 4.2, 3.9, 3.6, 4.1, 3.7, 3.6 |
+| DOM update (diagnostic) | — | **4.0 ms** | — | 3, 4, 4, 3, 3, 4, 4 |
+| Paint the change (first frame) | 20 ms | **15.0 ms** | yes | 12, 14, 15, 15, 17, 16, 16 |
+| Two-frame paint (diagnostic) | — | **30.0 ms** | — | 27, 29, 30, 31, 33, 32, 29 |
+| **Total** | **270 ms** | **29.4 ms** | yes | 145.1, 28.9, 28.5, 29.1, 30.9, 29.4, 30.2 |
 
-Rebuild paths: trial 1 was `hot-compile` (compile 174.4 ms, rebuild 176.1 ms);
+Rebuild paths: trial 1 was `hot-compile` (compile 124.1 ms, rebuild 125.7 ms);
 trials 2-7 were `literal-patch` (compile 0 ms, literal patch 0.2-0.3 ms each,
-rebuild 1.5-2.1 ms). Trial 1 changes the literal length from the warmup
-value, so it exercises rustc; trials 2-7 keep the length and exercise the
-literal fast path. The median is therefore the literal-patch median, while
-the maximum shows the ordinary controller compile.
+rebuild 1.5-1.8 ms). Trial 1 changes the literal length from the warmup
+value, so it exercises the persistent rustc worker; trials 2-7 keep the
+length and exercise the literal fast path. The median is therefore the
+literal-patch median, while the general non-literal controller compile now
+uses the warm worker at about 120-130 ms.
 
 Machine: Windows 11 Home 10.0.26300, Intel Core i5-11400 @ 2.60 GHz (12
 logical cores), 15.7 GiB; rustc/cargo 1.100.1, Bun 1.4.2, Playwright 1.55.0
 (headless Chromium). Raw JSON with all trials and toolchain fields:
-[`results/9665c00.json`](results/9665c00.json).
+[`results/8584291.json`](results/8584291.json).
 
-The safety checks passed in the same run: 31 old-generation HTTP 200 responses
-during the build (40 requests during the check), 0 failures, and 6 new-generation
+The safety checks passed in the same run: 20 old-generation HTTP 200 responses
+during the build (31 requests during the check), 0 failures, and 6 new-generation
 200 responses after ready; the failed build kept the old generation at HTTP 200
 with the compiler error in `/__hotreload/status` and an unchanged generation
 counter (generation 2).
 
-The previous clean run at `0d491d0` measured 8.0 / 1.6 / 3.9 / 17.0 ms,
+The previous clean run at `9665c00` measured 8.0 / 1.6 / 4.0 / 15.0 ms,
+total 29.1 ms (two-frame diagnostic 31.0 ms), in
+[`results/9665c00.json`](results/9665c00.json); before it `0d491d0` measured 8.0 / 1.6 / 3.9 / 17.0 ms,
 total 30.5 ms (two-frame diagnostic 31.0 ms), in
 [`results/0d491d0.json`](results/0d491d0.json); before it `58874fa` measured
 2.0 / 187.1 / 4.1 / 14.0 ms, total 210.8 ms (two-frame diagnostic 30.0 ms), in
@@ -151,6 +155,71 @@ same-session control at `d6871ab` measured 14.0 / 3,495.0 / 383.3 / 30.0 ms
 (total 3,957.4 ms) in [`results/d6871ab.json`](results/d6871ab.json).
 Shared-host run variation is visible in the raw trials; compare medians and the
 control together.
+
+What changed in pass 12 (`8584291`):
+
+- **Persistent rustc worker for controller hot slices.** On Windows x86_64 the
+  controller hot slice now keeps one isolated `iron` child in worker mode.
+  The child loads the toolchain's `rustc_driver-<hash>.dll` once, finds the
+  exported `rustc_driver_impl::run_compiler` symbol in the PE export table,
+  and calls it again for each controller edit through a handcrafted no-op
+  `Callbacks` vtable. The warm args, cwd and environment are fixed for the
+  session and checked before each compile; worker control variables are removed
+  before rustc sees the environment. This removes repeated rustc process
+  startup and first-call driver page-in from the hot compile: trial 1 dropped
+  from 176.1 ms rebuild (174.4 ms compile) at `9665c00` to 125.7 ms rebuild
+  (124.1 ms compile), and soak unloaded controller rebuild median dropped from
+  181.4 ms to 126.1 ms (reload median 195 ms to 138 ms). The rest of the
+  hot-slice pipeline is unchanged. Routes still use normal captured rustc
+execution.
+- **Worker isolation and fallback.** A compile error aborts the worker process
+  (rustc unwinds across the driver DLL), so that edit is compiled by normal
+  captured rustc replay; a replacement worker starts while the fallback runs
+  and is kept after a failed build so the next edit is warm again. A worker
+  that cannot start (unsupported platform, no or multiple driver DLLs,
+  non-Unicode arguments, missing export), crashes, or exceeds 30 s is discarded
+  and the edit falls back to normal rustc; a spurious worker failure whose
+  normal compile succeeds disables the worker for the session. The driver
+  `Callbacks` vtable and symbol shape are compiler internals, so the worker is
+  best effort and the warm self-test compile must produce objects before the
+  worker is trusted.
+- **Clean controller run at `8584291`.** 8.0 / 1.7 / 3.9 / 15.0 ms, total
+  29.4 ms (two-frame diagnostic 30.0 ms); trial 1 was 125.7 ms rebuild on the
+  worker (compile 124.1 ms) and trials 2-7 were 1.5-1.8 ms on literal patch
+  (patch 0.2-0.3 ms). Detect raw trials 3-9 ms; all five gate rows and both
+  safety checks pass; raw result
+  [`results/8584291.json`](results/8584291.json).
+- **Clean nine-phase soak at `8584291`.** `benchmarks/reload/soak.mjs` passed:
+  15 unloaded length-changing controller reloads median 138 ms (rebuild
+  126.1 ms median, raw 122.1-152.9 ms), 15 literal-patch reloads median 8 ms
+  (rebuild 1.5 ms, patch 0.2 ms), 15 mixed reloads under 16 concurrent GET /
+  workers (8 hot compiles, 7 literal patches) with 3,962 requests, 0 bad
+  responses and 14 editions seen; failed build kept generation 1 serving and
+  recovered in 208 ms (rebuild 194.6 ms), route add/remove 194/187 ms with
+  `/about` flipping 404/200/404, a controller edit followed by route
+  add/remove 140/204/210 ms serving the new action, rapid saves converging on
+  the last edit in 221 ms, 30 generations (15 hot compiles, 15 literal patches)
+  on one host pid with same-host/all-hot-slot indirect evidence and +1.05 MiB
+  working / +1.09 MiB private host memory, and duplicate-route failure keeping
+  generation 84 serving with `/about` 404 and recovering through the full
+  plugin in 487 ms (post-recovery route add 492 ms). The host memory sample
+  does not include the worker child process. Raw result:
+  [`results/soak-8584291.json`](results/soak-8584291.json). Local, not CI.
+- **Clean route run at `8584291`.** Detect 3.0, rebuild 176.9 (hot compile
+  175.8), swap 6.2, request 4.0 ms, total 191.2 ms over seven hot-path trials
+  (raw 188.4-193.2 ms); the same-run full-plugin fallback measured rebuild
+  484.1 ms, total 496.5 ms. All route checks passed; routes are unchanged and
+  still compile on normal captured rustc
+  ([`results/routes-8584291.json`](results/routes-8584291.json),
+  [`ROUTES.md`](ROUTES.md)).
+- **Limits.** The worker is Windows x86_64 only and relies on rustc driver
+  internals, so use is best effort with normal rustc fallback. Its separate
+  child keeps the compiler DLL resident (prototype working set near 90-100 MB
+  over 80 compiles); the soak memory metric covers only the thin host. The
+  first compile after a worker restart (for example the recovery edit after a
+  compiler error) is about the old rustc cost (194.6 ms rebuild in the soak),
+  and concurrency still slows hot compiles (mixed soak hot rebuilds median
+  177.1 ms under 16 GET workers).
 
 What changed in pass 11 (`9665c00`):
 
@@ -342,8 +411,9 @@ What changed in this pass (`38125f3`):
   554.2 ms. All trials used the hot path, `GET /about` flipped 404/200 as
   expected and `GET /` kept serving the reference page. Raw result:
   [`results/routes-9998387.json`](results/routes-9998387.json); details in
-  [`ROUTES.md`](ROUTES.md). The latest clean route run at `9665c00` is 199.5 ms
-  total (rebuild 184.1, hot compile 183.0) against 481.3 ms fallback; at
+  [`ROUTES.md`](ROUTES.md). The latest clean route run at `8584291` is 191.2 ms
+  total (rebuild 176.9, hot compile 175.8) against 496.5 ms fallback; at
+  `9665c00` it was 199.5 ms against 481.3 ms; at
   `0d491d0` it was 201.6 ms against 501.6 ms; at `b75d0ca` it was 206.1 ms against
   505.9 ms, and at `3d6be46` 202.8 ms against 500.1 ms.
 - **Fallback and limits.** Controller and routes slices share the same guards
