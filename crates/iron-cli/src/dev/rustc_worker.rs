@@ -26,12 +26,12 @@ const DLL_ENV: &str = "IRON_DEV_WORKER_DLL";
 const TOKEN_ENV: &str = "IRON_DEV_WORKER_TOKEN";
 const PRIORITY_ENV: &str = "IRON_DEV_WORKER_PRIORITY";
 
-/// Default Windows priority class for hot-slice workers. Paired soak runs
-/// showed above-normal and high sometimes about 7-8 ms faster under concurrent
-/// GET load and below-normal slower, but a clean repeat did not confirm a
-/// reliable gain, so the default stays normal. Set `IRON_DEV_WORKER_PRIORITY`
-/// (`idle`, `below`, `above`, `high`) to experiment.
-pub(super) const DEFAULT_WORKER_PRIORITY: &str = "normal";
+/// Default Windows priority class for hot-slice workers. Under 16 concurrent
+/// GET workers, above-normal soak runs held the loaded/unloaded compile ratio
+/// near 1.36-1.41, versus 1.44-1.61 at normal; below-normal was worse and high
+/// was similar. Set `IRON_DEV_WORKER_PRIORITY` (`idle`, `below`, `normal`,
+/// `above`, `high`) to override it.
+pub(super) const DEFAULT_WORKER_PRIORITY: &str = "above";
 
 /// Default idle time before a resident worker child is stopped to release
 /// its loaded compiler DLL memory. A later edit starts a new worker.
@@ -1004,7 +1004,7 @@ mod policy_tests {
         assert_eq!(worker_priority_class("Below-Normal"), Some(0x4000));
         assert_eq!(worker_priority_class("normal"), Some(0x20));
         assert_eq!(worker_priority_class("above"), Some(0x8000));
-        assert_eq!(worker_priority_class(DEFAULT_WORKER_PRIORITY), Some(0x20));
+        assert_eq!(worker_priority_class(DEFAULT_WORKER_PRIORITY), Some(0x8000));
         assert_eq!(worker_priority_class("high"), Some(0x80));
         assert_eq!(worker_priority_class("urgent"), None);
     }

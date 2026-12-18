@@ -114,7 +114,7 @@ function parseArgs(argv) {
     out: null,
     skipPrebuild: false,
     workers: 16,
-    workerPriority: "normal",
+    workerPriority: "above",
     workerIdleMs: 10_000,
     timeoutMs: 180_000,
   };
@@ -141,7 +141,7 @@ Usage: bun benchmarks/reload/soak.mjs [options]
 
   --out FILE          write the JSON result to FILE
   --workers N         concurrent GET / workers during the mixed controller reloads (default 16)
-  --worker-priority P worker process priority: idle, below, normal, above, high (default normal)
+  --worker-priority P worker process priority: idle, below, normal, above, high (default above)
   --worker-idle-ms N  stop idle workers after N ms during the idle lifecycle check (default 10000)
   --skip-prebuild     do not run cargo build --locked -p iron-cli -p reference first
   --timeout-ms N      timeout per build/reload step (default 180000)`);
